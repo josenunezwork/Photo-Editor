@@ -93,6 +93,16 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     const clash = conflict ? `If a name is taken: ${conflict.charAt(0).toLowerCase() + conflict.slice(1)}` : '';
     return [clash, extra].filter(Boolean).join(' · ') || 'Nothing extra';
   },
+  keptLeftOut: (kept: number, needsCheck: number, held: number, fixed = 0) => {
+    const others = [
+      needsCheck > 0 ? `${needsCheck.toString()} ${needsCheck === 1 ? 'other in this project still needs' : 'others in this project still need'} a check` : '',
+      fixed > 0 ? `${fixed.toString()} ${fixed === 1 ? 'photo you fixed is' : 'photos you fixed are'} turned off` : '',
+    ].filter(Boolean).join(' and ');
+    const left = needsCheck + fixed;
+    const notIncluded = others ? ` ${others} and ${left === 1 ? 'is' : 'are'} not in this export.` : '';
+    const heldNote = held > 0 ? ` ${countNoun(held, 'photo')} held, not included.` : '';
+    return `${countNoun(kept, 'photo')} with the kept look.${notIncluded}${heldNote}`;
+  },
   includeFixedLabel: (count: number) => `Include ${countNoun(count, 'photo')} you fixed`,
   includeFixedHelp: 'Photos you fixed yourself after the run export as you saved them.',
   noFinishedPhotos: 'No edited or kept photos to export. Choose another scope to export photos without the look.',
@@ -100,6 +110,10 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     loading: 'Checking which photos have a kept look…',
     unavailable: 'Couldn’t check which photos have a kept look. Choose which photos to export.',
   },
+  unchangedPhotos: (count: number) => count === 1
+    ? '1 photo doesn’t have the look yet and will export unchanged.'
+    : `${countNoun(count, 'photo')} don’t have the look yet and will export unchanged.`,
+  exportOnlyKept: (count: number) => `Export Only the ${count.toString()} Kept`,
   sourceLabel: 'Photo source',
   sourceEdited: 'Saved project appearance',
   sourceOriginals: 'Linked originals where available',

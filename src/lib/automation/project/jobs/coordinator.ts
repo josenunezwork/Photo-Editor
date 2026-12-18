@@ -72,11 +72,6 @@ export interface AutomationJobCoordinatorOptions {
   onChanged?: (jobId: string, options?: { urgent: boolean }) => void;
   leaseMs?: number;
   heartbeatMs?: number;
-  /**
-   * Runs the lease heartbeat. Absent means the page's `setInterval`, which a hidden page may slow; a timer
-   * that keeps time while hidden plugs in here without changing the lease or heartbeat lengths.
-   */
-  heartbeatTimer?: AutomationJobHeartbeatTimer;
   /** Clock seam for deterministic lease-boundary tests. */
   now?: () => number;
   resolveLookPreset?: (presetId: string) => OpPreset | undefined;
@@ -99,30 +94,14 @@ export interface AutomationJobCoordinatorOptions {
    * photo cannot be read right now. Absent means orphans wait for a person.
    */
   canAutoResume?: (job: AutomationJobRecord) => Promise<boolean>;
-  /**
-   * Whether this run was working when the person quit the app, so it waits for their Resume instead of
-   * continuing by itself. Absent or throwing means no: a crash or forced kill still continues when safe.
-   */
-  stoppedByQuit?: (job: AutomationJobRecord) => boolean;
 }
-
-/** The lease heartbeat's timer: `set` starts a repeating tick, `clear` stops it with the handle `set` returned. */
-export interface AutomationJobHeartbeatTimer {
-  set(tick: () => void, ms: number): unknown;
-  clear(handle: unknown): void;
-}
-
-const PAGE_HEARTBEAT_TIMER: AutomationJobHeartbeatTimer = {
-  set: (tick, ms) => setInterval(tick, ms),
-  clear: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
-};
 
 /** Why an orphaned Look run was left Stopped for a person instead of continuing. */
-export type AutoResumeRefusal = 'uncertain-ledger' | 'attempt-limit' | 'no-progress' | 'sources-need-access' | 'control-pending' | 'stopped-by-quit';
+export type AutoResumeRefusal = 'uncertain-ledger' | 'attempt-limit' | 'no-progress' | 'sources-need-access' | 'control-pending';
 
 export const AUTO_RESUME_ACTOR = 'automatic-recovery';
 export const AUTO_RESUME_CONTINUED_MESSAGE = 'Continued after the tab closed.';
-const AUTO_RESUME_REFUSALS: readonly AutoResumeRefusal[] = ['uncertain-ledger', 'attempt-limit', 'no-progress', 'sources-need-access', 'control-pending', 'stopped-by-quit'];
+const AUTO_RESUME_REFUSALS: readonly AutoResumeRefusal[] = ['uncertain-ledger', 'attempt-limit', 'no-progress', 'sources-need-access', 'control-pending'];
 const AUTO_RESUME_REFUSAL_PREFIX = 'Not continued after the tab closed: ';
 
 /** The info event left on a run that stays Stopped; the refusal code ends it so a screen can read it back. */
@@ -565,8 +544,6 @@ export class AutomationJobCoordinator {
   ): Promise<AutoResumeRefusal | null> {
     // A Stop or Cancel the person asked for outlives the tab that would have honoured it.
     if (controlAtDeath !== 'none' || job.control.kind !== 'none') return 'control-pending';
-    // Ahead of the ledger: a quit is the reason the person knows, whatever else the run would need.
-    if (this.wasStoppedByQuit(job)) return 'stopped-by-quit';
     if (job.batchSummary?.resumeSafety !== 'safe' || job.batchSummary.activeOrdinal !== null) return 'uncertain-ledger';
     if (job.attempts.length >= this.options.database.policy.maxAttemptsPerJob) return 'attempt-limit';
     if (await this.interruptedAttemptsWithoutProgress(job) > MAX_AUTO_RESUMES_WITHOUT_PROGRESS) return 'no-progress';
@@ -576,14 +553,6 @@ export class AutomationJobCoordinator {
       return 'sources-need-access';
     }
     return null;
-  }
-
-  private wasStoppedByQuit(job: AutomationJobRecord): boolean {
-    try {
-      return this.options.stoppedByQuit?.(job) === true;
-    } catch {
-      return false;
-    }
   }
 
   /** Replacing the presentation owner retires queued delivery, never admitted execution. */
@@ -760,8 +729,7 @@ export class AutomationJobCoordinator {
       }
       throw new Error(`The automation job could not ${operation}.`);
     };
-    const heartbeatTimer = this.options.heartbeatTimer ?? PAGE_HEARTBEAT_TIMER;
-    const heartbeat = heartbeatTimer.set(() => {
+    const heartbeat = setInterval(() => {
       void renewAndObserve().catch(error => methodStop?.abort(error));
     }, this.heartbeatMs);
     try {
@@ -1505,7 +1473,7 @@ export class AutomationJobCoordinator {
       this.changed(job.id);
       return { status: 'ran', jobId: job.id };
     } finally {
-      heartbeatTimer.clear(heartbeat);
+      clearInterval(heartbeat);
       if (methodPreparation) this.methodPreparation = null;
     }
   }
@@ -1617,8 +1585,7 @@ export class AutomationJobCoordinator {
       await renew(options);
       if (!options?.afterExternalSideEffect) ensureCurrent();
     };
-    const heartbeatTimer = this.options.heartbeatTimer ?? PAGE_HEARTBEAT_TIMER;
-    const heartbeat = heartbeatTimer.set(() => {
+    const heartbeat = setInterval(() => {
       void renew().catch(() => undefined);
     }, this.heartbeatMs);
     const mutateStep = async (
@@ -1901,7 +1868,7 @@ export class AutomationJobCoordinator {
       this.changed(job.id);
       return { status: 'ran', jobId: job.id };
     } finally {
-      heartbeatTimer.clear(heartbeat);
+      clearInterval(heartbeat);
     }
   }
 }

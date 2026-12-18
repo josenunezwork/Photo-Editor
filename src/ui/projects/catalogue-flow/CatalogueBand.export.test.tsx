@@ -17,7 +17,7 @@ const quick = { count: 12, summary: 'JPEG, full size, as a ZIP' };
 function handlers(): { [K in keyof CatalogueBandHandlers]-?: ReturnType<typeof vi.fn> } {
   return { onOpenWaiting: vi.fn(), onStopImport: vi.fn(), onStopExport: vi.fn(), onExport: vi.fn(),
     onExportChanged: vi.fn(), onDismissNewPhotos: vi.fn(), onKeepReady: vi.fn(), onStopKeep: vi.fn(),
-    onShowProposal: vi.fn(), onQuickExport: vi.fn(), onStopRun: vi.fn(), onLookThrough: vi.fn() };
+    onShowProposal: vi.fn(), onQuickExport: vi.fn(), onStopRun: vi.fn() };
 }
 
 describe('CatalogueBand: export where the work ends', () => {
@@ -40,20 +40,6 @@ describe('CatalogueBand: export where the work ends', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.exportChangeLabel }));
     expect(spy[dialog]).toHaveBeenCalledTimes(1);
     expect(spy.onQuickExport).toHaveBeenCalledTimes(1);
-  });
-
-  it('gives the one-click export a tooltip only for a held reason, never its own label again', async () => {
-    const reason = 'Unavailable while another action finishes';
-    const view = render(<CatalogueBand model={catalogueStage(base)} details={{}} quickExport={quick} handlers={handlers()} />);
-    const quickButton = () => document.querySelector<HTMLButtonElement>('[data-catalogue-band-quick-export]')!;
-    fireEvent.focus(quickButton());
-    // A tooltip opens a moment after focus; none has by then.
-    await new Promise(resolve => { setTimeout(resolve, 50); });
-    expect(screen.queryAllByRole('tooltip')).toEqual([]);
-    fireEvent.blur(quickButton());
-    view.rerender(<CatalogueBand model={catalogueStage(base)} details={{}} quickExport={quick} primaryDisabledReason={reason} handlers={handlers()} />);
-    fireEvent.focus(quickButton());
-    expect((await screen.findAllByRole('tooltip'))[0]!.textContent).toBe(reason);
   });
 
   it('keeps the dialog button until the remembered settings are read', () => {

@@ -7,18 +7,15 @@ import { prepareProjectMethodItem } from '@/lib/automation/project/jobs/projectM
 import { contextNotesKey, readContextNotes, recordContextNote } from './contextNotesStore';
 import type { ContextNoteV1, PhotoSceneV1 } from './contextTypes';
 import { buildPhotoContext, type PhotoContextInput } from './photoContext';
-import { PHOTO_SCENE_CLASSIFIER, photoSceneClass, SEAM_STEP, SEAM_STEPS, TEXTURE_STEP } from './photoSceneClass';
+import { photoSceneClass } from './photoSceneClass';
 
 const shared = vi.hoisted(() => ({ hold: false, sceneCalls: 0 }));
 vi.mock('./photoSceneClass', async importOriginal => {
   const actual = await importOriginal<typeof import('./photoSceneClass')>();
-  return {
-    ...actual,
-    photoSceneClass: (...args: Parameters<typeof actual.photoSceneClass>) => {
-      shared.sceneCalls++;
-      return actual.photoSceneClass(...args);
-    },
-  };
+  return { photoSceneClass: (...args: Parameters<typeof actual.photoSceneClass>) => {
+    shared.sceneCalls++;
+    return actual.photoSceneClass(...args);
+  } };
 });
 vi.mock('@/lib/automation/generalImage/methodLocalRunner', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/automation/generalImage/methodLocalRunner')>();
@@ -113,93 +110,6 @@ describe('photoSceneClass', () => {
     const ms = (performance.now() - started) / 20;
     console.info(`[photoSceneClass] 12 MP frame: ${ms.toFixed(3)} ms per call, ${reads} channel reads`);
     expect(ms).toBeLessThan(5);
-  });
-
-  it('exports the classifier version token and texture constants', () => {
-    expect(PHOTO_SCENE_CLASSIFIER).toBe('ring-steps-v2');
-    expect(TEXTURE_STEP).toBeGreaterThan(0);
-    expect(SEAM_STEP).toBeGreaterThan(TEXTURE_STEP);
-    expect(SEAM_STEPS).toBeGreaterThanOrEqual(4);
-  });
-
-  it('ignores an isolated stray pixel in the ring so a single speck does not mark a plain backdrop textured', () => {
-    const plain = frame(() => grey(220), grey(120), 0.6, 64, 64);
-    const at = (1 * 64 + 1) * 4;
-    plain[at] = 20; plain[at + 1] = 20; plain[at + 2] = 20;
-    expect(photoSceneClass(plain, 64, 64)?.backdrop).toBe('plain-light');
-  });
-
-  it('classes left-to-right stripes (rows alternating by 30 luma) as textured', () => {
-    const striped = frame((_x, y) => grey(y % 2 === 0 ? 185 : 155), grey(120), 0.6, 64, 64);
-    expect(photoSceneClass(striped, 64, 64)?.backdrop).toBe('textured');
-  });
-
-  it('classes a two-tone border (top half luma 200, bottom half luma 120) as textured', () => {
-    const split = frame((_x, y) => grey(y < 32 ? 200 : 120), grey(120), 0.6, 64, 64);
-    expect(photoSceneClass(split, 64, 64)?.backdrop).toBe('textured');
-  });
-
-  it('keeps a flat border with a 10% top-to-bottom fall-off in its plain class', () => {
-    const lightFalloff = frame((_x, y) => grey(230 * (1 - 0.1 * (y / H))), grey(120));
-    const darkFalloff = frame((_x, y) => grey(55 * (1 - 0.1 * (y / H))), grey(140));
-    const colourFalloff = frame(
-      (_x, y) => {
-        const k = 1 - 0.1 * (y / H);
-        return [clamp(200 * k), clamp(65 * k), clamp(60 * k)];
-      },
-      grey(140),
-    );
-    expect(photoSceneClass(lightFalloff, W, H)?.backdrop).toBe('plain-light');
-    expect(photoSceneClass(darkFalloff, W, H)?.backdrop).toBe('plain-dark');
-    expect(photoSceneClass(colourFalloff, W, H)?.backdrop).toBe('plain-colour');
-  });
-
-  it('reads only ring samples for backdrop: random inner area matches a flat inner area', () => {
-    const size = 64;
-    const flatInner = frame(() => grey(220), grey(128), 0.7, size, size);
-    const randomInner = flatInner.slice();
-    const min = Math.ceil(size * 0.06);
-    const max = Math.floor(size * 0.94);
-    for (let y = min; y < max; y++) {
-      for (let x = min; x < max; x++) {
-        const at = (y * size + x) * 4;
-        const v = Math.floor(hash(x, y) * 256);
-        randomInner[at] = v;
-        randomInner[at + 1] = (v * 3 + 17) & 255;
-        randomInner[at + 2] = (v * 7 + 53) & 255;
-      }
-    }
-    expect(photoSceneClass(randomInner, size, size)).toEqual(photoSceneClass(flatInner, size, size));
-
-    // Even a sharp alternating inner checkerboard must not leak into ring step or two-tone measures.
-    const harshInner = flatInner.slice();
-    for (let y = min; y < max; y++) {
-      for (let x = min; x < max; x++) {
-        const at = (y * size + x) * 4;
-        const v = (x + y) % 2 === 0 ? 255 : 0;
-        harshInner[at] = v;
-        harshInner[at + 1] = v;
-        harshInner[at + 2] = v;
-      }
-    }
-    expect(photoSceneClass(harshInner, size, size)?.backdrop).toBe('plain-light');
-  });
-
-  it('reports timing on a 1,536 px picture', () => {
-    const size = 1536;
-    const pixels = new Uint8Array(size * size * 4).fill(200);
-    for (let i = 0; i < 100; i++) photoSceneClass(pixels, size, size);
-    const reps = 500;
-    const runs: number[] = [];
-    for (let r = 0; r < 5; r++) {
-      const started = performance.now();
-      for (let i = 0; i < reps; i++) photoSceneClass(pixels, size, size);
-      runs.push((performance.now() - started) / reps);
-    }
-    runs.sort((a, b) => a - b);
-    const median = runs[2]!;
-    console.info(`[photoSceneClass] 1536x1536 frame: median ${median.toFixed(5)} ms per call`);
-    expect(median).toBeLessThan(5);
   });
 });
 

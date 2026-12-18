@@ -6,8 +6,6 @@
 // first use from the pinned revision below, checked against its SHA-256 and byte length, and cached on the device.
 // Nothing about the photograph is sent anywhere; the request carries only the fixed model URL.
 
-import { SALIENT_OBJECT_MODEL_BYTES } from './salientObjectModelFacts';
-
 export const SALIENT_OBJECT_SIZE = 1024;
 
 export const SALIENT_OBJECT_MODEL = /* @__PURE__ */ Object.freeze({
@@ -15,7 +13,7 @@ export const SALIENT_OBJECT_MODEL = /* @__PURE__ */ Object.freeze({
   fileName: 'isnet-general-use-1024-f32.tflite',
   /** Revision-pinned, so the bytes behind the URL cannot change; the hash below is still checked on every load. */
   url: 'https://huggingface.co/litert-community/DIS-ISNet-LiteRT/resolve/1b966dbe2f33bd5ca1299cf94fbab59265210b6b/dis.tflite',
-  byteLength: SALIENT_OBJECT_MODEL_BYTES,
+  byteLength: 176_223_448,
   sha256: '0c3c93b6a2a65e7c69137ec82596944e6bfb97d982c75bab03acb0738dbaa087',
   licence: 'Apache-2.0',
   size: SALIENT_OBJECT_SIZE,

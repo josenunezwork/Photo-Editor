@@ -46,7 +46,7 @@ export interface AskProjectRestActions {
   readonly onApplyLook?: () => void;
   readonly onReviseLook?: (words: string) => void;
   readonly onShowProposal?: () => void;
-  readonly onKeepReady?: (jobId: string, count?: number) => void;
+  readonly onKeepReady?: (jobId: string) => void;
   readonly onShowHeld?: (jobId?: string) => void;
   readonly onChangeLook?: () => void;
   readonly onExport?: () => void;
@@ -143,7 +143,7 @@ function runRestStep(step: AskProjectRestStep, actions?: AskProjectRestActions):
   switch (step.kind) {
     case 'apply-look': actions?.onApplyLook?.(); return;
     case 'show-proposal': actions?.onShowProposal?.(); return;
-    case 'keep-ready': actions?.onKeepReady?.(step.jobId, step.count); return;
+    case 'keep-ready': actions?.onKeepReady?.(step.jobId); return;
     case 'show-held': actions?.onShowHeld?.(step.jobId); return;
     case 'export': actions?.onExport?.(); return;
     case 'export-changed': actions?.onExportChanged?.(); return;
@@ -185,7 +185,7 @@ export function AskSetStartingPoints({
   const standing = useAskProjectStanding(projectId);
   const band = bandProp ?? standing?.band ?? null;
   const lookOnPage = useMemo<AskProjectLookOnPageView | null>(() => lookOnPageProp ?? (standing?.look ? { summary: standing.look.summary,
-    settings: standing.look.settings, photoCount: standing.look.photoCount, photoTotal: standing.look.photoTotal, ready: standing.look.ready } : null), [lookOnPageProp, standing?.look]);
+    settings: standing.look.settings, photoCount: standing.look.photoCount, ready: standing.look.ready } : null), [lookOnPageProp, standing?.look]);
   const actions = useMemo<AskProjectRestActions | undefined>(() => actionsProp ?? (standing ? { ...standing.actions,
     ...(standing.look ? { onApplyLook: standing.look.apply } : {}) } : undefined), [actionsProp, standing]);
 

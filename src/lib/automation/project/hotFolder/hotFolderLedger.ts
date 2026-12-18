@@ -1,8 +1,7 @@
 // The hot folder's ledger: what it has done with each photo it found, kept as a small JSON file inside
 // the hot folder's own output subfolder, so a relaunch never runs a finished photo again and no
 // IndexedDB schema changes. Keyed by the photo's relative path; a new size or modified time makes
-// the photo new again. An earlier photo still pending when a re-shot file at its path is added as a
-// new photo keeps a second key, `<path>:<documentId>` (see `hotFolderEarlierKey`). Parsing is strict: bytes that are not exactly the documented shape, down to a
+// the photo new again. Parsing is strict: bytes that are not exactly the documented shape, down to a
 // single entry, are refused as damaged, never trusted and never read as an empty ledger (that would
 // forget finished photos and run them again).
 
@@ -99,22 +98,6 @@ export function isNewToHotFolderLedger(ledger: HotFolderLedger, path: string, si
 /** True when `output` is a path this hot folder wrote itself, so it may replace it. */
 export function isHotFolderOwnOutput(ledger: HotFolderLedger, output: string): boolean {
   return Object.values(ledger.entries).some(entry => entry.output === output);
-}
-
-/**
- * Where an earlier photo's still-pending entry moves when a re-shot file at its path is added as a new photo,
- * so the earlier photo's later Keep is still written. A relative path never holds ':', so no listed file has
- * this key. Null when the key would be longer than the parser accepts (the entry is then not carried).
- */
-export function hotFolderEarlierKey(path: string, documentId: string): string | null {
-  const key = `${path}:${documentId}`;
-  return isShortString(key) ? key : null;
-}
-
-/** The watched file an entry belongs to: its key, or the path inside a key made by `hotFolderEarlierKey`. */
-export function hotFolderSourcePath(key: string, entry: HotFolderLedgerEntry): string {
-  const suffix = entry.documentId ? `:${entry.documentId}` : '';
-  return suffix && key.length > suffix.length && key.endsWith(suffix) ? key.slice(0, -suffix.length) : key;
 }
 
 export function withHotFolderLedgerEntry(ledger: HotFolderLedger, path: string, entry: HotFolderLedgerEntry): HotFolderLedger {

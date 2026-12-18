@@ -39,10 +39,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   staleLook: STALE_PROJECT_LOOK_MESSAGE,
   staleLookSteps: STALE_PROJECT_LOOK_STEPS_MESSAGE,
   applyUpdatedLook: APPLY_UPDATED_PROJECT_LOOK_LABEL,
-  /** One card's Keep refused because the saved look changed after this draft was made (not an editor update). */
-  keptWithEarlierLookOne: 'Made with an earlier version of the look. Use the look on it again to keep it.',
-  /** Above the cards after such a refusal: why, and the button that runs the newest version of the look. */
-  earlierLookBanner: 'Some drafts were made with an earlier version of the look, so they were not kept. Apply the updated look to make them again.',
   staleRun: STALE_PROJECT_RUN_MESSAGE,
   retryStaleLook: RETRY_STALE_PROJECT_LOOK_LABEL,
   retrySavedSettings: (name: string) => `Using the saved settings for “${name}”.`,
@@ -409,8 +405,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   loadingSavedLook: 'Loading the saved look…',
   runSelection: (count: number) => `The ${countNoun(count, 'selected photo')}`,
   runProject: (count: number) => `All ${countNoun(count, 'photo')} in the project`,
-  /** The whole project less the photos the person left alone on the project page, said before the run starts. */
-  runProjectLeavingAlone: (count: number, leftAlone: number) => `${countNoun(count, 'photo')} in the project (${leftAlone.toString()} left alone)`,
   runNew: (count: number) => countNoun(count, 'new photo'),
   runProjectIncludingOutside: (count: number, extra: number) => `All ${countNoun(count, 'photo')} in the project, including the ${extra} outside this size choice`,
   runSizeChoice: (count: number) => `The ${countNoun(count, 'photo')} included in the size choice`,
@@ -627,6 +621,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   renameContinue: 'Try New Version',
   deleteVersion: 'Delete Version…',
   deleteTitle: 'Delete Look Version',
+  deleteConfirm: (name: string, version: number) => `Delete ${name}, version ${version}? Photos you kept stay as they are. This cannot be undone.`,
   deleteAction: 'Delete Version',
   cancel: 'Cancel',
   loadFailed: 'The editor couldn’t read your saved looks on this device. A look may have been saved by a newer version of the editor—reload this tab to use it.',

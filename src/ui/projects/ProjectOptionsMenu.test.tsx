@@ -28,7 +28,7 @@ function setup(overrides: Partial<ProjectOptionsAction> = {}) {
 
 describe('ProjectOptionsMenu', () => {
   it('gives every action the project page offers an icon, so labels share one alignment', async () => {
-    const keys = ['match-product-list', 'find-duplicates', 'run-recipe', 'run-automation', 'recipe-history', 'archive-project', 'add-current', 'add-files', 'add-folder', 'export', 'continue-project', 'saved-context', 'command-line-copy', 'command-line-results'];
+    const keys = ['match-product-list', 'find-duplicates', 'run-recipe', 'run-automation', 'recipe-history', 'archive-project', 'add-current', 'add-files', 'add-folder', 'export', 'continue-project', 'saved-context'];
     const actions: ProjectOptionsAction[] = keys.map((key) => ({ key, label: key, dataAttribute: `data-${key}`, onSelect: vi.fn() }));
     render(<ProjectOptionsMenu actions={actions} colorTag={null} onColor={vi.fn()} onDelete={vi.fn()} onRename={vi.fn()} triggerRef={createRef()} />);
     const user = userEvent.setup();

@@ -35,21 +35,3 @@ describe('saved photo discovery', () => {
     expect(hook.result.current.query.title).toBe('A');
   });
 });
-
-describe('the left-alone filter', () => {
-  const photo = (id: string) => ({ id, title: id, width: 8, height: 6, layerCount: 1, thumbnail: null, addedAt: 1,
-    source: { kind: 'snapshot' as const, tileDocumentId: `tile-${id}` } });
-  it('shows only the photos in the set the page passes, and follows the set as it changes', () => {
-    const documents = [photo('a'), photo('b'), photo('c')];
-    const hook = renderHook(({ set }) => useProjectPhotoQuery('a', documents, 'added', undefined, undefined, set),
-      { initialProps: { set: new Set(['b', 'c']) as ReadonlySet<string> } });
-    expect(hook.result.current.visibleDocuments).toHaveLength(3);
-    act(() => hook.result.current.change({ lookState: 'left-alone' }));
-    expect(hook.result.current.visibleDocuments.map(item => item.id).sort()).toEqual(['b', 'c']);
-    expect(hook.result.current.active).toBe(true);
-    hook.rerender({ set: new Set(['c']) });
-    expect(hook.result.current.visibleDocuments.map(item => item.id)).toEqual(['c']);
-    act(() => hook.result.current.clear());
-    expect(hook.result.current.visibleDocuments).toHaveLength(3);
-  });
-});

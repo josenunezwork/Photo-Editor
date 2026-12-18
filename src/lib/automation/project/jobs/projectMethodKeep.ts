@@ -9,8 +9,7 @@ import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleP
 import { createProjectMethodReader, readProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
 import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
-import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
-import { digestGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
+import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { AutomationJobsDatabase } from './database';
 import type { MethodJournalWrite } from './projectMethodStorage';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
@@ -116,20 +115,9 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
   readonly reviewRasters?: ProjectMethodReviewRasters;
   /** Optional override for the installed capability runtime digest (defaults to the installed manifest). */
   readonly expectedCapabilityRuntimeDigest?: string;
-  /**
-   * Optional reader for the project's latest saved version of a look. Keep refuses (`stale-look`) a draft whose version
-   * is older than it with other content (a rename alone excepted), or whose capability proofs it supersedes.
-   */
+  /** Optional reader for the project's latest saved version of a look, used to reject superseded capability proofs. */
   readonly currentLookVersion?: (projectId: string, methodId: string) => Promise<GeneralImageMethodVersion | null>;
-  /** Told which check refused a draft as `stale-look`, so the person can be given the matching reason. */
-  readonly onStaleLook?: (ordinal: number, reason: ProjectMethodStaleLookReason) => void;
 }
-/**
- * Why Keep answered `stale-look`: the installed editor no longer runs the draft's look version, the person saved
- * other content for that look after the draft was made (or changed its added parts), or the saved looks could not
- * be read. The outcome stays one value so every existing caller still refuses; this only names the cause.
- */
-export type ProjectMethodStaleLookReason = 'editor-updated' | 'look-changed' | 'look-unreadable';
 export type ProjectMethodKeepRefusal = 'cannot-open' | 'keep-storage' | 'versions-full' | 'keep-check-unavailable';
 export type ProjectMethodKeepOutcome = ProjectMethodKeepRefusal | ProjectMethodRekeepEditorRefusal | 'kept' | 'already-kept' | 'stale-source' | 'stale-look' | 'storage-refused' | 'unavailable' | 'uncertain' | 'not-kept' | 'full-size-check-failed' | ProjectPhotoWriteRefusal
   | `editor-conflict-${ProjectPhotoConflictOrigin}`;
@@ -206,18 +194,10 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
     } catch { /* Fall back before any publication if the worker cannot be prepared. */ }
   }
   const checkedLooks = new WeakMap<GeneralImageMethodVersion, Promise<void>>();
-  const renameChecks = new Map<string, Promise<boolean>>();
   let pool: import('./projectMethodBatchPool').ProjectMethodBatchPool | undefined;
   const keepPorts: ActiveProjectMethodKeepPorts = {
     ...ports,
     readSavedLooks: preparation?.lookahead ? createProjectMethodReader() : readProjectMethods,
-    onlyRenamed: (earlier, later) => {
-      // A digest names one verified definition, so one comparison serves every photo of this Keep.
-      const key = `${earlier.contentDigest}:${later.contentDigest}`;
-      let checked = renameChecks.get(key);
-      if (!checked) renameChecks.set(key, checked = savedLookOnlyRenamed(earlier, later));
-      return checked;
-    },
     materializeCandidate: ports.materializeCandidate ?? (async (plan, candidate) => {
       if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return materializeProjectMethodCandidate(plan, candidate);
       const { ProjectMethodBatchPool } = await import('./projectMethodBatchPool');
@@ -318,66 +298,7 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
 }
 type ActiveProjectMethodKeepPorts = ProjectMethodKeepPorts & Required<Pick<ProjectMethodKeepPorts, 'materializeCandidate'>> & {
   readonly readSavedLooks: typeof readProjectMethods;
-  readonly onlyRenamed: (earlier: GeneralImageMethodVersion, later: GeneralImageMethodVersion) => Promise<boolean>;
 };
-
-/**
- * A saved version's digest covers its name, and a hand-built look also copies the name into its recipe's name, so a
- * rename alone is a newer version with another digest. Neither name reaches a draft's pixels. Digesting the later
- * definition under the earlier names reuses the one canonical form, so any other difference still reads as changed.
- */
-async function savedLookOnlyRenamed(earlier: GeneralImageMethodVersion, later: GeneralImageMethodVersion): Promise<boolean> {
-  const before = earlier.definition;
-  const after = later.definition;
-  const definition: GeneralImageMethodDefinition = before.schema === 'general-image-method-v6' && after.schema === 'general-image-method-v6'
-    ? { ...after, name: before.name, artifact: { ...after.artifact, recipe: { ...after.artifact.recipe, name: before.artifact.recipe.name } } }
-    : { ...after, name: before.name };
-  try { return await digestGeneralImageMethodDefinition(definition) === earlier.contentDigest; }
-  catch { return false; }
-}
-
-/** Keep's saved-look rule for one draft's look version; an `ordinal` times the read as that photo's Keep step. */
-async function savedLookRefusal(version: GeneralImageMethodVersion, projectId: string,
-  ports: Pick<ActiveProjectMethodKeepPorts, 'currentLookVersion' | 'readSavedLooks' | 'onlyRenamed'>, ordinal?: number,
-): Promise<ProjectMethodStaleLookReason | null> {
-  const timed = <T>(read: () => Promise<T>) => ordinal === undefined ? read() : measureProjectMethodTiming('keep.saved-look-read', read, ordinal);
-  let latestVersion: GeneralImageMethodVersion | null = null;
-  if (ports.currentLookVersion) {
-    latestVersion = await timed(() => ports.currentLookVersion!(projectId, version.methodId));
-  } else {
-    const stored = await timed(() => ports.readSavedLooks(projectId));
-    if (stored.status === 'corrupt') return 'look-unreadable';
-    if (stored.status === 'ready') {
-      for (const candidateVersion of stored.methods) {
-        if (candidateVersion.methodId === version.methodId
-          && (!latestVersion || candidateVersion.version > latestVersion.version)) {
-          latestVersion = candidateVersion;
-        }
-      }
-    }
-  }
-  // A newer saved version with other content means the person changed the look after this draft was made.
-  const changedSince = latestVersion !== null && latestVersion.methodId === version.methodId
-    && latestVersion.version > version.version && latestVersion.contentDigest !== version.contentDigest
-    && !await ports.onlyRenamed(version, latestVersion);
-  return changedSince || methodCapabilityBindingsSuperseded(version, latestVersion) ? 'look-changed' : null;
-}
-
-/**
- * Keep's look rule for a whole run, for a page that must not measure or count as ready the drafts Keep would refuse.
- * Every draft of a run shares its look version, so one answer covers them all: null when they may be kept, else the
- * cause Keep would name, or 'unavailable' when the run's plan cannot be read. It reads the saved looks once and
- * writes nothing. A look saved after it answers is still caught by Keep itself.
- */
-export async function projectMethodRunLookRefusal(plan: AutomationJobPlan,
-  readSavedLooks: typeof readProjectMethods = readProjectMethods): Promise<ProjectMethodStaleLookReason | 'unavailable' | null> {
-  let read: Awaited<ReturnType<typeof readProjectMethodPlan>>;
-  try { read = await readProjectMethodPlan(plan); }
-  catch { return 'unavailable'; }
-  try { await requireCurrentProjectLook(read.version); }
-  catch (error) { return error instanceof Error && error.message === COPY.staleLook ? 'editor-updated' : 'unavailable'; }
-  return savedLookRefusal(read.version, read.projectId, { readSavedLooks, onlyRenamed: savedLookOnlyRenamed });
-}
 
 async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMethodKeepPorts, selection: ProjectMethodKeepSelection,
   loadPlan: typeof readProjectMethodPlan, checkLook: (version: GeneralImageMethodVersion) => Promise<void>,
@@ -400,30 +321,44 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
     if (previous && previous.state !== 'undone') return previous.state === 'kept' ? 'already-kept' : 'uncertain';
     if (previous && selection === 'ready-only') return 'unavailable';
     if (version.definition.schema !== 'general-image-method-v6') return 'unavailable';
-    const refuseStale = (reason: ProjectMethodStaleLookReason) => {
-      ports.onStaleLook?.(ordinal, reason);
-      return 'stale-look' as const;
-    };
     try {
       await checkLook(version);
     } catch (error) {
-      if (error instanceof Error && error.message === COPY.staleLook) return refuseStale('editor-updated');
+      if (error instanceof Error && error.message === COPY.staleLook) return 'stale-look';
       return 'unavailable';
     }
-    const checkSavedLook = () => savedLookRefusal(version, projectId, ports, ordinal);
-    const beforeLock = prepared ? null : await checkSavedLook();
-    if (beforeLock) return refuseStale(beforeLock);
+    const checkSavedLook = async () => {
+      let latestVersion: GeneralImageMethodVersion | null = null;
+      if (ports.currentLookVersion) {
+        latestVersion = await measureProjectMethodTiming('keep.saved-look-read', () => ports.currentLookVersion!(projectId, version.methodId), ordinal);
+      } else {
+        const stored = await measureProjectMethodTiming('keep.saved-look-read', () => ports.readSavedLooks(projectId), ordinal);
+        if (stored.status === 'corrupt') return false;
+        if (stored.status === 'ready') {
+          for (const candidateVersion of stored.methods) {
+            if (candidateVersion.methodId === version.methodId
+              && (!latestVersion || candidateVersion.version > latestVersion.version)) {
+              latestVersion = candidateVersion;
+            }
+          }
+        }
+      }
+      return !methodCapabilityBindingsSuperseded(version, latestVersion);
+    };
+    if (!prepared && !await checkSavedLook()) return 'stale-look';
     return await withProjectPhotoWrite<ProjectMethodKeepOutcome>(projectId, target.documentRefId, async () => {
       let attempt: ProjectMethodKeepJournal | null = null;
       let startAttempted = false;
       let started = false;
-      let staleLook: ProjectMethodStaleLookReason | null = null;
-      let savedLookCheck: Promise<ProjectMethodStaleLookReason | null> | undefined;
+      let staleLook = false;
+      let savedLookCheck: Promise<boolean> | undefined;
       const admitPublication = async () => {
         if ((enterPublication && !await enterPublication()) || stopping()) return false;
         // An overlapping render can wait behind another Keep while the saved Look changes.
-        staleLook = prepared ? await (savedLookCheck ??= checkSavedLook()) : null;
-        if (staleLook) return false;
+        if (prepared && !await (savedLookCheck ??= checkSavedLook())) {
+          staleLook = true;
+          return false;
+        }
         return !stopping();
       };
       try {
@@ -471,7 +406,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
         const preparedPublication = detached ? await ports.publishPrepared?.({ ...request, rasterPayloadDigest }, project!, detached, start, admitPublication) : null;
         let publication = preparedPublication?.receipt;
         if (!publication) {
-          if (!await admitPublication()) return staleLook ? refuseStale(staleLook) : 'not-kept';
+          if (!await admitPublication()) return staleLook ? 'stale-look' : 'not-kept';
           if (!previous && detached?.staged) {
             await detached.staged.discard();
             const liveRefusal = await ports.refusePublication?.(project!, target, resultProfile, false);
@@ -545,7 +480,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
           () => ports.database.writeMethodKeepJournal(jobId, ordinal, journalIntent, journal))).status !== 'updated') return 'uncertain';
         return 'kept';
       } catch (error) {
-        if (staleLook) return refuseStale(staleLook);
+        if (staleLook) return 'stale-look';
         if (error instanceof ProjectMethodNotPublishedError) {
           if (error.quotaRefusal) {
             ports.onStorageRefusal?.(ordinal, error.quotaRefusal.message);

@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DialogButtons } from './dialogLayout';
+import { DialogButtons } from './dialogLayout';
 
 afterEach(cleanup);
 
@@ -74,11 +74,4 @@ it('keeps focus on the action when its reason clears', () => {
   view.rerender(<DialogButtons actionLabel="Apply" disabled={false} disabledReason="Open a photo first" onCancel={() => undefined} />);
   expect(screen.getByRole('button', { name: 'Apply' })).toBe(button);
   expect(document.activeElement).toBe(button);
-});
-
-describe('DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS', () => {
-  it('draws a refused (aria-disabled) quiet button like a disabled one, with no hover fill', () => {
-    for (const token of ['aria-disabled:opacity-50', 'aria-disabled:cursor-not-allowed', 'aria-disabled:hover:bg-transparent',
-      'aria-disabled:active:scale-100']) expect(DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS.split(' ')).toContain(token);
-  });
 });

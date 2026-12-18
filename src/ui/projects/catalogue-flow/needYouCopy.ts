@@ -29,43 +29,29 @@ export const NEED_YOU_REASON_COPY: Readonly<Record<NeedYouReasonKind, NeedYouRea
   'person-or-animal': { label: 'Person or animal', glyph: 'person' },
   'would-enlarge': { label: 'Too small', glyph: 'size' },
   'cropped-at-edge': { label: 'Touches the edge', glyph: 'edge' },
-  'framing-check': { label: 'Framing is off', glyph: 'edge' },
+  'framing-check': { label: 'Check framing', glyph: 'edge' },
   'background-check': { label: 'Old background shows', glyph: 'light' },
   'tone-check': { label: 'Detail could clip', glyph: 'light' },
   'output-size-check': { label: 'Wrong size', glyph: 'size' },
   'logo-overlap': { label: 'Logo overlaps product', glyph: 'logo' },
-  'logo-check': { label: 'Corner logo unclear', glyph: 'logo' },
+  'logo-check': { label: 'Check corner logo', glyph: 'logo' },
   'source-changed': { label: 'Edited since the run', glyph: 'changed' },
   'not-processed': { label: 'Not reached yet', glyph: 'changed' },
   'source-unreadable': { label: 'Couldn’t prepare', glyph: 'changed' },
   uncertain: { label: 'Interrupted while saving', glyph: 'changed' },
   'peer-busy': { label: 'Open in another tab', glyph: 'changed' },
   'storage-full': { label: 'No room left', glyph: 'changed' },
-  'capability-held': { label: 'Stopped part-way', glyph: 'changed' },
+  'capability-held': { label: 'Held by a step', glyph: 'changed' },
   'other-check': { label: 'Needs a look', glyph: 'changed' },
 };
 
 /** Copy for the project grid's pinned "need you" section and its per-reason group headers. */
 export const NEED_YOU_COPY = {
-  heading: (count: number) => count === 1 ? '1 needs you' : `${count} need you`,
+  heading: (count: number) => `${count} need you`,
   fixWithAsk: 'Fix with Ask',
   originals: (count: number) => `Use Originals (${count})`,
   leaveOut: (count: number) => `Leave Out (${count})`,
   fallbackReason: NEED_YOU_REASON_COPY['other-check'].label,
-  busyRefusal: 'Wait for the last choice to finish',
+  busyRefusal: 'Unavailable while a decision is being applied',
   groupActionsLabel: (reasonLabel: string) => `Actions for ${reasonLabel}`,
-  /** One reason's line: its label, then how many photos wait on it. */
-  reasonLine: (reasonLabel: string, count: number) => `${reasonLabel} · ${count}`,
-  /** The line for ready results the person took out of Keep themselves. */
-  setAside: (count: number) => `You set aside · ${count}`,
-  /** The set-aside line's name where no count belongs (its chevron, its buttons). */
-  setAsideLabel: 'You set aside',
-  putBack: 'Put Back',
-  moreReasons: (count: number) => count === 1 ? '1 More Reason' : `${count} More Reasons`,
-  showFewer: 'Show Fewer',
-  /** Closes the row while ready results exist: the photos above do not block Keep. */
-  theyWait: (ready: number) => `They wait. You can keep the ${ready} first.`,
-  showPhotos: (label: string) => `Show photos: ${label}`,
-  hidePhotos: (label: string) => `Hide photos: ${label}`,
-  moreThumbs: (count: number) => `+${count}`,
 } as const;

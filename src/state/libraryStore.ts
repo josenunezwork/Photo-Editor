@@ -635,22 +635,6 @@ export function projectSyncAuthorityProjection(
   return state.syncAuthorityByProjectId[projectId] === true ? 'enabled' : 'local-only';
 }
 
-/**
- * What this device keeps beside a project outside the library, removed when the person deletes the project for
- * good: Review's Holds and Not This One's set-asides (`projectMethodReviewHolds.ts`, by id and creation time), and
- * the watched folder's re-shot answers, written-file names and last visit (`away/reshot.ts`, `away/keptFiles.ts`,
- * `away/since.ts`, by id). Exact keys only, so no other project's data is touched. Never throws.
- */
-export function removeProjectDeviceLeftovers(project: Pick<LibraryProject, 'id' | 'createdAt'>): void {
-  const scoped = `${project.id}:${project.createdAt}`;
-  for (const key of [
-    `gimpshop.projectMethodReview.holds.v1:${scoped}`, `gimpshop.projectMethodReview.asides.v1:${scoped}`,
-    `gimpshop.reshot.v1:${project.id}`, `gimpshop.keptFiles.v1:${project.id}`, `gimpshop.projectLeftAt.v1:${project.id}`,
-  ]) {
-    try { globalThis.localStorage?.removeItem(key); } catch { /* Storage refused: the keys hold no pictures. */ }
-  }
-}
-
 // ── 4. Cache ordering and cross-tab refresh ──────────────────────────────────
 
 /** Newest-updated-first ordering, matching the `loadProjects` sort. */
@@ -1115,8 +1099,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       deleted = error.project;
     }
     if (deleted === null) return;
-    // Only here, the person's own permanent delete: never at the soft delete, which can be restored.
-    removeProjectDeviceLeftovers(deleted);
     const cleanup = pending;
     projectDeletionRevision += 1;
     set((state) => ({

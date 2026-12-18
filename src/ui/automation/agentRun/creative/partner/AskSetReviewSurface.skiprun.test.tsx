@@ -23,7 +23,6 @@ import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/general
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { AskSetReviewSurface } from './AskSetReviewSurface';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
-import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { useAskSetController } from './useAskSetController';
 
@@ -239,11 +238,9 @@ it('a skipped queued photo does not keep the toolbar on Stop after the run finis
     />,
   );
 
-  // The run is finished and Photo 1 is ready; the toolbar must offer Keep All, not stay stuck on Stop. Photo 1 is an
-  // image-engine result, kept from its own view, so Keep All sweeps nothing and the line under it says so.
+  // The run is finished and Photo 1 is ready to Keep; the toolbar must offer Keep All (1), not stay stuck on Stop.
   expect(screen.queryByRole('button', { name: COPY.stopPreparing })).toBeNull();
-  expect(screen.getByRole('button', { name: COPY.keepAll(0) })).toBeTruthy();
-  expect(screen.getByText(KEEP_JOIN_COPY.engineOpenEach)).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.keepAll(1) })).toBeTruthy();
 });
 
 it('withdrawing the only queued photo beside an open task shows no estimate and no Run', async () => {

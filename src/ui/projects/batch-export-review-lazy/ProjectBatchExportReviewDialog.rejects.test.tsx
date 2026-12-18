@@ -8,7 +8,6 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROJECT_BATCH_EXPORT_COPY as PROJECT_COPY } from '@/ui/projects/projectBatchExportCopy';
 
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
-import { EXPORT_RECORD_COPY as GAP } from './export-record/exportRecordCopy';
 import { ProjectBatchExportReviewDialog, type BatchExportScopeOption } from './ProjectBatchExportReviewDialog';
 
 const SCOPES = PROJECT_COPY.photoScopes;
@@ -74,7 +73,7 @@ it('leaves a stronger suggestion alone: the changed photos from the delivery bar
   expect(scopeBox().textContent).toContain(COPY.scopeOption(SCOPES.changed, 3));
 });
 
-it('offers to leave the unfinished photo out on the All except rejects default', () => {
+it('keeps the Export Only the Kept shortcut on the All except rejects default', () => {
   const [a, b, r] = [photo(0), photo(1), photo(2, 'reject')];
   const all = [a, b, r];
   render(
@@ -84,6 +83,6 @@ it('offers to leave the unfinished photo out on the All except rejects default',
     { wrapper: TooltipPrimitive.Provider },
   );
   expect(scopeBox().textContent).toContain(COPY.scopeOption(SCOPES['except-rejects'], 2));
-  expect(screen.getByText(GAP.unfinished(1))).toBeTruthy();
-  expect(screen.getByRole('button', { name: GAP.leaveOut(1) })).toBeTruthy();
+  expect(screen.getByText(COPY.unchangedPhotos(1))).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.exportOnlyKept(1) })).toBeTruthy();
 });

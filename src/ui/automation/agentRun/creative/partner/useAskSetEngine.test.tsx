@@ -315,16 +315,13 @@ it.each(['unchanged', 'changed', 'stopped', 'stopped-thumbnail', 'clarified', 'w
     for (const tile of result.current.view.tiles) {
       await act(() => result.current.markEnginePreviewPresented(tile.id, tile.afterUrl!, tile.enginePreviewCandidateId!));
     }
-    // Image-engine results never join Keep All: each is kept from its own view.
     await act(() => result.current.keepAll());
-    expect(publish).not.toHaveBeenCalled();
-    for (const tile of result.current.view.tiles) await act(() => result.current.keepTile(tile.id));
     expect(publish).toHaveBeenCalledTimes(2);
     expect(save.mock.calls.map(([, ref]) => ref.id)).toEqual([first.id, second.id]);
     expect(requestReply).toHaveBeenLastCalledWith('', false);
     expect(requestReply.mock.calls.flat()).not.toContain(COPY.noDraft);
-    expect(actionReply).toHaveBeenLastCalledWith(COPY.replyKeptSet(1, 1), false, expect.any(String),
-      [{ projectId: project.id, photoId: project.documents[1]!.id }]);
+    expect(actionReply).toHaveBeenLastCalledWith(COPY.replyKeptSet(2, 2), false, expect.any(String),
+      project.documents.map(photo => ({ projectId: project.id, photoId: photo.id })));
     expect(askSetProgress(result.current.view)).toBe(COPY.replyKeptSet(2, 2));
     return;
   }

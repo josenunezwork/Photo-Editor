@@ -156,8 +156,8 @@ export async function readProjectContextEvents(
       }
     }
   }
-  // Choices the person told the project to forget (in the retired What It Has Learned list) drop out here, for this
-  // Look only and only up to the time they forgot; the stored decisions, fixes, ledger and notes are never changed.
+  // Choices the person told the project to forget (What It Has Learned) drop out here, for this Look only and only up
+  // to the time they forgot; the stored decisions, fixes, ledger and notes themselves are never changed.
   const forgotten = (deps.forgotten ?? readContextForget)(project.id).filter(entry => entry.lookId === lookId);
   if (!forgotten.length) return events;
   return events.filter(event => !isForgotten(forgotten, lookId, normalizeHoldReason(event.reason), event.at));

@@ -66,17 +66,13 @@ export function endCatalogueKeepAll(projectId: string): void {
  * The one toast that closes a band run, from what the keep returned, whether Stop was pressed and the last reported
  * count. A stopped run counts what was reported kept, never the total. Null when there is nothing to say.
  */
-export function catalogueKeepAllEndToast(result: { readonly requested: number; readonly kept: number; readonly earlierLook?: number;
-  readonly editorUpdated?: number } | null, stopped: boolean,
+export function catalogueKeepAllEndToast(result: { readonly requested: number; readonly kept: number } | null, stopped: boolean,
   last: CatalogueKeepAllProgress | null): { readonly message: string; readonly tone: 'info' | 'error' } | null {
   if (!result) return { message: COPY.keepUnavailable, tone: 'error' };
   if (stopped && result.kept < result.requested) {
     const done = Math.min(last?.done ?? 0, result.kept);
     return { message: done > 0 ? COPY.keepStopped(done, result.requested) : COPY.keepStoppedNone, tone: 'info' };
   }
-  // Drafts Keep left because they were made with an earlier look or editor: news with the way back, not an error.
-  if (result.earlierLook) return { message: COPY.keptWithEarlierLook(result.kept, result.earlierLook), tone: 'info' };
-  if (result.editorUpdated) return { message: COPY.keptWithEarlierEditor(result.kept, result.editorUpdated), tone: 'info' };
   if (result.kept < result.requested) return { message: COPY.keptSome(result.kept, result.requested), tone: 'error' };
   return result.kept > 0 ? { message: COPY.keptAll(result.kept), tone: 'info' } : null;
 }

@@ -22,7 +22,7 @@ import {
 } from './AutomationJobCoordinatorProvider';
 import { canAutoResumeProjectMethod, runtimeWhenExecutionAvailable } from './AutomationJobCoordinatorProvider';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
-import { createRunPresence, DESKTOP_QUIT_ANSWERED_EVENT, DESKTOP_QUIT_WITHDRAWN_EVENT, runningHereProgress, runProgressTitle } from './AutomationJobCoordinatorProvider';
+import { createRunPresence, runningHereProgress, runProgressTitle } from './AutomationJobCoordinatorProvider';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
 
 function project(documents: LibraryProject['documents']): Pick<LibraryProject, 'documents'> {
@@ -885,26 +885,5 @@ describe('canAutoResumeProjectMethod', () => {
     const job = { ...s.job, batchSummary: { ...s.job.batchSummary!, nextOrdinal: 1, completed: 1 } } as AutomationJobRecord;
     expect(await canAutoResumeProjectMethod(job, async () => s.project)).toBe(true);
     expect(prompt.queryPermission).not.toHaveBeenCalled();
-  });
-});
-
-describe('createRunPresence and a desktop quit with work on', () => {
-  it('stops refusing the unload once the desktop Quit Anyway is answered, and refuses again once it is withdrawn', () => {
-    const target = new EventTarget();
-    const presence = createRunPresence({ wakeLock: { acquire: vi.fn(), release: vi.fn() }, document: { title: 'Photo' }, window: target as never });
-    presence.update(40);
-    const unload = () => {
-      const event = new Event('beforeunload', { cancelable: true });
-      target.dispatchEvent(event);
-      return event.defaultPrevented;
-    };
-    expect(unload()).toBe(true);
-    target.dispatchEvent(new Event(DESKTOP_QUIT_ANSWERED_EVENT));
-    expect(unload()).toBe(false);
-    target.dispatchEvent(new Event(DESKTOP_QUIT_WITHDRAWN_EVENT));
-    expect(unload()).toBe(true);
-    // The strings the desktop app dispatches (desktop/ may not import src/).
-    expect([DESKTOP_QUIT_ANSWERED_EVENT, DESKTOP_QUIT_WITHDRAWN_EVENT]).toEqual(['gimpshop-desktop-quit-answered', 'gimpshop-desktop-quit-withdrawn']);
-    presence.dispose();
   });
 });

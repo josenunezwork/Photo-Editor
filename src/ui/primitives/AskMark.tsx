@@ -15,9 +15,8 @@ export interface AskMarkProps {
   readonly tone?: 'ask' | 'current';
   readonly className?: string;
   /**
-   * Opt-in life, for the Ask launch control and the group board's line while photos are with the image engine.
-   * `engaged` (hover or focus on the control) turns the spark a quarter-eighth turn and twinkles two satellites once;
-   * `working` (Ask is busy elsewhere) makes it breathe.
+   * Opt-in life, for the Ask launch control only. `engaged` (hover or focus on the control) turns the spark a
+   * quarter-eighth turn and twinkles two satellites once; `working` (Ask is busy elsewhere) makes it breathe.
    * Under reduced motion nothing moves: the satellites simply stay lit while engaged or working.
    * `waiting` (a draft waits and Ask is not showing) holds one small satellite lit at the top right, and the spark
    * steps back to make room; `working` wins over it.

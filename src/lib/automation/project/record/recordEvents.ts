@@ -1,5 +1,5 @@
 /**
- * The append-only record of one project: twenty-four event types, the decoder that holds who may write each one, and
+ * The append-only record of one project: twenty event types, the decoder that holds who may write each one, and
  * the counts derived from "looked" events. The writer (`projectRecordDb.ts`) assigns `seq`, `at` and `installId`.
  */
 import type { Sha256Hex } from '@/lib/automation/core/digest';
@@ -8,12 +8,10 @@ import {
   CONTEXT_HOLD_REASONS, PHOTO_SCENE_BACKDROPS, isContextOutcomeKind,
   type ContextHoldReason, type ContextOutcomeKind, type PhotoSceneBackdrop,
 } from '@/lib/automation/project/context/contextTypes';
-import { EXPORT_EVENT_RULES, type ExportedPayloadV1, type ExportFinishedPayloadV1 } from './exportEvents';
 import type { ProjectRecordDb } from './projectRecordDb';
 import {
   RECORD_INSTALL_ID, isProjectKeyParts, isRecordCount, isRecordHash, isRecordText, isRecordTime, isRecordToken, type ProjectKeyV1,
 } from './recordPrimitives';
-import { ENGINE_SEND_EVENT_RULES, type SentPayloadV1, type SpentPayloadV1 } from './engineSendEvents';
 import { decodePhotoFeaturePredicate, type PhotoFeaturePredicateV1 } from './recordStores';
 import { MAX_APPLIED_FIXES } from './resultBasis';
 import { RESULT_CLASSES, type ResultClass } from './resultEvidence';
@@ -90,20 +88,12 @@ export type RecordEventV1 =
   | (RecordEventBase<'fix-lapsed'> & { readonly fixId: string; readonly cause: 'reshoot' | 'look-removed' })
   | (RecordEventBase<'look-changed'> & { readonly lookMethodId: string; readonly fromContentDigest: Sha256Hex | null; readonly toContentDigest: Sha256Hex })
   | (RecordEventBase<'look-scope-set'> & { readonly lookMethodId: string; readonly predicate: PhotoFeaturePredicateV1 | null })
-  /**
-   * One row per photo for a person's choice (`refId` set, `count` = photos in that one choice); the newest row for a
-   * photo and look decides. `use-the-look` is the way back from `leave`.
-   */
-  | (RecordEventBase<'left-alone-decided'> & { readonly lookMethodId: string; readonly count: number; readonly decision: 'leave' | 'suggest-a-look' | 'use-the-look' })
+  | (RecordEventBase<'left-alone-decided'> & { readonly lookMethodId: string; readonly count: number; readonly decision: 'leave' | 'suggest-a-look' })
   /** `folderDigest` is `recordDigest('folder', …)` of the watched folder's identity, never a path: a tick is per folder. */
   | (RecordEventBase<'autonomy-set'> & { readonly what: 'run-look-on-new-photos'; readonly folderDigest: Sha256Hex; readonly on: boolean })
   | (RecordEventBase<'draft-evicted'> & { readonly resultId: string; readonly outputDigest: Sha256Hex; readonly maskDigest: Sha256Hex | null; readonly bytesFreed: number })
   | (RecordEventBase<'draft-rebuilt'> & { readonly resultId: string; readonly same: boolean })
-  | (RecordEventBase<'legacy-copied'> & { readonly from: 'fix-ledger' | 'context-events' | 'export-ledger' | 'review-holds' | 'forget-list'; readonly rows: number })
-  | (RecordEventBase<'sent'> & SentPayloadV1)
-  | (RecordEventBase<'spent'> & SpentPayloadV1)
-  | (RecordEventBase<'exported'> & ExportedPayloadV1)
-  | (RecordEventBase<'export-finished'> & ExportFinishedPayloadV1);
+  | (RecordEventBase<'legacy-copied'> & { readonly from: 'fix-ledger' | 'context-events' | 'export-ledger' | 'review-holds' | 'forget-list'; readonly rows: number });
 
 export type RecordEventType = RecordEventV1['type'];
 type OmitFromEach<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -221,8 +211,8 @@ const EVENT_RULES: Readonly<Record<RecordEventType, EventRule>> = {
     valid: r => text(r.lookMethodId) && (r.predicate === null || decodePhotoFeaturePredicate(r.predicate) !== null),
   },
   'left-alone-decided': {
-    keys: ['lookMethodId', 'count', 'decision'], actors: PERSON, refId: 'any', jobId: 'null',
-    valid: r => text(r.lookMethodId) && isRecordCount(r.count, MAX_TARGETS) && oneOf(r.decision, 'leave', 'suggest-a-look', 'use-the-look'),
+    keys: ['lookMethodId', 'count', 'decision'], actors: PERSON, refId: 'null', jobId: 'null',
+    valid: r => text(r.lookMethodId) && isRecordCount(r.count, MAX_TARGETS) && oneOf(r.decision, 'leave', 'suggest-a-look'),
   },
   'autonomy-set': {
     keys: ['what', 'folderDigest', 'on'], actors: PERSON, refId: 'null', jobId: 'null',
@@ -239,8 +229,6 @@ const EVENT_RULES: Readonly<Record<RecordEventType, EventRule>> = {
     keys: ['from', 'rows'], actors: ['import'], refId: 'null', jobId: 'null',
     valid: r => oneOf(r.from, 'fix-ledger', 'context-events', 'export-ledger', 'review-holds', 'forget-list') && isRecordCount(r.rows, 100_000),
   },
-  ...ENGINE_SEND_EVENT_RULES,
-  ...EXPORT_EVENT_RULES,
 };
 
 const meets = (need: Need, value: unknown): boolean =>

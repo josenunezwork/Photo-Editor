@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir, totalmem } from 'node:os';
 import * as nodePath from 'node:path';
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, session, shell, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, type MenuItemConstructorOptions } from 'electron';
 
 import {
   createEmitter,
@@ -28,7 +28,6 @@ import {
   type LoadedSections,
 } from './ipcRouter';
 import { applyMemoryFlags } from './memoryFlags';
-import { aliveReason, closeAction, hiddenNotice, quitSheet, type AliveReason, type UnloadKind } from './stayAlive';
 import {
   APP_ENTRY_URL,
   APP_SCHEME,
@@ -127,15 +126,6 @@ export function openSettingsScript(): string {
   return `window.dispatchEvent(new Event('${OPEN_SETTINGS_EVENT}')); true`;
 }
 
-/** The window events the page's run presence listens for (the same strings as in src/automationRuntime/AutomationJobCoordinatorProvider.tsx). */
-export const QUIT_ANSWERED_EVENT = 'gimpshop-desktop-quit-answered';
-export const QUIT_WITHDRAWN_EVENT = 'gimpshop-desktop-quit-withdrawn';
-
-/** A fixed script, no input: tells the page the work sheet's Quit Anyway was chosen, or taken back. */
-export function quitAnswerScript(answered: boolean): string {
-  return `window.dispatchEvent(new Event('${answered ? QUIT_ANSWERED_EVENT : QUIT_WITHDRAWN_EVENT}')); true`;
-}
-
 /**
  * The View menu. Not Electron's `viewMenu` role: that adds Reload (which an unsaved page refuses) and
  * the zoom items, whose Cmd+= / Cmd+- / Cmd+0 belong to the canvas. Reload and the developer tools
@@ -187,90 +177,47 @@ if (!app.requestSingleInstanceLock()) {
   void run();
 }
 
-export { unsavedChangesMessage, type UnloadKind } from './stayAlive';
+/** What the person is about to lose unsaved edits to. */
+export type UnloadKind = 'quit' | 'close' | 'reload';
 
-/**
- * Asks before an unsaved page is unloaded, and before a quit while photos are being worked on. The
- * page's `beforeunload` refuses whenever a tab has unsaved work or a run is working, and without a
- * `will-prevent-unload` handler Electron cancels the quit, close or reload silently.
- *
- * `beforeQuit` runs first on every quit. With work on (`reason()` is `work`) it shows the work sheet
- * itself, so a hold the page does not also refuse unload for is asked about too: Cancel prevents the
- * quit and leaves nothing marked. On Quit Anyway it tells the page (`answerPage`), whose run then stops
- * refusing the unload, and quits again (`quit`). A refusal that still comes is for unsaved edits (or from
- * a page that could not be told), so it gets the same unsaved-changes sheet as a quit with no work on:
- * Quit Anyway, or Cancel to go back and save. `windowClose` records a close; `willPreventUnload` shows
- * one sheet and lets the unload go ahead only on "… Anyway". A Cancel clears every mark and takes the
- * answer back from the page, so a later close is asked about as a close and is hidden again while work is on.
- */
-export function createUnloadGuard(deps: {
-  confirm: (kind: UnloadKind, reason: AliveReason | null) => boolean;
-  reason?: () => AliveReason | null;
-  /** Tells the page the work sheet was answered (true) or that the quit was cancelled (false). */
-  answerPage?: (answered: boolean) => Promise<unknown>;
-  quit?: () => void;
-}): {
-  beforeQuit: (event?: { preventDefault: () => void }) => void;
-  windowClose: () => void;
-  willPreventUnload: (event: { preventDefault: () => void }) => void;
-  isQuitting: () => boolean;
+/** The native warning for an unsaved page. Cancel is the default and the Escape answer. */
+export function unsavedChangesMessage(kind: UnloadKind): {
+  type: 'warning'; message: string; detail: string; buttons: string[]; defaultId: number; cancelId: number;
 } {
-  let quitting = false;
-  let closing = false;
-  let workQuitConfirmed = false;
-  const reason = (): AliveReason | null => deps.reason?.() ?? null;
+  const verb = kind === 'quit' ? 'Quit' : kind === 'close' ? 'Close' : 'Reload';
   return {
-    beforeQuit: (event) => {
-      if (quitting) return;
-      if (reason() === 'work' && !workQuitConfirmed) {
-        if (!deps.confirm('quit', 'work')) { event?.preventDefault(); return; }
-        workQuitConfirmed = true;
-        const { answerPage, quit } = deps;
-        if (answerPage && quit) {
-          // The page hears the answer before any window is asked to unload; the second quit skips this sheet.
-          event?.preventDefault();
-          void answerPage(true).catch(() => undefined).then(() => { quit(); });
-          return;
-        }
-      }
-      quitting = true;
-    },
-    windowClose: () => { closing = true; },
-    willPreventUnload: (event) => {
-      const kind: UnloadKind = quitting ? 'quit' : closing ? 'close' : 'reload';
-      closing = false;
-      // After the work sheet, a refusal is for unsaved edits: the sheet a quit with no work on shows.
-      if (deps.confirm(kind, kind === 'quit' && workQuitConfirmed ? null : reason())) { event.preventDefault(); return; }
-      quitting = false;
-      if (workQuitConfirmed) void deps.answerPage?.(false).catch(() => undefined);
-      workQuitConfirmed = false;
-    },
-    isQuitting: () => quitting,
+    type: 'warning',
+    message: 'You have unsaved changes',
+    detail: `If you ${verb.toLowerCase()} now, your unsaved edits are lost.`,
+    buttons: [`${verb} Anyway`, 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
   };
 }
 
 /**
- * The app window's `close` listener. While a run works or a folder is watched, and the app is not
- * quitting, the close is cancelled and the window hides; the first hide in a launch shows one notice.
- * Anything else is a close as before, recorded for the unload sheet.
+ * Asks before an unsaved page is unloaded. The page's `beforeunload` refuses whenever a tab has
+ * unsaved work, and without a `will-prevent-unload` handler Electron cancels the quit, close or
+ * reload silently. `beforeQuit` and `windowClose` record what is being asked for; `willPreventUnload`
+ * shows one sheet and lets the unload go ahead only on "… Anyway". A Cancel clears both marks, so a
+ * later close is asked about as a close.
  */
-export function createWindowCloseHandler(deps: {
-  reason: () => AliveReason | null;
-  isQuitting: () => boolean;
-  hide: () => void;
-  notify: (reason: AliveReason) => void;
+export function createUnloadGuard(deps: { confirm: (kind: UnloadKind) => boolean }): {
+  beforeQuit: () => void;
   windowClose: () => void;
-}): (event: { preventDefault: () => void }) => void {
-  let noticeShown = false;
-  return (event) => {
-    const reason = deps.reason();
-    if (reason !== null && closeAction({ reason, quitting: deps.isQuitting() }) === 'hide') {
-      event.preventDefault();
-      deps.hide();
-      if (!noticeShown) { noticeShown = true; deps.notify(reason); }
-      return;
-    }
-    deps.windowClose();
+  willPreventUnload: (event: { preventDefault: () => void }) => void;
+} {
+  let quitting = false;
+  let closing = false;
+  return {
+    beforeQuit: () => { quitting = true; },
+    windowClose: () => { closing = true; },
+    willPreventUnload: (event) => {
+      const kind: UnloadKind = quitting ? 'quit' : closing ? 'close' : 'reload';
+      closing = false;
+      if (deps.confirm(kind)) { event.preventDefault(); return; }
+      quitting = false;
+    },
   };
 }
 
@@ -430,24 +377,14 @@ async function run(): Promise<void> {
     handle: (channel, listener) => ipcMain.handle(channel, (event, payload: unknown) => listener(event as unknown as InvokeEventLike, payload)),
   }, route);
 
-  const keptAliveBy = (): AliveReason | null => aliveReason(sections.sections.values());
   const unloadGuard = createUnloadGuard({
-    reason: keptAliveBy,
-    answerPage: async (answered) => {
-      const target = window;
-      if (target === null || target.isDestroyed()) return;
-      await target.webContents.executeJavaScript(quitAnswerScript(answered), true);
-    },
-    quit: () => app.quit(),
-    confirm: (kind, reason) => {
-      const options = quitSheet({ reason, kind });
+    confirm: (kind) => {
+      const options = unsavedChangesMessage(kind);
       const parent = window !== null && !window.isDestroyed() ? window : null;
-      // A sheet hangs off its window, so a hidden window is shown first.
-      if (parent !== null && !isSmoke) showHiddenWindow(parent);
       return (parent === null ? dialog.showMessageBoxSync(options) : dialog.showMessageBoxSync(parent, options)) === 0;
     },
   });
-  app.on('before-quit', (event: { preventDefault: () => void }) => unloadGuard.beforeQuit(event));
+  app.on('before-quit', () => unloadGuard.beforeQuit());
   app.on('will-quit', createStopThenQuitHandler({
     stop: async () => { await stopSectionsWithin(sections, { onHung: name => process.stderr.write(`desktop: section ${name} did not stop in time; quitting without it\n`) }); },
     hideWindows: () => { for (const open of BrowserWindow.getAllWindows()) open.hide(); },
@@ -481,28 +418,7 @@ async function run(): Promise<void> {
     }),
   });
   if (!isSmoke) window.once('ready-to-show', () => window?.show());
-  let hiddenNoticeShown = null as InstanceType<typeof Notification> | null;
-  window.on('close', createWindowCloseHandler({
-    reason: keptAliveBy,
-    isQuitting: unloadGuard.isQuitting,
-    hide: () => {
-      const target = window;
-      if (target === null || target.isDestroyed()) return;
-      // A full-screen window hidden in place leaves a black Space behind; leave full screen first.
-      if (!target.isFullScreen()) { target.hide(); return; }
-      target.once('leave-full-screen', () => { if (!target.isDestroyed()) target.hide(); });
-      target.setFullScreen(false);
-    },
-    notify: (reason) => {
-      if (isSmoke || !Notification.isSupported()) return;
-      const folderName = [...sections.sections.values()].map(section => section.watchedFolderName?.() ?? null).find(name => name !== null) ?? null;
-      // Kept in a variable so the notice is not collected before its click arrives.
-      hiddenNoticeShown = new Notification(hiddenNotice(reason, folderName));
-      hiddenNoticeShown.on('click', () => { showHiddenWindow(window); window?.focus(); });
-      hiddenNoticeShown.show();
-    },
-    windowClose: () => unloadGuard.windowClose(),
-  }));
+  window.on('close', () => unloadGuard.windowClose());
   window.webContents.on('will-prevent-unload', event => unloadGuard.willPreventUnload(event));
   Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(() => {
     const target = window;

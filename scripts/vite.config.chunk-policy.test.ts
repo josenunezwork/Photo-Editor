@@ -1350,9 +1350,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/workingInputProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/workingInputTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/guards.ts': ['worker-codec-core', 'AutomationRoot'],
-  'src/lib/automation/project/record/engineSendEvents.ts': ['agent-leaf', 'project-record'],
-  'src/lib/automation/project/record/recordPrimitives.ts': ['agent-leaf', 'project-record'],
-  'src/lib/automation/project/record/sampleOrder.ts': ['agent-leaf', 'project-record'],
   'src/lib/automation/provider/agentBrowserProviderTurn.ts': ['agent-provider', 'agent-run'],
   'src/lib/automation/provider/boundedJsonResponse.ts': ['agent-provider', 'agent-run'],
   'src/lib/automation/provider/geminiNodeTransport.ts': ['agent-provider', 'agent-run'],
@@ -1497,11 +1494,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/demonstration/demonstrationRangeCopy.ts': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy.ts': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/demonstration/useDemonstrationForeground.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/group-engine/GroupEngineCard.tsx': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/group-engine/groupEngineCopy.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/group-engine/groupEngineFacts.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/group-engine/groupEngineSetPort.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/group-engine/useGroupEngineRun.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/host/AskProjectExport.tsx': ['agent-ask-export', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/host/askProjectExportFile.ts': ['agent-ask-export', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/host/askProjectLookPort.ts': ['agent-leaf', 'agent-run'],
@@ -2675,67 +2667,5 @@ describe('first-use routing of the recorded-automation surface and Brand Kits', 
 
   it('keeps the project menu copy precached, since the project page imports it statically', () => {
     expect(manualChunkForPinnedSource('/repo/src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts')).toBeUndefined();
-  });
-});
-
-// Pure record shapes the image-engine group in Ask reads statically; the record database is never among them.
-const ASK_READS_RECORD_SHAPES: ReadonlySet<string> = new Set(['engineSendEvents.ts', 'recordPrimitives.ts', 'sampleOrder.ts']
-  .map(file => `src/lib/automation/project/record/${file}`));
-
-describe('project record and the project page sections of wave 1', () => {
-  const recordFiles = readdirSync(resolve(import.meta.dirname, '..', 'src/lib/automation/project/record'))
-    .filter(file => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file)).map(file => `src/lib/automation/project/record/${file}`);
-  const pageSections = ['RunDetails.tsx', 'runDetailsModel.ts', 'runDetailsCopy.ts', 'LeftAloneLine.tsx', 'leftAloneCopy.ts']
-    .map(file => `src/ui/projects/catalogue-flow/${file}`);
-
-  it('keeps every record file in its own on-demand chunk and the five sections with project-methods, out of Ask and the install', () => {
-    expect(recordFiles.length).toBeGreaterThan(10);
-    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
-      for (const path of recordFiles) {
-        expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe(ASK_READS_RECORD_SHAPES.has(path) ? 'agent-leaf' : 'project-record');
-      }
-      for (const path of pageSections) expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe('project-methods');
-    }
-    // Both roots are emitted where the precache filter leaves them out (the project-methods roots' own test proves it).
-    expect(emittedChunkFileName('project-record')).toBe(emittedChunkFileName('project-photo-prep'));
-    expect(emittedChunkFileName('project-record')).not.toMatch(/^assets\//);
-    expect(emittedChunkFileName('project-methods')).not.toMatch(/^assets\//);
-  });
-});
-
-describe('the project page sections of wave 2', () => {
-  const lazy = ['FirstRow.tsx', 'ResultWalk.tsx', 'lookRecorder.ts', 'lookTimer.ts', 'walkRasters.ts', 'SpotCheckCounts.tsx', 'spotCheckTally.ts', 'spotCheckCopy.ts']
-    .map(file => `src/ui/projects/first-row/${file}`);
-  // The page imports these statically; pinned to an on-demand chunk they would put it on the page's first paint.
-  const pageStatic = ['useFirstRow.ts', 'firstRowCopy.ts', 'useSetAside.ts', 'setAside.ts', 'setAsideCopy.ts', 'NotThisOne.tsx',
-    'useSpotCheckCounts.ts', 'walkOrder.ts', 'resultWalkCopy.ts'].map(file => `src/ui/projects/first-row/${file}`);
-
-  it('keeps the lazily reached first-row files with project-methods and leaves the page-static ones unpinned', () => {
-    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
-      for (const path of lazy) expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe('project-methods');
-      for (const path of pageStatic) expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBeUndefined();
-    }
-  });
-});
-
-describe('the project page sections of waves 3 and 4', () => {
-  it('pins Remember this and the look-version notes to project-methods and leaves the page hooks unpinned', () => {
-    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
-      for (const path of ['src/ui/projects/remember/RememberLine.tsx', 'src/ui/projects/remember/forgetRuntime.ts',
-        'src/ui/projects/look-versions/LookChangeLine.tsx', 'src/ui/projects/group-engine/GroupEngineBoardLine.tsx']) {
-        expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe('project-methods');
-      }
-      for (const path of ['src/ui/projects/useRememberedChoices.ts', 'src/ui/projects/usualChoiceOrder.ts', 'src/ui/projects/group-engine/groupEngineBoard.ts']) {
-        expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBeUndefined();
-      }
-    }
-  });
-
-  it('keeps the image-engine group with the Ask set and the record database out of it', () => {
-    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
-      expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/group-engine/GroupEngineCard.tsx', mode)).toBe('agent-ask-set');
-      expect(manualChunkForPinnedSource('/project/src/lib/automation/project/record/projectRecordDb.ts', mode)).toBe('project-record');
-      expect(manualChunkForPinnedSource('/project/src/lib/automation/project/groupEngine/groupSendRecord.ts', mode)).toBe('agent-leaf');
-    }
   });
 });

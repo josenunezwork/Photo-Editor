@@ -5,7 +5,7 @@ import { createProjectMethodReader, deleteProjectMethod, listProjectMethods, rea
 import { sampleTestProof, sampleTestVersion } from './methodSampleTestFixtures';
 import { editMethodVersion, methodVersionView } from './methodVersionModel';
 import { runMethodSampleTrial, type MethodSampleProof } from './methodSampleProof';
-import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion } from './methodTypes';
+import type { GeneralImageMethodVersion } from './methodTypes';
 import { METHOD_MODEL_COPY } from './methodModelCopy';
 import { digestGeneralImageMethodDefinition } from './methodProtocol';
 import { buildMethodCapabilityBindingFromSaved } from './methodRecipeProtocol';
@@ -85,9 +85,7 @@ it('requires a local proof even if an old single-sample evidence envelope is sup
 it('creates separately proven successor versions, prunes only the oldest unreferenced version, and respects protected versions', async () => {
   const first = await sampleTestVersion(), history: GeneralImageMethodVersion[] = [];
   let version = first;
-  const limit = GENERAL_IMAGE_METHOD_LIMITS.projectVersions;
-  const numbers = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index);
-  for (let index = 0; index < limit; index++) {
+  for (let index = 0; index < 3; index++) {
     const { context, proof } = await sampleTestProof(version);
     const list = await ready(), before = await rows();
     expect(await saveProjectRecipeMethod('project', list.fence, context, proof, () => true)).toEqual({ status: 'saved' });
@@ -96,25 +94,23 @@ it('creates separately proven successor versions, prunes only the oldest unrefer
     expect(after.filter(row => before.some(b => JSON.stringify(b) === JSON.stringify(row)))).toHaveLength(before.length);
     expect((await methodVersionView(context, proof, history)).canSave).toBe(false);
     expect((await methodVersionView(context, proof, history)).saved).toBe(true);
-    const next = await editMethodVersion(version, history, { parameters: { margin: 0.101 + index * 0.003 } });
+    const next = await editMethodVersion(version, history, { parameters: { margin: 0.11 + index * 0.01 } });
     if (!next) throw new Error('Missing successor');
     expect(next.parentDigest).toBe(version.contentDigest);
     version = next;
   }
-  expect((await ready()).methods.map(v => v.version).sort((a, b) => a - b)).toEqual(numbers(1, limit));
+  expect((await ready()).methods.map(v => v.version).sort()).toEqual([1, 2, 3]);
 
-  // Saving the next version when the caller says none is in use prunes v1 and retains the rest.
+  // Saving v4 when v1..v3 are unreferenced prunes v1 and retains [2, 3, 4].
   const v4Proof = await sampleTestProof(version);
   expect((await methodVersionView(v4Proof.context, v4Proof.proof, history)).canSave).toBe(true);
-  expect(await saveProjectRecipeMethod('project', (await ready()).fence, v4Proof.context, v4Proof.proof, () => true, {
-    protectedContentDigests: [],
-  })).toEqual({ status: 'saved' });
+  expect(await saveProjectRecipeMethod('project', (await ready()).fence, v4Proof.context, v4Proof.proof, () => true)).toEqual({ status: 'saved' });
   const afterV4 = (await ready()).methods.slice().sort((a, b) => a.version - b.version);
-  expect(afterV4.map(v => v.version)).toEqual(numbers(2, limit + 1));
+  expect(afterV4.map(v => v.version)).toEqual([2, 3, 4]);
   const v2 = afterV4[0]!;
-  const v4 = afterV4.at(-1)!;
+  const v4 = afterV4[2]!;
 
-  // Saving the next while v2 is protected (e.g. referenced by a staged job or kept photo Undo) skips v2 and prunes v3.
+  // Saving v5 while v2 is protected (e.g. referenced by a staged job or kept photo Undo) skips v2 and prunes v3, retaining [2, 4, 5].
   const v5 = await editMethodVersion(v4, afterV4, { parameters: { margin: 0.15 } });
   if (!v5) throw new Error('Missing v5');
   const v5Proof = await sampleTestProof(v5);
@@ -123,21 +119,21 @@ it('creates separately proven successor versions, prunes only the oldest unrefer
     protectedContentDigests: [v2.contentDigest],
   })).toEqual({ status: 'saved' });
   const afterV5 = (await ready()).methods.slice().sort((a, b) => a.version - b.version);
-  expect(afterV5.map(v => v.version)).toEqual([2, ...numbers(4, limit + 2)]);
-  const v5Saved = afterV5.at(-1)!;
+  expect(afterV5.map(v => v.version)).toEqual([2, 4, 5]);
+  const v5Saved = afterV5[2]!;
 
-  // Saving the next when every other stored version is protected (and the newest is parentDigest) fails closed with quota and deletes nothing.
+  // Saving v6 when BOTH v2 and v4 are protected (and v5 is parentDigest) fails closed with quota and deletes nothing.
   const v6 = await editMethodVersion(v5Saved, afterV5, { parameters: { margin: 0.16 } });
   if (!v6) throw new Error('Missing v6');
   const v6Proof = await sampleTestProof(v6);
-  const allProtected = afterV5.slice(0, -1).map(v => v.contentDigest);
+  const allProtected = [v2.contentDigest, v4.contentDigest];
   const v6View = await methodVersionView(v6Proof.context, v6Proof.proof, afterV5, { protectedContentDigests: allProtected });
   expect(v6View.canSave).toBe(false);
   expect(v6View.message).toBe(METHOD_MODEL_COPY.versionLimit);
   expect(await saveProjectRecipeMethod('project', (await ready()).fence, v6Proof.context, v6Proof.proof, () => true, {
     protectedContentDigests: allProtected,
   })).toEqual({ status: 'quota' });
-  expect((await ready()).methods.map(v => v.version).sort((a, b) => a - b)).toEqual(afterV5.map(v => v.version));
+  expect((await ready()).methods.map(v => v.version).sort()).toEqual([2, 4, 5]);
 
   const { context } = await sampleTestProof(first);
   expect((await methodVersionView(context, null, history)).message).toBe(METHOD_MODEL_COPY.needsProof);

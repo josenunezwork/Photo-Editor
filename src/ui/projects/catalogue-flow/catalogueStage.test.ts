@@ -42,7 +42,7 @@ describe('catalogueStage: one stage, one primary', () => {
     ['live run', { waiting: live }, 'running', 'stop', COPY.runCount(3, 11)],
     ['ready unkept, held drafts only', { waiting: ready }, 'ready', undefined, ready.label],
     ['needs a check', { waiting: checks, withLook: 8 }, 'checking', 'waiting', checks.label],
-    ['all settled and not exported', { withLook: 11 }, 'settled', 'export', COPY.settled(11)],
+    ['all settled and not exported', { withLook: 11 }, 'settled', 'export', COPY.settled(14)],
     ['exported with changes since', { withLook: 11, delivery: { ...current, changed: 3 } }, 'changed-since-export', 'export-changed', COPY.changedSince(3)],
     ['exported and current', { withLook: 11, delivery: current }, 'delivered', 'export', COPY.lastExport('Just now', current.summary)],
     ['exporting', { withLook: 11, exportRun: { pending: true, stopping: false, label: '3 of 8 photos processed', problem: false } }, 'exporting', 'stop-export', '3 of 8 photos processed'],

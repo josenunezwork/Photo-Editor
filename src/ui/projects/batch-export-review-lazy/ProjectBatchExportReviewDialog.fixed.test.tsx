@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BATCH_EXPORT_SETTINGS_STORAGE_KEY } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROJECT_BATCH_EXPORT_COPY as PROJECT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
-import { EXPORT_RECORD_COPY as GAP } from './export-record/exportRecordCopy';
 import { ProjectBatchExportReviewDialog, type ProjectBatchExportReviewDialogProps } from './ProjectBatchExportReviewDialog';
 
 const photo = (id: string): LibraryDocumentRef => ({
@@ -53,7 +52,7 @@ describe('fixed photos in the kept-look export', () => {
     const empty = renderLookExport({ fixedPhotoIds: new Set() });
     expect(screen.getByRole('dialog').textContent).toBe(before);
     expect(fixedCheckbox(0)).toBeNull();
-    expect(document.body.textContent).toContain(GAP.notInExport(4));
+    expect(document.body.textContent).toContain(COPY.keptLeftOut(2, 1, 1));
     await userEvent.setup().click(screen.getByRole('button', { name: COPY.confirm(2) }));
     expect(empty.onConfirm.mock.calls).toEqual(without.onConfirm.mock.calls);
     expect(empty.onConfirm.mock.calls[0]?.[0].documents).toEqual(universe.slice(0, 2));
@@ -62,7 +61,7 @@ describe('fixed photos in the kept-look export', () => {
   it('includes fixed photos by default after the kept photos', async () => {
     const { onConfirm } = renderLookExport({ fixedPhotoIds: fixed });
     expect(fixedCheckbox(2)?.checked).toBe(true);
-    expect(document.body.textContent).toContain(GAP.notInExport(2));
+    expect(document.body.textContent).toContain(COPY.keptLeftOut(2, 1, 1));
     expect(document.body.textContent).not.toContain('you fixed are turned off');
     await userEvent.setup().click(screen.getByRole('button', { name: COPY.zip(4) }));
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
@@ -74,10 +73,7 @@ describe('fixed photos in the kept-look export', () => {
     const { onConfirm } = renderLookExport({ fixedPhotoIds: fixed });
     const user = userEvent.setup();
     await user.click(fixedCheckbox(2)!);
-    expect(document.body.textContent).toContain(GAP.notInExport(4));
-    await user.click(screen.getByRole('button', { name: GAP.show }));
-    expect(within(document.querySelector<HTMLElement>('[data-batch-export-gap-line="not-in-export"]')!).getAllByRole('group').map(group => group.textContent))
-      .toEqual(['Need you · 1n1.png', 'Ready, not kept · 1r1.png', 'Not chosen · 2f1.pngf2.png']);
+    expect(document.body.textContent).toContain(COPY.keptLeftOut(2, 1, 1, 2));
     await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documents: universe.slice(0, 2) }));
   });
