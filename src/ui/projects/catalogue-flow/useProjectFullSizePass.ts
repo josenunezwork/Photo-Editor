@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectMethodReviewIsLive } from '@/ui/projects/projectMethodReviewModel';
 import type { FullSizePassPorts } from '@/ui/projects/project-methods-lazy/projectMethodFullSizePass';
 
@@ -39,6 +40,7 @@ export interface ProjectFullSizePassOptions {
 }
 
 const noSubscription = () => () => undefined;
+const NO_ORDINALS: ReadonlySet<number> = new Set();
 
 /**
  * Runs the full-size pass for a finished review-draft run while the page is mounted. The pass and its ports load
@@ -107,17 +109,27 @@ export function useProjectFullSizePass(project: LibraryProject, job: AutomationJ
   const state = useSyncExternalStore(pass?.subscribeFullSizePass ?? noSubscription,
     () => (jobId && pass?.fullSizePassState(jobId)) || null);
 
+  // A draft the pass moved to "need you" changed only the stored job; the jobs store does not hear of that write by
+  // itself (its peer hint goes to other tabs), so the grid, band and Need You would show it ready until something
+  // else refreshed. One refresh per newly failed draft brings it to Need You at once.
+  const failedKey = state ? [...state.failedOrdinals ?? []].sort((a, b) => a - b).join(',') : '';
+  useEffect(() => {
+    if (failedKey) void useAutomationJobsStore.getState().refresh().catch(() => undefined);
+  }, [failedKey]);
+
   return useMemo(() => {
     const passedOrdinals = new Set(readyOrdinals.filter(ordinal => state?.passed.has(ordinal)));
     // Only an ended walk gives up on a draft; while it walks, a draft it has not answered still reads as working.
     const unmeasured = new Set(state && !state.working ? readyOrdinals.filter(ordinal => state.unmeasured.has(ordinal) && !passedOrdinals.has(ordinal)) : []);
+    // Moved to "need you" by the pass, still listed ready until the jobs refresh lands: neither working nor keepable.
+    const failed = state?.failedOrdinals ?? NO_ORDINALS;
     const targets = job?.plan.projectMethod?.targets;
     const pendingPhotoIds = new Set<string>();
     const unmeasuredPhotoIds = new Set<string>();
     if (jobId) {
       for (const ordinal of readyOrdinals) {
         const refId = targets?.[ordinal]?.documentRefId;
-        if (!refId || passedOrdinals.has(ordinal)) continue;
+        if (!refId || passedOrdinals.has(ordinal) || failed.has(ordinal)) continue;
         (unmeasured.has(ordinal) ? unmeasuredPhotoIds : pendingPhotoIds).add(refId);
       }
     }

@@ -72,7 +72,7 @@ describe('startFullSizePass', () => {
     await finished(job.id);
     const state = fullSizePassState(job.id)!;
     expect([...state.passed].sort((a, b) => a - b)).toEqual([0, 1, 2, 4, 5, 6, 8, 9]);
-    expect(state).toMatchObject({ failed: 2, left: 0, working: false });
+    expect(state).toMatchObject({ failed: 2, failedOrdinals: new Set([3, 7]), left: 0, working: false });
     expect(p.recordFailed.mock.calls.map(call => [call[2], call[3], call[4]])).toEqual([
       [3, 'digest-3', { planDigest: 'plan', failures: ['failure-3'] }],
       [7, 'digest-7', { planDigest: 'plan', failures: ['failure-7'] }],
@@ -295,7 +295,7 @@ describe('startFullSizePass', () => {
     };
     walk(fullSizePassState(job.id));
     expect(typedArrays).toEqual([]);
-    expect(fullSizePassState(job.id)).toEqual({ jobId: job.id, passed: new Set([0, 1]), unmeasured: new Set(), failed: 0, left: 0, working: false });
+    expect(fullSizePassState(job.id)).toEqual({ jobId: job.id, passed: new Set([0, 1]), unmeasured: new Set(), failedOrdinals: new Set(), failed: 0, left: 0, working: false });
   });
 
   it('stop aborts the photo in flight and calls no port afterwards', async () => {

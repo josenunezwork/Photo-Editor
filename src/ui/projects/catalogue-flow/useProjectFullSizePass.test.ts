@@ -22,6 +22,9 @@ vi.mock('@/ui/projects/project-methods-lazy/projectMethodFullSizePass', () => ({
   subscribeFullSizePass: (listener: () => void) => { fake.listeners.add(listener); return () => { fake.listeners.delete(listener); }; },
 }));
 
+const refresh = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('@/state/automationJobsStore', () => ({ useAutomationJobsStore: { getState: () => ({ refresh }) } }));
+
 const { useProjectFullSizePass } = await import('./useProjectFullSizePass');
 
 const project = { id: 'project-1' } as LibraryProject;
@@ -30,14 +33,16 @@ const job = (status = 'succeeded', reviewDrafts = true) => ({
   plan: { projectMethod: { targets: [0, 1, 2, 3].map(n => ({ documentRefId: `ref-${n}` })), ...(reviewDrafts ? { reviewDrafts: true } : {}) } },
 }) as unknown as AutomationJobRecord;
 const recordPorts = { recordPassed: vi.fn(async () => undefined), measuredBefore: vi.fn(async () => new Set<number>()) };
-const passed = (ordinals: number[], unmeasured: number[] = [], working = true): FullSizePassState =>
-  ({ jobId: 'job-1', passed: new Set(ordinals), unmeasured: new Set(unmeasured), failed: 0, left: 4 - ordinals.length, working });
+const passed = (ordinals: number[], unmeasured: number[] = [], working = true, failed: number[] = []): FullSizePassState =>
+  ({ jobId: 'job-1', passed: new Set(ordinals), unmeasured: new Set(unmeasured), failedOrdinals: new Set(failed), failed: failed.length,
+    left: 4 - ordinals.length - failed.length, working });
 
 afterEach(() => {
   cleanup();
   fake.state.current = null;
   fake.start.mockClear();
   fake.dispose.mockClear();
+  refresh.mockClear();
 });
 
 describe('useProjectFullSizePass', () => {
@@ -96,6 +101,21 @@ describe('useProjectFullSizePass', () => {
     expect(result.current.pendingPhotoIds).toEqual(new Set());
     expect(result.current.unmeasuredPhotoIds).toEqual(new Set(['ref-2']));
     expect(result.current.keepAllOrdinals).toEqual(new Set([0, 1, 2, 3]));
+  });
+
+  it('never leaves a draft the pass moved to "need you" reading as working, and refreshes the jobs at once', async () => {
+    // The walk has ended: 0, 1 and 3 passed, 2 failed at full size. The jobs store still lists 2 as ready.
+    const { result } = renderHook(() => useProjectFullSizePass(project, job(), [0, 1, 2, 3], recordPorts));
+    await waitFor(() => expect(fake.start).toHaveBeenCalledTimes(1));
+    act(() => fake.set(passed([0, 1, 3], [], false, [2])));
+    expect(result.current.pendingPhotoIds).toEqual(new Set());
+    expect(result.current.unmeasuredPhotoIds).toEqual(new Set());
+    expect(result.current.keepAllOrdinals).toEqual(new Set([0, 1, 3]));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    // The same failed set again (a later step of the walk) does not refresh a second time.
+    act(() => fake.set(passed([0, 1, 3], [], false, [2])));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('starts nothing and marks nothing pending for a live run or a run without review drafts', async () => {

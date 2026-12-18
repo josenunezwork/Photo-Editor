@@ -48,6 +48,11 @@ export interface FullSizePassState {
    * a new walk starts, because each is tried again.
    */
   readonly unmeasured: ReadonlySet<number>;
+  /**
+   * Drafts this walk moved to "need you". The page refreshes its jobs from these at once, and until it has, they are
+   * neither ready nor working: a tile must never read Working for a draft that is already waiting on the person.
+   */
+  readonly failedOrdinals: ReadonlySet<number>;
   readonly failed: number;
   readonly left: number;
   readonly working: boolean;
@@ -93,9 +98,10 @@ export function startFullSizePass(job: AutomationJobRecord, ordinals: readonly n
   const walk = [...new Set(ordinals)].sort((a, b) => a - b);
   const passed = new Set(states.get(jobId)?.passed ?? []);
   const unmeasured = new Set<number>();
-  let failed = 0;
-  const left = () => walk.filter(ordinal => !passed.has(ordinal)).length - failed;
-  const update = (working: boolean) => publish({ jobId, passed: new Set(passed), unmeasured: new Set(unmeasured), failed, left: left(), working });
+  const failedOrdinals = new Set<number>();
+  const left = () => walk.filter(ordinal => !passed.has(ordinal)).length - failedOrdinals.size;
+  const update = (working: boolean) => publish({ jobId, passed: new Set(passed), unmeasured: new Set(unmeasured),
+    failedOrdinals: new Set(failedOrdinals), failed: failedOrdinals.size, left: left(), working });
   update(true);
 
   const waitForTurn = async () => {
@@ -164,7 +170,7 @@ export function startFullSizePass(job: AutomationJobRecord, ordinals: readonly n
         if (outcome !== null || !yielded.signal.aborted) break;
       }
       if (outcome === 'passed') passed.add(ordinal);
-      if (outcome === 'failed') failed += 1;
+      if (outcome === 'failed') failedOrdinals.add(ordinal);
       if (outcome === null) unmeasured.add(ordinal);
       update(true);
     }
