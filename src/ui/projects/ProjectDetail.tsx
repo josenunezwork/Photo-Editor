@@ -28,7 +28,7 @@ import { PROJECT_METHOD_EXPORTED_FIX_KINDS, reviewedExportKeepsRequest } from '@
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
-import { subscribeProjectMethodReview, subscribeProjectRunAutomation, takeProjectMethodReview, takeProjectRunAutomation } from './projectMethodsRequest';
+import { requestProjectMethodReview, subscribeProjectMethodReview, subscribeProjectRunAutomation, takeProjectMethodReview, takeProjectRunAutomation } from './projectMethodsRequest';
 import { PROJECT_RUN_AUTOMATION_MENU_COPY } from './recorded-lazy/projectRunAutomationCopy';
 import { openProjectMethodsFlow, PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, registerProjectMethodImportGuard, rememberClosedProjectMethodRun, rememberProjectMethodFocusReturn, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -130,6 +130,20 @@ import { useProjectPhotoQuery } from './useProjectPhotoQuery';
 import { useProjectRecord } from './useProjectRecord';
 import { useProjectFullSizePass } from './catalogue-flow/useProjectFullSizePass';
 import { FIRST_ROW_COPY } from './first-row/firstRowCopy';
+import { KeptFilesLine } from './away/KeptFilesLine';
+import { keepAndSave } from './away/keptFiles';
+import { KEPT_FILES_COPY } from './away/keptFilesCopy';
+import { useObjectModelAsk } from './away/objectModelAsk';
+import { ReshotQuestion } from './away/ReshotQuestion';
+import { useReshotOutcome, useReshots } from './away/reshot';
+import { RoomLine, useRoom } from './away/RoomLine';
+import { awaySummary, newSince, sinceWords, useAwayStamp } from './away/since';
+import { SINCE_COPY } from './away/sinceCopy';
+import { settleUnattendedRuns, watchedFolderIdentity } from './away/unattended';
+import { UNATTENDED_COPY } from './away/unattendedCopy';
+import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
+import { recheckWatchedFolder, useWatchedFolder } from './away/watchRuntime';
+import { openProjectHub } from '@/lib/shell/projectHub';
 import { NotThisOne } from './first-row/NotThisOne';
 import { SET_ASIDE_COPY } from './first-row/setAsideCopy';
 import { useFirstRow } from './first-row/useFirstRow';
@@ -293,6 +307,8 @@ const NotLookedAfter = retryableSurface(async () => ({ default: (await import('@
 const LeftAloneLine = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/LeftAloneLine')).LeftAloneLine }), CATALOGUE_LOOK_PROPOSAL_COPY.region, 'inline');
 // The first row after a run, the look-through at full size and Details' spot-check counts: each on demand with the Looks chunk.
 const NeedYouThumb = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/NeedYouRow')).NeedYouThumb }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
+// The model question loads with the line it asks on; the page holds the one state it shares with the look proposal.
+const ObjectModelAsk = retryableSurface(async () => ({ default: (await import('@/ui/projects/away/ObjectModelAskLine')).ObjectModelAsk }), 'Look model', 'inline');
 const FirstRow = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/FirstRow')).FirstRow }), 'First row', 'inline');
 const ResultWalk = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/ResultWalk')).ResultWalk }), 'Look through results');
 const SpotCheckCounts = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/SpotCheckCounts')).SpotCheckCounts }), 'Your spot checks', 'inline');
@@ -792,6 +808,26 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const [spotCheckVersion, setSpotCheckVersion] = useState(0);
   const spotChecks = useSpotCheckCounts({ project, jobId: resultRunId, evidence: projectRecordView.evidence, version: spotCheckVersion });
   const [resultWalk, setResultWalk] = useState<ResultWalkOpen | null>(null);
+  // Away: the watched folder, the person's tick for it, re-shot files, room and when the person left this project.
+  const watched = useWatchedFolder(project.id);
+  const recheckWatched = useCallback(() => recheckWatchedFolder(project.id), [project.id]);
+  const unattendedTick = useUnattendedTick({ projectId: project.id, projectCreatedAt: project.createdAt }, watched?.grantId ?? null,
+    watchedFolderIdentity, recheckWatched);
+  const reshots = useReshots(project);
+  const reshotOutcome = useReshotOutcome(project.id);
+  const modelAsk = useObjectModelAsk();
+  const away = useAwayStamp(project.id);
+  // The page's last Keep, for the kept-files line: which photos, and whether it was Keep and Save.
+  const [lastKeep, setLastKeep] = useState<{ readonly ids: readonly string[]; readonly saving: boolean } | null>(null);
+  // A run nobody started that has ended gets its run-ended row while the page is open (the record says it ran unseen).
+  const projectJobsKey = useAutomationJobsStore(state => JSON.stringify(state.jobs
+    .filter(job => job.plan.target.kind === 'project' && job.plan.target.projectId === project.id)
+    .map(job => ({ id: job.id, status: job.status, updatedAt: job.updatedAt }))));
+  useEffect(() => {
+    const jobs = JSON.parse(projectJobsKey) as { id: string; status: string; updatedAt: number }[];
+    if (!jobs.length) return;
+    void settleUnattendedRuns({ projectId: project.id, projectCreatedAt: project.createdAt }, jobs, () => document.hasFocus());
+  }, [projectJobsKey, project.id, project.createdAt]);
   // The run's ready drafts by ordinal, as one stable array: the full-size pass restarts only when a new one appears.
   const readyOrdinalKey = (resultRunJob?.plan.projectMethod?.targets ?? [])
     .flatMap((target, ordinal) => photoResolvedStates.get(target.documentRefId) === 'ready' ? [ordinal] : []).join(',');
@@ -2314,6 +2350,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const onlyOrdinals = counted ? new Set(counted) : undefined;
     const signal = beginCatalogueKeepAll(project.id, counted ? counted.length : total);
     if (!signal) return;
+    // What the kept-files line reports on: these photos, and whether this Keep was Keep and Save.
+    if (counted) setLastKeep({ ids: counted.flatMap(ordinal => resultRunTargetIds[ordinal] ?? []), saving: savesOnKeep });
     focusCatalogueBand();
     void import('./catalogue-flow/catalogueKeepAllReady')
       .then(({ keepAllReadyOnPage }) => keepAllReadyOnPage(actions, project, jobId, {
@@ -2366,6 +2404,22 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     ? { ready: readyOrdinals.length, held: resultPinned.length, stopping: false, measured: fullSize.keepAllOrdinals?.size ?? readyOrdinals.length,
       ...(fullSize.unavailable ? { checkedWhenKept: true } : {}) } : null;
   const leftAloneCount = leftAloneIds.size;
+  // Keep and Save: the watched folder would write every ready photo of the run on Keep.
+  const savesOnKeep = useMemo(() => watched !== null
+    && keepAndSave(resultRunTargetIds.filter(id => photoResolvedStates.get(id) === 'ready'), watched).label === 'keep-and-save',
+  [watched, resultRunTargetIds, photoResolvedStates]);
+  // "14 new photos since Tuesday": only the new photos still waiting, and only while its numbers are the band's own.
+  const room = useRoom(project.id, runJob?.id ?? null);
+  const roomReviewJobId = runJob?.id ?? resultRunId;
+  const awayNewIds = useMemo(() => away ? newSince(project.documents, away.since, away.back) : NO_TARGET_IDS, [away, project.documents]);
+  const awayMeasured = fullSize.keepAllOrdinals;
+  const awayCounts = useMemo(() => awayNewIds.length ? awaySummary({ newIds: awayNewIds, resolvedStates: photoResolvedStates,
+    measuredIds: awayMeasured ? new Set([...awayMeasured].flatMap(ordinal => resultRunTargetIds[ordinal] ?? [])) : null }) : null,
+  [awayNewIds, photoResolvedStates, awayMeasured, resultRunTargetIds]);
+  const sinceLine = away && awayCounts && awayCounts.total > 0 ? {
+    words: sinceWords(away.since, Date.now()), total: awayCounts.total, ready: awayCounts.ready, needYou: awayCounts.needYou,
+    working: awayCounts.working + (runJob ? awayCounts.noLook : 0),
+  } : null;
   // Details' "This run": the newest finished run's photos by state, from the same states the grid and band show, so
   // its counts add up to the photos the run and the person's choices cover. Built once per change of those inputs.
   const runDetailsMeasured = measuredRun?.measured ?? null;
@@ -2436,10 +2490,29 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     needYou: setAside.count ? resultPinned.filter(ref => !setAside.ids.has(ref.id)).length : resultPinned.length,
     ...(setAside.count ? { setAside: setAside.count } : {}),
     ...(lookThroughFirst ? { lookFirst: true } : {}),
+    ...(savesOnKeep ? { keepLabel: KEPT_FILES_COPY.keepAndSave } : {}),
+    ...(sinceLine ? { resultsHeadline: own => own.ready !== sinceLine.ready || own.needYou !== sinceLine.needYou ? own.line
+      : sinceLine.working > 0 ? SINCE_COPY.readySoFar(sinceLine.total, sinceLine.words, sinceLine.ready)
+        : SINCE_COPY.withParts(sinceLine.total, sinceLine.words, sinceLine.ready, sinceLine.needYou) } : {}),
     keeping: keepingReady,
     proposal: lookProposalPutAway ? 'dismissed' : lookProposalAvailable && !methodsOpen ? 'showing' : null,
   };
   const stageModel = catalogueStage(stageInputs);
+  // Lines inside the band's panel, under its row, each only when it has something to say (an empty seat keeps today's band).
+  const roomShown = room.full || (room.showFits && room.fits !== null);
+  const roomLine = <RoomLine room={room} projectName={id => useLibraryStore.getState().projects.find(entry => entry.id === id)?.name ?? null}
+    onMakeRoom={() => { if (roomReviewJobId) requestProjectMethodReview(project.id, roomReviewJobId); }}
+    onOpenProject={id => openProjectHub({ section: 'projects', projectId: id })} />;
+  const modelAsking = modelAsk.state === 'ask' || modelAsk.state === 'failed';
+  const bandLines = [
+    reshots.length > 0 || reshotOutcome ? <ReshotQuestion key="reshot" project={project} recheck={recheckWatched} onSettled={focusCatalogueBand} /> : null,
+    roomShown ? <div key="room">{roomLine}</div> : null,
+    watched && watched.waiting > 0 && modelAsking ? <Suspense key="model" fallback={null}><ObjectModelAsk ask={modelAsk} waiting={watched.waiting} /></Suspense> : null,
+    watched && stageModel.stage === 'new-photos' ? <UnattendedTick key="tick" variant="band" folderName={watched.name} {...unattendedTick} /> : null,
+    watched && lastKeep ? <KeptFilesLine key="kept" project={project} folder={watched} keptIds={lastKeep.ids} undoneIds={NO_TARGET_IDS}
+      saving={lastKeep.saving} onRetry={recheckWatched} /> : null,
+  ].filter(line => line !== null);
+  const bandBelow = bandLines.length ? <>{bandLines}</> : null;
   // Project Ask opens on where the project stands: it reads this band and runs these same steps (askProjectStanding).
   useProvideAskProjectStanding(project.id, stageInputs, stageModel, {
     onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
@@ -3500,6 +3573,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         details={{
           'this-run': runDetails ? <Suspense fallback={null}><RunSummary input={runDetails} /></Suspense> : null,
           'spot-checks': runDetails && firstRow.mode !== 'none' ? <Suspense fallback={null}><SpotCheckCounts counts={spotChecks} /></Suspense> : null,
+          away: (watched && unattendedTick.on) || roomShown ? <div className="space-y-1 text-[11px] text-secondary" data-project-away-details="true">
+            {watched && unattendedTick.on ? <p className="flex flex-wrap items-center gap-2"><span>{UNATTENDED_COPY.detailsOn(watched.name)}</span>
+              <button type="button" className={RESULT_FULL_REVIEW_BUTTON} aria-disabled={unattendedTick.busy || undefined}
+                onClick={() => { if (!unattendedTick.busy) unattendedTick.onChange(false); }}>{UNATTENDED_COPY.turnOff}</button></p> : null}
+            {roomShown ? roomLine : null}
+          </div> : null,
           'not-looked-after': runDetails ? <Suspense fallback={null}><NotLookedAfter input={runDetails} /></Suspense> : null,
           // Review is no longer the band's destination; it stays one click into Details.
           'full-review': waiting?.destination.kind === 'review' ? <button type="button" className={RESULT_FULL_REVIEW_BUTTON}
@@ -3522,6 +3601,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             <p>{PROJECT_DELIVERY_LEDGER_COPY.meaning}</p>
           </div> : null,
         }}
+        below={bandBelow}
         handlers={{
           onOpenWaiting: openWaitingDestination,
           onDismissNewPhotos: dismissWaitingNewPhotos,
@@ -3564,7 +3644,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2 text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
           onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>
       </div> : null}
+      {lookProposalShown && !lookFolded && !lookHiddenForSelection && modelAsking ? <Suspense fallback={null}><ObjectModelAsk ask={modelAsk} /></Suspense> : null}
       {lookProposalShown ? <div hidden={lookHiddenForSelection || lookFolded} ref={lookProposalRegionRef}><Suspense fallback={null}><CatalogueLookProposal key={project.id} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
+        modelReady={modelAsk.ready}
         onAvailability={available => {
           setLookProposalFound({ projectId: project.id, available });
           // The suggestion replaces the first-run nudge; asked for from the band where none applies, the dialog opens.
