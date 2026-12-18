@@ -116,6 +116,27 @@ describe('useLostFocusLanding', () => {
     expect(document.activeElement).not.toBe(band);
   });
 
+  it('leaves a closing dialog to return focus itself, and looks again once it has gone', async () => {
+    const { get, band } = page();
+    // A photo removed from a dialog opened from its own tile: the tile is gone and the dialog is closing.
+    get('[data-not-this-one]').focus();
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'alertdialog');
+    dialog.innerHTML = '<button>Remove</button>';
+    document.body.append(dialog);
+    dialog.querySelector('button')!.focus();
+    get('[data-tile="c"]').remove();
+    dialog.querySelector('button')!.remove();
+    await settle();
+    expect(document.activeElement).toBe(document.body);
+    expect(document.activeElement).not.toBe(band);
+    // It leaves and hands focus to the removed photo's neighbour: that stands.
+    dialog.remove();
+    get('[data-project-photo-target="d"]').focus();
+    await settle();
+    expect(document.activeElement).toBe(get('[data-project-photo-target="d"]'));
+  });
+
   it('moves nothing while focus is somewhere else, or when the page merely redraws', async () => {
     const { root, outside, get } = page();
     get('[data-put-back]').focus();

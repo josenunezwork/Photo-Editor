@@ -51,6 +51,10 @@ export function useLostFocusLanding(pane: RefObject<HTMLElement>): void {
       const active = document.activeElement;
       if (active && active !== document.body) return;
       if (!last || last.isConnected) return;
+      // A dialog still on the page is closing: it returns focus itself once it has left (its opener, else its fallback,
+      // such as the neighbour of a removed photo), and its leaving is a body mutation that brings this look back.
+      // Landing first would put focus on the band and the dialog's own return would then stand down.
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       // A closed dialog's own controls are gone too; only one whose opener on this page has also gone needs a landing.
       if (!lastOnPage && (!pageLast || pageLast.isConnected)) return;
       const now = Date.now();
