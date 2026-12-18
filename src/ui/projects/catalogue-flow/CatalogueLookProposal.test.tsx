@@ -46,11 +46,11 @@ it('keeps the status lines short and counts the photos it found a product in', (
 const project = { id: 'shop', documents: [] } as unknown as LibraryProject;
 const handoff = { samples: ['a'] };
 /** `adjusted` false is the look the page made by itself, read from its version; true is one the person changed. */
-function strip(change: { readonly step?: string; readonly adjusted?: boolean; readonly look?: HandBuiltMethodSettings; readonly committing?: boolean } = {}) {
+function strip(change: { readonly step?: string; readonly adjusted?: boolean; readonly look?: HandBuiltMethodSettings; readonly committing?: boolean; readonly runCount?: number } = {}) {
   const look = change.look ?? settings;
   mocks.proposal = {
     availability: 'available', ready: (change.step ?? 'ready') === 'ready', committing: change.committing ?? false, starting: null, note: null, message: null,
-    runCount: 14, step: { kind: change.step ?? 'ready' }, canAdjust: true, adjust: vi.fn(), undoChange: vi.fn(), applyToAll: vi.fn(), handoff, adoptSettings: vi.fn(),
+    runCount: change.runCount ?? 14, step: { kind: change.step ?? 'ready' }, canAdjust: true, adjust: vi.fn(), undoChange: vi.fn(), applyToAll: vi.fn(), handoff, adoptSettings: vi.fn(),
     marginWhy: null,
     chips: { view: lookChipView(look, { width: 4000, height: 3000 }), adjusted: change.adjusted ?? false, busy: false, fresh: true, canUndo: false, lastShown: new Map() },
     authoring: { samples: ['a', 'b', 'c'], suggested: ['a', 'b', 'c'], trials: [], previousTrials: [], trialProgress: null, version: { settings: look }, settings: look,
@@ -125,9 +125,9 @@ it('puts the pairs and the 300 px action column in one strip: primary at full wi
   expect(document.querySelector('[data-catalogue-look-proposal-sample="a"]')!.className).toContain('basis-[calc(2*var(--look-frame-edge)+4px)]');
   const column = stripRow.querySelector<HTMLElement>('[data-catalogue-look-proposal-actions]')!;
   expect(column.style.width).toBe('300px');
-  const use = screen.getByRole('button', { name: COPY.applyToAll(14) });
+  const use = screen.getByRole('button', { name: 'Use This Look on All 14' });
   expect(use.classList.contains('w-full')).toBe(true);
-  expect(use.nextElementSibling!.textContent).toBe('Nothing changes until you use it');
+  expect(use.nextElementSibling!.textContent).toBe('Nothing changes until you keep.');
   const notNow = screen.getByRole('button', { name: COPY.notNow });
   expect(notNow.className).not.toMatch(/\bbg-|\bborder\b/);
 });
@@ -230,4 +230,54 @@ it('holds the look line\'s height while the look is still being tried, so its wo
   expect(line()).toBe(before);
   expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.classList.contains('leading-[18px]')).toBe(true);
   expect(line().previousElementSibling!.id).toBe('catalogue-look-proposal-title');
+});
+
+// The look covers what the person left it (ps-m3): the primary counts the photos it runs on.
+it('counts only the photos the look runs on once some are left alone, and says All only when none are', () => {
+  strip({ runCount: 164 });
+  render(panel({ leftAloneCount: 36 }));
+  const use = screen.getByRole('button', { name: 'Use This Look on 164' });
+  expect(use.nextElementSibling!.textContent).toBe('Nothing changes until you keep.');
+  expect(screen.queryByRole('button', { name: /Use This Look on All/ })).toBeNull();
+  // Ask is given the same two numbers, so its button says the same words.
+  expect(askProjectStanding('shop')!.look).toMatchObject({ photoCount: 164, photoTotal: 200 });
+  cleanup();
+  strip({ runCount: 200 });
+  render(panel());
+  expect(screen.getByRole('button', { name: 'Use This Look on All 200' })).toBeTruthy();
+  expect(askProjectStanding('shop')!.look).toMatchObject({ photoCount: 200, photoTotal: 200 });
+});
+
+it('offers no primary and tells Ask of no look when every photo is left alone', () => {
+  strip({ runCount: 0 });
+  render(panel({ leftAloneCount: 200, onChangeWithAsk: vi.fn() }));
+  expect(document.querySelector('[data-catalogue-look-proposal-use]')).toBeNull();
+  expect(document.querySelector('[data-catalogue-look-proposal-until-kept]')).toBeNull();
+  expect(screen.queryByRole('button', { name: /Use This Look/ })).toBeNull();
+  // The rest of the strip stays: the look in words and the way to change it.
+  expect(summary()).toBe('White · Landscape · Roomy framing');
+  expect(screen.getByRole('button', { name: COPY.changeWithAsk })).toBeTruthy();
+  expect(askProjectStanding('shop')).toBeNull();
+});
+
+it('draws the left-alone line in place of the small line only when the page asks for it inside the strip', () => {
+  const line = { leftAlone: 36, selected: 0, selectedWithResult: 0, showing: false, total: 200,
+    onLeaveAlone: vi.fn(), onShow: vi.fn(), onShowAll: vi.fn(), onUseOnThese: vi.fn() };
+  strip({ runCount: 164 });
+  render(panel({ leftAloneCount: 36 }));
+  expect(document.querySelector('[data-left-alone-line]')).toBeNull();
+  cleanup();
+  render(panel({ leftAloneCount: 36, inStripLine: line }));
+  const use = screen.getByRole('button', { name: 'Use This Look on 164' });
+  expect(use.nextElementSibling!.getAttribute('data-left-alone-line')).toBe('in-strip');
+  expect(use.nextElementSibling!.textContent).toBe('36 photos are left alone.Show Them');
+  expect(document.querySelector('[data-catalogue-look-proposal-until-kept]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Show Them (36)' }));
+  expect(line.onShow).toHaveBeenCalledTimes(1);
+  cleanup();
+  // With nothing to say the line gives the place back to the small line.
+  strip();
+  render(panel({ inStripLine: { ...line, leftAlone: 0 } }));
+  expect(document.querySelector('[data-left-alone-line]')).toBeNull();
+  expect(document.querySelector('[data-catalogue-look-proposal-until-kept]')!.textContent).toBe('Nothing changes until you keep.');
 });

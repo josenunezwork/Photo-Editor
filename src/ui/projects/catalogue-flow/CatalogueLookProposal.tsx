@@ -23,6 +23,7 @@ import { provideAskProjectLook } from '@/ui/automation/agentRun/creative/partner
 import { publishAskProjectStandingLook } from '@/ui/projects/askProjectStanding';
 import { lookRequestRoute } from './lookRequestRoute';
 import { LOOK_ACTION_COLUMN_WIDTH, LOOK_FRAME_EDGE_CSS, LOOK_STRIP_MAX_HEIGHT_CSS } from './lookProposalLayout';
+import { LeftAloneLine, leftAloneLineShows, type LeftAloneLineProps } from './LeftAloneLine';
 import { useCatalogueLookProposal } from './useCatalogueLookProposal';
 import { useObjectModelDownload } from './useObjectModelDownload';
 import type { ProjectLookProposalHandoff } from './useProjectLookAuthoring';
@@ -431,7 +432,7 @@ function LookChips({ chips, disabled, onChip }: {
  * right the look in one line and one button that uses it on every photo. It has no text field: Ask is where a
  * change is typed. The one-click changes wait behind Adjust, as a second row.
  */
-export function CatalogueLookProposal({ project, onStarted, onAvailability, onTrying, onChangeWithAsk, onNotNow, suspended = false, adopt = null }: {
+export function CatalogueLookProposal({ project, onStarted, onAvailability, onTrying, onChangeWithAsk, onNotNow, suspended = false, adopt = null, leftAloneCount = 0, inStripLine = null }: {
   readonly project: LibraryProject;
   readonly onStarted: (jobId: string) => void;
   readonly onAvailability?: (available: boolean) => void;
@@ -445,6 +446,10 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   readonly suspended?: boolean;
   /** Settings left in the dialog when it closed without saving; the panel takes them and tries them (`id` makes each one new). */
   readonly adopt?: { readonly id: number; readonly settings: HandBuiltMethodSettings } | null;
+  /** Photos the person left out of this look. The primary then counts only the photos it runs on and drops "All". */
+  readonly leftAloneCount?: number;
+  /** The left-alone line drawn in place of the small line under the primary, for a window too short to give it its own row. */
+  readonly inStripLine?: Omit<LeftAloneLineProps, 'variant'> | null;
 }) {
   const proposal = useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying });
   const { adoptSettings } = proposal;
@@ -482,8 +487,9 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   // render and compared there, because the settled look is only known below the early return.
   useEffect(() => {
     const { proposal: now, shown: look } = askLook.current;
-    publishAskProjectStandingLook(project.id, availability === 'available' && look ? { summary: plainLookSummary(look), settings: look,
-      photoCount: now.runCount, ready: now.ready, apply: () => { void askLook.current.proposal.applyToAll(); } } : null);
+    // A look that would run on no photo has no primary here, so Ask is told of none and cannot offer one either.
+    publishAskProjectStandingLook(project.id, availability === 'available' && look && now.runCount > 0 ? { summary: plainLookSummary(look), settings: look,
+      photoCount: now.runCount, photoTotal: now.runCount + leftAloneCount, ready: now.ready, apply: () => { void askLook.current.proposal.applyToAll(); } } : null);
   });
   useEffect(() => () => publishAskProjectStandingLook(project.id, null), [project.id]);
   // Called before the early return below, so the hook order never changes.
@@ -533,6 +539,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const lookKey = tried ? lookSummary(tried, ownSize) : '';
   const downloaded = modelDownload && modelDownload.total > 0 ? Math.min(1, Math.max(0, modelDownload.loaded / modelDownload.total)) : 0;
   const adjustable = shown !== null && !nothingToShow;
+  // Every photo left alone: no primary, because it would start a run on nothing.
+  const nothingToRun = proposal.runCount === 0;
   return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-1 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2 [container-type:inline-size]`}
     data-catalogue-look-proposal={ready ? 'ready' : step.kind === 'stuck' ? 'stuck' : committing ? 'starting' : 'preparing'}>
     {/* One row while the panel itself is wide enough (LOOK_ONE_ROW_MIN_WIDTH), never taller than the layout's limit.
@@ -584,10 +592,11 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         <span className="absolute inset-0 origin-left bg-[var(--ask)] transition-transform duration-[240ms] ease-linear motion-reduce:transition-none"
           data-catalogue-look-model-bar-fill style={{ transform: `scaleX(${downloaded})` }} />
       </span> : null}
-      {nothingToShow ? null : <button className={`${PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready} onClick={() => void proposal.applyToAll()} type="button">
-        {COPY.applyToAll(proposal.runCount)}
+      {nothingToShow || nothingToRun ? null : <button className={`${PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready} onClick={() => void proposal.applyToAll()} type="button">
+        {COPY.applyTo(proposal.runCount, proposal.runCount + leftAloneCount)}
       </button>}
-      {nothingToShow ? null : <p className="text-center text-[11px] leading-4 text-secondary" data-catalogue-look-proposal-until-used>{COPY.untilUsed}</p>}
+      {nothingToShow ? null : inStripLine && leftAloneLineShows(inStripLine) ? <LeftAloneLine {...inStripLine} variant="in-strip" />
+        : nothingToRun ? null : <p className="text-center text-[11px] leading-4 text-secondary" data-catalogue-look-proposal-until-kept>{COPY.untilKept}</p>}
       <div className="flex flex-wrap items-center justify-between gap-x-1">
         {onChangeWithAsk ? <button aria-disabled={committing || undefined} className={`${GHOST} -ml-3`} data-catalogue-look-proposal-change-with-ask
           onClick={() => { if (!committing) onChangeWithAsk(proposal.handoff); }} type="button">{COPY.changeWithAsk}</button> : null}

@@ -4,12 +4,15 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   region: 'Suggested look',
   title: 'A look for these photos',
-  /** The one primary: save the look and start it on every photo it covers. */
-  applyToAll: (count: number) => `Use This Look on All ${count}`,
+  /**
+   * The one primary: save the look and start it on the photos it covers. `count` is those photos and `total` every
+   * photo it could cover; "All" is said only when nothing is left out, so the button never promises more than it runs.
+   */
+  applyTo: (count: number, total: number) => count === total ? `Use This Look on All ${count}` : `Use This Look on ${count}`,
   /** Opens Ask beside the grid with the look attached: the one place to type a change. */
   changeWithAsk: 'Change with Ask',
-  /** Under the primary, in small type: the samples are a preview and no photo has been touched. */
-  untilUsed: 'Nothing changes until you use it',
+  /** Under the primary, in small type: using the look only makes drafts; a photo changes when its draft is kept. */
+  untilKept: 'Nothing changes until you keep.',
   /** Opens the one-click changes and the exact numbers as a second row under the strip. */
   adjust: 'Adjust',
   notNow: 'Not Now',

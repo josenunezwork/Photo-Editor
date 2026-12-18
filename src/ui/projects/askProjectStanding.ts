@@ -22,6 +22,8 @@ export interface AskProjectStandingLook {
   readonly summary: string;
   readonly settings: HandBuiltMethodSettings;
   readonly photoCount: number;
+  /** `photoCount` plus the photos the person left out of the look; the strip says "All" only when the two are equal. */
+  readonly photoTotal?: number;
   readonly ready: boolean;
   /** The strip's own "Use This Look on All N". */
   readonly apply: () => void;
@@ -71,7 +73,7 @@ export function publishAskProjectStandingPage(projectId: string, page: { readonl
 
 /** Publishes the suggested look on a project's page, or null once its strip has gone or has nothing settled to show. */
 export function publishAskProjectStandingLook(projectId: string, look: AskProjectStandingLook | null): void {
-  const key = look ? `${look.summary}\n${look.photoCount.toString()}\n${look.ready ? 'ready' : 'waiting'}` : null;
+  const key = look ? `${look.summary}\n${look.photoCount.toString()}\n${look.photoTotal?.toString() ?? ''}\n${look.ready ? 'ready' : 'waiting'}` : null;
   const slot = look ? slotFor(projectId) : slots.get(projectId);
   if (!slot || (slot.look?.key ?? null) === key) return;
   slot.look = look && key !== null ? { key, look } : null;

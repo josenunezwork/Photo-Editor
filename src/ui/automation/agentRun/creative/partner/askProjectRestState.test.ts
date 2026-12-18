@@ -63,6 +63,23 @@ describe('askProjectRestState', () => {
     }
   });
 
+  it('offers the strip\'s own words: the count the look runs on, and All only when no photo is left alone', () => {
+    const band: CatalogueStageInputs = { ...baseBand, proposal: 'showing' };
+    const some = askProjectRestState({ band, lookOnPage: { summary: 'White · Square · Roomy framing', settings: defaultSettings, photoCount: 164 } });
+    expect(some.steps).toEqual([{ kind: 'apply-look', label: 'Use This Look on 164', count: 164, primary: true }]);
+    expect(some.lookRow).toMatchObject({ primaryLabel: 'Use This Look on 164', photoCount: 164 });
+    const all = askProjectRestState({ band, lookOnPage: { summary: 'White · Square · Roomy framing', settings: defaultSettings, photoCount: 200 } });
+    expect(all.steps).toEqual([{ kind: 'apply-look', label: 'Use This Look on All 200', count: 200, primary: true }]);
+    // The strip's own total wins over the band's: a project can hold photos a look cannot run on yet.
+    const strip = askProjectRestState({ band, lookOnPage: { summary: 'White · Square · Roomy framing', settings: defaultSettings, photoCount: 194, photoTotal: 194 } });
+    expect(strip.lookRow?.primaryLabel).toBe('Use This Look on All 194');
+    const stripSome = askProjectRestState({ band, lookOnPage: { summary: 'White · Square · Roomy framing', settings: defaultSettings, photoCount: 158, photoTotal: 194 } });
+    expect(stripSome.lookRow?.primaryLabel).toBe('Use This Look on 158');
+    // No count from the page means the whole project, as before.
+    const whole = askProjectRestState({ band, lookOnPage: { summary: 'White · Square · Roomy framing', settings: defaultSettings } });
+    expect(whole.lookRow?.primaryLabel).toBe('Use This Look on All 200');
+  });
+
   it('adapts look-change chips when the look already uses light grey, max margin, soft shadow, and Square 2000', () => {
     const tweaked: HandBuiltMethodSettings = {
       ...defaultSettings,
