@@ -1226,7 +1226,12 @@ export function AskExperience(props: AskExperienceProps) {
   // The discarded turn keeps a quiet Bring Back until the next request, a photo change or End Ask (the host holds the
   // draft in memory and releases it then); it restores the same draft, unkept, and writes nothing to History.
   const bringBack = discardedTurn && props.discardedDraft ? <div className="flex px-1" data-ask-bring-back-row="true">
-    <button type="button" data-ask-bring-back="true" className={ASK_QUIET_ACTION_CLASS} onClick={props.discardedDraft.onBringBack}>{ASK_KEPT_PILL_COPY.bringBack}</button>
+    <button type="button" data-ask-bring-back="true" className={ASK_QUIET_ACTION_CLASS} onClick={event => {
+      // The button leaves with the discarded turn; focus goes on to the box, never to the page.
+      const owned = document.activeElement === event.currentTarget;
+      props.discardedDraft?.onBringBack();
+      if (owned) inputRef.current?.focus({ preventScroll: true });
+    }}>{ASK_KEPT_PILL_COPY.bringBack}</button>
   </div> : null;
   // The device draft's stack on the photo (EXPERIENCE "Judging"): the refine row above the bar means "change this draft",
   // so each chip steers through the box's own path. No device correction can be scoped to a mark yet, so Only here is
@@ -1252,7 +1257,12 @@ export function AskExperience(props: AskExperienceProps) {
   const settledPill: AskDraftSettledControl | null = settledKey === null ? null : settledKind === 'kept' && keptUndo ? {
     kind: 'kept', key: settledKey, undone, onUndo: keptUndo.onUndo, ...(keptUndo.onRedo ? { onRedo: keptUndo.onRedo } : {}), onLeave: () => setSettledGone(settledKey),
   } : props.discardedDraft ? {
-    kind: 'discarded', key: settledKey, onBringBack: props.discardedDraft.onBringBack, onLeave: () => setSettledGone(settledKey),
+    kind: 'discarded', key: settledKey, onBringBack: () => {
+      // The pill leaves when pressed; focus that was on it goes on to the box, never to the page.
+      const owned = Boolean(document.activeElement?.closest('[data-ask-kept-pill]'));
+      props.discardedDraft?.onBringBack();
+      if (owned) inputRef.current?.focus({ preventScroll: true });
+    }, onLeave: () => setSettledGone(settledKey),
   } : null;
   // R32: one render site for a reason sentence. When the composer's reason is the very
   // sentence the shared status region is already announcing, the composer points at that

@@ -212,8 +212,12 @@ it('keeps a quiet Bring back on the discarded turn, and calls the host’s resto
   const onBringBack = vi.fn();
   const view = { ...checked, currentDraft: null, presentation: 'live-document' as const };
   const mounted = render(<AskExperience {...props({ view, messages: [{ ...asked[0]!, discarded: true }], discardedDraft: { onBringBack } } as Partial<AskExperienceProps>)} />);
-  fireEvent.click(screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.bringBack }));
+  const bringBack = screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.bringBack });
+  bringBack.focus();
+  fireEvent.click(bringBack);
   expect(onBringBack).toHaveBeenCalledTimes(1);
+  // The button goes with the discarded turn: focus moves on to the box, not to the page.
+  expect(document.activeElement).toBe(screen.getByRole('textbox'));
   mounted.rerender(<AskExperience {...props({ view, messages: [{ ...asked[0]!, discarded: true }] })} />);
   expect(screen.queryByRole('button', { name: ASK_KEPT_PILL_COPY.bringBack })).toBeNull();
 });
