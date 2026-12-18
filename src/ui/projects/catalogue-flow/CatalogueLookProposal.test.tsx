@@ -239,10 +239,13 @@ it('counts only the photos the look runs on once some are left alone, and says A
   const use = screen.getByRole('button', { name: 'Use This Look on 164' });
   expect(use.nextElementSibling!.textContent).toBe('Nothing changes until you keep.');
   expect(screen.queryByRole('button', { name: /Use This Look on All/ })).toBeNull();
+  // Ask is given the same two numbers, so its button says the same words.
+  expect(askProjectStanding('shop')!.look).toMatchObject({ photoCount: 164, photoTotal: 200 });
   cleanup();
   strip({ runCount: 200 });
   render(panel());
   expect(screen.getByRole('button', { name: 'Use This Look on All 200' })).toBeTruthy();
+  expect(askProjectStanding('shop')!.look).toMatchObject({ photoCount: 200, photoTotal: 200 });
 });
 
 it('offers no primary and tells Ask of no look when every photo is left alone', () => {

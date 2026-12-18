@@ -489,7 +489,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     const { proposal: now, shown: look } = askLook.current;
     // A look that would run on no photo has no primary here, so Ask is told of none and cannot offer one either.
     publishAskProjectStandingLook(project.id, availability === 'available' && look && now.runCount > 0 ? { summary: plainLookSummary(look), settings: look,
-      photoCount: now.runCount, ready: now.ready, apply: () => { void askLook.current.proposal.applyToAll(); } } : null);
+      photoCount: now.runCount, photoTotal: now.runCount + leftAloneCount, ready: now.ready, apply: () => { void askLook.current.proposal.applyToAll(); } } : null);
   });
   useEffect(() => () => publishAskProjectStandingLook(project.id, null), [project.id]);
   // Called before the early return below, so the hook order never changes.
