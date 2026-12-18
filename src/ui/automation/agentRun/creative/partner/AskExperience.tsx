@@ -1105,9 +1105,9 @@ export function AskExperience(props: AskExperienceProps) {
       if (draft.text.trim().length === 0 && latestWords.trim().length > 0) onDraftChange({ text: latestWords, context: view.inputContext });
       setAskAreaToolMode('point');
     } : null} heal={removalTarget && !pointRequest ? (props.editorCommands ?? []).find(command => (command.id === 'tool:heal' || command.id === 'tool.heal') && command.enabled) ?? null : null}
-    getCommands={props.getEditorCommands} engine={engineReply ? null : onOpenEngine ? { label: ASK_COPY.openInEngine, open: () => onOpenEngine(latestWords) }
+    getCommands={props.getEditorCommands} engine={enginePrompt.kind === 'full' || engineReply ? null : onOpenEngine ? { label: ASK_COPY.openInEngine, open: () => onOpenEngine(latestWords) }
       : onConnectEngine ? { label: ASK_COPY.connectEngine, open: () => onConnectEngine(latestWords) } : null}
-    starters={filterAskSuggestions(askRankedStarters({ area: areaStarters, measuredEnhance: photo?.measuredEnhance, ranked: starterThumbnails?.ranked, looks: starterThumbnails?.looks })
+    starters={removalTarget !== null && !pointRequest ? [] : filterAskSuggestions(askRankedStarters({ area: areaStarters, measuredEnhance: photo?.measuredEnhance, ranked: starterThumbnails?.ranked, looks: starterThumbnails?.looks })
       .leadingTiles.filter(starter => normalizeStarterWords(starter.text) !== normalizeStarterWords(latestWords)), suggestionStack, ASK_REFUSAL_STARTER_COUNT).map(starterButton)} />;
   const removalHintChips = threadRefusalChips(removalHint && replyLine !== null), replyActionWithArea = replyLine !== null && (areaRefusalChips || removalHintChips) ? <>{replyAction}{areaRefusalChips}{removalHintChips}</> : replyAction;
   // MAGIC1 A2 item 3: the likely next words while a draft is unkept. Each sends through the box's own path; a chip the

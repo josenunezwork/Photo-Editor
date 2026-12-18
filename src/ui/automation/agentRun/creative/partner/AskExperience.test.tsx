@@ -599,6 +599,20 @@ describe('Ask controlled continuity and admission', () => {
     act(() => { resetAskAreaState(); useEditorStore.setState({ document: null }); });
   });
 
+  it('gives a removal it cannot do one engine button and only the chips that act on it', async () => {
+    const view = await creativeAssignmentCheckedViewFixtureV1();
+    const doc = createDocument({ name: 'Photo', width: 8, height: 4 });
+    act(() => useEditorStore.setState({ document: doc }));
+    const heal = { id: 'tool:heal', title: 'Healing Brush', group: 'Tools', keywords: '', enabled: true, run: vi.fn() } as PaletteCommand;
+    const refused = { ...view, currentDraft: null, refusal: 'unsupported' as const, reply: { kind: 'hint' as const, reason: 'not-understood' as const, text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood } };
+    render(<AskExperience {...props({ view: refused, editorCommands: [heal], getEditorCommands: () => [heal], onConnectEngine: vi.fn(),
+      messages: [{ id: 'm1', role: 'user', text: 'remove the leaf' } as AskMessage] })} />);
+    expect(screen.getAllByRole('button', { name: ASK_COPY.connectEngine })).toHaveLength(1);
+    const chips = [...document.querySelectorAll<HTMLButtonElement>('[data-ask-refusal-starters] button')].map(chip => chip.textContent);
+    expect(chips).toEqual([ASK_THREAD_COPY.healingBrush]);
+    act(() => { resetAskAreaState(); useEditorStore.setState({ document: null }); });
+  });
+
   it('gives Cmd+Z and Cmd+Shift+Z in an empty box to the photo, but leaves a box emptied by hand its own undo', async () => {
     const view = await creativeAssignmentCheckedViewFixtureV1();
     const undo = { id: 'editor.edit.undo', title: 'Undo', group: 'Edit', keywords: '', enabled: true, run: vi.fn() } as PaletteCommand;
