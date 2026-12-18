@@ -5,6 +5,7 @@ import { acquireHubAskTransientLease, useAgentWorkspaceStore } from '@/lib/shell
 import { readAskScopeFacts, readAskSetBindingFacts } from './scope/askScopeFacts';
 import { askActiveScope, bindAskSet, type AskSetBinding, type AskSetVia } from './scope/askSetScope';
 import { useAskSetBinding, useAskSetScopeWatcher } from './useAskSetScope';
+import { useRealUnmount } from '@/ui/hooks/useRealUnmount';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
@@ -1467,25 +1468,15 @@ export function useAskSetController(options: {
     keptRecordsRef.current.clear();
     revokeAllUrls();
   }, [abortPrepRetries, revokeAllUrls]);
-  // The running preparation is aborted one microtask after unmount, and only if nothing mounted again. StrictMode's
-  // effect rehearsal and a hot reload clean up and set up again in the same commit. Aborting there killed the set the
-  // runtime had just started (its start effect runs once per request) without ending its new-set window: nothing
-  // showed, and every later press heard "The new set is being prepared".
-  // A step the preparation took in that microtask is undone with it (an image it made is revoked), and `liveRef`
+  // The running preparation is aborted only on a real unmount (useRealUnmount). Aborting it on StrictMode's effect
+  // rehearsal or a hot reload killed the set the runtime had just started (each request starts once) without ending
+  // its new-set window: nothing showed, and every later press heard "The new set is being prepared".
+  // A step the preparation took before the abort is undone with it (an image it made is revoked), and `mounted()`
   // (false from the cleanup on) keeps a repeat that finishes after unmount from speaking or opening the hub.
-  const mountGenerationRef = useRef(0);
-  const liveRef = useRef(false);
-  const setLive = useCallback((live: boolean) => { liveRef.current = live; }, []);
-  const abortPrepIfUnmounted = useCallback((generation: number) => {
-    if (mountGenerationRef.current !== generation) return;
+  const { mounted } = useRealUnmount(() => {
     prepAbortRef.current?.abort();
     revokeAllUrls();
-  }, [revokeAllUrls]);
-  useEffect(() => {
-    const generation = ++mountGenerationRef.current;
-    setLive(true);
-    return () => { setLive(false); queueMicrotask(() => abortPrepIfUnmounted(generation)); };
-  }, [abortPrepIfUnmounted, setLive]);
+  });
 
   const resolveLiveTileSource = useCallback(
     async (
@@ -4878,7 +4869,7 @@ export function useAskSetController(options: {
         return null;
       }
       // Unmounted meanwhile: Ask is gone, so nothing is said and the hub is not opened.
-      if (!liveRef.current) return null;
+      if (!mounted()) return null;
       if (reviewRevisionRef.current === revisionBefore) {
         // Ended before its photos showed. A newer request owns the window and speaks for itself; otherwise this one
         // was stopped (Stop, close, leaving the project), and a window an abort left open is ended here.
@@ -4894,7 +4885,7 @@ export function useAskSetController(options: {
       if (!plan.needsConsent) openProjectHub({ section: 'projects', projectId: plan.projectId });
       return { count: drafted.length, needsConsent: plan.needsConsent };
     },
-    [captureReply, endNewSetWindow, markPreparing, refuseWhileBusy, runPreparation],
+    [captureReply, endNewSetWindow, markPreparing, mounted, refuseWhileBusy, runPreparation],
   );
 
   /**

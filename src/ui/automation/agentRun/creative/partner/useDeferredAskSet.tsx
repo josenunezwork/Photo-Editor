@@ -14,6 +14,19 @@ type Controller = ReturnType<typeof useAskSetController>;
 export type AskSetRequest = { readonly id: number; readonly onReply?: AskSetReplyHandler; readonly settle?: (started: boolean) => void }
   & ({ readonly intent: AskSetCompiledIntent; readonly repeat?: never } | { readonly repeat: AskProjectRepeatPlan; readonly intent?: never });
 
+const takenRequests = new WeakSet<AskSetRequest>();
+/**
+ * The request to start, the first time it is taken; null after. A press makes one request and starts one set. The
+ * mark is kept with the request, which the host made, not in the runtime that starts it: a runtime that runs its
+ * start effect again (StrictMode's rehearsal, a hot reload) or mounts again with the same request (a Suspense retry,
+ * an error boundary's reset) finds it taken and starts nothing without a new press.
+ */
+export function takeAskSetRequest(request: AskSetRequest): AskSetRequest | null {
+  if (takenRequests.has(request)) return null;
+  takenRequests.add(request);
+  return request;
+}
+
 /** Ordinary Ask owns only an inert door; the controller and photo pipeline mount on a set request. */
 export function useDeferredAskSet(options: {
   readonly actions: CanvasActions | null;

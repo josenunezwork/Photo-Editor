@@ -7,7 +7,7 @@ import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectMo
 import { publishGroupEngineBoard } from '@/ui/projects/group-engine/groupEngineBoard';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { useAskSetController } from './useAskSetController';
-import type { AskSetRequest } from './useDeferredAskSet';
+import { takeAskSetRequest, type AskSetRequest } from './useDeferredAskSet';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { ASK_SET_HEADER_COPY } from './askSetCopy';
 import { askSetProgress } from './askSetProgress';
@@ -32,21 +32,20 @@ export function AskSetRuntime(props: {
 }) {
   const controller = useAskSetController({ actions: props.actions, onReply: props.onReply, getReplyHandler: props.getReplyHandler });
   const { startSetDraft, repeatKeptFix } = controller;
-  // Each request starts once: a repeat drafts (or queues for the engine) only on the person's one press.
-  const started = useRef<AskSetRequest | null>(null);
   const { request } = props;
   // The host marks the set open as it asks; a repeat that starts nothing (no photos left to try, a set busy) changes
   // no state here, so the last answer is said again or the host would stay open with a dead Keep (see `onOpenChange`).
   const reported = useRef({ open: false, onGrid: false, say: props.onOpenChange });
+  // Each request starts once (takeAskSetRequest): a repeat drafts (or queues for the engine) only on the person's one press.
   useEffect(() => {
-    if (started.current === request) return;
-    started.current = request;
-    if (request.repeat) {
-      void repeatKeptFix(request.repeat, request.onReply).then(result => {
+    const start = takeAskSetRequest(request);
+    if (!start) return;
+    if (start.repeat) {
+      void repeatKeptFix(start.repeat, start.onReply).then(result => {
         if (result === null) reported.current.say(reported.current.open, reported.current.onGrid);
-        request.settle?.(result !== null);
-      }, () => { request.settle?.(false); });
-    } else void startSetDraft(request.intent, undefined, request.onReply);
+        start.settle?.(result !== null);
+      }, () => { start.settle?.(false); });
+    } else void startSetDraft(start.intent, undefined, start.onReply);
   }, [request, repeatKeptFix, startSetDraft]);
   const view = controller.view;
   // Sent and spent rows go to the project's record, which loads only when a group run first writes.
