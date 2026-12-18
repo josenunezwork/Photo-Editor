@@ -1,4 +1,4 @@
-/** Public names of the project record contracts (ADR draft-ps-contracts). Nothing outside tests calls them yet. */
+/** Public names of the project record (ADR draft-ps-contracts, draft-ps-m1-recorder). The page loads this with `import()`. */
 
 // Key shape, validators and digest domains.
 export * from './recordPrimitives';
@@ -22,3 +22,11 @@ export * from './sampleOrder';
 export * from './recordStores';
 // The only reader and writer of the seven stores.
 export * from './projectRecordDb';
+// One evidence row from a stored look receipt.
+export * from './lookEvidenceAdapter';
+// Catch-up of a look run into the record, and the full-size row.
+export * from './recorder';
+// Removal of a project's rows at its permanent delete.
+export * from './deleteProjectRecord';
+// The page's one record handle.
+export * from './projectRecordHandle';
