@@ -70,20 +70,63 @@ function holdGlyphShapes(family: ProjectHoldGlyphFamily) {
   }
 }
 
-/**
- * The reason a photo was held as a 12 px drawing; the words beside it carry the meaning. It draws in `currentColor`,
- * so the caller sets the hue. `enter` plays the one-shot entrance when the drawing replaces the plain held dot;
- * under reduced motion it mounts still.
- */
-export function ProjectHoldGlyph({ family, className = '', enter = false }: { family: ProjectHoldGlyphFamily; className?: string; enter?: boolean }) {
+/** The one-shot entrance both glyph sets share: the drawing scales in over the swap beat, and mounts still under reduced motion. */
+function useGlyphEnter(enter: boolean) {
   const root = useRef<SVGSVGElement>(null);
   useLayoutEffect(() => {
     const node = root.current;
     if (!enter || !node || stillRequested() || typeof node.animate !== 'function') return;
     node.animate([{ opacity: 0, transform: 'scale(0.85)' }, { opacity: 1, transform: 'scale(1)' }], { duration: MOTION_MS.swap, easing: MOTION_EASE.settle });
   }, [enter]);
-  return <svg ref={root} aria-hidden="true" focusable="false" viewBox="0 0 16 16" width={SIZE} height={SIZE} className={`shrink-0 ${className}`.trimEnd()}
-    fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round" data-project-hold-glyph={family}>
+  return root;
+}
+
+/** What every drawing in this file shares: the 16-unit box at 12 px, the family stroke, round ends, the caller's colour. */
+const GLYPH_SVG = {
+  'aria-hidden': true, focusable: 'false', viewBox: '0 0 16 16', width: SIZE, height: SIZE,
+  fill: 'none', stroke: 'currentColor', strokeWidth: STROKE, strokeLinecap: 'round', strokeLinejoin: 'round',
+} as const;
+
+/**
+ * The reason a photo was held as a 12 px drawing; the words beside it carry the meaning. It draws in `currentColor`,
+ * so the caller sets the hue. `enter` plays the one-shot entrance when the drawing replaces the plain held dot;
+ * under reduced motion it mounts still.
+ */
+export function ProjectHoldGlyph({ family, className = '', enter = false }: { family: ProjectHoldGlyphFamily; className?: string; enter?: boolean }) {
+  const root = useGlyphEnter(enter);
+  return <svg ref={root} {...GLYPH_SVG} className={`shrink-0 ${className}`.trimEnd()} data-project-hold-glyph={family}>
     {holdGlyphShapes(family)}
+  </svg>;
+}
+
+/**
+ * The marks a line of the project page starts with, in the hold glyphs' hand so they sit beside them at one weight.
+ * They are not hold reasons, so they stay out of `HOLD_GLYPH_FAMILIES`.
+ */
+export const LINE_GLYPHS = ['aside', 'alert', 'tick'] as const;
+export type ProjectLineGlyphKind = typeof LINE_GLYPHS[number];
+
+function lineGlyphShapes(kind: ProjectLineGlyphKind) {
+  switch (kind) {
+    // A flag on its pole. The pole stands nearly as tall as the hold frame and the pennant is notched, so it reads as a flag at 12 px.
+    case 'aside': return <>
+      <path d="M3.75 13.75V2.5" />
+      <path d="M3.75 2.5H12.75L10 5.75L12.75 9H3.75" />
+    </>;
+    // The band's attention mark, at this family's stroke.
+    case 'alert': return <>
+      <circle cx="8" cy="8" r="6.25" />
+      <path d="M8 4.75V8.5M8 11V11.01" />
+    </>;
+    // Ask's bare tick, written out so this file does not pull in Ask's glyphs.
+    case 'tick': return <path d="M3.25 8.5l3 3 6.5-7" />;
+  }
+}
+
+/** A line's leading mark as a 12 px drawing in `currentColor`. `enter` plays the hold glyph's one-shot entrance. */
+export function ProjectLineGlyph({ kind, className = '', enter = false }: { kind: ProjectLineGlyphKind; className?: string; enter?: boolean }) {
+  const root = useGlyphEnter(enter);
+  return <svg ref={root} {...GLYPH_SVG} className={`shrink-0 ${className}`.trimEnd()} data-project-line-glyph={kind}>
+    {lineGlyphShapes(kind)}
   </svg>;
 }
