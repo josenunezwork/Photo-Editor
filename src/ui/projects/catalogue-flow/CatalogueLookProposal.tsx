@@ -504,7 +504,10 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   // After a chip change, a result counts only once it was made with the settings shown; until then the previous
   // result stays on screen, dimmed, so the panel never empties.
   const current = !chips.adjusted || chips.fresh;
-  const trialFor = (id: string) => current ? trials.find(trial => trial.refId === id && !previousTrials.includes(id)) : undefined;
+  // A sample refused for enlarging its product while the automatic sizing fix is still to come is retried, so it
+  // shows as waiting for that retry, not as a failure the person must act on.
+  const trialFor = (id: string) => current ? trials.find(trial => trial.refId === id && !previousTrials.includes(id)
+    && !(proposal.sizingFixAhead && trial.enlargementFraming)) : undefined;
   const doneCount = samples.filter(id => trialFor(id)).length;
   const nextId = trialProgress !== null ? samples.find(id => !trialFor(id)) : undefined;
   const tried = chips.adjusted ? authoring.settings : version ? handBuiltSettingsOf(version) : null;
@@ -559,7 +562,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         const trial = trialFor(id);
         const previous = !trial && chips.adjusted ? chips.lastShown.get(id) : undefined;
         return <SamplePair key={id} lookKey={lookKey} photo={documentById.get(id)} refId={id} sheen={Boolean(modelDownload)} trial={trial ?? previous} motion={motion}
-          state={trial ? 'done' : id === nextId ? 'trying' : 'waiting'}
+          state={trial ? 'done' : id === nextId || step.kind === 'sizing-fix' ? 'trying' : 'waiting'}
           updating={previous ? (id === nextId ? 'trying' : 'waiting') : null} />;
       })}
       {samples.length === 0 ? [0, 1, 2].map(index => <li aria-hidden="true" className={`grid grid-cols-2 gap-1 ${PAIR}`} key={index}>

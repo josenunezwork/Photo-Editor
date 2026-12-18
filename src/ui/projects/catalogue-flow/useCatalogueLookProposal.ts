@@ -13,7 +13,7 @@ import { handBuiltLookSuggestions, reviseHandBuiltLook, type HandBuiltLookRevisi
 import { PROJECT_METHODS_COPY as METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { rememberClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
-import { nextProposalStep, type ProposalStep } from './catalogueLookProposalSteps';
+import { nextProposalStep, PROPOSAL_MAX_SIZING_FIXES, type ProposalStep } from './catalogueLookProposalSteps';
 import type { LookChip, LookSizeChoice } from './catalogueLookChips';
 import { useCatalogueLookChips } from './useCatalogueLookChips';
 import { savedLookRunTarget, useProjectLookApply } from './useProjectLookApply';
@@ -387,6 +387,8 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     committing,
     starting: start?.state === 'reading' ? start : null,
     runCount,
+    /** The automatic sizing fix is still to come: a sample refused for enlarging its product is retried, not a result. */
+    sizingFixAhead: !chips.adjusted && Boolean(authoring.sizingFix) && sizingFixesUsed < PROPOSAL_MAX_SIZING_FIXES,
     /** Set from the press of Use This Look until the run has started (or the press was refused): the counts it named. */
     pressed,
     applyToAll,

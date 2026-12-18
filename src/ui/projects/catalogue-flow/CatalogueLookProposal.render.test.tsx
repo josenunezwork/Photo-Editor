@@ -289,3 +289,23 @@ it('says it waits for the answer about the model, not that it is choosing sample
   expect(document.body.textContent).toContain(COPY.choosingSamples);
   expect(document.body.textContent).not.toContain(COPY.waitingForModel);
 });
+
+it('shows a sample refused for enlarging its product as waiting while the automatic sizing fix is still to come', () => {
+  const refused = { refId: 'b', reason: 'This size and margin would enlarge the product.', enlargementFraming: [{}],
+    trial: { result: { status: 'needs-check', receipt: { failures: [] } } } };
+  const proposal = mocks.proposal as { authoring: Record<string, unknown>; chips: Record<string, unknown> } & Record<string, unknown>;
+  proposal.chips = { ...proposal.chips, adjusted: false };
+  proposal.ready = false;
+  proposal.step = { kind: 'sizing-fix' };
+  proposal.authoring = { ...proposal.authoring, trials: [refused] };
+  proposal.sizingFixAhead = true;
+  renderPanel();
+  const pair = document.querySelector<HTMLElement>('[data-catalogue-look-proposal-sample="b"]')!;
+  expect(pair.textContent).not.toContain('would enlarge');
+  // With no repair left to make, the same sample says why it failed.
+  cleanup();
+  proposal.sizingFixAhead = false;
+  proposal.step = { kind: 'stuck', reason: 'failed-samples' };
+  renderPanel();
+  expect(document.querySelector('[data-catalogue-look-proposal-sample="b"]')!.textContent).toContain('would enlarge');
+});
