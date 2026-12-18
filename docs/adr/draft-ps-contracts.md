@@ -29,7 +29,10 @@ shape, the row types, their decoders and the state machines. It adds no screen, 
    `recordMeta`. It is derived from nothing and never sent anywhere. It only tells apart events written on two devices.
 6. **Who decides.** The event decoder refuses a kept result, a remembered choice turned on or off, and permission for
    a run to start by itself, from any actor but a person. A run nobody started cannot send or spend: its limits type
-   has no such value, and a run binding refuses a per-run confirmation in such a run.
+   has no such value, and a run binding refuses a per-run confirmation in such a run. Permission to start by itself
+   is per watched folder: the event names the folder by a digest of its identity (never a path), and a run nobody
+   started is refused unless its folder is the one ticked. The check fails closed: an unreadable permission row or a
+   read cut short counts as no permission.
 7. **One table, not two.** A remembered choice reuses the existing never-adjust table (`DENIED_ADJUSTMENT_REASONS`)
    and the existing table of allowed overrides (`RELAXABLE`, now exported) from `projectInference.ts`.
 8. **Honest emptiness.** The measurement catalogue ships with no defect class claimed by any measurement, so every
@@ -38,7 +41,8 @@ shape, the row types, their decoders and the state machines. It adds no screen, 
 9. **Key names.** Durable rows may not use a key that matches the jobs ledger's forbidden pattern (which includes
    "pixel" and "image"), so the record says `outputDigest`, `sourceRasterDigest`, `maskDigest` and `fileDigest`.
 10. **Rules for every row.** Every row has `v: 1` and only required keys (a missing value is `null`). Decoders read
-    exact keys; a row that does not decode is counted as unreadable, skipped, and never written over. A changed row
+    exact keys; a row that does not decode is counted as unreadable, skipped, and never written over. Where a cap
+    depends on a row's state, an unreadable row counts toward it. A changed row
     shape is a new `v` and a new decoder, with no database bump; a new store or index needs a bump.
 
 ## Not in this change
