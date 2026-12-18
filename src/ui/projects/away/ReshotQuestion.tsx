@@ -1,8 +1,13 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
+import { ChevronDown } from 'lucide-react';
 import type { LibraryProject } from '@/lib/library/types';
-import { GHOST, PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { BAND_LINE, GHOST, SECONDARY, TINTED } from '@/ui/projects/projectButtonStyles';
 import { answerReshot, answerReshots, undoLastReplace, useReshotOutcome, useReshots } from './reshot';
 import { RESHOT_COPY as COPY } from './reshotCopy';
+
+// A row that holds a sentence and its controls; two lines of words or a narrow band may wrap it.
+const ROW = `${BAND_LINE} flex-wrap gap-y-1`;
+const CHEVRON = 'h-3.5 w-3.5 transition-transform duration-150 ease-pro motion-reduce:transition-none';
 
 export interface ReshotQuestionProps {
   readonly project: Pick<LibraryProject, 'id' | 'documents'>;
@@ -34,38 +39,42 @@ export function ReshotQuestion({ project, recheck, onSettled }: ReshotQuestionPr
   const replaced = outcome?.kind === 'replaced' && questions.length === 0 ? outcome : null;
   if (!questions.length && !replaced && !refused) return null;
 
-  return <div aria-label={COPY.region} className="flex flex-col gap-1 px-3 py-1 text-[12px] text-secondary outline-none" data-reshot-question=""
+  return <div aria-label={COPY.region} className="focus-ring flex flex-col gap-1 rounded text-[12px] text-secondary" data-reshot-question=""
     ref={band} role="region" tabIndex={-1}>
     {refused ? <p className="text-primary" role="status">{refused}</p> : null}
-    {replaced ? <p className="flex items-center gap-2" role="status">
+    {replaced ? <p className={BAND_LINE} role="status">
       <span>{COPY.replaced(replaced.title)}</span>
       <button className={GHOST} data-reshot-control="undo" onClick={answered(() => { void undoLastReplace(project); })} type="button">{COPY.undo}</button>
     </p> : null}
-    {questions.length === 1 ? <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+    {questions.length === 1 ? <div className={ROW}>
       <div className="min-w-0">
         <p className="text-primary">{COPY.one(questions[0]!.title)}</p>
         <p>{COPY.detail}</p>
       </div>
-      <span className="flex shrink-0 items-center gap-1">
-        <button className={PRIMARY} data-reshot-control="replace" onClick={answer(questions[0]!.key, 'replace')} type="button">{COPY.replace}</button>
+      <span className="ml-auto flex shrink-0 items-center gap-1">
+        <button className={TINTED} data-reshot-control="replace" onClick={answer(questions[0]!.key, 'replace')} type="button">{COPY.replace}</button>
         <button className={SECONDARY} data-reshot-control="add" onClick={answer(questions[0]!.key, 'add')} type="button">{COPY.addNew}</button>
       </span>
     </div> : null}
     {questions.length > 1 ? <>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div className={ROW}>
         <p className="text-primary">{COPY.several(questions.length)}</p>
-        <span className="flex shrink-0 items-center gap-1">
-          <button aria-expanded={open} className={SECONDARY} data-reshot-control="look" onClick={() => setOpen(value => !value)} type="button">{COPY.lookAtThem}</button>
-          <button className={PRIMARY} data-reshot-control="replace-all"
+        <span className="ml-auto flex shrink-0 items-center gap-1">
+          <button aria-expanded={open} className={GHOST} data-reshot-control="look" onClick={() => setOpen(value => !value)} type="button">
+            {COPY.lookAtThem}
+            <ChevronDown aria-hidden="true" className={open ? `${CHEVRON} rotate-180` : CHEVRON} strokeWidth={2} />
+          </button>
+          <button className={TINTED} data-reshot-control="replace-all"
             onClick={answered(() => answerReshots(project.id, questions.map(question => question.key), 'replace', recheck))} type="button">
             {COPY.replaceAll(questions.length)}
           </button>
         </span>
       </div>
       {open ? <>
-        <p>{COPY.detail}</p>
+        <p className="mo-reveal">{COPY.detail}</p>
         <ul aria-label={COPY.list} className="flex flex-col gap-1">
-          {questions.map(question => <li className="flex items-center justify-between gap-3" key={question.key}>
+          {questions.map((question, index) => <li className="mo-reveal flex items-center justify-between gap-3" key={question.key}
+            style={{ '--mo-i': index } as CSSProperties}>
             <span className="min-w-0 truncate text-primary">{question.title}</span>
             <span className="flex shrink-0 items-center gap-1">
               <button aria-label={COPY.named(COPY.replace, question.title)} className={SECONDARY} onClick={answer(question.key, 'replace')} type="button">{COPY.replace}</button>

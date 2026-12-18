@@ -9,6 +9,7 @@ export const KEPT_FILES_COPY = {
   stillThere: (n: number, folder: string) => `${countNoun(n, 'file')} ${n === 1 ? 'is' : 'are'} still in “${folder}”.`,
   filesIn: (folder: string) => `Files in “${folder}”`,
   show: 'Show',
+  hide: 'Hide',
   showInFinder: 'Show in Finder',
   tryAgain: 'Try Again',
   undo: 'Undo',

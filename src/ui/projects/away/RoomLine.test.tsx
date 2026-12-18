@@ -181,6 +181,42 @@ describe('RoomLine', () => {
   });
 });
 
+describe('RoomLine finish', () => {
+  it('cuts a very long project name inside the Open button, and keeps all of it in the button’s name', () => {
+    const long = 'Spring catalogue '.repeat(12).trim().slice(0, 200).padEnd(200, 'x');
+    expect(long).toHaveLength(200);
+    const onOpenProject = vi.fn();
+    render(
+      <RoomLine
+        room={state({ full: true, waiting: 400, others: [{ projectId: 'proj-long', bytes: 2 * GIB }], othersBytes: 2 * GIB })}
+        projectName={() => long}
+        onMakeRoom={vi.fn()}
+        onOpenProject={onOpenProject}
+      />,
+    );
+    const open = screen.getByRole('button', { name: `Open “${long}”` });
+    const label = [...open.querySelectorAll('*')].find(element => [...element.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.includes(long)));
+    expect(label, 'the label is wrapped, not a bare text node of the button').toBeTruthy();
+    expect(label!.className.split(/\s+/u)).toEqual(expect.arrayContaining(['truncate', 'max-w-[16rem]']));
+    fireEvent.click(open);
+    expect(onOpenProject).toHaveBeenCalledExactlyOnceWith('proj-long');
+  });
+
+  it('marks the pause with the alert glyph, and leaves no empty spacer when nothing waits', () => {
+    const { container } = render(
+      <RoomLine room={state({ full: true, waiting: 0 })} projectName={() => null} onMakeRoom={vi.fn()} />,
+    );
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('Paused: this device has no room for more results. Nothing was dropped.');
+    expect(status.previousElementSibling?.getAttribute('data-project-line-glyph')).toBe('alert');
+    expect(status.previousElementSibling?.getAttribute('class')).toContain('text-warn');
+    const makeRoom = screen.getByRole('button', { name: 'Make Room…' });
+    expect([...makeRoom.parentElement!.children]).toEqual([makeRoom]);
+    expect(makeRoom.className.split(/\s+/u)).toContain('ml-auto');
+    expect([...container.querySelectorAll('span')].filter(span => span.childNodes.length === 0)).toEqual([]);
+  });
+});
+
 describe('useRoom', () => {
   it('stays away until the jobs store is hydrated, then reports live and storage-paused runs', () => {
     const running = lookRecord({ id: 'run-1', projectId: 'proj-a', processed: 1_200, bytes: 1_200 * 3 * MIB });
