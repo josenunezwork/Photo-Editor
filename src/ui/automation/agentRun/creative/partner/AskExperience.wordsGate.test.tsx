@@ -74,7 +74,8 @@ describe('chips that send words share the box safety gate', () => {
     const onInput = vi.fn();
     render(<AskExperience {...props(checked, { onInput, photo: ports({ peekSquareCropChoice: () => 'fit-whole-product' }) })} />);
     expect(document.querySelector('[data-ask-follow-up]')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: ASK_CROP_DRAFT_COPY['fit-whole-product'] }));
+    // The square choice is a lazy surface: wait for it, as the person does, rather than for an earlier test to load it.
+    fireEvent.click(await screen.findByRole('button', { name: ASK_CROP_DRAFT_COPY['fit-whole-product'] }));
     expect(sends(onInput)).toHaveLength(1);
   });
 

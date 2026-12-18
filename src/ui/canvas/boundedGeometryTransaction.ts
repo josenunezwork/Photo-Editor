@@ -37,7 +37,10 @@ export interface BoundedGeometryHost {
   readonly plan: DocumentGeometryPlan;
   readonly afterTransform?: (after: Document) => Document;
   readonly fitViewportOnAspectChange?: boolean;
-  /** The History step's name when the caller names it (an Ask Keep); otherwise the operation's own. */
+  /**
+   * The History step's name when the caller names it (an Ask Keep); otherwise the operation's own. A named step's
+   * caller says the outcome itself (Ask's Kept pill and line), so no success toast is shown for it.
+   */
   readonly historyLabel?: string;
   readonly isEditing: () => boolean;
   readonly pauseRendering: (paused: boolean) => void;
@@ -205,7 +208,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       host.runtime.finishBoundedDocumentGeometry(work.afterPlan);
       initial.releaseDocumentIsolation(token, () => useEditorStore.getState().document === committed && host.currentRuntime() === host.runtime && verifyInitial());
       released = true;
-      showDocumentEditSuccess(host.toast, geometryEditSuccessMessage(host.plan.operation), witness);
+      if (host.historyLabel === undefined) showDocumentEditSuccess(host.toast, geometryEditSuccessMessage(host.plan.operation), witness);
       return witness;
     }
 
@@ -316,7 +319,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     host.runtime.finishBoundedDocumentGeometry(work.afterPlan);
     initial.releaseDocumentIsolation(token, () => useEditorStore.getState().document === committed && host.currentRuntime() === host.runtime && verifyInitial());
     released = true;
-    showDocumentEditSuccess(host.toast, geometryEditSuccessMessage(host.plan.operation), witness);
+    if (host.historyLabel === undefined) showDocumentEditSuccess(host.toast, geometryEditSuccessMessage(host.plan.operation), witness);
     return witness;
   } catch (error) {
     stopProgress();

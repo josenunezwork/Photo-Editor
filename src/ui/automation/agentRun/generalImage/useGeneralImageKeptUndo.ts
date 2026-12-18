@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Document } from '@/model/Document';
 import { findLayerById } from '@/model/Layer';
-import { commandPublishedForDocument, useEditorStore, type ExpectedCommandUndoSettledOutcome } from '@/state/editorStore';
+import { commandPublishedForDocument, flushPendingRasterCommit, useEditorStore, type ExpectedCommandUndoSettledOutcome } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
@@ -14,6 +14,11 @@ export interface KeptUndoOffer<TPayload = undefined> {
   readonly layerId: string;
   readonly command: WeakRef<Command>;
   readonly payload?: TPayload;
+  /**
+   * The photo the editor's Redo of `command` published, when the caller's own Redo put the Keep back. Redo publishes a
+   * new document object that no command owns, so without this the offer could never stand again after Keep again.
+   */
+  readonly redone?: WeakRef<Document>;
 }
 
 export interface GeneralImageKeptUndoMemory<TPayload = undefined> { offer: KeptUndoOffer<TPayload> | null }
@@ -31,7 +36,7 @@ function offerAvailable<TPayload>(offer: KeptUndoOffer<TPayload>, state: EditorS
   const command = offer.command.deref();
   return command !== undefined && state.document?.id === offer.documentId
     && state.history.undoStack[state.history.undoStack.length - 1] === command
-    && commandPublishedForDocument(state.document) === command
+    && (commandPublishedForDocument(state.document) === command || offer.redone?.deref() === state.document)
     && Boolean(findLayerById(state.document.layers, offer.layerId))
     && !state.automationDocumentIsolationActive && !state.automationIsolationQuarantine;
 }
@@ -40,7 +45,8 @@ function offerAvailable<TPayload>(offer: KeptUndoOffer<TPayload>, state: EditorS
  * MAGIC1 E4: Undo beside "Kept." is the editor's own Undo of that one History command, as the Inspector's effect
  * Undo is (`useInspectorEffectUndo`). It holds a weak reference to the command the Keep added and retires for good the
  * moment that command is no longer the newest in History, so a Redo never brings it back. Optional photo-owned
- * memory carries the offer across paging; without it, switching photos retires the offer.
+ * memory carries the offer across paging; without it, switching photos retires the offer. Only the caller's own Redo
+ * of that command (`admitCommand` with `redone`) offers it again.
  */
 export function useGeneralImageKeptUndo<TPayload = undefined>(memory?: GeneralImageKeptUndoMemory<TPayload>) {
   const currentDocumentId = useEditorStore(state => state.document?.id);
@@ -70,11 +76,13 @@ export function useGeneralImageKeptUndo<TPayload = undefined>(memory?: GeneralIm
     return { undo: [...history.undoStack], redo: [...history.redoStack] };
   }, []);
 
-  const admitCommand = useCallback((command: Command, layerId: string, payload?: TPayload): boolean => {
+  /** `redone`: the caller has just run the editor's Redo of `command` itself, so the open photo is that Redo's. */
+  const admitCommand = useCallback((command: Command, layerId: string, payload?: TPayload, redone = false): boolean => {
     retire();
     const state = useEditorStore.getState();
     if (!state.document) return false;
-    const next: KeptUndoOffer<TPayload> = { documentId: state.document.id, layerId, command: new WeakRef(command), ...(payload !== undefined ? { payload } : {}) };
+    const next: KeptUndoOffer<TPayload> = { documentId: state.document.id, layerId, command: new WeakRef(command), ...(payload !== undefined ? { payload } : {}),
+      ...(redone ? { redone: new WeakRef(state.document) } : {}) };
     if (!offerAvailable(next, state)) return false;
     offerRef.current = next;
     setPublication(next);
@@ -110,6 +118,18 @@ export function useGeneralImageKeptUndo<TPayload = undefined>(memory?: GeneralIm
       return Object.freeze({ code: 'refused', reason: 'not-top' });
     }
     const payload = current.payload;
+    if (current.redone && commandPublishedForDocument(state.document) !== command) {
+      // The editor's own Undo of that top command, as Edit > Undo takes it: the expected-command Undo proves a command
+      // by the photo it first published, which the photo its Redo published never is. A stroke still pending lands on
+      // History first, and then the Keep is no longer the top: refused, as the expected-command Undo refuses.
+      flushPendingRasterCommit();
+      const flushed = useEditorStore.getState();
+      if (!offerAvailable(current, flushed)) return Object.freeze({ code: 'refused', reason: 'not-top' });
+      flushed.undo();
+      const after = useEditorStore.getState();
+      if (after.history.redoStack.at(-1) !== command || after.history.undoStack.includes(command)) return Object.freeze({ code: 'refused', reason: 'unavailable' });
+      return Object.freeze({ code: 'undone', preimage: after.document, payload });
+    }
     const outcome = state.undoExpectedCommand(command);
     if (outcome.code === 'refused') return outcome;
     if (outcome.code === 'hydrating') {
