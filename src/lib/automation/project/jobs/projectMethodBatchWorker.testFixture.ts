@@ -9,7 +9,10 @@ import type { PixelBuffer } from '@/lib/export/encode';
 import type { LibraryProject } from '@/lib/library/types';
 import { AutomationJobCoordinator } from './coordinator';
 import { AutomationJobsDatabase } from './database';
-import type { ProjectMethodWorkerConfig, ProjectMethodWorkerRequest, ProjectMethodWorkerResponse } from './projectMethodBatchProtocol';
+import type { ProjectMethodWorkerConfig, ProjectMethodWorkerOutcome, ProjectMethodWorkerRequest, ProjectMethodWorkerResponse } from './projectMethodBatchProtocol';
+import type { AutomationJobPlan } from './types';
+import { prepareProjectMethodPhoto } from './projectMethodPhotoPrepare';
+import { readProjectMethodPlan } from './projectMethodPlan';
 import type { ProjectMethodPublicationRequest, ProjectMethodUndoRequest } from './projectMethodKeep';
 import { createProjectMethodSubmission } from './projectMethodPlan';
 import { PROJECT_METHOD_FILE_DECODER, PROJECT_METHOD_SNAPSHOT_DECODER } from './projectMethodSourceReader';
@@ -235,3 +238,27 @@ export async function realWorkerJobSetup(snapshots: ProjectMethodSnapshotPixels,
 }
 
 export type RealWorkerSetup = Awaited<ReturnType<typeof realWorkerJobSetup>>;
+
+/**
+ * What the real worker answers for one photo, without a worker: the real per-photo procedure
+ * (`prepareProjectMethodPhoto`) over the setup's own source, for a test whose stub worker or pool is scripted on
+ * purpose (slow, crashing, out of order) but whose candidate must be the one a real worker would send.
+ */
+export async function realPreparedOutcome(args: {
+  readonly jobId: string;
+  readonly plan: AutomationJobPlan;
+  readonly ordinal: number;
+  readonly source: LocalMethodSource;
+  readonly reviewDrafts?: boolean;
+}): Promise<ProjectMethodWorkerOutcome> {
+  const config: ProjectMethodWorkerConfig = { jobId: args.jobId, plan: args.plan, markSet: null, useBrowserSubject: false,
+    ...(args.reviewDrafts ? { reviewDrafts: true } : {}), capabilitySummaries: [] };
+  const parsed = await readProjectMethodPlan(args.plan);
+  const target = parsed.scope.targets[args.ordinal]!;
+  const outcome = await prepareProjectMethodPhoto(
+    { kind: 'prepare', ordinal: args.ordinal, usePairedSam: false, source: { kind: 'snapshot', id: target.documentRefId, tileDocumentId: `head-${args.ordinal}` } },
+    { config: () => config, readPlan: async () => parsed, readPixels: async () => ({ ...args.source, rgba: new Uint8Array(args.source.rgba) }),
+      capabilitySessions: () => new Map(), getObjectModel: async () => { throw new Error('No object model in this test.'); },
+      portsDone: () => undefined, assertActive: () => undefined });
+  return outcome;
+}

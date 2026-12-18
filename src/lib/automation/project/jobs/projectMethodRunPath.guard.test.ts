@@ -36,3 +36,28 @@ it('the stand-in project method worker fixture is gone and nothing imports it', 
     && /standInProjectMethodWorkers|projectMethodWorkerTestFixtures/u.test(readFileSync(file, 'utf8')));
   expect(users.map(file => file.slice(root.length + 1))).toEqual([]);
 });
+
+/**
+ * A test that stands in for the worker or the pool's `prepare` must not carry its own copy of the prepare step (the
+ * serial item prepare plus a candidate record built beside it): that copy can drift from `prepareProjectMethodPhoto`
+ * and the test would still pass. Such a test takes its outcome from `realPreparedOutcome`, which runs the real
+ * procedure. The three files below build records by the serial path on purpose: two are storage tests that need a
+ * record packed the serial way (and, in one, with and without the worker's compression), and the parity test uses the
+ * serial path as the thing the pool is compared against.
+ */
+const SERIAL_PATH_ON_PURPOSE = [
+  'projectMethodApplyParallel.storageFull.test.ts', 'projectMethodStorageLimit.test.ts', 'projectMethodBatchPool.parity.test.ts',
+];
+it('no test that stands in for the worker or the pool prepare keeps its own copy of the prepare step', () => {
+  const copies = readdirSync(HERE).filter(name => name.endsWith('.test.ts') && !SERIAL_PATH_ON_PURPOSE.includes(name)).filter(name => {
+    const source = code(name);
+    const standsIn = /stubGlobal\(\s*'Worker'|ProjectMethodBatchPool\.prototype,\s*'prepare'/u.test(source);
+    return standsIn && /\bprepareProjectMethodItem(?:WithContext)?\(/u.test(source) && /\bcreateMethodCandidateRecord\(/u.test(source);
+  });
+  expect(copies).toEqual([]);
+  // The allowance cannot go stale: each listed file still does what the list says it does.
+  for (const name of SERIAL_PATH_ON_PURPOSE) {
+    const source = code(name);
+    expect(/\bprepareProjectMethodItem(?:WithContext)?\(/u.test(source) && /\bcreateMethodCandidateRecord\(/u.test(source)).toBe(true);
+  }
+});

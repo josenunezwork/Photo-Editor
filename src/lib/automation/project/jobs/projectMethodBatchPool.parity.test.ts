@@ -8,6 +8,7 @@ import { AUTOMATION_JOB_ITEMS_STORE } from './database';
 import { LOCAL_METHOD_REVIEW_EDGE } from '@/lib/automation/generalImage/methodLocalRunner';
 import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
 import { prepareProjectMethodItem } from './projectMethodPrepareItem';
+import { realPreparedOutcome } from './projectMethodBatchWorker.testFixture';
 import { projectMethodSource } from './projectMethodTypes';
 import { undoProjectMethodResults } from './projectMethodUndoAll';
 import { applyProjectMethodItems } from './projectMethodApplyParallel';
@@ -50,11 +51,7 @@ it.each([
       await new Promise<void>(resolve => stop.signal.addEventListener('abort', () => resolve(), { once: true }));
     }
     if (!kept.includes(ordinal)) return { kind: 'skip', reason: 'Needs a closer look' };
-    const target = parsed.scope.targets[ordinal]!;
-    const prepared = await prepareProjectMethodItem({ source: s.sources[ordinal]!, expected: projectMethodSource(target),
-      definition: s.version.definition, parameters: s.proof.parameters, markSet: null, assertActive: () => undefined });
-    if (prepared.kind !== 'passed') throw new Error('Expected a candidate.');
-    return { kind: 'candidate', record: await createMethodCandidateRecord(claim.job.id, ordinal, prepared.result, undefined, projectMethodTargetHead(target)) };
+    return realPreparedOutcome({ jobId: claim.job.id, plan: claim.job.plan, ordinal, source: s.sources[ordinal]! });
   });
   const stage = s.database.stageNextMethodItem.bind(s.database);
   vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
@@ -113,14 +110,9 @@ it('settles the same source-bound candidates, journals, and restored refs in ser
     from: 0, end: ALL.length, workers: 4, byteLimit: 1_000_000,
     estimateBytes: () => 100_000,
     async prepare(ordinal) {
-      const target = claim.job.plan.projectMethod!.targets[ordinal]!;
-      const prepared = await prepareProjectMethodItem({
-        source: parallel.sources[ordinal]!, expected: projectMethodSource(target),
-        definition: parallel.version.definition, parameters: parallel.proof.parameters,
-        markSet: null, assertActive: () => undefined,
-      });
-      if (prepared.kind !== 'passed') throw new Error('Expected a candidate.');
-      const candidate = await createMethodCandidateRecord(claim.job.id, ordinal, prepared.result, undefined, projectMethodTargetHead(target), true);
+      const outcome = await realPreparedOutcome({ jobId: claim.job.id, plan: claim.job.plan, ordinal, source: parallel.sources[ordinal]! });
+      if (outcome.kind !== 'candidate') throw new Error('Expected a candidate.');
+      const candidate = outcome.record;
       expect(await validateMethodCandidate(claim.job.plan, candidate)).toBe(true);
       if (ordinal === 0) await first;
       order.push(ordinal);
@@ -476,13 +468,9 @@ it('withdraws the settled prefix at the first mark error and skips the remaining
   const claim = await s.database.claim('method-job', 'tab', 10_000);
   if (claim.status !== 'claimed') throw new Error('Expected a claim.');
   const parsed = await readProjectMethodPlan(claim.job.plan);
-  const first = parsed.scope.targets[0]!;
-  const prepared = await prepareProjectMethodItem({
-    source: s.sources[0]!, expected: projectMethodSource(first), definition: s.version.definition,
-    parameters: s.proof.parameters, markSet: null, assertActive: () => undefined,
-  });
-  if (prepared.kind !== 'passed') throw new Error('Expected a passing first photo.');
-  const record = await createMethodCandidateRecord(claim.job.id, 0, prepared.result, undefined, projectMethodTargetHead(first));
+  const firstOutcome = await realPreparedOutcome({ jobId: claim.job.id, plan: claim.job.plan, ordinal: 0, source: s.sources[0]! });
+  if (firstOutcome.kind !== 'candidate') throw new Error('Expected a passing first photo.');
+  const record = firstOutcome.record;
   let releaseFirst!: () => void;
   const delay = new Promise<void>(resolve => { releaseFirst = resolve; });
   vi.stubGlobal('navigator', { hardwareConcurrency: 8 });

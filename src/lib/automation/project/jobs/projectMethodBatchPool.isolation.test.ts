@@ -1,15 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
+import { realPreparedOutcome } from './projectMethodBatchWorker.testFixture';
 import {
   computeProjectBatchPoolLimits, projectBatchWorkerPeakBytes, ProjectMethodBatchPool, projectMethodWorkerDeadlineMs,
   ProjectMethodWorkerTimeoutError, runOrderedProjectMethodWindow, typicalProjectBatchPixels,
 } from './projectMethodBatchPool';
 import { applyProjectMethodItems } from './projectMethodApplyParallel';
-import { createMethodCandidateRecord } from './projectMethodCandidate';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
-import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
-import { prepareProjectMethodItem } from './projectMethodPrepareItem';
+import { readProjectMethodPlan } from './projectMethodPlan';
 import { projectMethodSource } from './projectMethodTypes';
 import type { ProjectMethodWorkerOutcome, ProjectMethodWorkerRequest, ProjectMethodWorkerResponse } from './projectMethodBatchProtocol';
 
@@ -60,12 +59,10 @@ async function claimed(s: Setup) {
   return { claim, parsed: await readProjectMethodPlan(claim.job.plan) };
 }
 
-async function candidate(s: Setup, parsed: Parsed, jobId: string, ordinal: number): Promise<ProjectMethodWorkerOutcome> {
-  const target = parsed.scope.targets[ordinal]!;
-  const prepared = await prepareProjectMethodItem({ source: s.sources[ordinal]!, expected: projectMethodSource(target),
-    definition: s.version.definition, parameters: s.proof.parameters, markSet: null, assertActive: () => undefined });
-  if (prepared.kind !== 'passed') throw new Error('Expected a candidate.');
-  return { kind: 'candidate', record: await createMethodCandidateRecord(jobId, ordinal, prepared.result, undefined, projectMethodTargetHead(target)) };
+async function candidate(s: Setup, jobId: string, ordinal: number): Promise<ProjectMethodWorkerOutcome> {
+  const outcome = await realPreparedOutcome({ jobId, plan: (await s.database.load(jobId)).job!.plan, ordinal, source: s.sources[ordinal]! });
+  if (outcome.kind !== 'candidate') throw new Error('Expected a candidate.');
+  return outcome;
 }
 
 /** Records every item the run settles, in the order the database saw it. */
@@ -94,7 +91,7 @@ it('retries a photo whose worker throws once on a new worker, then skips only th
   const s = await eightPhotos();
   const { claim, parsed } = await claimed(s);
   vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
-  const workers = stubWorkers(ordinal => ordinal === 3 ? 'throw' : candidate(s, parsed, claim.job.id, ordinal));
+  const workers = stubWorkers(ordinal => ordinal === 3 ? 'throw' : candidate(s, claim.job.id, ordinal));
   const order = commitOrder(s);
 
   expect(await apply(s, claim, parsed)).toEqual({ stopped: false, markCheckError: null });
@@ -116,7 +113,7 @@ it('keeps a photo whose worker fails once and succeeds on the second worker', as
   const s = await eightPhotos();
   const { claim, parsed } = await claimed(s);
   vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
-  const workers = stubWorkers((ordinal, attempt) => ordinal === 3 && attempt === 0 ? 'throw' : candidate(s, parsed, claim.job.id, ordinal));
+  const workers = stubWorkers((ordinal, attempt) => ordinal === 3 && attempt === 0 ? 'throw' : candidate(s, claim.job.id, ordinal));
   const order = commitOrder(s);
 
   expect(await apply(s, claim, parsed)).toEqual({ stopped: false, markCheckError: null });
