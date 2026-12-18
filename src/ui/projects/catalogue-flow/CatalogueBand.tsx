@@ -454,6 +454,25 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       {paceLine ? <span className="hidden min-w-0 shrink truncate text-[12px] tabular-nums text-secondary min-[900px]:inline" data-catalogue-band-pace="true"
         title={paceLine}>{paceLine}</span> : null}
       <span className="flex shrink-0 items-center gap-1">
+        {isNewPhotos && waitingDestination.kind === 'new-photos' ? <button type="button"
+          aria-label={waitingDestination.arrivals ? PROJECT_CARD_COPY.dismissNewPhotos : PROJECT_CARD_COPY.dismissPhotosToTry}
+          className="focus-ring grid size-7 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:size-11"
+          onClick={handlers.onDismissNewPhotos}><X aria-hidden="true" className="size-3.5" /></button> : null}
+        {quick ? <>
+          <span className="hidden min-w-0 truncate pl-1 text-[12px] text-secondary min-[1100px]:inline" data-catalogue-band-export-summary="true"
+            title={quick.summary}>{quick.summary}</span>
+          <Tooltip content={primaryDisabledReason ?? COPY.exportChangeLabel} side="top">
+            <button type="button" aria-label={refusedProjectControlName(COPY.exportChangeLabel, primaryDisabledReason)} className={GHOST}
+              data-catalogue-band-export-change="true" disabled={primaryDisabled}
+              onClick={primary?.kind === 'export-changed' ? handlers.onExportChanged : handlers.onExport}>{COPY.exportChange}</button>
+          </Tooltip>
+        </> : null}
+        {before ? <CatalogueBeforeButton before={before} /> : null}
+        {button && primary?.kind === 'waiting' && primary.waiting.reviewBatches
+          ? <ProjectWaitingReviewMenu batches={primary.waiting.reviewBatches} onOpen={handlers.onOpenWaiting}>{button}</ProjectWaitingReviewMenu>
+          : button}
+        {/* Details keeps the last seat: the controls before it change with the stage (Keep, Before, an export and its
+            settings), so a press aimed at Details never lands on whatever took its place. */}
         {sections.length > 0 ? <Popover.Root>
           <Popover.Trigger asChild>
             <button aria-label={COPY.detailsLabel} className={`${GHOST} gap-1`} data-catalogue-band-details="true" type="button">
@@ -473,23 +492,6 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root> : null}
-        {isNewPhotos && waitingDestination.kind === 'new-photos' ? <button type="button"
-          aria-label={waitingDestination.arrivals ? PROJECT_CARD_COPY.dismissNewPhotos : PROJECT_CARD_COPY.dismissPhotosToTry}
-          className="focus-ring grid size-7 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:size-11"
-          onClick={handlers.onDismissNewPhotos}><X aria-hidden="true" className="size-3.5" /></button> : null}
-        {quick ? <>
-          <span className="hidden min-w-0 truncate pl-1 text-[12px] text-secondary min-[1100px]:inline" data-catalogue-band-export-summary="true"
-            title={quick.summary}>{quick.summary}</span>
-          <Tooltip content={primaryDisabledReason ?? COPY.exportChangeLabel} side="top">
-            <button type="button" aria-label={refusedProjectControlName(COPY.exportChangeLabel, primaryDisabledReason)} className={GHOST}
-              data-catalogue-band-export-change="true" disabled={primaryDisabled}
-              onClick={primary?.kind === 'export-changed' ? handlers.onExportChanged : handlers.onExport}>{COPY.exportChange}</button>
-          </Tooltip>
-        </> : null}
-        {before ? <CatalogueBeforeButton before={before} /> : null}
-        {button && primary?.kind === 'waiting' && primary.waiting.reviewBatches
-          ? <ProjectWaitingReviewMenu batches={primary.waiting.reviewBatches} onOpen={handlers.onOpenWaiting}>{button}</ProjectWaitingReviewMenu>
-          : button}
       </span>
     </section>
   );

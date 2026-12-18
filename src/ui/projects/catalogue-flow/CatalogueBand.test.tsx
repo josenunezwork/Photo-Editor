@@ -338,3 +338,24 @@ describe('CatalogueBand: batch track', () => {
     expect(glyph({ waiting: ready })).toBe('dot');
   });
 });
+
+describe('CatalogueBand: Details keeps its seat', () => {
+  // A press aimed at Details must not land on what the stage put in its place: Details is always the band's last control,
+  // whether the stage before it offers Keep and Before or a one-click export with its settings.
+  const last = () => {
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-catalogue-band] button')];
+    return buttons.at(-1);
+  };
+  it('stays the last control from Keep to the one-click export', () => {
+    const readyWithCount = { ...ready, readyCount: 6 };
+    const details = { 'full-review': <span />, 'this-run': <span />, 'not-looked-after': <span /> };
+    const { rerender } = render(<CatalogueBand model={catalogueStage({ ...base, waiting: readyWithCount, withLook: 0 })} details={details}
+      handlers={handlers()} />);
+    expect(document.querySelector('[data-catalogue-band-primary="keep-ready"]')).not.toBeNull();
+    expect(last()?.dataset.catalogueBandDetails).toBe('true');
+    rerender(<CatalogueBand model={catalogueStage({ ...base, withLook: 6, runSummary: true })} details={details}
+      quickExport={{ count: 6, summary: 'JPEG, full size, as a ZIP' }} handlers={{ ...handlers(), onQuickExport: vi.fn() }} />);
+    expect(document.querySelector('[data-catalogue-band-quick-export]')).not.toBeNull();
+    expect(last()?.dataset.catalogueBandDetails).toBe('true');
+  });
+});
