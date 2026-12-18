@@ -43,10 +43,10 @@ function ports(job: AutomationJobRecord, overrides: Partial<Ports> = {}) {
   const base = {
     readDraft: vi.fn(async (jobId: string, ordinal: number) => draft(jobId, ordinal)),
     materialize: vi.fn(async (_plan: AutomationJobPlan, record: ProjectMethodCandidateRecord, _signal: AbortSignal) => full(record)),
-    recordPassed: vi.fn(async () => undefined),
-    recordFailed: vi.fn(async () => true),
-    measuredBefore: vi.fn(async () => new Set<number>()),
-    mayWork: vi.fn(() => true),
+    recordPassed: vi.fn<Ports['recordPassed']>(async () => undefined),
+    recordFailed: vi.fn<Ports['recordFailed']>(async () => true),
+    measuredBefore: vi.fn<Ports['measuredBefore']>(async () => new Set<number>()),
+    mayWork: vi.fn<Ports['mayWork']>(() => true),
   };
   void job;
   return { ...base, ...overrides } as typeof base;
@@ -159,7 +159,7 @@ describe('startFullSizePass', () => {
     const p = ports(job, {
       materialize: vi.fn(async (_plan, record) => {
         const result = full(record);
-        if (result.kind === 'full') pixels ??= new WeakRef(result.record.nativePixels.rgba as Uint8Array);
+        if (result.kind === 'full') pixels ??= new WeakRef((result.record.nativePixels as unknown as { rgba: Uint8Array }).rgba);
         return result;
       }),
     });
