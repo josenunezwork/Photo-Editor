@@ -22,6 +22,7 @@ import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkag
 import { lookRequestRoute } from '@/ui/projects/catalogue-flow/lookRequestRoute';
 import type { HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { useLibraryStore } from '@/state/libraryStore';
+import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 
 const effects = vi.hoisted(() => ({ createSession: vi.fn(), props: null as null | AskExperienceProps, renders: [] as AskExperienceProps[] }));
 
@@ -41,6 +42,15 @@ vi.mock('@/ui/automation/agentRun/creative/partner/AskExperience', () => ({
   AskExperience: (props: AskExperienceProps) => { effects.props = props; effects.renders.push(props); return null; },
 }));
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', () => ({ GeneralImageTaskEntry: () => null }));
+// A set painting on the project grid, live for routing while the panel stays the thread: what the host gates read.
+const gridSet = vi.hoisted(() => ({ live: false }));
+vi.mock('@/ui/automation/agentRun/creative/partner/useDeferredAskSet', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/ui/automation/agentRun/creative/partner/useDeferredAskSet')>();
+  return { ...actual, useDeferredAskSet: (options: Parameters<typeof actual.useDeferredAskSet>[0]) => {
+    const real = actual.useDeferredAskSet(options);
+    return gridSet.live ? { ...real, askSet: { ...real.askSet, view: { open: true, onGrid: true } } } : real;
+  } };
+});
 vi.mock('@/lib/automation/generalImage/pixelPreparationClient', () => ({ canPreparePixelsInWorker: () => false }));
 
 type Stub = { session: CreativePartnerCanvasSessionV1; dispatch: ReturnType<typeof vi.fn>; setView: (view: CreativeAssignmentViewV1) => void };
@@ -299,6 +309,33 @@ describe('Undo of a Keep has its Redo twin, Keep again', () => {
     const { history } = useEditorStore.getState();
     expect(history.undoStack.at(-1)).toBe(other);
     expect(history.undoStack).not.toContain(held.command);
+  });
+});
+
+describe('while a set paints on the project grid', () => {
+  afterEach(() => { gridSet.live = false; });
+
+  /** The set goes live on the grid: the next render's gates read it. */
+  function goLive(view: ReturnType<typeof render>) {
+    gridSet.live = true;
+    view.rerender(<EditorCommandRegistryProvider><TooltipProvider>
+      <CreativePartnerWorkspaceHost active presentation="column" />
+    </TooltipProvider></EditorCommandRegistryProvider>);
+  }
+
+  it('a photo draft still keeps: only the set\'s own review in the panel holds Keep', async () => {
+    const turn = await draftedTurn();
+    goLive(turn.view);
+    await act(async () => { await effects.props!.onKeep(turn.checked.publicationReview!); });
+    expect(turn.held.command).not.toBeNull();
+    expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(turn.held.command);
+  });
+
+  it('"the same on the other photos" answers that the set already has its drafts, and starts nothing', async () => {
+    const turn = await draftedTurn();
+    goLive(turn.view);
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'do the same on the other photos', context: turn.checked.inputContext }); });
+    await waitFor(() => expect(messages().at(-1)?.reply).toBe(ASK_SET_REVIEW_COPY.replyRepeatSet));
   });
 });
 

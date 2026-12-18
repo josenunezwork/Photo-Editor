@@ -2622,7 +2622,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   const keepPhotoDraft = async (review: Parameters<CreativePartnerCanvasSessionV1['keep']>[0], batch = false): Promise<boolean> => {
     const live = sessionRef.current;
-    if (!live || askSet.view.open) return false;
+    // Only the set's own review in the panel holds a photo Keep. A set painting on the project grid stays live for
+    // routing but owns no draft on this photo, so a draft here keeps as with no set (rev-final 3, decided 2026-12-17).
+    if (!live || setPanelOpen) return false;
     const keepingView = live.client.getView();
     const keptGraph = keepingView.displayedFrame?.attempt.origin === 'local' ? keepingView.currentDraft?.graph : null;
     const requiresMarkedArea = conversation.draftLook?.look.requiresMarkedArea === true;
