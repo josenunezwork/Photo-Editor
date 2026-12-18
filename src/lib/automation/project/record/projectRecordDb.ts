@@ -61,6 +61,8 @@ export interface ProjectRecordDb {
 
   writeResultEvidence(row: ResultEvidenceV1): Promise<RecordWrite<ResultEvidenceV1>>;
   readResultEvidence(project: ProjectKeyV1, refId: string, resultId: string): Promise<{ readonly draft: ResultEvidenceV1 | null; readonly fullSize: ResultEvidenceV1 | null; readonly unreadable: number }>;
+  /** Every evidence row of one run, in ordinal order and 'draft' before 'full-size', read through the `byJob` index. */
+  readResultEvidenceOfJob(jobId: string): Promise<RecordRead<ResultEvidenceV1>>;
 
   writeRunBinding(row: RunBindingV1): Promise<RecordWrite<RunBindingV1>>;
   readRunBinding(jobId: string): Promise<{ readonly row: RunBindingV1 | null; readonly unreadable: boolean }>;
@@ -285,6 +287,18 @@ export function createProjectRecordDb(port: ProjectRecordDbPort, options: Projec
         else fullSize = row;
       }
       return { draft, fullSize, unreadable };
+    }),
+
+    readResultEvidenceOfJob: jobId => port.transactProjectRecord([EVIDENCE], 'readonly', async tx => {
+      const raw = await ask(tx.objectStore(EVIDENCE).index('byJob').getAll(prefix(jobId), MAX_READ + 1));
+      const rows: ResultEvidenceV1[] = [];
+      let unreadable = 0;
+      for (const value of raw.slice(0, MAX_READ)) {
+        const row = decodeResultEvidence(value);
+        if (row) rows.push(row);
+        else unreadable += 1;
+      }
+      return { rows, unreadable, truncated: raw.length > MAX_READ };
     }),
 
     writeRunBinding: row => addOnce(BINDINGS, row, row.jobId, decodeRunBinding, CAP.bindings),
