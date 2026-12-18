@@ -28,6 +28,8 @@ function world(touches: readonly Touch[], options: {
   readonly undoThrows?: ReadonlySet<string>;
   /** Runs whose Holds cannot be saved without pushing out another run's. */
   readonly noRoom?: ReadonlySet<string>;
+  /** What the record holds when Forget reads again before turning the choice off. */
+  readonly lateDrafts?: readonly ForgetTouch[];
 } = {}) {
   const calls: string[] = [];
   const heads = new Map<string, string>();
@@ -83,6 +85,10 @@ function world(touches: readonly Touch[], options: {
     holdRoom(jobId) {
       calls.push(`room:${jobId}`);
       return !options.noRoom?.has(jobId);
+    },
+    async draftsNow() {
+      calls.push('drafts-now');
+      return options.lateDrafts ?? [];
     },
   };
   return { ports, calls, heads, startHeads, beforeKeep, events, undone, holds };
@@ -152,6 +158,18 @@ describe('Forget and Put Back', () => {
     expect(w.calls.filter(call => call.startsWith('undo:'))).toEqual(['undo:run-a:0,1,5,6']);
     for (const refId of ['photo-10', 'photo-11', 'photo-15', 'photo-16']) expect(w.heads.get(refId)).toBe(`kept:${refId}`);
     expect(w.calls.at(-1)).toBe('move:forgotten:10');
+  });
+
+  it('also puts back drafts the applier finished after the dialog opened, before turning the choice off, and counts them', async () => {
+    const touches = twentyTouches();
+    const late: Touch = { fixId: 'fix-1', jobId: 'run-c', ordinal: 7, refId: 'photo-late', now: 'draft' };
+    // photo-2 is already in the plan: read again, it is not held twice.
+    const w = world([...touches, late], { lateDrafts: [late, { jobId: 'run-a', ordinal: 2, refId: 'photo-2', now: 'draft' }] });
+    const outcome = await forgetRememberedFix({ project: PROJECT, plan: plan(touches), putBack: true }, w.ports);
+    expect(outcome).toEqual({ forgotten: true, putBack: 21, notPutBack: [] });
+    expect(w.holds.get('photo-late')).toBe(1);
+    expect(w.holds.get('photo-2')).toBe(1);
+    expect(w.calls.indexOf('hold:run-c:7')).toBeLessThan(w.calls.indexOf('move:forgotten:21'));
   });
 
   it('lists a photo whose Hold could not be saved as not saved and does not count it', async () => {
@@ -281,7 +299,7 @@ describe('Forget on a real record store', () => {
   }
   const touches: Touch[] = [{ fixId: 'fix-1', jobId: 'run-a', ordinal: 0, refId: 'photo-0', now: 'kept' }];
   const ports = (db: ForgetPorts['db']): ForgetPorts => ({
-    db, hold: () => true, holdRoom: () => true,
+    db, hold: () => true, holdRoom: () => true, draftsNow: async () => [],
     undoKept: async (_jobId, ordinals) => ordinals.map(ordinal => ({ ordinal, undone: true, refusal: null, operationId: 'op:photo-0' })),
   });
   const source: LookRunSource = {

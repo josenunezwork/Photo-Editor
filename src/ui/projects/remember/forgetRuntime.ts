@@ -65,6 +65,16 @@ export function forgetPorts(project: LibraryProject, actions: CanvasActions): Fo
       });
     },
     hold: (jobId, ordinal, refId) => addHoldKeepingOthers({ id: project.id, createdAt: project.createdAt }, jobId, ordinal, refId),
+    async draftsNow(fixId) {
+      try {
+        const [{ touchesOfFix }, { useAutomationJobsStore }] = await Promise.all([
+          import('@/ui/projects/remember/rememberRuntime'), import('@/state/automationJobsStore'),
+        ]);
+        return (await touchesOfFix(project, useAutomationJobsStore.getState().jobs, fixId)).filter(touch => touch.now === 'draft');
+      } catch {
+        return [];
+      }
+    },
     holdRoom: jobId => holdsHaveRoomFor({ id: project.id, createdAt: project.createdAt }, jobId),
   };
 }

@@ -24,6 +24,7 @@ import type { RememberedFixV1 } from '@/lib/automation/project/record/remembered
 import type { LibraryProject } from '@/lib/library/types';
 import { createProjectMethodGroupDecisions, type GroupDecisionRead } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { loadFixes, type LoadedFixes } from '@/ui/projects/projectMethodFixes';
+import { addHoldKeepingOthers } from '@/ui/projects/projectMethodReviewHolds';
 
 export type { RememberedOverride };
 
@@ -400,6 +401,7 @@ export async function applyAfterRun(project: LibraryProject, jobId: string,
         ...fixes.fixes.filter(fix => fix.jobId === id).map(fix => fix.ordinal)]);
     },
     resolve: (...args) => deps.resolve(project, ...args),
+    hold: (id, ordinal, refId) => addHoldKeepingOthers({ id: project.id, createdAt: project.createdAt }, id, ordinal, refId),
   };
   return applyRememberedAfterRun({ project: keyOf(project), jobId, signal: options.signal, onProgress: options.onProgress }, ports);
 }

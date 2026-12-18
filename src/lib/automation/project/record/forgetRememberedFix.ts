@@ -43,6 +43,11 @@ export interface ForgetPorts {
   readonly hold: (jobId: string, ordinal: number, refId: string) => boolean;
   /** Whether a Hold for this run can be saved without pushing out another run's. Asked before that run's Undo. */
   readonly holdRoom: (jobId: string) => boolean;
+  /**
+   * This choice's drafts as the record holds them now, read again just before the choice is turned off: drafts the
+   * remembered-choice applier finished after the dialog opened are put back too. Empty when they cannot be read.
+   */
+  readonly draftsNow: (fixId: string) => Promise<readonly ForgetTouch[]>;
 }
 export interface ForgetOutcome {
   readonly forgotten: boolean;
@@ -155,6 +160,16 @@ export async function forgetRememberedFix(input: {
     hold(touch);
     done += 1;
     tell();
+  }
+  // Drafts that arrived while this worked; the applier holds any that arrive after the choice is turned off.
+  const planned = new Set([...plan.drafts, ...plan.kept].map(touch => `${touch.jobId}\n${touch.ordinal}`));
+  let late: readonly ForgetTouch[] = [];
+  try { late = await ports.draftsNow(plan.fixId); } catch { late = []; }
+  for (const touch of late) {
+    const key = `${touch.jobId}\n${touch.ordinal}`;
+    if (touch.now !== 'draft' || planned.has(key)) continue;
+    planned.add(key);
+    hold(touch);
   }
   return { forgotten: await forget(putBack), putBack, notPutBack };
 }
