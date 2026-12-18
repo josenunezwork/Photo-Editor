@@ -71,6 +71,8 @@ export interface AskSetReviewSurfaceProps {
   readonly groupCard?: ReactNode;
   /** Queued tiles held back by a running group while waiting their turn (shown as Waiting without Skip / Include). */
   readonly waitingTurnTileIds?: ReadonlySet<string>;
+  /** True while the governing group run is locked, even when no queued tiles are waiting their turn. */
+  readonly groupLocked?: boolean;
 }
 
 type PhotoPoint = { readonly x: number; readonly y: number };
@@ -369,6 +371,8 @@ function SetTileCard({
   const skipLockedByGroup = Boolean(groupLocked);
   const groupSkipReason = skipLockedByGroup ? (tile.skipped ? COPY.groupIncludeLocked : COPY.groupSkipLocked) : null;
   const queuedSkipReason = groupSkipReason ?? (queueLocked && tile.skipped ? COPY.engineIncludeLocked : null);
+  const skipUnavailable = disabled || skipLockedByGroup || (tile.status !== 'ready' && tile.status !== 'error') || tile.busyAction !== null;
+  const queuedSkipUnavailable = disabled || queueLocked || skipLockedByGroup || tile.busyAction !== null;
   const reviewLabel = !tile.skipped && tile.status !== 'kept' ? subjectReviewLabel(tile) : null;
   const originalOnly = tile.noChange || needsSetProductChoice(tile) || (tile.matteConfidence === 'low' && !tile.afterUrl);
   const keepLabel = tile.smallerVersionAvailable ? COPY.keepSmallerVersion
@@ -576,9 +580,10 @@ function SetTileCard({
               data-ask-set-skip={tile.ordinal}
               aria-label={`${tile.skipped ? COPY.includeOne : COPY.skipOne} #${tile.ordinal} ${tile.name}`}
               aria-describedby={groupSkipReason ? skipLockReasonId : undefined}
-              disabled={disabled || skipLockedByGroup || (tile.status !== 'ready' && tile.status !== 'error') || tile.busyAction !== null}
-              onClick={onToggleSkip}
-              className={ASK_CONTROL_CLASS}
+              // aria-disabled, not disabled: native disabled drops focus when the group locks mid-run.
+              aria-disabled={skipUnavailable || undefined}
+              onClick={() => { if (!skipUnavailable) onToggleSkip(); }}
+              className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
             >
               {tile.skipped ? COPY.includeOne : COPY.skipOne}
             </button>
@@ -591,9 +596,9 @@ function SetTileCard({
           data-ask-set-skip={tile.ordinal}
           aria-label={`${tile.skipped ? COPY.includeOne : COPY.skipOne} #${tile.ordinal} ${tile.name}`}
           aria-describedby={queuedSkipReason ? skipLockReasonId : undefined}
-          disabled={disabled || queueLocked || skipLockedByGroup || tile.busyAction !== null}
-          onClick={onToggleSkip}
-          className={ASK_CONTROL_CLASS}
+          aria-disabled={queuedSkipUnavailable || undefined}
+          onClick={() => { if (!queuedSkipUnavailable) onToggleSkip(); }}
+          className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
         >
           {tile.skipped ? COPY.includeOne : COPY.skipOne}
         </button>
@@ -628,6 +633,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     onClose,
     groupCard,
     waitingTurnTileIds,
+    groupLocked: groupLockedProp,
   } = props;
   const headingId = useId();
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
@@ -705,7 +711,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     && engineCost?.spendingLimitMicros !== undefined
     && totalEngineMicros > engineCost.spendingLimitMicros;
   const engineStatus = engineState ? ENGINE_CONNECTION_STATES[engineState] : null;
-  const groupLocked = Boolean(waitingTurnTileIds && waitingTurnTileIds.size > 0);
+  const groupLocked = Boolean(groupLockedProp || (waitingTurnTileIds && waitingTurnTileIds.size > 0));
   const hasRunEngineAbove = !groupCard
     && Boolean(engineWords)
     && !view.engineStarted

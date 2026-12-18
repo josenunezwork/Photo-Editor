@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The set's review while a group sent to the image engine governs it: the group card is the only engine approval,
 // it stays drawn once the run has started, and image-engine results are named as kept one by one.
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
 import { AskSetReviewSurface, type AskSetEngineCostSummary, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
@@ -44,11 +44,13 @@ function draw(
   shown: AskSetSessionView,
   groupCard?: AskSetReviewSurfaceProps['groupCard'],
   waitingTurnTileIds?: AskSetReviewSurfaceProps['waitingTurnTileIds'],
+  extra?: { readonly groupLocked?: boolean; readonly onToggleSkipTile?: AskSetReviewSurfaceProps['onToggleSkipTile'] },
 ) {
   const none = () => undefined;
   return render(<AskSetReviewSurface view={shown} engineCost={engineCost} inline groupCard={groupCard}
-    waitingTurnTileIds={waitingTurnTileIds} onToggleChecked={none}
-    onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none} onInspectTile100={none} onCloseInspection={none}
+    waitingTurnTileIds={waitingTurnTileIds} groupLocked={extra?.groupLocked} onToggleChecked={none}
+    onKeepTile={none} onKeepAll={none} onToggleSkipTile={extra?.onToggleSkipTile ?? none} onUndoTile={none}
+    onInspectTile100={none} onCloseInspection={none}
     onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} onStartEngine={vi.fn()} />);
 }
 
@@ -106,13 +108,15 @@ it('a queued group photo waiting its turn says Waiting without Include, while a 
   expect(screen.queryByRole('button', { name: new RegExp(`^${COPY.includeOne} #3 `) })).toBeNull();
   expect(screen.queryByRole('button', { name: new RegExp(`^${COPY.skipOne} #3 `) })).toBeNull();
   const include = screen.getByRole('button', { name: new RegExp(`^${COPY.includeOne} #4 `) }) as HTMLButtonElement;
-  expect(include.disabled).toBe(true);
+  expect(include.disabled).toBe(false);
+  expect(include.getAttribute('aria-disabled')).toBe('true');
   const reasonId = include.getAttribute('aria-describedby');
   expect(reasonId).toBeTruthy();
   expect(document.getElementById(reasonId!)?.textContent).toBe(COPY.groupIncludeLocked);
 });
 
-it('disables Include on a person-skipped ready tile while a group run has waiting photos', () => {
+it('disables Include with aria-disabled on a person-skipped ready tile while a group run has waiting photos', () => {
+  const onToggleSkipTile = vi.fn();
   draw(view({
     engineRunning: false,
     engineStarted: true,
@@ -121,12 +125,69 @@ it('disables Include on a person-skipped ready tile while a group run has waitin
       tile(2, { note: COPY.noteWaitingForEngine }),
       tile(3, { status: 'ready', afterUrl: 'blob:after-3', skipped: true, note: COPY.noteSkippedManual }),
     ],
-  }), <div data-testid="group-card" />, new Set(['tile-2']));
+  }), <div data-testid="group-card" />, new Set(['tile-2']), { onToggleSkipTile });
   const include = screen.getByRole('button', { name: new RegExp(`^${COPY.includeOne} #3 `) }) as HTMLButtonElement;
-  expect(include.disabled).toBe(true);
+  expect(include.disabled).toBe(false);
+  expect(include.getAttribute('aria-disabled')).toBe('true');
   const reasonId = include.getAttribute('aria-describedby');
   expect(reasonId).toBeTruthy();
   expect(document.getElementById(reasonId!)?.textContent).toBe(COPY.groupIncludeLocked);
+  fireEvent.click(include);
+  expect(onToggleSkipTile).not.toHaveBeenCalled();
+});
+
+it('keeps focus on Skip/Include when the group locks mid-run and guards click', () => {
+  const onToggleSkipTile = vi.fn();
+  const none = () => undefined;
+  const shown = view({
+    engineRunning: false,
+    engineStarted: true,
+    tiles: [
+      tile(1, { status: 'ready', afterUrl: 'blob:after-1', engineDraft: true }),
+      tile(2, { status: 'ready', afterUrl: 'blob:after-2', skipped: true, note: COPY.noteSkippedManual }),
+    ],
+  });
+  const { rerender } = render(<AskSetReviewSurface view={shown} engineCost={engineCost} inline
+    groupCard={<div data-testid="group-card" />} groupLocked={false} onToggleChecked={none}
+    onKeepTile={none} onKeepAll={none} onToggleSkipTile={onToggleSkipTile} onUndoTile={none}
+    onInspectTile100={none} onCloseInspection={none}
+    onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} onStartEngine={vi.fn()} />);
+  const include = screen.getByRole('button', { name: new RegExp(`^${COPY.includeOne} #2 `) }) as HTMLButtonElement;
+  include.focus();
+  expect(document.activeElement).toBe(include);
+  rerender(<AskSetReviewSurface view={shown} engineCost={engineCost} inline
+    groupCard={<div data-testid="group-card" />} groupLocked waitingTurnTileIds={new Set()} onToggleChecked={none}
+    onKeepTile={none} onKeepAll={none} onToggleSkipTile={onToggleSkipTile} onUndoTile={none}
+    onInspectTile100={none} onCloseInspection={none}
+    onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} onStartEngine={vi.fn()} />);
+  expect(document.activeElement).toBe(include);
+  expect(include.disabled).toBe(false);
+  expect(include.getAttribute('aria-disabled')).toBe('true');
+  const reasonId = include.getAttribute('aria-describedby');
+  expect(reasonId).toBeTruthy();
+  expect(document.getElementById(reasonId!)?.textContent).toBe(COPY.groupIncludeLocked);
+  fireEvent.click(include);
+  expect(onToggleSkipTile).not.toHaveBeenCalled();
+});
+
+it('locks Skip on a ready tile when groupLocked is true with no waiting photos', () => {
+  const onToggleSkipTile = vi.fn();
+  draw(view({
+    engineRunning: false,
+    engineStarted: true,
+    tiles: [
+      tile(1, { engineTaskOpen: true }),
+      tile(2, { status: 'ready', afterUrl: 'blob:after-2' }),
+    ],
+  }), <div data-testid="group-card" />, new Set(), { groupLocked: true, onToggleSkipTile });
+  const skip = screen.getByRole('button', { name: new RegExp(`^${COPY.skipOne} #2 `) }) as HTMLButtonElement;
+  expect(skip.disabled).toBe(false);
+  expect(skip.getAttribute('aria-disabled')).toBe('true');
+  const reasonId = skip.getAttribute('aria-describedby');
+  expect(reasonId).toBeTruthy();
+  expect(document.getElementById(reasonId!)?.textContent).toBe(COPY.groupSkipLocked);
+  fireEvent.click(skip);
+  expect(onToggleSkipTile).not.toHaveBeenCalled();
 });
 
 it('never tells the person to run it above when no Run with Image Engine button is on screen, and wraps queued notes', () => {
@@ -167,7 +228,8 @@ it('explains why Include is disabled on a skipped queued tile during a single-ph
     ],
   }), <div data-testid="group-card" />);
   const include = screen.getByRole('button', { name: new RegExp(`^${COPY.includeOne} #2 `) }) as HTMLButtonElement;
-  expect(include.disabled).toBe(true);
+  expect(include.disabled).toBe(false);
+  expect(include.getAttribute('aria-disabled')).toBe('true');
   const reasonId = include.getAttribute('aria-describedby');
   expect(reasonId).toBeTruthy();
   expect(document.getElementById(reasonId!)?.textContent).toBe(COPY.engineIncludeLocked);
