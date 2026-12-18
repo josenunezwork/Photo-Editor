@@ -1499,25 +1499,24 @@ export function useAskSetController(options: {
   // just started (its start effect runs once per request), and that left it pending for good: nothing showed, and
   // every later press heard "The new set is being prepared".
   const mountGenerationRef = useRef(0);
+  const tearDownIfUnmounted = useCallback((generation: number) => {
+    if (mountGenerationRef.current !== generation) return;
+    engineValidityEpochRef.current += 1;
+    enginePollFenceRef.current += 1;
+    abortEngineRuns(engineAbortsRef.current);
+    for (const controller of engineControllersRef.current) controller.dispose();
+    engineControllersRef.current.clear();
+    prepAbortRef.current?.abort();
+    abortPrepRetries();
+    keepAbortRef.current?.abort();
+    fixAbortRef.current?.abort();
+    keptRecordsRef.current.clear();
+    revokeAllUrls();
+  }, [abortPrepRetries, revokeAllUrls]);
   useEffect(() => {
     const generation = ++mountGenerationRef.current;
-    return () => {
-      queueMicrotask(() => {
-        if (mountGenerationRef.current !== generation) return;
-        engineValidityEpochRef.current += 1;
-        enginePollFenceRef.current += 1;
-        abortEngineRuns(engineAbortsRef.current);
-        for (const controller of engineControllersRef.current) controller.dispose();
-        engineControllersRef.current.clear();
-        prepAbortRef.current?.abort();
-        abortPrepRetries();
-        keepAbortRef.current?.abort();
-        fixAbortRef.current?.abort();
-        keptRecordsRef.current.clear();
-        revokeAllUrls();
-      });
-    };
-  }, [abortPrepRetries, revokeAllUrls]);
+    return () => { queueMicrotask(() => tearDownIfUnmounted(generation)); };
+  }, [tearDownIfUnmounted]);
 
   const resolveLiveTileSource = useCallback(
     async (
