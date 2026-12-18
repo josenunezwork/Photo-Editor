@@ -1,0 +1,47 @@
+# Draft ADR: measure review drafts at full size before calling them ready
+
+Status: draft (lane ps-m1-fullsize, 2026-12-17). Decided by the lane under the owner's delegation of product and
+architecture choices; the integrator numbers it.
+
+## Context
+
+A run with review drafts (`ProjectMethodScope.reviewDrafts`) makes each photo at review size and leaves the
+full-size checks to Keep (ADR 0106). A draft could therefore look ready and still be refused at Keep with
+"The full-size result needs a check". The person learned that only after pressing Keep.
+
+## Decision
+
+After such a run finishes, the project page runs a full-size pass in the background
+(`src/ui/projects/project-methods-lazy/projectMethodFullSizePass.ts`, started by
+`src/ui/projects/catalogue-flow/useProjectFullSizePass.ts`).
+
+- It walks the ready drafts in run order, one photo at a time, and materializes each with Keep's own function
+  (one batch-pool worker, or the main thread where there is no worker). It accepts a result only by Keep's own
+  test: same candidate id, same plan digest, no deferred raster, native pixels present, and
+  `validateMethodCandidate`.
+- A passed draft is counted and its pixels dropped at once. The pass holds no full-size picture between photos
+  and writes no pixels anywhere.
+- A draft whose full-size checks fail is moved to "need you" through the same storage write a refused Keep makes
+  (`recordMethodRasterFailure`, same reason text), under the same photo write lock and after the same
+  "photo unchanged" check. Any answer but `updated` means another writer won and the pass counts nothing.
+- An unavailable result, a thrown error, a refused lock or a changed photo counts nothing; the draft is tried
+  again on the next start.
+- The pass waits while a look run is live, while Keep All is running, or while the page is hidden.
+- Only drafts that passed count as ready; the rest show as still working. Keep is unchanged: it still
+  materializes and checks for itself, and keeping one photo by hand works at any time.
+
+The pass and its ports load with `import()` into the first-use project-methods chunk. The hook the page imports
+statically stays outside that folder. The command-line batch path does not import either file.
+
+## Cost
+
+Measuring is Keep's work done early, so a kept photo is materialized twice: once by the pass, once by Keep.
+Handing the measured picture to Keep is left to a later change. Measured with the opt-in bench in
+`projectMethodFullSizePass.test.ts` (`GIMPSHOP_FULLSIZE_BENCH=1`), using the main-thread path on the lane's
+development machine: 50 drafts at 1536×1536 took 12.5 s, about 250 ms a photo. That is a synthetic sample
+photo, so real photos with more work in the look will take longer.
+
+## What still may not happen
+
+The pass never marks a draft ready without measuring it, never publishes, never changes what a draft is or what
+Keep and Undo do, and never runs during a live look run or a Keep All.
