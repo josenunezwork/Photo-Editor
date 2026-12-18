@@ -108,6 +108,9 @@ export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBri
   // The settle plays once, as the bar becomes the pill; later answers on the same pill only swap the word.
   useLayoutEffect(() => {
     if (placement !== 'seat') return undefined;
+    // The bar's answer can arrive a render after the bar left (Discard's Bring back is offered by the host a tick later),
+    // so the bar's leaving copy may still be drawn in the seat. The pill takes the seat at once: only its settle is seen.
+    for (const ghost of document.querySelectorAll('[data-ask-draft-bar-ghost]')) ghost.remove();
     const pill = pillRef.current;
     const box = from ?? { width: seatRef.current?.getBoundingClientRect().width ?? 0, height: BAR_HEIGHT_PX };
     const settle = playAskDraftBarSettle(pill, box);

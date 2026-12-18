@@ -48,6 +48,14 @@ describe('AskKeptPill', () => {
     expect(pill()?.dataset.askKeptPill).toBe('undone');
   });
 
+  it('takes the seat from a leaving bar copy, so the bar and the pill are never drawn there together', () => {
+    const ghost = document.createElement('div');
+    ghost.setAttribute('data-ask-draft-bar-ghost', 'discarded');
+    document.body.append(ghost);
+    render(<AskKeptPill kind="discarded" onBringBack={vi.fn()} />);
+    expect(ghost.isConnected).toBe(false);
+  });
+
   it('leaves after 6 s and tells the mount once', () => {
     const onLeave = vi.fn();
     render(<AskKeptPill kind="kept" onLeave={onLeave} />);
