@@ -745,7 +745,8 @@ export function AskExperience(props: AskExperienceProps) {
   // person chose that has not landed yet keeps Keep in its quiet checking state (presentation only, never authority).
   const [strengthPending, setStrengthPending] = useState(false);
   const keepName = useRef<string | null>(null);
-  // The newest Keep in History, so a Keep that Keep again put back is named on its kept line as when it was kept.
+  // The newest Keep in History, so a Keep that Keep again put back is named on its kept line as when it was kept. A Keep
+  // made by another route has no name here and keeps the line's usual name.
   const historyTop = useEditorStore(state => state.history.undoStack.at(-1) ?? null);
   /** The newest Keep's name and edits, so Undo bringing that edit back as the draft brings its name back too. */
   const lastKept = useRef<Readonly<{ edits: string; name: string }> | null>(null);
@@ -1689,7 +1690,7 @@ export function AskExperience(props: AskExperienceProps) {
           onUseWordsAsDraft={onUseRequestAsDraft ? useWordsAsDraft : undefined}
           wordsDraftDisabledReason={composing ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : requestDraftDisabledReason ? ASK_REQUEST_DRAFT_REFUSAL_COPY[requestDraftDisabledReason] : null}
           {...{ waiting }}
-          reply={needsAreaPromptShown || engineNeededReply ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? (keptUndo?.redone && historyTop ? ASK_KEPT_LINE_NAMES.get(historyTop) ?? null : keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
+          reply={needsAreaPromptShown || engineNeededReply ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? ((keptUndo?.redone && historyTop ? ASK_KEPT_LINE_NAMES.get(historyTop) : undefined) ?? keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
           question={questionInConversation ? question : null} questionActions={questionInConversation ? answerButtons : null}
           working={shownWorkingLine === null || !hasRequests ? null : { line: shownWorkingLine, action: null }}
           nowReply={props.engineTurn ? props.engineTurn.live : null} nowBelow={bringBack}
