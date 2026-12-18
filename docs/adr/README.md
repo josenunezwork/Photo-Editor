@@ -299,4 +299,3 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0290 | [ADR — Draft: The app is cross-origin isolated, and on-device models use several threads where that is safe](0290-adr-draft-the-app-is-cross-origin-isolated-and-on-device.md) |
 | 0291 | [ADR — Draft — Ask and the image engine share one drawn glyph family and one motion grammar, and never claim a draft that is not there](0291-adr-draft-ask-and-the-image-engine-share-one-drawn-glyph.md) |
 | 0292 | [Ask is one panel beside the photo: it offers, it keeps one stack of steps, the draft is judged on the photo, and the image engine has one door](0292-ask-is-one-panel-beside-the-photo-it-offers-it-keeps-one.md) |
-| 0293 | [Draft — Raise the first-use bundle ceilings](0293-draft-raise-the-first-use-bundle-ceilings.md) |
