@@ -9,6 +9,9 @@ const paceText = (pace: ExportPace | null) => pace
   : 'Working out the time left…';
 /** "1 needs you", "2 need you": one form for the band, the live split, the grid's heading and Details. */
 const needsYou = (count: number) => `${count.toString()} need${count === 1 ? 's' : ''} you`;
+/** The results line's tail: what was set aside, then who needs you, each only when there is one. */
+const rest = (needYou: number, setAside: number) =>
+  `${setAside > 0 ? ` · ${setAside.toString()} set aside` : ''}${needYou > 0 ? ` · ${needsYou(needYou)}` : ''}`;
 
 /** The one band above a project's photos: what stage the catalogue is in and its one next step. */
 export const CATALOGUE_BAND_COPY = {
@@ -57,11 +60,15 @@ export const CATALOGUE_BAND_COPY = {
   keepAllReady: (count: number) => `Keep All Ready (${count})`,
   /** The band's one primary once a run's results are on the grid; Keep means what Keep All Ready means. */
   keepReady: (count: number) => `Keep ${count.toString()}`,
-  /** The band's line over a finished run's results: what is ready and how many photos wait on the person. */
-  results: (ready: number, needYou: number) => needYou > 0 ? `${ready.toString()} ready · ${needsYou(needYou)}` : `${ready.toString()} ready`,
+  /** The band's line over a finished run's results: what is ready, what the person set aside and how many wait on them. */
+  results: (ready: number, needYou: number, setAside = 0) => `${ready.toString()} ready${rest(needYou, setAside)}`,
   /** The results line while ready drafts are still being measured at full size; Keep takes only the measured ones. */
-  measuring: (drafts: number, measured: number, needYou: number) =>
-    `${countNoun(drafts, 'draft')} · ${measured.toString()} measured at full size${needYou > 0 ? ` · ${needsYou(needYou)}` : ''}`,
+  measuring: (drafts: number, measured: number, needYou: number, setAside = 0) =>
+    `${countNoun(drafts, 'draft')} · ${measured.toString()} measured at full size${rest(needYou, setAside)}`,
+  /** The band's first button after a spot check was changed while ready results not yet looked at remain. */
+  lookThroughRest: 'Look Through the Rest',
+  spotChecksSection: 'Your spot checks',
+  awaySection: 'While you were away',
   /**
    * Under an export button while some photos are left out of the look, so none goes out without the band saying so.
    * Details' "This run" counts them in the same words.
@@ -108,12 +115,11 @@ export const CATALOGUE_BAND_COPY = {
   openChecks: (label: string) => `${label}: see them here`,
 } as const;
 
-/** The project grid once a run's results are on it: the pinned row, the small-changes divider and the Before hold. */
+/** The project grid once a run's results are on it: the pinned row and the Before hold. */
 export const RESULT_GRID_COPY = {
   /** The pinned row's small heading. */
   needYou: needsYou,
   needYouRegion: 'Photos that need you',
-  smallChanges: 'From here on, small changes',
   /** Held (pointer or B), the whole grid shows the originals; the same gesture as the result bar on one photo. */
   before: 'Before',
   beforeHint: 'Click to see the originals, click again for the results (or hold B)',

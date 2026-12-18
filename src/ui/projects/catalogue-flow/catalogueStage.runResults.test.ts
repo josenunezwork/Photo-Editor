@@ -115,11 +115,11 @@ describe('catalogueStage: Details leads with the run’s own sections', () => {
     const expected = ['ready', 'keeping', 'settled', 'delivered'].includes(name);
     expect(model.details.includes('this-run')).toBe(expected);
     expect(model.details.includes('not-looked-after')).toBe(expected);
-    if (expected) expect(model.details.slice(0, 2)).toEqual(['this-run', 'not-looked-after']);
+    if (expected) expect(model.details.slice(0, 4)).toEqual(['this-run', 'spot-checks', 'not-looked-after', 'away']);
   });
 
   it('puts them above Full Review', () => {
-    expect(withSummary('ready').details).toEqual(['this-run', 'not-looked-after', 'full-review']);
+    expect(withSummary('ready').details).toEqual(['this-run', 'spot-checks', 'not-looked-after', 'away', 'full-review']);
   });
 
   it.each(stageNames)('%s: names neither section unless the page says the run has results', name => {
