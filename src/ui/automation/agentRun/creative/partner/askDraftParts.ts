@@ -151,7 +151,9 @@ export function askDraftParts(graph: CreativeAssignmentGraphV1 | null | undefine
         const c = num(op.contrastPermille);
         const colour = colourByScope.get(scopeKey(op.scope)) ?? 0;
         const showBrightness = b !== 0 && !isBrightnessHelper(b, c, colour);
-        const showContrast = c !== 0 && !isContrastHelper(b, c, colour);
+        // A small contrast pull beside a much larger brightening is that brightening's highlight headroom, one change.
+        const brighteningHeadroom = showBrightness && b > 0 && c < 0 && -c < CONTRAST_HELPER_CEILING_PERMILLE && -c * 4 <= b;
+        const showContrast = c !== 0 && !isContrastHelper(b, c, colour) && !brighteningHeadroom;
         if (showBrightness) push(op, namedPercent(b > 0 ? COPY.brighter : COPY.darker, b), showContrast ? 'brightness' : undefined);
         if (showContrast) push(op, namedPercent(COPY.contrast, c), showBrightness ? 'contrast' : undefined);
         break;

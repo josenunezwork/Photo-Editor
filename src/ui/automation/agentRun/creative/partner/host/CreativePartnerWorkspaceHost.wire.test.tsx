@@ -15,12 +15,14 @@ import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/c
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ENGINE_SEEN_STORAGE_KEY } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
+import { AskProjectSave } from './AskProjectSave';
 import { provideAskProjectLook } from './askProjectLookPort';
 import { askProjectConversationKey, clearAskProjectConversation, isAskProjectKeptFix, readAskProjectConversation } from './askProjectConversations';
 import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { lookRequestRoute } from '@/ui/projects/catalogue-flow/lookRequestRoute';
 import type { HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { useLibraryStore } from '@/state/libraryStore';
+import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 
 const effects = vi.hoisted(() => ({ createSession: vi.fn(), props: null as null | AskExperienceProps, renders: [] as AskExperienceProps[] }));
 
@@ -40,6 +42,15 @@ vi.mock('@/ui/automation/agentRun/creative/partner/AskExperience', () => ({
   AskExperience: (props: AskExperienceProps) => { effects.props = props; effects.renders.push(props); return null; },
 }));
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', () => ({ GeneralImageTaskEntry: () => null }));
+// A set painting on the project grid, live for routing while the panel stays the thread: what the host gates read.
+const gridSet = vi.hoisted(() => ({ live: false }));
+vi.mock('@/ui/automation/agentRun/creative/partner/useDeferredAskSet', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/ui/automation/agentRun/creative/partner/useDeferredAskSet')>();
+  return { ...actual, useDeferredAskSet: (options: Parameters<typeof actual.useDeferredAskSet>[0]) => {
+    const real = actual.useDeferredAskSet(options);
+    return gridSet.live ? { ...real, askSet: { ...real.askSet, view: { open: true, onGrid: true } } } : real;
+  } };
+});
 vi.mock('@/lib/automation/generalImage/pixelPreparationClient', () => ({ canPreparePixelsInWorker: () => false }));
 
 type Stub = { session: CreativePartnerCanvasSessionV1; dispatch: ReturnType<typeof vi.fn>; setView: (view: CreativeAssignmentViewV1) => void };
@@ -112,6 +123,22 @@ async function mount(keepOpenPhoto = false) {
 
 const draftedView = () => creativeAssignmentViewFixtureV1();
 const messages = () => effects.props?.messages ?? [];
+
+/** Every element type in a slot's tree, so a test can say where a piece is mounted. */
+function elementTypes(node: React.ReactNode): unknown[] {
+  if (node === null || typeof node !== 'object') return [];
+  if (Array.isArray(node)) return node.flatMap(elementTypes);
+  const element = node as React.ReactElement<{ children?: React.ReactNode }>;
+  return [element.type, ...elementTypes(element.props?.children)];
+}
+
+describe('the project save line', () => {
+  it('is mounted in the thread\'s note under the turn, not above Ask\'s header', async () => {
+    stubSession(draftedView());
+    await mount();
+    expect(elementTypes(effects.props!.slots?.conversationNote)).toContain(AskProjectSave);
+  });
+});
 
 describe('a picked request is recorded as picked', () => {
   it('records a picked submit with via: picked and the chip label; a typed one carries no mark', async () => {
@@ -238,6 +265,40 @@ describe('Undo of a Keep has its Redo twin, Keep again', () => {
     expect(document!.layers.length).toBe(layers);
   });
 
+  it('Keep again stays offered past the next request while that Keep waits in Redo', async () => {
+    const { held, checked } = await kept();
+    act(() => binding()!.onUndo());
+    await waitFor(() => expect(binding()?.undone).toBe(true));
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'brighter', context: checked.inputContext }); });
+    await waitFor(() => expect(messages().at(-1)?.text).toBe('brighter'));
+    expect(binding()?.undone ?? false).toBe(false);
+    expect(binding()?.onRedo).toBeTypeOf('function');
+    act(() => binding()!.onRedo!());
+    expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(held.command);
+  });
+
+  it('after the newest Keep is undone, the step rows offer Undo of the Ask Keep now on top of History', async () => {
+    const { held, checked } = await kept();
+    const first = held.command!;
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'brighter', context: checked.inputContext }); });
+    act(() => { effects.props!.onReply?.('Brighter.', true); });
+    await waitFor(() => expect(messages().at(-1)?.unkept).toBe(true));
+    await act(async () => { await effects.props!.onKeep(checked.publicationReview!); });
+    const second = held.command!;
+    expect(second).not.toBe(first);
+    await waitFor(() => expect(binding()?.available).toBe(true));
+    act(() => binding()!.onUndo());
+    expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(first);
+    const step = () => effects.props!.keptUndo as (Binding & { stepUndoAvailable?: boolean; onStepUndo?: () => void }) | null | undefined;
+    await waitFor(() => expect(step()?.stepUndoAvailable).toBe(true));
+    // The kept line's own Undo is not offered for it: only the step row's.
+    expect(step()?.available).toBe(false);
+    act(() => step()!.onStepUndo!());
+    const { history } = useEditorStore.getState();
+    expect(history.undoStack).not.toContain(first);
+    expect(history.redoStack.slice(-2)).toEqual([second, first]);
+  });
+
   it('Keep again refuses once anything else has replaced Redo', async () => {
     const { held } = await kept();
     act(() => binding()!.onUndo());
@@ -251,6 +312,33 @@ describe('Undo of a Keep has its Redo twin, Keep again', () => {
   });
 });
 
+describe('while a set paints on the project grid', () => {
+  afterEach(() => { gridSet.live = false; });
+
+  /** The set goes live on the grid: the next render's gates read it. */
+  function goLive(view: ReturnType<typeof render>) {
+    gridSet.live = true;
+    view.rerender(<EditorCommandRegistryProvider><TooltipProvider>
+      <CreativePartnerWorkspaceHost active presentation="column" />
+    </TooltipProvider></EditorCommandRegistryProvider>);
+  }
+
+  it('a photo draft still keeps: only the set\'s own review in the panel holds Keep', async () => {
+    const turn = await draftedTurn();
+    goLive(turn.view);
+    await act(async () => { await effects.props!.onKeep(turn.checked.publicationReview!); });
+    expect(turn.held.command).not.toBeNull();
+    expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(turn.held.command);
+  });
+
+  it('"the same on the other photos" answers that the set already has its drafts, and starts nothing', async () => {
+    const turn = await draftedTurn();
+    goLive(turn.view);
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'do the same on the other photos', context: turn.checked.inputContext }); });
+    await waitFor(() => expect(messages().at(-1)?.reply).toBe(ASK_SET_REVIEW_COPY.replyRepeatSet));
+  });
+});
+
 describe('a kept fix reaches the repeat offer under a kept project photo', () => {
   it('after a device Keep, the conversation note carries the kept words and a repeat that goes to the set', async () => {
     const turn = await draftedTurn();
@@ -261,6 +349,18 @@ describe('a kept fix reaches the repeat offer under a kept project photo', () =>
     const step = note.props.children[1] as React.ReactElement<{ keptRequest?: unknown; onRepeat?: unknown }>;
     expect(step.props.keptRequest).toEqual({ words: expect.stringMatching(/\S/u), madeBy: 'device', markedArea: expect.any(Boolean) });
     expect(step.props.onRepeat).toBeTypeOf('function');
+  });
+
+  it('the repeat carries every request the Keep settled, not only the first', async () => {
+    const turn = await draftedTurn();
+    act(() => { effects.props!.onInput({ type: 'steer', text: 'a bit warmer', context: turn.checked.inputContext! }); });
+    act(() => { effects.props!.onReply?.('Warmer still.', true); });
+    await waitFor(() => expect(messages().at(-1)?.text).toBe('a bit warmer'));
+    await act(async () => { await effects.props!.onKeep(turn.checked.publicationReview!); });
+    await waitFor(() => expect((effects.props!.keptUndo as { available: boolean } | null | undefined)?.available).toBe(true));
+    const note = effects.props!.slots?.conversationNote as React.ReactElement<{ children: React.ReactNode[] }>;
+    const step = note.props.children[1] as React.ReactElement<{ keptRequest?: { words: string } }>;
+    expect(step.props.keptRequest?.words).toBe('warmer, a bit warmer');
   });
 });
 
@@ -381,6 +481,8 @@ describe('a project photo keeps the project in view', () => {
     const lines = readAskProjectConversation(key).filter(isAskProjectKeptFix);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ keptPhotoId: 'honey' });
+    // Named as the step row and the bar name the change, not by the internal request words.
+    expect(lines[0]!.text).toBe('Warmer');
   });
 });
 

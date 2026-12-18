@@ -618,6 +618,8 @@ export function AskExperience(props: AskExperienceProps) {
     && (pickAdmits || view.sourceStatus === 'current') && view.publication !== 'uncertain';
   const submitPick = (text: string, label: string): boolean => {
     if (!pickSendable) return false;
+    // A pick replaces whatever the box held (filter words, a half-typed line): the next Enter must not steer with them.
+    if (draft.text.length > 0) onDraftChange({ text: '', context: null });
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
     const sent = emit({ type: 'submit', text, context: pickAdmits ? null : view.inputContext }, picked(label));
@@ -696,7 +698,6 @@ export function AskExperience(props: AskExperienceProps) {
     if (row.action === 'write') { writeStarter(row.text); return; }
     if (row.engine && props.onOpenEngineStarter) { props.onOpenEngineStarter(row.text); return; }
     if (!pickSendable) { writeStarter(row.text); return; }
-    if (draft.text.length > 0) onDraftChange({ text: '', context: null });
     submitPick(row.text, row.name);
   };
   const previewJob = (row: AskJobRow | null) => {
@@ -1103,7 +1104,12 @@ export function AskExperience(props: AskExperienceProps) {
   const keptUndoAction = kept && !undone && keptUndo?.available ? <button type="button" data-ask-kept-undo="true" className={ASK_QUIET_ACTION_CLASS} onClick={event => {
     if (document.activeElement === event.currentTarget) inputRef.current?.focus({ preventScroll: true });
     keptUndo.onUndo();
-  }}>{ASK_COPY.undoKeep}</button> : null;
+  }}>{ASK_COPY.undoKeep}</button>
+    // "Undone." carries its Redo, the editor's Redo of that same Keep (the pill's Keep again).
+    : undone && keptUndo?.onRedo ? <button type="button" data-ask-kept-redo="true" className={ASK_QUIET_ACTION_CLASS} onClick={event => {
+      if (document.activeElement === event.currentTarget) inputRef.current?.focus({ preventScroll: true });
+      keptUndo.onRedo?.();
+    }}>{ASK_KEPT_PILL_COPY.keepAgain}</button> : null;
   const replyAction = setReviewOpen ? null : retouchReply ? keptUndoAction
     : engineNeededReply ? engineNeededReply : extensionAction ? extensionAction : enginePrompt.kind === 'full'
     ? <>{keptUndoAction}<button key="engine-connect-button" type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onConnectEngine?.(enginePrompt.words)}>{ASK_COPY.connectEngine}</button></>
@@ -1221,7 +1227,12 @@ export function AskExperience(props: AskExperienceProps) {
   // The discarded turn keeps a quiet Bring Back until the next request, a photo change or End Ask (the host holds the
   // draft in memory and releases it then); it restores the same draft, unkept, and writes nothing to History.
   const bringBack = discardedTurn && props.discardedDraft ? <div className="flex px-1" data-ask-bring-back-row="true">
-    <button type="button" data-ask-bring-back="true" className={ASK_QUIET_ACTION_CLASS} onClick={props.discardedDraft.onBringBack}>{ASK_KEPT_PILL_COPY.bringBack}</button>
+    <button type="button" data-ask-bring-back="true" className={ASK_QUIET_ACTION_CLASS} onClick={event => {
+      // The button leaves with the discarded turn; focus goes on to the box, never to the page.
+      const owned = document.activeElement === event.currentTarget;
+      props.discardedDraft?.onBringBack();
+      if (owned) inputRef.current?.focus({ preventScroll: true });
+    }}>{ASK_KEPT_PILL_COPY.bringBack}</button>
   </div> : null;
   // The device draft's stack on the photo (EXPERIENCE "Judging"): the refine row above the bar means "change this draft",
   // so each chip steers through the box's own path. No device correction can be scoped to a mark yet, so Only here is
@@ -1245,9 +1256,14 @@ export function AskExperience(props: AskExperienceProps) {
   else if (settleArm.current.bar && settledCandidate) settleArm.current = { bar: false, key: settledCandidate };
   const settledKey = settledCandidate !== null && settleArm.current.key === settledCandidate && settledGone !== settledCandidate ? settledCandidate : null;
   const settledPill: AskDraftSettledControl | null = settledKey === null ? null : settledKind === 'kept' && keptUndo ? {
-    kind: 'kept', key: settledKey, onUndo: keptUndo.onUndo, ...(keptUndo.onRedo ? { onRedo: keptUndo.onRedo } : {}), onLeave: () => setSettledGone(settledKey),
+    kind: 'kept', key: settledKey, undone, onUndo: keptUndo.onUndo, ...(keptUndo.onRedo ? { onRedo: keptUndo.onRedo } : {}), onLeave: () => setSettledGone(settledKey),
   } : props.discardedDraft ? {
-    kind: 'discarded', key: settledKey, onBringBack: props.discardedDraft.onBringBack, onLeave: () => setSettledGone(settledKey),
+    kind: 'discarded', key: settledKey, onBringBack: () => {
+      // The pill leaves when pressed; focus that was on it goes on to the box, never to the page.
+      const owned = Boolean(document.activeElement?.closest('[data-ask-kept-pill]'));
+      props.discardedDraft?.onBringBack();
+      if (owned) inputRef.current?.focus({ preventScroll: true });
+    }, onLeave: () => setSettledGone(settledKey),
   } : null;
   // R32: one render site for a reason sentence. When the composer's reason is the very
   // sentence the shared status region is already announcing, the composer points at that
@@ -1646,7 +1662,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
         {hasTools && engineReplyShown && onSendToEngine && !retouchReply ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
-        <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} stepHistory={keptUndo ? { onUndo: keptUndo.onUndo, undoAvailable: keptUndo.available, onRedo: keptUndo.onRedo ?? null } : null} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
+        <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} stepHistory={keptUndo ? { onUndo: keptUndo.onStepUndo ?? keptUndo.onUndo, undoAvailable: keptUndo.stepUndoAvailable ?? keptUndo.available, onRedo: keptUndo.onRedo ?? null } : null} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined} requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`}
           onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
             if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);

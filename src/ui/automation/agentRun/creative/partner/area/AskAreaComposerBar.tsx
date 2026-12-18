@@ -210,7 +210,9 @@ export function AskAreaComposerBar({
         </div>
       ) : null}
       {shownHint ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        // "Finding object…" is said, not drawn: the photo already shows the find at the click, and a line appearing
+        // for that second grows the composer and shoves the thread above it.
+        <div className={shownHint === ASK_AREA_COPY.findingObject && !download ? 'sr-only' : 'flex flex-wrap items-center justify-between gap-2'}>
           {/* The first-run hint is a standing instruction, not news: only live hints are announced. */}
           <p role={warningLine !== null || toolHint !== null || sizeNotice ? 'status' : undefined} data-ask-area-hint="true" data-ask-area-pick-warning={pickWarning ?? (coversMost ? 'covers-most' : undefined)} className="flex min-w-0 items-start gap-1 text-[11px] leading-4 text-secondary">
             {shownHint !== pickLine && shownHint !== warningLine && hintLead !== null ? (

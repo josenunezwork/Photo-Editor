@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
 
@@ -70,11 +70,6 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
   const drag = useRef<{ pointerId: number; x: number; raw: number; handle: EffectGesture<number> | null; retire?: () => void } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [barWidth, setBarWidth] = useState(0);
-  useLayoutEffect(() => {
-    if (!snapMarks) return;
-    const width = Math.round(barRef.current?.getBoundingClientRect().width ?? 0);
-    if (width !== barWidth) setBarWidth(width);
-  }, [snapMarks, barWidth, value]);
   useEffect(() => {
     const element = barRef.current;
     if (!snapMarks || !element || typeof ResizeObserver === 'undefined') return undefined;

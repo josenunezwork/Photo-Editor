@@ -11,6 +11,8 @@ function gestureSpy() {
 }
 
 beforeEach(() => {
+  // Like a browser, report the size once when observing starts.
+  vi.stubGlobal('ResizeObserver', class { cb: () => void; constructor(cb: () => void) { this.cb = cb; } observe() { this.cb(); } disconnect() {} unobserve() {} });
   Element.prototype.getBoundingClientRect = () => ({ width: 201, height: 32, top: 0, left: 0, right: 201, bottom: 32, x: 0, y: 0, toJSON: () => ({}) });
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
 });

@@ -252,6 +252,18 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(ASK_COPY.replyUndone);
   });
 
+  it('"Undone." carries Keep again, the Redo of that same Keep', async () => {
+    const view = await drafted();
+    const rendered = render(<AskExperience {...props(view)} />);
+    const kept: CreativeAssignmentViewV1 = { ...view, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document',
+      strength: null, announcement: { id: 'kept', code: 'committed' } };
+    const onRedo = vi.fn();
+    rendered.rerender(<AskExperience {...props(kept, { keptUndo: { available: false, onUndo: vi.fn(), undone: true, onRedo } })} />);
+    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(ASK_COPY.replyUndone);
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-ask-kept-redo="true"]')!);
+    expect(onRedo).toHaveBeenCalledTimes(1);
+  });
+
   it('names a second Keep in the session as its draft bar did, not by the bare graph summary', async () => {
     const view = await drafted();
     const earlierKept: readonly AskMessage[] = [

@@ -85,3 +85,37 @@ describe('AskStepStack read back from storage', () => {
     expect(screen.queryByText(ASK_STEP_COPY.earlierSession)).toBeNull();
   });
 });
+
+describe('AskStepStack: a refine is the same step at another amount', () => {
+  const asked: AskMessage = { id: 'ask-message-10', role: 'user', text: 'Make it brighter', via: 'picked', label: 'Brighter', reply: 'Brighter, a little', replyDrafted: true, unkept: false };
+  const more: AskMessage = { id: 'ask-message-11', role: 'user', text: 'A bit more', reply: 'Brighter, a fair amount', replyDrafted: true, unkept: false };
+  const later: AskMessage = { id: 'ask-message-12', role: 'user', text: 'blur the background', reply: 'Blurred', replyDrafted: true, discarded: true };
+  const refined = new Map<string, readonly string[]>([['keep', [askTurnKey(asked), askTurnKey(more)]], ['first', [askTurnKey(asked)]], ['second', [askTurnKey(more)]]]);
+  const of = (command: string) => refined.get(command);
+  const rows = () => [...document.querySelectorAll('[data-ask-step-stack] li[data-ask-row-id]')].map(row => row.getAttribute('data-ask-row-id'));
+
+  it('Brighter then More, kept together, is one kept row named by the amount kept, with one Undo', () => {
+    render(<AskStepStack turns={[asked, more, later]} keeps={readAskKeepStanding(['keep'], [], of)} history={{ onUndo: vi.fn() }} />);
+    expect(rows()).toEqual([more.id, later.id]);
+    expect(document.querySelector(`[data-ask-row-id="${more.id}"] [data-ask-step-primary]`)!.textContent).toBe('Brighter, a fair amount');
+    expect(screen.getAllByRole('button', { name: ASK_STEP_COPY.undo })).toHaveLength(1);
+  });
+
+  it('with the refine still the turn in progress, the step it refined draws no row of its own', () => {
+    const shown = render(<AskStepStack turns={[asked]} next={more} keeps={readAskKeepStanding(['keep'], [], of)} history={{ onUndo: vi.fn() }} />);
+    expect(shown.container.querySelector('[data-ask-step-stack]')).toBeNull();
+  });
+
+  it('a step whose Keep left History before its refine was kept leaves no "No change" row behind', () => {
+    const sightings: AskKeepSightings = new Map();
+    readAskKeepStanding([], ['first'], of, sightings);
+    render(<AskStepStack turns={[asked, more, later]} keeps={readAskKeepStanding(['second'], [], of, sightings)} history={{ onUndo: vi.fn() }} />);
+    expect(rows()).toEqual([more.id, later.id]);
+    expect(screen.queryByText(ASK_STEP_COPY.state['no-change'])).toBeNull();
+  });
+
+  it('a step kept by its own Keep stays its own row when the refine after it was kept apart', () => {
+    render(<AskStepStack turns={[asked, more, later]} keeps={readAskKeepStanding(['first', 'second'], [], of)} history={{ onUndo: vi.fn() }} />);
+    expect(rows()).toEqual([asked.id, more.id, later.id]);
+  });
+});

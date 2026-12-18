@@ -63,6 +63,7 @@ import { useAskAreaPanPassThrough } from './useAskAreaPanPassThrough';
 import { isAskAreaPointPick, noteAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
 import { AskAreaVectorEdge, RASTER_EDGE_CLIPPED, useAskAreaContourRings } from './AskAreaVectorEdge';
 import { bindAskAreaLinkSection } from './askAreaLink';
+import { provideAskAreaContextMarker } from './askAreaMenu';
 import {
   cancelAskAreaBrushObjectResolution,
   isAskAreaBrushStroke,
@@ -1103,6 +1104,12 @@ export function AskAreaCanvasOverlay({
     clientToDocument,
     markPointAt,
   };
+  // A right-click off the mark marks the object under it only once this overlay says how; with no marker the
+  // layer picker opens instead (askAreaMenu's gate). Reads liveRef so the marker never holds a stale document.
+  useEffect(() => {
+    if (!active || suppressed) return undefined;
+    return provideAskAreaContextMarker((pt) => liveRef.current.markPointAt(pt, false));
+  }, [active, suppressed]);
   const liveDocId = openDocument?.id ?? null;
   const liveDocRevision = openDocument?.revision ?? -1;
   useEffect(() => {

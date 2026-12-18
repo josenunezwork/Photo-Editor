@@ -60,6 +60,7 @@ import { ENGINE_CONNECTION_COPY, engineConnectionState } from '@/ui/automation/a
 import { askSubjectStartersEligible } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
 import { nextAskMessageId, retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
 import { askTurnKey } from '@/ui/automation/agentRun/creative/partner/askTurnFate';
+import { askTurnWords, formatAskDraftName } from '@/ui/automation/agentRun/creative/partner/askTurnSummary';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
@@ -1607,7 +1608,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     state.redo();
     const after = useEditorStore.getState();
     if (after.history.undoStack.at(-1) !== target.command || !after.document?.activeLayerId) return refuse();
-    redoableKeep.current = null;
+    // Several Keeps undone in turn: the next one down Redo is what Keep again puts back next.
+    const nextRedo = after.history.redoStack.at(-1) ?? null;
+    redoableKeep.current = nextRedo && isAskKeepCommand(nextRedo) ? { command: nextRedo, documentId: target.documentId } : null;
     settledUndoCursor.current = after.history;
     admittedDocument.current = after.document;
     conversation.generation++;
@@ -1651,8 +1654,27 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // Bring back on the discarded row and pill. Passed as Ask's typed `discardedDraft` prop, never spread loose: a stray
   // spread key compiles and draws nothing.
   const askHostHooks = { discardedDraft: discardedDraft.discarded ? { onBringBack: bringBackDraft } : null };
-  // Keep again rides beside Undo for the undone row and the kept pill; Ask draws it once its prop carries `onRedo`.
-  const keptUndoBinding = { available: askKeptUndoAvailable, undone, onUndo: () => { undoKeep(true); }, onRedo: () => { redoKeep(); } };
+  /**
+   * A step row's Undo: the kept line's Undo, or, once that offer has moved on (a Keep above it was undone), the editor's
+   * Undo of the Ask Keep now on top of History, the same step Edit > Undo would take. Nothing else is undone.
+   */
+  const undoTopKeep = (): void => {
+    if (!keptUndo.available) {
+      const { document, history } = useEditorStore.getState(), top = history.undoStack.at(-1) ?? null;
+      if (!top || !isAskKeepCommand(top) || !document?.activeLayerId) return;
+      const receipt = askKeepReceipt(top);
+      if (!keptUndo.admitCommand(top, document.activeLayerId, receipt ? { restorable: receipt.restorable, requests: receipt.requests } : undefined)) return;
+    }
+    undoKeep(true);
+  };
+  const undoTop = undoHistory.undoStack.at(-1) ?? null, redoTop = undoHistory.redoStack.at(-1) ?? null;
+  const earlierKeepUndoable = !askKeptUndoAvailable && !engineKeepAdmitted && undoTop !== null && isAskKeepCommand(undoTop)
+    && currentDocumentRevision !== null && currentDocumentRevision !== undefined && commandPublishedForDocument(currentDocumentRevision) === undoTop;
+  // Keep again stays offered while its Keep waits on top of Redo, past the next request (which clears `undone`).
+  const keepRedoable = redoTop !== null && redoableKeep.current?.command === redoTop && redoableKeep.current.documentId === currentDocumentId;
+  // Keep again rides beside Undo for the undone row, the "Undone." line and the kept pill.
+  const keptUndoBinding = { available: askKeptUndoAvailable, undone, onUndo: () => { undoKeep(true); }, onRedo: () => { redoKeep(); },
+    stepUndoAvailable: askKeptUndoAvailable || earlierKeepUndoable, onStepUndo: undoTopKeep };
   const takeOffEarlierKeep = (live: CreativePartnerCanvasSessionV1, input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>): boolean => {
     const current = live.client.getView();
     const { document, history: { undoStack }, deleteEffects } = useEditorStore.getState();
@@ -2600,7 +2622,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   const keepPhotoDraft = async (review: Parameters<CreativePartnerCanvasSessionV1['keep']>[0], batch = false): Promise<boolean> => {
     const live = sessionRef.current;
-    if (!live || askSet.view.open) return false;
+    // Only the set's own review in the panel holds a photo Keep. A set painting on the project grid stays live for
+    // routing but owns no draft on this photo, so a draft here keeps as with no set (rev-final 3, decided 2026-12-17).
+    if (!live || setPanelOpen) return false;
     const keepingView = live.client.getView();
     const keptGraph = keepingView.displayedFrame?.attempt.origin === 'local' ? keepingView.currentDraft?.graph : null;
     const requiresMarkedArea = conversation.draftLook?.look.requiresMarkedArea === true;
@@ -2635,9 +2659,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       conversation.strength = null;
       conversation.generation++;
       setMessages(current => settleAskMessages(current, 'keep'));
-      // A Keep on a project photo is one line in the project thread, which opens the photo again.
+      // A Keep on a project photo is one line in the project thread, which opens the photo again. It names the change
+      // as the step row does (the newest kept turn's draft name, else the chip the person picked), not the internal words.
       if (projectWorkspace?.photoId && !projectWorkspace.thread) {
-        projectWorkspace.recordKeptFix({ id: `ask-kept-fix-${review.reviewId}`, photoId: projectWorkspace.photoId, request: lookName || keptRequests.join(', ') });
+        const keptTurn = [...messages].reverse().find(message => message.role === 'user' && message.unkept);
+        const keptName = keptTurn ? formatAskDraftName(keptTurn.reply) ?? askTurnWords(keptTurn) : null;
+        projectWorkspace.recordKeptFix({ id: `ask-kept-fix-${review.reviewId}`, photoId: projectWorkspace.photoId, request: keptName || lookName || keptRequests.join(', ') });
       }
       askSetLook.keep(null, null);
       const { document, history: { undoStack } } = useEditorStore.getState();
@@ -2653,7 +2680,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         }
         setEngineKeepState(null);
         keptUndo.admitCommand(outcome.historyCommand, keptDocument.activeLayerId, { restorable, requests: keptRequests });
-        const keptWords = (lookName || keptRequests.join(', ')).trim();
+        // Every request the Keep settled (a steer after the first changes what was kept); the brief's first words only
+        // when the Keep recorded none.
+        const keptWords = (keptRequests.join(', ') || lookName).trim();
         setKeptRepeat(keptWords ? { documentId: keptDocument.id, request: { words: keptWords, madeBy: 'device', markedArea: requiresMarkedArea } } : null);
       } else {
         setKeptRepeat(null);
@@ -2738,7 +2767,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         </> : null}
       </div> : null}
       {documentWorkspace.batchControls}
-      <AskProjectSave actions={actions} active={active} />
       <AskExperience {...askHostHooks} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
         acknowledged={acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: COPY.firstRequestWorking, onStop: stopFirstRequest } : null} checkingPhoto={checking && currentDocumentName !== null}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
@@ -2774,7 +2802,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision ? askSetLook.open : undefined}
         onApplyLookFromOptions={setLook ? askSetLook.open : undefined}
         photo={photoPorts}
-        keptUndo={askKeptUndoAvailable || undone ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
+        keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
         onEngineFollowUp={generalImageOpen && engineLiveTurn ? text => engineLiveTurn.queue(text) : undefined}
         engineTurn={generalImageOpen && engineLiveTurn ? { live: null, onStop: engineLiveTurn.stop } : null}
         hideEditorPanels={hubOpen && projectScopeId !== null}
@@ -2824,7 +2852,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         }}
         messages={messages} composerRef={composerRef} onMarkArea={markArea}
         slots={{ conversationNote: askConversationNote({
-          savedNote: currentDocumentId && !projectWorkspace?.thread && (photoStorageFailed || messages.length > 0 && keptUndo.available && !undone) ? <p data-ask-conversation-note="true" className={photoStorageFailed ? 'mt-2 text-[11px] text-secondary' : 'mt-1 px-1 text-[11px] leading-4 text-muted'}>{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null,
+          // The project save line is a line of the thread, under the turn it saves, never a banner above Ask's header.
+          savedNote: <><AskProjectSave actions={actions} active={active} />{currentDocumentId && !projectWorkspace?.thread && (photoStorageFailed || messages.length > 0 && keptUndo.available && !undone) ? <p data-ask-conversation-note="true" className={photoStorageFailed ? 'mt-2 text-[11px] text-secondary' : 'mt-1 px-1 text-[11px] leading-4 text-muted'}>{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null}</>,
           documentId: currentDocumentId, kept: keptUndo.available, undone, onLeave: () => { askSet.close(); onClose?.(); },
           keptRequest: keptRepeat && keptRepeat.documentId === currentDocumentId ? keptRepeat.request : null,
           onRepeat: askSet.repeatKeptFix, perPhotoCostMicros: engineSetup?.allowImageServices ? null : estimate.costMicros,

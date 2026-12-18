@@ -34,11 +34,17 @@ export function AskSetRuntime(props: {
   // Each request starts once: a repeat drafts (or queues for the engine) only on the person's one press.
   const started = useRef<AskSetRequest | null>(null);
   const { request } = props;
+  // The host marks the set open as it asks; a repeat that starts nothing (no photos left to try, a set busy) changes
+  // no state here, so the last answer is said again or the host would stay open with a dead Keep (see `onOpenChange`).
+  const reported = useRef({ open: false, onGrid: false, say: props.onOpenChange });
   useEffect(() => {
     if (started.current === request) return;
     started.current = request;
-    if (request.repeat) void repeatKeptFix(request.repeat, request.onReply);
-    else void startSetDraft(request.intent, undefined, request.onReply);
+    if (request.repeat) {
+      void repeatKeptFix(request.repeat, request.onReply).then(result => {
+        if (result === null) reported.current.say(reported.current.open, reported.current.onGrid);
+      });
+    } else void startSetDraft(request.intent, undefined, request.onReply);
   }, [request, repeatKeptFix, startSetDraft]);
   const effectiveScopeId = useEffectiveAskProjectScopeId();
   const hubAskTransient = useAgentWorkspaceStore(state => state.hubAskTransientLeaseCount > 0);
@@ -62,6 +68,7 @@ export function AskSetRuntime(props: {
   useEffect(() => () => bind(null), [bind]);
   const effectiveOpen = view.open && targetMatches;
   const onGrid = view.onGrid === true;
+  reported.current = { open: effectiveOpen, onGrid, say: onOpenChange };
   useEffect(() => { onOpenChange(effectiveOpen, onGrid); }, [effectiveOpen, onGrid, onOpenChange]);
   // The first set on a device waits on the look model's one-time download; the status says so.
   const modelDownload = useObjectModelDownload();
