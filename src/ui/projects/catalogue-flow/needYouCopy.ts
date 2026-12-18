@@ -61,8 +61,8 @@ export const NEED_YOU_COPY = {
   /** The set-aside line's name where no count belongs (its chevron, its buttons). */
   setAsideLabel: 'You set aside',
   putBack: 'Put Back',
-  moreReasons: (count: number) => count === 1 ? '1 more reason' : `${count} more reasons`,
-  showFewer: 'Show fewer',
+  moreReasons: (count: number) => count === 1 ? '1 More Reason' : `${count} More Reasons`,
+  showFewer: 'Show Fewer',
   /** Closes the row while ready results exist: the photos above do not block Keep. */
   theyWait: (ready: number) => `They wait. You can keep the ${ready} first.`,
   showPhotos: (label: string) => `Show photos: ${label}`,

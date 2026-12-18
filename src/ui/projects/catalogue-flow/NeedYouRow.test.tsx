@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RESERVE_LABEL } from '@/ui/projects/projectButtonStyles';
 import { NEED_YOU_COPY, NEED_YOU_REASON_COPY } from './needYouCopy';
 import type { NeedYouHeldPhoto, NeedYouPhotoRef } from './needYouGroups';
 import { NeedYouRow } from './NeedYouRow';
@@ -132,6 +133,31 @@ describe('NeedYouRow', () => {
     expect(screen.getByRole('heading', { level: 2, name: '3 need you' })).toBeTruthy();
     const order = [...container.querySelectorAll<HTMLElement>('[data-need-you-group]')].map(el => el.dataset.needYouGroup);
     expect(order).toEqual(['person-or-animal', 'would-enlarge']);
+  });
+
+  it('folds the reasons past three behind "3 More Reasons", then "Show Fewer", and holds the button at the wider label\'s width', () => {
+    const reasons = ['cropped-at-edge', 'busy-background', 'overlay-text', 'would-enlarge', 'logo-check', 'tone-check'] as const;
+    const held: readonly NeedYouHeldPhoto<StubPhoto>[] = reasons.flatMap((reason, index) => [
+      { ref: photo(`${reason}-a`), reason, ordinal: index * 2 },
+      { ref: photo(`${reason}-b`), reason, ordinal: index * 2 + 1 },
+    ]);
+    const { container } = render(<NeedYouRow held={held} {...makeHandlers()} />);
+    const more = () => container.querySelector<HTMLButtonElement>('[data-need-you-more]')!;
+    const label = () => more().querySelector<HTMLElement>('span')!;
+
+    expect(more().textContent).toBe('3 More Reasons');
+    expect(NEED_YOU_COPY.moreReasons(1)).toBe('1 More Reason');
+    expect(label().className).toBe(RESERVE_LABEL);
+    expect(label().dataset.reserve).toBe('Show Fewer');
+    expect(container.querySelectorAll('[data-need-you-line]')).toHaveLength(3);
+
+    fireEvent.click(more());
+    expect(more().textContent).toBe('Show Fewer');
+    expect(label().dataset.reserve).toBe('3 More Reasons');
+    expect(container.querySelectorAll('[data-need-you-line]')).toHaveLength(6);
+
+    fireEvent.click(more());
+    expect(more().textContent).toBe('3 More Reasons');
   });
 
   it('uses aria-disabled without native disabled and blocks clicks while a decision is being applied', () => {

@@ -279,5 +279,8 @@ it('draws the left-alone line in place of the small line only when the page asks
   strip();
   render(panel({ inStripLine: { ...line, leftAlone: 0 } }));
   expect(document.querySelector('[data-left-alone-line]')).toBeNull();
-  expect(document.querySelector('[data-catalogue-look-proposal-until-kept]')!.textContent).toBe('Nothing changes until you keep.');
+  const untilKept = document.querySelector<HTMLElement>('[data-catalogue-look-proposal-until-kept]')!;
+  expect(untilKept.textContent).toBe('Nothing changes until you keep.');
+  // Both forms of the small line start at the column's left edge, so it does not jump when a photo is left alone.
+  expect(untilKept.className).not.toMatch(/text-(center|right)/);
 });

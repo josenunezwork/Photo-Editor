@@ -1,6 +1,5 @@
-import { GHOST, GHOST_TOGGLE, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { BAND_LINE, GHOST, GHOST_TOGGLE, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { LEFT_ALONE_COPY as COPY } from './leftAloneCopy';
-import { LEFT_ALONE_LINE_HEIGHT } from './lookProposalLayout';
 
 export interface LeftAloneLineProps {
   /** Photos the person took out of the look. */
@@ -14,9 +13,9 @@ export interface LeftAloneLineProps {
   /** Every photo the look could cover, left alone or not. */
   readonly total: number;
   /**
-   * `under-strip` is the 28 px row under the suggested look. `in-strip` is the same line inside the strip's action
-   * column, in place of its small line, for a window too short for the row. `compact` is the count beside the ready
-   * heading after a run.
+   * `under-strip` is the 28 px row under the suggested look: `BAND_LINE`, whose height is the one `lookProposalLayout`
+   * sets aside for it. `in-strip` is the same line inside the strip's action column, in place of its small line, for a
+   * window too short for the row. `compact` is the count beside the ready heading after a run.
    */
   readonly variant: 'under-strip' | 'in-strip' | 'compact';
   readonly onLeaveAlone: () => void;
@@ -67,8 +66,8 @@ export function leftAloneLineView(props: Omit<LeftAloneLineProps, 'variant'>): {
   return null;
 }
 
-// Inside the strip the line stands where an 11 px sentence stood, so its controls are text, not 28 px buttons.
-const IN_STRIP_CONTROL = 'focus-ring rounded text-[11px] text-secondary underline decoration-dotted underline-offset-2 hover:text-primary';
+// Inside the strip the line stands where an 11 px sentence stood, so its controls are text links, not 28 px buttons.
+const IN_STRIP_LINE = 'flex min-h-4 flex-wrap items-baseline justify-between gap-x-2 text-[11px] leading-4 text-secondary';
 
 /**
  * The line that says how many photos the look leaves alone, and the one place to change that. It fetches nothing and
@@ -88,14 +87,12 @@ export function LeftAloneLine(props: LeftAloneLineProps) {
   const view = leftAloneLineView(props);
   if (!view) return null;
   const inStrip = variant === 'in-strip';
-  const quietLast = !inStrip && view.controls.at(-1)?.quiet === true;
-  return <div className={inStrip ? 'flex min-h-4 flex-wrap items-baseline justify-between gap-x-2 text-[11px] leading-4 text-secondary'
-    : 'flex flex-wrap items-center justify-between gap-x-3 px-3 text-[12px] text-secondary'}
-    data-left-alone-line={variant} style={inStrip ? undefined : { minHeight: LEFT_ALONE_LINE_HEIGHT }}>
+  return <div className={inStrip ? IN_STRIP_LINE : BAND_LINE} data-left-alone-line={variant}>
     <p className="min-w-0 tabular-nums" role="status">{view.text}</p>
-    {/* A quiet control has no fill, so its label, not its padding, lines up with the strip's right edge. */}
-    {view.controls.length ? <span className={`flex shrink-0 items-center ${inStrip ? 'gap-2' : 'gap-1'} ${quietLast ? '-mr-3' : ''}`}>
-      {view.controls.map(control => <button aria-label={control.name} className={inStrip ? IN_STRIP_CONTROL : control.quiet ? GHOST : SECONDARY}
+    {/* A text link's 4 px side padding is room for its focus ring: in the strip it is the gap between two links, and
+        the last label, not its padding, meets the column's right edge. */}
+    {view.controls.length ? <span className={`flex shrink-0 items-center ${inStrip ? '-mr-1' : 'gap-1'}`}>
+      {view.controls.map(control => <button aria-label={control.name} className={inStrip ? TEXT_LINK : control.quiet ? GHOST : SECONDARY}
         data-left-alone-control={control.id} key={control.id} onClick={control.run} type="button">{control.label}</button>)}
     </span> : null}
   </div>;

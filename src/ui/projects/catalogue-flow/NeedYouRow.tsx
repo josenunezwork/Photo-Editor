@@ -1,11 +1,12 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, Flag } from 'lucide-react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
-import { ASK, GHOST, ICON_GHOST, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
-import { ProjectHoldGlyph } from '@/ui/projects/projectHoldGlyphs';
+import { ASK, GHOST, ICON_GHOST, RESERVE_LABEL, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
+import { ProjectHoldGlyph, ProjectLineGlyph } from '@/ui/projects/projectHoldGlyphs';
 import { refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 import { NEED_YOU_COPY as COPY, type NeedYouReasonKind } from './needYouCopy';
 import {
@@ -46,6 +47,8 @@ const SEAT_PX = 40;
 const SEAT_GAP_PX = 4;
 const GROUP = 'border-t border-hairline first:border-t-0';
 const TILE_ROW = 'flex flex-wrap items-start gap-3';
+/** A line's 12 px glyph and its 6 px gap: what sits under a line starts under its words, not under its glyph. */
+const UNDER_WORDS = 'pl-[18px]';
 
 /**
  * The page's thumbnail for a line's seat. It reads the stored thumbnail and nothing else: the grid's own thumbnail
@@ -115,17 +118,22 @@ function NeedYouLine<T extends NeedYouPhotoRef>({ id, reason, glyph, text, name,
       {renderThumb ? <Thumbs refs={refs} renderThumb={renderThumb} /> : null}
       <div role="group" aria-label={COPY.groupActionsLabel(name)} className="ml-auto flex flex-wrap items-center gap-1.5">
         {actions}
-        <button type="button" className={ICON_GHOST} aria-expanded={open} aria-controls={open ? tilesId : undefined}
-          aria-label={toggleName} title={toggleName} data-need-you-toggle="true" onClick={onToggle}>
-          <ChevronDown aria-hidden="true" className={`size-4 transition-transform duration-150 ease-pro motion-reduce:transition-none ${open ? 'rotate-180' : ''}`.trimEnd()} />
-        </button>
+        <Tooltip content={toggleName} side="top">
+          <button type="button" className={ICON_GHOST} aria-expanded={open} aria-controls={open ? tilesId : undefined}
+            aria-label={toggleName} data-need-you-toggle="true" onClick={onToggle}>
+            <ChevronDown aria-hidden="true" className={`size-4 transition-transform duration-150 ease-pro motion-reduce:transition-none ${open ? 'rotate-180' : ''}`.trimEnd()} />
+          </button>
+        </Tooltip>
       </div>
     </div>
-    {below}
+    {below === undefined || below === null || below === false ? null : <div className={UNDER_WORDS} data-need-you-below="true">{below}</div>}
     {open ? (
-      <div className="pb-3 pt-1">
+      <div className="mo-reveal pb-3 pt-1">
         <div id={tilesId} className={tileRowClassName ?? TILE_ROW} data-need-you-tiles={reason ?? 'set-aside'}>
-          {refs.map(ref => <div key={ref.id} className="min-w-0" data-need-you-tile={ref.id}>{renderTile(ref)}</div>)}
+          {/* The tiles rise in one after another; the stylesheet stops counting at five, so a long line does not keep the person waiting. */}
+          {refs.map((ref, index) => (
+            <div key={ref.id} className="mo-reveal min-w-0" style={{ '--mo-i': index } as CSSProperties} data-need-you-tile={ref.id}>{renderTile(ref)}</div>
+          ))}
         </div>
       </div>
     ) : null}
@@ -186,6 +194,7 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
                   <div role="group" aria-label={COPY.groupActionsLabel(group.label)} className="flex w-0 min-w-full flex-wrap items-center gap-1.5">
                     {reasonActions(group, extras?.actions)}
                   </div>
+                  {/* No glyph stands over a plain tile, so what sits under its buttons takes no indent. */}
                   {extras?.below}
                 </div>
               );
@@ -209,14 +218,16 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
         {lines && groups.length > NEED_YOU_SHOWN_REASONS ? (
           <div className={`flex min-h-9 items-center ${GROUP}`}>
             <button type="button" className={GHOST} aria-expanded={all} data-need-you-more="true" onClick={() => setAll(value => !value)}>
-              {more > 0 ? COPY.moreReasons(more) : COPY.showFewer}
+              <span className={RESERVE_LABEL} data-reserve={more > 0 ? COPY.showFewer : COPY.moreReasons(groups.length - NEED_YOU_SHOWN_REASONS)}>
+                {more > 0 ? COPY.moreReasons(more) : COPY.showFewer}
+              </span>
             </button>
           </div>
         ) : null}
 
         {setAside.length > 0 ? (
           <div role="group" aria-labelledby={setAsideId} className={GROUP} data-need-you-set-aside="true">
-            <NeedYouLine id={setAsideId} glyph={<Flag aria-hidden="true" className="size-3 shrink-0 text-secondary" />}
+            <NeedYouLine id={setAsideId} glyph={<ProjectLineGlyph kind="aside" className="text-secondary" />}
               text={COPY.setAside(setAside.length)} name={COPY.setAsideLabel} refs={setAside}
               open={open === 'set-aside'} onToggle={() => toggle('set-aside')}
               renderThumb={renderThumb} renderTile={renderTile} tileRowClassName={tileRowClassName}

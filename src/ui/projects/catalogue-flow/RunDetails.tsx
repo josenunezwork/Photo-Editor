@@ -1,11 +1,11 @@
 import { useId, useMemo, useState } from 'react';
-import { GHOST } from '@/ui/projects/projectButtonStyles';
+import { GHOST, RESERVE_LABEL, SECTION_HEADING } from '@/ui/projects/projectButtonStyles';
 import { NOT_LOOKED_AFTER_COPY, RUN_DETAILS_COPY as COPY } from './runDetailsCopy';
 import { runDetailsModel, type RunDetailsInput } from './runDetailsModel';
 
 export type { RunDetailsInput } from './runDetailsModel';
 
-const HEADING = 'mb-1 text-[11px] font-medium uppercase tracking-wide text-secondary';
+const HEADING = `mb-1 ${SECTION_HEADING}`;
 /** How many things the short form names before "and N more". */
 const NAMED = 3;
 
@@ -45,15 +45,18 @@ export function NotLookedAfter({ input }: Readonly<{ input: RunDetailsInput }>) 
     <div className="flex items-start gap-2">
       <div id={body} className="min-w-0 flex-1">
         {all ? <ul role="list" data-run-details-list="true">
-          {phrases.map((phrase, index) => <li key={phrase} className="inline">
+          {/* Only the names Show adds fade in: the first three were already on the page, in the short form. */}
+          {phrases.map((phrase, index) => <li key={phrase} className={index < NAMED ? 'inline' : 'mo-reveal inline'}>
             {index === 0 ? sentenceCase(phrase) : phrase}
             {index < phrases.length - 1 ? <span aria-hidden="true"> · </span> : null}
           </li>)}
         </ul> : <p data-run-details-short="true">{[...phrases.slice(0, NAMED).map((phrase, index) => index === 0 ? sentenceCase(phrase) : phrase),
           COPY.andMore(more)].join(' · ')}</p>}
       </div>
-      {more > 0 ? <button type="button" className={`${GHOST} -mt-1`} aria-expanded={open} aria-controls={body} aria-describedby={heading}
-        data-run-details-show="true" onClick={() => { setOpen(value => !value); }}>{open ? COPY.showLess : COPY.show}</button> : null}
+      {more > 0 ? <button type="button" className={GHOST} aria-expanded={open} aria-controls={body} aria-describedby={heading}
+        data-run-details-show="true" onClick={() => { setOpen(value => !value); }}>
+        <span className={RESERVE_LABEL} data-reserve={open ? COPY.show : COPY.showLess}>{open ? COPY.showLess : COPY.show}</span>
+      </button> : null}
     </div>
   </section>;
 }
