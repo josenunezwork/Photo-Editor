@@ -56,6 +56,10 @@ export interface DesktopSection {
   stop?(): Promise<void> | void;
   /** Smoke checks; each name is reported as `section:<section>:<name>`. */
   smoke?(): Promise<Readonly<Record<string, boolean>>> | Readonly<Record<string, boolean>>;
+  /** Why the app must outlive its closed window now: a run working (`work`), a watched folder (`watch`), or nothing. */
+  keepsAppAlive?(): 'work' | 'watch' | null;
+  /** The granted name of one watched folder, for the notice shown when the window hides; never a path. */
+  watchedFolderName?(): string | null;
 }
 
 /** What `./sections/<name>.js` exports. */
