@@ -4,6 +4,7 @@ import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedge
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { RUN_PACE_COPY as RUN_COPY } from './runPaceCopy';
 import { CATALOGUE_BAND_COPY as COPY, RESULT_GRID_COPY } from './catalogueBandCopy';
+import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
 
 /**
  * Where a project's catalogue stands, derived on every render and never stored. The page shows exactly one band
@@ -124,6 +125,10 @@ export interface CatalogueStageInputs {
    */
   readonly run?: { readonly ready: number; readonly held: number; readonly stopping: boolean; readonly done?: number; readonly total?: number;
     readonly measured?: number;
+    /** How many Keep may take after the keep-join filter; caps the Keep count. */
+    readonly keepable?: number;
+    /** Ready results that wait for a spot check before Keep N may take them. */
+    readonly spotCheck?: number;
     /** The full-size pass could not load on this page: Keep measures each draft itself, and the band says so quietly. */
     readonly checkedWhenKept?: boolean } | null;
   /** Photos the look does not cover. Above 0, every stage whose button is an export says so on its second line. */
@@ -268,7 +273,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     // Drafts still being measured at full size: the line counts both, and Keep takes only the ones that have passed.
     const measuring = ready > 0 && run && run.measured !== undefined && run.measured < run.ready
       ? { drafts: run.ready, measured: Math.max(0, run.measured) } : null;
-    const keepCount = measuring ? measuring.measured : ready;
+    const keepCount = Math.min(measuring ? measuring.measured : ready, run?.keepable ?? Infinity);
     const keepLabel = (inputs.keepLabel ?? COPY.keepReady)(keepCount);
     // With nothing measured yet there is nothing to keep, so the button is absent instead of held. After a changed spot check, looking through the rest comes first and Keep sits beside it.
     const keepReady: CataloguePrimary | null = !results || keepCount <= 0 ? null : inputs.lookFirst
@@ -281,7 +286,8 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       return result('ready', inputs.resultsHeadline
         ? inputs.resultsHeadline({ line, ready: measuring ? measuring.drafts : ready, measured: measuring ? measuring.measured : null, setAside, needYou })
         : line, waitingTone(waiting), keepReady ?? undefined,
-      run?.checkedWhenKept ? `${COPY.nothingChangedYet} · ${COPY.checkedWhenKept}` : COPY.nothingChangedYet);
+      [run?.checkedWhenKept ? `${COPY.nothingChangedYet} · ${COPY.checkedWhenKept}` : COPY.nothingChangedYet,
+        run?.spotCheck ? KEEP_JOIN_COPY.spotCheck(run.spotCheck) : null].filter(Boolean).join(' · '));
     }
     const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'
       ? secondaryWaiting : undefined;

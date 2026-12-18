@@ -128,6 +128,8 @@ import {
 } from './browserModel';
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
 import { useProjectRecord } from './useProjectRecord';
+import { useKeepJoin } from './keep-join/useKeepJoin';
+import { joinable } from '@/lib/automation/project/keepJoin/keepJoinPick';
 import { useProjectFullSizePass } from './catalogue-flow/useProjectFullSizePass';
 import { FIRST_ROW_COPY } from './first-row/firstRowCopy';
 import { useRememberedChoices } from './useRememberedChoices';
@@ -873,6 +875,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const resultRunOrdinal = useProjectResultRunOrdinal(project.id);
   const resultRunId = resultRunJob?.id ?? null;
   const projectRecordView = useProjectRecord(project, resultRunId);
+  // Which ready results may join Keep N: a result waiting for its spot check, or one the record says not to join, waits.
+  const keepJoin = useKeepJoin(project, resultRunId);
   // The run's photos by ordinal, stable while the run's targets are the same.
   const resultRunTargetKey = (resultRunJob?.plan.projectMethod?.targets ?? []).map(target => target.documentRefId).join('\n');
   const resultRunTargetIds = useMemo(() => resultRunTargetKey ? resultRunTargetKey.split('\n') : NO_TARGET_IDS, [resultRunTargetKey]);
@@ -933,6 +937,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     paused: !runLookKnown || methodsOpen !== null || keepingReady !== null || resultWalk !== null,
     lookChanged: runLookKnown && runLookRefusal.refused,
   });
+  // Keep N's one list: what the full-size pass passed (or every ready draft), less what may not join yet.
+  const keepSource = useMemo(() => joinable([...fullSize.keepAllOrdinals ?? readyOrdinals], keepJoin), [fullSize.keepAllOrdinals, readyOrdinals, keepJoin]);
+  const spotCheckCount = keepJoin.status === 'ready' ? readyOrdinals.filter(ordinal => keepJoin.openEach.has(ordinal)).length : 0;
   // A project Ask set paints its drafts on this grid while the page is on screen (askSetGridBridge); it takes the
   // grid's result seat ahead of a finished look run, which comes back once the set is kept or discarded.
   useEffect(() => triageResult ? undefined : hostAskSetGrid(project.id), [project.id, triageResult]);
@@ -2425,7 +2432,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     // For the run on the grid, exactly what the band counted: the drafts the grid shows ready (measured at full size
     // while the pass works), never more than the count the pressed button named, even if one passed since it was
     // drawn. Any other run keeps every ready draft, as Review's Keep All does.
-    const counted = jobId === resultRunId ? [...fullSize.keepAllOrdinals ?? readyOrdinals].sort((a, b) => a - b).slice(0, total) : null;
+    const counted = jobId === resultRunId ? [...keepSource].sort((a, b) => a - b).slice(0, total) : null;
     const onlyOrdinals = counted ? new Set(counted) : undefined;
     const signal = beginCatalogueKeepAll(project.id, counted ? counted.length : total);
     if (!signal) return;
@@ -2481,6 +2488,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const finishedRunId = waiting?.destination.kind === 'review' && waiting.destination.section === 'ready' ? waiting.destination.jobId : null;
   const measuredRun = !runJob && finishedRunId !== null && finishedRunId === resultRunId
     ? { ready: readyOrdinals.length, held: resultPinned.length, stopping: false, measured: fullSize.keepAllOrdinals?.size ?? readyOrdinals.length,
+      keepable: keepSource.length, ...(spotCheckCount > 0 ? { spotCheck: spotCheckCount } : {}),
       ...(fullSize.unavailable ? { checkedWhenKept: true } : {}) } : null;
   const leftAloneCount = leftAloneIds.size;
   // Keep and Save: the watched folder would write every ready photo of the run on Keep.

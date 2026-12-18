@@ -1110,6 +1110,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The project's on-device record. The page and the hub reach it only through `import()`; inside the first-use
   // project-methods root it would put that whole chunk on the hub's path.
   { chunk: 'project-record', match: 'prefix', path: 'src/lib/automation/project/record/' },
+  // Keep-join's record read, reached only by useKeepJoin's import() beside the record; its record-free half
+  // (keepJoinPick.ts) follows the page and Ask, which import it statically.
+  { chunk: 'project-record', match: 'exact', path: 'src/lib/automation/project/keepJoin/keepJoin.ts' },
   // Only the open look dialog reaches these. Unpinned, Rollup shares them with Ask command helpers in an install-precached
   // chunk that then statically imports the first-use project-method root.
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodUndoAll.ts' },
