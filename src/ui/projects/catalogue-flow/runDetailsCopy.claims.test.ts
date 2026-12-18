@@ -49,7 +49,7 @@ const BAND_BACKING = {
   checkedWhenKept: 'full-size-stage',
   keptWithEarlierLook: 'run-rows',
   keptWithEarlierEditor: 'run-rows',
-  leftWithoutLook: 'run-rows',
+  leftAlone: 'run-rows',
   notLookedAfterSection: 'none-claimed',
   runSection: 'none-claimed',
   checksSurface: 'none-claimed',
@@ -125,7 +125,7 @@ describe('run details copy: every sentence names what backs it', () => {
   });
 
   it('has an entry for every band sentence this change added or reworded', () => {
-    for (const key of ['measuring', 'keptWithEarlierLook', 'keptWithEarlierEditor', 'leftWithoutLook', 'notLookedAfterSection', 'results', 'runSplit', 'checksSurface', 'openChecks']) {
+    for (const key of ['measuring', 'keptWithEarlierLook', 'keptWithEarlierEditor', 'leftAlone', 'notLookedAfterSection', 'results', 'runSplit', 'checksSurface', 'openChecks']) {
       expect(Object.keys(BAND_BACKING), key).toContain(key);
       expect(Object.keys(CATALOGUE_BAND_COPY), key).toContain(key);
     }

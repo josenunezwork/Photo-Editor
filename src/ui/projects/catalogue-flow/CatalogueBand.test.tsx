@@ -136,9 +136,9 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
     expect(screen.queryByRole('button', { name: /^Keep/ })).toBeNull();
   });
 
-  it('says photos have no look on the line beside an export', () => {
+  it('says how many are left alone on the line beside an export', () => {
     render(<CatalogueBand model={catalogueStage({ ...base, withLook: 11, leftAlone: 3 })} details={{}} handlers={handlers()} />);
-    expect(screen.getByRole('region', { name: `${COPY.region}: ${COPY.settled(14)} · 3 photos have no look.` })).toBeTruthy();
+    expect(screen.getByRole('region', { name: `${COPY.region}: ${COPY.settled(11)} · 3 left alone` })).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.exportPhotos })).toBeTruthy();
   });
 

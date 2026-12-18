@@ -84,7 +84,7 @@ describe('catalogueStage: a photo left alone is never exported without the line 
   it.each(stageNames)('%s: says so exactly when its button is an export', name => {
     const model = catalogueStage({ ...base, ...EVERY_STAGE[name], leftAlone: 36 });
     expect(model.stage).toBe(name);
-    expect(model.secondary?.includes('36 photos have no look.') ?? false).toBe(exports(model));
+    expect(model.secondary?.includes('36 left alone') ?? false).toBe(exports(model));
   });
 
   it('covers the four stages that export', () => {
@@ -93,11 +93,11 @@ describe('catalogueStage: a photo left alone is never exported without the line 
   });
 
   it('leads the second line and keeps what the line already said', () => {
-    expect(catalogueStage({ ...base, withLook: 11, leftAlone: 36 }).secondary).toBe('36 photos have no look.');
-    expect(catalogueStage({ ...base, withLook: 11, leftAlone: 1 }).secondary).toBe('1 photo has no look.');
-    expect(catalogueStage({ ...base, withLook: 11, delivery: current, leftAlone: 36 }).secondary).toBe(`36 photos have no look. · ${COPY.upToDate}`);
+    expect(catalogueStage({ ...base, withLook: 11, leftAlone: 36 }).secondary).toBe('36 left alone');
+    expect(catalogueStage({ ...base, withLook: 11, leftAlone: 1 }).secondary).toBe('1 left alone');
+    expect(catalogueStage({ ...base, withLook: 11, delivery: current, leftAlone: 36 }).secondary).toBe(`36 left alone · ${COPY.upToDate}`);
     expect(catalogueStage({ ...base, withLook: 11, delivery: { ...current, changed: 3 }, leftAlone: 36 }).secondary)
-      .toBe(`36 photos have no look. · ${COPY.lastExport(current.when, current.summary)}`);
+      .toBe(`36 left alone · ${COPY.lastExport(current.when, current.summary)}`);
   });
 
   it.each(stageNames)('%s: says nothing about it when no photo is left alone', name => {

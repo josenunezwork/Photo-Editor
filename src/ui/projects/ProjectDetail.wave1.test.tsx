@@ -468,6 +468,26 @@ describe('ProjectDetail: the way back for a photo left alone after a run', () =>
   });
 });
 
+describe('ProjectDetail: after Keep, the band and Details say the same thing in the same words', () => {
+  it('reads "5 photos kept, not exported yet · 1 left alone" beside Details\' "5 kept · 1 left alone", with Show still there', async () => {
+    const runIds = ids(5, 'r');
+    project = projectOf([...runIds, 'a0']);
+    mocks.states = new Map(runIds.map(id => [id, 'kept']));
+    mocks.waiting = null;
+    useAutomationJobsStore.setState({ jobs: [finishedRun(runIds)] });
+    const record = await import('@/lib/automation/project/record/index');
+    const { writeLeftAlone } = await import('@/lib/automation/project/record/lookScope');
+    await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', ['a0'], 'leave');
+    await mount(project);
+    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left alone'));
+    expect(band()).not.toContain('no look');
+    expect(document.querySelector('[data-left-alone-line="compact"]')?.textContent).toContain('1 left alone');
+    const user = userEvent.setup();
+    await user.click(document.querySelector<HTMLButtonElement>('[data-project-detail] [data-catalogue-band-details]')!);
+    await waitFor(() => expect(document.querySelector('[data-run-details-counts]')?.textContent).toBe('6 photos · 5 kept · 1 left alone'));
+  });
+});
+
 describe('ProjectDetail: the record never reaches the person', () => {
   it('renders a run, keeps, and shows no error with every record call throwing', async () => {
     mocks.recordThrows = true;

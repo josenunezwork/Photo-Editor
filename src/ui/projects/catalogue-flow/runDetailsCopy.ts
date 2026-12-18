@@ -18,7 +18,7 @@ export const RUN_DETAILS_COPY = {
   needYou: RESULT_GRID_COPY.needYou,
   kept: (count: number) => `${count.toString()} kept`,
   decided: (count: number) => `${count.toString()} decided by you`,
-  leftAlone: (count: number) => `${count.toString()} left alone`,
+  leftAlone: CATALOGUE_BAND_COPY.leftAlone,
   /** Shown only when every result of the run has a stored row and every row says it was made on the device. */
   madeHere: 'Made on this computer. Nothing was sent. Nothing was paid for.',
   fullSize: 'Drafts are measured at full size after they are made. Only one that has passed counts as ready.',

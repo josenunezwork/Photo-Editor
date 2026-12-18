@@ -3501,7 +3501,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           All) whatever the stage: after a run the narrowed grid has no results, so the compact count would vanish. */}
       {(lookProposalShown && !lookFolded) || (showingLeftAlone && leftAloneCount > 0)
         ? <Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="under-strip" /></Suspense>
-        : resultsOnGrid && leftAloneCount > 0 ? <div className="mt-1 flex justify-end px-0.5" data-project-left-alone-compact="true">
+        : leftAloneCount > 0 ? <div className="mt-1 flex justify-end px-0.5" data-project-left-alone-compact="true">
           <Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="compact" /></Suspense></div> : null}
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">

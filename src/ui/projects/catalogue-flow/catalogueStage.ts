@@ -204,7 +204,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     primary?: CataloguePrimary, note?: string, secondaryChecks?: ProjectWaiting): CatalogueStage => {
     // No photo left alone goes out without the band saying so: the sentence leads the second line of every export.
     const noLook = leftAlone > 0 && (primary?.kind === 'export' || primary?.kind === 'export-changed')
-      ? COPY.leftWithoutLook(leftAlone) : undefined;
+      ? COPY.leftAlone(leftAlone) : undefined;
     const secondary = noLook && note ? `${noLook} · ${note}` : noLook ?? note;
     return {
       stage, headline, tone,
@@ -309,7 +309,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       importNote ?? (delivery.changed === 0 ? COPY.upToDate : undefined));
   }
   if (photoCount > 0 && withLook > 0) {
-    return result('settled', COPY.settled(photoCount), 'quiet', { kind: 'export', label: COPY.exportPhotos }, importNote);
+    return result('settled', COPY.settled(withLook), 'quiet', { kind: 'export', label: COPY.exportPhotos }, importNote);
   }
   if (photoCount > 0) {
     // The header's Looks… is the one way in, so the band points at it instead of repeating it. The suggested look

@@ -26,7 +26,8 @@ export const CATALOGUE_BAND_COPY = {
   noLookNext: 'Next: open Looks… to give these photos one look.',
   showProposal: 'Suggest a Look',
   noLookDetail: 'Try it on a few first; nothing changes until you keep it.',
-  settled: (count: number) => `${countNoun(count, 'photo')} finished, not exported yet`,
+  /** Photos kept with a look, in Details' own word for them. */
+  settled: (kept: number) => `${countNoun(kept, 'photo')} kept, not exported yet`,
   exportPhotos: 'Export Photos…',
   exportAgain: 'Export Again…',
   /** One click, the remembered settings; Change… beside it opens the full export dialog. */
@@ -61,8 +62,11 @@ export const CATALOGUE_BAND_COPY = {
   /** The results line while ready drafts are still being measured at full size; Keep takes only the measured ones. */
   measuring: (drafts: number, measured: number, needYou: number) =>
     `${countNoun(drafts, 'draft')} · ${measured.toString()} measured at full size${needYou > 0 ? ` · ${needsYou(needYou)}` : ''}`,
-  /** Under an export button while some photos have no look, so none goes out without the band saying so. */
-  leftWithoutLook: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} no look.`,
+  /**
+   * Under an export button while some photos are left out of the look, so none goes out without the band saying so.
+   * Details' "This run" counts them in the same words.
+   */
+  leftAlone: (count: number) => `${count.toString()} left alone`,
   /** Muted beside the results line: the results are drafts until Keep. */
   nothingChangedYet: 'nothing in the project has changed yet',
   /** Beside it when the full-size pass could not load on this page: Keep measures each draft itself. */
