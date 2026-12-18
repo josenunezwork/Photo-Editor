@@ -17,7 +17,7 @@ function everyString(): string[] {
     ...Object.values(COPY.destinations),
     ...Object.values(COPY.destinations).map(destination => COPY.summary(164, destination)), COPY.summary(1, COPY.destinations.zip),
     COPY.stopped(80, 164), COPY.stopped(0, 1), COPY.unconfirmed, COPY.unhashed(1), COPY.unhashed(2),
-    COPY.find, COPY.noMatch, COPY.listLabel, ...Object.values(COPY.columns), COPY.gone, COPY.more(364),
+    COPY.find, COPY.noMatch, COPY.listLabel, ...Object.values(COPY.columns), COPY.gone, COPY.nameNotKept, COPY.more(364),
     COPY.notInIt(1), COPY.notInIt(36), COPY.deviceOnly, COPY.done,
   ];
 }
@@ -47,6 +47,7 @@ describe('export record copy', () => {
     expect(COPY.notInIt(1)).toBe('1 photo was not in it.');
     expect(COPY.deviceOnly).toBe('This list is kept on this device only.');
     expect(COPY.gone).toBe('No longer in the project');
+    expect(COPY.nameNotKept).toBe('(name not kept)');
   });
 
   it('writes the time of an export as "17 Dec, 14:05" and adds the year once it is another year', () => {
@@ -72,7 +73,7 @@ describe('export record copy', () => {
 
   it('reaches every entry of the copy, so a new string cannot skip the word list', () => {
     const called = new Set(['show', 'hide', 'notInExport', 'groups', 'groupHeading', 'unfinished', 'exportAnyway', 'leaveOut', 'when', 'title',
-      'destinations', 'summary', 'stopped', 'unconfirmed', 'unhashed', 'find', 'noMatch', 'listLabel', 'columns', 'gone', 'more', 'notInIt',
+      'destinations', 'summary', 'stopped', 'unconfirmed', 'unhashed', 'find', 'noMatch', 'listLabel', 'columns', 'gone', 'nameNotKept', 'more', 'notInIt',
       'deviceOnly', 'done']);
     expect(Object.keys(COPY).filter(key => !called.has(key))).toEqual([]);
   });

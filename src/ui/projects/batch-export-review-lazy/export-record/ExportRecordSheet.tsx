@@ -16,12 +16,21 @@ export interface ExportRecordSheetProps {
   readonly asked: number;
   /** Files handed over whose row could not be recorded: counted, and absent from `files`. */
   readonly unhashed: number;
-  /** One row per file handed over; `photoName` is the photo's name now, or null once it has left the project. */
+  /**
+   * One row per file handed over; `photoName` is the photo's name now, or null once it has left the project. A
+   * `fileName` the record kept only as a digest is shown as "(name not kept)", never as the digest.
+   */
   readonly files: readonly { readonly fileName: string; readonly photoName: string | null }[];
   /** Names of the project's photos with no file in that export. */
   readonly notInIt: readonly string[];
   readonly onClose: () => void;
 }
+
+/**
+ * How the record marks a file name it kept only as a digest (`EXPORT_FILE_NAME_DIGEST_PREFIX`, held equal by this
+ * sheet's test; written here so the sheet imports no library module).
+ */
+export const FILE_NAME_DIGEST_PREFIX = 'sha256:';
 
 /** Rows drawn at once; the rest are counted, and Find reaches them. */
 const ROW_LIMIT = 200;
@@ -48,8 +57,9 @@ export function ExportRecordSheet({
   const [query, setQuery] = useState('');
   const [notInItShown, setNotInItShown] = useState(false);
   const sorted = useMemo(
-    () => [...files].sort((left, right) => NAME_ORDER.compare(left.fileName, right.fileName)
-      || (left.fileName < right.fileName ? -1 : left.fileName > right.fileName ? 1 : 0)),
+    () => files.map(row => row.fileName.startsWith(FILE_NAME_DIGEST_PREFIX) ? { ...row, fileName: COPY.nameNotKept } : row)
+      .sort((left, right) => NAME_ORDER.compare(left.fileName, right.fileName)
+        || (left.fileName < right.fileName ? -1 : left.fileName > right.fileName ? 1 : 0)),
     [files],
   );
   const needle = query.trim().toLowerCase();
