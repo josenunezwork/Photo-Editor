@@ -1,4 +1,5 @@
-import { GHOST } from '@/ui/projects/projectButtonStyles';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { BAND_LINE, GHOST } from '@/ui/projects/projectButtonStyles';
 import { LOOK_CHANGE_COPY as COPY } from './lookVersionCopy';
 
 export interface LookChangeLineProps {
@@ -16,11 +17,11 @@ export interface LookChangeLineProps {
 export function LookChangeLine({ kept, onGoBack, disabled }: LookChangeLineProps) {
   const text = COPY.line(kept);
   if (!text) return null;
-  return <div className="flex flex-wrap items-center justify-between gap-x-3 px-3 text-[12px] text-secondary" data-look-change-line=""
-    style={{ minHeight: 28 }}>
+  return <div className={`${BAND_LINE} flex-wrap`} data-look-change-line="">
     <p className="min-w-0 tabular-nums" role="status">{text}</p>
-    {onGoBack ? <button className={`${GHOST} -mr-3 shrink-0`} data-look-change-control="go-back" disabled={disabled} onClick={onGoBack}
-      type="button">{COPY.goBack}</button> : null}
+    {/* Refused, not natively disabled: a person who pressed it from the keyboard keeps their place while the page works. */}
+    {onGoBack ? <button className={GHOST} data-look-change-control="go-back" type="button"
+      {...busyRefusal(disabled === true, () => { onGoBack(); })}>{COPY.goBack}</button> : null}
   </div>;
 }
 
