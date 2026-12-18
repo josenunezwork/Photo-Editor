@@ -97,8 +97,10 @@ it.each([false, true])('uses the live ledger for kept-only export (captured a Ke
   await waitFor(() => expect(listItems).toHaveBeenCalledExactlyOnceWith(job.id));
   await act(async () => resolveLedger({ items, corruptCount: 0 }));
   expect(scope.textContent).toContain(COPY.scopeOption(scopes['edited-kept'], 2));
-  // The hand-edited photo has no kept look beside one that has: the sheet names it and leaves the choice to the person.
-  expect(screen.getByText(GAP.unfinished(1))).toBeTruthy();
+  // The hand-edited photo has no kept look, but an edit by hand is finished, as the "Edited or kept" scope says: the
+  // sheet does not call it unfinished.
+  expect(screen.queryByText(GAP.unfinished(1))).toBeNull();
+  expect(screen.getByRole('button', { name: COPY.confirm(2) })).toBeTruthy();
   await user.click(scope);
   await user.click(await screen.findByRole('option', { name: COPY.scopeOption(scopes.kept, 1) }));
   expect(screen.getByText(COPY.scopeAppearance(1, 0))).toBeTruthy();

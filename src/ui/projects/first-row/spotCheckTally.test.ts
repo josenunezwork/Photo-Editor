@@ -13,6 +13,8 @@ const look = (n: number, over: Partial<Looked> = {}, job = 'job-1'): Looked => (
 });
 const changed = (n: number, over: Partial<Looked> = {}) => look(n, { verdict: 'changed', changedWhy: 'mistake', ...over });
 const foundLater = (resultId: string): RecordEventV1 => ({ ...EVENT_EXAMPLES['found-later'], seq: ++seq, resultId });
+const setAside = (n: number): RecordEventV1 => ({ ...EVENT_EXAMPLES['result-set-aside'], seq: ++seq, resultId: `method:job-1:${n}` });
+const putBack = (n: number): RecordEventV1 => ({ ...EVENT_EXAMPLES['result-put-back'], seq: ++seq, resultId: `method:job-1:${n}` });
 const range = (from: number, to: number, make: (n: number) => Looked) => Array.from({ length: to - from }, (_, i) => make(from + i));
 
 describe('spotCheckView', () => {
@@ -56,6 +58,26 @@ describe('spotCheckView', () => {
   it('counts two found-later events for one result once', () => {
     const view = spotCheckView([foundLater('r-1'), foundLater('r-1'), foundLater('r-2')], COUNTER, 'job-1');
     expect(view.foundLater).toBe(2);
+  });
+
+  it('counts a spot check set aside from the grid after it was looked at as changed, until it is put back', () => {
+    const looks = range(0, 60, n => look(n));
+    const aside = spotCheckView([...looks, setAside(4)], COUNTER, 'job-1');
+    expect(aside.spot).toEqual({ opened: 60, changed: 1 });
+    expect(aside.others).toEqual({ opened: 0, changed: 0 });
+    expect(aside.mayBound).toBe(false);
+    expect(aside.changedResultIds).toEqual(['method:job-1:4']);
+    const back = spotCheckView([...looks, setAside(4), putBack(4)], COUNTER, 'job-1');
+    expect(back.spot).toEqual({ opened: 60, changed: 0 });
+    expect(back.mayBound).toBe(true);
+    // Set aside before the look that said ok: the look is the newer word.
+    const before = setAside(7);
+    expect(spotCheckView([before, ...range(0, 60, n => look(n))], COUNTER, 'job-1').spot.changed).toBe(0);
+    // Already changed in the walk: counted once.
+    expect(spotCheckView([...range(0, 3, n => look(n)), changed(3), setAside(3)], COUNTER, 'job-1').spot).toEqual({ opened: 4, changed: 1 });
+    // A look that is not a spot check counts among the others.
+    const other = spotCheckView([look(0), look(1, { sampled: false }), setAside(1)], COUNTER, 'job-1');
+    expect([other.spot, other.others]).toEqual([{ opened: 1, changed: 0 }, { opened: 1, changed: 1 }]);
   });
 
   it('names only this run\'s results in the id lists while the counts follow the counter', () => {

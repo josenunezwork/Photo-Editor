@@ -6,7 +6,8 @@ import userEvent from '@testing-library/user-event';
 import { lazy, Suspense, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ExportRecordSheet, type ExportRecordSheetProps } from './ExportRecordSheet';
+import { EXPORT_FILE_NAME_DIGEST_PREFIX, storedExportFileName } from '@/lib/library/exportRecord/exportRecordWriter';
+import { ExportRecordSheet, FILE_NAME_DIGEST_PREFIX, type ExportRecordSheetProps } from './ExportRecordSheet';
 
 const AT = new Date(new Date().getFullYear(), 11, 17, 14, 5).getTime();
 const padded = (index: number) => index.toString().padStart(3, '0');
@@ -161,6 +162,15 @@ describe('ExportRecordSheet', () => {
     render(<Suspense fallback={null}><Lazy open at={AT} destination="folder" outcome="completed" asked={1} unhashed={0}
       files={madeFiles(1)} notInIt={[]} onClose={vi.fn()} /></Suspense>, { wrapper: TooltipPrimitive.Provider });
     expect(await screen.findByText('1 file · Folder')).toBeTruthy();
+  });
+
+  it('never shows a file name the record kept only as a digest: the row reads "(name not kept)" and Find cannot reach the digest', async () => {
+    expect(FILE_NAME_DIGEST_PREFIX).toBe(EXPORT_FILE_NAME_DIGEST_PREFIX);
+    const digest = await storedExportFileName('SKU-1042-red.jpg', 'digest');
+    show({ files: [{ fileName: digest, photoName: 'Red mug' }, { fileName: 'mug-002.jpg', photoName: 'Mug 2' }] });
+    expect(bodyRows()).toEqual([['(name not kept)', 'Red mug'], ['mug-002.jpg', 'Mug 2']]);
+    expect(document.body.textContent).not.toContain(EXPORT_FILE_NAME_DIGEST_PREFIX);
+    expect(document.body.textContent).not.toContain(digest.slice(EXPORT_FILE_NAME_DIGEST_PREFIX.length, 20));
   });
 
   it('takes props only: it imports no record, store or library module', () => {

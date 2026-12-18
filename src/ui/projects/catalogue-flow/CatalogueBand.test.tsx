@@ -225,7 +225,7 @@ describe('CatalogueBand: Keep All Ready and checks on the page', () => {
     expect(document.querySelectorAll('[data-catalogue-band-primary]')).toHaveLength(1);
     const keep = screen.getByRole('button', { name: COPY.keepReady(8) });
     fireEvent.click(keep);
-    expect(spy.onKeepReady).toHaveBeenCalledWith('run', keep);
+    expect(spy.onKeepReady).toHaveBeenCalledWith('run', keep, 8);
     expect(spy.onOpenWaiting).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Review' })).toBeNull();
     expect(screen.getByRole('button', { name: COPY.detailsLabel })).toBeTruthy();

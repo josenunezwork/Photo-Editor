@@ -313,8 +313,11 @@ export interface CatalogueBandHandlers {
   readonly onExport: () => void;
   readonly onExportChanged: () => void;
   readonly onDismissNewPhotos: () => void;
-  /** Keep All Ready for one finished run, from the band. Absent where the page cannot keep. */
-  readonly onKeepReady?: (jobId: string, opener: HTMLButtonElement) => void;
+  /**
+   * Keep All Ready for one finished run, from the band. Absent where the page cannot keep. `count` is the number the
+   * pressed button names, so the page keeps exactly that many whichever Keep was pressed.
+   */
+  readonly onKeepReady?: (jobId: string, opener: HTMLButtonElement, count: number) => void;
   readonly onStopKeep?: () => void;
   /**
    * Stops the live Look run the way Review's own control does. Without it the band keeps the old View button, which
@@ -472,7 +475,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
         case 'stop-export': handlers.onStopExport(); return;
         case 'export': handlers.onExport(); return;
         case 'export-changed': handlers.onExportChanged(); return;
-        case 'keep-ready': handlers.onKeepReady?.(primary.jobId, event.currentTarget); return;
+        case 'keep-ready': handlers.onKeepReady?.(primary.jobId, event.currentTarget, primary.count); return;
         case 'stop-keep': handlers.onStopKeep?.(); return;
         case 'stop':
           if (runView) handlers.onOpenWaiting(runView.destination, event.currentTarget);
@@ -485,7 +488,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   // After a changed spot check Keep is still one press away, beside Look Through the Rest and quieter than it.
   const keepSecond = primary?.kind === 'look-through' ? <Tooltip content={heldReason ?? primary.keep.label} side="top"><button type="button" className={TINTED}
     aria-label={refusedProjectControlName(primary.keep.label, heldReason)} data-catalogue-band-keep-second="true" disabled={disabled}
-    onClick={event => handlers.onKeepReady?.(primary.jobId, event.currentTarget)}>{primary.keep.label}</button></Tooltip> : null;
+    onClick={event => handlers.onKeepReady?.(primary.jobId, event.currentTarget, primary.keep.count)}>{primary.keep.label}</button></Tooltip> : null;
 
   const row = <>
       {model.work ? <span className="inline-flex shrink-0" data-catalogue-band-dot="work">

@@ -1,4 +1,6 @@
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { earlierVersionCount } from '@/ui/projects/projectPhotoCardMeta';
 
 /** The state a photo is in, as the only thing said about why it is outside an export or unfinished inside one. */
 export type ExportGapWhy = 'need-you' | 'ready-not-kept' | 'no-look' | 'not-chosen';
@@ -25,7 +27,8 @@ export const EXPORT_GAP_ORDER: readonly ExportGapWhy[] = ['need-you', 'ready-not
  * A photo of `included` that the universe does not hold has no name to show and is left out of both lists.
  */
 export function exportGap(input: {
-  readonly universe: readonly { readonly id: string; readonly title: string }[];
+  /** Each photo's versions and linked original, when given, say whether it was edited by hand (see `whyOf`). */
+  readonly universe: readonly (Pick<LibraryDocumentRef, 'id' | 'title'> & Partial<Pick<LibraryDocumentRef, 'versions' | 'originalHandle' | 'originalFolder'>>)[];
   readonly included: readonly { readonly id: string }[];
   readonly lookStates: ReadonlyMap<string, ProjectPhotoLookState>;
   /** A photo the person fixed by hand counts as finished. */
@@ -34,19 +37,26 @@ export function exportGap(input: {
 }): ExportGap {
   const { universe, included, lookStates, fixedPhotoIds, lookStatusReady } = input;
   const includedIds = new Set(included.map(photo => photo.id));
-  const whyOf = (id: string): ExportGapWhy => {
+  // A photo with no look waiting and an earlier version (a hand edit, or a linked original) is finished, as on the
+  // page's "Edited or kept" scope: it is never called "No look" or offered to leave out as unfinished. A run result
+  // still waiting on a hand-edited photo keeps its own state, which is true of it.
+  const whyOf = (photo: (typeof universe)[number]): ExportGapWhy => {
     if (!lookStatusReady) return 'not-chosen';
+    const { id } = photo;
     const state = lookStates.get(id);
     if (state === 'kept' || fixedPhotoIds?.has(id)) return 'not-chosen';
-    return state === 'needs-check' ? 'need-you' : state === 'ready' ? 'ready-not-kept' : 'no-look';
+    if (state === 'needs-check') return 'need-you';
+    if (state === 'ready') return 'ready-not-kept';
+    return earlierVersionCount(photo) > 0 ? 'not-chosen' : 'no-look';
   };
   const someKept = lookStatusReady && included.some(photo => lookStates.get(photo.id) === 'kept');
   const notInExport: ExportGapPhoto[] = [];
   const unfinishedInExport: ExportGapPhoto[] = [];
-  for (const { id, title } of universe) {
-    const why = whyOf(id);
+  for (const photo of universe) {
+    const { id, title } = photo;
+    const why = whyOf(photo);
     if (!includedIds.has(id)) notInExport.push({ id, title, why });
-    // Inside the export, `not-chosen` can only mean kept or fixed by hand: both are finished.
+    // Inside the export, `not-chosen` can only mean kept, fixed or edited by hand: all are finished.
     else if (someKept && why !== 'not-chosen') unfinishedInExport.push({ id, title, why });
   }
   return { notInExport, unfinishedInExport };

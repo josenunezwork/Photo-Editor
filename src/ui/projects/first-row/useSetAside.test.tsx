@@ -74,4 +74,19 @@ describe('useSetAside', () => {
     expect(saved).toBe(false);
     expect(window.localStorage.length).toBe(0);
   });
+
+  it('sets aside every ordinal of a photo listed twice in the run, so Keep skips both', () => {
+    const twice = [...targetIds, 'p1'];
+    const record = vi.fn(async () => true);
+    const hook = renderHook(() => useSetAside({ project, jobId: 'run', targetIds: twice, photoOf, states: ownStates, ownStates, evidence: [],
+      ports: { setHold, record } }));
+    let saved = false;
+    act(() => { saved = hook.result.current.setAside(photos[1]!); });
+    expect(saved).toBe(true);
+    const held = JSON.parse(window.localStorage.getItem(`gimpshop.projectMethodReview.holds.v1:${project.id}:${project.createdAt.toString()}`)!) as
+      { jobs: Record<string, { ordinal: number }[]> };
+    expect(held.jobs.run!.map(entry => entry.ordinal)).toEqual([1, 4]);
+    act(() => { hook.result.current.putBack([photos[1]!]); });
+    expect(hook.result.current.count).toBe(0);
+  });
 });

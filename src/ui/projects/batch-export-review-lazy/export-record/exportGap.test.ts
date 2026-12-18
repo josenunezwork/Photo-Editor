@@ -93,6 +93,22 @@ describe('exportGap', () => {
     expect(count(gap, 'ready-not-kept')).toBe(19);
   });
 
+  it('counts a photo edited by hand as finished, as the page\u2019s "Edited or kept" scope does, never as "No look"', () => {
+    // Retouched by hand: an earlier version, and no look of any run. One has a linked original instead.
+    const edited = photos('edited', 3).map((photo, index) => index === 2
+      ? { ...photo, originalFolder: { folderId: 'f', relativePath: 'a.jpg' } } as unknown as Photo
+      : { ...photo, versions: [{ id: `v${index}` }] } as unknown as Photo);
+    const universe = [...mixed, ...edited];
+    const included = [...kept, ...edited, noLook[0]!];
+    const gap = exportGap({ universe, included, lookStates: mixedStates, lookStatusReady: true });
+    addsUp(gap, universe, included);
+    // Only the plain photo is unfinished; "Leave Those N Out" would take that one and no edited photo.
+    expect(gap.unfinishedInExport).toEqual([{ id: noLook[0]!.id, title: noLook[0]!.title, why: 'no-look' }]);
+    const outside = exportGap({ universe, included: kept, lookStates: mixedStates, lookStatusReady: true });
+    for (const photo of edited) expect(outside.notInExport.find(entry => entry.id === photo.id)?.why).toBe('not-chosen');
+    expect(count(outside, 'no-look')).toBe(10);
+  });
+
   it('keeps the account when the export holds a photo the project list does not', () => {
     const stray = { id: 'stray', title: 'stray.jpg' };
     const gap = exportGap({ universe: mixed, included: [...kept, stray], lookStates: mixedStates, lookStatusReady: true });
@@ -103,6 +119,10 @@ describe('exportGap', () => {
   it('is plain arithmetic: the module imports no React and no store', () => {
     const source = readFileSync('src/ui/projects/batch-export-review-lazy/export-record/exportGap.ts', 'utf8');
     const imports = [...source.matchAll(/^import .*$/gm)].map(match => match[0]);
-    expect(imports).toEqual(["import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';"]);
+    expect(imports).toEqual([
+      "import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';",
+      "import type { LibraryDocumentRef } from '@/lib/library/types';",
+      "import { earlierVersionCount } from '@/ui/projects/projectPhotoCardMeta';",
+    ]);
   });
 });
