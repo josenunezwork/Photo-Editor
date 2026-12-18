@@ -27,13 +27,17 @@ describe('command line text', () => {
     }
   });
 
-  it('uses only flags that scripts/method.ts documents', () => {
+  it('uses only flags that the run subcommand of scripts/method.ts reads', () => {
     const usage = readFileSync(new URL('../../../../scripts/method.ts', import.meta.url), 'utf8');
-    expect(usage).toContain('run --method FILE --in DIR --out DIR');
-    for (const flag of ['run', '--method', '--in', '--out', '--json']) {
-      expect(COMMAND_LINE_RUN_TEXT.split(' ')).toContain(flag);
-      expect(usage).toContain(flag === 'run' ? 'method -- run --method FILE' : flag);
-    }
+    expect(usage).toContain('method -- run --method FILE --in DIR --out DIR');
+    // The flags `run` parses: the parseFlags call that follows the line refusing any other subcommand.
+    const runPart = usage.slice(usage.indexOf("if (subcommand !== 'run')"));
+    const parsed = /parseFlags\(args, \[([^\]]*)\], \[([^\]]*)\]\)/.exec(runPart);
+    expect(parsed).not.toBeNull();
+    const runFlags = new Set([...`${parsed![1]!},${parsed![2]!}`.matchAll(/'(--[a-z-]+)'/g)].map(match => match[1]));
+    const used = COMMAND_LINE_RUN_TEXT.split(' ').filter(word => /^--[a-z]/.test(word) && word !== '--silent');
+    expect(used).toEqual(['--method', '--in', '--out', '--json']);
+    for (const flag of used) expect(runFlags.has(flag), flag).toBe(true);
   });
 
   it('uses none of the banned words', () => {
