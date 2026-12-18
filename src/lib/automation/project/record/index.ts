@@ -14,6 +14,10 @@ export * from './verifierResult';
 export * from './resultEvidence';
 // The append-only project record and its look counts.
 export * from './recordEvents';
+// The export rows: each file an export wrote, and its account.
+export * from './exportEvents';
+// Sent and spent rows for a group sent to the image engine.
+export * from './engineSendEvents';
 // Photo and run state machines, draft bytes and run limits.
 export * from './lookStates';
 // The spot-check sample.

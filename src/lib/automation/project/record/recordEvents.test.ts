@@ -10,8 +10,8 @@ const decodes = (value: unknown) => decodeRecordEvent(value) !== null;
 
 describe('decodeRecordEvent: every type', () => {
   const types = Object.keys(EVENT_EXAMPLES) as RecordEventV1['type'][];
-  it('has twenty event types', () => {
-    expect(types).toHaveLength(20);
+  it('has twenty-four event types', () => {
+    expect(types).toHaveLength(24);
   });
 
   it.each(types)('decodes %s and refuses an unknown key, a missing key and v: 2', type => {

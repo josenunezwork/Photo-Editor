@@ -1,5 +1,5 @@
 /**
- * The append-only record of one project: twenty event types, the decoder that holds who may write each one, and
+ * The append-only record of one project: twenty-four event types, the decoder that holds who may write each one, and
  * the counts derived from "looked" events. The writer (`projectRecordDb.ts`) assigns `seq`, `at` and `installId`.
  */
 import type { Sha256Hex } from '@/lib/automation/core/digest';
@@ -8,10 +8,12 @@ import {
   CONTEXT_HOLD_REASONS, PHOTO_SCENE_BACKDROPS, isContextOutcomeKind,
   type ContextHoldReason, type ContextOutcomeKind, type PhotoSceneBackdrop,
 } from '@/lib/automation/project/context/contextTypes';
+import { EXPORT_EVENT_RULES, type ExportedPayloadV1, type ExportFinishedPayloadV1 } from './exportEvents';
 import type { ProjectRecordDb } from './projectRecordDb';
 import {
   RECORD_INSTALL_ID, isProjectKeyParts, isRecordCount, isRecordHash, isRecordText, isRecordTime, isRecordToken, type ProjectKeyV1,
 } from './recordPrimitives';
+import { ENGINE_SEND_EVENT_RULES, type SentPayloadV1, type SpentPayloadV1 } from './engineSendEvents';
 import { decodePhotoFeaturePredicate, type PhotoFeaturePredicateV1 } from './recordStores';
 import { MAX_APPLIED_FIXES } from './resultBasis';
 import { RESULT_CLASSES, type ResultClass } from './resultEvidence';
@@ -97,7 +99,11 @@ export type RecordEventV1 =
   | (RecordEventBase<'autonomy-set'> & { readonly what: 'run-look-on-new-photos'; readonly folderDigest: Sha256Hex; readonly on: boolean })
   | (RecordEventBase<'draft-evicted'> & { readonly resultId: string; readonly outputDigest: Sha256Hex; readonly maskDigest: Sha256Hex | null; readonly bytesFreed: number })
   | (RecordEventBase<'draft-rebuilt'> & { readonly resultId: string; readonly same: boolean })
-  | (RecordEventBase<'legacy-copied'> & { readonly from: 'fix-ledger' | 'context-events' | 'export-ledger' | 'review-holds' | 'forget-list'; readonly rows: number });
+  | (RecordEventBase<'legacy-copied'> & { readonly from: 'fix-ledger' | 'context-events' | 'export-ledger' | 'review-holds' | 'forget-list'; readonly rows: number })
+  | (RecordEventBase<'sent'> & SentPayloadV1)
+  | (RecordEventBase<'spent'> & SpentPayloadV1)
+  | (RecordEventBase<'exported'> & ExportedPayloadV1)
+  | (RecordEventBase<'export-finished'> & ExportFinishedPayloadV1);
 
 export type RecordEventType = RecordEventV1['type'];
 type OmitFromEach<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -233,6 +239,8 @@ const EVENT_RULES: Readonly<Record<RecordEventType, EventRule>> = {
     keys: ['from', 'rows'], actors: ['import'], refId: 'null', jobId: 'null',
     valid: r => oneOf(r.from, 'fix-ledger', 'context-events', 'export-ledger', 'review-holds', 'forget-list') && isRecordCount(r.rows, 100_000),
   },
+  ...ENGINE_SEND_EVENT_RULES,
+  ...EXPORT_EVENT_RULES,
 };
 
 const meets = (need: Need, value: unknown): boolean =>
