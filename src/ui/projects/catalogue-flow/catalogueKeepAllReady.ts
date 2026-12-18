@@ -26,12 +26,14 @@ export interface CatalogueKeepAllOutcome extends CatalogueKeepAllResult {
  * (finished run, not held on this device), the same bulk keep ports and the `ready-only` mode, so every result is
  * one History command on its photo and Review's Undo and Undo All see nothing different. Returns null when the run
  * is still live or its saved Holds cannot be read, which is when Review's button does nothing either. `onlyOrdinals`
- * narrows the ready rows to those it names; it never adds a row that is not ready or is held.
+ * narrows the ready rows to those it names; it never adds a row that is not ready or is held. `lookedAtRule` applies
+ * the "Keep N" rule read from the record at the press (`keepJoinOrdinals`), for a bulk keep of any run.
  */
 export async function keepAllReadyOnPage(actions: CanvasActions, project: LibraryProject, jobId: string, options: {
   readonly signal?: AbortSignal;
   readonly onProgress?: (done: number, total: number) => void;
   readonly onlyOrdinals?: ReadonlySet<number>;
+  readonly lookedAtRule?: boolean;
 } = {}): Promise<CatalogueKeepAllOutcome | null> {
   const job = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
   const scope = job?.plan.projectMethod;
@@ -41,11 +43,13 @@ export async function keepAllReadyOnPage(actions: CanvasActions, project: Librar
   const rows = deriveProjectMethodRowFreshness(await projectMethodResultRows(automationJobsDatabase, jobId, {
     finishedTargets: scope.targets, project, projectCreatedAt: scope.projectCreatedAt,
   }), project, scope);
-  const ordinals = passingOrdinals(rows).filter(ordinal => {
+  const ready = passingOrdinals(rows).filter(ordinal => {
     if (options.onlyOrdinals && !options.onlyOrdinals.has(ordinal)) return false;
     const documentRefId = scope.targets[ordinal]?.documentRefId;
     return !documentRefId || saved.holds.get(ordinal) !== documentRefId;
   });
+  const ordinals = options.lookedAtRule && ready.length
+    ? await (await import('@/lib/automation/project/keepJoin/keepJoin')).keepJoinOrdinals(project, jobId, ready) : ready;
   if (!ordinals.length) return { requested: 0, kept: 0, earlierLook: 0, editorUpdated: 0 };
   options.onProgress?.(0, ordinals.length);
   const onProgress = (done: number) => options.onProgress?.(done, ordinals.length);

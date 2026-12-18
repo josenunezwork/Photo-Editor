@@ -25,7 +25,7 @@ import { KEEP_JOIN_COPY } from './keepJoinCopy';
 
 const mocks = vi.hoisted(() => ({
   states: new Map<string, ProjectPhotoResolvedLookState>(),
-  keepCalls: [] as { jobId: string; onlyOrdinals?: ReadonlySet<number> }[],
+  keepCalls: [] as { jobId: string; onlyOrdinals?: ReadonlySet<number>; lookedAtRule?: boolean }[],
   evidence: [] as readonly ResultEvidenceV1[],
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', async (original) => {
@@ -36,8 +36,8 @@ vi.mock('@/ui/canvas/CanvasActionsContext', async (original) => {
   return { ...actual, useCanvasActions: () => actions };
 });
 vi.mock('@/ui/projects/catalogue-flow/catalogueKeepAllReady', () => ({
-  keepAllReadyOnPage: async (_actions: unknown, _project: unknown, jobId: string, options: { onlyOrdinals?: ReadonlySet<number> }) => {
-    mocks.keepCalls.push({ jobId, ...(options.onlyOrdinals ? { onlyOrdinals: options.onlyOrdinals } : {}) });
+  keepAllReadyOnPage: async (_actions: unknown, _project: unknown, jobId: string, options: { onlyOrdinals?: ReadonlySet<number>; lookedAtRule?: boolean }) => {
+    mocks.keepCalls.push({ jobId, ...(options.onlyOrdinals ? { onlyOrdinals: options.onlyOrdinals } : {}), lookedAtRule: options.lookedAtRule === true });
     return { requested: 0, kept: 0, earlierLook: 0, editorUpdated: 0 } satisfies CatalogueKeepAllOutcome;
   },
 }));
@@ -146,6 +146,8 @@ describe('ProjectDetail band Keep N after the keep-join mount', () => {
     fireEvent.click(bandButton(/^Keep \d+$/)!);
     await waitFor(() => expect(mocks.keepCalls).toHaveLength(1));
     expect([...mocks.keepCalls[0]!.onlyOrdinals!].sort((a, b) => a - b)).toEqual([0, 2, 4, 6, 8, 10, 12, 14, 16, 17, 18, 19]);
+    // The band's Keep reads the record again at the press, as every other bulk keep does.
+    expect(mocks.keepCalls[0]!.lookedAtRule).toBe(true);
   });
 
   it('keeps every ready draft when the record has no answer', async () => {
