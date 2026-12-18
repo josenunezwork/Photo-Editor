@@ -2688,3 +2688,18 @@ describe('project record and the project page sections of wave 1', () => {
     expect(emittedChunkFileName('project-methods')).not.toMatch(/^assets\//);
   });
 });
+
+describe('the project page sections of wave 2', () => {
+  const lazy = ['FirstRow.tsx', 'ResultWalk.tsx', 'lookRecorder.ts', 'lookTimer.ts', 'walkRasters.ts', 'SpotCheckCounts.tsx', 'spotCheckTally.ts', 'spotCheckCopy.ts']
+    .map(file => `src/ui/projects/first-row/${file}`);
+  // The page imports these statically; pinned to an on-demand chunk they would put it on the page's first paint.
+  const pageStatic = ['useFirstRow.ts', 'firstRowCopy.ts', 'useSetAside.ts', 'setAside.ts', 'setAsideCopy.ts', 'NotThisOne.tsx',
+    'useSpotCheckCounts.ts', 'walkOrder.ts', 'resultWalkCopy.ts'].map(file => `src/ui/projects/first-row/${file}`);
+
+  it('keeps the lazily reached first-row files with project-methods and leaves the page-static ones unpinned', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      for (const path of lazy) expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe('project-methods');
+      for (const path of pageStatic) expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBeUndefined();
+    }
+  });
+});

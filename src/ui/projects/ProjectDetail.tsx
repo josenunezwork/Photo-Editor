@@ -11,7 +11,7 @@ import { ASK_SET_GRID_COPY } from './askSetGridCopy';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
-import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
+import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
 import { useProvideAskProjectStanding } from './askProjectStanding';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
@@ -129,6 +129,13 @@ import {
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
 import { useProjectRecord } from './useProjectRecord';
 import { useProjectFullSizePass } from './catalogue-flow/useProjectFullSizePass';
+import { FIRST_ROW_COPY } from './first-row/firstRowCopy';
+import { NotThisOne } from './first-row/NotThisOne';
+import { SET_ASIDE_COPY } from './first-row/setAsideCopy';
+import { useFirstRow } from './first-row/useFirstRow';
+import { useSetAside } from './first-row/useSetAside';
+import { useSpotCheckCounts } from './first-row/useSpotCheckCounts';
+import { restStops, walkStops, type WalkStop } from './first-row/walkOrder';
 import { useLookScope } from './catalogue-flow/useLookScope';
 import { projectMethodReviewIsLive } from './projectMethodReviewModel';
 import type { RunDetailsInput } from './catalogue-flow/RunDetails';
@@ -284,6 +291,10 @@ const CatalogueLookProposal = retryableSurface(async () => ({ default: (await im
 const RunSummary = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/RunDetails')).RunSummary }), CATALOGUE_BAND_COPY.runSection, 'inline');
 const NotLookedAfter = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/RunDetails')).NotLookedAfter }), CATALOGUE_BAND_COPY.notLookedAfterSection, 'inline');
 const LeftAloneLine = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/LeftAloneLine')).LeftAloneLine }), CATALOGUE_LOOK_PROPOSAL_COPY.region, 'inline');
+// The first row after a run, the look-through at full size and Details' spot-check counts: each on demand with the Looks chunk.
+const FirstRow = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/FirstRow')).FirstRow }), 'First row', 'inline');
+const ResultWalk = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/ResultWalk')).ResultWalk }), 'Look through results');
+const SpotCheckCounts = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/SpotCheckCounts')).SpotCheckCounts }), 'Your spot checks', 'inline');
 const CatalogueCheckDialog = retryableSurface(() => import('@/ui/projects/catalogue-check-lazy/CatalogueCheckDialog'), PROJECT_DETAIL_COPY.catalogueCheck);
 
 
@@ -448,6 +459,15 @@ function backTipWanted(button: HTMLElement | null): boolean {
 
 const NO_DOCUMENTS: readonly LibraryDocumentRef[] = [];
 const NO_ORDINALS: readonly number[] = [];
+const NO_TARGET_IDS: readonly string[] = [];
+const NO_LOOKED: ReadonlySet<string> = new Set();
+/** The first row's tiles are this wide whatever the grid's View size, so the row and its policy never depend on the window. */
+const FIRST_ROW_TILE = 104;
+/** What the band's Keep names: Keep N first, or Keep N beside Look Through the Rest; nothing else keeps. */
+const bandKeepCount = (primary: CataloguePrimary | undefined): number =>
+  primary?.kind === 'keep-ready' ? primary.count : primary?.kind === 'look-through' ? primary.keep.count : 0;
+/** The look-through, opened from a row tile, the row's button or the band's Look Through the Rest; its stops are fixed when it opens. */
+interface ResultWalkOpen { readonly at: string | null; readonly stops: readonly WalkStop[]; readonly opener: HTMLElement | null }
 
 /**
  * The full-size pass's `measuredBefore`: ordinals of `jobId` whose full-size row on this device reads ready. A row for
@@ -760,6 +780,17 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const resultRunOrdinal = useProjectResultRunOrdinal(project.id);
   const resultRunId = resultRunJob?.id ?? null;
   const projectRecordView = useProjectRecord(project, resultRunId);
+  // The run's photos by ordinal, stable while the run's targets are the same.
+  const resultRunTargetKey = (resultRunJob?.plan.projectMethod?.targets ?? []).map(target => target.documentRefId).join('\n');
+  const resultRunTargetIds = useMemo(() => resultRunTargetKey ? resultRunTargetKey.split('\n') : NO_TARGET_IDS, [resultRunTargetKey]);
+  const projectDocumentsById = useMemo(() => new Map(project.documents.map(ref => [ref.id, ref])), [project.documents]);
+  const projectPhotoOf = useCallback((id: string) => projectDocumentsById.get(id), [projectDocumentsById]);
+  // "Not This One": a Review Hold set from the grid, which Keep already skips; the record row is written behind it.
+  const setAside = useSetAside({ project, jobId: resultRunId, targetIds: resultRunTargetIds, photoOf: projectPhotoOf,
+    states: photoResolvedStates, ownStates: photoLookStates, evidence: projectRecordView.evidence });
+  const [spotCheckVersion, setSpotCheckVersion] = useState(0);
+  const spotChecks = useSpotCheckCounts({ project, jobId: resultRunId, evidence: projectRecordView.evidence, version: spotCheckVersion });
+  const [resultWalk, setResultWalk] = useState<ResultWalkOpen | null>(null);
   // The run's ready drafts by ordinal, as one stable array: the full-size pass restarts only when a new one appears.
   const readyOrdinalKey = (resultRunJob?.plan.projectMethod?.targets ?? [])
     .flatMap((target, ordinal) => photoResolvedStates.get(target.documentRefId) === 'ready' ? [ordinal] : []).join(',');
@@ -786,7 +817,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     measuredBefore: measuredAtFullSize,
   }, {
     // The Looks dialog (Review and its Keep) or the band's own Keep All measure their photos themselves.
-    paused: !runLookKnown || methodsOpen !== null || keepingReady !== null,
+    paused: !runLookKnown || methodsOpen !== null || keepingReady !== null || resultWalk !== null,
     lookChanged: runLookKnown && runLookRefusal.refused,
   });
   // A project Ask set paints its drafts on this grid while the page is on screen (askSetGridBridge); it takes the
@@ -812,8 +843,33 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askResults]);
   const gridDocuments = resultGrid?.order ?? visibleDocuments;
   const resultPinned = resultGrid?.pinned ?? NO_DOCUMENTS;
-  // The windowed grid holds everything below the pinned row.
-  const windowedDocuments = useMemo(() => resultGrid ? [...resultGrid.ready, ...resultGrid.rest] : visibleDocuments, [resultGrid, visibleDocuments]);
+  // The results to look at first: the record's first-row policy picks them from the run; the page only draws them.
+  const visibleById = useMemo(() => new Map(visibleDocuments.map(ref => [ref.id, ref])), [visibleDocuments]);
+  const firstRow = useFirstRow({
+    jobId: resultRunId, defined: resultGrid !== null && !askedHere && resultRunJob != null && !projectMethodReviewIsLive(resultRunJob),
+    targetIds: resultRunTargetIds, photoOf: id => visibleById.get(id), states: photoResolvedStates, evidence: projectRecordView.evidence,
+  });
+  // The windowed grid holds everything below the pinned row and the first row.
+  const windowedDocuments = useMemo(() => resultGrid
+    ? [...firstRow.rowIds.size ? resultGrid.ready.filter(ref => !firstRow.rowIds.has(ref.id)) : resultGrid.ready, ...resultGrid.rest]
+    : visibleDocuments, [resultGrid, visibleDocuments, firstRow.rowIds]);
+  const isResultReady = useCallback((id: string) => photoResolvedStates.get(id) === 'ready', [photoResolvedStates]);
+  /**
+   * Opens the look-through on the first row's walk (or, with `rest`, on the ready results not yet looked at). Returns
+   * false, and opens nothing, while the plan is unknown or no stop is left.
+   */
+  const openResultWalk = (open: { readonly at: string | null; readonly rest?: boolean; readonly opener: HTMLElement | null }): boolean => {
+    const plan = firstRow.plan;
+    if (!plan || !resultRunId || !resultRunJob || !actions || methodsOpen !== null) return false;
+    const stops = open.rest
+      ? restStops(plan, resultRunTargetIds, isResultReady, spotChecks.view?.lookedResultIds ?? NO_LOOKED, resultRunId)
+      : walkStops(plan, resultRunTargetIds, isResultReady, reason => FIRST_ROW_COPY.captions[reason]);
+    if (!stops.length) return false;
+    setResultWalk({ at: open.at, stops, opener: open.opener });
+    return true;
+  };
+  // Two raster pools are never alive at once: the Looks dialog closes the look-through.
+  useEffect(() => { if (methodsOpen !== null) setResultWalk(null); }, [methodsOpen]);
   const [showOriginals, setShowOriginals] = useState(false);
   const holdingOriginals = showOriginals && resultGrid !== null;
   // Holding B flips the whole grid to its originals while results are on it, like the band's Before.
@@ -1006,6 +1062,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   useProjectEditingSession(project, openSession.sessions);
   const openGridPhoto = (ref: LibraryDocumentRef, opener: HTMLButtonElement) => {
     if (ref.source.kind === 'placeholder') return;
+    // A first-row tile opens the look-through on that result, at full size, instead of the editor.
+    if (firstRow.rowIds.has(ref.id) && openResultWalk({ at: ref.id, opener })) return;
     // The grid opens the same session it uses for the photo's live appearance.
     const shown = editSession(ref);
     const target = openSession.sessions.get(ref.id)?.find(session => session.tabId === shown?.tabId);
@@ -2326,6 +2384,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     return { photos: runIds.size + leftAlone, ...counts, measured: runDetailsMeasured, leftAlone, results: targets.length,
       evidence: projectRecordView.evidence };
   }, [resultRunJob, photoResolvedStates, leftAloneIds, runDetailsMeasured, projectRecordView.evidence]);
+  // After a spot check the person changed (set aside), the band offers Look Through the Rest first, while ready results
+  // with no counted look remain. Putting the result back, or looking at the rest, returns Keep to first place.
+  const lookThroughFirst = useMemo(() => {
+    const view = spotChecks.view;
+    if (!view || !resultRunId || !firstRow.plan || setAside.count === 0) return false;
+    const resultIdOf = (ordinal: number) => `method:${resultRunId}:${ordinal}`;
+    const asideResults = new Set(resultRunTargetIds.flatMap((id, ordinal) => setAside.ids.has(id) ? [resultIdOf(ordinal)] : []));
+    if (!view.changedResultIds.some(id => asideResults.has(id))) return false;
+    return resultRunTargetIds.some((id, ordinal) => photoResolvedStates.get(id) === 'ready' && !view.lookedResultIds.has(resultIdOf(ordinal)));
+  }, [spotChecks.view, resultRunId, firstRow.plan, setAside.count, setAside.ids, resultRunTargetIds, photoResolvedStates]);
   const stageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {
@@ -2363,7 +2431,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     canChooseLook: methodsRefusal === null,
     firstRun: shouldShowFirstRunHint(project.documents.length),
     canKeepReady: Boolean(actions),
-    needYou: resultPinned.length,
+    // Set-aside results sit in the pinned row but are counted on their own.
+    needYou: setAside.count ? resultPinned.filter(ref => !setAside.ids.has(ref.id)).length : resultPinned.length,
+    ...(setAside.count ? { setAside: setAside.count } : {}),
+    ...(lookThroughFirst ? { lookFirst: true } : {}),
     keeping: keepingReady,
     proposal: lookProposalPutAway ? 'dismissed' : lookProposalAvailable && !methodsOpen ? 'showing' : null,
   };
@@ -2372,7 +2443,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   useProvideAskProjectStanding(project.id, stageInputs, stageModel, {
     onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
     // Ask passes the count its own step named, so its Keep N keeps N even if the band moved since Ask drew it.
-    onKeepReady: (jobId, count) => keepReadyFromBand(jobId, count ?? (stageModel.primary?.kind === 'keep-ready' ? stageModel.primary.count : 0)),
+    onKeepReady: (jobId, count) => keepReadyFromBand(jobId, count ?? bandKeepCount(stageModel.primary)),
     onShowHeld: () => {
       const first = document.querySelector<HTMLElement>('[data-project-detail] [data-need-you-row] [data-need-you-action]');
       if (first) { first.scrollIntoView?.({ block: 'nearest' }); first.focus({ preventScroll: true }); } else focusCatalogueBand();
@@ -2688,7 +2759,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onUndo={selection.undoable ? () => void selection.undoMarks(selection.undoable!) : undefined} /></Suspense> : null;
   // One tile, shared by the pinned row and the windowed grid.
   // A pinned tile sits outside the grid's roving focus, so each one is its own Tab stop.
-  const renderGridTile = (ref: LibraryDocumentRef, pinned = false) => {
+  const renderGridTile = (ref: LibraryDocumentRef, pinned = false, size: { readonly width: number; readonly height: number } = grid.size) => {
     const session = editSession(ref);
     const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
     const edited = projectDocumentHasEdits(ref, session);
@@ -2721,10 +2792,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     return (
       <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} projectId={project.id} pane={tileCull.paneRef}
         selected={askDraft ? askDraft.included : selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={pinned || grid.tabStopId === ref.id}
-        working={working} selectionMode={askDraft !== null || selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
-        triageReason={triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
+        working={working} selectionMode={askDraft !== null || selection.enabled} square={grid.scope.square} thumbnailHeight={size.height}
+        triageReason={firstRow.captions.get(ref.id) ?? triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
         edits={edits} lookState={lookState} detailsOpen={detailsOpen} measuring={!askResult && fullSize.pendingPhotoIds.has(ref.id)}
         showProductSlot={hasProductMatches} showOriginal={holdingOriginals}
+        corner={!askResult && setAside.offered(ref.id) ? <NotThisOne tabIndex={pinned || grid.tabStopId === ref.id ? 0 : -1}
+          onPress={() => { if (!setAside.setAside(ref)) actions?.showToast(SET_ASIDE_COPY.notSaved, 'error'); }} /> : undefined}
+        lookStateWord={!askResult && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
         details={detailsOpen ? (
             <div className="flex min-w-0 flex-col gap-1">
               <span className="break-words text-[12px] font-medium text-primary">{ref.title}</span>
@@ -3082,6 +3156,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           setCatalogueProjectId(null);
           setMethodsOpen({ reviewJobId: null, targetPhotoIds: ids, makeConsistent: true });
         }} /></Suspense> : null}
+      {resultWalk && resultRunJob && actions ? <Suspense fallback={null}><ResultWalk project={project} actions={actions} job={resultRunJob}
+        stops={resultWalk.stops} startAt={resultWalk.at} policyDigest={firstRow.plan?.policyDigest ?? null} evidence={projectRecordView.evidence}
+        titleOf={id => projectDocumentsById.get(id)?.title ?? id}
+        onNotThisOne={id => { const ref = projectDocumentsById.get(id); return ref ? setAside.setAside(ref) : false; }}
+        onLooked={() => setSpotCheckVersion(version => version + 1)} onClose={() => setResultWalk(null)}
+        returnFocus={resultWalk.opener} isReady={isResultReady} /></Suspense> : null}
       {methodsOpen ? <Suspense fallback={null}><ProjectMethodsDialog key={methodReviewVisit} actions={actions} onClose={() => {
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
@@ -3418,6 +3498,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} /> : <CatalogueBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
         details={{
           'this-run': runDetails ? <Suspense fallback={null}><RunSummary input={runDetails} /></Suspense> : null,
+          'spot-checks': runDetails && firstRow.mode !== 'none' ? <Suspense fallback={null}><SpotCheckCounts counts={spotChecks} /></Suspense> : null,
           'not-looked-after': runDetails ? <Suspense fallback={null}><NotLookedAfter input={runDetails} /></Suspense> : null,
           // Review is no longer the band's destination; it stays one click into Details.
           'full-review': waiting?.destination.kind === 'review' ? <button type="button" className={RESULT_FULL_REVIEW_BUTTON}
@@ -3447,7 +3528,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onStopExport: batchExport.stop,
           onExport: () => beginProjectExportReview(),
           onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
-          onKeepReady: jobId => keepReadyFromBand(jobId, stageModel.primary?.kind === 'keep-ready' ? stageModel.primary.count : 0),
+          // Keep beside Look Through the Rest keeps the count its own label names.
+          onKeepReady: jobId => keepReadyFromBand(jobId, bandKeepCount(stageModel.primary)),
+          onLookThrough: (_jobId, opener) => { openResultWalk({ at: null, rest: true, opener }); },
           onStopKeep: () => stopCatalogueKeepAll(project.id),
           // The same cancel Review's Stop sends. Before the job runner has loaded there is nothing to stop here, so the
           // run opens in Review as the band's View did.
@@ -3713,6 +3796,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
             renderTile={ref => <div style={{ width: grid.size.width }}>{renderGridTile(ref, true)}</div>} /></Suspense> : plainRow;
         })() : null}
+        {firstRow.mode !== 'none' ? <Suspense fallback={null}><FirstRow view={firstRow}
+          // The lazy seat drops the row's photo type; the view holds this page's photos.
+          renderTile={ref => renderGridTile(ref as LibraryDocumentRef, true, { width: FIRST_ROW_TILE, height: Math.round(FIRST_ROW_TILE * grid.size.height / grid.size.width) })}
+          onLookThrough={opener => { openResultWalk({ at: null, opener }); }} /></Suspense> : null}
         <div
           className="mt-1.5 grid items-start gap-2"
           ref={grid.gridRef}
