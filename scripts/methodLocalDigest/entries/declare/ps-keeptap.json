@@ -1,0 +1,9 @@
+{
+  "lane": "ps-keeptap",
+  "files": [
+    "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts",
+    "src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "The keep worker adds one optional field, fullSize (the receipt and review override of a full-size result it materialized itself), to its answer; the keep host forwards it to the existing try/catch-wrapped, never-awaited onFullSizeResult tap and removes it before Keep sees the result. Pixels, snapshot, digests, accept/refuse branches and every other field are unchanged (projectMethodKeepHost.fullSize.test.ts asserts Keep gets the same result as from an old message, with no, a throwing and a never-settling listener), so no saved Look can produce different output or holds."
+}
