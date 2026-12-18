@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { CONTEXT_HOLD_REASONS } from '@/lib/automation/project/context/contextTypes';
+import type { ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
+import { classifyNeedCheckRow } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { HOLD_GLYPH_FAMILIES } from '@/ui/projects/projectHoldGlyphs';
 import { NEED_YOU_COPY, NEED_YOU_REASON_COPY } from './needYouCopy';
 import { groupNeedYouPhotos, resolveNeedYouReason, type NeedYouHeldPhoto, type NeedYouPhotoRef } from './needYouGroups';
@@ -94,5 +97,79 @@ describe('needYouGroups', () => {
 
   it('returns an empty list when no photos are held', () => {
     expect(groupNeedYouPhotos([])).toEqual([]);
+  });
+
+  it('names the same group as the board model for every closed hold token', () => {
+    // Tokens both answer `other-check` for: no named group fits yet, so "Needs a look" is the honest answer.
+    const bothOtherCheck: Readonly<Record<string, string>> = {
+      'local-object-model-unavailable': 'the on-device model is missing, not something the photo shows',
+      'local-segmenter-unavailable': 'the on-device cutout model is missing, not something the photo shows',
+      'invalid-margin-marks': 'the saved margin marks are unusable, a Look problem not a photo problem',
+      'native-tone-node-unavailable': 'a tone step could not run on this device',
+      'product-body-altered': 'the result changed the product itself, which only a look can judge',
+      'reference-profile-required': 'the Look has no reference profile to match',
+      'shadow-policy-conflict': 'the Look shadow settings contradict each other',
+      'method-check-failed': 'a general check failed without saying which',
+      'duplicate-helper': 'the saved method is malformed',
+      'editing-plan-incomplete': 'the saved method is malformed',
+      'invalid-baseline': 'the saved method is malformed',
+      'invalid-local-method': 'the saved method is malformed',
+      'local-capability-mismatch': 'the saved method does not match this build',
+      'parameter-out-of-range': 'the saved method is malformed',
+      'unknown-parameter': 'the saved method is malformed',
+      'unsupported-fixed-step': 'the saved method is malformed',
+      'failed-checks': 'a prepare skip that names no single cause',
+      unknown: 'by definition unnamed',
+    };
+    // Where this mapper is more specific than the board model. Reported, not fixed here: the model is not this file's.
+    const mapperMoreSpecific: Readonly<Record<string, string>> = {
+      'logo-residual': 'model other-check, mapper logo-check',
+      'stale-source': 'model other-check, mapper source-changed',
+    };
+    const disagreements: string[] = [];
+    for (const token of CONTEXT_HOLD_REASONS) {
+      const row: ProjectMethodResultRow = {
+        ordinal: 0, documentRefId: 'a', state: 'needs-check', reason: 'Needs check', failure: { failures: [token] },
+      };
+      const expected = classifyNeedCheckRow(row);
+      const actual = resolveNeedYouReason(token);
+      if (expected === 'other-check' && actual === 'other-check') {
+        expect(bothOtherCheck[token], token).toBeTruthy();
+      } else if (actual !== expected) {
+        disagreements.push(`${token}: model ${expected}, mapper ${actual}`);
+      } else {
+        expect(bothOtherCheck[token], `${token} is named now, drop it from the list`).toBeUndefined();
+      }
+    }
+    expect(disagreements).toEqual(Object.entries(mapperMoreSpecific).map(([token, text]) => `${token}: ${text}`));
+  });
+
+  it('shows the new labels, largest group first, for the renamed kinds', () => {
+    const groups = groupNeedYouPhotos([
+      { ref: ref('a'), reason: 'subject-fill:low' },
+      { ref: ref('b'), reason: 'logo-uncertain' },
+      { ref: ref('c'), reason: 'capability-verdict:No glare' },
+      { ref: ref('d'), reason: 'capability-output-invalid' },
+      { ref: ref('e'), reason: 'subject-position:off' },
+      { ref: ref('f'), reason: 'subject-fill:high' },
+    ]);
+    expect(groups.map(group => group.label)).toEqual(['Framing is off', 'Stopped part-way', 'Corner logo unclear']);
+  });
+
+  it('keeps every label short, in the person\u2019s words and free of percentages', () => {
+    const banned = /\b(kind|rule|taught|learned|proof|proven|held|brief|delivery|step|tool|computed|generated|free|confidence|shelf|stale|check|unavailable)\b/iu;
+    for (const [kind, entry] of Object.entries(NEED_YOU_REASON_COPY)) {
+      expect(entry.label, kind).not.toMatch(banned);
+      expect(entry.label, kind).not.toContain('%');
+    }
+    for (const value of Object.values(NEED_YOU_COPY)) {
+      if (typeof value === 'string') expect(value).not.toMatch(/unavailable|check/iu);
+    }
+    expect(NEED_YOU_COPY.busyRefusal).toBe('Wait for the last choice to finish');
+  });
+
+  it('says "1 needs you" for one photo and "N need you" for more', () => {
+    expect(NEED_YOU_COPY.heading(1)).toBe('1 needs you');
+    expect(NEED_YOU_COPY.heading(2)).toBe('2 need you');
   });
 });
