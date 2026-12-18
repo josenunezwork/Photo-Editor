@@ -121,7 +121,9 @@ export interface CatalogueStageInputs {
    * Keep takes only the measured ones.
    */
   readonly run?: { readonly ready: number; readonly held: number; readonly stopping: boolean; readonly done?: number; readonly total?: number;
-    readonly measured?: number } | null;
+    readonly measured?: number;
+    /** The full-size pass could not load on this page: Keep measures each draft itself, and the band says so quietly. */
+    readonly checkedWhenKept?: boolean } | null;
   /** Photos the look does not cover. Above 0, every stage whose button is an export says so on its second line. */
   readonly leftAlone?: number;
   /** The newest run still has results on this device: Details leads with what the run did and what the app does not look after. */
@@ -263,7 +265,8 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     if (ready > 0 && !(exportRun && !exportRun.problem)) {
       // The grid is the result: one line with both counts, the one Keep, and a muted clause that nothing changed yet.
       return result('ready', measuring ? COPY.measuring(measuring.drafts, measuring.measured, inputs.needYou ?? 0)
-        : COPY.results(ready, inputs.needYou ?? 0), waitingTone(waiting), keepReady ?? undefined, COPY.nothingChangedYet);
+        : COPY.results(ready, inputs.needYou ?? 0), waitingTone(waiting), keepReady ?? undefined,
+      run?.checkedWhenKept ? `${COPY.nothingChangedYet} · ${COPY.checkedWhenKept}` : COPY.nothingChangedYet);
     }
     const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'
       ? secondaryWaiting : undefined;

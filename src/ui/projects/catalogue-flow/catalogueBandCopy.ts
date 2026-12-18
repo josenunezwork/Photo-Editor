@@ -65,6 +65,8 @@ export const CATALOGUE_BAND_COPY = {
   leftWithoutLook: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} no look.`,
   /** Muted beside the results line: the results are drafts until Keep. */
   nothingChangedYet: 'nothing in the project has changed yet',
+  /** Beside it when the full-size pass could not load on this page: Keep measures each draft itself. */
+  checkedWhenKept: 'Keep measures each one at full size',
   /** Review stays reachable from Details, no longer from the band itself. */
   fullReview: 'Full Review…',
   fullReviewSection: 'Review',

@@ -46,6 +46,7 @@ const BAND_BACKING = {
   results: 'full-size-stage',
   runSplit: 'run-rows',
   measuring: 'full-size-stage',
+  checkedWhenKept: 'full-size-stage',
   keptWithEarlierLook: 'run-rows',
   keptWithEarlierEditor: 'run-rows',
   leftWithoutLook: 'run-rows',

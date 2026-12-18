@@ -45,6 +45,7 @@ const mocks = vi.hoisted(() => ({
   usedLook: null as string | null,
   lookRefusal: null as string | null,
   passOptions: [] as { paused?: boolean; lookChanged?: boolean }[],
+  realPass: false,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', async (original) => {
   const actual = await original<typeof import('@/ui/canvas/CanvasActionsContext')>();
@@ -68,18 +69,23 @@ vi.mock('./useProjectPhotoLookStates', async (original) => ({
   useProjectPhotoLookSnapshot: () => ({ states: mocks.states, resolvedStates: mocks.states, fixedPhotoIds: new Set(), status: 'ready' }),
 }));
 // The pass itself is proven in its own files; here it is the page's join: its counts, its pending photos, its set.
-vi.mock('./catalogue-flow/useProjectFullSizePass', () => ({
-  useProjectFullSizePass: (_project: unknown, job: AutomationJobRecord | null, readyOrdinals: readonly number[], _ports: unknown,
-    options: { paused?: boolean; lookChanged?: boolean } = {}) => {
+// `realPass` mounts the real hook instead, over a pass chunk that fails to load (an app update while the page is open).
+vi.mock('@/ui/projects/project-methods-lazy/projectMethodFullSizePass', () => { throw new Error('chunk failed to load'); });
+vi.mock('./catalogue-flow/useProjectFullSizePass', async (original) => {
+  const actual = await original<typeof import('./catalogue-flow/useProjectFullSizePass')>();
+  return { useProjectFullSizePass: (...args: Parameters<typeof actual.useProjectFullSizePass>) => mocks.realPass
+    ? actual.useProjectFullSizePass(...args) : fakePass(...args) };
+});
+function fakePass(_project: unknown, job: AutomationJobRecord | null, readyOrdinals: readonly number[], _ports: unknown,
+    options: { paused?: boolean; lookChanged?: boolean } = {}) {
     mocks.passOptions.push(options);
     const passed = mocks.passed;
     const targets = job?.plan.projectMethod?.targets ?? [];
     const passedOrdinals = new Set(passed ? readyOrdinals.filter(ordinal => passed.has(ordinal)) : []);
     const pendingPhotoIds = new Set(passed ? readyOrdinals.filter(ordinal => !passed.has(ordinal)).map(ordinal => targets[ordinal]!.documentRefId) : []);
     return { measured: passedOrdinals.size, total: readyOrdinals.length, passedOrdinals, pendingPhotoIds, unmeasuredPhotoIds: new Set(),
-      keepAllOrdinals: passed ? passedOrdinals : undefined };
-  },
-}));
+      keepAllOrdinals: passed ? passedOrdinals : undefined, unavailable: false };
+}
 vi.mock('@/lib/automation/project/jobs/projectMethodKeep', async (original) => ({
   ...(await original<typeof import('@/lib/automation/project/jobs/projectMethodKeep')>()),
   projectMethodRunLookRefusal: async () => mocks.lookRefusal,
@@ -199,6 +205,7 @@ beforeEach(() => {
   mocks.usedLook = null;
   mocks.lookRefusal = null;
   mocks.passOptions = [];
+  mocks.realPass = false;
   localStorage.clear();
   vi.stubGlobal('indexedDB', new IDBFactory());
   vi.stubGlobal('IDBKeyRange', IDBKeyRange);
@@ -323,6 +330,21 @@ describe('ProjectDetail: one count for the band, Ask, Details and Keep', () => {
     act(() => askProjectStanding(project.id)!.actions.onKeepReady?.('job-1', step.kind === 'keep-ready' ? step.count : 0));
     await waitFor(() => expect(mocks.keepCalls).toHaveLength(1));
     expect(mocks.keepCalls[0]!.onlyOrdinals!.size).toBe(6);
+  });
+});
+
+describe('ProjectDetail: the full-size pass cannot load', () => {
+  it('behaves as before the pass: every draft ready, Keep offered for all, a quiet line, nothing working', async () => {
+    mocks.realPass = true;
+    await mountRun(4, null);
+    await waitFor(() => expect(bandButton(/^Keep \d+$/)?.textContent).toBe('Keep 4'));
+    expect(band()).toContain('4 ready');
+    expect(band()).toContain('Keep measures each one at full size');
+    expect(card('r2').querySelector('[data-project-run-state]')).toBeNull();
+    expect(card('r2').querySelector('[data-project-look-state]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.ready);
+    fireEvent.click(bandButton(/^Keep \d+$/)!);
+    await waitFor(() => expect(mocks.keepCalls).toHaveLength(1));
+    expect([...mocks.keepCalls[0]!.onlyOrdinals!].sort()).toEqual([0, 1, 2, 3]);
   });
 });
 

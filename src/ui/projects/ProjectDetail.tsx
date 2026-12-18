@@ -2295,7 +2295,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // its ready drafts, and how many Keep may take now (the measured ones while the full-size pass works, else all).
   const finishedRunId = waiting?.destination.kind === 'review' && waiting.destination.section === 'ready' ? waiting.destination.jobId : null;
   const measuredRun = !runJob && finishedRunId !== null && finishedRunId === resultRunId
-    ? { ready: readyOrdinals.length, held: resultPinned.length, stopping: false, measured: fullSize.keepAllOrdinals?.size ?? readyOrdinals.length } : null;
+    ? { ready: readyOrdinals.length, held: resultPinned.length, stopping: false, measured: fullSize.keepAllOrdinals?.size ?? readyOrdinals.length,
+      ...(fullSize.unavailable ? { checkedWhenKept: true } : {}) } : null;
   const leftAloneCount = lookScope.leftAloneIds.size;
   // Details' "This run": the newest finished run's photos by state, from the same states the grid and band show, so
   // its counts add up to the photos the run and the person's choices cover. Built once per change of those inputs.

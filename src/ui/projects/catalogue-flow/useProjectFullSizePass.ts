@@ -24,6 +24,12 @@ export interface ProjectFullSizePass {
    * run the pass does not measure, where Keep All keeps every ready draft as before; an empty set would keep none.
    */
   readonly keepAllOrdinals: ReadonlySet<number> | undefined;
+  /**
+   * The pass could not be loaded for this run (an app update or a failed fetch while the page was open). The page then
+   * behaves as it did before the pass existed: every ready draft is ready and offered to Keep, which measures each one
+   * itself. A later run tries the load again.
+   */
+  readonly unavailable: boolean;
 }
 
 export interface ProjectFullSizePassOptions {
@@ -65,12 +71,15 @@ export function useProjectFullSizePass(project: LibraryProject, job: AutomationJ
     for (const listener of pauseListeners) listener();
   }, [paused, pauseListeners]);
 
+  const [unloadableFor, setUnloadableFor] = useState<string | null>(null);
   useEffect(() => {
-    if (!jobId || pass) return;
+    if (!jobId || pass || unloadableFor === jobId) return;
     let live = true;
-    void import('@/ui/projects/project-methods-lazy/projectMethodFullSizePass').then(module => { if (live) setPass(module); }, () => undefined);
+    void import('@/ui/projects/project-methods-lazy/projectMethodFullSizePass')
+      .then(module => { if (live) setPass(module); }, () => { if (live) setUnloadableFor(jobId); });
     return () => { live = false; };
-  }, [jobId, pass]);
+  }, [jobId, pass, unloadableFor]);
+  const unavailable = jobId !== null && !pass && unloadableFor === jobId;
 
   const [walk, setWalk] = useState<{ readonly jobId: string | null; readonly ordinals: readonly number[] }>({ jobId: null, ordinals: [] });
   useEffect(() => {
@@ -126,6 +135,9 @@ export function useProjectFullSizePass(project: LibraryProject, job: AutomationJ
     const targets = job?.plan.projectMethod?.targets;
     const pendingPhotoIds = new Set<string>();
     const unmeasuredPhotoIds = new Set<string>();
+    if (unavailable) {
+      return { measured: 0, total: readyOrdinals.length, passedOrdinals, pendingPhotoIds, unmeasuredPhotoIds, keepAllOrdinals: undefined, unavailable };
+    }
     if (jobId) {
       for (const ordinal of readyOrdinals) {
         const refId = targets?.[ordinal]?.documentRefId;
@@ -134,6 +146,7 @@ export function useProjectFullSizePass(project: LibraryProject, job: AutomationJ
       }
     }
     const keepAllOrdinals = jobId ? new Set([...passedOrdinals, ...unmeasured]) : undefined;
-    return { measured: passedOrdinals.size, total: readyOrdinals.length, passedOrdinals, pendingPhotoIds, unmeasuredPhotoIds, keepAllOrdinals };
-  }, [job, jobId, readyOrdinals, state]);
+    return { measured: passedOrdinals.size, total: readyOrdinals.length, passedOrdinals, pendingPhotoIds, unmeasuredPhotoIds, keepAllOrdinals,
+      unavailable };
+  }, [job, jobId, readyOrdinals, state, unavailable]);
 }
