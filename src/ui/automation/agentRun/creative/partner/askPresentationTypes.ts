@@ -257,6 +257,11 @@ export interface AskExperienceProps {
      * and the photo change that Redo made is Ask's own, never "The photo changed", while Ask reads the photo again.
      */
     redone?: boolean;
+    /**
+     * Ask is reading again the photo its own Keep again published, and that photo is still open: its change is Ask's
+     * own while the read lasts. Once the read ends unadmitted, or another edit lands, the photo reads changed as ever.
+     */
+    readingOwnChange?: boolean;
     /** Redo of the same History step while it waits in Redo; absent, no step row offers Redo. */ onRedo?: (() => void) | null;
     /** The step rows' Undo: `onUndo`, or the editor's Undo of an earlier Ask Keep once it is on top of History. */
     onStepUndo?: () => void; stepUndoAvailable?: boolean }> | null;

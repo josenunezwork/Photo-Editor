@@ -1606,6 +1606,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const redoableKeep = useRef<Readonly<{ command: Command; documentId: string }> | null>(null);
   /** The Keep Ask's own Keep again put back, and the request count then (see `redone`). */
   const [redoneKeep, setRedoneKeep] = useState<Readonly<{ command: Command; requestSeq: number }> | null>(null);
+  /**
+   * The photo Keep again published, while Ask's own read of it is in flight: only that photo's change is Ask's own. It
+   * clears when the read ends, admitted or not, so a refused read or an outside edit reads "The photo changed" as ever.
+   */
+  const [redoAdmission, setRedoAdmission] = useState<Document | null>(null);
   const undoKeep = (
     fromButton = false,
     submitted?: Readonly<{ input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>; generation: number; followUpText?: string | null }>,
@@ -1677,10 +1682,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     // The Redo changed the photo under the session as Undo did, so Ask reads the photo again itself, as after Undo.
     // Without it the session saw an outside change: "The photo changed" and Continue From This Photo, and no Kept.
     const redoneDocument = after.document;
+    setRedoAdmission(redoneDocument);
+    const endAdmission = () => { if (mounted.current) setRedoAdmission(current => current === redoneDocument ? null : current); };
     window.setTimeout(() => {
-      if (!mounted.current || sessionRef.current !== live) return;
-      if (useEditorStore.getState().document !== redoneDocument) { if (held) giveBackHeldDraft(live, held); return; }
+      if (!mounted.current || sessionRef.current !== live) { endAdmission(); return; }
+      if (useEditorStore.getState().document !== redoneDocument) { endAdmission(); if (held) giveBackHeldDraft(live, held); return; }
       void admitSource(undefined, redoneDocument).then(admitted => {
+        endAdmission();
         if (!held) return;
         if (admitted && useEditorStore.getState().document === redoneDocument) restageHeldDraft(live, held);
         else giveBackHeldDraft(live, held);
@@ -1729,7 +1737,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // The Keep Ask's own Keep again put back stays "redone" while it is the top of History and no request followed.
   const redone = redoneKeep !== null && !undone && undoTop === redoneKeep.command && requestSeq === redoneKeep.requestSeq;
   // Keep again rides beside Undo for the undone row, the "Undone." line and the kept pill.
-  const keptUndoBinding = { available: askKeptUndoAvailable, undone, redone, onUndo: () => { undoKeep(true); }, onRedo: () => { redoKeep(); },
+  // Ask's own read of the photo Keep again published is in flight, and that photo is still the open one.
+  const readingOwnChange = redoAdmission !== null && redoAdmission === currentDocumentRevision;
+  const keptUndoBinding = { available: askKeptUndoAvailable, undone, redone, readingOwnChange, onUndo: () => { undoKeep(true); }, onRedo: () => { redoKeep(); },
     stepUndoAvailable: askKeptUndoAvailable || earlierKeepUndoable, onStepUndo: undoTopKeep };
   const takeOffEarlierKeep = (live: CreativePartnerCanvasSessionV1, input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>): boolean => {
     const current = live.client.getView();

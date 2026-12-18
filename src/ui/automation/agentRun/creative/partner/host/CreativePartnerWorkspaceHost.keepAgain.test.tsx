@@ -62,6 +62,7 @@ function commitKeepCommand() {
  * leaves its source changed, and only an admission of the photo makes it current again, with an empty graph.
  */
 async function liveSession(drafted = true) {
+  const restores = { on: false };
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   let view: CreativeAssignmentViewV1 = drafted ? checked : { ...checked, currentDraft: null, displayedFrame: null, publicationReview: null,
     reply: null, presentation: 'live-document' };
@@ -120,11 +121,17 @@ async function liveSession(drafted = true) {
         announcement: { id: 'kept', code: 'committed' } });
       return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
     }),
+    // Once `restores.on`, Undo of a Keep brings its edit back as the draft, as the canvas does.
+    restoreUndoneKeep: vi.fn(() => {
+      if (!restores.on) return false;
+      publish({ ...checked, publication: 'none', announcement: { id: `restored-${view.viewRevision}`, code: 'draft-ready' } });
+      return true;
+    }),
     createRegionReview: () => null, markRegion: async () => false, cancelRegionReview: vi.fn(), cancelRegionMark: () => false,
     dispose: vi.fn(() => unsubscribe()),
   };
   effects.createSession.mockResolvedValue(session);
-  return { checked, admitSource, dispatch, publish, view: () => view };
+  return { checked, admitSource, dispatch, publish, restores, view: () => view };
 }
 
 async function mount() {
@@ -165,6 +172,71 @@ describe('Keep again is Ask\'s own Redo, never an outside change', () => {
     // And that Undo is the editor's Undo of the same Keep.
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep })); });
     expect(useEditorStore.getState().history.redoStack.at(-1)).toBe(keep);
+  });
+
+  /** Keep, Undo, then Keep again; returns the Keep and its kept line as first said. */
+  async function keptUndoneKeptAgain(live: Awaited<ReturnType<typeof liveSession>>, beforeKeepAgain?: () => void) {
+    await mount();
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.keep })); });
+    const keep = useEditorStore.getState().history.undoStack.at(-1);
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.undoKeep })); });
+    await waitFor(() => expect(live.admitSource).toHaveBeenCalledTimes(1));
+    const keepAgain = await screen.findByRole('button', { name: ASK_KEPT_PILL_COPY.keepAgain });
+    beforeKeepAgain?.();
+    await act(async () => { fireEvent.click(keepAgain); });
+    expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(keep);
+    return keep;
+  }
+  /** The photo reads changed, with Continue From This Photo: the person is never left on "Checking this photo…". */
+  const expectPhotoChangedWithContinue = async () => {
+    await waitFor(() => expect(screen.getByRole('button', { name: ASK_COPY.reconcile })).toBeTruthy());
+    expect(screen.getAllByText(ASK_COPY.sourceChanged).length).toBeGreaterThan(0);
+    expect(screen.queryByText(ASK_COPY.checkingPhoto)).toBeNull();
+  };
+
+  it('while Ask reads the photo Keep again put back, the stage and the box both say it is checking the photo', async () => {
+    const live = await liveSession();
+    let finishRead: (() => void) | null = null;
+    await keptUndoneKeptAgain(live, () => {
+      live.admitSource.mockImplementationOnce(() => new Promise(resolve => { finishRead = () => resolve({ code: 'admitted' }); }));
+    });
+    await waitFor(() => expect(live.admitSource).toHaveBeenCalledTimes(2));
+    expect(screen.getAllByText(ASK_COPY.checkingPhoto).length).toBeGreaterThan(0);
+    expect(screen.queryByText(ASK_COPY.readyNext)).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_COPY.reconcile })).toBeNull();
+    await act(async () => { finishRead?.(); });
+  });
+
+  it('a refused read of the photo Keep again put back ends Ask\'s own change: the photo reads changed, with Continue', async () => {
+    const live = await liveSession();
+    await keptUndoneKeptAgain(live, () => { live.admitSource.mockImplementationOnce(async () => ({ code: 'refused', reason: 'unsupported' })); });
+    await waitFor(() => expect(live.admitSource).toHaveBeenCalledTimes(2));
+    await expectPhotoChangedWithContinue();
+  });
+
+  it('an outside change to the photo inside the read\'s delay is never admitted as Ask\'s own', async () => {
+    const live = await liveSession();
+    await keptUndoneKeptAgain(live);
+    // A new photo object with no History step, before Ask's read starts.
+    act(() => { const current = useEditorStore.getState().document!; useEditorStore.setState({ document: { ...current, name: 'Outside' } }); });
+    await new Promise(resolve => setTimeout(resolve, 400));
+    expect(live.admitSource).toHaveBeenCalledTimes(1);
+    await expectPhotoChangedWithContinue();
+  });
+
+  it('the editor\'s own Redo after Keep again and Cmd+Z is an outside change: the photo reads changed, with Continue', async () => {
+    const live = await liveSession();
+    await keptUndoneKeptAgain(live);
+    await waitFor(() => expect(live.admitSource).toHaveBeenCalledTimes(2));
+    live.restores.on = true;
+    await act(async () => { useEditorStore.getState().undo(); });
+    await waitFor(() => expect(live.admitSource).toHaveBeenCalledTimes(3));
+    // Cmd+Z brought the kept edit back as the draft, so that turn no longer reads Undone.
+    await screen.findByRole('button', { name: ASK_COPY.keep });
+    await act(async () => { useEditorStore.getState().redo(); });
+    await new Promise(resolve => setTimeout(resolve, 400));
+    expect(live.admitSource).toHaveBeenCalledTimes(3);
+    await expectPhotoChangedWithContinue();
   });
 
   /** Keep, then a second request whose draft is on the photo when a step row's Undo or Redo is pressed. */
