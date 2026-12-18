@@ -48,7 +48,8 @@ export function AskSetRuntime(props: {
     if (request.repeat) {
       void repeatKeptFix(request.repeat, request.onReply).then(result => {
         if (result === null) reported.current.say(reported.current.open, reported.current.onGrid);
-      });
+        request.settle?.(result !== null);
+      }, () => { request.settle?.(false); });
     } else void startSetDraft(request.intent, undefined, request.onReply);
   }, [request, repeatKeptFix, startSetDraft]);
   const effectiveScopeId = useEffectiveAskProjectScopeId();

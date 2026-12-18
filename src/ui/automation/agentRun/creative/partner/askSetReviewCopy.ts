@@ -174,6 +174,8 @@ export const ASK_SET_REVIEW_COPY = {
   replyKeepUnavailable: 'Choose the ready drafts to keep in the set review.',
   replyNewSetPreparing: 'The new set is being prepared. Send that again once it shows.',
   replyChangeInProgress: 'The change in progress has to finish first. Send that again once it’s done.',
+  replyRepeatNoPhotos: 'None of those photos are in the project any more, so there’s nothing to try this on.',
+  replyRepeatUnreadable: 'Those words can’t be tried on other photos. Open one and ask there.',
   replyNotUpdated: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} couldn’t be updated. Use Retry on ${ordinals.length === 1 ? 'that photo' : 'those photos'} to try again.`,
   replyAdjustedTiles: (ordinals: readonly number[], words: string) =>

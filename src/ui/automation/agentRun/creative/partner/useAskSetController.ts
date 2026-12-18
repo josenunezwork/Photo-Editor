@@ -2596,7 +2596,11 @@ export function useAskSetController(options: {
           startedInProjectScope: sessionStartedInProjectRef.current,
         };
       }
-      const startedInProjectScope = chosenScope !== 'tabs' && Boolean(projectScopeId || editorState.hubOpen || openDoc === null);
+      // A repeat is pressed under the project photo shown in the editor, so it never started in project scope, even
+      // when Ask still carries the project's scope (Ask opened on the project, then the photo opened from Review).
+      // Counting it as project scope made the scope watcher below retire it the moment it showed: nothing appeared.
+      const startedInProjectScope = chosenScope !== 'tabs'
+        && Boolean((projectScopeId && !(only && openDoc !== null)) || editorState.hubOpen || openDoc === null);
       sessionProjectIdRef.current = chosenScope === 'tabs' ? null : (project?.id ?? null);
       sessionStartedInProjectRef.current = startedInProjectScope;
       const rawTargets: AskSetPrepTarget[] = [];
@@ -4874,7 +4878,11 @@ export function useAskSetController(options: {
       const project = useLibraryStore.getState().projects.find(item => item.id === plan.projectId);
       const refIds = plan.refIds.filter(id => project?.documents.some(ref => ref.id === id && ref.source.kind !== 'placeholder'));
       const read = readAskSetRequest(plan.words, { hasOpenDocument: false, availableSetCount: Math.max(2, refIds.length) });
-      if (!project || refIds.length === 0 || !read) return null;
+      if (!project || refIds.length === 0 || !read) {
+        // Said in words: the offer the person pressed would otherwise just go quiet.
+        (requestReply ?? captureReply())?.(!project || refIds.length === 0 ? COPY.replyRepeatNoPhotos : COPY.replyRepeatUnreadable, false);
+        return null;
+      }
       // The kept fix was the engine's: the repeat is the engine's too, never a different on-device guess at it.
       const compiled: AskSetCompiledIntent = plan.needsConsent ? Object.freeze({
         ...read, engineStepWords: read.engineStepWords ?? plan.words, backgroundFill: null, toneMatch: 'none' as const,
@@ -4890,7 +4898,7 @@ export function useAskSetController(options: {
       if (!plan.needsConsent) openProjectHub({ section: 'projects', projectId: plan.projectId });
       return { count: drafted.length, needsConsent: plan.needsConsent };
     },
-    [refuseWhileBusy, runPreparation],
+    [captureReply, refuseWhileBusy, runPreparation],
   );
 
   /**

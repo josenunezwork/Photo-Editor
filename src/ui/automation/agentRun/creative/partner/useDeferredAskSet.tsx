@@ -10,7 +10,7 @@ import type { useAskSetController } from './useAskSetController';
 const AskSetRuntime = retryableSurface(async () => ({ default: (await import('./AskSetRuntime')).AskSetRuntime }), 'Set Review', 'inline');
 type Controller = ReturnType<typeof useAskSetController>;
 /** A set from Ask's words (`intent`), or Ask's after-Keep repeat on a project's held photos (`repeat`). */
-export type AskSetRequest = { readonly id: number; readonly onReply?: AskSetReplyHandler }
+export type AskSetRequest = { readonly id: number; readonly onReply?: AskSetReplyHandler; readonly settle?: (started: boolean) => void }
   & ({ readonly intent: AskSetCompiledIntent; readonly repeat?: never } | { readonly repeat: AskProjectRepeatPlan; readonly intent?: never });
 
 /** Ordinary Ask owns only an inert door; the controller and photo pipeline mount on a set request. */
@@ -36,13 +36,16 @@ export function useDeferredAskSet(options: {
     setScopeLabel(null);
     setRequest(previous => ({ id: (previous?.id ?? 0) + 1, intent, onReply }));
   }, []);
-  /** The person pressed the repeat offer under a kept project photo; an engine plan still waits at the set's own prompt. */
-  const repeatKeptFix = useCallback((plan: AskProjectRepeatPlan) => {
+  /**
+   * The person pressed the repeat offer under a kept project photo; an engine plan still waits at the group card's
+   * approval. Resolves false when the press started nothing (the set says why), so the offer can be pressed again.
+   */
+  const repeatKeptFix = useCallback((plan: AskProjectRepeatPlan) => new Promise<boolean>(settle => {
     setState({ open: true, onGrid: false });
     setProgress(null);
     setScopeLabel(null);
-    setRequest(previous => ({ id: (previous?.id ?? 0) + 1, repeat: plan }));
-  }, []);
+    setRequest(previous => ({ id: (previous?.id ?? 0) + 1, repeat: plan, settle }));
+  }), []);
   const handleFollowUp = useCallback(async (text: string, onAccepted?: () => AskSetReplyHandler | void) =>
     controllerRef.current?.handleFollowUp(text, onAccepted) ?? false, []);
   const bind = useCallback((controller: Controller | null) => { controllerRef.current = controller; }, []);
