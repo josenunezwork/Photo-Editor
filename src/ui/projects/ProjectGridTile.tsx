@@ -90,6 +90,11 @@ export interface ProjectGridTileProps {
   details: ReactNode;
   /** True while the band's Before (or the B key) is held: a tile showing a run's After shows its original instead. */
   showOriginal?: boolean;
+  /**
+   * True while this photo's ready draft is still being measured at full size: the tile reads as working, as in a live
+   * run, and carries no ready label until the draft has passed.
+   */
+  measuring?: boolean;
 }
 
 /** Each look state's glyph hue (the glyph draws in `currentColor`): yellow needs a check, blue is a draft, grey is kept, fixed or held. */
@@ -324,13 +329,14 @@ function ProjectTileWorkingEdge({ photoId, square, thumbnailHeight }: { photoId:
 function ProjectGridTileView({
   host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
   triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details, showOriginal = false,
+  measuring = false,
 }: ProjectGridTileProps) {
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
   const liveRunState = useProjectRunTileState(projectId, ref.id);
   const { landing, finished } = useRunLanding(liveRunState, lookState);
   // While its result is still being read the tile stays lit, so the light hands over to the After without a gap.
-  const runState: ProjectRunTileState = landing ? 'working' : liveRunState;
+  const runState: ProjectRunTileState = landing || (measuring && liveRunState === 'none') ? 'working' : liveRunState;
   // An unsaved editor session is newer than any run result, so its preview wins and no draft is read.
   const draft = useProjectReadyDraft(projectId, ref.id, (lookState === 'ready' || lookState === 'held') && !preview);
   const holdReason = useProjectPhotoHoldReason(projectId, ref.id, lookState === 'needs-check');
