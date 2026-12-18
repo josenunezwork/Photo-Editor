@@ -317,14 +317,24 @@ export function replacePort(project: Pick<LibraryProject, 'id'>, addPhoto: (file
   };
 }
 
-/** Puts the last replaced photo back as it was. `none` when there is nothing to undo. */
+/** Runs a move with the watched folder's writes held for these photos (`watchRuntime.holdWatchedPhotosWhile`). */
+export type ReshotHold = <T>(projectId: string, documentIds: readonly string[], run: () => Promise<T>) => Promise<T>;
+const watchedHold: ReshotHold = async (projectId, documentIds, run) =>
+  (await import('./watchRuntime')).holdWatchedPhotosWhile(projectId, documentIds, run);
+
+/**
+ * Puts the last replaced photo back as it was. `none` when there is nothing to undo. Undo is not a Keep: the watched
+ * folder holds its writes for the photo while it runs and then waits for a real Keep, so the earlier photo is never
+ * written to the output folder because Undo put it back.
+ */
 export async function undoLastReplace(project: Pick<LibraryProject, 'id'>,
-  library: () => Promise<ReshotLibrary> = () => reshotLibrary()): Promise<'undone' | 'refused' | 'none'> {
+  library: () => Promise<ReshotLibrary> = () => reshotLibrary(), hold: ReshotHold = watchedHold): Promise<'undone' | 'refused' | 'none'> {
   const last = receipts.get(project.id);
   if (!last) return 'none';
   let outcome = null as ProjectImportUpgradeUndoResult | null;
   try {
-    outcome = await (await library()).undo(last.receipt);
+    const ports = await library();
+    outcome = await hold(project.id, last.receipt.entries.map(entry => entry.existingId), () => ports.undo(last.receipt));
   } catch {
     outcome = null;
   }

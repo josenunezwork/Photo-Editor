@@ -551,6 +551,41 @@ describe('hot folder: a refused Replace', () => {
   });
 });
 
+describe('hot folder: a move that is not a Keep', () => {
+  it('Undo after Replace never writes the photo it put back; only a later Keep is written', async () => {
+    const shared = { heads: null as Map<string, string | null> | null };
+    const h = harness(new FakeFolder(), { extra: {
+      reshot: () => 'replace',
+      // The library installs the new file as the photo's newest version.
+      replacePhoto: async (documentId) => { shared.heads?.set(documentId, 'installed'); return { kind: 'added', documentId, head: 'installed' }; },
+    } });
+    shared.heads = h.heads;
+    h.folder.put('a.jpg', 'aaa');
+    await h.hot.start();
+    await h.tick();
+    h.heads.set('doc1', 'kept');
+    await h.hot.collectKept();
+    h.folder.put('a.jpg', 'bbbb', 7);
+    h.folder.emit(['a.jpg']);
+    await h.tick();
+    await h.tick();
+    expect(ledgerOf(h.folder).entries['a.jpg']).toMatchObject({ state: 'queued', head: 'installed', submitted: true });
+    const outputs = () => h.folder.writes.filter(write => write.path.startsWith(`${OUT}/`) && write.path !== LEDGER).length;
+    const writesBefore = outputs();
+    // Undo puts the earlier photo's head back; the folder must not read that as a Keep.
+    await h.hot.holdWhile(['doc1'], async () => {
+      h.heads.set('doc1', 'earlier');
+      await h.hot.collectKept();
+    });
+    await h.hot.collectKept();
+    expect(outputs()).toBe(writesBefore);
+    expect(ledgerOf(h.folder).entries['a.jpg']).toMatchObject({ state: 'queued', head: 'earlier' });
+    h.heads.set('doc1', 'kept again');
+    await h.hot.collectKept();
+    expect(outputs()).toBe(writesBefore + 1);
+  });
+});
+
 describe('hot folder: written files', () => {
   it('reports each written file once, and a throwing listener does not stop the pass', async () => {
     const written: unknown[] = [];

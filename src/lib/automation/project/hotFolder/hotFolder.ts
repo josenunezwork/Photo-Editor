@@ -149,6 +149,11 @@ export interface HotFolder {
   recheck(): void;
   /** Project photos whose Look was started and whose kept result is not written yet. */
   pendingKeptIds(): ReadonlySet<string>;
+  /**
+   * Runs `run` (a move that changes these photos without a Keep, such as undoing a Replace) with their writes held,
+   * then re-bases each one still waiting for its Keep on its head now, so only a later Keep is written.
+   */
+  holdWhile<T>(documentIds: readonly string[], run: () => Promise<T>): Promise<T>;
   status(): HotFolderStatus;
   /** Resolves once no pass is running or scheduled to run immediately (tests). */
   idle(): Promise<void>;
@@ -217,6 +222,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   let asking = new Set<string>();
   // Files whose Replace was refused, not tried again until the person answers (`recheck`).
   let refusedReplace = new Set<string>();
+  // Photos whose writes are held while a move that is not a Keep changes them (`holdWhile`).
+  const holding = new Map<string, number>();
 
   const isWaiting = (entry: HotFolderLedgerEntry) => entry.state === 'queued' && !entry.submitted && !!entry.documentId;
   const counts = () => {
@@ -318,7 +325,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   const collectKeptNow = async () => {
     for (const [key, entry] of Object.entries(ledger.entries)) {
       if (!running) return;
-      if (entry.state !== 'queued' || !entry.submitted || !entry.documentId) continue;
+      if (entry.state !== 'queued' || !entry.submitted || !entry.documentId || holding.has(entry.documentId)) continue;
       const path = hotFolderSourcePath(key, entry);
       const head = deps.photoHead(entry.documentId);
       if (head === null) { record(key, { ...entry, state: 'failed' }); continue; }
@@ -523,6 +530,25 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         if (entry.state === 'queued' && entry.submitted && entry.documentId) ids.add(entry.documentId);
       }
       return ids;
+    },
+    async holdWhile<T>(documentIds: readonly string[], run: () => Promise<T>): Promise<T> {
+      const ids = [...new Set(documentIds)];
+      for (const id of ids) holding.set(id, (holding.get(id) ?? 0) + 1);
+      try {
+        return await run();
+      } finally {
+        let changed = false;
+        for (const [key, entry] of Object.entries(ledger.entries)) {
+          if (entry.state !== 'queued' || !entry.documentId || !ids.includes(entry.documentId)) continue;
+          const head = deps.photoHead(entry.documentId);
+          if (head !== null && head !== entry.head) { record(key, { ...entry, head }); changed = true; }
+        }
+        for (const id of ids) {
+          const left = (holding.get(id) ?? 1) - 1;
+          if (left > 0) holding.set(id, left); else holding.delete(id);
+        }
+        if (changed && ledgerLoaded) await saveLedger();
+      }
     },
     status,
     async idle() { while (pass) await pass.catch(() => undefined); },

@@ -68,6 +68,15 @@ export function subscribeWatchedFolders(listener: () => void): () => void {
   return subscribeHotFolders(listener);
 }
 
+/**
+ * Runs a move that changes these photos without a Keep (undoing a Replace) with the watched folder's writes for them
+ * held, so it never writes a photo the person did not keep. Without a watched folder it just runs.
+ */
+export function holdWatchedPhotosWhile<T>(projectId: string, documentIds: readonly string[], run: () => Promise<T>): Promise<T> {
+  const folder = runningHotFolder(projectId);
+  return folder ? folder.holdWhile(documentIds, run) : run();
+}
+
 /** Looks at the project's watched folder again, for example after its look was allowed to start. */
 export function recheckWatchedFolder(projectId: string): void {
   runningHotFolder(projectId)?.recheck();

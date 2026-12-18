@@ -190,6 +190,19 @@ describe('replacePort', () => {
     expect(reshotOutcome(PROJECT)).toBeNull();
     expect(await undoLastReplace({ id: PROJECT }, async () => fake.library)).toBe('none');
   });
+
+  it('undoLastReplace runs the undo with the watched folder\'s writes held for the replaced photo', async () => {
+    const fake = fakeLibrary(project([photo('ex-1', 'mug-014', 'tile-old', 320)]));
+    await replacePort({ id: PROJECT }, fake.addPhoto, async () => fake.library)('ex-1', newFile());
+    const held: { projectId: string; ids: readonly string[]; during: unknown }[] = [];
+    const hold = async <T,>(projectId: string, ids: readonly string[], run: () => Promise<T>): Promise<T> => {
+      const result = await run();
+      held.push({ projectId, ids, during: fake.project().documents[0]!.source });
+      return result;
+    };
+    expect(await undoLastReplace({ id: PROJECT }, async () => fake.library, hold)).toBe('undone');
+    expect(held).toEqual([{ projectId: PROJECT, ids: ['ex-1'], during: expect.objectContaining({ tileDocumentId: 'tile-old' }) }]);
+  });
 });
 
 describe('storage', () => {
