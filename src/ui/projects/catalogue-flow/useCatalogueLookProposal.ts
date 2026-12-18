@@ -56,6 +56,11 @@ export interface CatalogueLookProposalHost {
   readonly onTrying?: (trying: boolean) => void;
   /** Photos the person left out of this look from the grid; the run, the button's count and every later run skip them. */
   readonly leftAloneIds?: ReadonlySet<string>;
+  /**
+   * The on-device object model is here, coming, or its download is allowed by the person. Until then the suggestion
+   * neither tries itself on the samples nor fetches the model early (the page's line asks). Absent reads as true.
+   */
+  readonly modelReady?: boolean;
   /** Called once the run is submitted, with the saved look's id, so a choice made before the look existed is recorded. */
   readonly onLookUsed?: (lookMethodId: string) => void;
 }
@@ -122,7 +127,7 @@ export function smallerSizeChoice(widening: MarginWidening, choices: readonly Lo
  * click, accepts the samples, saves the look and starts it on every photo through the dialog's own Apply.
  * Unmounting cancels whatever is still being tried; nothing is saved or run before the click.
  */
-export function useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying, leftAloneIds, onLookUsed }: CatalogueLookProposalHost) {
+export function useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying, leftAloneIds, onLookUsed, modelReady = true }: CatalogueLookProposalHost) {
   const [availability, setAvailability] = useState<Availability>('checking');
   const [view, setView] = useState<ProposalView>('samples');
   const [message, setMessage] = useState<string | null>(null);
@@ -192,7 +197,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   };
   const projectPhotoIdsRef = useRef<readonly string[]>([]);
   const authoring = useProjectLookAuthoring({
-    project, selectedIds: [], view: availability === 'available' ? view : 'idle', setView, setMessage, fetchObjectModelEarly: true,
+    project, selectedIds: [], view: availability === 'available' && modelReady ? view : 'idle', setView, setMessage, fetchObjectModelEarly: modelReady,
     rereadSaved: async () => readSavedProjectMethods(project.id),
     onLookSaved: saved => { lookSaved.current = true; void startRun(saved, projectPhotoIdsRef.current); },
   });

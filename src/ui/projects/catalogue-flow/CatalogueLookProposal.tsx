@@ -432,11 +432,13 @@ function LookChips({ chips, disabled, onChip }: {
  * right the look in one line and one button that uses it on every photo. It has no text field: Ask is where a
  * change is typed. The one-click changes wait behind Adjust, as a second row.
  */
-export function CatalogueLookProposal({ project, onStarted, onAvailability, onTrying, onChangeWithAsk, onNotNow, suspended = false, adopt = null, leftAloneCount = 0, inStripLine = null, leftAloneIds, onLookUsed }: {
+export function CatalogueLookProposal({ project, onStarted, onAvailability, onTrying, onChangeWithAsk, onNotNow, suspended = false, adopt = null, leftAloneCount = 0, inStripLine = null, leftAloneIds, onLookUsed, modelReady }: {
   readonly project: LibraryProject;
   readonly onStarted: (jobId: string) => void;
   readonly onAvailability?: (available: boolean) => void;
   readonly onTrying?: (trying: boolean) => void;
+  /** The object model may be fetched: see `CatalogueLookProposalHost.modelReady`. */
+  readonly modelReady?: boolean;
   /** Opened the Looks dialog from the strip's "Change…"; the strip no longer calls it (the header's "Looks…" opens the dialog). */
   readonly onChange?: (handoff: ProjectLookProposalHandoff) => void;
   /** Opens Ask with focus in its box and this look attached. Without it the strip offers no Change button. */
@@ -454,7 +456,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   readonly leftAloneIds?: ReadonlySet<string>;
   readonly onLookUsed?: (lookMethodId: string) => void;
 }) {
-  const proposal = useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying, leftAloneIds, onLookUsed });
+  const proposal = useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying, leftAloneIds, onLookUsed, ...(modelReady === undefined ? {} : { modelReady }) });
   const { adoptSettings } = proposal;
   useEffect(() => { if (adopt) adoptSettings(adopt.settings); },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one adoption per dialog close.
