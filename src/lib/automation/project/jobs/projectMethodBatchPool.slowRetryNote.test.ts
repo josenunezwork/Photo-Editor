@@ -5,12 +5,10 @@ import {
   ProjectMethodBatchPool, projectMethodPoolProgress, projectMethodWorkerRetryNote, projectMethodWorkerRetryOrdinal,
 } from './projectMethodBatchPool';
 import type { ProjectMethodWorkerConfig, ProjectMethodWorkerOutcome, ProjectMethodWorkerRequest, ProjectMethodWorkerResponse } from './projectMethodBatchProtocol';
-import { createMethodCandidateRecord } from './projectMethodCandidate';
-import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
-import { prepareProjectMethodItem } from './projectMethodPrepareItem';
+import { readProjectMethodPlan } from './projectMethodPlan';
 import type { ProjectMethodSourceInput } from './projectMethodSourceReader';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
-import { projectMethodSource } from './projectMethodTypes';
+import { realPreparedOutcome } from './projectMethodBatchWorker.testFixture';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -116,13 +114,8 @@ it('saves one note per retried photo on the job, which a reload reads back as th
   const claim = await s.database.claim('method-job', 'tab', 10_000);
   if (claim.status !== 'claimed') throw new Error('Expected a claim.');
   const parsed = await readProjectMethodPlan(claim.job.plan);
-  const candidate = async (ordinal: number): Promise<ProjectMethodWorkerOutcome> => {
-    const target = parsed.scope.targets[ordinal]!;
-    const prepared = await prepareProjectMethodItem({ source: s.sources[ordinal]!, expected: projectMethodSource(target),
-      definition: s.version.definition, parameters: s.proof.parameters, markSet: null, assertActive: () => undefined });
-    if (prepared.kind !== 'passed') throw new Error('Expected a candidate.');
-    return { kind: 'candidate', record: await createMethodCandidateRecord(claim.job.id, ordinal, prepared.result, undefined, projectMethodTargetHead(target)) };
-  };
+  const candidate = async (ordinal: number): Promise<ProjectMethodWorkerOutcome> =>
+    realPreparedOutcome({ jobId: claim.job.id, plan: claim.job.plan, ordinal, source: s.sources[ordinal]! });
   vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
   // Photo 3 passes on its second worker; photo 5 fails on both and is skipped. Both needed another worker.
   const workers = stubWorkers((ordinal, attempt) => (ordinal === 3 && attempt === 0) || ordinal === 5 ? 'throw' : candidate(ordinal));
@@ -153,13 +146,8 @@ it('saves no second note for a photo the job already has one for, as after a rel
   const claim = await s.database.claim('method-job', 'tab', 10_000);
   if (claim.status !== 'claimed') throw new Error('Expected a claim.');
   const parsed = await readProjectMethodPlan(claim.job.plan);
-  const candidate = async (ordinal: number): Promise<ProjectMethodWorkerOutcome> => {
-    const target = parsed.scope.targets[ordinal]!;
-    const prepared = await prepareProjectMethodItem({ source: s.sources[ordinal]!, expected: projectMethodSource(target),
-      definition: s.version.definition, parameters: s.proof.parameters, markSet: null, assertActive: () => undefined });
-    if (prepared.kind !== 'passed') throw new Error('Expected a candidate.');
-    return { kind: 'candidate', record: await createMethodCandidateRecord(claim.job.id, ordinal, prepared.result, undefined, projectMethodTargetHead(target)) };
-  };
+  const candidate = async (ordinal: number): Promise<ProjectMethodWorkerOutcome> =>
+    realPreparedOutcome({ jobId: claim.job.id, plan: claim.job.plan, ordinal, source: s.sources[ordinal]! });
   vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
   // Photo 3 passes on its second worker; photo 5 fails on both and is skipped. Both needed another worker.
   await s.database.appendEvent(claim.job.id, claim.fence, { type: 'info', message: projectMethodWorkerRetryNote(3) });

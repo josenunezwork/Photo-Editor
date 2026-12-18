@@ -3,10 +3,10 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { recordContextNote } from '@/lib/automation/project/context/contextNotesStore';
-import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { runProjectMethodJob } from '@/lib/automation/project/jobs/projectMethodExecutor';
-import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
-import { standInProjectMethodWorkers } from '@/lib/automation/project/jobs/projectMethodWorkerTestFixtures';
+import {
+  readTestSnapshot, realProjectMethodWorkers, realWorkerJobSetup, type ProjectMethodSnapshotPixels,
+} from '@/lib/automation/project/jobs/projectMethodBatchWorker.testFixture';
 import type { ContextHoldReason, ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
@@ -19,7 +19,13 @@ import { AskProjectNextStep, askConversationNote, readAskProjectNextStep, type A
 const link = vi.hoisted(() => vi.fn());
 vi.mock('@/ui/projects/projectDocumentLinkage', () => ({ getProjectDocumentLink: link }));
 // While set, every photo a project run prepares comes back from the runner as a size hold (no Method runs).
-const holdAll = vi.hoisted(() => ({ on: false }));
+const holdAll = vi.hoisted(() => ({ on: false, snapshots: new Map() as ProjectMethodSnapshotPixels }));
+// The real worker reads a snapshot photo's pixels from the library's snapshot store; this serves them.
+vi.mock('@/lib/library/projectDocuments', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/library/projectDocuments')>(),
+  loadProjectDocumentSnapshotResource: async (tileDocumentId: string, _resource: string, maxPixels?: number) =>
+    readTestSnapshot(holdAll.snapshots, tileDocumentId, maxPixels),
+}));
 vi.mock('@/lib/automation/generalImage/methodLocalRunner', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/automation/generalImage/methodLocalRunner')>();
   return { ...actual, runLocalMethod: vi.fn(async (...args: Parameters<typeof actual.runLocalMethod>) => (holdAll.on
@@ -59,7 +65,7 @@ beforeEach(() => {
   useEditorStore.getState().setHubOpen(false);
   takeProjectMethodReview(PROJECT.id);
 });
-afterEach(() => { cleanup(); link.mockReset(); holdAll.on = false; vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); link.mockReset(); holdAll.on = false; holdAll.snapshots.clear(); vi.unstubAllGlobals(); });
 
 describe('readAskProjectNextStep', () => {
   it('reads the newest run that took the photo and leaves out settled photos', async () => {
@@ -81,12 +87,11 @@ describe('readAskProjectNextStep', () => {
   });
 
   it('offers the other held photos of a run made on the worker path, from the notes that run stored', async () => {
-    const [sample] = await sampleTestSources(1);
-    const s = await methodJobTestSetup(() => 5_000, false, [3, 4].map(i => ({ ...sample!, identity: `catalogue-photo-${i}` })));
+    const s = await realWorkerJobSetup(holdAll.snapshots, { total: 5, now: () => 5_000 });
     const refIds = s.project.documents.map(doc => doc.id);
     useLibraryStore.setState({ projects: [s.project] });
     link.mockReturnValue({ projectId: s.project.id, refId: refIds[2], projectCreatedAt: s.project.createdAt });
-    standInProjectMethodWorkers(s);
+    realProjectMethodWorkers();
     holdAll.on = true;
     const claimed = await s.database.claim('method-job', 'tab', 100_000);
     if (claimed.status !== 'claimed') throw new Error('Missing method job');
