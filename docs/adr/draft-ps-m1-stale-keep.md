@@ -46,6 +46,8 @@ A kept photo could otherwise differ from the look the person now sees under that
 
 ## Not decided here
 
-- Review shows the existing per-photo `stale-look` sentence, which speaks of an earlier version of the editor. A
-  sentence for a changed look belongs to the copy owner.
+- Until the copy owner adds a sentence for a changed look, one photo refused in Review or by hand shows the existing
+  `stale-look` sentence, which speaks of an earlier version of the editor and does not say to use the look again.
+  Keep already names the cause (`onStaleLook`), so the caller can choose that sentence when the cause is
+  `look-changed` and keep today's sentence for `editor-updated`.
 - The hub's "Look out of date" status follows the saved look's own stale flag, not this rule.
