@@ -37,6 +37,10 @@ describe('project button recipes', () => {
     for (const name of classes(styles.BAND_LINE)) expect(name).not.toMatch(/(?:^|:)(?:px|pl|pr|mx)-/);
   });
 
+  it('packs the left-packed band line exactly as the band line, less `justify-between`', () => {
+    expect(classes(styles.BAND_LINE_PACKED)).toEqual(classes(styles.BAND_LINE).filter(name => name !== 'justify-between'));
+  });
+
   it('reserves a label\'s other width from `data-reserve`', () => {
     expect(classes(styles.RESERVE_LABEL)).toEqual(expect.arrayContaining(['inline-grid', 'after:invisible', 'after:h-0', 'after:content-[attr(data-reserve)]']));
   });

@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
-import { GHOST, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
+import { BAND_LINE_PACKED, GHOST, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
 import { REMEMBER_COPY as COPY, type AskAgainOutcome } from './rememberCopy';
 
 export interface AskAgainLineProps {
@@ -13,8 +13,6 @@ export interface AskAgainLineProps {
   readonly onAgain: () => void;
 }
 
-/** `BAND_LINE` without `justify-between`: the line is packed from the left, its button right after the question. */
-const LINE = 'flex min-h-7 min-w-0 items-center gap-x-3 text-[12px] leading-4 text-secondary';
 
 /**
  * Asks whether to use the originals, or leave the photos out, as the person did before. The app never repeats either
@@ -23,7 +21,7 @@ const LINE = 'flex min-h-7 min-w-0 items-center gap-x-3 text-[12px] leading-4 te
 export function AskAgainLine({ outcome, photos, disabled, onAgain }: AskAgainLineProps) {
   const question = useId();
   if (photos <= 0) return null;
-  return <div className={LINE} data-ask-again-line={outcome}>
+  return <div className={BAND_LINE_PACKED} data-ask-again-line={outcome}>
     <p className="min-w-0 truncate tabular-nums" id={question}>{COPY.askAgain(outcome, photos)}</p>
     {/* The same style each action wears in the row above, so the pair reads as the one action offered twice. */}
     <button aria-describedby={question} className={outcome === 'original' ? SECONDARY_LIFTED : GHOST} data-ask-again-control={outcome}

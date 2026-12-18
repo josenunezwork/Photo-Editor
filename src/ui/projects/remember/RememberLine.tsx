@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
 import { ROW_HOVER_CLASS } from '@/ui/primitives/Checkbox';
-import { GHOST } from '@/ui/projects/projectButtonStyles';
+import { BAND_LINE_PACKED, GHOST } from '@/ui/projects/projectButtonStyles';
 import { ProjectLineGlyph } from '@/ui/projects/projectHoldGlyphs';
 import { REMEMBER_COPY as COPY, type RememberChoice } from './rememberCopy';
 
@@ -16,8 +16,6 @@ export interface RememberLineProps {
   readonly onForget: () => void;
 }
 
-/** `BAND_LINE` without `justify-between`: the line is packed from the left, its control right after the sentence. */
-const LINE = 'flex min-h-7 min-w-0 items-center gap-x-3 text-[12px] leading-4 text-secondary';
 
 /**
  * The offer to repeat a choice the person keeps making, as one 28 px row: a sentence that counts their own choices and
@@ -37,7 +35,7 @@ export function RememberLine({ choice, photos, runs, state, onRemember, onForget
   }, [state]);
   const saving = state === 'saving';
   const text = state === 'on' ? COPY.remembered : state === 'failed' ? COPY.failed : COPY.offer(choice, photos, runs);
-  return <div className={LINE} data-remember-line={state}>
+  return <div className={BAND_LINE_PACKED} data-remember-line={state}>
     {/* Only the sentence gives way in a narrow row; the box and Forget keep their width. */}
     <div className="flex min-w-0 items-center gap-1.5">
       {state === 'on' ? <ProjectLineGlyph className="text-success" enter kind="tick" />

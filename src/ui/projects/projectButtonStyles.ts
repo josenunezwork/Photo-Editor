@@ -42,6 +42,8 @@ export const TEXT_LINK = 'focus-ring rounded px-1 text-[11px] font-medium text-p
 
 /** One 28 px line under the band or under a need-you line: sentence left, controls right. The seat it sits in has the side padding; this has none. */
 export const BAND_LINE = 'flex min-h-7 min-w-0 items-center justify-between gap-x-3 text-[12px] leading-4 text-secondary';
+/** `BAND_LINE` packed from the left: the control sits right after the sentence (the remember and ask-again lines). */
+export const BAND_LINE_PACKED = 'flex min-h-7 min-w-0 items-center gap-x-3 text-[12px] leading-4 text-secondary';
 /** The small heading over a section of Details or of the page. The caller adds the margin. */
 export const SECTION_HEADING = 'text-[11px] font-medium uppercase tracking-wide text-secondary';
 /** On the `<span>` that holds a button's label, with `data-reserve` set to the other label it can show: the button is as wide as the wider of the two, so a label swap never moves its neighbours. */
