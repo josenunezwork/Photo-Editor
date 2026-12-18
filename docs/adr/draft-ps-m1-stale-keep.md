@@ -20,6 +20,10 @@ white draft keepable.
    Any other difference refuses.
 3. The refusal applies on both Keep routes: before publication, and again when a prepared Keep that waited behind
    another reaches its turn (the saved look may change while it waits).
+   Known window, accepted: a photo kept by hand, or in Keep All when the lookahead could not be prepared, is checked
+   once, before its photo lock and its full-size render. A look saved during that render does not refuse that photo.
+   Closing it needs a second saved-look read per photo, which Keep's timing budget does not allow; the next photo is
+   checked against the new look.
 4. Keep All from the project page returns how many drafts were refused because the look changed (`earlierLook`)
    and how many because the editor no longer runs their look version (`editorUpdated`), next to how many were kept,
    and accepts an only-these set of ready photos. Keep names the cause of every `stale-look` to its caller
