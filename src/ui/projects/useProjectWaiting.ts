@@ -12,7 +12,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { readLeftAloneByLook, subscribeLeftAlone, withoutLeftAlone } from './catalogue-flow/lookScopeCoverage';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
-import { loadHolds, subscribeHolds } from './projectMethodReviewHolds';
+import { loadHoldsWithAsides, subscribeHolds } from './projectMethodReviewHolds';
 import {
   isProjectReviewWaitingPrioritized,
   projectNewLookPhotos,
@@ -124,7 +124,8 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
     // Holds are saved by Review on this device; a held draft must not read as ready to keep.
     const holdsByJobId = new Map<string, ProjectWaitingHolds>();
     for (const id of itemsByJobId.keys()) {
-      const saved = loadHolds(project, id);
+      const targets = jobs.find(job => job.id === id)?.plan.projectMethod?.targets;
+      const saved = loadHoldsWithAsides(project, id, ordinal => targets?.[ordinal]?.documentRefId);
       if (saved.ok && saved.holds.size) holdsByJobId.set(id, saved.holds);
     }
     // A check the person settled (Use the original, Leave it out, a saved fix) is no longer waiting, as on its tile.

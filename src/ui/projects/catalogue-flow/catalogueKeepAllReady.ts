@@ -6,7 +6,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { deriveProjectMethodRowFreshness, passingOrdinals, projectMethodResultRows } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { projectMethodKeepPorts, withBulkProjectMethodKeepPorts } from '@/ui/projects/project-methods-lazy/projectMethodKeepHost';
 import { projectMethodReviewIsLive } from '@/ui/projects/projectMethodReviewModel';
-import { loadHolds } from '@/ui/projects/projectMethodReviewHolds';
+import { loadHoldsWithAsides } from '@/ui/projects/projectMethodReviewHolds';
 
 export interface CatalogueKeepAllResult {
   readonly requested: number;
@@ -23,7 +23,7 @@ export interface CatalogueKeepAllOutcome extends CatalogueKeepAllResult {
 
 /**
  * Keep All Ready from the project page. It is Review's own Keep All Ready with no Review open: the same ready rows
- * (finished run, not held on this device), the same bulk keep ports and the `ready-only` mode, so every result is
+ * (finished run, not held or set aside on this device), the same bulk keep ports and the `ready-only` mode, so every result is
  * one History command on its photo and Review's Undo and Undo All see nothing different. Returns null when the run
  * is still live or its saved Holds cannot be read, which is when Review's button does nothing either. `onlyOrdinals`
  * narrows the ready rows to those it names; it never adds a row that is not ready or is held. `lookedAtRule` applies
@@ -38,7 +38,7 @@ export async function keepAllReadyOnPage(actions: CanvasActions, project: Librar
   const job = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
   const scope = job?.plan.projectMethod;
   if (!job || !scope || projectMethodReviewIsLive(job)) return null;
-  const saved = loadHolds(project, jobId);
+  const saved = loadHoldsWithAsides(project, jobId, ordinal => scope.targets[ordinal]?.documentRefId);
   if (!saved.ok) return null;
   const rows = deriveProjectMethodRowFreshness(await projectMethodResultRows(automationJobsDatabase, jobId, {
     finishedTargets: scope.targets, project, projectCreatedAt: scope.projectCreatedAt,

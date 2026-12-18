@@ -48,7 +48,7 @@ vi.mock('@/ui/projects/project-methods-lazy/projectMethodKeepHost', () => ({
   withBulkProjectMethodKeepPorts: async (_actions: unknown, run: (ports: ProjectMethodKeepPorts) => Promise<unknown>) => run(page.ports!),
 }));
 vi.mock('@/ui/projects/projectMethodReviewModel', () => ({ projectMethodReviewIsLive: () => false }));
-vi.mock('@/ui/projects/projectMethodReviewHolds', () => ({ loadHolds: () => ({ ok: true, holds: new Map() }) }));
+vi.mock('@/ui/projects/projectMethodReviewHolds', () => ({ loadHoldsWithAsides: () => ({ ok: true, holds: new Map() }) }));
 
 const actions = {} as CanvasActions;
 beforeEach(() => {
