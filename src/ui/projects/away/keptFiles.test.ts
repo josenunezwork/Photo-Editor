@@ -59,7 +59,7 @@ describe('kept files', () => {
 
   it('refuses an absolute path or an id that is not a library id', () => {
     const port = keptFilePort({ id: 'project-1', createdAt: 1, documents: [photo(1)] });
-    port({ path: 'a.jpg', documentId: 'photo-1', output: '/Users/someone/a.png' });
+    port({ path: 'a.jpg', documentId: 'photo-1', output: '/Users/person/a.png' });
     port({ path: 'a.jpg', documentId: 'a/b', output: 'GIMPshop output/a.png' });
     expect(localStorage.getItem(`${KEPT_FILES_KEY_PREFIX}project-1`)).toBeNull();
   });
