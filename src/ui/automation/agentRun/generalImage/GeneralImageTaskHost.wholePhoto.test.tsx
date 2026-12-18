@@ -17,6 +17,19 @@ import { GeneralImageTaskHost } from './GeneralImageTaskHost';
 const REPO_ROOT = process.cwd();
 const SRC_ROOT = join(REPO_ROOT, 'src');
 
+// The Ask set controller's source files. Moving code out of the controller adds the new file here, so a whole-photo
+// approval cannot leave this scan's sight by changing file. Every `useAskSet*` source file in the folder must be
+// listed; a file with another name is listed by hand when code moves into it.
+const ASK_SET_FOLDER = 'src/ui/automation/agentRun/creative/partner';
+const ASK_SET_SOURCE_FILES = ['useAskSetController.ts'];
+
+function askSetSourcePaths(): string[] {
+  const unlisted = readdirSync(join(REPO_ROOT, ASK_SET_FOLDER), { recursive: true, encoding: 'utf8' })
+    .filter(path => /(?:^|\/)useAskSet\w*\.tsx?$/.test(path) && !path.includes('.test.') && !ASK_SET_SOURCE_FILES.includes(path));
+  expect(unlisted, 'useAskSet* files missing from ASK_SET_SOURCE_FILES').toEqual([]);
+  return ASK_SET_SOURCE_FILES.map(file => `${ASK_SET_FOLDER}/${file}`);
+}
+
 function collectProdTsFiles(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
@@ -233,13 +246,15 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
       }
     }
 
-    expect(authorizeCallers.sort()).toEqual([
+    const askSetSources = askSetSourcePaths();
+    expect(authorizeCallers.filter(rel => !askSetSources.includes(rel)).sort()).toEqual([
       'src/automationRuntime/generalImage/generalImageClickScope.ts',
       'src/automationRuntime/generalImage/generalImageFollowupController.ts',
       'src/lib/automation/generalImage/client.ts',
-      'src/ui/automation/agentRun/creative/partner/useAskSetController.ts',
       'src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx',
     ]);
+    // The Ask set authorizes from exactly one of its source files, wherever a split of the controller puts it.
+    expect(authorizeCallers.filter(rel => askSetSources.includes(rel))).toHaveLength(1);
     expect(routeCallers.sort()).toEqual([
       'src/lib/automation/generalImage/client.ts',
     ]);
@@ -259,10 +274,12 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
     const askRuntime = ask('AskSetRuntime.tsx');
     expect(askRuntime).toMatch(/onAuthorizeEngineWholePhoto=\{\(id, question\) => \{ void controller\.authorizeEngineWholePhoto\(id, question\); \}\}/);
     expect([...askRuntime.matchAll(/\bauthorizeEngineWholePhoto\(/g)]).toHaveLength(1);
-    const askController = ask('useAskSetController.ts');
-    expect(askController).toContain("resumeEnginePhoto(tileId, { kind: 'whole-photo', question })");
-    expect([...askController.matchAll(/\bresumeEnginePhoto\b/g)]).toHaveLength(3);
-    expect([...askController.matchAll(/\.authorizeWholePhoto\?\.\(\)/g)]).toHaveLength(1);
+    // Counted across every Ask set source file, so moving a line between them keeps the count and adding one anywhere breaks it.
+    const askSet = askSetSources.map(rel => readFileSync(join(REPO_ROOT, rel), 'utf8'));
+    const countInAskSet = (pattern: RegExp) => askSet.reduce((sum, text) => sum + [...text.matchAll(pattern)].length, 0);
+    expect(askSet.some(text => text.includes("resumeEnginePhoto(tileId, { kind: 'whole-photo', question })"))).toBe(true);
+    expect(countInAskSet(/\bresumeEnginePhoto\b/g)).toBe(3);
+    expect(countInAskSet(/\.authorizeWholePhoto\?\.\(\)/g)).toBe(1);
   });
 
   it('source scan: user-click grants are created ONLY by the whole-photo click handler path and keep-local-program scopes ONLY by createGeneralImageLocalProgramKeepScope', () => {

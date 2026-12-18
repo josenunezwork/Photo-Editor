@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -240,6 +240,11 @@ it('round 15: changeScope while a follow-up renders is refused; the follow-up fi
   expect(hook.result.current.view.tiles.find(tile => tile.id === 'photo-2')!.warmthScore).toBeGreaterThan(before[1]![1] as number);
 });
 
+// The set controller's source files, relative to this folder. Moving code out of the controller adds the new file
+// here, so a lifecycle marker cannot leave this check's sight by changing file. Every `useAskSet*` source file in the
+// folder must be listed; a file with another name is listed by hand when code moves into it.
+const ASK_SET_SOURCE_FILES = ['useAskSetController.ts'];
+
 /**
  * Every set lifecycle path calls the one helper. The paths are found from the source, not listed by hand:
  * any callback that resets reviewRevision, the internal map, the follow-up log or the focus state, plus
@@ -247,9 +252,18 @@ it('round 15: changeScope while a follow-up renders is refused; the follow-up fi
  * its first `await`, and Stop must call it too.
  */
 it('round 8: every path that resets the set, and Stop, goes through beginSetLifecycleEvent', () => {
-  const source = readFileSync(resolve(process.cwd(), 'src/ui/automation/agentRun/creative/partner/useAskSetController.ts'), 'utf8');
-  const callbacks = [...source.matchAll(/\n {2}const (\w+) = useCallback\(/gu)].map(match => ({ name: match[1]!, start: match.index! }));
-  const bodyOf = (index: number) => source.slice(callbacks[index]!.start, callbacks[index + 1]?.start ?? source.length);
+  const folder = resolve(process.cwd(), 'src/ui/automation/agentRun/creative/partner');
+  const unlisted = readdirSync(folder, { recursive: true, encoding: 'utf8' })
+    .filter(path => /(?:^|\/)useAskSet\w*\.tsx?$/u.test(path) && !path.includes('.test.') && !ASK_SET_SOURCE_FILES.includes(path));
+  expect(unlisted, 'useAskSet* files missing from ASK_SET_SOURCE_FILES').toEqual([]);
+  const sources = ASK_SET_SOURCE_FILES.map(file => readFileSync(resolve(folder, file), 'utf8'));
+  // A callback's body runs to the next callback in the same file, or to the end of that file.
+  const callbacks = sources.flatMap(text => {
+    const starts = [...text.matchAll(/\n {2}const (\w+) = useCallback\(/gu)].map(match => ({ name: match[1]!, start: match.index! }));
+    return starts.map((callback, index) => ({ name: callback.name, body: text.slice(callback.start, starts[index + 1]?.start ?? text.length) }));
+  });
+  expect(new Set(callbacks.map(callback => callback.name)).size, 'callback names are unique across the source files').toBe(callbacks.length);
+  const bodyOf = (index: number) => callbacks[index]!.body;
   const markers = [
     /reviewRevisionRef\.current \+= 1/u,
     /internalMapRef\.current\.clear\(\)/u,
@@ -260,9 +274,12 @@ it('round 8: every path that resets the set, and Stop, goes through beginSetLife
   callbacks.forEach((callback, index) => {
     if (markers.some(marker => marker.test(bodyOf(index)))) paths.add(callback.name);
   });
-  // Markers outside any useCallback (an effect, a bare function) would escape this check: there are none.
-  const firstCallback = callbacks[0]!.start;
-  for (const marker of markers) expect(marker.test(source.slice(0, firstCallback)), String(marker)).toBe(false);
+  // Markers outside any useCallback (an effect, a bare function) would escape this check: there are none, in any file.
+  for (const text of sources) {
+    const firstCallback = text.search(/\n {2}const \w+ = useCallback\(/u);
+    const outside = firstCallback < 0 ? text : text.slice(0, firstCallback);
+    for (const marker of markers) expect(marker.test(outside), String(marker)).toBe(false);
+  }
   expect([...paths].sort()).toEqual(['close', 'retire', 'runPreparation', 'stop', 'tearDownReplacedSet']);
   // Round 11: the old set's teardown lives in one function, called from one place: runPreparation's commit point,
   // after its lifecycle moment and after its first read, so a new set stopped before then leaves the old set as it was.
@@ -284,7 +301,7 @@ it('round 8: every path that resets the set, and Stop, goes through beginSetLife
   const prepCallers = callbacks.filter((_, index) => /\brunPreparation\(/u.test(bodyOf(index))).map(callback => callback.name).sort();
   expect(prepCallers.length).toBeGreaterThanOrEqual(2);
   // Round 10: there is no queue and no set generation left to move; the helper stops the running message.
-  expect(source).not.toMatch(/setGenerationRef|followUpQueueRef|queuedSkipSeqsRef/u);
+  for (const text of sources) expect(text).not.toMatch(/setGenerationRef|followUpQueueRef|queuedSkipSeqsRef/u);
 });
 
 // ── Finding 3, round 10: relative skips run at once against the focus as it stands ──
