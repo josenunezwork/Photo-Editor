@@ -1225,7 +1225,7 @@ export function AskExperience(props: AskExperienceProps) {
   // reopened on an old Keep shows no pill; it leaves on its own clock and is not shown again for the same turn.
   const pillSeat = !setReviewOpen && !taskWorkspaceActive && photo !== undefined && presentation === 'column' && view.sourceStatus === 'current';
   const settledKind = !pillSeat || draftOnPhoto || !latestMessage ? null
-    : (kept || undone) && keptUndo ? 'kept' as const : discardedTurn && props.discardedDraft ? 'discarded' as const : null;
+    : (kept && keptUndo?.available || undone) && keptUndo ? 'kept' as const : discardedTurn && props.discardedDraft ? 'discarded' as const : null;
   const settledCandidate = settledKind && latestMessage ? `${latestMessage.id}:${settledKind}` : null;
   if (draftOnPhoto) settleArm.current = { bar: true, key: null };
   else if (settleArm.current.bar && settledCandidate) settleArm.current = { bar: false, key: settledCandidate };
