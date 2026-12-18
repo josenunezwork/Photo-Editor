@@ -39,6 +39,15 @@ describe('CatalogueBand: lines mounted under the row', () => {
     expect(row.compareDocumentPosition(below) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('lines the seat up with the headline row and lets it arrive', () => {
+    render(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={handlers()} below={<p>A line from away</p>} />);
+    const below = screen.getByRole('region').querySelector<HTMLElement>('[data-catalogue-band-below]')!;
+    const classes = below.className.split(' ');
+    expect(classes).toContain('pr-1');
+    expect(classes).not.toContain('pr-3');
+    expect(classes).toContain('mo-reveal');
+  });
+
   it('draws exactly today’s band without them', () => {
     const { container } = render(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={handlers()} />);
     expect(container.querySelector('section')!.outerHTML).toBe(BEFORE_SEATS);

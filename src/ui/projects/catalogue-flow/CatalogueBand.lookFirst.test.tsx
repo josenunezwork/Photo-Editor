@@ -45,11 +45,16 @@ describe('CatalogueBand: Look Through the Rest after a changed spot check', () =
   it('holds both with the page’s reason while it cannot keep', () => {
     const spy = handlers();
     render(<CatalogueBand model={catalogueStage(inputs)} details={{}} primaryDisabledReason={BUSY} handlers={spy} />);
-    for (const button of [document.querySelector<HTMLButtonElement>('[data-catalogue-band-primary="look-through"]')!,
-      document.querySelector<HTMLButtonElement>('[data-catalogue-band-keep-second]')!]) {
-      expect(button.disabled).toBe(true);
-      expect(button.getAttribute('aria-label')).toContain(BUSY);
-    }
+    const look = document.querySelector<HTMLButtonElement>('[data-catalogue-band-primary="look-through"]')!;
+    expect(look.disabled).toBe(true);
+    expect(look.getAttribute('aria-label')).toContain(BUSY);
+    const keep = document.querySelector<HTMLButtonElement>('[data-catalogue-band-keep-second]')!;
+    // The second Keep stays focusable so its tooltip can open; it refuses the click itself.
+    expect(keep.getAttribute('aria-disabled')).toBe('true');
+    expect(keep.hasAttribute('disabled')).toBe(false);
+    expect(keep.getAttribute('aria-label')).toContain(BUSY);
+    fireEvent.click(keep);
+    expect(spy.onKeepReady).not.toHaveBeenCalled();
   });
 
   it('draws one Keep, filled, without the changed spot check', () => {

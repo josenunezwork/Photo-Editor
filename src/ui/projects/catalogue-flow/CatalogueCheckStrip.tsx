@@ -518,7 +518,7 @@ export function CatalogueNeedYou({
       setAside={setAside} onPutBack={onPutBack} onFixSetAsideWithAsk={fixSetAsideWithAsk}
       readyCount={readyCount} renderThumb={renderThumb} renderGroupExtras={extras} />
     <GroupEngineBoardLine projectId={project.id} jobId={jobId} lastSend={lastSend} />
-    {message ? <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2 px-0.5 text-[12px]" data-catalogue-need-you-message="true">
+    {message ? <div className="mo-reveal mt-1.5 flex min-w-0 flex-wrap items-center gap-2 px-0.5 text-[12px]" data-catalogue-need-you-message="true">
       <p aria-atomic="true" className="min-w-0 text-secondary" role={message.alert ? 'alert' : 'status'}>{message.text}</p>
       {last?.length ? <button type="button" className={GHOST} data-catalogue-need-you-undo="true" onClick={undo}>{COPY.needYouUndo}</button> : null}
     </div> : null}
