@@ -2,7 +2,7 @@ import type { ExportPace } from '@/ui/projects/projectBatchExportPace';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedgerCopy';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
-import { PROJECT_METHOD_RUNNING_COPY as RUN_COPY } from '@/ui/projects/project-methods-lazy/projectMethodRunningCopy';
+import { RUN_PACE_COPY as RUN_COPY } from './runPaceCopy';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
 
 /**
