@@ -1583,6 +1583,24 @@ describe('ProjectBatchExportReviewDialog', () => {
       expect(screen.getByRole('button', { name: GAP.leaveOut(2) })).toBeTruthy();
     });
 
+    it('counts a photo retouched by hand as finished: never "No look", and Leave Those N Out keeps it', async () => {
+      const user = userEvent.setup();
+      // p1 has no look of any run but was retouched by hand, so it has an earlier version.
+      const edited = eight.map(entry => entry.id === 'p1' ? { ...entry, versions: [{ id: 'v1' }] } as unknown as LibraryDocumentRef : entry);
+      const onConfirm = vi.fn();
+      render(<ProjectBatchExportReviewDialog documents={edited} scope={scopes.all} lookStates={states} lookStatus="ready"
+        fixedPhotoIds={new Set(['f1'])} initialSettings={settings} scopeOptions={[{ id: 'all', documents: edited }]}
+        onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue" />, { wrapper: TooltipPrimitive.Provider });
+      expect(screen.getByText(GAP.unfinished(2))).toBeTruthy();
+      await user.click(within(gapLine('unfinished')!).getByRole('button', { name: GAP.show }));
+      expect(within(gapLine('unfinished')!).getAllByRole('listitem').map(item => item.textContent)).toEqual(['n1.png', 'r1.png']);
+      await user.click(screen.getByRole('button', { name: GAP.leaveOut(2) }));
+      await user.click(within(gapLine('not-in-export')!).getByRole('button', { name: GAP.show }));
+      expect(document.body.textContent).not.toContain('No look');
+      await user.click(confirm());
+      expect(onConfirm.mock.calls[0]![0].documents.map((entry: LibraryDocumentRef) => entry.id)).toEqual(['k1', 'k2', 'k3', 'p1', 'k4', 'f1']);
+    });
+
     it('calls no photo unfinished when the export reads linked originals, which carry no look at all', async () => {
       const user = userEvent.setup();
       const pair = [{ ...docs[0]!, originalHandle }, docs[1]!];
