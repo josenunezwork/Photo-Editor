@@ -8,7 +8,7 @@ import { commandPublishedForWitness, useEditorStore } from '@/state/editorStore'
 import type { Command } from '@/state/history';
 import { createRasterLayer } from '@/model/Layer';
 import { askKeepReceipt } from './askDocumentConversations';
-import type { AskExperienceProps } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import type { AskExperienceHostProps, AskExperienceProps } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
@@ -252,7 +252,7 @@ describe('Undo of a Keep has its Redo twin, Keep again', () => {
 });
 
 describe('a discarded draft can come back', () => {
-  const hooks = () => ({ onBringBack: effects.props?.discardedDraft?.onBringBack as (() => string | null) | undefined });
+  const hooks = () => ({ onBringBack: (effects.props as AskExperienceHostProps | null)?.discardedDraft?.onBringBack as (() => string | null) | undefined });
 
   it('Discard then Bring back restores the same draft id and writes nothing to History', async () => {
     const { checked, stub } = await draftedTurn();
