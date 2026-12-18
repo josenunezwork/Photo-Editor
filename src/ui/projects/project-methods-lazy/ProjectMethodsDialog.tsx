@@ -684,8 +684,20 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     });
     return () => { live = false; };
   }, [deleting, project.id]);
+  // A newer saved version with other content already makes Keep refuse this version's drafts.
+  const deletingNewestContent = !deleting || !(saved ?? []).some(method => method.methodId === deleting.methodId
+    && method.versions.some(entry => entry.version.version > deleting.version && entry.version.contentDigest !== deleting.contentDigest));
   const deleteNote = deleting && deleteUse !== undefined
-    ? lookVersionDeleteText(deleting.definition.name, deleting.version, deleteUse, LOOK_VERSION_FACTS) : null;
+    ? lookVersionDeleteText(deleting.definition.name, deleting.version, deleteUse, LOOK_VERSION_FACTS, deletingNewestContent) : null;
+  // Delete reads the runs again at the press: a run started while the confirmation was open refuses it.
+  const confirmDelete = (target: GeneralImageMethodVersion) => {
+    void readLookVersionUse(project.id, target.methodId).then(use => {
+      const now = use?.get(target.contentDigest);
+      if (now?.running) { setDeleteUse(now); return undefined; }
+      setDeleting(null);
+      return deleteProjectMethodVersion(project.id, target).then(() => { onLooksChanged?.(); return reload(); });
+    });
+  };
   const [proofSheetMethod, setProofSheetMethod] = useState<SavedProjectMethod | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const exportingLook = useRef(false);
@@ -1984,7 +1996,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     {deleting ? <Dialog description={deleteNote?.text ?? ''} icon={Trash2} onOpenChange={open => { if (!open) setDeleting(null); }} open role="alertdialog" title={COPY.deleteTitle} tone="danger">
       <div className="flex justify-end gap-2 pt-3">
         <button className={CONFIRM_CANCEL_BUTTON_CLASS} onClick={() => setDeleting(null)} type="button">{COPY.cancel}</button>
-        <button className={CONFIRM_DANGER_BUTTON_CLASS} data-project-method-delete-confirm="true" disabled={!deleteNote || deleteNote.blocked} onClick={() => { const target = deleting; setDeleting(null); void deleteProjectMethodVersion(project.id, target).then(() => { onLooksChanged?.(); return reload(); }); }} type="button">{COPY.deleteAction}</button>
+        <button className={CONFIRM_DANGER_BUTTON_CLASS} data-project-method-delete-confirm="true" disabled={!deleteNote || deleteNote.blocked} onClick={() => { confirmDelete(deleting); }} type="button">{COPY.deleteAction}</button>
       </div>
     </Dialog> : null}
     {proofSheetMethod ? (

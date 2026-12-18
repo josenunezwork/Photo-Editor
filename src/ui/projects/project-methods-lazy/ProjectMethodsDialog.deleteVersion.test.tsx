@@ -25,14 +25,17 @@ vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomat
 beforeEach(() => { vi.stubGlobal('crypto', webcrypto); });
 afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); useAutomationJobsStore.setState({ jobs: [] }); });
 
-async function openDelete(use: Promise<ReadonlyMap<string, LookVersionUse> | null>) {
+async function openDelete(use: Promise<ReadonlyMap<string, LookVersionUse> | null>, newerOtherContent = false) {
   const version = await sampleTestVersion();
   const { proof, sources } = await sampleTestProof(version, 5);
   const project: LibraryProject = { id: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1, documents: sources.map(source => ({
     id: source.identity, title: source.identity, width: source.width, height: source.height, layerCount: 1,
     thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: source.identity },
   })) };
-  const method = { methodId: version.methodId, name: version.definition.name, versions: [{ version, proof, stale: false }] };
+  // With `newerOtherContent`, a later saved version of other content follows the one deleted.
+  const newer = { ...version, version: version.version + 1, contentDigest: `${version.contentDigest.slice(0, -1)}${version.contentDigest.endsWith('0') ? '1' : '0'}` };
+  const method = { methodId: version.methodId, name: version.definition.name,
+    versions: newerOtherContent ? [{ version, proof, stale: false }, { version: newer, proof, stale: false }] : [{ version, proof, stale: false }] };
   ports.saved.mockResolvedValue({ methods: [method] });
   ports.coverage.mockReturnValue(new Map());
   ports.remove.mockResolvedValue(undefined);
@@ -42,7 +45,7 @@ async function openDelete(use: Promise<ReadonlyMap<string, LookVersionUse> | nul
   await screen.findByText(method.name);
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   await user.click(await screen.findByRole('menuitem', { name: COPY.versions }));
-  await user.click(await screen.findByRole('button', { name: COPY.deleteVersion }));
+  await user.click((await screen.findAllByRole('button', { name: COPY.deleteVersion }))[0]!);
   const dialog = await screen.findByRole('alertdialog');
   return { user, version, project, dialog, confirm: within(dialog).getByRole('button', { name: COPY.deleteAction }) };
 }
@@ -55,8 +58,9 @@ it('says what was made with the version before Delete is offered, and deletes on
   expect((confirm as HTMLButtonElement).disabled).toBe(true);
   const use = { kept: 2, drafts: 1, running: false };
   answer(new Map([[version.contentDigest, use]]));
-  const expected = lookVersionDeleteText(version.definition.name, version.version, use, LOOK_VERSION_FACTS);
+  const expected = lookVersionDeleteText(version.definition.name, version.version, use, LOOK_VERSION_FACTS, true);
   await waitFor(() => expect(dialog.textContent).toContain(expected.text));
+  expect(dialog.textContent).toContain('can still be kept');
   expect((confirm as HTMLButtonElement).disabled).toBe(false);
   await user.click(confirm);
   await waitFor(() => expect(ports.remove).toHaveBeenCalledWith(project.id, version));
@@ -65,7 +69,7 @@ it('says what was made with the version before Delete is offered, and deletes on
 it('refuses Delete while a run uses the version', async () => {
   const version = await sampleTestVersion();
   const { user, dialog, confirm } = await openDelete(Promise.resolve(new Map([[version.contentDigest, { kept: 0, drafts: 0, running: true }]])));
-  const expected = lookVersionDeleteText(version.definition.name, version.version, { kept: 0, drafts: 0, running: true }, LOOK_VERSION_FACTS);
+  const expected = lookVersionDeleteText(version.definition.name, version.version, { kept: 0, drafts: 0, running: true }, LOOK_VERSION_FACTS, true);
   expect(expected.blocked).toBe(true);
   await waitFor(() => expect(dialog.textContent).toContain(expected.text));
   expect((confirm as HTMLButtonElement).disabled).toBe(true);
@@ -76,8 +80,27 @@ it('refuses Delete while a run uses the version', async () => {
 it('still offers Delete, and says so, when the runs could not be read', async () => {
   const version = await sampleTestVersion();
   const { dialog, confirm } = await openDelete(Promise.resolve(null));
-  await waitFor(() => expect(dialog.textContent).toContain(lookVersionDeleteText(version.definition.name, version.version, null, LOOK_VERSION_FACTS).text));
+  await waitFor(() => expect(dialog.textContent).toContain(lookVersionDeleteText(version.definition.name, version.version, null, LOOK_VERSION_FACTS, true).text));
   expect((confirm as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('says nothing about keeping the drafts when a newer saved version of other content exists', async () => {
+  const version = await sampleTestVersion();
+  const use = { kept: 0, drafts: 3, running: false };
+  const { dialog } = await openDelete(Promise.resolve(new Map([[version.contentDigest, use]])), true);
+  await waitFor(() => expect(dialog.textContent).toContain(lookVersionDeleteText(version.definition.name, version.version, use, LOOK_VERSION_FACTS, false).text));
+  expect(dialog.textContent).not.toContain('can still be kept');
+});
+
+it('reads the runs again at the press and refuses Delete when a run started while the confirmation was open', async () => {
+  const version = await sampleTestVersion();
+  const { user, dialog, confirm } = await openDelete(Promise.resolve(new Map([[version.contentDigest, { kept: 0, drafts: 0, running: false }]])));
+  await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(false));
+  ports.use.mockReturnValue(Promise.resolve(new Map([[version.contentDigest, { kept: 0, drafts: 0, running: true }]])));
+  await user.click(confirm);
+  const blocked = lookVersionDeleteText(version.definition.name, version.version, { kept: 0, drafts: 0, running: true }, LOOK_VERSION_FACTS, true);
+  await waitFor(() => expect(dialog.textContent).toContain(blocked.text));
+  expect(ports.remove).not.toHaveBeenCalled();
 });
 
 it('shows no What It Has Learned list under the saved looks (the Remembered list on the page replaced it)', async () => {
