@@ -2,7 +2,6 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
-import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { keepProjectMethodResults, undoProjectMethodResult, type PreparedProjectMethodKeep, type ProjectMethodKeepPorts,
   type ProjectMethodStaleLookReason } from './projectMethodKeep';
 import { lookWithBackground, tenPhotoKeepProject } from './projectMethodKeepTestFixtures';
@@ -109,6 +108,21 @@ it('keeps all 10 after the saved look was only renamed, including the recipe nam
   expect(await keepProjectMethodResults('run', ordinals, s.ports, undefined, 'ready-only')).toEqual(Array(10).fill('kept'));
 });
 
+it('keeps all 10 after an on-device look was renamed the way the look list renames it', async () => {
+  const { handBuiltMethodVersion, handBuiltSettingsOf } = await import('@/ui/projects/project-methods-lazy/projectMethodHandBuilt');
+  const { successorProjectMethod } = await import('@/ui/projects/project-methods-lazy/projectMethodFlow');
+  const s = await tenPhotoProject();
+  const v1 = await handBuiltMethodVersion({ name: 'Studio', request: 'Frame each product', margin: 0.1, background: '#ffffff',
+    shadow: 'keep', size: { width: 32, height: 32 } });
+  await s.save(v1);
+  const ordinals = await s.run('run', v1, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  // Rename rebuilds the look from its saved settings with the new name, then saves it as the next version.
+  const renamed = await successorProjectMethod(v1, [v1], await handBuiltMethodVersion({ ...handBuiltSettingsOf(v1)!, name: 'Studio grey' }));
+  expect(renamed).toMatchObject({ version: 2, definition: { name: 'Studio grey', artifact: { recipe: { name: 'Studio grey' } } } });
+  await s.save(renamed!);
+  expect(await keepProjectMethodResults('run', ordinals, s.ports, undefined, 'ready-only')).toEqual(Array(10).fill('kept'));
+});
+
 it('refuses only a newer saved version with other content: same content at a higher number, or an older saved version, still keeps', async () => {
   const s = await tenPhotoProject();
   const v1 = await sampleTestVersion();
@@ -123,13 +137,13 @@ it('refuses only a newer saved version with other content: same content at a hig
 it('refuses a prepared Keep that waited behind another while the saved look changed, and publishes nothing for it', async () => {
   const s = await tenPhotoProject();
   const v1 = await sampleTestVersion();
+  await s.save(v1);
   const v2 = await lookWithBackground(v1, '#808080');
   const ordinals = await s.run('run', v1, [0, 1]);
-  let latest: GeneralImageMethodVersion = v1;
   const publish: ProjectMethodKeepPorts['publish'] = async (request, start) => {
     const receipt = await s.publication.publish(request, start);
     // The look is changed and saved while photo 0's Keep is still publishing; photo 1 waits for its turn.
-    latest = v2;
+    await s.save(v2);
     return receipt;
   };
   const admitted: number[] = [];
@@ -145,7 +159,7 @@ it('refuses a prepared Keep that waited behind another while the saved look chan
   });
   const reasons: [number, ProjectMethodStaleLookReason][] = [];
   const outcomes = await keepProjectMethodResults('run', ordinals, { ...s.ports, publish, prepareKeep,
-    publishPrepared: async () => null, currentLookVersion: async () => latest,
+    publishPrepared: async () => null,
     onStaleLook: (ordinal, reason) => reasons.push([ordinal, reason]) }, undefined, 'ready-only');
   expect(admitted).toEqual([0, 1]);
   expect(outcomes).toEqual(['kept', 'stale-look']);
