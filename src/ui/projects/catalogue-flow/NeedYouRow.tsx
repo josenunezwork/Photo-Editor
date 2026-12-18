@@ -31,7 +31,7 @@ export interface NeedYouRowProps<T extends NeedYouPhotoRef = LibraryDocumentRef>
   readonly tileRowClassName?: string;
   /** A 40 px thumbnail for a line. Absent: the line shows label, count and buttons only. */
   readonly renderThumb?: (ref: T) => ReactNode;
-  /** Ready results in this run, for the closing sentence. 0 or absent: no sentence. */
+  /** How many the band's Keep keeps now, for the closing sentence. 0 or absent: no sentence. */
   readonly readyCount?: number;
   /** Results the person set aside, in run order. They are NOT also in `held`. */
   readonly setAside?: readonly T[];

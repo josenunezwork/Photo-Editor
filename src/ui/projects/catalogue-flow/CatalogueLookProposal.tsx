@@ -504,7 +504,10 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   // After a chip change, a result counts only once it was made with the settings shown; until then the previous
   // result stays on screen, dimmed, so the panel never empties.
   const current = !chips.adjusted || chips.fresh;
-  const trialFor = (id: string) => current ? trials.find(trial => trial.refId === id && !previousTrials.includes(id)) : undefined;
+  // A sample refused for enlarging its product while the automatic sizing fix is still to come is retried, so it
+  // shows as waiting for that retry, not as a failure the person must act on.
+  const trialFor = (id: string) => current ? trials.find(trial => trial.refId === id && !previousTrials.includes(id)
+    && !(proposal.sizingFixAhead && trial.enlargementFraming)) : undefined;
   const doneCount = samples.filter(id => trialFor(id)).length;
   const nextId = trialProgress !== null ? samples.find(id => !trialFor(id)) : undefined;
   const tried = chips.adjusted ? authoring.settings : version ? handBuiltSettingsOf(version) : null;
@@ -518,6 +521,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       // Whenever the model downloads, say so: with few photos the look reads as stuck until it is in (a 3-photo project
       // sat on the too-few line with no progress for 50 s).
       : modelDownload ? COPY.downloadingModel(modelDownload)
+      // Without the model the suggestion does nothing until the question above is answered; it says so instead of "Choosing…".
+      : modelReady === false ? COPY.waitingForModel
       : step.kind === 'stuck' ? (step.reason === 'too-few' ? COPY.tooFew(authoring.suggested.length) : step.reason === 'not-tried' ? COPY.changeNotTried
         : chips.adjusted ? COPY.changeLeftChecks(failedCount) : COPY.stuck)
         : step.kind === 'sizing-fix' ? COPY.wideningMargin
@@ -557,7 +562,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         const trial = trialFor(id);
         const previous = !trial && chips.adjusted ? chips.lastShown.get(id) : undefined;
         return <SamplePair key={id} lookKey={lookKey} photo={documentById.get(id)} refId={id} sheen={Boolean(modelDownload)} trial={trial ?? previous} motion={motion}
-          state={trial ? 'done' : id === nextId ? 'trying' : 'waiting'}
+          state={trial ? 'done' : id === nextId || step.kind === 'sizing-fix' ? 'trying' : 'waiting'}
           updating={previous ? (id === nextId ? 'trying' : 'waiting') : null} />;
       })}
       {samples.length === 0 ? [0, 1, 2].map(index => <li aria-hidden="true" className={`grid grid-cols-2 gap-1 ${PAIR}`} key={index}>
@@ -598,7 +603,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           data-catalogue-look-model-bar-fill style={{ transform: `scaleX(${downloaded})` }} />
       </span> : null}
       {nothingToShow || nothingToRun ? null : <button className={`${PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready} onClick={() => void proposal.applyToAll()} type="button">
-        {COPY.applyTo(proposal.runCount, proposal.runCount + leftAloneCount)}
+        {proposal.pressed ? COPY.applyTo(proposal.pressed.run, proposal.pressed.total) : COPY.applyTo(proposal.runCount, proposal.runCount + leftAloneCount)}
       </button>}
       {nothingToShow ? null : inStripLine && leftAloneLineShows(inStripLine) ? <LeftAloneLine {...inStripLine} variant="in-strip" />
         : nothingToRun ? null : <p className="text-[11px] leading-4 text-secondary" data-catalogue-look-proposal-until-kept>{COPY.untilKept}</p>}

@@ -259,4 +259,27 @@ describe('askProjectRestState', () => {
     expect(state.lookRow).toBeNull();
     expect(state.lookChanges).toEqual([]);
   });
+
+  describe('Keep counts the band\'s Keep, from the same stage', () => {
+    // The 42-photo board after Keep Own Size: 29 ready on the page, of which 27 may join Keep N; a spot check was changed.
+    const waiting: ProjectWaiting = { label: '29 ready to keep', readyCount: 29, destination: { kind: 'review', jobId: 'run-9', section: 'ready' } };
+    const board = { ...baseBand, photoCount: 42, waiting, needYou: 10, setAside: 1 };
+    const keepStep = (band: CatalogueStageInputs) => askProjectRestState({ band }).steps.find(step => step.kind === 'keep-ready');
+    it('names Keep 27 beside Look Through the Rest, as the band does, and says 29 ready', () => {
+      const band = { ...board, lookFirst: true, run: { ready: 29, held: 10, stopping: false, measured: 29, keepable: 27 } };
+      expect(catalogueStage(band).primary).toMatchObject({ kind: 'look-through', keep: { count: 27 } });
+      expect(keepStep(band)).toMatchObject({ count: 27, label: 'Keep 27', jobId: 'run-9' });
+      expect(askProjectRestState({ band }).sentence).toContain('29 ready');
+    });
+    it('offers no Keep when the band offers none: the ready ones all wait for a spot check', () => {
+      const band = { ...board, run: { ready: 2, held: 10, stopping: false, measured: 2, keepable: 0 } };
+      expect(catalogueStage(band).primary).toBeUndefined();
+      expect(keepStep(band)).toBeUndefined();
+    });
+    it('names the band\'s capped count when Keep leads', () => {
+      const band = { ...board, run: { ready: 29, held: 10, stopping: false, measured: 29, keepable: 27 } };
+      expect(keepStep(band)).toMatchObject({ count: 27, label: 'Keep 27' });
+      expect(askProjectRestState({ band }).sentence).toContain('29 ready');
+    });
+  });
 });

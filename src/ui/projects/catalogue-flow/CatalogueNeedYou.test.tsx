@@ -147,3 +147,16 @@ it('passes thumbnails and a reason\'s extras through to its line', async () => {
   expect(within(await group('overlay-text')).getByTestId('extra-below')).toBeTruthy();
   expect(within(edge).queryByTestId('extra-below')).toBeNull();
 });
+
+it('after Use Originals takes the last photos off the row, still says what it did and its Undo takes them back', async () => {
+  const view = render(<CatalogueNeedYou project={project} jobId={JOB} held={[project.documents[1]!]} runOrdinal={id => Number(id.slice(1))}
+    renderTile={ref => <span>{ref.title}</span>} onOpenInAsk={vi.fn(() => true)} />);
+  await userEvent.click(within(await group('overlay-text')).getByRole('button', { name: 'Use Originals (1)' }));
+  // The page then draws the row with no photo: the decision took its only one.
+  view.rerender(<CatalogueNeedYou project={project} jobId={JOB} held={[]} runOrdinal={id => Number(id.slice(1))}
+    renderTile={ref => <span>{ref.title}</span>} onOpenInAsk={vi.fn(() => true)} />);
+  expect(document.querySelector('[data-need-you-row]')).toBeNull();
+  expect(document.querySelector('[data-catalogue-need-you-message]')?.textContent).toMatch(/^1 set to .*\.Undo$/);
+  await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  expect(stored()).toEqual([]);
+});

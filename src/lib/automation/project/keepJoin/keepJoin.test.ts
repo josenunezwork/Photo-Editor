@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { RecordEventType, RecordEventV1 } from '@/lib/automation/project/record/recordEvents';
-import { EVENT_EXAMPLES, H, PROJECT, testEvidence } from '@/lib/automation/project/record/recordTestFixtures';
+import { EVENT_EXAMPLES, H, PROJECT, testEvidence, testVerifier } from '@/lib/automation/project/record/recordTestFixtures';
 import type { RecordRead } from '@/lib/automation/project/record/projectRecordDb';
 import type { ResultEvidenceV1 } from '@/lib/automation/project/record/resultEvidence';
 import {
@@ -181,6 +181,33 @@ describe('readKeepJoin', () => {
       .toEqual({ status: 'ready', join: new Set([0]), openEach: new Set([1]), held: new Set() });
     const failing = async () => { throw new Error('closed'); };
     expect(await readKeepJoin(fakeDb({}), PROJECT, 'job-1', failing)).toEqual({ status: 'no-record' });
+  });
+});
+
+describe('a result a person made again: Keep Own Size', () => {
+  // As catch-up writes it: the draft row of the failed check, with no picture and the enlargement guard failed. Rows
+  // are written once, so it stays after Keep Own Size makes a passing draft at full size (which writes no row).
+  const failedCheck = (ordinal: number) => row(ordinal, { outputDigest: null,
+    verifiers: [testVerifier({ id: 'enlargement', role: 'guard', status: 'fail', value: 2.4, unit: 'ratio', limit: { min: null, max: 1.5 }, reason: 'source-enlargement-required' })] });
+  const item = (ordinal: number, receipt: object) => ({ ordinal, methodResult: { executionJson: JSON.stringify(receipt) } });
+  const ownSize = (ordinal: number, extra: object = {}) => item(ordinal, { checks: [], failures: [], outputPixelDigest: H('f'), ...extra });
+  const page = { id: PROJECT.projectId, createdAt: PROJECT.projectCreatedAt };
+
+  it('lets the own-size draft join every bulk keep, as the ready draft beside it does', async () => {
+    const db = fakeDb({ 'job-1': [row(0), failedCheck(1), failedCheck(2)] });
+    const items = async () => [item(0, { checks: [], failures: [], outputPixelDigest: H('d') }), ownSize(1), ownSize(2)];
+    expect(await keepJoinOrdinals(page, 'job-1', [0, 1, 2], { record: () => db, listItems: items })).toEqual([0, 1, 2]);
+    expect(await readKeepJoin(db, PROJECT, 'job-1', items)).toEqual({ status: 'ready', join: new Set([0, 1, 2]), openEach: new Set(), held: new Set() });
+  });
+  it('still holds one the item says is failed, keeps a set-aside one out, and opens an engine-written one each', async () => {
+    const setAside = { ...EVENT_EXAMPLES['result-set-aside'], seq: ++seq, resultId: 'method:job-1:2' } as RecordEventV1;
+    const db = fakeDb({ 'job-1': [failedCheck(0), failedCheck(1), failedCheck(2)] }, { 'result-set-aside': [setAside] });
+    const items = async () => [ownSize(0, { failures: ['tone-clipping'] }), ownSize(1, { appliedCapabilities: [{ capabilityId: 'cap-1' }] }), ownSize(2)];
+    expect(await readKeepJoin(db, PROJECT, 'job-1', items)).toEqual({ status: 'ready', join: new Set(), openEach: new Set([1]), held: new Set([0, 2]) });
+  });
+  it('without the stored items the record decides, as before', async () => {
+    const db = fakeDb({ 'job-1': [failedCheck(1)] });
+    expect(await readKeepJoin(db, PROJECT, 'job-1')).toEqual({ status: 'ready', join: new Set(), openEach: new Set(), held: new Set([1]) });
   });
 });
 

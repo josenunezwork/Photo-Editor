@@ -70,11 +70,29 @@ export function setAsideResultIds(events: readonly RecordEventV1[]): ReadonlySet
   return out;
 }
 
-/** For one run. Uses the full-size row of an ordinal when there is one, else the draft row. An ordinal with no readable row is in neither set. */
-export function keepJoinOf(jobId: string, evidence: readonly ResultEvidenceV1[], looks: SampleLooksByStep, setAside: ReadonlySet<string>): KeepJoin {
+/** What an ordinal's stored item holds now, read from its result receipt (`currentResults`). */
+export interface CurrentResult {
+  /** The receipt's picture digest; the record's draft row carries the same digest for the same result. */
+  readonly outputDigest: string;
+  readonly failed: boolean;
+  /** The receipt names an engine-written part that acted. */
+  readonly acted: boolean;
+}
+
+/**
+ * For one run. Uses the full-size row of an ordinal when there is one, else the draft row. An ordinal with no readable row is in neither set.
+ * `current`, when given, is what each stored item holds now. Rows are written once, so a result a person's choice made
+ * again (Keep Own Size, Smaller Result) still has the rows of the check it failed; an ordinal whose draft row names
+ * another picture than its item holds is decided from the item's receipt instead: an engine-written part waits to be
+ * opened, a failed check is held, anything else is a computed result and joins unless set aside.
+ */
+export function keepJoinOf(jobId: string, evidence: readonly ResultEvidenceV1[], looks: SampleLooksByStep, setAside: ReadonlySet<string>,
+  current?: ReadonlyMap<number, CurrentResult>): KeepJoin {
   const byOrdinal = new Map<number, ResultEvidenceV1>();
+  const drafts = new Map<number, ResultEvidenceV1>();
   for (const row of evidence) {
     if (row.jobId !== jobId || row.ordinal === null) continue;
+    if (row.stage === 'draft') drafts.set(row.ordinal, row);
     const held = byOrdinal.get(row.ordinal);
     if (!held || (held.stage === 'draft' && row.stage === 'full-size')) byOrdinal.set(row.ordinal, row);
   }
@@ -82,6 +100,14 @@ export function keepJoinOf(jobId: string, evidence: readonly ResultEvidenceV1[],
   const openEach = new Set<number>();
   const held = new Set<number>();
   for (const [ordinal, row] of byOrdinal) {
+    const now = current?.get(ordinal);
+    const draft = drafts.get(ordinal);
+    if (now && draft && draft.outputDigest !== now.outputDigest) {
+      if (setAside.has(row.resultId) || now.failed) held.add(ordinal);
+      else if (now.acted) openEach.add(ordinal);
+      else join.add(ordinal);
+      continue;
+    }
     if (mayJoinSetKeep(row, { setAside: setAside.has(row.resultId), stale: null, sampleLooksByStep: looks })) join.add(ordinal);
     else if (row.resultClass !== 'computed') openEach.add(ordinal);
     else held.add(ordinal);
@@ -95,18 +121,38 @@ export interface KeepJoinItemLike {
   readonly methodResult?: { readonly executionJson: string };
 }
 
+type ReceiptLike = { readonly appliedCapabilities?: unknown; readonly outputPixelDigest?: unknown; readonly failures?: unknown };
+
+function receiptOf(item: KeepJoinItemLike): ReceiptLike | null {
+  const json = item.methodResult?.executionJson;
+  if (!json) return null;
+  try {
+    const receipt: unknown = JSON.parse(json);
+    return receipt && typeof receipt === 'object' ? receipt as ReceiptLike : null;
+  } catch { return null; /* An unreadable receipt names nothing. */ }
+}
+
+const namesEnginePart = (receipt: ReceiptLike) => Array.isArray(receipt.appliedCapabilities) && receipt.appliedCapabilities.some(entry =>
+  entry && typeof entry === 'object' && typeof (entry as { capabilityId?: unknown }).capabilityId === 'string');
+
 /** Ordinals whose stored receipt names an engine-written part that acted (`appliedCapabilities`). Unparseable receipts name none. */
 export function engineWrittenOrdinals(items: readonly KeepJoinItemLike[]): ReadonlySet<number> {
   const out = new Set<number>();
   for (const item of items) {
-    const json = item.methodResult?.executionJson;
-    if (!json) continue;
-    try {
-      const receipt: unknown = JSON.parse(json);
-      const applied = receipt && typeof receipt === 'object' ? (receipt as { appliedCapabilities?: unknown }).appliedCapabilities : undefined;
-      if (Array.isArray(applied) && applied.some(entry => entry && typeof entry === 'object'
-        && typeof (entry as { capabilityId?: unknown }).capabilityId === 'string')) out.add(item.ordinal);
-    } catch { /* An unreadable receipt names no part. */ }
+    const receipt = receiptOf(item);
+    if (receipt && namesEnginePart(receipt)) out.add(item.ordinal);
+  }
+  return out;
+}
+
+/** What each stored item holds now, for items whose receipt names its picture by a digest; the rest are left to the record. */
+export function currentResults(items: readonly KeepJoinItemLike[]): ReadonlyMap<number, CurrentResult> {
+  const out = new Map<number, CurrentResult>();
+  for (const item of items) {
+    const receipt = receiptOf(item);
+    const digest = receipt?.outputPixelDigest;
+    if (!receipt || typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) continue;
+    out.set(item.ordinal, { outputDigest: digest, failed: Array.isArray(receipt.failures) && receipt.failures.length > 0, acted: namesEnginePart(receipt) });
   }
   return out;
 }
@@ -144,15 +190,13 @@ export async function readKeepJoin(
   db: Pick<ProjectRecordDb, 'readResultEvidenceOfJob' | 'readEventsOfType'>, project: ProjectKeyV1, jobId: string,
   listItems?: () => Promise<readonly KeepJoinItemLike[]>,
 ): Promise<KeepJoinRead> {
-  const fromItems = async (): Promise<ReadonlySet<number>> => {
-    if (!listItems) return new Set();
-    try { return engineWrittenOrdinals(await listItems()); } catch { return new Set(); }
-  };
+  let items: readonly KeepJoinItemLike[] = [];
+  try { items = listItems ? await listItems() : []; } catch { items = []; }
   let answer: KeepJoin | null = null;
   try {
-    answer = await readFromRecord(db, project, jobId);
+    answer = await readFromRecord(db, project, jobId, currentResults(items));
   } catch { answer = null; }
-  const engineWritten = await fromItems();
+  const engineWritten = engineWrittenOrdinals(items);
   if (!answer) return engineWritten.size > 0 ? { status: 'no-record', openEach: engineWritten } : { status: 'no-record' };
   const known = new Set([...answer.join, ...answer.openEach, ...answer.held]);
   const openEach = new Set([...answer.openEach, ...[...engineWritten].filter(ordinal => !known.has(ordinal))]);
@@ -160,7 +204,7 @@ export async function readKeepJoin(
 }
 
 async function readFromRecord(db: Pick<ProjectRecordDb, 'readResultEvidenceOfJob' | 'readEventsOfType'>, project: ProjectKeyV1,
-  jobId: string): Promise<KeepJoin | null> {
+  jobId: string, current: ReadonlyMap<number, CurrentResult>): Promise<KeepJoin | null> {
   const own = await db.readResultEvidenceOfJob(jobId);
   const rows = own.rows.filter(ofProject(project));
   if (rows.length === 0 || own.truncated || own.unreadable > 0) return null;
@@ -178,7 +222,7 @@ async function readFromRecord(db: Pick<ProjectRecordDb, 'readResultEvidenceOfJob
   const otherRows = await Promise.all(others.map(run => db.readResultEvidenceOfJob(run)
     .then(read => read.rows.filter(ofProject(project)), () => [] as ResultEvidenceV1[])));
   const looks = sampleLooksByStep([...rows, ...otherRows.flat()], looked);
-  return keepJoinOf(jobId, rows, looks, setAsideResultIds([...setAside, ...putBack]));
+  return keepJoinOf(jobId, rows, looks, setAsideResultIds([...setAside, ...putBack]), current);
 }
 
 /** Where `keepJoinOrdinals` reads from; the defaults are the device's project record and stored run items. */

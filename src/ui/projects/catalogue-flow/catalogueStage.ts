@@ -105,6 +105,8 @@ export interface CatalogueStageInputs {
   readonly cullWaiting: ProjectWaiting | null;
   /** Photos kept with a look. */
   readonly withLook: number;
+  /** How many photos the band's Export sends (kept ones and ones left alone); Ask's Export names the same. Absent: `withLook`. */
+  readonly exportCount?: number;
   /** The newest export receipt on this device; `changed` is null while the ledger is unread. */
   readonly delivery: { readonly when: string; readonly summary: string; readonly changed: number | null } | null;
   readonly canChooseLook: boolean;
@@ -180,7 +182,7 @@ function waitingTone(waiting: ProjectWaiting): CatalogueTone {
 const COUNT_IN_LABEL = /(\d+)\s+of\s+(\d+)/;
 
 /** Stages in which a run's results are on the page, or were just kept: Details may lead with the run's own sections. */
-const RUN_SUMMARY_STAGES: ReadonlySet<CatalogueStageName> = new Set(['ready', 'keeping', 'settled', 'delivered']);
+const RUN_SUMMARY_STAGES: ReadonlySet<CatalogueStageName> = new Set(['ready', 'keeping', 'checking', 'settled', 'delivered']);
 
 /**
  * The split a live run shows: the page's own counts, else the label's count with the pinned photos as held and no
@@ -286,7 +288,8 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       return result('ready', inputs.resultsHeadline
         ? inputs.resultsHeadline({ line, ready: measuring ? measuring.drafts : ready, measured: measuring ? measuring.measured : null, setAside, needYou })
         : line, waitingTone(waiting), keepReady ?? undefined,
-      [run?.checkedWhenKept ? `${COPY.nothingChangedYet} · ${COPY.checkedWhenKept}` : COPY.nothingChangedYet,
+      // "Nothing changed yet" only while no photo of the project is kept: after a Keep it would be untrue.
+      [withLook > 0 ? null : COPY.nothingChangedYet, run?.checkedWhenKept ? COPY.checkedWhenKept : null,
         run?.spotCheck ? KEEP_JOIN_COPY.spotCheck(run.spotCheck) : null].filter(Boolean).join(' · '));
     }
     const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'
@@ -296,10 +299,15 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     // A finished, clean export is the news until it is dismissed: its line leads, and the waiting item (its action
     // unchanged) follows as the secondary line, so the person sees the export landed and what is still left.
     const exported = exportRun && !exportRun.problem;
+    // Checks left after a Keep, pinned on the grid: the line names them as the row's heading does, and keeps the kept count.
+    const pinnedChecks = waitingStage(waiting) === 'checking' && (inputs.needYou ?? 0) > 0 ? inputs.needYou! : 0;
     return exported
       ? result(waitingStage(waiting), exportRun.label || COPY.exportFinished, waitingTone(waiting), primary, waiting.label)
-      : result(waitingStage(waiting), pageCounts && ready === 0 ? RESULT_GRID_COPY.needYou(inputs.needYou ?? run.held) : waiting.label, waitingTone(waiting), primary,
-        secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);
+      : pinnedChecks > 0
+        ? result('checking', RESULT_GRID_COPY.needYou(pinnedChecks), waitingTone(waiting), primary,
+          secondaryWaiting?.label ?? left ?? importNote ?? (withLook > 0 ? COPY.settled(withLook) : deliveryNote(delivery)), checks)
+        : result(waitingStage(waiting), pageCounts && ready === 0 ? RESULT_GRID_COPY.needYou(inputs.needYou ?? run.held) : waiting.label, waitingTone(waiting), primary,
+          secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);
   }
   if (exportRun?.problem) {
     return result('export-problem', COPY.exportProblem, 'attention', { kind: 'export', label: COPY.exportPhotos },

@@ -975,6 +975,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askResults, remembered.touchedRefIds]);
   const gridDocuments = resultGrid?.order ?? visibleDocuments;
   const resultPinned = resultGrid?.pinned ?? NO_DOCUMENTS;
+  // Once the need-you row has shown for a run it stays mounted for that run: its sentence and Undo for the last
+  // decision (Use Originals, Leave Out) must outlive the photos that decision took off the row.
+  const [needYouRunShown, setNeedYouRunShown] = useState<string | null>(null);
+  useEffect(() => { if (resultRunId && resultPinned.length > 0) setNeedYouRunShown(resultRunId); }, [resultRunId, resultPinned.length]);
+  const needYouMounted = resultPinned.length > 0 || (resultRunId !== null && needYouRunShown === resultRunId);
   // The results to look at first: the record's first-row policy picks them from the run; the page only draws them.
   const visibleById = useMemo(() => new Map(visibleDocuments.map(ref => [ref.id, ref])), [visibleDocuments]);
   const firstRow = useFirstRow({
@@ -2552,11 +2557,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (!view.changedResultIds.some(id => asideResults.has(id))) return false;
     return resultRunTargetIds.some((id, ordinal) => photoResolvedStates.get(id) === 'ready' && !view.lookedResultIds.has(resultIdOf(ordinal)));
   }, [spotChecks.view, resultRunId, firstRow.plan, setAside.count, setAside.ids, resultRunTargetIds, photoResolvedStates]);
+  // What the band's one-click Export sends, kept photos and photos left alone alike: the band and Ask both name this count.
+  const deliverableExport = useMemo(() => withoutCulledRejects(projectDeliverableDocuments(exportableProjectDocuments, photoLookStates)),
+    [exportableProjectDocuments, photoLookStates]);
   const stageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {
       ready: runReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel',
-      ...(runJob.batchSummary ? { done: runJob.batchSummary.processed, total: runJob.batchSummary.total } : {}),
+      // `completed` is every photo the run has finished; `processed` leaves out the ones that need the person.
+      ...(runJob.batchSummary ? { done: runJob.batchSummary.completed, total: runJob.batchSummary.total } : {}),
     } : measuredRun,
     ...(leftAloneCount > 0 ? { leftAlone: leftAloneCount } : {}),
     ...(runDetails ? { runSummary: true as const } : {}),
@@ -2581,6 +2590,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     secondaryWaiting: waiting ? secondaryWaiting : null,
     cullWaiting,
     withLook: [...photoLookStates.values()].filter(state => state === 'kept').length,
+    exportCount: deliverableExport.documents.length,
     delivery: hasPhotos && delivery ? {
       when: formatRecentRelativeTime(delivery.receipt.at),
       summary: projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status),
@@ -2687,10 +2697,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const quickExportKind = stageModel.stage !== 'export-problem'
     && (stageModel.primary?.kind === 'export' || stageModel.primary?.kind === 'export-changed') ? stageModel.primary.kind : null;
   const quickExportCode = useCatalogueQuickExport(quickExportKind !== null);
-  const quickExportRejects = useMemo(() => {
-    if (quickExportKind !== 'export') return null;
-    return withoutCulledRejects(projectDeliverableDocuments(exportableProjectDocuments, photoLookStates));
-  }, [exportableProjectDocuments, photoLookStates, quickExportKind]);
+  const quickExportRejects = quickExportKind === 'export' ? deliverableExport : null;
   const quickExportDocuments = useMemo(() => {
     if (quickExportRejects) return quickExportRejects.documents;
     const changedIds = quickExportKind === 'export-changed' && delivery?.changed ? new Set(delivery.changed.map(ref => ref.id)) : null;
@@ -3983,13 +3990,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           />
         </Suspense>
       ) : (<>
-        {resultPinned.length > 0 ? (() => {
+        {needYouMounted ? (() => {
           const plainRow = <ProjectResultPinnedRow count={resultPinned.length} columns={`repeat(auto-fill,minmax(${grid.size.width}px,1fr))`}
             pinned={resultPinned.map(ref => renderGridTile(ref, true))} />;
           // Grouped by reason with each group's decisions once its chunk is in; the plain row holds the place until then.
-          return resultRunId ? <Suspense fallback={plainRow}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned}
+          return resultRunId ? <Suspense fallback={resultPinned.length > 0 ? plainRow : null}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned}
             runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
-            setAside={setAside.refs} onPutBack={refs => setAside.putBack(refs)} readyCount={readyOrdinals.length}
+            setAside={setAside.refs} onPutBack={refs => setAside.putBack(refs)} readyCount={bandKeepCount(stageModel.primary)}
             renderThumb={ref => <Suspense fallback={null}><NeedYouThumb photo={ref} /></Suspense>}
             onChoicesRecorded={remembered.refresh} secondLine={needYouSecondLine}
             renderTile={ref => <div style={{ width: grid.size.width }}>{renderGridTile(ref, true)}</div>} /></Suspense> : plainRow;

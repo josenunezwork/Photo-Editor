@@ -580,3 +580,33 @@ it('stops counting a check the person settled themselves, as its tile already sa
   const done = new Map([['run', rows('kept', 'skipped', 'skipped', 'skipped', 'kept')]]);
   expect(selectProjectWaitingReview([job], done, undefined, undefined, undefined, new Set(['1', '2', '3'])).waiting).toBeNull();
 });
+
+describe('a look applied again over kept photos (the browser look\'s H4)', () => {
+  // Six photos kept by the first run (each now on the head its Keep published), then the look applied to all six again.
+  const documents = Array.from({ length: 6 }, (_, index) => reviewPhoto(`p${index.toString()}`, `kept-${index.toString()}`));
+  const project = { id: 'project', createdAt: 1, name: 'Sample products', updatedAt: 1, documents };
+  const first = { ...finishedRun('first', 2, documents.map(ref => reviewPhoto(ref.id, `original-${ref.id}`))),
+    plan: { ...finishedRun('first', 2, documents).plan, kind: 'project-method-v1', target: { kind: 'project', projectId: project.id } } } as AutomationJobRecord;
+  const again = { ...finishedRun('again', 3, documents),
+    plan: { ...finishedRun('again', 3, documents).plan, kind: 'project-method-v1', target: { kind: 'project', projectId: project.id } } } as AutomationJobRecord;
+  const keptItems = documents.map((ref, ordinal) => ({ ...rows('kept')[0]!, ordinal, documentRefId: ref.id,
+    methodKeep: { state: 'kept', operationId: `op-${ordinal.toString()}`,
+      publication: { headTileDocumentId: `kept-${ordinal.toString()}`, documentRevision: 1 } } } as unknown as AutomationJobItem));
+  const items = new Map([[first.id, keptItems], [again.id, readyItems(documents)]]);
+
+  it('says what the project page says: nothing ready to keep, as every photo reads Kept there', async () => {
+    const database = { list: async () => ({ jobs: [first, again], corruptCount: 0 }),
+      listItems: async (jobId: string) => ({ items: items.get(jobId) ?? [], corruptCount: 0 }) };
+    const page = await readProjectPhotoLookStates(project, database);
+    expect([...page.values()]).toEqual(Array(6).fill('kept'));
+    const hub = selectProjectWaitingReview([first, again], items, undefined, { documents });
+    expect(hub.waiting?.label).not.toBe(COPY.ready(6));
+    expect(hub.waiting?.readyCount ?? 0).toBe(0);
+  });
+  it('still counts a draft over a photo whose Keep was later replaced by a new head', () => {
+    const moved = documents.map((ref, index) => index === 0 ? reviewPhoto(ref.id, 'edited-0') : ref);
+    const hub = selectProjectWaitingReview([first, { ...again, plan: { ...again.plan, projectMethod: finishedRun('again', 3, moved).plan.projectMethod } }],
+      items, undefined, { documents: moved });
+    expect(hub.waiting).toMatchObject({ label: COPY.ready(1), readyCount: 1 });
+  });
+});

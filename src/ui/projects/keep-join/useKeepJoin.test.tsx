@@ -55,6 +55,16 @@ describe('useKeepJoin', () => {
     await waitFor(() => expect(mocks.calls).toHaveLength(3), { timeout: KEEP_JOIN_REREAD_MS + 1_500 });
   });
 
+  it('reads again as soon as a Put Back (or Not This One) row is written, not seconds later', async () => {
+    const { useKeepJoin } = await import('./useKeepJoin');
+    const { putResultBack } = await import('@/ui/projects/first-row/setAside');
+    renderHook(() => useKeepJoin(project, 'job-1'));
+    await waitFor(() => expect(mocks.calls).toHaveLength(1));
+    putResultBack({ setHold: () => true, record: async () => true },
+      { project: { id: project.id, createdAt: project.createdAt }, jobId: 'job-1', ordinal: 0, documentRefId: 'p0' });
+    await waitFor(() => expect(mocks.calls).toHaveLength(2), { timeout: 500 });
+  });
+
   it('stays no-record for no run and reads nothing', async () => {
     const { useKeepJoin } = await import('./useKeepJoin');
     const { result } = renderHook(() => useKeepJoin(project, null));
