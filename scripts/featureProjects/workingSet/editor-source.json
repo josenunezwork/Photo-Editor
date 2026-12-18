@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f4c5ee2893fa4005b5059dbeaef5a34a9713ec6e",
-  "editorRevision": "f4c5ee2893fa4005b5059dbeaef5a34a9713ec6e",
+  "qualifiedBase": "be8f5e290729cb1c4d93aa15700ff97795e6022f",
+  "editorRevision": "be8f5e290729cb1c4d93aa15700ff97795e6022f",
   "files": [
     {
       "path": "index.html",
@@ -6031,8 +6031,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "39e7c0bccfebb022a69663b1be0801f1ed1cbbc9f456a95edaf2d7a6e87b489d",
-      "bytes": 20062
+      "sha256": "e9fbd75d72debffe162e4661575bc9a5821c32de6a56e6f1995f9d5b6628d60e",
+      "bytes": 20115
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
@@ -10841,8 +10841,13 @@
     },
     {
       "path": "src/lib/segmentation/salientObjectModel.ts",
-      "sha256": "aa8701eca5d5be3bd061f45811d5088650ebbb94709a800ffa3e1a569b683b3a",
-      "bytes": 5197
+      "sha256": "00e852a429ffb7286a8a5f36372f8736bd8be461eacdda2a283ca67d61be2f69",
+      "bytes": 5285
+    },
+    {
+      "path": "src/lib/segmentation/salientObjectModelFacts.ts",
+      "sha256": "8c4eeaee7cf061254f491ab9551b1374d84a2d6c11793d7e6b3cb071378e7289",
+      "bytes": 438
     },
     {
       "path": "src/lib/segmentation/sam2MaskSelection.ts",
@@ -19321,8 +19326,8 @@
     },
     {
       "path": "src/ui/projects/away/ObjectModelAskLine.tsx",
-      "sha256": "5083afa6bd84f555ca38c949495807e2b2a658d5ce4364e4b5bbcd022800f8d9",
-      "bytes": 3383
+      "sha256": "e4b0167870b67fc6fe76809786d879b384dd92a182092f525b6a0917efbeb43b",
+      "bytes": 3389
     },
     {
       "path": "src/ui/projects/away/ReshotQuestion.tsx",
@@ -19351,8 +19356,8 @@
     },
     {
       "path": "src/ui/projects/away/objectModelAsk.ts",
-      "sha256": "0b109f1ad54da47f2987a9f91f280b6ddb8a47b7d33a6feb4543608aea6aefef",
-      "bytes": 7930
+      "sha256": "a591fcc3397b67ccfaf12770ead99441ff082a973c5f011f99f4e4dc389cdbc5",
+      "bytes": 8132
     },
     {
       "path": "src/ui/projects/away/objectModelAskCopy.ts",
@@ -21536,8 +21541,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "34d8b16a8477b2e521984c849136f240e8c78212f17554802b7a93dd651b744a",
-      "bytes": 199361
+      "sha256": "b736dab2e794fbd4b79796cfd23951bde0360c9b745899d7d8cd83dfab2f24e8",
+      "bytes": 199866
     }
   ]
 }
