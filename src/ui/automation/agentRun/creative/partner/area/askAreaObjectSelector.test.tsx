@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { preloadAskMarkMenu } from '@/ui/automation/agentRun/creative/partner/area/AskAreaComposerBar';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadAskMarkMenu()]));
 
 // The quick pick (today's pick) and the on-device selector's lazy module are both stand-ins: this file covers only
 // which one answers a mark, and what the composer shows meanwhile.
@@ -159,7 +163,7 @@ describe('Ask Point and Brush marks on the on-device object selector', () => {
     expect(runPointObjectWorker).toHaveBeenCalledOnce();
   });
 
-  it('hovering Point or arming it starts the open revision’s quick-pick matte; a photo merely shown starts nothing', async () => {
+  it('hovering Brush or arming Point starts the open revision’s quick-pick matte; a photo merely shown starts nothing', async () => {
     // The composer's tools read the real navigator (their shortcut labels); the quick pick needs no WebGPU.
     vi.unstubAllGlobals();
     vi.stubGlobal('Worker', class {});
@@ -172,7 +176,8 @@ describe('Ask Point and Brush marks on the on-device object selector', () => {
     expect(preparePointObjectWorker).not.toHaveBeenCalled();
     expect(warmPointObjectWorker).not.toHaveBeenCalled();
 
-    fireEvent.pointerEnter(document.querySelector('[data-ask-area-tool="point"]')!);
+    // Brush is the composer's one area tool now; Point is armed by its chord, not a button.
+    fireEvent.pointerEnter(document.querySelector('[data-ask-area-tool="brush"]')!);
     await waitFor(() => expect(preparePointObjectWorker).toHaveBeenCalledOnce());
     const [hovered, read] = preparePointObjectWorker.mock.calls[0]!;
     expect(hovered).toMatchObject(expected);

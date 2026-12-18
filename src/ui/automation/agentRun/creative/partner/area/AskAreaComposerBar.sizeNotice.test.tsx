@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskAreaComposerBar } from './AskAreaComposerBar';
@@ -10,6 +10,10 @@ import { TooltipProvider } from '@/ui/primitives';
 import { setAskAreaPickWarning } from './askAreaSegmentation';
 import { endAskAreaSelectorDownload, noteAskAreaSelectorProgress } from './askAreaSelectorDownload';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
+import { preloadAskMarkMenu } from '@/ui/automation/agentRun/creative/partner/area/AskAreaComposerBar';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadAskMarkMenu()]));
 
 beforeEach(() => {
   resetAskAreaState();
@@ -53,11 +57,12 @@ describe('AskAreaComposerBar after a Point pick whose model could not start', ()
 });
 
 describe('AskAreaComposerBar Point and Brush glyphs', () => {
-  it('draws its own glyph on each tool and before the armed tool\'s hint', () => {
+  it('draws its own glyph on the Brush tool and before the armed tool\'s hint', () => {
     const doc = createBlankDocument(16, 8, 'Product');
     act(() => useEditorStore.getState().setDocument(doc));
     render(<TooltipProvider><AskAreaComposerBar includeTools /></TooltipProvider>);
-    expect(document.querySelector('[data-ask-area-tool="point"] [data-ask-area-glyph="point"]')).toBeTruthy();
+    // Point is armed by its chord (the photo answers clicks); only Brush is a composer button.
+    expect(document.querySelector('[data-ask-area-tool="point"]')).toBeNull();
     expect(document.querySelector('[data-ask-area-tool="brush"] [data-ask-area-glyph="brush"]')).toBeTruthy();
     expect(document.querySelector('[data-ask-area-bar] svg.lucide')).toBeNull();
     expect(document.querySelector('[data-ask-area-hint]')).toBeNull();

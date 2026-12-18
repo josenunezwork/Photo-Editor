@@ -69,17 +69,13 @@ describe('chips that send words share the box safety gate', () => {
     expect(sends(onInput)).toHaveLength(0);
   });
 
-  it('follow-up chips and the square choice still send while the photo is current', async () => {
+  it('the square choice still sends while the photo is current (the follow-up chips moved to the refine row)', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const onInput = vi.fn();
     render(<AskExperience {...props(checked, { onInput, photo: ports({ peekSquareCropChoice: () => 'fit-whole-product' }) })} />);
-    const more = document.querySelector<HTMLButtonElement>('[data-ask-follow-up="more"]')!;
-    expect(more.disabled).toBe(false);
-    expect(more.hasAttribute('aria-describedby')).toBe(false);
-    fireEvent.click(more);
-    expect(sends(onInput)).toHaveLength(1);
+    expect(document.querySelector('[data-ask-follow-up]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ASK_CROP_DRAFT_COPY['fit-whole-product'] }));
-    expect(sends(onInput)).toHaveLength(2);
+    expect(sends(onInput)).toHaveLength(1);
   });
 
   const question = (patch: Partial<CreativeAssignmentViewV1> = {}) => ({ ...creativeAssignmentViewFixtureV1(patch), refusal: 'needs-clarification' as const,
@@ -160,15 +156,15 @@ describe('Escape stops a running request first', () => {
     expect(document.activeElement).toBe(composer());
   });
 
-  it('Escape with words in the box leaves the field and does not stop', () => {
+  it('Escape with words in the box clears them, stays in the field and does not stop', () => {
     const onInput = vi.fn();
     const onDraftChange = vi.fn();
     render(<AskExperience {...props(working(), { onInput, onDraftChange, draft: { text: 'cooler', context: null } })} />);
     composer().focus();
     fireEvent.keyDown(composer(), { key: 'Escape' });
     expect(stops(onInput)).toHaveLength(0);
-    expect(onDraftChange).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(workspace);
+    expect(onDraftChange).toHaveBeenCalledExactlyOnceWith({ text: '', context: null });
+    expect(document.activeElement).toBe(composer());
   });
 
   it('Escape on a control while running stops; with nothing running it leaves as before', () => {
@@ -179,8 +175,11 @@ describe('Escape stops a running request first', () => {
     stop[0]!.focus();
     fireEvent.keyDown(stop[0]!, { key: 'Escape' });
     expect(stops(onInput)).toHaveLength(1);
-    mounted.rerender(<AskExperience {...props(creativeAssignmentViewFixtureV1(), { onInput })} />);
+    // The Stop is the send button's seat; with nothing running, the same Esc from the empty box leaves it.
+    mounted.unmount();
+    render(<AskExperience {...props(creativeAssignmentViewFixtureV1(), { onInput })} />);
     composer().focus();
+    expect(document.querySelector('[data-ask-job-list]')).toBeNull();
     fireEvent.keyDown(composer(), { key: 'Escape' });
     expect(stops(onInput)).toHaveLength(1);
     expect(document.activeElement).toBe(workspace);

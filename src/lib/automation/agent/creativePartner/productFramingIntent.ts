@@ -1,5 +1,6 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
+import { SUBJECT_PRODUCT_NOUN_SOURCE } from './regions/subjectNouns';
 
 export const PRODUCT_FRAME_MAX_SIDE_V1 = 8192;
 export const PRODUCT_FRAME_MAX_ENLARGEMENT_V1 = 2;
@@ -31,6 +32,61 @@ export function readProductFramingIntentV1(wording: string): ProductFramingInten
     return { kind: 'invalid-product-frame' };
   }
   return { kind: 'frame-subject', square: 1, squarePixels: side, marginPermille };
+}
+
+/** The margin a product crop leaves round the product: the project look's default framing margin. */
+export const PRODUCT_CROP_MARGIN_PERMILLE_V1 = 75;
+
+/**
+ * “Crop to the product”, “tighten on the item”, “square crop around the bottle”: a crop draft placed on the product's
+ * bounds. `fit` keeps the product with the framing margin, `square` is the 1:1 crop centred on it, `tighter` steps
+ * in towards it. A crop, not `frame-subject`: it needs no clean backdrop, so it drafts on any photo.
+ */
+export type ProductCropIntentV1 = Readonly<{ kind: 'product-crop'; shape: 'fit' | 'square' | 'tighter' }>;
+
+const CROP_TARGET = `(?:the |this |that |my |our )?(?:${SUBJECT_PRODUCT_NOUN_SOURCE}|subject|object)`;
+const CROP_PHOTO = '(?: (?:it|this|that|the (?:photo|image|picture)))?';
+const PRODUCT_CROP_PATTERNS: readonly (readonly [RegExp, ProductCropIntentV1['shape']])[] = [
+  [new RegExp(`^(?:square(?: crop)?|crop${CROP_PHOTO} (?:to (?:a )?)?square)(?: (?:on|around|to|round))? ${CROP_TARGET}$|^square(?: up)? ${CROP_TARGET}$|^crop ${CROP_TARGET} (?:to (?:a )?)?square$`, 'u'), 'square'],
+  [new RegExp(`^(?:tighten|tighter|closer|crop in|zoom in)(?: (?:the )?(?:crop|frame|framing))?(?: (?:on|around|to|in on|round)) ${CROP_TARGET}$|^tighten ${CROP_TARGET}$`, 'u'), 'tighter'],
+  [new RegExp(`^(?:crop${CROP_PHOTO}(?: (?:in|down|tight|close))?(?: (?:to|around|on|in on|round|to fit|to just)) ${CROP_TARGET}(?: only)?|crop (?:in )?(?:close|tight) (?:to|on|around) ${CROP_TARGET})$`, 'u'), 'fit'],
+];
+
+export function readProductCropIntentV1(wording: string): ProductCropIntentV1 | null {
+  if (typeof wording !== 'string' || wording.length > 2000) return null;
+  const text = stripConversationalEdgesV1(wording);
+  const found = PRODUCT_CROP_PATTERNS.find(([pattern]) => pattern.test(text));
+  return found ? Object.freeze({ kind: 'product-crop', shape: found[1] }) : null;
+}
+
+/**
+ * The crop rectangle for a product crop, in source pixels, or null when there is no product to place it on. The
+ * margin is a share of the product's longer side, so a small product and a large one keep the same look.
+ */
+export function productCropRectV1(
+  intent: ProductCropIntentV1,
+  source: Readonly<{ width: number; height: number }>,
+  subject: Readonly<{ x: number; y: number; width: number; height: number }> | null | undefined,
+): Readonly<{ x: number; y: number; w: number; h: number; square: boolean }> | null {
+  if (!subject || ![subject.x, subject.y, subject.width, subject.height].every(Number.isFinite)
+    || subject.width < 1 || subject.height < 1 || source.width < 2 || source.height < 2) return null;
+  const margin = Math.round(Math.max(subject.width, subject.height) * PRODUCT_CROP_MARGIN_PERMILLE_V1 / 1000);
+  const cx = subject.x + subject.width / 2, cy = subject.y + subject.height / 2;
+  const clampRect = (w: number, h: number) => {
+    const cw = Math.max(1, Math.min(source.width, Math.round(w)));
+    const ch = Math.max(1, Math.min(source.height, Math.round(h)));
+    return { x: Math.max(0, Math.min(source.width - cw, Math.round(cx - cw / 2))), y: Math.max(0, Math.min(source.height - ch, Math.round(cy - ch / 2))), w: cw, h: ch };
+  };
+  if (intent.shape === 'square') {
+    const side = Math.min(source.width, source.height, Math.max(subject.width, subject.height) + 2 * margin);
+    return { ...clampRect(side, side), square: true };
+  }
+  if (intent.shape === 'tighter') {
+    // Half way from the whole photo to the product's own fit: a step in, never a cut into the product.
+    const fit = { w: subject.width + 2 * margin, h: subject.height + 2 * margin };
+    return { ...clampRect((source.width + fit.w) / 2, (source.height + fit.h) / 2), square: false };
+  }
+  return { ...clampRect(subject.width + 2 * margin, subject.height + 2 * margin), square: false };
 }
 
 export function isSizedProductFrameV1(operation: CreativeAssignmentOperationValueV1 | null | undefined): operation is SizedProductFrameV1 {

@@ -10,6 +10,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
+import { FIRST_RUN_COPY } from './firstRunCopy';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
@@ -200,7 +201,7 @@ it('names the photo open in an overlay without replacing the start surface or it
   useLibraryStore.setState({ hydrated: true, hubSection: 'start', hubAdaptiveLandingPending: false });
   const input = props();
   const mounted = render(<TooltipProvider><ProjectHub {...input} /></TooltipProvider>);
-  const open = screen.getByRole('button', { name: emptyCanvasActionMeta('open').label });
+  const open = screen.getByRole('button', { name: FIRST_RUN_COPY.choose });
   open.focus();
   mounted.rerender(<TooltipProvider><ProjectHub {...input} documentTabsBusy /></TooltipProvider>);
   expect(screen.getByText(START_SECTION_COPY.openingPhoto).getAttribute('role')).toBe('status');
@@ -209,7 +210,7 @@ it('names the photo open in an overlay without replacing the start surface or it
   expect(document.activeElement).toBe(open);
   mounted.rerender(<TooltipProvider><ProjectHub {...input} /></TooltipProvider>);
   expect(screen.queryByText(START_SECTION_COPY.openingPhoto)).toBeNull();
-  expect(screen.getByRole('button', { name: emptyCanvasActionMeta('open').label })).toBe(open);
+  expect(screen.getByRole('button', { name: FIRST_RUN_COPY.choose })).toBe(open);
 });
 
 it('reserves the desktop title width while the initial library destination settles', () => {
@@ -225,6 +226,7 @@ it('Start requests the create dialog with its Projects navigation', async () => 
   takeProjectCreationRequest();
   useLibraryStore.setState({ hydrated: true, hubSection: 'start', hubAdaptiveLandingPending: false });
   renderHub();
+  fireEvent.click(screen.getByRole('button', { name: FIRST_RUN_COPY.more }));
   fireEvent.click(screen.getByRole('button', { name: START_SECTION_COPY.newProject }));
   expect(useLibraryStore.getState().hubSection).toBe('projects');
   expect(takeProjectCreationRequest()).toBe(true);

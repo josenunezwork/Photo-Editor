@@ -148,3 +148,30 @@ describe('Undo lights History once', () => {
     expect(document.querySelectorAll('.energy-landing')).toHaveLength(0);
   });
 });
+
+describe('the thread glide never draws an opening row over the rows under it', () => {
+  it('clips a row that grew while it glides, and only that row', () => {
+    reduce(false);
+    const animate = spyAnimate();
+    const boxes = new Map<string, { top: number; height: number }>([['s1', { top: 0, height: 24 }], ['s2', { top: 24, height: 24 }], ['now', { top: 60, height: 40 }]]);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const box = boxes.get(this.dataset.askRowId ?? '') ?? { top: 0, height: 0 };
+      return { top: box.top, height: box.height, bottom: box.top + box.height, left: 0, right: 100, width: 100, x: 0, y: box.top, toJSON: () => ({}) } as DOMRect;
+    });
+    const thread = [
+      { id: 's1', role: 'user' as const, text: 'crop it', requestOrdinal: 1, reply: 'Cropped.' },
+      { id: 's2', role: 'user' as const, text: 'blur it', requestOrdinal: 2, reply: 'Blurred.' },
+      { id: 'now', role: 'user' as const, text: 'warmer', requestOrdinal: 3 },
+    ];
+    const shown = render(<AskConversation view={view} messages={thread} />);
+    animate.mockClear();
+    // s1 opens to 108 px; the bottom-anchored list lifts it and everything above, while the rows under it stay.
+    boxes.set('s1', { top: -84, height: 108 });
+    shown.rerender(<AskConversation view={view} messages={[...thread]} />);
+    const clips = animate.mock.calls.flatMap((call, index) => {
+      const frames = (call as unknown as [Keyframe[]])[0];
+      return frames[0]?.clipPath ? [[(animate.mock.contexts[index] as HTMLElement).dataset.askRowId, frames[0].clipPath]] : [];
+    });
+    expect(clips).toEqual([['s1', 'inset(0 0 84.0px 0)']]);
+  });
+});

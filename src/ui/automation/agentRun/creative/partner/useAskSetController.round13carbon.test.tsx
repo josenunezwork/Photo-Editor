@@ -17,7 +17,7 @@ import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
 import * as saveProjectEditMod from '@/ui/projects/saveProjectEdit';
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
 import { useAskSetController } from './useAskSetController';
 

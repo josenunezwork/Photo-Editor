@@ -12,7 +12,9 @@ import { ENERGY_LEAVE_MS } from '@/ui/primitives/energyEdge';
 import { useEditorStore } from '@/state/editorStore';
 import * as generalImageCanvasHost from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 import { GeneralImageCanvasProgress, GeneralImageCanvasResult, generalImageCanvasResultFrame, generalImageRegionFrame, type GeneralImageCanvasReview, type GeneralImageCanvasResultProps } from './GeneralImageCanvasResult';
-import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
+import { ASK_REFINE_ROW_COPY } from '@/ui/automation/agentRun/creative/partner/askRefineRowCopy';
+import { ASK_RESULT_BAR_COPY } from '@/ui/automation/agentRun/creative/partner/askResultBarCopy';
 
 // The app root supplies the one tooltip provider; a test mounts the component under one too.
 
@@ -40,7 +42,7 @@ let workspace: HTMLElement;
 function show(overrides: Partial<GeneralImageCanvasResultProps> = {}) {
   const doc = createBlankDocument(200, 100, 'Product');
   act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 2, panX: 30, panY: 40 } }));
-  const props: GeneralImageCanvasResultProps = { candidateId: 'candidate-1', pixels, documentId: doc.id, keepLabel: 'Keep This Result', busy: false,
+  const props: GeneralImageCanvasResultProps = { candidateId: 'candidate-1', pixels, documentId: doc.id, keepLabel: COPY.keep, busy: false,
     onKeep: vi.fn(), onTryAgain: vi.fn(), onDiscard: vi.fn(), ...overrides };
   return { props, doc, view: render(<GeneralImageCanvasResult {...props} />) };
 }
@@ -62,12 +64,12 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     try {
       view.rerender(<GeneralImageCanvasResult {...props} candidateId="candidate-2" pixels={{ ...pixels }} />);
       expect(screen.getByAltText(COPY.resultAlt)).toBe(previous);
-      expect(screen.getByRole('button', { name: props.keepLabel! })).toHaveProperty('disabled', true);
+      expect(screen.getByRole('button', { name: props.keepLabel! }).getAttribute('aria-disabled')).toBe('true');
       expect(decode).toHaveBeenCalledOnce();
       await act(async () => finishDecode());
       expect(screen.getByAltText(COPY.resultAlt)).toHaveProperty('src', 'blob:next');
       expect(workspace.querySelector('[data-general-image-reveal="settled"]')).not.toBeNull();
-      expect(screen.getByRole('button', { name: props.keepLabel! })).toHaveProperty('disabled', false);
+      expect(screen.getByRole('button', { name: props.keepLabel! }).getAttribute('aria-disabled')).toBeNull();
     } finally {
       Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
     }
@@ -116,94 +118,72 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     const image = screen.getByAltText(COPY.resultAlt);
     expect(image.style.clipPath).toBe('inset(0 0 0 0%)');
     expect(image.className).toContain('checkerboard');
-    expect(screen.queryByRole('slider', { name: COPY.slider })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: COPY.compare }));
+    // One compare: the divider rests on the photo's left edge from the start.
     const slider = screen.getByRole('slider', { name: COPY.slider });
     expect(slider.getAttribute('aria-valuenow')).toBe('0');
-    fireEvent.keyDown(slider, { key: 'PageUp' });
-    fireEvent.keyDown(slider, { key: 'PageUp' });
+    fireEvent.keyDown(slider, { key: 'ArrowRight', shiftKey: true });
+    fireEvent.keyDown(slider, { key: 'ArrowRight', shiftKey: true });
     expect(slider.getAttribute('aria-valuenow')).toBe('20');
     expect(image.style.clipPath).toBe('inset(0 0 0 20%)');
   });
 
-  it('holds Before with pointer or keyboard and never Keeps while Before is held', () => {
+  it('shows Before by a click or a key press, and never Keeps while Before is shown', () => {
     const { props, view } = show();
-    const before = screen.getByRole('button', { name: COPY.holdBefore });
+    const before = screen.getByRole('button', { name: COPY.before });
     const image = screen.getByAltText(COPY.resultAlt);
-    const keep = screen.getByRole('button', { name: 'Keep This Result' });
+    const keep = screen.getByRole('button', { name: COPY.keep });
     expect(canvasDraftPresent()).toBe(true);
     for (const key of [' ', 'Enter']) {
+      // A short press toggles: the photo stays shown until the next press puts the result back.
       fireEvent.keyDown(before, { key });
+      fireEvent.keyUp(before, { key });
       expect(image.style.clipPath).toBe('inset(0 0 0 100%)');
-      expect(keep).toHaveProperty('disabled', true);
+      expect(before.getAttribute('aria-pressed')).toBe('true');
+      expect(keep.getAttribute('aria-disabled')).toBe('true');
       fireEvent.click(keep);
       expect(props.onKeep).not.toHaveBeenCalled();
+      fireEvent.keyDown(before, { key });
       fireEvent.keyUp(before, { key });
       expect(image.style.clipPath).toBe('inset(0 0 0 0%)');
     }
     fireEvent(before, new MouseEvent('pointerdown', { button: 2, bubbles: true }));
     expect(image.style.clipPath).toBe('inset(0 0 0 0%)');
-    fireEvent(before, new MouseEvent('pointerdown', { button: 0, bubbles: true }));
-    expect(image.style.clipPath).toBe('inset(0 0 0 100%)');
-    fireEvent.blur(before);
-    expect(keep).toHaveProperty('disabled', false);
+    expect(keep.getAttribute('aria-disabled')).toBeNull();
     view.unmount();
     expect(canvasDraftPresent()).toBe(false);
   });
 
-  it('offers Keep, Try Again with one-tap reasons, and Discard', () => {
+  it('offers Keep, the refine row (its chips send corrections), and Discard', () => {
     const { props } = show();
-    fireEvent.click(screen.getByRole('button', { name: 'Keep This Result' }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
     expect(props.onKeep).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('group', { name: COPY.reasons })).toBeNull();
-    const retry = screen.getByRole('button', { name: COPY.fixSomething });
-    fireEvent.click(retry);
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    expect(screen.queryByRole('group', { name: COPY.reasons })).toBeNull();
-    expect(document.activeElement).toBe(retry);
-    expect(props.onDiscard).not.toHaveBeenCalled();
-    fireEvent.click(retry);
-    const reasons = screen.getByRole('group', { name: COPY.reasons });
-    expect(within(reasons).getAllByRole('button').map(button => button.textContent)).toEqual([...GENERAL_IMAGE_TRY_AGAIN_REASONS.map(reason => reason.label), COPY.sendCorrection]);
-    fireEvent.click(within(reasons).getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label }));
-    expect(props.onTryAgain).toHaveBeenCalledExactlyOnceWith(GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.text);
-    expect(screen.queryByRole('group', { name: COPY.reasons })).toBeNull();
+    const row = screen.getByRole('group', { name: ASK_REFINE_ROW_COPY.group });
+    fireEvent.click(within(row).getByRole('button', { name: ASK_REFINE_ROW_COPY.less }));
+    expect(props.onTryAgain).toHaveBeenCalledExactlyOnceWith(ASK_REFINE_ROW_COPY.lessText);
+    // The old menu (Fix something…, five reasons, a text box) is gone: the request box is where new words go.
+    expect(screen.queryByRole('button', { name: COPY.fixSomething })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: COPY.correction })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.discard }));
     expect(props.onDiscard).toHaveBeenCalledTimes(1);
   });
 
   it('exposes the visible Before hold and names the review shortcuts on the photo controls', async () => {
     const reviewRef = createRef<GeneralImageCanvasReview | null>();
-    const { props, view } = show({ reviewRef });
+    const { view } = show({ reviewRef });
     const layer = screen.getByRole('region', { name: COPY.region });
     expect(reviewRef.current?.element).toBe(layer);
-    const controls = [
-      [COPY.holdBefore, COPY.holdBefore, ASK_ARIA_KEYS.before, ASK_ARIA_KEYS.before],
-      [props.keepLabel!, COPY.keep, ASK_ARIA_KEYS.keep, ASK_ARIA_KEYS.keep],
-    ] as const;
-    for (const [name, label, ariaKey, hint] of controls) {
-      const button = within(layer).getByRole('button', { name });
-      expect(button.getAttribute('title')).toBeNull();
-      expect(await tipOf(button, 'focus')).toBe(askKeyTitle(label, hint));
-      expect(button.getAttribute('aria-keyshortcuts')).toBe(ariaKey);
-    }
-    // Discard has no tooltip (one would spend the first Esc on closing itself): its key is shown beside the button, and
-    // the button's text and name stay exactly its label.
+    const before = within(layer).getByRole('button', { name: COPY.before });
+    expect(await tipOf(before, 'focus')).toBe(askKeyTitle(ASK_RESULT_BAR_COPY.beforeTip, ASK_ARIA_KEYS.before));
+    expect(before.getAttribute('aria-keyshortcuts')).toBe(ASK_ARIA_KEYS.before);
+    const keep = within(layer).getByRole('button', { name: COPY.keep });
+    expect(await tipOf(keep, 'focus')).toBe(askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep));
+    expect(keep.getAttribute('aria-keyshortcuts')).toBe(ASK_ARIA_KEYS.keep);
+    // No "Esc" box beside Discard: its key is in its tooltip and its aria-keyshortcuts.
     const discard = within(layer).getByRole('button', { name: COPY.discard });
-    expect(discard.getAttribute('title')).toBeNull();
     expect(discard.getAttribute('aria-keyshortcuts')).toBe(ASK_ARIA_KEYS.discard);
-    expect(discard.textContent).toBe(COPY.discard);
-    expect(discard.querySelector('kbd')).toBeNull();
-    expect(discard.parentElement!.querySelector('kbd[aria-hidden="true"]')?.textContent).toBe('Esc');
-    fireEvent.pointerMove(discard, { pointerType: 'mouse' });
-    act(() => discard.focus());
-    await act(() => new Promise(resolve => setTimeout(resolve, 400)));
-    expect(screen.queryByRole('tooltip')).toBeNull();
-    act(() => discard.blur());
-    const before = within(layer).getByRole('button', { name: COPY.holdBefore });
+    expect(layer.querySelector('[data-general-image-discard-key]')).toBeNull();
     const hold = reviewRef.current!.holdBefore;
     act(() => hold(true));
-    fireEvent.blur(before);
     expect(before.getAttribute('aria-pressed')).toBe('true');
     expect(reviewRef.current?.before).toBe(true);
     expect(screen.getByAltText(COPY.resultAlt).style.clipPath).toBe('inset(0 0 0 100%)');
@@ -215,9 +195,10 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
 
   it('has no Keep when the result may not be kept, and disables every action while busy', () => {
     show({ keepLabel: null, busy: true });
-    expect(screen.queryByRole('button', { name: 'Keep This Result' })).toBeNull();
-    expect(screen.getByRole('button', { name: COPY.fixSomething })).toHaveProperty('disabled', true);
-    expect(screen.getByRole('button', { name: COPY.discard })).toHaveProperty('disabled', true);
+    // Keep keeps its seat, unseen, so the bar does not reflow.
+    expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
+    for (const chip of within(screen.getByRole('group', { name: ASK_REFINE_ROW_COPY.group })).getAllByRole('button')) expect(chip.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: COPY.discard }).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('is absent over a different document, a differently shaped one, or with no canvas area', () => {
@@ -324,20 +305,22 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
 
 
 it('hands controls back to the panel when a narrow sheet covers the photo', () => {
-  let listener: (() => void) | undefined;
-  const media = { matches: true, addEventListener: (_: string, callback: () => void) => { listener = callback; }, removeEventListener: vi.fn() };
+  // Every query shares this answer; each listener hears the change (the bar's own parts listen too).
+  const listeners = new Set<() => void>();
+  const listener = () => listeners.forEach(callback => callback());
+  const media = { matches: true, addEventListener: (_: string, callback: () => void) => { listeners.add(callback); }, removeEventListener: (_: string, callback: () => void) => { listeners.delete(callback); } };
   vi.stubGlobal('matchMedia', vi.fn(() => media));
   const onPresentedChange = vi.fn();
   show({ onPresentedChange });
   expect(onPresentedChange).toHaveBeenLastCalledWith('candidate-1');
-  expect(screen.getByRole('button', { name: 'Keep This Result' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.keep })).toBeTruthy();
   act(() => { media.matches = false; listener?.(); });
   expect(onPresentedChange).toHaveBeenLastCalledWith(null);
-  expect(screen.queryByRole('button', { name: 'Keep This Result' })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
   expect(screen.getByAltText(COPY.resultAlt)).toBeTruthy();
   act(() => { media.matches = true; listener?.(); });
   expect(onPresentedChange).toHaveBeenLastCalledWith('candidate-1');
-  expect(screen.getByRole('button', { name: 'Keep This Result' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.keep })).toBeTruthy();
 });
 
 
@@ -345,37 +328,39 @@ it('contains comparison keys while leaving editor shortcuts available', () => {
   const { props, view } = show();
   const onKeyDown = vi.fn();
   view.rerender(<div onKeyDown={onKeyDown}><GeneralImageCanvasResult {...props} /></div>);
-  const before = screen.getByRole('button', { name: COPY.holdBefore });
+  const before = screen.getByRole('button', { name: COPY.before });
   fireEvent.keyDown(before, { key: 'z', ctrlKey: true });
   fireEvent.keyDown(before, { key: 'z', metaKey: true });
   expect(onKeyDown).toHaveBeenCalledTimes(2);
-  fireEvent.keyDown(before, { key: ' ', ctrlKey: true });
-  expect(screen.getByAltText(COPY.resultAlt).style.clipPath).toBe('inset(0 0 0 0%)');
-  expect(onKeyDown).toHaveBeenCalledTimes(3);
   fireEvent.keyDown(before, { key: ' ' });
   fireEvent.keyDown(before, { key: 'ArrowRight' });
-  expect(onKeyDown).toHaveBeenCalledTimes(3);
+  expect(onKeyDown).toHaveBeenCalledTimes(2);
   expect(screen.getByAltText(COPY.resultAlt).style.clipPath).toBe('inset(0 0 0 100%)');
 });
 
 it('keeps through one action while review advice changes, with a visible publication state', () => {
-  const { props, view } = show({ advice: COPY.draftChecking(1), keepPrimary: false });
-  const keep = screen.getByRole('button', { name: props.keepLabel! });
-  expect(keep).toHaveProperty('disabled', false);
-  expect(keep.dataset.keepEmphasis).toBe('plain');
-  expect(screen.getByRole('status').textContent).toBe(COPY.draftChecking(1));
+  const { props, view } = show({ advice: COPY.draftChecking(1) });
+  const keep = screen.getByRole('button', { name: COPY.keep });
+  expect(keep.getAttribute('aria-disabled')).toBeNull();
+  const line = () => workspace.querySelector('[data-ask-result-check-text="true"]')?.textContent;
+  expect(line()).toBe(COPY.draftChecking(1));
   view.rerender(<GeneralImageCanvasResult {...props} advice={COPY.checked('The hair edge looks rough.')} />);
-  expect(screen.getByRole('status').textContent).toBe(COPY.checked('The hair edge looks rough.'));
+  expect(line()).toBe('The hair edge looks rough.');
   fireEvent.click(keep);
   expect(props.onKeep).toHaveBeenCalledTimes(1);
   view.rerender(<GeneralImageCanvasResult {...props} busy />);
-  expect(screen.getByRole('button', { name: COPY.keeping })).toHaveProperty('disabled', true);
+  // Keep keeps its name; the words beside the result's name say it is keeping.
+  expect(screen.getByRole('button', { name: COPY.keep })).toBe(keep);
+  expect(keep.getAttribute('aria-disabled')).toBe('true');
+  expect(workspace.querySelector('[data-ask-draft-status="keeping"]')?.textContent).toContain(COPY.keeping);
 });
 
 it('blocks Keep with the browser integrity reason', () => {
   const { props } = show({ keepBlockedReason: COPY.checkFailed });
-  expect(screen.getByRole('status').textContent).toBe(COPY.checkFailed);
-  fireEvent.click(screen.getByRole('button', { name: props.keepLabel! }));
+  expect(workspace.querySelector('[data-ask-result-check-text="true"]')?.textContent).toBe(COPY.checkFailed);
+  const keep = screen.getByRole('button', { name: COPY.keep });
+  expect(keep.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(keep);
   expect(props.onKeep).not.toHaveBeenCalled();
 });
 
@@ -586,43 +571,36 @@ it('shows Keep progress on the photo only after 300 ms, updates percentage, and 
   }
 });
 
-it('shows critic dissatisfaction warning beside Keep without disabling Keep', () => {
-  const warning = 'The engine is not satisfied with this result: The locker tops still had a hard cut-out edge.';
-  show({ criticWarning: warning });
-  const bar = workspace.querySelector('[data-general-image-canvas-result-bar="true"]')!;
-  const keep = within(bar as HTMLElement).getByRole('button', { name: 'Keep This Result' });
-  expect(keep).toHaveProperty('disabled', false);
-  const notice = bar.querySelector('[data-general-image-critic-warning="true"]');
-  expect(notice?.textContent).toBe(warning);
-  expect(notice?.getAttribute('role')).toBe('status');
+it('says the engine’s doubt on the one line over the bar, without disabling Keep', () => {
+  show({ criticWarning: 'The locker tops still had a hard cut-out edge.' });
+  const bar = workspace.querySelector<HTMLElement>('[data-general-image-canvas-result-bar="true"]')!;
+  expect(within(bar).getByRole('button', { name: COPY.keep }).getAttribute('aria-disabled')).toBeNull();
+  expect(bar.querySelectorAll('[data-ask-result-check-text="true"]')).toHaveLength(1);
+  expect(bar.querySelector('[data-ask-result-check-text="true"]')?.textContent).toContain('hard cut-out edge');
 });
 
-it('opens Try Again only once the selected alternate has decoded', async () => {
+it('holds the refine row while the selected alternate decodes', async () => {
   const { props, view } = show();
   let finishDecode!: () => void;
   const decode = vi.fn(() => new Promise<void>(resolve => { finishDecode = resolve; }));
   Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, value: decode });
   vi.mocked(URL.createObjectURL).mockReturnValueOnce('blob:alternate');
+  const less = () => within(screen.getByRole('group', { name: ASK_REFINE_ROW_COPY.group })).getByRole('button', { name: ASK_REFINE_ROW_COPY.less });
   try {
     view.rerender(<GeneralImageCanvasResult {...props} candidateId="candidate-2" pixels={{ ...pixels }} />);
-    const retry = screen.getByRole<HTMLButtonElement>('button', { name: COPY.fixSomething });
-    fireEvent.click(retry);
-    const correction = screen.queryByRole('textbox', { name: COPY.correction });
-    if (correction) fireEvent.change(correction, { target: { value: 'Retain the original texture.' } });
-    expect(decode).toHaveBeenCalledOnce();
+    expect(less().getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(less());
+    expect(props.onTryAgain).not.toHaveBeenCalled();
     await act(async () => finishDecode());
-    expect(correction).toBeNull();
-    fireEvent.click(retry);
-    const settledCorrection = screen.getByRole('textbox', { name: COPY.correction });
-    fireEvent.change(settledCorrection, { target: { value: 'Retain the original texture.' } });
-    expect(settledCorrection).toHaveProperty('value', 'Retain the original texture.');
+    expect(less().getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(less());
+    expect(props.onTryAgain).toHaveBeenCalledOnce();
   } finally {
     Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
   }
 });
 
-it('renders the Local/Enhanced pill, settled spend counter, post-verifier zero-outside badge, and keyboard-accessible 1:1 native loupe', async () => {
-  const onSelect = vi.fn();
+it('puts spend and the zero-outside proof at the line’s right end, and keeps a keyboard 1:1 loupe joined to Before', async () => {
   const onKeepInteractionChange = vi.fn();
   const src = { width: 2, height: 1, rgbaBase64: 'AQID/wECAw8=' };
   const localPx = { width: 2, height: 1, rgbaBase64: 'Cg4S/woOEh8=' };
@@ -632,44 +610,21 @@ it('renders the Local/Enhanced pill, settled spend counter, post-verifier zero-o
     loupeSource: src,
     loupeLocalPixels: localPx,
     loupeEnhancedPixels: enhancedPx,
-    settledSpendLabel: COPY.settledSpendOfCap('$0.04', '$0.50'),
+    settledSpendLabel: COPY.lineSpend('$0.13', 1),
     outsidePreservedVerified: true,
     onKeepInteractionChange,
-    draftComparison: {
-      active: 'enhanced',
-      localLabel: COPY.localDraftToggle,
-      enhancedLabel: COPY.enhancedDraftToggle('$0.04'),
-      onSelect,
-    },
   });
+  const end = workspace.querySelector<HTMLElement>('[data-ask-result-check-end="true"]')!;
+  expect(end.querySelector('[data-general-image-settled-spend="true"]')?.textContent).toBe('$0.13 · 1 try');
+  expect(end.querySelector('[data-general-image-zero-outside-badge="true"]')?.textContent).toBe(COPY.zeroOutsideBadge);
+  expect(await tipOf(end.querySelector('[data-general-image-zero-outside-badge="true"]')!)).toBe(PIXEL_LOCK_COPY.zeroOutsideSentence);
+  // No Local/Enhanced pills: the drafts are versions tiles.
+  expect(workspace.querySelector('[data-general-image-draft-toggle]')).toBeNull();
 
-  // Pill renders outside bar flow (position absolute) with Local ($0) | Enhanced ($0.04), "$0.04 of $0.50", and verified badge.
-  const meta = workspace.querySelector('[data-general-image-draft-meta="true"]')!;
-  expect(meta).not.toBeNull();
-  expect(meta.className).toContain('absolute');
-  const toggleGroup = within(meta as HTMLElement).getByRole('group', { name: COPY.draftVersionGroup });
-  const localBtn = within(toggleGroup).getByRole('button', { name: COPY.localDraftToggle });
-  const enhancedBtn = within(toggleGroup).getByRole('button', { name: COPY.enhancedDraftToggle('$0.04') });
-  expect(localBtn.getAttribute('aria-pressed')).toBe('false');
-  expect(enhancedBtn.getAttribute('aria-pressed')).toBe('true');
-  expect(meta.querySelector('[data-general-image-settled-spend="true"]')?.textContent).toBe('$0.04 of $0.50');
-  expect(meta.querySelector('[data-general-image-zero-outside-badge="true"]')?.textContent).toBe(COPY.zeroOutsideBadge);
-  expect(await tipOf(meta.querySelector('[data-general-image-zero-outside-badge="true"]')!)).toBe(PIXEL_LOCK_COPY.zeroOutsideSentence);
-
-  // Keyboard ArrowLeft switches between Enhanced and Local cleanly.
-  fireEvent.keyDown(toggleGroup, { key: 'ArrowLeft' });
-  expect(onSelect).toHaveBeenCalledExactlyOnceWith('local');
-  fireEvent.click(localBtn);
-  expect(onSelect).toHaveBeenCalledTimes(2);
-
-  // 1:1 native Before/After/Local/Enhanced loupe opens on demand, switches views via keyboard, and closes on Escape.
   const loupeBtn = screen.getByRole('button', { name: COPY.loupeOpen });
-  expect(loupeBtn.getAttribute('aria-pressed')).toBe('false');
-  expect(workspace.querySelector('[data-general-image-loupe="true"]')).toBeNull();
+  expect(loupeBtn.closest('[data-ask-result-part="before"]')).not.toBeNull();
   fireEvent.click(loupeBtn);
-  expect(loupeBtn.getAttribute('aria-pressed')).toBe('true');
   const loupe = workspace.querySelector<HTMLElement>('[data-general-image-loupe="true"]')!;
-  expect(loupe).not.toBeNull();
   expect(within(loupe).getByRole('img', { name: COPY.loupeEnhancedAlt })).toBeTruthy();
   fireEvent.click(within(loupe).getByRole('button', { name: COPY.loupeBefore }));
   expect(within(loupe).getByRole('img', { name: COPY.loupeBeforeAlt })).toBeTruthy();
@@ -679,21 +634,20 @@ it('renders the Local/Enhanced pill, settled spend counter, post-verifier zero-o
   expect(workspace.querySelector('[data-general-image-loupe="true"]')).toBeNull();
   expect(document.activeElement).toBe(loupeBtn);
 
-  // Keep hover/focus reports interaction state so background upgrades stay non-disruptive.
-  const keepBtn = screen.getByRole('button', { name: props.keepLabel! });
+  const keepBtn = screen.getByRole('button', { name: COPY.keep });
   fireEvent.pointerEnter(keepBtn);
   expect(onKeepInteractionChange).toHaveBeenLastCalledWith(true);
   fireEvent.pointerLeave(keepBtn);
   expect(onKeepInteractionChange).toHaveBeenLastCalledWith(false);
 
-  // Adversarial check: unverified draft must NOT render the zero-outside badge.
-  // A pointer run's verified line names the engine's own edit, not the person's mark.
-  // Unmount the badge first so the next hover is a fresh one (Radix opens a trigger once per pointer visit).
-  view.rerender(<GeneralImageCanvasResult {...props} outsidePreservedVerified={false} />);
-  view.rerender(<GeneralImageCanvasResult {...props} outsidePreservedTitle="Removed the cable. 0 pixels changed outside that edit." />);
-  expect(await tipOf(workspace.querySelector('[data-general-image-zero-outside-badge="true"]')!)).toBe('Removed the cable. 0 pixels changed outside that edit.');
   view.rerender(<GeneralImageCanvasResult {...props} outsidePreservedVerified={false} />);
   expect(workspace.querySelector('[data-general-image-zero-outside-badge="true"]')).toBeNull();
+});
+
+it('offers the 1:1 loupe only where edited meets untouched pixels at full size', () => {
+  const full = { width: 200, height: 100, rgbaBase64: btoa(String.fromCharCode(...new Uint8Array(200 * 100 * 4))) };
+  show({ pixels: full, loupeSource: full });
+  expect(screen.queryByRole('button', { name: COPY.loupeOpen })).toBeNull();
 });
 
 it('keeps the result bar in one place while status lines under its buttons come and go', () => {
@@ -707,7 +661,7 @@ it('keeps the result bar in one place while status lines under its buttons come 
     // The photo starts 50 px down: room above it for the 32 px row, not for the row with a status line under it.
     const doc = createBlankDocument(200, 100, 'Product');
     act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 2, panX: 30, panY: 50 } }));
-    const props: GeneralImageCanvasResultProps = { candidateId: 'candidate-1', pixels, documentId: doc.id, keepLabel: 'Keep This Result', busy: false,
+    const props: GeneralImageCanvasResultProps = { candidateId: 'candidate-1', pixels, documentId: doc.id, keepLabel: COPY.keep, busy: false,
       keepBlockedReason: 'Checking whether this draft can be kept…', onKeep: vi.fn(), onTryAgain: vi.fn(), onDiscard: vi.fn() };
     const view = render(<GeneralImageCanvasResult {...props} />);
     const bar = () => workspace.querySelector<HTMLElement>('[data-general-image-canvas-result-bar="true"]')!;
@@ -719,7 +673,6 @@ it('keeps the result bar in one place while status lines under its buttons come 
     act(() => useEditorStore.setState({ viewport: { zoom: 2, panX: 30, panY: 0 } }));
     view.rerender(<GeneralImageCanvasResult {...props} />);
     expect(seat()).toEqual(['', `${700 - 206 - 32}px`, 'up']);
-    expect(bar().querySelector('[data-general-image-result-part="actions"]')!.className).toContain('order-3');
   } finally {
     height.mockRestore();
     Reflect.deleteProperty(workspace, 'clientWidth');
@@ -750,16 +703,15 @@ describe('GeneralImageCanvasResult view restore (u-undoview)', () => {
     const slider = screen.getByRole('slider', { name: COPY.slider });
     const current = Number(slider.getAttribute('aria-valuenow') ?? '0');
     let remaining = Math.abs(target - current);
-    const pageKey = target >= current ? 'PageUp' : 'PageDown';
     const stepKey = target >= current ? 'ArrowRight' : 'ArrowLeft';
-    while (remaining >= 10) { fireEvent.keyDown(slider, { key: pageKey }); remaining -= 10; }
-    while (remaining > 0) { fireEvent.keyDown(slider, { key: stepKey }); remaining -= 1; }
+    // The divider steps 10% with Shift and 2% without.
+    while (remaining >= 10) { fireEvent.keyDown(slider, { key: stepKey, shiftKey: true }); remaining -= 10; }
+    while (remaining > 0) { fireEvent.keyDown(slider, { key: stepKey }); remaining -= 2; }
   };
 
   it('starts from a seeded view for its own draft: Compare on at the split, loupe open on Before, no wipe', () => {
     const onViewChange = vi.fn();
     show({ loupeSource, onViewChange, initialView: { candidateId: 'candidate-1', comparing: true, split: 40, loupeOpen: true, loupeMode: 'before' } });
-    expect(screen.getByRole('button', { name: COPY.compare }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('slider', { name: COPY.slider }).getAttribute('aria-valuenow')).toBe('40');
     const loupe = workspace.querySelector<HTMLElement>('[data-general-image-loupe="true"]');
     expect(loupe).not.toBeNull();
@@ -772,8 +724,7 @@ describe('GeneralImageCanvasResult view restore (u-undoview)', () => {
 
   it('ignores a seeded view for another draft', () => {
     show({ loupeSource, initialView: { candidateId: 'candidate-other', comparing: true, split: 40, loupeOpen: true, loupeMode: 'before' } });
-    expect(screen.getByRole('button', { name: COPY.compare }).getAttribute('aria-pressed')).toBe('false');
-    expect(screen.queryByRole('slider', { name: COPY.slider })).toBeNull();
+    expect(screen.getByRole('slider', { name: COPY.slider }).getAttribute('aria-valuenow')).toBe('0');
     expect(workspace.querySelector('[data-general-image-loupe="true"]')).toBeNull();
     expect(workspace.querySelector('[data-general-image-reveal="wiping"]')).not.toBeNull();
   });
@@ -782,14 +733,12 @@ describe('GeneralImageCanvasResult view restore (u-undoview)', () => {
     const onViewChange = vi.fn();
     show({ loupeSource, onViewChange });
     expect(onViewChange).toHaveBeenLastCalledWith({ candidateId: 'candidate-1', comparing: false, split: 0, loupeOpen: false, loupeMode: 'after' });
-    fireEvent.click(screen.getByRole('button', { name: COPY.compare }));
-    expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ comparing: true, split: 0 }));
-    setSplit(35);
-    expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ comparing: true, split: 35 }));
+    setSplit(30);
+    expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ comparing: true, split: 30 }));
     fireEvent.click(screen.getByRole('button', { name: COPY.loupeOpen }));
     const loupe = workspace.querySelector<HTMLElement>('[data-general-image-loupe="true"]')!;
     fireEvent.click(within(loupe).getByRole('button', { name: COPY.loupeBefore }));
-    expect(onViewChange).toHaveBeenLastCalledWith({ candidateId: 'candidate-1', comparing: true, split: 35, loupeOpen: true, loupeMode: 'before' });
+    expect(onViewChange).toHaveBeenLastCalledWith({ candidateId: 'candidate-1', comparing: true, split: 30, loupeOpen: true, loupeMode: 'before' });
   });
 
   it('keeps the seed while the seeded draft is still decoding, then resets on a later draft as before', async () => {
@@ -801,16 +750,15 @@ describe('GeneralImageCanvasResult view restore (u-undoview)', () => {
       const { props, view } = show({ loupeSource, onViewChange, initialView: { candidateId: 'candidate-1', comparing: true, split: 40, loupeOpen: true, loupeMode: 'before' } });
       // In flight: nothing is shown yet, and the host already hears the seeded view (a second Discard keeps it).
       expect(decode).toHaveBeenCalledOnce();
-      expect(screen.queryByRole('button', { name: COPY.compare })).toBeNull();
+      expect(screen.queryByRole('slider', { name: COPY.slider })).toBeNull();
       expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ comparing: true, split: 40, loupeOpen: true }));
       await act(async () => finishDecode());
-      expect(screen.getByRole('button', { name: COPY.compare }).getAttribute('aria-pressed')).toBe('true');
       expect(screen.getByRole('slider', { name: COPY.slider }).getAttribute('aria-valuenow')).toBe('40');
       expect(workspace.querySelector('[data-general-image-loupe="true"]')).not.toBeNull();
       // A later draft still starts with Compare off, as today.
       view.rerender(<GeneralImageCanvasResult {...props} candidateId="candidate-2" pixels={{ ...pixels }} />);
       await act(async () => finishDecode());
-      expect(screen.getByRole('button', { name: COPY.compare }).getAttribute('aria-pressed')).toBe('false');
+      expect(screen.getByRole('slider', { name: COPY.slider }).getAttribute('aria-valuenow')).toBe('0');
       expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ candidateId: 'candidate-2', comparing: false, split: 0 }));
     } finally {
       Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
@@ -829,7 +777,7 @@ describe('GeneralImageCanvasResult view restore (u-undoview)', () => {
       // Still decoding: the seeded view belongs to candidate-1, so the host never hears it as candidate-2's.
       expect(onViewChange).not.toHaveBeenCalledWith(expect.objectContaining({ candidateId: 'candidate-2', comparing: true }));
       await act(async () => { finishers[1]!(); });
-      expect(screen.getByRole('button', { name: COPY.compare }).getAttribute('aria-pressed')).toBe('false');
+      expect(screen.getByRole('slider', { name: COPY.slider }).getAttribute('aria-valuenow')).toBe('0');
       expect(workspace.querySelector('[data-general-image-loupe="true"]')).toBeNull();
       expect(onViewChange).toHaveBeenLastCalledWith({ candidateId: 'candidate-2', comparing: false, split: 0, loupeOpen: false, loupeMode: 'after' });
     } finally {
@@ -840,8 +788,7 @@ describe('GeneralImageCanvasResult view restore (u-undoview)', () => {
   it('while a swap decodes, reports the view under the draft it belongs to', async () => {
     const onViewChange = vi.fn();
     const { props, view } = show({ loupeSource, onViewChange });
-    fireEvent.click(screen.getByRole('button', { name: COPY.compare }));
-    setSplit(35);
+    setSplit(30);
     let finishDecode!: () => void;
     Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, value: vi.fn(() => new Promise<void>(resolve => { finishDecode = resolve; })) });
     try {
@@ -919,40 +866,25 @@ describe('GeneralImageCanvasResult view snapshot is synchronous (u-undoview roun
       expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ loupeOpen: false }));
     });
     act(() => {
-      screen.getByRole('button', { name: COPY.compare }).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-      expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ comparing: true, split: 0 }));
+      screen.getByRole('slider', { name: COPY.slider }).dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
+      expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ comparing: true, split: 100 }));
     });
   });
 });
 
 describe('GeneralImageCanvasResult disabled actions (ui contract rule 12)', () => {
-  it('a held Keep names its reason in its description, and Keep and Discard stay the same elements as they grey out', () => {
-    const reason = 'This draft did not pass its check.';
+  it('Keep and Discard stay the same elements as they grey out, with aria-disabled, never native disabled', () => {
     const { props, view } = show();
-    const keep = screen.getByRole('button', { name: props.keepLabel! });
+    const keep = screen.getByRole('button', { name: COPY.keep });
     const discard = screen.getByRole('button', { name: COPY.discard });
-    expect(keep).toHaveProperty('disabled', false);
-    view.rerender(<GeneralImageCanvasResult {...props} keepBlockedReason={reason} busy />);
-    const heldKeep = screen.getByRole('button', { name: COPY.keeping });
-    expect(heldKeep).toBe(keep);
+    expect(keep.getAttribute('aria-disabled')).toBeNull();
+    view.rerender(<GeneralImageCanvasResult {...props} keepBlockedReason="This draft did not pass its check." busy />);
+    expect(screen.getByRole('button', { name: COPY.keep })).toBe(keep);
     expect(screen.getByRole('button', { name: COPY.discard })).toBe(discard);
-    expect(heldKeep).toHaveProperty('disabled', true);
-    expect(discard).toHaveProperty('disabled', true);
-    const described = (heldKeep.getAttribute('aria-describedby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent ?? '').join(' ');
-    expect(described).toContain(reason);
-    // The tooltip trigger is a wrapper that still takes pointer events, never the disabled button itself. Discard has
-    // no tooltip, so nothing needs a wrapper there.
-    expect(heldKeep.parentElement?.tagName).toBe('SPAN');
-    expect(heldKeep.getAttribute('aria-keyshortcuts')).toBe(ASK_ARIA_KEYS.keep);
-  });
-
-  it('gives each tooltip trigger a real box, so the tooltip sits over its button (never display: contents)', async () => {
-    const { props } = show();
-    const keep = screen.getByRole('button', { name: props.keepLabel! });
-    const classes = (keep.parentElement?.className ?? '').split(/\s+/);
-    expect(classes).not.toContain('contents');
-    expect(classes).toContain('inline-flex');
-    expect(await tipOf(keep)).toBe(askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep));
+    expect(keep.getAttribute('aria-disabled')).toBe('true');
+    expect(discard.getAttribute('aria-disabled')).toBe('true');
+    expect(keep.hasAttribute('disabled')).toBe(false);
+    expect(keep.getAttribute('aria-keyshortcuts')).toBe(ASK_ARIA_KEYS.keep);
   });
 });
 
@@ -1016,20 +948,10 @@ describe('GeneralImageCanvasResult round 4 (orchestrator review)', () => {
     expect(loupeRegion()).toBeNull();
     expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ loupeOpen: false }));
     act(() => { wide = true; listeners.forEach(listener => listener()); });
-    expect(screen.getByRole('button', { name: COPY.compare })).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.keep })).toBeTruthy();
     expect(loupeRegion()).toBeNull();
   });
 
-  it('the focused Discard button is itself described by its shortcut hint', () => {
-    show();
-    const discard = screen.getByRole('button', { name: COPY.discard });
-    const ids = (discard.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
-    expect(ids.length).toBeGreaterThan(0);
-    const described = ids.map(id => document.getElementById(id)?.textContent ?? '').join(' ');
-    expect(described).toContain(askKeyTitle(COPY.discard, 'Esc'));
-    const hint = document.getElementById(ids[0]!)!;
-    expect(hint.className).toContain('sr-only');
-  });
 });
 
 describe('the photo shows the work from Send until the run settles (canvas-live-work)', () => {
@@ -1099,17 +1021,17 @@ describe('the photo shows the work from Send until the run settles (canvas-live-
     act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 1, panX: 0, panY: 0 } }));
     const progress = render(<GeneralImageCanvasProgress step="editing" photoStep="painting" latest={{ id: 'attempt-1', number: 1, pixels }} documentId={doc.id} />);
     expect(screen.getByAltText(COPY.attemptAlt(1))).toBeTruthy();
-    const props: GeneralImageCanvasResultProps = { candidateId: 'candidate-1', pixels, documentId: doc.id, keepLabel: 'Keep This Result', keepPrimary: false, draftNumber: 1, busy: false,
+    const props: GeneralImageCanvasResultProps = { candidateId: 'candidate-1', pixels, documentId: doc.id, keepLabel: COPY.keep, busy: false,
       onKeep: vi.fn(), onTryAgain: vi.fn(), onDiscard: vi.fn() };
     render(<GeneralImageCanvasResult {...props} />);
     const reveal = workspace.querySelector<HTMLElement>('[data-general-image-reveal]')!;
     expect(reveal.dataset.generalImageRevealFrom).toBe('live');
     expect(reveal.dataset.generalImageReveal).toBe('settled');
-    const keep = workspace.querySelector<HTMLElement>('[data-keep-emphasis]')!;
-    expect(keep.textContent).toBe(COPY.keepDraftNow(1));
-    expect(keep.dataset.keepEmphasis).toBe('plain');
+    // Keep is always "Keep", while the run goes on and after it.
+    const keep = workspace.querySelector<HTMLElement>('[data-ask-keep="bar"]')!;
+    expect(keep.textContent).toBe(COPY.keep);
     progress.unmount();
-    expect(workspace.querySelector<HTMLElement>('[data-keep-emphasis]')!.textContent).toBe('Keep This Result');
+    expect(workspace.querySelector<HTMLElement>('[data-ask-keep="bar"]')!.textContent).toBe(COPY.keep);
   });
 
   it('cues Keep once when the run settles, but not when it was stopped', () => {
@@ -1122,12 +1044,12 @@ describe('the photo shows the work from Send until the run settles (canvas-live-
       for (const readyCue of [false, true]) {
         animate.mockClear();
         const progress = render(<GeneralImageCanvasProgress step="editing" photoStep="painting" latest={null} documentId={doc.id} />);
-        const result = render(<GeneralImageCanvasResult candidateId="candidate-1" pixels={pixels} documentId={doc.id} keepLabel="Keep This Result" keepPrimary readyCue={readyCue} draftNumber={1} busy={false}
+        const result = render(<GeneralImageCanvasResult candidateId="candidate-1" pixels={pixels} documentId={doc.id} keepLabel={COPY.keep} readyCue={readyCue} busy={false}
           onKeep={vi.fn()} onTryAgain={vi.fn()} onDiscard={vi.fn()} />);
         animate.mockClear();
         progress.unmount();
-        const keep = workspace.querySelector<HTMLElement>('[data-keep-emphasis]')!;
-        expect(animate.mock.contexts.filter(context => context === keep)).toHaveLength(readyCue ? 1 : 0);
+        const keep = workspace.querySelector<HTMLElement>('[data-ask-keep="bar"]')!;
+        expect(keep.dataset.askKeepReadyBeat).toBe(readyCue ? '1' : undefined);
         result.unmount();
       }
     } finally {

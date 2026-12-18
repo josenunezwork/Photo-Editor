@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
@@ -65,5 +65,17 @@ describe('the before and after divider on an Ask draft', () => {
     expect(divider()).toBeNull();
     view.rerender(<AskBeforePreview {...props} holding={false} splitCompare={false} />);
     expect(divider()).toBeNull();
+  });
+
+  it('puts no Before or After badge on the photo while the divider rests at its edge', async () => {
+    const capture = vi.fn(async () => before());
+    render(<AskBeforePreview capture={capture} quiet draftKey="draft-1" holding={false} onAvailable={() => undefined} />);
+    await waitFor(() => expect(divider()).not.toBeNull());
+    expect(workspace.querySelector('[data-result-split-compare="rest"]')).not.toBeNull();
+    expect(workspace.querySelector('[data-result-split-compare-label]')).toBeNull();
+    // Off the edge the two sides are named.
+    fireEvent.keyDown(divider()!, { key: 'Enter' });
+    expect(workspace.querySelector('[data-result-split-compare="open"]')).not.toBeNull();
+    expect(workspace.querySelectorAll('[data-result-split-compare-label]')).toHaveLength(2);
   });
 });

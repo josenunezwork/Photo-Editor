@@ -39,25 +39,28 @@ beforeEach(() => {
 afterEach(() => { cleanup(); resetAskAreaState(); workspace.remove(); vi.restoreAllMocks(); act(() => useEditorStore.setState({ document: null })); });
 
 describe('E1-3 Ask conversation order and look', () => {
-  it('draws every request as a right-aligned raised bubble and keeps older ones short', () => {
+  it('draws the request in progress as a right-aligned raised bubble, and the earlier one as a left-aligned row above it', () => {
     render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[
       { id: 'one', role: 'user', text: 'First request', reply: 'First reply' },
       { id: 'two', role: 'user', text: 'Latest request' },
     ]} reply="Latest reply" />);
-    const [, latest] = screen.getAllByRole('listitem');
-    for (const bubble of [screen.getByText('First request'), screen.getByText('Latest request')]) {
-      expect(bubble.className).toContain('ml-auto');
-      expect(bubble.className).toContain('bg-panel-raised');
-      expect(bubble.className).toContain('rounded-xl');
-      expect(bubble.className).not.toContain('bg-input');
-    }
-    expect(screen.getByText('Latest request').className).not.toContain('line-clamp-2');
-    expect(screen.getByText('First request').className).toContain('line-clamp-2');
+    const earlier = document.querySelector('[data-ask-row-id="one"]')!;
+    const latest = document.querySelector('[data-ask-row-id="two"]')!;
+    const bubble = screen.getByText('Latest request');
+    expect(bubble.className).toContain('ml-auto');
+    expect(bubble.className).toContain('bg-panel-raised');
+    expect(bubble.className).toContain('rounded-xl');
+    expect(bubble.className).not.toContain('bg-input');
+    // An earlier turn is a row in the record, not a bubble: left-aligned, one line, above the turn in progress.
+    expect(screen.getByText('First request').className).not.toContain('ml-auto');
+    expect(screen.getByText('First request').className).not.toContain('bg-panel-raised');
+    expect(follows(earlier, latest)).toBe(true);
+    expect(document.querySelector('[data-ask-conversation]')!.innerHTML).not.toContain('line-clamp');
     // The reply is Body text on the panel, after its request, with no box.
     const reply = document.querySelector('[data-ask-reply="true"]')!;
     expect(reply.className).toContain('text-[13px]');
     expect(reply.closest('[class*="border"]')).toBeNull();
-    expect(follows(latest!, reply)).toBe(true);
+    expect(follows(latest, reply)).toBe(true);
   });
 
   it('puts a question from Ask after the request, with its answers as chips under it', () => {
@@ -84,7 +87,7 @@ describe('E1-3 Ask conversation order and look', () => {
     expect(document.querySelectorAll('[data-ask-clarification-actions="true"]')).toHaveLength(1);
   });
 
-  it('gives a draft one line and its chips: no Try line, and Keep only on the bar (with a screen-reader route)', async () => {
+  it('gives a draft one line and no new-edit chips: no Try line, and Keep only on the bar (with a screen-reader route)', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const first = { ...checked, reply: { kind: 'draft' as const, text: 'Warmer', parts: [] } };
     render(<AskExperience {...props(first, { photo: ports() })} />);
@@ -94,9 +97,8 @@ describe('E1-3 Ask conversation order and look', () => {
     expect(panelKeep).not.toBeNull();
     expect(panelKeep.className).toContain('sr-only');
     expect(panelKeep.className).toContain('focus-visible:not-sr-only');
-    const chips = document.querySelector('[data-ask-follow-ups="true"]')!;
-    expect(follows(document.querySelector('[data-ask-reply="true"]')!, chips)).toBe(true);
-    for (const chip of chips.querySelectorAll('button')) expect(chip.className).toContain('rounded-full');
+    // An unkept draft offers no new-edit chips; the bar's Keep and Undo carry it.
+    expect(document.querySelector('[data-ask-follow-ups="true"]')).toBeNull();
   });
 
   it('says a clarification decision as Ask’s next line by the composer: no band border, heading kept for focus only', async () => {

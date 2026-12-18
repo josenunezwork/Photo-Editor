@@ -1,23 +1,14 @@
 import { useRef, type CSSProperties } from 'react';
-import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
-import { ASK_BARE_CROSS_PATH, AskGlyph } from '@/ui/primitives/askGlyphs';
-import { askChangeKindGlyph } from './askStarterGlyphs';
+import { ASK_BARE_CROSS_PATH } from '@/ui/primitives/askGlyphs';
 import { ASK_COPY, askWithdrawLabel } from './askCopy';
 import { ASK_CHANGE_LIST_COPY } from './askChangeListCopy';
-import { PartialTally, reducedMotionNow } from './PartialTally';
+import { ASK_STEP_COPY } from './askStepCopy';
+import { reducedMotionNow } from './PartialTally';
 import { MOTION_EASE, MOTION_MS, MOTION_STAGGER_STEPS } from '@/ui/primitives/motion';
 
 /** 1.25 screen px at 12 px on the 16-unit grid. */
 const GLYPH_STROKE = 1.25 * 16 / 12;
-
-export type AskChangeKind = CreativeAssignmentOperationValueV1['kind'];
-
-/** A change the draft made: the request's own words and the kind of edit, so a per-kind glyph can replace the tick. */
-export interface AskChangeDoneRow {
-  readonly wording: string;
-  readonly kind: AskChangeKind;
-}
 
 /** A part of the request the draft has not done. `onWithdraw` is null where withdrawing is not offered for it. */
 export interface AskChangeOpenRow {
@@ -29,10 +20,7 @@ export interface AskChangeOpenRow {
 }
 
 export interface AskChangeListProps {
-  readonly done: readonly AskChangeDoneRow[];
   readonly open: readonly AskChangeOpenRow[];
-  /** The runtime reported a partial result for this request: the open list is headed Partial Draft. */
-  readonly partial: boolean;
   readonly withdrawEnabled: boolean;
   /** Puts an open row's words in the box (Use as Draft's guards); without it the rows only say what is open. */
   readonly onAnswer?: ((words: string, owner: HTMLButtonElement) => void) | undefined;
@@ -43,11 +31,6 @@ export interface AskChangeListProps {
 function glyphProps(mark: string) {
   return { 'data-ask-change-mark': mark, width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
     strokeWidth: GLYPH_STROKE, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, focusable: false } as const;
-}
-
-/** The family glyph for the kind of edit that was done; the mark and kind hooks sit on a wrapper. */
-function DoneMark({ kind }: Readonly<{ kind: AskChangeKind }>) {
-  return <span data-ask-change-mark="done" data-ask-change-kind={kind} className="inline-flex text-secondary"><AskGlyph name={askChangeKindGlyph(kind)} size={12} /></span>;
 }
 
 /** The shared ring in Ask's hue; its centre fills while the row is hovered or focused. */
@@ -67,16 +50,15 @@ const ROW_CLASS = 'group relative grid min-h-7 min-w-0 grid-cols-[12px_1fr_auto]
 const HEADING_CLASS = 'flex h-7 min-w-0 items-center gap-2 px-1 text-[11px] font-medium leading-4 text-secondary';
 
 /**
- * What the draft changed and what it has not done yet, as one quiet list under Ask's reply: done rows ticked in
- * request order, open rows under them in Ask's hue with a one-click withdraw, and a tally ring for how much was done.
- * Each list shows under the same rule the two cards it replaces had, and keeps their region names and data hooks.
+ * The parts of the request the draft on the photo has not done, as one quiet list under Ask's reply: each in Ask's
+ * hue with a one-click withdraw. What the draft did do is the step stack's rows, so nothing is listed twice.
  * Mount it unconditionally: rows on screen when it mounts stay still, rows added later arrive with a short stagger.
  */
-export function AskChangeList({ done, open, partial, withdrawEnabled, onAnswer, answerDisabledReason = null }: AskChangeListProps) {
+export function AskChangeList({ open, withdrawEnabled, onAnswer, answerDisabledReason = null }: AskChangeListProps) {
   const reduced = usePrefersReducedMotion();
   const ghosts = useRef<HTMLDivElement>(null);
   const atMount = useRef<ReadonlySet<string> | null>(null);
-  atMount.current ??= new Set([...done.map(row => `d:${row.wording}`), ...open.map(row => `o:${row.id}`)]);
+  atMount.current ??= new Set(open.map(row => `o:${row.id}`));
   // A row's stagger is fixed when it first appears, so a later render cannot move its delay and replay it.
   const delays = useRef(new Map<string, number>());
   let fresh = 0;
@@ -111,33 +93,10 @@ export function AskChangeList({ done, open, partial, withdrawEnabled, onAnswer, 
     exit.oncancel = () => copy.remove();
   };
 
-  const showDone = done.length > 1 || (done.length > 0 && open.length > 0);
-  const showOpen = open.length > 0;
-  if (!showDone && !showOpen) return <div ref={ghosts} hidden />;
-  const tally = <PartialTally done={done.length} total={done.length + open.length} />;
-  const openHeading = partial ? ASK_COPY.partial : ASK_COPY.remaining;
+  if (open.length === 0) return <div ref={ghosts} hidden />;
   return <div data-ask-change-list="true" className="relative grid min-w-0 gap-1">
-    {showDone ? <section aria-label={ASK_COPY.draftSteps} data-ask-draft-steps="true" className="grid min-w-0">
-      <div className={HEADING_CLASS}>
-        {tally}
-        <h3 className="min-w-0 truncate">{ASK_COPY.draftSteps}</h3>
-        {showOpen ? <span className="numeric ml-auto shrink-0 font-normal">{ASK_CHANGE_LIST_COPY.doneOfTotal(done.length, done.length + open.length)}</span> : null}
-      </div>
-      <ol className="grid min-w-0 divide-y divide-border">{done.map(row => {
-        const motion = entrance(`d:${row.wording}`);
-        return <li key={row.wording} className={`${ROW_CLASS}${motion.className}`} style={motion.style}>
-          <DoneMark kind={row.kind} />
-          <span className="min-w-0 break-words text-[13px] leading-5 text-primary">{row.wording}</span>
-        </li>;
-      })}</ol>
-    </section> : null}
-    {showOpen ? <section aria-label={ASK_COPY.remaining} data-ask-unmet-steps="true" className="grid min-w-0">
-      {/* CP1 §8 / R70: "Partial Draft" is the disposition of this result, not a count of the
-          clauses listed below. A clause carried in from an earlier submission that the current
-          request never claimed leaves the result complete, so the list goes back to naming what
-          is still to address — which is also what its own accessible name says. */}
-      {showDone ? <h3 className={HEADING_CLASS}>{openHeading}</h3>
-        : <div className={HEADING_CLASS}>{tally}<h3 className="min-w-0 truncate">{openHeading}</h3></div>}
+    <section aria-label={ASK_STEP_COPY.notDone} data-ask-unmet-steps="true" className="grid min-w-0">
+      <h3 className={HEADING_CLASS}>{ASK_STEP_COPY.notDone}</h3>
       <ul className="grid min-w-0 divide-y divide-border">{open.map(row => {
         const motion = entrance(`o:${row.id}`);
         const withdraw = row.onWithdraw;
@@ -157,7 +116,7 @@ export function AskChangeList({ done, open, partial, withdrawEnabled, onAnswer, 
           </button> : null}
         </li>;
       })}</ul>
-    </section> : null}
+    </section>
     <div ref={ghosts} aria-hidden="true" className="pointer-events-none absolute inset-0" />
   </div>;
 }

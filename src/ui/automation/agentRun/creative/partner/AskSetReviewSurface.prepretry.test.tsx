@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
-import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
 
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus', () => ({

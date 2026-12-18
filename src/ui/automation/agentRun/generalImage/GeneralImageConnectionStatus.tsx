@@ -1,25 +1,17 @@
-import { Suspense, lazy, useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { ChevronRight, X } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives/Tooltip';
-import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
+import { generalImageConnection } from './generalImageConnection';
 import {
-  ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, ENGINE_RECHECK_AFTER_COPY_MS, ENGINE_RECHECK_DEBOUNCE_MS, ENGINE_RECHECK_PHASES,
-  engineConnectionState, engineHostMismatch, engineImageServiceOff, engineNewerModelSentence, engineProviderStateSentence, type EngineConnectionState,
+  ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, engineConnectionState, engineImageServiceOff, engineNewerModelSentence, engineProviderStateSentence,
+  type EngineConnectionState,
 } from './generalImageConnectionCopy';
-import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
-import { DESKTOP_ENGINE_COPY, desktopEngineStart, useDesktopEngine, type DesktopEngineView } from './desktopEngineStart';
-import { getPlatformHost } from '@/lib/platform/host/platformHost';
-import { SANDBOX_COPY } from '@/ui/dialogs/accounts/sandboxCopy';
 import { EngineSignal, type EngineConnectionTone } from './EngineSignal';
-import { EngineCopyCommand } from './EngineCopyCommand';
+import { ENGINE_DOOR_COPY } from './engineDoorCopy';
+import { EngineDoorSeat } from './engineDoorSeat';
 
-// The desktop Accounts dialog loads only when a person opens it from a desktop engine panel; the web never loads it.
-/** The shortest time a check the person started shows as checking; the fix row's Check Again holds the same 400 ms. */
-export const ENGINE_CHECK_MIN_MS = 400;
-
-const DesktopAccountsDialog = lazy(() => import('@/ui/dialogs/accounts/DesktopAccountsDialog'));
+// The fix row's Check Again holds the door's 400 ms too; it reads the constant from here.
+export { ENGINE_CHECK_MIN_MS } from './engineDoorCopy';
 
 export { ENGINE_COPY_CONFIRM_MS } from './EngineCopyCommand';
 export type { EngineConnectionTone } from './EngineSignal';
@@ -35,6 +27,7 @@ export interface GeneralImageConnectionStatusProps {
   readonly working?: boolean;
   readonly onConnected?: () => void;
   readonly active?: boolean;
+  /** Kept for callers; the door always shows its one fix, so there is no setup disclosure left to open. */
   readonly setupRequest?: number;
   readonly compact?: boolean;
   readonly variant?: 'header' | 'inline' | 'project';
@@ -43,19 +36,18 @@ export interface GeneralImageConnectionStatusProps {
   readonly onDismiss?: () => void;
 }
 
+/**
+ * The engine's status where Ask and projects show it. `compact` is the signal and one sentence; `header` is a badge that
+ * opens the engine door; every other variant draws the door's body in place. The door decides what to say and which one
+ * button to offer (engineDoorView); this keeps the discovery that runs while the surface is active.
+ */
 export function GeneralImageConnectionStatus({
-  working = false, onConnected, active = true, setupRequest = 0, compact = false,
+  working = false, onConnected, active = true, compact = false,
   variant = 'inline', methodStatus, onUseOnDevice, onDismiss,
 }: GeneralImageConnectionStatusProps) {
   const state = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
-  // Null in a browser, so the web panel renders exactly as before.
-  const desktopEngine = useDesktopEngine();
   const [open, setOpen] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [setupOpen, setSetupOpen] = useState(setupRequest > 0);
   const [checked, setChecked] = useState(false);
-  const [accountsOpen, setAccountsOpen] = useState(false);
-  const setupId = useId();
   const statusRef = useRef<HTMLParagraphElement>(null);
   const header = variant === 'header';
   const monitoring = header ? open : active || working;
@@ -70,247 +62,56 @@ export function GeneralImageConnectionStatus({
     const timer = window.setInterval(refresh, 15_000);
     return () => { window.removeEventListener('focus', refresh); window.clearInterval(timer); };
   }, [monitoring, state.phase]);
-  // Re-check an engine that isn't reachable or ready when the window regains focus, debounced, so a fix made in
-  // Terminal shows up without pressing Check.
-  const lastRecheck = useRef(Number.NEGATIVE_INFINITY);
-  const recheckTimer = useRef<number | null>(null);
-  const recheck = () => {
-    const now = Date.now();
-    if (now - lastRecheck.current < ENGINE_RECHECK_DEBOUNCE_MS) return;
-    lastRecheck.current = now;
-    void generalImageConnection.discover();
-  };
-  const recheckRef = useRef(recheck);
-  recheckRef.current = recheck;
-  useEffect(() => {
-    if (!monitoring || !ENGINE_RECHECK_PHASES.has(state.phase)) return;
-    const refresh = () => { if (!document.hidden) recheckRef.current(); };
-    window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
-  }, [monitoring, state.phase]);
-  useEffect(() => () => { if (recheckTimer.current !== null) window.clearTimeout(recheckTimer.current); }, []);
-  // Each Copy button shows its own outcome (its icon flips to a check, or a short failure line beside it); this only
-  // arms the re-check, so a fix pasted into Terminal shows up without pressing Check.
-  const copied = (outcome: 'copied' | 'failed') => {
-    if (outcome !== 'copied') return;
-    if (recheckTimer.current !== null) window.clearTimeout(recheckTimer.current);
-    recheckTimer.current = window.setTimeout(() => { recheckTimer.current = null; recheckRef.current(); }, ENGINE_RECHECK_AFTER_COPY_MS);
-  };
-  useEffect(() => { if (setupRequest > 0) setSetupOpen(true); }, [setupRequest]);
 
-  const phase = checking || methodStatus === 'checking' ? 'checking' : engineConnectionState(state, working || state.working === true);
+  const placeholder = <p data-engine-door-placeholder="true" className="text-[12px] leading-5 text-secondary">{ENGINE_CONNECTION_STATES[engineConnectionState(state, working || state.working === true)].sentence}</p>;
+  const body = <EngineDoorSeat fallback={placeholder} working={working} onConnected={onConnected} methodStatus={methodStatus} statusRef={statusRef} recheckOnFocus={monitoring}
+    onUseOnDevice={onUseOnDevice ? () => { setOpen(false); onUseOnDevice(); } : undefined}
+    onDismiss={header ? undefined : onDismiss} onDone={header ? () => setOpen(false) : undefined} commandOnAsk={header || undefined} />;
+
+  if (!compact && !header) return variant === 'project' ? body : <div className="px-3 py-1">{body}</div>;
+
+  const phase = methodStatus === 'checking' ? 'checking' : engineConnectionState(state, working || state.working === true);
   const unavailable = (phase === 'connected' || phase === 'runtime-unavailable') && methodStatus === 'unavailable';
   const info = ENGINE_CONNECTION_STATES[phase];
   // A ready engine whose provider reported a limit (quota, busy) says so; gating stays with the phase.
   const providerSentence = phase === 'provider-limited' || phase === 'connected' || phase === 'working' ? engineProviderStateSentence(state.worker) : null;
   const newerModelSentence = phase === 'connected' ? engineNewerModelSentence(state.worker) : null;
   const sentence = unavailable ? COPY.methodUnavailable
-    : methodStatus === 'checking' && state.phase === 'connected' && !checking ? COPY.methodChecking : providerSentence ?? newerModelSentence ?? info.sentence;
+    : methodStatus === 'checking' && state.phase === 'connected' ? COPY.methodChecking : providerSentence ?? newerModelSentence ?? info.sentence;
   const imageServiceOff = phase === 'connected' && methodStatus === undefined && engineImageServiceOff(state);
-  // A desktop shell that supervises the engine offers Start instead of Terminal commands when it is unreachable.
-  const desktopAbsent = desktopEngine !== null && phase === 'absent' && !compact;
-  // ... and Restart instead of Terminal restart commands when the engine refuses or lost this window.
-  const desktopRestart = desktopEngine !== null && !compact && DESKTOP_RESTART_PHASES.has(phase);
-  // The desktop engine's own setup gaps: no planner to plan with, or a sandbox that is not ready.
-  const desktopSetupNotice = desktopEngine !== null && !compact ? desktopSetupLines(desktopEngine) : null;
-  const showSetup = !desktopAbsent && !desktopRestart && !unavailable && (info.next === 'setup' || imageServiceOff);
-  const setupVisible = showSetup && (setupOpen || phase === 'origin-refused');
-  const capsAddress = !compact && state.worker !== null && variant !== 'project' && (!header || open)
-    && (phase === 'connected' || phase === 'working')
-    ? generalImageSessionAddress() : null;
-
-  // One copyable command for every state that isn't ready; hidden while the setup panel already shows the same command (the doctor command stays: setup shows the start command, and Troubleshooting drops its doctor copy while this row is the fix).
-  const fixKind = compact || unavailable || desktopAbsent || desktopRestart ? undefined : ENGINE_FIX_COMMANDS[phase];
-  const fix = fixKind === undefined || (setupVisible && fixKind !== 'doctor') ? null
-    : fixKind === 'doctor' ? { kind: fixKind, command: COPY.doctorCommand, label: COPY.copyDoctor }
-      : { kind: fixKind, command: COPY.command, label: fixKind === 'restart' ? COPY.copyRestart : COPY.copy };
-
-  const hostMismatch = !compact && (phase === 'proof-required' || phase === 'origin-refused') ? engineHostMismatch() : null;
-
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const check = async (connect = false) => {
-    statusRef.current?.focus();
-    setChecking(true);
-    setChecked(true);
-    const started = Date.now();
-    try {
-      if (connect) {
-        await generalImageConnection.connect();
-        if (generalImageConnection.get().phase === 'connected') onConnected?.();
-      } else {
-        await generalImageConnection.discover();
-      }
-    } finally {
-      // A local probe answers in about 20 ms and often with the same sentence; the checking look holds long enough to
-      // be seen, so a press shows that something was checked. Connect settles at once: its result is the news.
-      const left = connect ? 0 : ENGINE_CHECK_MIN_MS - (Date.now() - started);
-      if (left > 0) await new Promise(resolve => window.setTimeout(resolve, left));
-      if (mounted.current) setChecking(false);
-    }
-  };
-
-  const checkConnection = <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void check()}>{COPY.checkAgain}</button>;
-  // An icon close whose tooltip and accessible name are the same words, like Ask's own close.
-  const dismissButton = onDismiss ? <Tooltip content={COPY.dismissAriaLabel} side="top"><button type="button" className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary"
-    aria-label={COPY.dismissAriaLabel} onClick={onDismiss}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></Tooltip> : null;
   // Three looks for thirteen states, drawn as a small signal glyph: ready (success hue, never Ask's orange, which reads as
   // an error at this size), needs action (warning hue) and checking (muted, lighting in turn). Hovering the dot reads the status sentence.
   const tone = engineConnectionTone(phase, unavailable);
-  const dotTitle = compact && imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence;
+  const dotTitle = imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence;
   const dot = <Tooltip content={dotTitle} side="top"><span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
     {/* The header badge checks nothing until it is opened: its resting "checking" is a still glyph, never a loop. */}
-    <EngineSignal tone={tone} live={info.live && !unavailable} still={header && !checked && !checking && state.phase === 'checking'} />
+    <EngineSignal tone={tone} live={info.live && !unavailable} still={header && !checked && state.phase === 'checking'} />
   </span></Tooltip>;
-  // A ready engine is the dot alone; its sentence stays for assistive technology and in the dot's tooltip.
-  // A working engine is the dot as well: the engine panel's step rail already says what it is doing, so the sentence
-  // would repeat it ("Image engine working…" over "Planning").
-  const sentenceHidden = (phase === 'connected' || (phase === 'working' && variant !== 'project')) && sentence === info.sentence;
-  const details = <div data-engine-connection={phase} className="grid gap-2 text-[11px] leading-4 text-secondary">
-    <div className="flex min-w-0 items-center justify-between gap-2">
-      <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5 outline-none"
-        aria-description={compact && imageServiceOff ? COPY.imageServiceOff : undefined}>
-        {dot}{compact ? <Tooltip content={imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence} side="top"><span className={sentenceHidden ? 'sr-only' : 'truncate'}>{sentence}</span></Tooltip>
-          : <span className={sentenceHidden ? 'sr-only' : undefined}>{sentence}</span>}
+
+  if (compact) {
+    // A ready engine is the dot alone; its sentence stays for assistive technology and in the dot's tooltip. A working
+    // engine is the dot as well: the engine panel's step rail already says what it is doing.
+    const sentenceHidden = (phase === 'connected' || phase === 'working') && sentence === info.sentence;
+    return <div className="px-3 py-1"><div data-engine-connection={phase} className="grid gap-2 text-[11px] leading-4 text-secondary">
+      <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5 outline-none" aria-description={imageServiceOff ? COPY.imageServiceOff : undefined}>
+        {dot}<Tooltip content={dotTitle} side="top"><span className={sentenceHidden ? 'sr-only' : 'truncate'}>{sentence}</span></Tooltip>
       </p>
-      {!compact && !setupVisible ? dismissButton : null}
-    </div>
-    {!compact ? <>
-      {hostMismatch ? <p data-engine-host-mismatch="true">{hostMismatch.sentence} <a className="focus-ring text-primary underline" href={hostMismatch.href}>{hostMismatch.linkText}</a>.</p> : null}
-      {info.next === 'connect' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void check(true)}>{COPY.connect}</button> : null}
-      {unavailable && onUseOnDevice ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => {
-        setOpen(false);
-        onUseOnDevice();
-      }}>{COPY.useOnDevice}</button> : null}
-      {imageServiceOff ? <p>{COPY.imageServiceOff}</p> : null}
-      {capsAddress ? <GeneralImageWorkerCaps pairingAddress={capsAddress} /> : null}
-      {phase === 'model-missing' ? <p>{COPY.providerSetup}</p> : null}
-      {desktopAbsent ? <DesktopEngineControls view={desktopEngine} onStart={event => void desktopEngineStart.start(event, () => void check())} /> : null}
-      {desktopRestart ? <DesktopEngineRestart view={desktopEngine} runActive={working || state.working === true}
-        onRestart={event => void desktopEngineStart.restart(event, () => void check())} /> : null}
-      {desktopSetupNotice ? <div className="grid gap-1" data-desktop-engine-setup={desktopSetupNotice.kind}>
-        {desktopSetupNotice.lines.map(line => <p key={line}>{line}</p>)}
-        {canOpenAccounts() ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => setAccountsOpen(true)}>{DESKTOP_ENGINE_COPY.setUpAccounts}</button> : null}
-      </div> : null}
-      {fix ? <div className="grid gap-1" data-engine-fix={fix.kind}>
-        <p className="font-medium text-primary">{COPY.fixIt}</p>
-        <EngineCopyCommand command={fix.command} label={fix.label} onOutcome={copied} />
-      </div> : null}
-      {showSetup && phase !== 'origin-refused' && !(setupRequest > 0 && setupOpen) ? <button
-        type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-controls={setupVisible ? setupId : undefined} aria-expanded={setupOpen}
-        onClick={() => setSetupOpen(value => !value)}>{setupVisible ? COPY.hideSetup : COPY.showSetup}</button> : null}
-      {setupVisible ? <div className="grid gap-2 rounded border border-border bg-panel-raised p-2" data-engine-setup="true" id={setupId}>
-        {phase !== 'origin-refused' ? <div className="flex items-start justify-between gap-2">
-          <div className="grid gap-1"><p className="font-medium text-primary">{COPY.setup}</p><p>{COPY.prerequisites}</p></div>
-          {dismissButton}
-        </div> : dismissButton ? <div className="flex justify-end">{dismissButton}</div> : null}
-        {COPY.repositoryLocation ? <p>{COPY.repositoryLocation}</p> : null}
-        <EngineCopyCommand command={COPY.command} label={phase === 'origin-refused' ? COPY.copyRestart : COPY.copy} onOutcome={copied}>
-          {checkConnection}
-        </EngineCopyCommand>
-        {variant !== 'project' ? <details className="group min-w-0">
-          <summary className="focus-ring inline-flex w-fit cursor-pointer list-none items-center gap-1 rounded text-primary [&::-webkit-details-marker]:hidden">
-            <ChevronRight aria-hidden="true" size={12} strokeWidth={1.5} absoluteStrokeWidth className="shrink-0 text-secondary transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />{COPY.troubleshooting}
-          </summary>
-          <div className="mt-2 grid gap-2">
-            <p>{COPY.imageServiceSetup}</p>
-            {fixKind === 'doctor' ? null : <>
-              <p>{COPY.doctor}</p>
-              <EngineCopyCommand command={COPY.doctorCommand} label={COPY.copyDoctor} onOutcome={copied} />
-            </>}
-          </div>
-        </details> : null}
-      </div> : null}
-      {info.next === 'check' ? checkConnection : null}
-    </> : null}
-  </div>;
+    </div></div>;
+  }
 
-  const accounts = accountsOpen ? <Suspense fallback={null}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
-    if (next) return;
-    setAccountsOpen(false);
-    void desktopEngineStart.refreshSetup();
-  }} /></Suspense> : null;
-
-  if (!header) return <>{variant === 'project' ? details : <div className="px-3 py-1">{details}</div>}{accounts}</>;
   const label = !checked && phase === 'checking' ? COPY.idle : info.label;
   const badgeClass = 'focus-ring inline-flex h-8 min-w-[108px] max-w-full shrink-0 items-center justify-center gap-1.5 rounded px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary';
-  const labelContent = <>{dot}<Tooltip content={label} side="top"><span aria-live="polite" className="truncate">{label}</span></Tooltip></>;
-
-  return <><Popover.Root open={open} onOpenChange={next => {
+  return <Popover.Root open={open} onOpenChange={next => {
     setOpen(next);
-    if (next) void check();
+    if (next) { setChecked(true); void generalImageConnection.discover(); }
   }}>
-    <Popover.Trigger type="button" data-engine-status-badge className={badgeClass}>{labelContent}</Popover.Trigger>
+    <Popover.Trigger type="button" data-engine-status-badge className={badgeClass}>{dot}<Tooltip content={label} side="top"><span aria-live="polite" className="truncate">{label}</span></Tooltip></Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content align="end" aria-label={COPY.idle} sideOffset={5} collisionPadding={12}
+      <Popover.Content data-automation-workspace-host="true" align="end" aria-label={ENGINE_DOOR_COPY.title} sideOffset={5} collisionPadding={12}
         className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-floating border border-border bg-panel-raised p-3 shadow-lg"
         onOpenAutoFocus={event => { event.preventDefault(); statusRef.current?.focus(); }}>
-        {details}
+        {body}
       </Popover.Content>
     </Popover.Portal>
-  </Popover.Root>{accounts}</>;
-}
-
-/** Whether the desktop host can show the Accounts dialog (it reports keys or AI tool accounts). */
-function canOpenAccounts(): boolean {
-  const host = getPlatformHost();
-  return Boolean(host.keys) || Boolean(host.accounts);
-}
-
-/** The engine-setup lines a desktop panel shows: a failed start for want of a planner, and a sandbox that is not ready. */
-function desktopSetupLines(view: DesktopEngineView): { readonly kind: string; readonly lines: readonly string[] } | null {
-  const setup = view.setup;
-  if (setup === null || setup.runtime === 'missing') return null;
-  const lines: string[] = [];
-  const needsAccount = view.state === 'failed' && setup.planner.chosen === null;
-  if (needsAccount) lines.push(DESKTOP_ENGINE_COPY.needsAccount);
-  if (setup.sandbox !== 'ready') lines.push(SANDBOX_COPY[setup.sandbox]);
-  if (lines.length === 0) return null;
-  return { kind: needsAccount ? 'needs-account' : `sandbox-${setup.sandbox}`, lines };
-}
-
-/** Phases a desktop engine fixes by restarting; the web panel shows a Terminal restart command for each. */
-const DESKTOP_RESTART_PHASES: ReadonlySet<EngineConnectionState> = new Set(['origin-refused', 'proof-required', 'interrupted']);
-
-function DesktopEngineControls({ view, onStart }: Readonly<{ view: DesktopEngineView; onStart: (event: ReactMouseEvent<HTMLButtonElement>) => void }>) {
-  const state = view.pending && view.state !== 'draining' ? 'starting' : view.state;
-  if (view.stopping) return <div className="grid gap-1" data-desktop-engine="stopping"><p>{DESKTOP_ENGINE_COPY.stopping}</p></div>;
-  const line = view.pairingFailed ? DESKTOP_ENGINE_COPY.pairingFailed : state === null ? null
-    : state === 'not-configured' && view.setup?.runtime === 'repo' ? DESKTOP_ENGINE_COPY.devNotConfigured : DESKTOP_ENGINE_COPY[state];
-  // Starting and draining wait for the shell; every other state can be started (port-busy only once the other engine
-  // is gone, and the editor never offers to stop it).
-  const label = state === 'starting' || state === 'draining' ? null
-    : view.pairingFailed || state === 'failed' || state === 'port-busy' ? DESKTOP_ENGINE_COPY.tryAgain
-      : state === 'running' ? DESKTOP_ENGINE_COPY.connect : DESKTOP_ENGINE_COPY.start;
-  return <div className="grid gap-1" data-desktop-engine={state ?? 'unknown'}>
-    {line ? <p>{line}</p> : null}
-    {state === 'not-configured' && !view.pairingFailed && view.setup?.runtime === 'repo' ? <p>{DESKTOP_ENGINE_COPY.notConfiguredWhere}</p> : null}
-    {label ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={onStart}>{label}</button> : null}
-  </div>;
-}
-
-// Restart stops whatever the engine is doing, so with a run active the first click only says so and the second restarts.
-function DesktopEngineRestart({ view, runActive, onRestart }: Readonly<{
-  view: DesktopEngineView; runActive: boolean; onRestart: (event: ReactMouseEvent<HTMLButtonElement>) => void;
-}>) {
-  const [confirming, setConfirming] = useState(false);
-  const busy = view.stopping || view.pending || view.state === 'starting' || view.state === 'draining';
-  const line = view.stopping ? DESKTOP_ENGINE_COPY.stopping
-    : view.pending || view.state === 'starting' ? DESKTOP_ENGINE_COPY.starting
-      : view.state === 'draining' ? DESKTOP_ENGINE_COPY.draining
-        : view.stopFailed ? DESKTOP_ENGINE_COPY.stopFailed
-          : view.pairingFailed ? DESKTOP_ENGINE_COPY.pairingFailed
-            : view.state === 'failed' || view.state === 'port-busy' || view.state === 'not-configured' ? DESKTOP_ENGINE_COPY[view.state] : null;
-  const confirm = confirming && runActive;
-  return <div className="grid gap-1" data-desktop-engine-restart={view.stopping ? 'stopping' : busy ? 'starting' : confirm ? 'confirm' : 'ready'}>
-    <p>{line ?? DESKTOP_ENGINE_COPY.restartReason}</p>
-    {busy ? null : <>
-      {confirm ? <p>{DESKTOP_ENGINE_COPY.restartStopsRun}</p> : null}
-      <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={event => {
-        if (runActive && !confirming) { setConfirming(true); return; }
-        setConfirming(false);
-        onRestart(event);
-      }}>{confirm ? DESKTOP_ENGINE_COPY.restartConfirm : DESKTOP_ENGINE_COPY.restart}</button>
-    </>}
-  </div>;
+  </Popover.Root>;
 }

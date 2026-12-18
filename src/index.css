@@ -836,6 +836,14 @@
 		  }
 		}
 
+/*
+ * With Ask open, Esc (putting a mark tool down, or in Ask's empty box) hands keyboard focus to the photo. Its ring stays
+ * an accent ring for the keyboard, but one hairline, so it does not frame the photo loudly until the next press.
+ */
+[data-ask-stage='true'] #canvas-workspace:focus-visible::after {
+  box-shadow: inset 0 0 0 1px var(--accent-hover);
+}
+
 /* Ask gives the zoom bar, notifications and Jobs one row inside the canvas seat. */
 [data-ask-stage='true'] [data-canvas-bottom-controls] {
   right: 7.75rem;

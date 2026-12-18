@@ -28,3 +28,36 @@ export function engineProblemWaitLabel(until: number, now: number, locale?: stri
   const left = until - now;
   return left < 3_600_000 ? ENGINE_PROBLEM_FIX_COPY.backIn(Math.max(1, Math.ceil(left / 60_000))) : ENGINE_PROBLEM_FIX_COPY.backAt(engineProblemFixTime(until, now, locale));
 }
+
+/**
+ * The one failure card's words (engineFailureView.ts): a sentence in a shop owner's words, the reassurance, and the
+ * labels of its one primary and one quiet second action. No command, path or Terminal step is ever said here; the
+ * engine door shows those.
+ */
+export const ENGINE_FAILURE_COPY = Object.freeze({
+  unchanged: 'Your photo is unchanged.',
+  details: 'Details',
+  /** The card's accessible name. */
+  title: 'The image engine stopped',
+  offline: 'The image engine couldn’t reach its model. Check this computer’s internet connection.',
+  interrupted: 'The connection to the image engine dropped before it finished.',
+  signedOut: 'The image engine isn’t signed in to its model.',
+  missing: 'The image engine’s model tool isn’t installed.',
+  key: 'The image engine’s model key is missing or wasn’t accepted.',
+  sandbox: 'The image engine’s helper isn’t running.',
+  pageAddress: 'The image engine isn’t at the address this page knows.',
+  limitUntil: (time: string) => `The image engine’s model is out of usage until ${time}.`,
+  limitUnknown: 'The image engine’s model is out of usage for now.',
+  back: 'The image engine is back.',
+  refused: 'The image engine declined this request.',
+  timedOut: 'This took too long and was stopped.',
+  paused: 'The image engine has failed three times, so Ask paused it.',
+  actions: Object.freeze({
+    tryAgain: 'Try Again',
+    fixInEngine: 'Fix in Engine…',
+    engine: 'Engine…',
+    sendAgain: 'Send Again',
+    onDevice: 'Do it on this device',
+    reword: 'Reword It',
+  }),
+});

@@ -88,6 +88,8 @@ export interface ProjectGridTileProps {
   showProductSlot?: boolean;
   /** The details panel's body, built by the view only for the one open tile. */
   details: ReactNode;
+  /** True while the band's Before (or the B key) is held: a tile showing a run's After shows its original instead. */
+  showOriginal?: boolean;
 }
 
 /** Each look state's glyph hue (the glyph draws in `currentColor`): yellow needs a check, blue is a draft, grey is kept, fixed or held. */
@@ -149,24 +151,36 @@ function ProjectRunDoneGlyph() {
   </svg>;
 }
 
+/** How long a tile that watched its photo being made keeps the light while the result is still being read. */
+const LANDING_MS = 1200;
+
 /**
- * True for `FINISH_MS` after a photo this tile watched being made settles into a result (a draft, kept or fixed). A
- * held photo is not a success, so it never reports finished; the timer outlives the state changes that follow.
+ * The hand-over from "being made" to the result, for a tile that watched its photo in work. The run moves past a
+ * photo a moment before the page has read what it made, so `landing` holds the working light through that gap (at
+ * most `LANDING_MS`): the light goes straight into the turn to the After, with no dead beat between. `finished` is
+ * then true for `FINISH_MS` once the result is a draft, kept or fixed. A photo the run held is not a success: its
+ * light just ends and its reason takes the caption.
  */
-function useRunFinished(runState: ProjectRunTileState, lookState: ProjectPhotoResolvedLookState): boolean {
-  const [finished, setFinished] = useState(false);
+function useRunLanding(runState: ProjectRunTileState, lookState: ProjectPhotoResolvedLookState): { landing: boolean; finished: boolean } {
+  const [phase, setPhase] = useState<'idle' | 'landing' | 'finished'>('idle');
   const worked = useRef(false);
   const timer = useRef<number | null>(null);
   useEffect(() => {
-    if (runState === 'working') { worked.current = true; return; }
-    if (runState === 'waiting' || !worked.current || lookState === 'none' || lookState === 'needs-check') return;
+    const settle = (next: 'idle' | 'landing' | 'finished', ms: number | null) => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      timer.current = ms === null ? null : window.setTimeout(() => { timer.current = null; worked.current = false; setPhase('idle'); }, ms);
+      setPhase(next);
+    };
+    if (runState === 'working') { worked.current = true; settle('idle', null); return; }
+    if (runState === 'waiting' || !worked.current) return;
+    // Only while the run is still going: a stopped run must not leave a tile saying Working.
+    if (lookState === 'none') { settle(runState === 'settled' ? 'landing' : 'idle', runState === 'settled' ? LANDING_MS : null); return; }
     worked.current = false;
-    setFinished(true);
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => { timer.current = null; setFinished(false); }, FINISH_MS);
+    if (lookState === 'needs-check') settle('idle', null);
+    else settle('finished', FINISH_MS);
   }, [runState, lookState]);
   useEffect(() => () => { if (timer.current !== null) window.clearTimeout(timer.current); }, []);
-  return finished;
+  return { landing: phase === 'landing', finished: phase === 'finished' };
 }
 
 /** One soft ring in the success colour around the photo as its run finishes. Nothing is drawn under reduced motion. */
@@ -309,12 +323,14 @@ function ProjectTileWorkingEdge({ photoId, square, thumbnailHeight }: { photoId:
 
 function ProjectGridTileView({
   host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
-  triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details,
+  triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details, showOriginal = false,
 }: ProjectGridTileProps) {
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
-  const runState = useProjectRunTileState(projectId, ref.id);
-  const finished = useRunFinished(runState, lookState);
+  const liveRunState = useProjectRunTileState(projectId, ref.id);
+  const { landing, finished } = useRunLanding(liveRunState, lookState);
+  // While its result is still being read the tile stays lit, so the light hands over to the After without a gap.
+  const runState: ProjectRunTileState = landing ? 'working' : liveRunState;
   // An unsaved editor session is newer than any run result, so its preview wins and no draft is read.
   const draft = useProjectReadyDraft(projectId, ref.id, (lookState === 'ready' || lookState === 'held') && !preview);
   const holdReason = useProjectPhotoHoldReason(projectId, ref.id, lookState === 'needs-check');
@@ -393,12 +409,12 @@ function ProjectGridTileView({
             const opener = event.currentTarget;
             if (!working && !isPlaceholder) call(actions => actions.open(ref, opener));
           }}>
-          <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} draft={draft} wipe={sawRun.current} peek={peeking} />
+          <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} draft={draft} wipe={sawRun.current} peek={peeking || showOriginal} />
         </button>
         {selectionMode ? <Checkbox aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selected} label=""
           className="absolute left-1.5 top-1.5 z-10" rowClassName="min-h-4" disabled={working} tabIndex={accessoryTabIndex}
           onChange={event => call(actions => actions.check(ref, (event.nativeEvent as globalThis.MouseEvent).shiftKey))} /> : null}
-        {draft && peeking ? <span className={'pointer-events-none absolute top-1.5 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] font-medium leading-4 text-secondary shadow-sm '
+        {draft && (peeking || showOriginal) ? <span className={'pointer-events-none absolute top-1.5 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] font-medium leading-4 text-secondary shadow-sm '
           + (selectionMode ? 'left-7' : 'left-1.5')} data-project-doc-draft-badge="original">
           {TILE_DRAFT_COPY.original}</span> : null}
         {/* Only unavailable sources need a warning over the photo itself. */}

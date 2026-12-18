@@ -1,0 +1,129 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
+import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
+import { ASK_VERSIONS_COPY as COPY } from './askVersionsCopy';
+import { ASK_VERSION_ORIGINAL_ID, askVersionsVisibleIds } from './askVersionsSelection';
+
+/** What a tile shows: the caller's own picture node (a pixel preview), or a URL; neither leaves the frame empty. */
+type AskVersionPicture = Readonly<{ thumbnail?: ReactNode; thumbnailUrl?: string | null }>;
+
+/**
+ * One version that already exists. `label` is shown only when the caller passes one ("On device", "Enhanced · $0.13",
+ * "Crisp edge"): a price in it is the caller's settled wording, passed through and never computed here.
+ */
+export type AskVersion = AskVersionPicture & Readonly<{ id: string; label?: string; improving?: boolean }>;
+
+export type AskVersionsStripProps = Readonly<{
+  original: AskVersionPicture;
+  /** Oldest first. With fewer than two there is nothing to choose between and the strip renders nothing. */
+  versions: readonly AskVersion[];
+  /** A version's id, or `ASK_VERSION_ORIGINAL_ID`. */
+  selectedId: string | null;
+  /** Versions that arrived while another tile was selected (`askVersionsReducer`'s `newIds`). */
+  newIds?: readonly string[];
+  /** The tile previewed from outside the strip (a `[` / `]` binding elsewhere), drawn as previewed here. */
+  previewId?: string | null;
+  busy?: boolean;
+  /** Show this tile on the photo without selecting it; `null` goes back to the selected one. */
+  onPreview: (id: string | null) => void;
+  onSelect: (id: string) => void;
+  className?: string;
+}>;
+
+const THUMB_IMAGE = 'h-full w-full object-cover checkerboard';
+
+/** Selected is shape as well as colour: the gliding Ask ring and this small check in the corner. */
+function SelectedCheck() {
+  return <svg aria-hidden="true" data-ask-version-check="true" viewBox="0 0 16 16" className="absolute right-0.5 top-0.5 h-3 w-3">
+    <circle cx="8" cy="8" r="7.25" fill="var(--ask)" stroke="var(--bg-panel)" strokeWidth="1.5" />
+    <path d="M5.2 8.3l2 2 3.6-4" fill="none" stroke="var(--bg-panel)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>;
+}
+
+/** A try that is still improving: a clock in the corner, so the tile is keepable now and visibly not final. */
+function ImprovingClock() {
+  return <svg aria-hidden="true" data-ask-version-clock="true" viewBox="0 0 16 16" className="absolute bottom-0.5 left-0.5 h-3.5 w-3.5">
+    <circle cx="8" cy="8" r="7" fill="var(--bg-panel)" stroke="var(--text-primary)" strokeWidth="1.25" />
+    <path d="M8 4.5V8l2.4 1.6" fill="none" stroke="var(--text-primary)" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>;
+}
+
+type TileProps = AskVersionPicture & Readonly<{
+  id: string; name: string; caption: string | undefined; selected: boolean; previewed: boolean; arrived: boolean; improving: boolean; busy: boolean;
+  onPreview: (id: string) => void; onSelect: (id: string) => void;
+}>;
+
+function Tile({ id, name, caption, thumbnail, thumbnailUrl, selected, previewed, arrived, improving, busy, onPreview, onSelect }: TileProps) {
+  const button = useRef<HTMLButtonElement>(null);
+  // One Ask ring flash when the tile is marked new; reduced motion gets the mark without the pulse. The preference is
+  // read here, at the moment of arrival: a hook that learns it in its own effect would let the first pulse through.
+  useEffect(() => {
+    const node = button.current;
+    if (!arrived || motionStill() || !node || typeof node.animate !== 'function') return undefined;
+    const pulse = node.animate([{ boxShadow: '0 0 0 3px var(--ask)' }, { boxShadow: '0 0 0 0 transparent' }], { duration: MOTION_MS.arrive, easing: MOTION_EASE.settle });
+    return () => pulse.cancel();
+  }, [arrived]);
+  const spoken = [name, improving ? COPY.improving : null, arrived ? COPY.arrived : null].filter(Boolean).join(', ');
+  return <div className="grid shrink-0 justify-items-center gap-0.5" data-ask-version={id} data-new={arrived ? 'true' : undefined} data-previewing={previewed ? 'true' : undefined}>
+    <button ref={button} type="button" {...{ [GLIDE_TARGET_ATTRIBUTE]: id }} aria-label={spoken} title={spoken} aria-pressed={selected} aria-disabled={busy ? 'true' : undefined}
+      className={`focus-ring relative h-12 w-12 overflow-hidden rounded border bg-panel-raised transition-transform duration-150 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${previewed && !selected ? 'border-ask' : 'border-border'}`}
+      onPointerEnter={() => onPreview(id)} onFocus={() => onPreview(id)} onClick={() => { if (!busy) onSelect(id); }}>
+      {thumbnail ?? (thumbnailUrl ? <img src={thumbnailUrl} alt="" className={THUMB_IMAGE} /> : null)}
+      {selected ? <SelectedCheck /> : null}
+      {improving ? <ImprovingClock /> : null}
+      {arrived ? <span aria-hidden="true" data-ask-version-dot="true" className="absolute left-0.5 top-0.5 h-2 w-2 rounded-full border border-[var(--bg-panel)] bg-ask" /> : null}
+    </button>
+    <span aria-hidden="true" className={`h-3 whitespace-nowrap text-[10px] leading-3 ${selected ? 'text-primary' : 'text-secondary'}`}>{caption ?? ''}</span>
+  </div>;
+}
+
+/**
+ * The versions of the result on the photo: Original first, then one tile per version that exists. Hover, focus or
+ * `[` / `]` previews a tile, a click selects it. This strip never makes a version: a try that would cost money keeps
+ * its price and consent with whoever offers it, so do not add a "make another" tile here.
+ */
+export function AskVersionsStrip(props: AskVersionsStripProps) {
+  if (props.versions.length < 2) return null;
+  return <StripBody {...props} />;
+}
+
+function StripBody({ original, versions, selectedId, newIds = [], previewId = null, busy = false, onPreview, onSelect, className = '' }: AskVersionsStripProps) {
+  const strip = useRef<HTMLDivElement>(null);
+  const ring = useRef<HTMLSpanElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const ids = versions.map(version => version.id);
+  const shownIds = expanded ? ids : askVersionsVisibleIds(ids, [selectedId, previewId]);
+  const hidden = ids.length - shownIds.length;
+  const previewed = hovered ?? previewId;
+  useGlidingMark(strip, ring, selectedId, `${shownIds.join('|')}:${String(hidden)}`);
+
+  const preview = (id: string | null) => { setHovered(id); onPreview(id); };
+  return <div ref={strip} role="group" aria-label={COPY.group} data-ask-versions-strip="true" data-ask-versions-count={String(ids.length)}
+    className={`pointer-events-auto relative flex w-max max-w-full items-start gap-1.5 overflow-x-auto rounded-floating border border-border floating-material px-1.5 py-1.5 shadow-xl shadow-black/30 ${className}`}
+    onPointerLeave={() => preview(null)}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) preview(null); }}
+    onKeyDown={event => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const step = event.key === '[' || event.key === 'ArrowLeft' ? -1 : event.key === ']' || event.key === 'ArrowRight' ? 1 : 0;
+      if (step === 0) return;
+      // Handled here so the editor's own `[` / `]` (brush size) never fires while the person is flicking versions.
+      event.preventDefault(); event.stopPropagation();
+      const tiles = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(`button[${GLIDE_TARGET_ATTRIBUTE}]`));
+      const at = tiles.findIndex(tile => tile === document.activeElement);
+      const from = at >= 0 ? at : tiles.findIndex(tile => tile.getAttribute(GLIDE_TARGET_ATTRIBUTE) === (previewed ?? selectedId));
+      tiles[(Math.max(from, 0) + step + tiles.length) % tiles.length]?.focus();
+    }}>
+    <span ref={ring} aria-hidden="true" data-ask-versions-ring="true" className="pointer-events-none absolute left-0 top-0 opacity-0 transition-[transform,width,height] duration-[var(--motion-glide)] ease-pro motion-reduce:transition-none">
+      <span className="absolute -inset-0.5 rounded border-2" style={{ borderColor: 'var(--ask)' }} />
+    </span>
+    <Tile id={ASK_VERSION_ORIGINAL_ID} name={COPY.original} caption={COPY.original} thumbnail={original.thumbnail} thumbnailUrl={original.thumbnailUrl}
+      selected={selectedId === ASK_VERSION_ORIGINAL_ID} previewed={previewed === ASK_VERSION_ORIGINAL_ID} arrived={false} improving={false} busy={busy} onPreview={preview} onSelect={onSelect} />
+    {versions.filter(version => shownIds.includes(version.id)).map(version => <Tile key={version.id} id={version.id}
+      name={COPY.version(String(ids.indexOf(version.id) + 1), version.label)} caption={version.label} thumbnail={version.thumbnail} thumbnailUrl={version.thumbnailUrl}
+      selected={selectedId === version.id} previewed={previewed === version.id} arrived={newIds.includes(version.id)} improving={version.improving === true} busy={busy} onPreview={preview} onSelect={onSelect} />)}
+    {hidden > 0 ? <button type="button" data-ask-versions-more="true" aria-label={COPY.showMore(String(hidden))} title={COPY.showMore(String(hidden))}
+      className="focus-ring numeric grid h-12 min-w-8 shrink-0 place-items-center rounded border border-border bg-panel-raised px-1 text-[11px] leading-4 text-secondary hover:text-primary"
+      onClick={() => setExpanded(true)}>{COPY.more(String(hidden))}</button> : null}
+  </div>;
+}

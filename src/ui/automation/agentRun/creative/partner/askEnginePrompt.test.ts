@@ -190,7 +190,8 @@ it.each([
   const reply = decideAskEnginePrompt({ canConnect: true, requestText, hasDraft: false, hasTools: false, onDeviceCannot: true, alreadyPrompted: true });
   expect(reply).toMatchObject({ kind: 'full', words: requestText, message: ASK_COPY.enginePromptForRequest(requestText) });
   if (reply.kind === 'full') {
-    expect(reply.message).toContain(requestText);
+    // The whole request still travels as the engine's words; the reply says what Ask cannot do without quoting it.
+    expect(reply.message).not.toContain(requestText);
     expect(reply.message).toContain(describeImageEngineFallback(requestText));
   }
 });

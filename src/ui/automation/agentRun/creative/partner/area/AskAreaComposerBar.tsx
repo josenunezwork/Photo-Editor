@@ -1,11 +1,11 @@
-import { useSyncExternalStore } from 'react';
+import { Suspense, useSyncExternalStore } from 'react';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { AskStatusGlyph } from '@/ui/primitives/askStatusGlyphs';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { ASK_AREA_COPY } from './askAreaCopy';
-import { AskAreaPhotoTag } from './AskAreaPhotoTag';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { setAskAreaLinked, useAskAreaLinked } from './askAreaLink';
 import { AskAreaChip } from './AskAreaChip';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
@@ -21,13 +21,19 @@ import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { ASK_AREA_TOOL_CHORDS, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { askAreaMarkCoversMostOfPhoto } from './askAreaClickedPart';
-import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prefetchAskAreaSelector, prepareAskAreaQuickPick, subscribeAskAreaPickWarning } from './askAreaSegmentation';
+import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prepareAskAreaQuickPick, subscribeAskAreaPickWarning } from './askAreaSegmentation';
+
+// The mark's own menu on the photo (Remove · Recolor… · Brighter · More) draws once something is marked; it loads as
+// agent-ask-surfaces, fetched when this bar first mounts, so it is there before the first click on the photo.
+const AskAreaPhotoTag = retryableSurface(async () => ({ default: (await import('./AskAreaPhotoTag')).AskAreaPhotoTag }), 'Mark menu', 'inline');
+/** Fetches the mark menu ahead of the first mark; Ask's box calls it as it mounts. */
+export function preloadAskMarkMenu(): Promise<void> { return AskAreaPhotoTag.preload(); }
 
 /**
- * Hovering or focusing Point or Brush starts the object finder on its way and the photo's quick pick matte, so the
- * first click finds both warm.
+ * Hovering or focusing Brush starts the photo's quick-pick matte so a stroke finds it warm;
+ * the one-time object-finder download starts only on click, never on hover.
  */
-const warmSelector = () => { prepareAskAreaQuickPick(); void prefetchAskAreaSelector(); };
+const warmQuickPick = () => { prepareAskAreaQuickPick(); };
 
 export interface AskAreaComposerBarProps {
   readonly disabled?: boolean;
@@ -47,8 +53,8 @@ function toggleButtonClass(active: boolean): string {
 }
 
 /**
- * Inline gesture buttons (`Point at Object` and `Brush Area`) mounted inside AskComposer's surface
- * tools row so marking an area is one click away without adding idle vertical height.
+ * Inline `Brush Area` button mounted inside AskComposer's surface tools row; clicking the photo
+ * directly on Move marks objects in live mode, so Point is no longer a mode button to arm.
  */
 export function AskAreaComposerTools({ disabled = false }: { readonly disabled?: boolean }) {
   const openDocument = useDocumentExceptEffectPreview();
@@ -63,14 +69,12 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
       data-ask-area-tools="true"
       className="inline-flex shrink-0 items-center gap-0.5"
     >
-      <AreaToolButton tool="point" active={area.toolMode === 'point'} unavailableReason={unavailableReason} />
       <AreaToolButton tool="brush" active={area.toolMode === 'brush'} unavailableReason={unavailableReason} />
     </div>
   );
 }
 
 const AREA_TOOLS = {
-  point: { Icon: PointGlyph, label: ASK_AREA_COPY.pointToolLabel, short: ASK_AREA_COPY.pointToolShort, tooltip: ASK_AREA_COPY.pointToolTooltip },
   brush: { Icon: BrushGlyph, label: ASK_AREA_COPY.brushToolLabel, short: ASK_AREA_COPY.brushToolShort, tooltip: ASK_AREA_COPY.brushToolTooltip },
 } as const;
 
@@ -81,7 +85,7 @@ const AREA_TOOLS = {
  * its tooltip (the chord, or the reason while the finder runs) stays shut so Esc reaches the marking.
  */
 function AreaToolButton({ tool, active, unavailableReason }: {
-  readonly tool: 'point' | 'brush';
+  readonly tool: 'brush';
   readonly active: boolean;
   readonly unavailableReason: string | null;
 }) {
@@ -98,8 +102,8 @@ function AreaToolButton({ tool, active, unavailableReason }: {
         aria-disabled={unavailableReason !== null || undefined}
         aria-keyshortcuts={areaToolAriaKeys(chord)}
         className={toggleButtonClass(active)}
-        onPointerEnter={warmSelector}
-        onFocus={warmSelector}
+        onPointerEnter={warmQuickPick}
+        onFocus={warmQuickPick}
         onClick={(event) => {
           if (unavailableReason !== null) return;
           toggleAskAreaToolMode(tool);
@@ -178,13 +182,14 @@ export function AskAreaComposerBar({
   const warningLine = pickLine ?? (coversMost ? ASK_AREA_COPY.markCoversMostOfPhoto : null);
   const shownHint = pickLine ?? liveHint ?? warningLine ?? standingHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
 
+  // With nothing to show the bar still mounts the mark menu: it owns the photo's right-click, which marks.
   if (!includeTools && !area.hasArea && shownHint === null) {
-    return null;
+    return <Suspense fallback={null}><AskAreaPhotoTag disabled={disabled} /></Suspense>;
   }
 
   return (
     <div className="grid gap-1" data-ask-area-bar="true">
-      <AskAreaPhotoTag disabled={disabled} />
+      <Suspense fallback={null}><AskAreaPhotoTag disabled={disabled} /></Suspense>
       {area.hasArea || includeTools ? (
         <div className="flex flex-wrap items-center gap-1.5">
           {area.hasArea ? (
@@ -205,7 +210,9 @@ export function AskAreaComposerBar({
         </div>
       ) : null}
       {shownHint ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        // "Finding object…" is said, not drawn: the photo already shows the find at the click, and a line appearing
+        // for that second grows the composer and shoves the thread above it.
+        <div className={shownHint === ASK_AREA_COPY.findingObject && !download ? 'sr-only' : 'flex flex-wrap items-center justify-between gap-2'}>
           {/* The first-run hint is a standing instruction, not news: only live hints are announced. */}
           <p role={warningLine !== null || toolHint !== null || sizeNotice ? 'status' : undefined} data-ask-area-hint="true" data-ask-area-pick-warning={pickWarning ?? (coversMost ? 'covers-most' : undefined)} className="flex min-w-0 items-start gap-1 text-[11px] leading-4 text-secondary">
             {shownHint !== pickLine && shownHint !== warningLine && hintLead !== null ? (

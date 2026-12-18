@@ -9,6 +9,7 @@ import {
   continueStripCards,
   initialHubSection,
   nextHubSection,
+  projectPageContinueTabs,
   showHubSearch,
   startPrimaryAction,
 } from './hubModel';
@@ -168,5 +169,15 @@ describe('startPrimaryAction', () => {
   it('leads with the catalogue folder when a folder picker exists and Open File otherwise', () => {
     expect(startPrimaryAction(true)).toBe('folder');
     expect(startPrimaryAction(false)).toBe('open-file');
+  });
+});
+
+describe('projectPageContinueTabs', () => {
+  it('keeps the strip off a project page unless one of its open photos has unsaved changes', () => {
+    const saved = { id: 'mug', dirty: false };
+    const edited = { id: 'jar', dirty: true };
+    expect(projectPageContinueTabs([saved])).toEqual([]);
+    expect(projectPageContinueTabs([])).toEqual([]);
+    expect(projectPageContinueTabs([saved, edited])).toEqual([saved, edited]);
   });
 });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { Doubt, LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createBlankDocument } from '@/model/Document';
@@ -11,6 +11,10 @@ import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadEngineDoorBody()]));
 
 const methodStore = vi.hoisted(() => ({ listProjectMethods: vi.fn(), saveProjectMethod: vi.fn(), deleteProjectMethod: vi.fn() }));
 vi.mock('@/lib/automation/generalImage/methodLibrary', () => methodStore);
@@ -63,18 +67,26 @@ async function showResult(doubts: readonly Doubt[], overrides: Partial<GeneralIm
   const bar = workspace.querySelector<HTMLElement>('[data-general-image-canvas-result-bar="true"]')!;
   return { task, bar };
 }
-const fixButton = (bar: HTMLElement) => bar.querySelector<HTMLButtonElement>('[data-general-image-canvas-repair="true"]');
-const keepEmphasis = (bar: HTMLElement) => within(bar).getByRole('button', { name: COPY.keep }).getAttribute('data-keep-emphasis');
+// The engine's fix is the first chip of the refine row above the bar; Keep stays the bar's one filled button.
+const fixButton = (bar: HTMLElement) => bar.querySelector<HTMLButtonElement>('[data-ask-refine-kind="repair"]');
+const firstChip = (bar: HTMLElement) => bar.querySelector<HTMLButtonElement>('[data-ask-refine-chip]');
+const keepFilledAlone = (bar: HTMLElement) => {
+  const keep = within(bar).getByRole('button', { name: COPY.keep });
+  expect(keep.getAttribute('data-ask-keep')).toBe('bar');
+  expect(keep.getAttribute('aria-disabled')).toBeNull();
+};
+const checkLine = (bar: HTMLElement) => bar.querySelector('[data-ask-result-check-text="true"]');
 
 describe('the doubted result offers the engine’s own fix on the photo', () => {
   it('puts the side panel’s fix for the first finding on the bar and sends that same finding once', async () => {
     const { task, bar } = await showResult([seam]);
-    expect(bar.querySelector('[data-general-image-critic-warning="true"]')).not.toBeNull();
+    expect(checkLine(bar)).not.toBeNull();
     const button = fixButton(bar)!;
     expect(button).not.toBeNull();
+    expect(firstChip(bar)).toBe(button);
     expect(button.textContent).toBe('Fix: A seam shows near the strap');
     expect(button.getAttribute('aria-label')).toBe('Fix: A seam shows near the strap (Refine this highlighted area)');
-    expect(keepEmphasis(bar)).toBe('plain');
+    keepFilledAlone(bar);
     // The side panel offers the very same fix.
     expect(document.querySelector('[data-general-image-doubt-repair-button="true"]')).not.toBeNull();
     fireEvent.click(button);
@@ -85,17 +97,17 @@ describe('the doubted result offers the engine’s own fix on the photo', () => 
   it('counts the repairable findings, skips a marked-part finding, and acts on the first repairable one', async () => {
     const { task, bar } = await showResult([grounded, halo, seam]);
     const button = fixButton(bar)!;
-    expect(button.textContent).toBe('Fix 2 Issues');
-    expect(button.getAttribute('aria-label')).toBe('Fix 2 Issues, starting with: A pale halo rings the buckle (Try fixing this)');
+    expect(button.textContent).toBe('Fix: A pale halo rings the buckle');
+    expect(button.getAttribute('aria-label')).toBe('Fix 2 issues, starting with: A pale halo rings the buckle (Try fixing this)');
     fireEvent.click(button);
     expect(task.repairLayerProgramDoubt).toHaveBeenCalledWith(halo);
   });
 
   it('offers nothing when no finding is repairable, and Keep stays as it is today', async () => {
     const { bar } = await showResult([grounded]);
-    expect(bar.querySelector('[data-general-image-critic-warning="true"]')).not.toBeNull();
+    expect(checkLine(bar)).not.toBeNull();
     expect(fixButton(bar)).toBeNull();
-    expect(keepEmphasis(bar)).toBe('plain');
+    keepFilledAlone(bar);
   });
 
   it('offers nothing on a clean verdict', async () => {
@@ -110,7 +122,7 @@ describe('the doubted result offers the engine’s own fix on the photo', () => 
 
   it('greys out with the side panel’s button while a step is pending', async () => {
     const { bar } = await showResult([seam], { transitionPending: true });
-    expect(fixButton(bar)!.disabled).toBe(true);
+    expect(fixButton(bar)!.getAttribute('aria-disabled')).toBe('true');
     expect(document.querySelector<HTMLButtonElement>('[data-general-image-doubt-repair-button="true"]')!.disabled).toBe(true);
   });
 });

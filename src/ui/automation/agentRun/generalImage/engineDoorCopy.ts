@@ -1,0 +1,81 @@
+/**
+ * The shortest time a check the person started shows as checking, so a 20 ms local probe is still seen. Here, not in
+ * EngineDoor.tsx, because the door's body loads on demand and the status and fix rows read it without loading the door.
+ */
+export const ENGINE_CHECK_MIN_MS = 400;
+
+/**
+ * The words of the engine door (EngineDoor.tsx): one headline, one sentence and one button for each engine state. Every
+ * sentence names "the image engine"; the short "Engine …" is only the door's title and headline.
+ */
+export const ENGINE_DOOR_COPY = Object.freeze({
+  title: 'Engine',
+  /** The one row a menu or a refusal shows to open the door. */
+  entry: 'Engine…',
+  headline: Object.freeze({
+    checking: 'Checking the engine…',
+    /** Also the headline for an engine never connected, so it names what to do rather than a state the person never saw. */
+    off: 'Turn on the image engine',
+    found: 'Engine found',
+    fix: 'Engine needs a fix',
+    signIn: 'Engine needs a sign-in',
+    paused: 'Engine paused',
+    full: 'Engine full',
+    lost: 'Engine connection lost',
+    working: 'Engine working',
+    onImagesOn: 'Engine on · images on',
+    onImagesOff: 'Engine on · images off',
+    replay: 'Engine on · replay',
+  }),
+  sentence: Object.freeze({
+    checking: 'Looking for the image engine on this computer.',
+    offDesktop: 'The image engine is off.',
+    offBrowser: 'The image engine runs on this computer. Start it once, and it connects by itself.',
+    found: 'The image engine is running on this computer. Connect to use it here.',
+    pageRefusedBrowser: 'The image engine doesn’t accept this page yet. Restart it with this page’s address.',
+    linkRequiredBrowser: 'The image engine needs a fresh start to connect to this page.',
+    restartDesktop: 'Restart the image engine to connect it to this window again.',
+    restartApp: 'The image engine isn’t running. Restart GIMPshop to start it.',
+    signIn: 'The image engine is running and needs a model sign-in.',
+    sandbox: 'The image engine is running, but its sandbox isn’t ready.',
+    lost: 'The connection to the image engine was interrupted.',
+    full: 'The image engine has too many open connections. Restart it to carry on.',
+    working: 'Ask is using the image engine.',
+    reconnect: 'The connection to the image engine was lost. Reconnect to carry on.',
+    reconnecting: 'Reconnecting to the image engine…',
+    methodUnavailable: 'The image engine’s planner can’t set up your look.',
+    replay: 'The image engine replays recorded results without generating images.',
+    ready: 'The image engine is ready.',
+  }),
+  action: Object.freeze({
+    start: 'Start Engine',
+    copyStart: 'Copy Start Command',
+    copyRestart: 'Copy Restart Command',
+    copyCheck: 'Copy Check Command',
+    /** Shows the Terminal command beside a copy button; the door shows it unasked only when copying fails. */
+    showCommand: 'Show Command',
+    /** The pairing button's existing words. */
+    connect: 'Connect Engine',
+    reconnect: 'Reconnect',
+    restart: 'Restart Engine',
+    accounts: 'Open Accounts…',
+    checkAgain: 'Check Again',
+    useOnDevice: 'Use On-Device Steps',
+    done: 'Done',
+  }),
+  /** The line under the button once a start command is copied; the door re-checks after a moment and on focus. */
+  waiting: 'Waiting for the image engine…',
+  /** Said with the drawn tick when the engine connects while the door waits; the door closes itself after a moment. */
+  connected: 'Engine on',
+  planner: (name: string) => `Planner: ${name}`,
+  usualTime: (minutes: number) => `An edit usually takes about ${minutes <= 1 ? 'a minute' : `${String(minutes)} minutes`}.`,
+  spend: (spent: string, limit: string) => `Today: ${spent} of ${limit}`,
+  spendingLimits: 'Spending Limits…',
+  accounts: 'Accounts…',
+  disconnect: 'Disconnect',
+  /** The engine address field, kept only inside a fix state of the door. */
+  address: 'Engine Address',
+  /** Always below a rule, whatever the state: what Ask does without the engine. */
+  withoutEngine: 'Without the image engine, Ask still edits on this device: colour, light, crop, white or blurred backgrounds.',
+  close: 'Close',
+});

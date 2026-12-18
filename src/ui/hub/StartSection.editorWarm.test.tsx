@@ -63,7 +63,7 @@ import { emptyCanvasActionMeta, emptyCanvasSampleTourItems } from '@/lib/shell/e
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { AppShell } from '@/ui/layout/AppShell';
-import { folderImportMeta, StartSection, type StartSectionProps } from './StartSection';
+import { folderImportMeta, START_MORE_OPTIONS_STORAGE_KEY, StartSection, type StartSectionProps } from './StartSection';
 
 function startProps(): StartSectionProps {
   return {
@@ -155,6 +155,7 @@ function editorOpeningButtons(): HTMLElement[] {
 
 describe('StartSection editor warm-up', () => {
   it('hovering, focusing or pressing each editor-opening Start button runs the registered warm-up once', () => {
+    localStorage.setItem(START_MORE_OPTIONS_STORAGE_KEY, 'true');
     renderHub();
     const buttons = editorOpeningButtons();
     expect(buttons.length).toBeGreaterThanOrEqual(8);
@@ -173,6 +174,7 @@ describe('StartSection editor warm-up', () => {
   });
 
   it('runs the idle warm-up once, only after the Hub has painted and the page is idle', () => {
+    localStorage.setItem(START_MORE_OPTIONS_STORAGE_KEY, 'true');
     renderHub();
     expect(screen.getByRole('button', { name: emptyCanvasActionMeta('sample').ariaLabel })).toBeTruthy();
     expect(warmups()).toBe(0);
