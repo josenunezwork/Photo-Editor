@@ -84,10 +84,16 @@ export const CATALOGUE_BAND_COPY = {
   stopKeep: 'Stop',
   keptSome: (kept: number, requested: number) => `Kept ${kept} of ${countNoun(requested, 'photo')}. Review shows why the rest were not kept.`,
   keptAll: (kept: number) => `Kept ${countNoun(kept, 'photo')}. Export when you are ready.`,
-  /** A Keep that left out drafts made before the look was changed: what was kept, how many were left, and the way back. */
+  /**
+   * A Keep that left out drafts made with an earlier saved version of the look: changed since, or run on purpose. What
+   * was kept, how many were left, and the way back (the look runs its newest version).
+   */
   keptWithEarlierLook: (kept: number, earlier: number) => `${kept > 0 ? `Kept ${kept.toString()}.` : 'Nothing was kept.'} ${earlier === 1
-    ? '1 was made before you changed the look. Use the look on it again.'
-    : `${earlier.toString()} were made before you changed the look. Use the look on them again.`}`,
+    ? '1 was made with an earlier version of the look. Use the look on it again.'
+    : `${earlier.toString()} were made with an earlier version of the look. Use the look on them again.`}`,
+  /** A Keep that left out drafts this editor no longer makes the same way: the look is tried on samples again first. */
+  keptWithEarlierEditor: (kept: number, earlier: number) => `${kept > 0 ? `Kept ${kept.toString()}.` : 'Nothing was kept.'} ${earlier === 1
+    ? '1 was made with an earlier version of the editor.' : `${earlier.toString()} were made with an earlier version of the editor.`} Try the look on samples again, then use it on them.`,
   keepStopped: (kept: number, requested: number) => `Stopped. Kept ${kept} of ${countNoun(requested, 'photo')}; the rest are still ready to keep.`,
   keepStoppedNone: 'Stopped. No photos were kept.',
   keepUnavailable: 'The ready photos could not be kept. Open Review to try again.',

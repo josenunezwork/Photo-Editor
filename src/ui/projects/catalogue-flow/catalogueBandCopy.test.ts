@@ -24,9 +24,9 @@ describe('catalogue band copy: drafts still being measured', () => {
 
 describe('catalogue band copy: a Keep that left drafts made before the look changed', () => {
   it('says what was kept, how many were left and the way back', () => {
-    expect(COPY.keptWithEarlierLook(6, 4)).toBe('Kept 6. 4 were made before you changed the look. Use the look on them again.');
-    expect(COPY.keptWithEarlierLook(9, 1)).toBe('Kept 9. 1 was made before you changed the look. Use the look on it again.');
-    expect(COPY.keptWithEarlierLook(0, 4)).toBe('Nothing was kept. 4 were made before you changed the look. Use the look on them again.');
+    expect(COPY.keptWithEarlierLook(6, 4)).toBe('Kept 6. 4 were made with an earlier version of the look. Use the look on them again.');
+    expect(COPY.keptWithEarlierLook(9, 1)).toBe('Kept 9. 1 was made with an earlier version of the look. Use the look on it again.');
+    expect(COPY.keptWithEarlierLook(0, 4)).toBe('Nothing was kept. 4 were made with an earlier version of the look. Use the look on them again.');
   });
 });
 
