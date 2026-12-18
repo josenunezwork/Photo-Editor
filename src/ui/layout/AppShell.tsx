@@ -79,6 +79,7 @@ import {
   useAgentWorkspaceStore,
 } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskOnEngineLinkArrival } from '@/lib/shell/askEntryRouting';
+import { useHubAskRetirement } from '@/lib/shell/useHubAskRetirement';
 import { registerEditorEntryWarmup, warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { mayStoreInBackground } from '@/lib/platform/offlineWarm';
 import {
@@ -649,13 +650,7 @@ export function AppShell() {
   }, [pendingPhotoId, photoEligible, photoDocumentId, hubOpen, creativeStudioOpen]);
   const hubTransientLease =
     agentHubAskProjectId !== null && (agentHubAskTransientLease || automationDocumentIsolationActive);
-  useLayoutEffect(() => {
-    if (agentHubAskProjectId === null || hubTransientLease) return;
-    const library = useLibraryStore.getState();
-    if (!hubOpen || library.hubSection !== 'projects' || library.hubProjectId !== agentHubAskProjectId) {
-      useAgentWorkspaceStore.getState().retireHubProjectAsk();
-    }
-  }, [agentHubAskProjectId, hubOpen, hubProjectMatch, hubTransientLease]);
+  useHubAskRetirement();
   const effectiveHubOpen = hubOpen || hubTransientLease;
   const hubProjectAskActive =
     effectiveHubOpen && agentWorkspaceOpen && agentWorkspaceSurface === 'ask' && agentHubAskProjectId !== null && hubProjectMatch;
