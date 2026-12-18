@@ -38,13 +38,10 @@ export const ASK_COPY = Object.freeze({
   discarded: 'Discarded',
   engineDisconnected: 'Connect the optional image engine to try this change.',
   enginePromptForRequest: (request: string) => {
+    // One whole sentence about what Ask cannot do here, then the engine's offer; the request is never quoted back.
     const fallback = describeImageEngineFallback(request);
-    const words = formatEngineRequest(request);
-    const next = 'The image engine will take a few minutes, and nothing is sent until you choose.';
-    if (fallback) return `${words ? `“${words}”. ` : ''}${fallback} ${next}`;
-    return words
-      ? `The optional image engine can try “${words}”. ${next}`
-      : `The optional image engine can try this change. ${next}`;
+    const next = 'The image engine can try it in a few minutes, and nothing is sent until you choose.';
+    return fallback ? `${fallback} ${next}` : `Ask can’t make this change on this device. ${next}`;
   },
   engineOneLineLink: (request: string) => {
     const words = formatEngineRequest(request);
@@ -52,7 +49,8 @@ export const ASK_COPY = Object.freeze({
       ? `Try “${words}” with the image engine…`
       : 'Try this with the image engine…';
   },
-  connectEngine: 'Set Up Image Engine… (needs Docker)',
+  /** The one way to turn the engine on from a reply; the engine door says what it needs (Docker). */
+  connectEngine: 'Turn On Image Engine…',
   onDeviceVersion: (draft: string | null) => draft ? `On-device version: ${draft.charAt(0).toLowerCase()}${draft.slice(1)}` : 'This is the on-device version.',
   onDeviceVersionUnavailable: 'Couldn’t do that on this photo. Nothing changed.',
   onDeviceVersionUnavailableNoEngine: 'Couldn’t do that on this photo. Nothing changed.',
