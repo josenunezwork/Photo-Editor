@@ -37,7 +37,7 @@ describe('Project Ask: where the project stands, read from its page', () => {
     expect(status(view.container)).toBe('6 ready');
     expect(steps(view.container)).toEqual(['Keep 6', 'Change the look…']);
     fireEvent.click(view.getByRole('button', { name: 'Keep 6' }));
-    expect(onKeepReady).toHaveBeenCalledWith('run');
+    expect(onKeepReady).toHaveBeenCalledWith('run', 6);
     // Kept: the page's band moves on, and so does Ask, without being reopened.
     act(() => publishAskProjectStandingPage('standing', { key: 'kept', band: { ...band, withLook: 6 }, actions: { onKeepReady, onExport } }));
     expect(status(view.container)).toBe('6 photos have this look');
