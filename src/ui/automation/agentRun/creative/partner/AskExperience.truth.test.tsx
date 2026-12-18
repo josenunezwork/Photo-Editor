@@ -48,7 +48,7 @@ it('hands keyboard focus back to the composer when Keep or Undo replaces its but
     decision: null, presentation: 'live-document' as const, publication: 'committed' as const };
   const onUndo = vi.fn();
   mounted.rerender(<AskExperience {...props} view={kept} keptUndo={{ available: true, undone: false, onUndo }} />);
-  const undo = screen.getByRole('button', { name: ASK_COPY.undoKeep });
+  const undo = screen.getAllByRole('button', { name: ASK_COPY.undoKeep }).find(button => button.dataset['askKeptUndo'] === 'true')!;
   undo.focus();
   fireEvent.click(undo, { detail: 0 });
   expect(document.activeElement).toBe(composer);
@@ -149,7 +149,7 @@ it.each([
     decision: null, presentation: 'live-document' as const, publication: 'committed' as const };
   mounted.rerender(<AskExperience {...props} view={kept} messages={[priorRequest, failedRequest]}
     keptUndo={{ available: true, undone: false, onUndo }} />);
-  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
+  fireEvent.click(screen.getAllByRole('button', { name: ASK_COPY.undoKeep }).find(button => button.dataset['askKeptUndo'] === 'true')!);
   expect(onUndo).toHaveBeenCalledOnce();
 
   mounted.rerender(<AskExperience {...props} view={{ ...initial, brief: failure.brief, viewRevision: failure.viewRevision + 1 }}

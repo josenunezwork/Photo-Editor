@@ -50,6 +50,8 @@ export interface AskRefineRowView {
    * as a chip that can only ever show its hint. Defaults to true.
    */
   readonly scopable?: boolean;
+  /** False when one more try could only give the same result (an on-device draft already at its asked amount). Defaults to true. */
+  readonly retryable?: boolean;
 }
 
 interface AskRefineChipBase {
@@ -196,14 +198,14 @@ export function askRefineRow(view: AskRefineRowView): readonly AskRefineChip[] {
       action: 'scope' as const,
       ready: hasMark,
     }]),
-    {
+    ...(view.retryable === false ? [] : [{
       id: 'try-again',
-      kind: 'try-again',
+      kind: 'try-again' as const,
       label: COPY.tryAgain,
-      emphasis: 'quiet',
+      emphasis: 'quiet' as const,
       paid: engineMaySpend,
-      action: 'try-again',
-    },
+      action: 'try-again' as const,
+    }]),
   ];
 
   return [...specific.slice(0, ASK_REFINE_MAX_SPECIFIC_CHIPS), ...base].slice(0, ASK_REFINE_MAX_CHIPS);

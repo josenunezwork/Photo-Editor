@@ -224,6 +224,10 @@ export interface AskDraftComparisonControl {
 /** Corrections row mounted directly above the device draft bar (`AskRefineRow`). */
 export interface AskDraftRefineControl {
   readonly hasMark?: boolean;
+  /** False leaves "Only here" out (see `AskRefineRowView.scopable`). */
+  readonly scopable?: boolean;
+  /** False leaves "Try again" out (see `AskRefineRowView.retryable`). */
+  readonly retryable?: boolean;
   readonly scalable?: boolean;
   readonly subjectBackground?: boolean;
   readonly notDoneParts?: readonly AskRefineNotDoneChip[];
@@ -402,6 +406,8 @@ export function AskDraftBar({ name, graph = null, keep, onDiscard, discardDisabl
     view={{
       kind: 'device',
       hasMark: Boolean(refine.hasMark),
+      ...(refine.scopable === undefined ? {} : { scopable: refine.scopable }),
+      ...(refine.retryable === undefined ? {} : { retryable: refine.retryable }),
       scalable: refine.scalable ?? hasAmount,
       subjectBackground: refine.subjectBackground,
       notDoneParts: refine.notDoneParts,
