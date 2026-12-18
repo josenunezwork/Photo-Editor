@@ -292,6 +292,7 @@ const RunSummary = retryableSurface(async () => ({ default: (await import('@/ui/
 const NotLookedAfter = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/RunDetails')).NotLookedAfter }), CATALOGUE_BAND_COPY.notLookedAfterSection, 'inline');
 const LeftAloneLine = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/LeftAloneLine')).LeftAloneLine }), CATALOGUE_LOOK_PROPOSAL_COPY.region, 'inline');
 // The first row after a run, the look-through at full size and Details' spot-check counts: each on demand with the Looks chunk.
+const NeedYouThumb = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/NeedYouRow')).NeedYouThumb }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
 const FirstRow = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/FirstRow')).FirstRow }), 'First row', 'inline');
 const ResultWalk = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/ResultWalk')).ResultWalk }), 'Look through results');
 const SpotCheckCounts = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/SpotCheckCounts')).SpotCheckCounts }), 'Your spot checks', 'inline');
@@ -3794,6 +3795,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           // Grouped by reason with each group's decisions once its chunk is in; the plain row holds the place until then.
           return resultRunId ? <Suspense fallback={plainRow}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned}
             runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
+            setAside={setAside.refs} onPutBack={refs => setAside.putBack(refs)} readyCount={readyOrdinals.length}
+            renderThumb={ref => <Suspense fallback={null}><NeedYouThumb photo={ref} /></Suspense>}
             renderTile={ref => <div style={{ width: grid.size.width }}>{renderGridTile(ref, true)}</div>} /></Suspense> : plainRow;
         })() : null}
         {firstRow.mode !== 'none' ? <Suspense fallback={null}><FirstRow view={firstRow}
