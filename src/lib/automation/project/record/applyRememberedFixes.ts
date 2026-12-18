@@ -119,7 +119,8 @@ export interface ApplyPorts {
 }
 
 export interface ApplyOutcome {
-  readonly status: 'applied' | 'no-binding' | 'nothing-bound' | 'stopped';
+  /** 'model-not-on-device' is the page runtime's: the look can ask for the object model and it is not in this browser. */
+  readonly status: 'applied' | 'no-binding' | 'nothing-bound' | 'stopped' | 'model-not-on-device';
   readonly applied: readonly { readonly fixId: string; readonly ordinal: number }[];
   /**
    * Photos that were candidates but hold no remembered draft (the mark could not be written, or resolve did not

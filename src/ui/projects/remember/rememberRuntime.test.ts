@@ -5,7 +5,7 @@ import { fixSetDigestOf, type RunBindingV1 } from '@/lib/automation/project/reco
 import { actionDigestOf, type RememberedFixV1 } from '@/lib/automation/project/record/rememberedFix';
 import type { LibraryProject } from '@/lib/library/types';
 import {
-  EMPTY_REMEMBERED_STATE, NO_LEDGER, applyAfterRun, bindRun, heldItemsOf, keptRefIdsOf, readRememberedState, resultOfItems,
+  EMPTY_REMEMBERED_STATE, NO_LEDGER, applyAfterRun, bindRun, cachedModelSubjectEvidence, heldItemsOf, keptRefIdsOf, readRememberedState, resultOfItems,
   type RememberDeps,
 } from './rememberRuntime';
 
@@ -49,6 +49,8 @@ function fakeDeps(job: AutomationJobRecord, items: readonly AutomationJobItem[] 
     fixLedger: () => ({ ok: true, fixes: [] }),
     reviewLedger: () => new Map(),
     resolve: vi.fn(async () => []),
+    runNeedsObjectModel: async () => false,
+    objectModelOnDevice: async () => false,
     now: () => 50,
   };
   return { deps, writeRunBinding };
@@ -167,5 +169,40 @@ describe('applying after a run', () => {
     const { deps, resolve } = await boundWorld(lookRun({ browserOnly: false }));
     expect((await applyAfterRun(project, 'job-1', {}, deps)).status).toBe('no-binding');
     expect(resolve).not.toHaveBeenCalled();
+  });
+});
+
+describe('the object model', () => {
+  it('a look that can ask for the model makes nothing when the model is not on this device', async () => {
+    const { deps, resolve } = await boundWorld(lookRun());
+    const appendEvent = deps.db.appendEvent as ReturnType<typeof vi.fn>;
+    const outcome = await applyAfterRun(project, 'job-1', {}, { ...deps, runNeedsObjectModel: async () => true, objectModelOnDevice: async () => false });
+    expect(outcome).toEqual({ status: 'model-not-on-device', applied: [], skipped: 0 });
+    expect(resolve).not.toHaveBeenCalled();
+    expect(appendEvent).not.toHaveBeenCalled();
+  });
+
+  it('runs when the model is already on this device', async () => {
+    const { deps, resolve } = await boundWorld(lookRun());
+    await applyAfterRun(project, 'job-1', {}, { ...deps, runNeedsObjectModel: async () => true, objectModelOnDevice: async () => true });
+    expect(resolve).toHaveBeenCalledTimes(1);
+  });
+
+  it('the subject port stops the resolve, never calling the model, when the cache lost the model', async () => {
+    const inner = vi.fn(async () => undefined);
+    const stop = vi.fn();
+    const port = cachedModelSubjectEvidence(inner, async () => true, async () => false, stop);
+    await expect(port({} as never, { width: 1, height: 1, rgba: new Uint8Array(4) } as never)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(inner).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('the subject port passes through when the model is here or the look needs none', async () => {
+    const inner = vi.fn(async () => undefined);
+    const stop = vi.fn();
+    await cachedModelSubjectEvidence(inner, async () => true, async () => true, stop)({} as never, {} as never);
+    await cachedModelSubjectEvidence(inner, async () => false, async () => false, stop)({} as never, {} as never);
+    expect(inner).toHaveBeenCalledTimes(2);
+    expect(stop).not.toHaveBeenCalled();
   });
 });
