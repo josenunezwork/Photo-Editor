@@ -337,3 +337,20 @@ describe('ProjectDetail: need-you cleared with a result set aside (re-look mediu
     expect(ask.steps[0]?.kind).toBe('export');
   });
 });
+
+describe('ProjectDetail: Details counts a set-aside result as the band does (re-look medium 7)', () => {
+  it('This run says "1 set aside" beside "2 need you", not "3 need you"', async () => {
+    mocks.aside = new Set(['r0']);
+    const photoIds = ids(6, 'r');
+    project = projectOf(photoIds);
+    mocks.states = new Map([['r0', 'held'], ['r1', 'needs-check'], ['r2', 'needs-check'], ...photoIds.slice(3).map(id => [id, 'kept'] as const)]);
+    mocks.waiting = readyWaiting(0);
+    useAutomationJobsStore.setState({ jobs: [finishedRun(photoIds)] });
+    await mount(project);
+    await waitFor(() => expect(band()).toContain('2 need you · 1 set aside · 3 photos kept, not exported yet'));
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-project-detail] [data-catalogue-band-details]')!);
+    const run = await waitFor(() => { const found = document.querySelector('[data-catalogue-band-detail="this-run"]'); expect(found).not.toBeNull(); return found!; });
+    await waitFor(() => expect(run.textContent).toContain('2 need you · 1 set aside · 3 kept'));
+    expect(run.textContent).not.toContain('3 need you');
+  });
+});

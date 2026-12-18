@@ -2538,11 +2538,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const runDetails = useMemo((): RunDetailsInput | null => {
     const targets = resultRunJob?.plan.projectMethod?.targets;
     if (!resultRunJob || !targets?.length || projectMethodReviewIsLive(resultRunJob)) return null;
-    const counts = { ready: 0, needYou: 0, kept: 0, decided: 0 };
+    const counts = { ready: 0, needYou: 0, setAside: 0, kept: 0, decided: 0 };
     const runIds = new Set(targets.map(target => target.documentRefId));
     for (const id of runIds) {
       const state = photoResolvedStates.get(id) ?? 'none';
       if (state === 'ready') counts.ready += 1;
+      // A set-aside result is counted on its own, as the band counts it, never as needing the person.
+      else if (setAside.ids.has(id) && (state === 'needs-check' || state === 'held')) counts.setAside += 1;
       else if (state === 'needs-check' || state === 'held') counts.needYou += 1;
       else if (state === 'kept') counts.kept += 1;
       else if (state === 'fixed') counts.decided += 1;
@@ -2550,7 +2552,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const leftAlone = [...leftAloneIds].filter(id => !runIds.has(id)).length;
     return { photos: runIds.size + leftAlone, ...counts, measured: runDetailsMeasured, leftAlone, results: targets.length,
       evidence: projectRecordView.evidence };
-  }, [resultRunJob, photoResolvedStates, leftAloneIds, runDetailsMeasured, projectRecordView.evidence]);
+  }, [resultRunJob, photoResolvedStates, leftAloneIds, runDetailsMeasured, projectRecordView.evidence, setAside.ids]);
   // After a spot check the person changed (set aside), the band offers Look Through the Rest first, while ready results
   // with no counted look remain. Putting the result back, or looking at the rest, returns Keep to first place.
   const lookThroughFirst = useMemo(() => {

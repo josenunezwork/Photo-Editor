@@ -9,6 +9,8 @@ export interface RunDetailsInput {
   /** Ready drafts that have passed at full size, or null when no full-size pass is counting. */
   readonly measured: number | null;
   readonly needYou: number;
+  /** Results the person set aside, counted on their own as the band counts them (not in `needYou`). */
+  readonly setAside?: number;
   readonly kept: number;
   /** Photos the person settled by hand. */
   readonly decided: number;
@@ -19,14 +21,14 @@ export interface RunDetailsInput {
   readonly evidence: readonly ResultEvidenceV1[];
 }
 
-export type RunCountPart = 'photos' | 'ready' | 'drafts' | 'measured' | 'needYou' | 'kept' | 'decided' | 'leftAlone';
+export type RunCountPart = 'photos' | 'ready' | 'drafts' | 'measured' | 'needYou' | 'setAside' | 'kept' | 'decided' | 'leftAlone';
 
 export interface RunDetailsModel {
   /** The counts line's parts in order; a part of 0 is left out. */
   readonly parts: readonly { readonly part: RunCountPart; readonly count: number }[];
   /** The parts in words, joined. */
   readonly line: string;
-  /** Ready, need you, kept, decided and left alone sum to the photos. False means the page handed counts that disagree. */
+  /** Ready, need you, set aside, kept, decided and left alone sum to the photos. False means the page handed counts that disagree. */
   readonly addsUp: boolean;
   /** Every result has a stored row and every row says the device made it. Never assumed from missing rows. */
   readonly madeHere: boolean;
@@ -39,12 +41,12 @@ const NAMED_FIRST: readonly DefectClass[] = ['product-part-missing', 'text-damag
 const SHOWN_ORDER: readonly DefectClass[] = [...NAMED_FIRST, ...DEFECT_CLASSES.filter(defect => !NAMED_FIRST.includes(defect))];
 
 export function runDetailsModel(input: RunDetailsInput): RunDetailsModel {
-  const { photos, ready, measured, needYou, kept, decided, leftAlone, results, evidence } = input;
+  const { photos, ready, measured, needYou, setAside = 0, kept, decided, leftAlone, results, evidence } = input;
   const measuring = measured !== null && measured < ready;
   const counted: readonly (readonly [RunCountPart, number])[] = [
     ['photos', photos],
     ...(measuring ? [['drafts', ready], ['measured', measured]] as const : [['ready', ready]] as const),
-    ['needYou', needYou], ['kept', kept], ['decided', decided], ['leftAlone', leftAlone],
+    ['needYou', needYou], ['setAside', setAside], ['kept', kept], ['decided', decided], ['leftAlone', leftAlone],
   ];
   const parts = counted.filter(([, count]) => count > 0).map(([part, count]) => ({ part, count }));
   const rowsFor = new Set(evidence.map(row => row.resultId));
@@ -53,7 +55,7 @@ export function runDetailsModel(input: RunDetailsInput): RunDetailsModel {
   return {
     parts,
     line: parts.map(({ part, count }) => COPY[part](count)).join(' · '),
-    addsUp: ready + needYou + kept + decided + leftAlone === photos,
+    addsUp: ready + needYou + setAside + kept + decided + leftAlone === photos,
     madeHere: results > 0 && rowsFor.size === results && evidence.every(row => row.madeBy === 'device'),
     notLookedAfter: SHOWN_ORDER.filter(defect => missed.has(defect)),
   };
