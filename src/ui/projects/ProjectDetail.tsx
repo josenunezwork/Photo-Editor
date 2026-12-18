@@ -2240,8 +2240,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const keepReadyFromBand = (jobId: string, total: number) => {
     if (!actions) return;
     // For the run on the grid, exactly what the band counted: the drafts the grid shows ready (measured at full size
-    // while the pass works). Any other run keeps every ready draft, as Review's Keep All does.
-    const counted = jobId === resultRunId ? [...fullSize.keepAllOrdinals ?? readyOrdinals].sort((a, b) => a - b) : null;
+    // while the pass works), never more than the count the pressed button named, even if one passed since it was
+    // drawn. Any other run keeps every ready draft, as Review's Keep All does.
+    const counted = jobId === resultRunId ? [...fullSize.keepAllOrdinals ?? readyOrdinals].sort((a, b) => a - b).slice(0, total) : null;
     const onlyOrdinals = counted ? new Set(counted) : undefined;
     const signal = beginCatalogueKeepAll(project.id, counted ? counted.length : total);
     if (!signal) return;
@@ -2360,7 +2361,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Project Ask opens on where the project stands: it reads this band and runs these same steps (askProjectStanding).
   useProvideAskProjectStanding(project.id, stageInputs, stageModel, {
     onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
-    onKeepReady: jobId => keepReadyFromBand(jobId, stageModel.primary?.kind === 'keep-ready' ? stageModel.primary.count : 0),
+    // Ask passes the count its own step named, so its Keep N keeps N even if the band moved since Ask drew it.
+    onKeepReady: (jobId, count) => keepReadyFromBand(jobId, count ?? (stageModel.primary?.kind === 'keep-ready' ? stageModel.primary.count : 0)),
     onShowHeld: () => {
       const first = document.querySelector<HTMLElement>('[data-project-detail] [data-need-you-row] [data-need-you-action]');
       if (first) { first.scrollIntoView?.({ block: 'nearest' }); first.focus({ preventScroll: true }); } else focusCatalogueBand();

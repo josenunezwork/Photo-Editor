@@ -46,7 +46,7 @@ export interface AskProjectRestActions {
   readonly onApplyLook?: () => void;
   readonly onReviseLook?: (words: string) => void;
   readonly onShowProposal?: () => void;
-  readonly onKeepReady?: (jobId: string) => void;
+  readonly onKeepReady?: (jobId: string, count?: number) => void;
   readonly onShowHeld?: (jobId?: string) => void;
   readonly onChangeLook?: () => void;
   readonly onExport?: () => void;
@@ -143,7 +143,7 @@ function runRestStep(step: AskProjectRestStep, actions?: AskProjectRestActions):
   switch (step.kind) {
     case 'apply-look': actions?.onApplyLook?.(); return;
     case 'show-proposal': actions?.onShowProposal?.(); return;
-    case 'keep-ready': actions?.onKeepReady?.(step.jobId); return;
+    case 'keep-ready': actions?.onKeepReady?.(step.jobId, step.count); return;
     case 'show-held': actions?.onShowHeld?.(step.jobId); return;
     case 'export': actions?.onExport?.(); return;
     case 'export-changed': actions?.onExportChanged?.(); return;

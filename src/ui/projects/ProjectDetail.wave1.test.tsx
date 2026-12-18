@@ -308,6 +308,22 @@ describe('ProjectDetail: one count for the band, Ask, Details and Keep', () => {
     expect(band()).not.toContain('ready');
     expect(askNow().steps.some(step => step.kind === 'keep-ready')).toBe(false);
   });
+
+  it('keeps no more from Ask than the count its step named, even after another draft passed', async () => {
+    const passed = new Set([0, 1, 2, 3, 4, 5]);
+    await mountRun(10, passed);
+    await waitFor(() => expect(bandButton(/^Keep \d+$/)?.textContent).toBe('Keep 6'));
+    const step = askNow().steps.find(item => item.kind === 'keep-ready')!;
+    expect(step).toMatchObject({ count: 6 });
+    // One more draft passes after Ask drew its step; the page re-renders with seven measured.
+    passed.add(6);
+    cleanup();
+    await mount(project);
+    await waitFor(() => expect(bandButton(/^Keep \d+$/)?.textContent).toBe('Keep 7'));
+    act(() => askProjectStanding(project.id)!.actions.onKeepReady?.('job-1', step.kind === 'keep-ready' ? step.count : 0));
+    await waitFor(() => expect(mocks.keepCalls).toHaveLength(1));
+    expect(mocks.keepCalls[0]!.onlyOrdinals!.size).toBe(6);
+  });
 });
 
 describe('ProjectDetail: Keep\'s look rule for the run reaches the pass', () => {

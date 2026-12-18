@@ -6,7 +6,8 @@ import type { ProjectWaiting } from './projectWaitingModel';
 /** The band's own next steps, as the project page runs them (same prompts, same refusals). */
 export interface AskProjectStandingActions {
   readonly onShowProposal?: () => void;
-  readonly onKeepReady?: (jobId: string) => void;
+  /** `count` is the number the step itself named; the page keeps no more than that. */
+  readonly onKeepReady?: (jobId: string, count?: number) => void;
   readonly onShowHeld?: (jobId?: string) => void;
   readonly onChangeLook?: () => void;
   readonly onExport?: () => void;
@@ -117,7 +118,7 @@ export function useProvideAskProjectStanding(projectId: string, band: CatalogueS
     const now = () => latest.current.actions;
     publishAskProjectStandingPage(projectId, { key, band: latest.current.band, actions: {
       onShowProposal: () => now().onShowProposal?.(),
-      onKeepReady: jobId => now().onKeepReady?.(jobId),
+      onKeepReady: (jobId, count) => now().onKeepReady?.(jobId, count),
       onShowHeld: jobId => now().onShowHeld?.(jobId),
       onChangeLook: () => now().onChangeLook?.(),
       onExport: () => now().onExport?.(),
