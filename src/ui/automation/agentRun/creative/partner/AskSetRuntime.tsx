@@ -24,7 +24,8 @@ export function AskSetRuntime(props: {
   readonly onReply: AskSetReplyHandler;
   readonly getReplyHandler?: () => AskSetReplyHandler | undefined;
   readonly bind: (controller: Controller | null) => void;
-  readonly onOpenChange: (open: boolean) => void;
+  /** `open`: the set is live (routing). `onGrid`: it paints on the project grid, so the panel's review stands aside. */
+  readonly onOpenChange: (open: boolean, onGrid: boolean) => void;
   readonly onStatusChange: (status: string, preparing: boolean) => void;
   readonly onScopeLabelChange: (label: string) => void;
 }) {
@@ -52,7 +53,8 @@ export function AskSetRuntime(props: {
   useLayoutEffect(() => { bind(controller); });
   useEffect(() => () => bind(null), [bind]);
   const effectiveOpen = view.open && targetMatches;
-  useEffect(() => { onOpenChange(effectiveOpen); }, [effectiveOpen, onOpenChange]);
+  const onGrid = view.onGrid === true;
+  useEffect(() => { onOpenChange(effectiveOpen, onGrid); }, [effectiveOpen, onGrid, onOpenChange]);
   // The first set on a device waits on the look model's one-time download; the status says so.
   const modelDownload = useObjectModelDownload();
   const status = askSetProgress(view, modelDownload);

@@ -454,7 +454,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     keep: (look, receipt) => setKept(current => ({ look: look ?? current.look, receipt })),
     open: () => setSetSheetOpen(true),
   }), [kept]);
-  const inlineSetReviewOpen = inlineSetReview && askSet.view.open && !enginePanelOpen;
+  const inlineSetReviewOpen = inlineSetReview && askSet.view.open && askSet.view.onGrid !== true && !enginePanelOpen;
   return <div className="flex h-full min-h-0 flex-col" onKeyDown={stepAskSetTiles}>
     {exportPlan && project && exportPlan.project.id === project.id && actions ? <div className="max-h-[45%] shrink-0 overflow-y-auto p-2"><Suspense fallback={null}><AskProjectExport key={exportPlan.id} plan={exportPlan} actions={actions} active={activeProjectExport(props)} onReply={(text, ids) => {
       projectConversation.update(messages => [...messages, { id: `ask-export-result-${Date.now()}`, role: 'assistant', text, photoIds: ids }]);
@@ -1638,6 +1638,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     });
     return held.draftId;
   };
+  // The set's review in the panel. A set painted on the project grid stays live for routing (`askSet.view.open`) but
+  // leaves the panel, its header and the photo's marking to the thread, as with no set.
+  const setPanelOpen = askSet.view.open && askSet.view.onGrid !== true;
   // Bring back on the discarded row and pill. Passed as Ask's typed `discardedDraft` prop, never spread loose: a stray
   // spread key compiles and draws nothing.
   const askHostHooks = { discardedDraft: discardedDraft.discarded ? { onBringBack: bringBackDraft } : null };
@@ -2743,11 +2746,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           useLibraryStore.getState().selectHubProject(projectScopeId);
           useEditorStore.getState().setHubOpen(true);
         } : undefined}
-        projectSetLabel={askSet.view.open || projectScopeId ? null : availableSet.label}
+        projectSetLabel={setPanelOpen || projectScopeId ? null : availableSet.label}
         // The header's short set line. While a set draft opens, its runtime has not reported a label yet; the set in
         // scope stands in, so the header never drops to "No Photo Yet" between the click and the first draft.
-        projectScopeLabel={askSet.view.open ? askSet.scopeLabel ?? availableSet.header : projectScopeId ? availableSet.header : null}
-        setReviewOpen={askSet.view.open}
+        projectScopeLabel={setPanelOpen ? askSet.scopeLabel ?? availableSet.header : projectScopeId ? availableSet.header : null}
+        setReviewOpen={setPanelOpen}
         setReviewStatus={askSet.status}
         setReviewPreparing={askSet.preparing}
         subjectBackgroundEligible={subjectBackgroundEligible}
@@ -2917,7 +2920,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={displayView} onInput={input => onInput(input)} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
       <Suspense fallback={null}><AskAreaCanvasOverlay
         active={active && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
-        suppressed={(generalImageOpen && !askAreaEngineOverlayActive) || regionReview !== null || askSet.view.open}
+        suppressed={(generalImageOpen && !askAreaEngineOverlayActive) || regionReview !== null || setPanelOpen}
         sampleMergedPixels={actions?.sampleMergedPixels}
         composerRef={composerRef}
         returnManualMarkingFocusToCanvas={presentation === 'column'}

@@ -53,7 +53,7 @@ function Panel({ onController, onReply, grid }: { onController: (c: Controller) 
   onController(controller);
   const { view } = controller;
   return <section data-testid="panel" className="flex flex-col">
-    <div data-panel-thread className={view.open ? 'h-[42%]' : 'flex-1'}><textarea data-ask-composer="true" aria-label="Ask" /></div>
+    <div data-panel-thread className={view.open && !view.onGrid ? 'h-[42%]' : 'flex-1'}><textarea data-ask-composer="true" aria-label="Ask" /></div>
     <AskSetReviewSurface view={view} inline onToggleChecked={controller.toggleChecked} onKeepTile={() => {}} onKeepAll={() => {}}
       onToggleSkipTile={() => {}} onUndoTile={() => {}} onInspectTile100={() => {}} onCloseInspection={() => {}} onChangeScope={() => {}}
       onChangeFidelity={() => {}} onStop={() => {}} onClose={() => {}} />
@@ -100,4 +100,23 @@ it('without a grid on screen the set still opens its review in the panel', async
   await askWarmer(false);
   await waitFor(() => expect(document.querySelector('[data-ask-set-review]')).not.toBeNull());
   expect(askSetGridFor('project')).toBeNull();
+});
+
+it('a set on the grid stays live, so follow-up words reach it and leave the other drafts and their ticks alone', async () => {
+  const { controller } = await askWarmer(true);
+  await waitFor(() => expect(askSetGridFor('project')?.tiles.filter(tile => tile.status === 'ready')).toHaveLength(6));
+  // The host routes Ask's words to the set while `view.open` is true; the panel's review stands aside on `onGrid`.
+  expect(controller().view.open).toBe(true);
+  expect(controller().view.onGrid).toBe(true);
+  const [first, , third] = askSetGridFor('project')!.tiles;
+  act(() => { askSetGridFor('project')!.onToggle(first!.id, false); });
+  let handled = false;
+  await act(async () => { handled = await controller().handleFollowUp('skip 3'); });
+  expect(handled).toBe(true);
+  await waitFor(() => expect(askSetGridResults(askSetGridFor('project')!.tiles).keepAllTileIds).not.toContain(third!.id));
+  const tiles = askSetGridFor('project')!.tiles;
+  // Still the same six drafts: no new set was started over them, and the person's own untick stands.
+  expect(tiles.filter(tile => tile.status === 'ready')).toHaveLength(6);
+  expect(askSetGridResults(tiles).keepAllTileIds).not.toContain(first!.id);
+  expect(askSetGridResults(tiles).keepAllTileIds).toHaveLength(4);
 });

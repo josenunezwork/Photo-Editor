@@ -94,7 +94,7 @@ describe('AskSetRuntime project binding', () => {
       await new Promise(resolve => setTimeout(resolve, 20));
     });
     expect(document.querySelector('[data-ask-set-review="true"]')).not.toBeNull();
-    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    expect(onOpenChange).toHaveBeenLastCalledWith(true, false);
 
     // Close Hub Ask, return to the Projects grid, then drop photos to open Ask on project B.
     act(() => {
@@ -134,6 +134,6 @@ describe('AskSetRuntime project binding', () => {
     );
 
     expect(document.querySelector('[data-ask-set-review="true"]')).toBeNull();
-    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false, false);
   });
 });

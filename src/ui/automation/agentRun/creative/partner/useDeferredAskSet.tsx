@@ -21,12 +21,14 @@ export function useDeferredAskSet(options: {
 }) {
   const controllerRef = useRef<Controller | null>(null);
   const [request, setRequest] = useState<AskSetRequest | null>(null);
-  const [open, setOpen] = useState(false);
+  // `open`: a set is live, and Ask's words go to it. `onGrid`: it paints on the project grid, so its panel review stands aside.
+  const [{ open, onGrid }, setState] = useState({ open: false, onGrid: false });
+  const onOpenChange = useCallback((next: boolean, nextOnGrid: boolean) => { setState({ open: next, onGrid: next && nextOnGrid }); }, []);
   const [scopeLabel, setScopeLabel] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ status: string; preparing: boolean } | null>(null);
   const onStatusChange = useCallback((status: string, preparing: boolean) => { setProgress({ status, preparing }); }, []);
   const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler) => {
-    setOpen(true);
+    setState({ open: true, onGrid: false });
     setProgress(null);
     setScopeLabel(null);
     setRequest(previous => ({ id: (previous?.id ?? 0) + 1, intent, onReply }));
@@ -35,8 +37,8 @@ export function useDeferredAskSet(options: {
     controllerRef.current?.handleFollowUp(text, onAccepted) ?? false, []);
   const bind = useCallback((controller: Controller | null) => { controllerRef.current = controller; }, []);
   return {
-    askSet: { view: { open }, status: progress?.status ?? null, preparing: progress?.preparing ?? false, scopeLabel,
+    askSet: { view: { open, onGrid }, status: progress?.status ?? null, preparing: progress?.preparing ?? false, scopeLabel,
       startSetDraft, handleFollowUp, close: () => controllerRef.current?.close() },
-    surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={setOpen} onStatusChange={onStatusChange} onScopeLabelChange={setScopeLabel} /></Suspense> : null,
+    surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={onOpenChange} onStatusChange={onStatusChange} onScopeLabelChange={setScopeLabel} /></Suspense> : null,
   };
 }
