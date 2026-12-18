@@ -137,8 +137,12 @@ export interface CatalogueStageInputs {
   readonly leftAlone?: number;
   /** The newest run still has results on this device: Details leads with what the run did and what the app does not look after. */
   readonly runSummary?: true;
-  /** A Keep All Ready started from the band, while it runs. */
-  readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean; readonly pace?: ExportPace | null } | null;
+  /**
+   * A Keep All Ready started from the band, while it runs. `settling`: it has ended and the page is waiting for its
+   * sources to agree (`useKeepSettle`), so there is nothing left to stop.
+   */
+  readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean; readonly pace?: ExportPace | null;
+    readonly settling?: boolean } | null;
   /** The page's suggested look: on show under the band, or put away with Not Now. Read only in the no-look stage. */
   readonly proposal?: 'showing' | 'dismissed' | null;
   /** Results the person set aside in the run on the grid. They are not in `needYou` and not in `run.ready`. */
@@ -241,9 +245,9 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       { kind: 'stop-export', label: COPY.stopExport, disabled: exportRun.stopping });
   }
   if (inputs.keeping) {
-    const { done, total, stopping, pace } = inputs.keeping;
+    const { done, total, stopping, pace, settling = false } = inputs.keeping;
     return { ...result('keeping', stopping ? COPY.stoppingKeep : COPY.keeping(done, total, pace ?? null), 'active',
-      { kind: 'stop-keep', label: COPY.stopKeep, disabled: stopping }), work: { progress: done / Math.max(1, total) } };
+      { kind: 'stop-keep', label: COPY.stopKeep, disabled: stopping || settling }), work: { progress: done / Math.max(1, total) } };
   }
   if (waiting) {
     const left = waiting.leftToProcess ? PROJECT_CARD_COPY.leftToProcess(waiting.leftToProcess) : undefined;

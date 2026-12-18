@@ -318,3 +318,26 @@ describe('the band keeps the kept count while photos need you (re-look medium 3)
     expect(band()).not.toContain('need a check');
   });
 });
+
+describe('no half-settled line after a Keep (re-look medium 4)', () => {
+  it('holds the Keep\'s line in the band and Ask until the kept photos read kept, then says where the project stands', async () => {
+    await mountBoard(3, 0, new Set([0, 1, 2]));
+    await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
+    mocks.keepResult = { requested: 3, kept: 3, earlierLook: 0, editorUpdated: 0 };
+    fireEvent.click(bandButton(/^Keep 3$/)!);
+    await waitFor(() => expect(mocks.keepCalls).toHaveLength(1));
+    await waitFor(() => expect(catalogueKeepAllProgress(project.id)).toBeNull());
+    // The Keep has ended but the photo states still read ready: neither surface offers Keep 3 again or says "3 ready".
+    expect(band()).not.toContain('3 ready');
+    expect(bandButton(/^Keep 3$/)).toBeUndefined();
+    expect(band()).toContain('Keeping');
+    expect(askProjectRestState({ band: askProjectStanding(project.id)!.band! }).bandStage.stage).toBe('keeping');
+    act(() => {
+      mocks.states = new Map([...mocks.states].map(([id]) => [id, 'kept'] as const));
+      mocks.waiting = null;
+      useAutomationJobsStore.setState({ jobs: [{ ...finishedRun([...mocks.states.keys()]), updatedAt: 9 }] });
+    });
+    await waitFor(() => expect(band()).toContain('3 photos kept, not exported yet'));
+    expect(askProjectRestState({ band: askProjectStanding(project.id)!.band! }).sentence).toBe('3 photos have this look');
+  });
+});

@@ -534,7 +534,8 @@ describe('ProjectDetail: the record never reaches the person', () => {
     const calls = mocks.recordCalls;
     act(() => { useAutomationJobsStore.setState({ jobs: [{ ...finishedRun(ids(6, 'r')), updatedAt: 7 }] }); });
     await waitFor(() => expect(mocks.recordCalls).toBeGreaterThan(calls));
-    expect(band()).toContain('6 ready');
+    // The photo states here never turn kept, so the band holds the Keep's line until its settle cap, then reads them.
+    await waitFor(() => expect(band()).toContain('6 ready'), { timeout: 3000 });
     expect(mocks.showToast).toHaveBeenCalledTimes(1);
     expect(mocks.showToast).toHaveBeenCalledWith('Kept 6 photos. Export when you are ready.', 'info');
     expect(errors.mock.calls.filter(call => String(call[0]).includes('record unavailable'))).toEqual([]);

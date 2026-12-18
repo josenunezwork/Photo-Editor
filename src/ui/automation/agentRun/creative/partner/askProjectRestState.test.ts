@@ -283,3 +283,16 @@ describe('askProjectRestState', () => {
     });
   });
 });
+
+describe('askProjectRestState: the need-you count is the band\'s (re-look medium 4)', () => {
+  it('reads the grid\'s need-you count, not a waiting item\'s label that has not settled yet', () => {
+    const band: CatalogueStageInputs = { ...baseBand, photoCount: 42, needYou: 2,
+      waiting: { label: '38 ready to keep', readyCount: 38, destination: { kind: 'review', jobId: 'run', section: 'ready' } },
+      secondaryWaiting: { label: '40 need a check', destination: { kind: 'review', jobId: 'run', section: 'checks' } },
+      run: { ready: 38, held: 2, stopping: false, measured: 38 } };
+    const state = askProjectRestState({ band });
+    expect(catalogueStage(band).headline).toBe('38 ready · 2 need you');
+    expect(state.sentence).toBe('38 ready, 2 need you');
+    expect(state.steps.map(step => step.label)).toContain('Show the 2');
+  });
+});

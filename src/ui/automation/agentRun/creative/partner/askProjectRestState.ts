@@ -257,7 +257,8 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
     const readyCount = measuring ? 0 : band.run?.measured !== undefined ? band.run.ready
       : bandKeep?.count ?? band.waiting?.readyCount ?? leadingCount(bandStage.headline);
     const keepCount = bandKeep?.count ?? 0;
-    const heldCount = runCounts?.held ?? leadingCount(bandStage.secondaryChecks?.label ?? band.secondaryWaiting?.label);
+    // The band's own need-you count (the grid's), never a waiting item's label: the two settle at different times.
+    const heldCount = runCounts?.held ?? band.needYou ?? leadingCount(bandStage.secondaryChecks?.label ?? band.secondaryWaiting?.label);
     const readyJobId = bandKeep?.jobId ?? reviewJobId(band.waiting) ?? '';
     const heldJobId = reviewJobId(bandStage.secondaryChecks) ?? reviewJobId(band.secondaryWaiting) ?? readyJobId;
     const steps: AskProjectRestStep[] = [];
