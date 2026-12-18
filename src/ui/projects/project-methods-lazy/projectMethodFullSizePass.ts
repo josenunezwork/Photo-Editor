@@ -9,7 +9,7 @@ import type { AutomationJobPlan, AutomationJobRecord } from '@/lib/automation/pr
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { catalogueKeepAllProgress } from '@/ui/projects/catalogue-flow/catalogueKeepAllState';
+import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from '@/ui/projects/catalogue-flow/catalogueKeepAllState';
 
 /**
  * The full-size pass: after a review-draft run finishes, each ready draft is materialized at full size in the
@@ -26,6 +26,11 @@ export interface FullSizePassPorts {
   readonly measuredBefore: (jobId: string) => Promise<ReadonlySet<number>>;
   /** Asked before each photo; false while a look run, a Keep All or a hidden page should have the machine. */
   readonly mayWork: () => boolean;
+  /**
+   * Tells the pass when `mayWork` may have changed, so a photo in flight is given up at once when a Keep All or a
+   * run starts rather than competing with it. Without it the pass still re-asks every `FULL_SIZE_PASS_WAIT_MS`.
+   */
+  readonly subscribeMayWork?: (listener: () => void) => () => void;
 }
 
 export interface FullSizePassState {
@@ -96,13 +101,13 @@ export function startFullSizePass(job: AutomationJobRecord, ordinals: readonly n
     return !signal.aborted;
   };
 
-  const measureOne = async (ordinal: number): Promise<'passed' | 'failed' | null> => {
+  const measureOne = async (ordinal: number, photo: AbortSignal): Promise<'passed' | 'failed' | null> => {
     const draft = await ports.readDraft(jobId, ordinal);
-    if (signal.aborted || !draft || draft.jobId !== jobId || draft.ordinal !== ordinal) return null;
+    if (photo.aborted || !draft || draft.jobId !== jobId || draft.ordinal !== ordinal) return null;
     // A draft made at full size already passed every full-size check when it was made.
     if (!draft.candidate.deferredRaster) return draft.nativePixels ? 'passed' : null;
-    const result = await ports.materialize(job.plan, draft, signal);
-    if (signal.aborted) return null;
+    const result = await ports.materialize(job.plan, draft, photo);
+    if (photo.aborted) return null;
     if (result.kind === 'needs-check') {
       return await ports.recordFailed(job.plan, jobId, ordinal, draft.payloadDigest, result.receipt) ? 'failed' : null;
     }
@@ -111,7 +116,7 @@ export function startFullSizePass(job: AutomationJobRecord, ordinals: readonly n
     const { record } = result;
     if (record.id !== draft.id || record.receipt.planDigest !== draft.receipt.planDigest
       || record.candidate.deferredRaster || !record.nativePixels) return null;
-    if (!await validateMethodCandidate(job.plan, record) || signal.aborted) return null;
+    if (!await validateMethodCandidate(job.plan, record) || photo.aborted) return null;
     const refId = job.plan.projectMethod?.targets[ordinal]?.documentRefId;
     if (!refId) return null;
     // A record that cannot be written still counts for this visit.
@@ -127,10 +132,22 @@ export function startFullSizePass(job: AutomationJobRecord, ordinals: readonly n
     update(true);
     for (const ordinal of walk) {
       if (passed.has(ordinal)) continue;
-      if (!await waitForTurn()) return;
       let outcome: 'passed' | 'failed' | null = null;
-      try { outcome = await measureOne(ordinal); } catch { /* Left as it is; tried again on the next start. */ }
-      if (signal.aborted) return;
+      for (;;) {
+        if (!await waitForTurn()) return;
+        // Given up, not failed, when the machine is wanted mid-photo: the same draft is tried again once it is free.
+        const yielded = new AbortController();
+        const yieldIfBusy = () => { if (!ports.mayWork()) yielded.abort(); };
+        const unsubscribe = ports.subscribeMayWork?.(yieldIfBusy);
+        const poll = setInterval(yieldIfBusy, FULL_SIZE_PASS_WAIT_MS);
+        try { outcome = await measureOne(ordinal, AbortSignal.any([signal, yielded.signal])); } catch { outcome = null; /* Tried again on the next start. */ } finally {
+          unsubscribe?.();
+          clearInterval(poll);
+        }
+        if (signal.aborted) return;
+        // An answer reached before the yield stands: its record is already written.
+        if (outcome !== null || !yielded.signal.aborted) break;
+      }
       if (outcome === 'passed') passed.add(ordinal);
       if (outcome === 'failed') failed += 1;
       if (outcome === null) unmeasured.add(ordinal);
@@ -170,6 +187,7 @@ export function createFullSizePassPorts(projectId: string,
       try {
         return await pool.materialize(plan, candidate, signal);
       } catch {
+        // Also the path of a yield to Keep All: ending the worker frees its full-size picture before Keep's starts.
         pool.dispose();
         pool = undefined;
         return { kind: 'unavailable' };
@@ -191,6 +209,16 @@ export function createFullSizePassPorts(projectId: string,
     mayWork: () => (typeof document === 'undefined' || document.visibilityState !== 'hidden')
       && catalogueKeepAllProgress(projectId) === null
       && !useAutomationJobsStore.getState().jobs.some(job => job.plan.projectMethod && projectMethodRunIsLive(job)),
+    subscribeMayWork(listener) {
+      const offKeepAll = subscribeCatalogueKeepAll(listener);
+      const offJobs = useAutomationJobsStore.subscribe(listener);
+      if (typeof document !== 'undefined') document.addEventListener('visibilitychange', listener);
+      return () => {
+        offKeepAll();
+        offJobs();
+        if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', listener);
+      };
+    },
     dispose() {
       pool?.dispose();
       pool = undefined;

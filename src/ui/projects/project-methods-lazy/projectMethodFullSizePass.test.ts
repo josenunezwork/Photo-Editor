@@ -9,7 +9,7 @@ vi.mock('@/lib/automation/project/jobs/projectMethodCandidate', () => ({
   materializeProjectMethodCandidate: vi.fn(),
 }));
 
-const { FULL_SIZE_PASS_WAIT_MS, fullSizePassState, startFullSizePass, subscribeFullSizePass } = await import('./projectMethodFullSizePass');
+const { FULL_SIZE_PASS_WAIT_MS, createFullSizePassPorts, fullSizePassState, startFullSizePass, subscribeFullSizePass } = await import('./projectMethodFullSizePass');
 type Ports = import('./projectMethodFullSizePass').FullSizePassPorts;
 
 let nextJob = 0;
@@ -167,6 +167,59 @@ describe('startFullSizePass', () => {
     expect(fullSizePassState(job.id)).toMatchObject({ passed: new Set([0]), working: false });
   });
 
+  it('gives up the photo in flight when the machine is wanted, and measures it again once it is free', async () => {
+    vi.useFakeTimers();
+    const job = fakeJob(2);
+    let may = true;
+    let notify: (() => void) | undefined;
+    let release: (() => void) | undefined;
+    const signals: AbortSignal[] = [];
+    const p = ports(job, {
+      mayWork: vi.fn(() => may),
+      subscribeMayWork: vi.fn((listener: () => void) => { notify = listener; return () => { notify = undefined; }; }),
+      materialize: vi.fn((_plan, record, signal) => {
+        signals.push(signal);
+        if (signals.length > 1) return Promise.resolve(full(record));
+        return new Promise<ProjectMethodMaterialization>(resolve => { release = () => resolve(full(record)); });
+      }),
+    });
+    startFullSizePass(job, [0, 1], p);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.materialize).toHaveBeenCalledTimes(1);
+
+    may = false;
+    notify?.();
+    expect(signals[0]!.aborted).toBe(true);
+    // An answer arriving after the yield is not used.
+    release?.();
+    await vi.advanceTimersByTimeAsync(FULL_SIZE_PASS_WAIT_MS * 3);
+    expect(p.materialize).toHaveBeenCalledTimes(1);
+    expect(p.recordPassed).not.toHaveBeenCalled();
+    expect(fullSizePassState(job.id)).toMatchObject({ passed: new Set(), unmeasured: new Set(), failed: 0, working: true });
+
+    may = true;
+    await vi.advanceTimersByTimeAsync(FULL_SIZE_PASS_WAIT_MS);
+    expect(p.materialize.mock.calls.map(call => call[1].ordinal)).toEqual([0, 0, 1]);
+    expect(fullSizePassState(job.id)).toMatchObject({ passed: new Set([0, 1]), unmeasured: new Set(), working: false });
+    expect(notify).toBeUndefined();
+  });
+
+  it('without a subscription still gives up the photo in flight within one wait', async () => {
+    vi.useFakeTimers();
+    const job = fakeJob(1);
+    let may = true;
+    let seen: AbortSignal | undefined;
+    const p = ports(job, {
+      mayWork: vi.fn(() => may),
+      materialize: vi.fn((_plan, _record, signal) => { seen = signal; return new Promise<ProjectMethodMaterialization>(() => undefined); }),
+    });
+    startFullSizePass(job, [0], p);
+    await vi.advanceTimersByTimeAsync(0);
+    may = false;
+    await vi.advanceTimersByTimeAsync(FULL_SIZE_PASS_WAIT_MS);
+    expect(seen?.aborted).toBe(true);
+  });
+
   it('skips what was measured before, and measures everything when that read fails', async () => {
     const job = fakeJob(8);
     const p = ports(job, { measuredBefore: vi.fn(async () => new Set([0, 2, 4, 6, 7])) });
@@ -245,6 +298,29 @@ describe('startFullSizePass', () => {
       expect(listener).not.toHaveBeenCalled();
       expect(Object.values(p).every(port => port.mock.calls.length === 0)).toBe(true);
     }
+  });
+});
+
+describe('createFullSizePassPorts', () => {
+  it('tells the pass when a Keep All starts on this project, and is not free while it runs', async () => {
+    const { beginCatalogueKeepAll, endCatalogueKeepAll } = await import('@/ui/projects/catalogue-flow/catalogueKeepAllState');
+    const real = createFullSizePassPorts('fullsize-project', { recordPassed: async () => undefined, measuredBefore: async () => new Set() });
+    const listener = vi.fn();
+    const unsubscribe = real.subscribeMayWork!(listener);
+    expect(real.mayWork()).toBe(true);
+    expect(beginCatalogueKeepAll('fullsize-project', 3)).not.toBeNull();
+    try {
+      expect(listener).toHaveBeenCalled();
+      expect(real.mayWork()).toBe(false);
+    } finally {
+      endCatalogueKeepAll('fullsize-project');
+      unsubscribe();
+      real.dispose();
+    }
+    listener.mockClear();
+    beginCatalogueKeepAll('fullsize-project', 1);
+    endCatalogueKeepAll('fullsize-project');
+    expect(listener).not.toHaveBeenCalled();
   });
 });
 

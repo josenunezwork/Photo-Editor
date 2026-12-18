@@ -25,6 +25,14 @@ export interface ProjectFullSizePass {
   readonly keepAllOrdinals: ReadonlySet<number> | undefined;
 }
 
+export interface ProjectFullSizePassOptions {
+  /**
+   * True while the page knows of other full-size work the pass cannot see, such as Review open for a hand Keep or its
+   * own Keep All. The pass then waits, and gives up a photo in flight, as it does for the page's Keep All.
+   */
+  readonly paused?: boolean;
+}
+
 const noSubscription = () => () => undefined;
 
 /**
@@ -34,7 +42,7 @@ const noSubscription = () => () => undefined;
  * (kept, or moved to "need you") does not.
  */
 export function useProjectFullSizePass(project: LibraryProject, job: AutomationJobRecord | null, readyOrdinals: readonly number[],
-  ports: Pick<FullSizePassPorts, 'recordPassed' | 'measuredBefore'>): ProjectFullSizePass {
+  ports: Pick<FullSizePassPorts, 'recordPassed' | 'measuredBefore'>, options: ProjectFullSizePassOptions = {}): ProjectFullSizePass {
   const eligible = !!job?.plan.projectMethod?.reviewDrafts && !projectMethodReviewIsLive(job) && readyOrdinals.length > 0;
   const jobId = eligible ? job!.id : null;
   const [pass, setPass] = useState<PassModule | null>(null);
@@ -42,6 +50,13 @@ export function useProjectFullSizePass(project: LibraryProject, job: AutomationJ
   portsRef.current = ports;
   const jobRef = useRef(job);
   jobRef.current = job;
+  const paused = !!options.paused;
+  const pausedRef = useRef(paused);
+  const [pauseListeners] = useState(() => new Set<() => void>());
+  useEffect(() => {
+    pausedRef.current = paused;
+    for (const listener of pauseListeners) listener();
+  }, [paused, pauseListeners]);
 
   useEffect(() => {
     if (!jobId || pass) return;
@@ -69,12 +84,20 @@ export function useProjectFullSizePass(project: LibraryProject, job: AutomationJ
       recordPassed: input => portsRef.current.recordPassed(input),
       measuredBefore: id => portsRef.current.measuredBefore(id),
     });
-    const handle = pass.startFullSizePass(current, walk.ordinals, real);
+    const handle = pass.startFullSizePass(current, walk.ordinals, {
+      ...real,
+      mayWork: () => !pausedRef.current && real.mayWork(),
+      subscribeMayWork(listener) {
+        const off = real.subscribeMayWork?.(listener);
+        pauseListeners.add(listener);
+        return () => { off?.(); pauseListeners.delete(listener); };
+      },
+    });
     return () => {
       handle.stop();
       real.dispose();
     };
-  }, [pass, projectId, walk]);
+  }, [pass, projectId, walk, pauseListeners]);
 
   const state = useSyncExternalStore(pass?.subscribeFullSizePass ?? noSubscription,
     () => (jobId && pass?.fullSizePassState(jobId)) || null);

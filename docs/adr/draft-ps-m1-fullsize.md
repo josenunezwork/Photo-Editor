@@ -28,7 +28,10 @@ After such a run finishes, the project page runs a full-size pass in the backgro
   again on the next start. Once the walk has ended, such a draft no longer reads as still working: the hook names
   it as not measured, and Keep All offers it, because Keep measures every photo for itself. It is never called
   ready or measured. (Before, it read as working forever and Keep All never offered it.)
-- The pass waits while a look run is live, while Keep All is running, or while the page is hidden.
+- The pass waits while a look run is live, while Keep All is running, or while the page is hidden, and gives up a
+  photo in flight as soon as one of those starts (its worker is ended, so its memory is free for Keep). That photo
+  is not counted as failed; it is measured again once the machine is free. The page can also pause the pass for
+  full-size work the pass cannot see, such as Review open for a hand Keep (`paused`).
 - Only drafts that passed count as ready; the rest show as still working while the walk runs. Keep is unchanged:
   it still materializes and checks for itself, and keeping one photo by hand works at any time.
 

@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
-import type { FullSizePassState } from '@/ui/projects/project-methods-lazy/projectMethodFullSizePass';
+import type { FullSizePassPorts, FullSizePassState } from '@/ui/projects/project-methods-lazy/projectMethodFullSizePass';
 
 const fake = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -17,7 +17,7 @@ const fake = vi.hoisted(() => {
 });
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodFullSizePass', () => ({
   startFullSizePass: fake.start,
-  createFullSizePassPorts: (_projectId: string, record: object) => ({ ...record, dispose: fake.dispose }),
+  createFullSizePassPorts: (_projectId: string, record: object) => ({ ...record, mayWork: () => true, dispose: fake.dispose }),
   fullSizePassState: (jobId: string) => fake.state.current?.jobId === jobId ? fake.state.current : null,
   subscribeFullSizePass: (listener: () => void) => { fake.listeners.add(listener); return () => { fake.listeners.delete(listener); }; },
 }));
@@ -96,6 +96,26 @@ describe('useProjectFullSizePass', () => {
       unmount();
     }
     expect(fake.start).not.toHaveBeenCalled();
+  });
+
+  it('holds the pass, and tells it at once, while the page says other full-size work is under way', async () => {
+    let paused = true;
+    const { rerender } = renderHook(() => useProjectFullSizePass(project, job(), [0, 1], recordPorts, { paused }));
+    await waitFor(() => expect(fake.start).toHaveBeenCalledTimes(1));
+    const given = fake.start.mock.calls[0]![2] as FullSizePassPorts;
+    const listener = vi.fn();
+    const unsubscribe = given.subscribeMayWork!(listener);
+    expect(given.mayWork()).toBe(false);
+    paused = false;
+    rerender();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(given.mayWork()).toBe(true);
+    unsubscribe();
+    paused = true;
+    rerender();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(given.mayWork()).toBe(false);
+    expect(fake.start).toHaveBeenCalledTimes(1);
   });
 
   it('stops the pass and frees its worker when the page goes away', async () => {
