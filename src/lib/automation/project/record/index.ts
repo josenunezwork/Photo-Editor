@@ -34,3 +34,6 @@ export * from './recorder';
 export * from './deleteProjectRecord';
 // The page's one record handle.
 export * from './projectRecordHandle';
+// Which results stand in the first row, and the look counter of one result.
+export * from './firstRowPolicy';
+export * from './lookCounter';
