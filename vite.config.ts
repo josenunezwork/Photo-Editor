@@ -628,6 +628,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'ask-set-compare', match: 'exact', path: 'src/lib/marketplace/setSummary.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetController.ts' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetScope.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx' },
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProjectLookCopy.ts' },
   // Activity (agent-run) and Series review (agent-project) both read these status words at module scope. In agent-run

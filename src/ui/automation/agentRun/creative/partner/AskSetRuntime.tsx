@@ -1,17 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { groupEngineSendSink } from '@/lib/automation/project/groupEngine/groupSendRecord';
 import { photoDeliveryHeadWitness } from '@/lib/library/projectDeliveryLedger';
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { publishGroupEngineBoard } from '@/ui/projects/group-engine/groupEngineBoard';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
-import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
 import { useAskSetController } from './useAskSetController';
-import type { AskSetRequest } from './useDeferredAskSet';
+import { takeAskSetRequest, type AskSetRequest } from './useDeferredAskSet';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { ASK_SET_HEADER_COPY } from './askSetCopy';
 import { askSetProgress } from './askSetProgress';
@@ -35,28 +31,22 @@ export function AskSetRuntime(props: {
   readonly onScopeLabelChange: (label: string) => void;
 }) {
   const controller = useAskSetController({ actions: props.actions, onReply: props.onReply, getReplyHandler: props.getReplyHandler });
-  const { startSetDraft, repeatKeptFix, retire } = controller;
-  // Each request starts once: a repeat drafts (or queues for the engine) only on the person's one press.
-  const started = useRef<AskSetRequest | null>(null);
+  const { startSetDraft, repeatKeptFix } = controller;
   const { request } = props;
   // The host marks the set open as it asks; a repeat that starts nothing (no photos left to try, a set busy) changes
   // no state here, so the last answer is said again or the host would stay open with a dead Keep (see `onOpenChange`).
   const reported = useRef({ open: false, onGrid: false, say: props.onOpenChange });
+  // Each request starts once (takeAskSetRequest): a repeat drafts (or queues for the engine) only on the person's one press.
   useEffect(() => {
-    if (started.current === request) return;
-    started.current = request;
-    if (request.repeat) {
-      void repeatKeptFix(request.repeat, request.onReply).then(result => {
+    const start = takeAskSetRequest(request);
+    if (!start) return;
+    if (start.repeat) {
+      void repeatKeptFix(start.repeat, start.onReply).then(result => {
         if (result === null) reported.current.say(reported.current.open, reported.current.onGrid);
-        request.settle?.(result !== null);
-      }, () => { request.settle?.(false); });
-    } else void startSetDraft(request.intent, undefined, request.onReply);
+        start.settle?.(result !== null);
+      }, () => { start.settle?.(false); });
+    } else void startSetDraft(start.intent, undefined, start.onReply);
   }, [request, repeatKeptFix, startSetDraft]);
-  const effectiveScopeId = useEffectiveAskProjectScopeId();
-  const hubAskTransient = useAgentWorkspaceStore(state => state.hubAskTransientLeaseCount > 0);
-  const isolated = useEditorStore(state => state.automationDocumentIsolationActive);
-  const openDocId = useEditorStore(state => state.document?.id ?? null);
-  const hubProjectId = useLibraryStore(state => state.hubProjectId);
   const view = controller.view;
   // Sent and spent rows go to the project's record, which loads only when a group run first writes.
   const groupSendSink = useMemo(() => {
@@ -77,21 +67,12 @@ export function AskSetRuntime(props: {
     publishGroupEngineBoard(group.board ? { ...group.board, onOpenFirst: group.openFirst } : null);
     return () => publishGroupEngineBoard(null);
   }, [group.board, group.openFirst]);
-  const transientWork = view.keepingAll || Boolean(view.inspection?.loading) || view.tiles.some(tile => tile.busyAction !== null) || hubAskTransient || isolated;
-  const linkedProjectId = openDocId ? getProjectDocumentLink(openDocId)?.projectId ?? null : null;
-  const liveTargetProjectId = effectiveScopeId ?? linkedProjectId ?? hubProjectId;
-  const targetMatches = view.scope === 'tabs'
-    ? effectiveScopeId === null
-    : view.projectId !== null && (transientWork
-      ? (effectiveScopeId === null || effectiveScopeId === view.projectId) && (hubProjectId === null || hubProjectId === view.projectId)
-      : liveTargetProjectId === view.projectId);
-  useLayoutEffect(() => {
-    if ((view.open || view.intent !== null) && !targetMatches) retire();
-  }, [retire, targetMatches, view.intent, view.open]);
+  // Whether the set still belongs where the person is, and ending it when it does not, are the controller's.
+  const inScope = view.outOfScope !== true;
   const { bind, onOpenChange, onStatusChange } = props;
   useLayoutEffect(() => { bind(controller); });
   useEffect(() => () => bind(null), [bind]);
-  const effectiveOpen = view.open && targetMatches;
+  const effectiveOpen = view.open && inScope;
   const onGrid = view.onGrid === true;
   reported.current = { open: effectiveOpen, onGrid, say: onOpenChange };
   useEffect(() => { onOpenChange(effectiveOpen, onGrid); }, [effectiveOpen, onGrid, onOpenChange]);
@@ -104,7 +85,7 @@ export function AskSetRuntime(props: {
     : view.scope === 'project' ? ASK_SET_HEADER_COPY.project(view.projectName ?? '', view.tiles.length) : ASK_SET_HEADER_COPY.openTabs(view.tiles.length);
   const { onScopeLabelChange } = props;
   useEffect(() => { onScopeLabelChange(scopeLabel); }, [scopeLabel, onScopeLabelChange]);
-  if (!props.visible || !targetMatches) return null;
+  if (!props.visible || !inScope) return null;
   return <AskSetReviewSurface view={view} engineCost={props.engineCost} inline={props.inline}
     onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
     onKeepAll={() => { void controller.keepAll(); }} onToggleSkipTile={group.locked ? () => undefined : controller.toggleSkipTile}

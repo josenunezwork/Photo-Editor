@@ -1,5 +1,25 @@
 import { readFileSync, readdirSync } from 'node:fs';
+import { posix } from 'node:path';
 import { expect, it } from 'vitest';
+
+// The Ask set controller's source files, relative to `src/`. Moving code out of the controller adds the new file
+// here, so its Keep and Undo writes cannot leave these checks' sight by changing file. Every `useAskSet*` source file
+// in the folder, `useDeferredAskSet` and every file under `scope/` must be listed, with the `useRealUnmount` hook the
+// controller's teardown runs through; a file with another name is listed by hand when code moves into it.
+const ASK_SET_FOLDER = 'ui/automation/agentRun/creative/partner';
+const ASK_SET_SOURCE_FILES = [
+  'useAskSetController.ts', 'useAskSetScope.ts', 'useDeferredAskSet.tsx', 'scope/askScopeFacts.ts', 'scope/askSetScope.ts',
+  '../../../../hooks/useRealUnmount.ts',
+];
+/** Stands in for a path in the table below: the pattern must match inside one of the Ask set source files. */
+const ASK_SET_SOURCES = 'the Ask set controller source files';
+
+function askSetSourcePaths(): string[] {
+  const unlisted = readdirSync(new URL(`../../${ASK_SET_FOLDER}/`, import.meta.url), { recursive: true, encoding: 'utf8' })
+    .filter(path => /^(?:(?:.*\/)?useAskSet\w*|useDeferredAskSet|scope\/[^/]+)\.tsx?$/.test(path) && !path.includes('.test.') && !ASK_SET_SOURCE_FILES.includes(path));
+  expect(unlisted, 'set source files missing from ASK_SET_SOURCE_FILES').toEqual([]);
+  return ASK_SET_SOURCE_FILES.map(file => posix.normalize(`${ASK_SET_FOLDER}/${file}`));
+}
 
 it.each([
   ['editor Save', 'ui/projects/saveLinkedProjectDocument.ts', /await saveProjectEdit\(/],
@@ -7,8 +27,8 @@ it.each([
   ['conflict Save as New Version', 'ui/projects/ProjectPhotoConflictNotice.tsx', /await saveProjectEdit\(.*expectedHead: head/],
   ['Ask Save to Project', 'ui/automation/agentRun/creative/partner/host/AskProjectSave.tsx', /await saveProjectEdit\(/],
   // Ask set Keep saves inside the open-photo write lock; withProjectPhotoWrite returns run(), so the outer await awaits the save.
-  ['Ask set Keep', 'ui/automation/agentRun/creative/partner/useAskSetController.ts', /await withProjectPhotoWrite\([^\n]*\n\s*\(\) => saveProjectEdit\([^\n]*\{ assertMaySave: current \}\)\)/],
-  ['Ask set Undo', 'ui/automation/agentRun/creative/partner/useAskSetController.ts', /recordProjectDocumentCommit\(restoredDocument, result\.project, ref, 'restore'\)/],
+  ['Ask set Keep', ASK_SET_SOURCES, /await withProjectPhotoWrite\([^\n]*\n\s*\(\) => saveProjectEdit\([^\n]*\{ assertMaySave: current \}\)\)/],
+  ['Ask set Undo', ASK_SET_SOURCES, /recordProjectDocumentCommit\(restoredDocument, result\.project, ref, 'restore'\)/],
   ['Ask set sheet', 'ui/automation/agentRun/creative/partner/AskSetSheet.tsx', /await saveProjectEdit\(/],
   ['batch result retention', 'ui/projects/retainProjectBatchResult.ts', /await saveProjectEdit\(/],
   ['Add Current', 'ui/projects/addCurrentDocument.ts', /recordProjectDocumentCommit\(document, committedProject, committedRef\)/],
@@ -18,7 +38,10 @@ it.each([
   ['automation save-version', 'ui/automation/shared/automationProjectManagement.ts', /recordProjectDocumentCommit\(document, result\.project, installed\)/],
   ['shared save writer', 'ui/projects/saveProjectEdit.ts', /recordProjectDocumentCommit\(document, result\.project, installed\)/],
 ])('%s reaches the shared receipt publisher', (_route, path, publisher) => {
-  expect(readFileSync(new URL('../../' + path, import.meta.url), 'utf8')).toMatch(publisher);
+  const read = (file: string) => readFileSync(new URL('../../' + file, import.meta.url), 'utf8');
+  if (path !== ASK_SET_SOURCES) expect(read(path)).toMatch(publisher);
+  // Each file is matched alone, so a pattern that spans lines cannot match across the end of one file and the next.
+  else expect(askSetSourcePaths().filter(file => publisher.test(read(file))), String(publisher)).toHaveLength(1);
 });
 
 it('classifies each direct project head writer reachable from the editor', () => {
@@ -29,11 +52,13 @@ it('classifies each direct project head writer reachable from the editor', () =>
       && /\.tsx?$/.test(path) && !path.includes('.test.'))
     .filter(path => directHeadWriter.test(readFileSync(new URL(path, sourceRoot), 'utf8')))
     .sort();
-  expect(writers).toEqual([
+  const askSetSources = askSetSourcePaths();
+  // The Ask set writes heads from exactly one of its source files, wherever a split of the controller puts it.
+  expect(writers.filter(path => askSetSources.includes(path))).toHaveLength(1);
+  expect(writers.filter(path => !askSetSources.includes(path))).toEqual([
     // The rollout coordinator commits its isolated transient capture.
     'automationRuntime/AutomationJobCoordinatorProvider.tsx',
     'lib/automation/project/jobs/projectMethodLibrary.ts',
-    'ui/automation/agentRun/creative/partner/useAskSetController.ts',
     'ui/automation/shared/automationProjectManagement.ts',
     'ui/projects/saveProjectEdit.ts',
     'ui/projects/useProjectVersionSaveWorkflow.ts',
