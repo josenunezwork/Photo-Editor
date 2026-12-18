@@ -1,4 +1,4 @@
-# ADR draft — A project keeps its own record on the device: seven empty stores in the runs database
+# ADR 0294 — A project keeps its own record on the device: seven empty stores in the runs database
 
 ## Status
 

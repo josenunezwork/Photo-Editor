@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b41800c9758be2ea7502720183776ce56e9dc5eb",
-  "editorRevision": "b41800c9758be2ea7502720183776ce56e9dc5eb",
+  "qualifiedBase": "9fd6994fc2abc4a851f41c8d3d1c001148ce2575",
+  "editorRevision": "9fd6994fc2abc4a851f41c8d3d1c001148ce2575",
   "files": [
     {
       "path": "index.html",
@@ -7146,8 +7146,8 @@
     },
     {
       "path": "src/lib/automation/project/context/projectInference.ts",
-      "sha256": "759a7b43555b14690831c94ae5a8503537fa24b519abf905fd7f45f2e47e5181",
-      "bytes": 4919
+      "sha256": "f904ac082f95c016b3fdb1c2ba5310332afe1058d9ff9e4b38355a15b9364f5b",
+      "bytes": 4926
     },
     {
       "path": "src/lib/automation/project/context/reviewLedgerStore.ts",
@@ -7211,8 +7211,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/database.ts",
-      "sha256": "6d3a9ee9a30305489eb795320fbce4deeb99e7ac2d36b1ba8854699fe5abe934",
-      "bytes": 165072
+      "sha256": "9b59255cb9e53a4534929392c6403cff48a4a8f3dd5675e694988c3941656438",
+      "bytes": 168917
     },
     {
       "path": "src/lib/automation/project/jobs/goalEnvelope.ts",
@@ -7513,6 +7513,71 @@
       "path": "src/lib/automation/project/projectVisualAnalysisPlanning.ts",
       "sha256": "c3f6af9533618269fd38f9ec5758e6b32bbeb911fd20115eed736640d8e55f0e",
       "bytes": 10902
+    },
+    {
+      "path": "src/lib/automation/project/record/index.ts",
+      "sha256": "79c44b49e3bf9f35147a273d1d625bb6d295ce352c64a31265f5b529eb0567e2",
+      "bytes": 1109
+    },
+    {
+      "path": "src/lib/automation/project/record/lookStates.ts",
+      "sha256": "575c8f7c6e63a3f3e8a45025b7e6c3e456a1d69399b2cebc59ff8dd7a34b0c85",
+      "bytes": 13391
+    },
+    {
+      "path": "src/lib/automation/project/record/photoIdentity.ts",
+      "sha256": "fe7b6acc05b42040c665c7bcf3eb70e4dfae3da89513afad7c706813ca68f88e",
+      "bytes": 6194
+    },
+    {
+      "path": "src/lib/automation/project/record/projectRecordDb.ts",
+      "sha256": "bd43314a192c5f1e09546a24e126e647f086b4b3eff8aa3bf6f8dc0ce8a5931a",
+      "bytes": 18021
+    },
+    {
+      "path": "src/lib/automation/project/record/recordEvents.ts",
+      "sha256": "e1a39afa4c62b9d96a94d58b4f479c0a1447227fbc14fcf68c19cd5ec0d008f8",
+      "bytes": 18602
+    },
+    {
+      "path": "src/lib/automation/project/record/recordPrimitives.ts",
+      "sha256": "c249967accc630fab2ed197891e71a1bf6c2d587ab660407df1e28e2c6ed1a36",
+      "bytes": 3638
+    },
+    {
+      "path": "src/lib/automation/project/record/recordStores.ts",
+      "sha256": "5986d0930833b244eebd2004820e11bcc96f9a8a01256f68401709833e94ee8b",
+      "bytes": 12606
+    },
+    {
+      "path": "src/lib/automation/project/record/recordTestFixtures.ts",
+      "sha256": "c6f8d786aec6059acaa0fb87370a4e85ef37f4fcf62ce72936c24eb4c682162f",
+      "bytes": 5651
+    },
+    {
+      "path": "src/lib/automation/project/record/rememberedFix.ts",
+      "sha256": "e84fb42dab5aba4455b39ed98ca01fcf78f010dd729b4ccd1159dc9f29db7285",
+      "bytes": 10653
+    },
+    {
+      "path": "src/lib/automation/project/record/resultBasis.ts",
+      "sha256": "ff4bafa6a6f3738d2e775caa09fc065b002abf579fb274610c6d032c8fc67971",
+      "bytes": 10458
+    },
+    {
+      "path": "src/lib/automation/project/record/resultEvidence.ts",
+      "sha256": "2e2caa3a0d73062a77d8372e2cdd9d5900d01a9ea6a6254575f330b14002f017",
+      "bytes": 9039
+    },
+    {
+      "path": "src/lib/automation/project/record/sampleOrder.ts",
+      "sha256": "cbee9b6157b771eb0ea14b0ec6fd05218dbefbe6677b14e2531a8c90e2b3a8c2",
+      "bytes": 1657
+    },
+    {
+      "path": "src/lib/automation/project/record/verifierResult.ts",
+      "sha256": "9e18d8dee075ee08d64383b2d66f1498f825af7595afee5adad970bdd596ee50",
+      "bytes": 12610
     },
     {
       "path": "src/lib/automation/project/schedule/runSchedule.ts",
