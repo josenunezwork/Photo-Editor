@@ -54,4 +54,18 @@ export const NEED_YOU_COPY = {
   fallbackReason: NEED_YOU_REASON_COPY['other-check'].label,
   busyRefusal: 'Wait for the last choice to finish',
   groupActionsLabel: (reasonLabel: string) => `Actions for ${reasonLabel}`,
+  /** One reason's line: its label, then how many photos wait on it. */
+  reasonLine: (reasonLabel: string, count: number) => `${reasonLabel} · ${count}`,
+  /** The line for ready results the person took out of Keep themselves. */
+  setAside: (count: number) => `You set aside · ${count}`,
+  /** The set-aside line's name where no count belongs (its chevron, its buttons). */
+  setAsideLabel: 'You set aside',
+  putBack: 'Put Back',
+  moreReasons: (count: number) => count === 1 ? '1 more reason' : `${count} more reasons`,
+  showFewer: 'Show fewer',
+  /** Closes the row while ready results exist: the photos above do not block Keep. */
+  theyWait: (ready: number) => `They wait. You can keep the ${ready} first.`,
+  showPhotos: (label: string) => `Show photos: ${label}`,
+  hidePhotos: (label: string) => `Hide photos: ${label}`,
+  moreThumbs: (count: number) => `+${count}`,
 } as const;

@@ -49,11 +49,14 @@ afterEach(() => {
   useAutomationJobsStore.setState({ jobs: [] });
 });
 
-function mount(onOpenInAsk = vi.fn(() => true)) {
+type Extra = Partial<Parameters<typeof CatalogueNeedYou>[0]>;
+function mount(onOpenInAsk: ((id: string) => boolean) | undefined = vi.fn(() => true), extra: Extra = {}) {
   render(<CatalogueNeedYou project={project} jobId={JOB} held={project.documents} runOrdinal={id => Number(id.slice(1))}
-    renderTile={ref => <span data-testid={`tile-${ref.id}`}>{ref.title}</span>} onOpenInAsk={onOpenInAsk} />);
+    renderTile={ref => <span data-testid={`tile-${ref.id}`}>{ref.title}</span>} onOpenInAsk={onOpenInAsk} {...extra} />);
   return onOpenInAsk;
 }
+/** A ready result of the run that the person set aside: it has no open check. */
+const ASIDE = photo('p7');
 /** The group headed by this reason, once the run's rows are read and the photos have their reasons. */
 async function group(reason: string) {
   await waitFor(() => expect(document.querySelector(`[data-need-you-group="${reason}"]`)).not.toBeNull());
@@ -68,8 +71,12 @@ it('groups held photos by reason, each with Fix with Ask, Use Originals (n) and 
   mount();
   const edge = await group('cropped-at-edge');
   const text = await group('overlay-text');
-  expect(within(edge).getAllByRole('button').map(button => button.textContent)).toEqual(['Fix with Ask', 'Use Originals (2)', 'Leave Out (2)']);
-  expect(within(text).getAllByRole('button').map(button => button.textContent)).toEqual(['Fix with Ask', 'Use Originals (1)', 'Leave Out (1)']);
+  const decisions = (line: HTMLElement) => [...line.querySelectorAll('[data-need-you-action]')].map(button => button.textContent);
+  expect(decisions(edge)).toEqual(['Fix with Ask', 'Use Originals (2)', 'Leave Out (2)']);
+  expect(decisions(text)).toEqual(['Fix with Ask', 'Use Originals (1)', 'Leave Out (1)']);
+  // One line per reason; the full tiles open under it.
+  expect(within(edge).queryAllByTestId(/^tile-/)).toEqual([]);
+  await userEvent.click(within(edge).getByRole('button', { name: 'Show photos: Touches the edge' }));
   expect(within(edge).getAllByTestId(/^tile-/).map(tile => tile.dataset.testid)).toEqual(['tile-p0', 'tile-p2']);
   expect(document.querySelector('[data-catalogue-check-strip]')).toBeNull();
   expect(document.querySelector('kbd')).toBeNull();
@@ -95,4 +102,48 @@ it('Fix with Ask opens the group\'s first photo in Ask with the group\'s reason 
   expect(onOpenInAsk).toHaveBeenCalledExactlyOnceWith('p0');
   expect(projectAskFixNoteFor(project.id, project.documents[0]!)).toMatchObject({ documentRefId: 'p0', kind: 'cropped-at-edge', jobId: JOB });
   expect(stored()).toEqual([]);
+});
+
+it('takes a set-aside result out of the reasons and draws it on its own line; Put Back hands it to the page and says nothing', async () => {
+  const onPutBack = vi.fn();
+  mount(undefined, { held: [...project.documents, ASIDE], setAside: [ASIDE], onPutBack, readyCount: 5 });
+  await group('cropped-at-edge');
+  // Without the split it would sit under "Needs a look" and count as needing the person.
+  expect(document.querySelector('[data-need-you-group="other-check"]')).toBeNull();
+  expect(screen.getByRole('heading', { level: 2, name: '3 need you' })).toBeTruthy();
+  const line = document.querySelector<HTMLElement>('[data-need-you-set-aside]')!;
+  expect(within(line).getByRole('heading', { level: 3 }).textContent).toBe('You set aside · 1');
+  expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe('They wait. You can keep the 5 first.');
+  expect(within(line).queryByRole('button', { name: /Leave Out/ })).toBeNull();
+
+  await userEvent.click(within(line).getByRole('button', { name: 'Put Back' }));
+  expect(onPutBack).toHaveBeenCalledExactlyOnceWith([ASIDE]);
+  expect(document.querySelector('[data-catalogue-need-you-message]')).toBeNull();
+  expect(stored()).toEqual([]);
+});
+
+it('Fix with Ask on the set-aside line opens that photo in Ask with no fix note, and says so where Ask is absent', async () => {
+  const onOpenInAsk = mount(vi.fn(() => true), { held: [...project.documents, ASIDE], setAside: [ASIDE] })!;
+  await group('cropped-at-edge');
+  await userEvent.click(within(document.querySelector<HTMLElement>('[data-need-you-set-aside]')!).getByRole('button', { name: 'Fix with Ask' }));
+  expect(onOpenInAsk).toHaveBeenCalledExactlyOnceWith('p7');
+  expect(projectAskFixNoteFor(project.id, ASIDE)).toBeNull();
+  cleanup();
+
+  render(<CatalogueNeedYou project={project} jobId={JOB} held={[...project.documents, ASIDE]} setAside={[ASIDE]} runOrdinal={id => Number(id.slice(1))}
+    renderTile={ref => <span data-testid={`tile-${ref.id}`}>{ref.title}</span>} />);
+  await group('cropped-at-edge');
+  await userEvent.click(within(document.querySelector<HTMLElement>('[data-need-you-set-aside]')!).getByRole('button', { name: 'Fix with Ask' }));
+  expect(screen.getByRole('alert').textContent).toBe('Ask is not available here. Open Full Review in Details to fix this photo.');
+});
+
+it('passes thumbnails and a reason\'s extras through to its line', async () => {
+  mount(undefined, {
+    renderThumb: ref => <i data-testid={`thumb-${ref.id}`} />,
+    renderGroupExtras: reason => reason.reason === 'overlay-text' ? { below: <p data-testid="extra-below">Below</p> } : null,
+  });
+  const edge = await group('cropped-at-edge');
+  expect(within(edge).getAllByTestId(/^thumb-/).map(thumb => thumb.dataset.testid)).toEqual(['thumb-p0', 'thumb-p2']);
+  expect(within(await group('overlay-text')).getByTestId('extra-below')).toBeTruthy();
+  expect(within(edge).queryByTestId('extra-below')).toBeNull();
 });

@@ -4,7 +4,10 @@ import type { ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/
 import { classifyNeedCheckRow } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { HOLD_GLYPH_FAMILIES } from '@/ui/projects/projectHoldGlyphs';
 import { NEED_YOU_COPY, NEED_YOU_REASON_COPY } from './needYouCopy';
-import { groupNeedYouPhotos, resolveNeedYouReason, type NeedYouHeldPhoto, type NeedYouPhotoRef } from './needYouGroups';
+import {
+  groupNeedYouPhotos, NEED_YOU_SHOWN_REASONS, NEED_YOU_THUMBS, needYouShownGroups, needYouThumbs, needYouUsesLines, resolveNeedYouReason,
+  type NeedYouHeldPhoto, type NeedYouPhotoRef,
+} from './needYouGroups';
 
 const ref = (id: string): NeedYouPhotoRef => ({ id });
 const wordCount = (label: string) => label.trim().split(/\s+/).filter(Boolean).length;
@@ -169,5 +172,45 @@ describe('needYouGroups', () => {
   it('says "1 needs you" for one photo and "N need you" for more', () => {
     expect(NEED_YOU_COPY.heading(1)).toBe('1 needs you');
     expect(NEED_YOU_COPY.heading(2)).toBe('2 need you');
+  });
+});
+
+describe('need-you lines', () => {
+  const NINE = ['tone-check', 'would-enlarge', 'overlay-text', 'busy-background', 'cropped-at-edge', 'logo-check', 'person-or-animal',
+    'multiple-products', 'low-contrast'] as const;
+  const groupsOf = (sizes: readonly number[]) => groupNeedYouPhotos(sizes.flatMap((size, group) =>
+    Array.from({ length: size }, (_, index) => ({ ref: ref(`${NINE[group]!}-${index}`), reason: NINE[group]!, ordinal: group * 10 + index }))));
+
+  it('uses lines only when some reason has two or more photos', () => {
+    expect(needYouUsesLines([])).toBe(false);
+    expect(needYouUsesLines(groupsOf([1, 1, 1]))).toBe(false);
+    expect(needYouUsesLines(groupsOf([1, 2, 1]))).toBe(true);
+  });
+
+  it('shows three reasons of nine with six more, every reason when asked for all, and folds nothing at three', () => {
+    const nine = groupsOf([2, 2, 2, 2, 2, 2, 2, 2, 2]);
+    expect(NEED_YOU_SHOWN_REASONS).toBe(3);
+    const folded = needYouShownGroups(nine, false);
+    expect(folded.shown.map(group => group.reason)).toEqual(NINE.slice(0, 3));
+    expect(folded.more).toBe(6);
+    expect(needYouShownGroups(nine, true)).toEqual({ shown: nine, more: 0 });
+    expect(needYouShownGroups(nine.slice(0, 3), false)).toEqual({ shown: nine.slice(0, 3), more: 0 });
+    expect(needYouShownGroups(nine.slice(0, 4), false).more).toBe(1);
+  });
+
+  it('draws at most six thumbnails and counts every photo it does not draw, giving the +n a seat of its own', () => {
+    expect(NEED_YOU_THUMBS).toBe(6);
+    // Not measured yet: the cap alone.
+    expect(needYouThumbs(4, null)).toEqual({ thumbs: 4, more: 0 });
+    expect(needYouThumbs(6, null)).toEqual({ thumbs: 6, more: 0 });
+    expect(needYouThumbs(7, null)).toEqual({ thumbs: 6, more: 1 });
+    expect(needYouThumbs(40, 12)).toEqual({ thumbs: 6, more: 34 });
+    // A narrow line: thumbnails go first, and the count never comes up short.
+    expect(needYouThumbs(4, 3)).toEqual({ thumbs: 2, more: 2 });
+    expect(needYouThumbs(7, 6)).toEqual({ thumbs: 5, more: 2 });
+    expect(needYouThumbs(3, 3)).toEqual({ thumbs: 3, more: 0 });
+    expect(needYouThumbs(3, 1)).toEqual({ thumbs: 0, more: 0 });
+    expect(needYouThumbs(1, 1)).toEqual({ thumbs: 1, more: 0 });
+    expect(needYouThumbs(5, 0)).toEqual({ thumbs: 0, more: 0 });
   });
 });

@@ -34,7 +34,7 @@ function makeHandlers() {
 }
 
 describe('NeedYouRow', () => {
-  it('renders the total heading, one header per group with exactly three counted buttons, no advice paragraph, and tiles via renderTile', () => {
+  it('renders the total heading, one line per group with its count and exactly three counted buttons, no advice paragraph, and tiles via renderTile behind the chevron', () => {
     const handlers = makeHandlers();
     const { container } = render(<NeedYouRow held={EIGHT_HELD} {...handlers} />);
 
@@ -59,23 +59,29 @@ describe('NeedYouRow', () => {
     groups.forEach((groupEl, index) => {
       const count = expectedCounts[index]!;
       const header = groupEl.querySelector<HTMLElement>('[data-need-you-group-header]')!;
-      expect(within(header).getByRole('heading', { level: 3, name: expectedLabels[index]! })).toBeTruthy();
+      expect(header.dataset.needYouLine).toBe(groupEl.dataset.needYouGroup);
+      expect(within(header).getByRole('heading', { level: 3, name: `${expectedLabels[index]!} · ${count}` })).toBeTruthy();
       expect(header.querySelector('[data-project-hold-glyph]')?.getAttribute('data-project-hold-glyph')).toBe(expectedGlyphs[index]);
 
-      const buttons = within(header).getAllByRole('button');
+      const buttons = [...header.querySelectorAll<HTMLElement>('[data-need-you-action]')];
       expect(buttons).toHaveLength(3);
       expect(buttons.map(button => button.textContent)).toEqual([
         NEED_YOU_COPY.fixWithAsk,
         `Use Originals (${count})`,
         `Leave Out (${count})`,
       ]);
+      // The line's only other button is the chevron; the tiles wait behind it.
+      expect(within(header).getAllByRole('button')).toHaveLength(4);
+      expect(groupEl.querySelectorAll('[data-need-you-tile]')).toHaveLength(0);
 
-      const tiles = groupEl.querySelectorAll('[data-need-you-tile]');
-      expect(tiles).toHaveLength(count);
+      fireEvent.click(within(header).getByRole('button', { name: `Show photos: ${expectedLabels[index]!}` }));
+      expect(groupEl.querySelectorAll('[data-need-you-tile]')).toHaveLength(count);
+      expect(within(groupEl).getAllByTestId(/^tile-/)).toHaveLength(count);
+      if (index === 0) {
+        const firstGroupTiles = [...groupEl.querySelectorAll<HTMLElement>('[data-need-you-tile]')];
+        expect(firstGroupTiles.map(el => el.dataset.needYouTile)).toEqual(['p1', 'p3', 'p5', 'p7']);
+      }
     });
-
-    const firstGroupTiles = [...groups[0]!.querySelectorAll<HTMLElement>('[data-need-you-tile]')];
-    expect(firstGroupTiles.map(el => el.dataset.needYouTile)).toEqual(['p1', 'p3', 'p5', 'p7']);
   });
 
   it('passes the first photo in run order and the reason to Fix with Ask, and all group refs to Use Originals and Leave Out', () => {
@@ -109,6 +115,9 @@ describe('NeedYouRow', () => {
     rerender(<NeedYouRow held={[{ ref: photo('a'), reason: 'would-enlarge', ordinal: 0 }]} {...handlers} />);
     expect(screen.getByRole('heading', { level: 2, name: '1 needs you' })).toBeTruthy();
     expect(container.querySelectorAll('[data-need-you-group]')).toHaveLength(1);
+    // One photo is its own tile, with the same three buttons in their counted form.
+    expect(screen.getByTestId('tile-a')).toBeTruthy();
+    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Fix with Ask', 'Use Originals (1)', 'Leave Out (1)']);
 
     rerender(
       <NeedYouRow
@@ -134,11 +143,12 @@ describe('NeedYouRow', () => {
 
     render(<NeedYouRow held={held} applying {...handlers} />);
 
-    const buttons = screen.getAllByRole('button');
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-need-you-action]')];
     expect(buttons).toHaveLength(3);
     for (const button of buttons) {
       expect(button.getAttribute('aria-disabled')).toBe('true');
-      expect((button as HTMLButtonElement).disabled).toBe(false);
+      expect(button.disabled).toBe(false);
+      expect(button.title).toBe(NEED_YOU_COPY.busyRefusal);
       fireEvent.click(button);
     }
 
