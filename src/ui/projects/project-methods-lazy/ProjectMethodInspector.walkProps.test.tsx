@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AutomationJobPlan } from '@/lib/automation/project/jobs/types';
 import type { ProjectMethodInspection, ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
+import { MOTION_MS } from '@/ui/primitives/motion';
+import { KEY_CAP } from '@/ui/projects/projectButtonStyles';
 
 // The pixels themselves are covered by the inspector's own tests; here only what is on screen matters.
 vi.mock('./ProjectMethodInspectorViewport', () => ({
@@ -15,7 +17,7 @@ vi.mock('./ProjectMethodInspectorViewport', () => ({
 const { ProjectMethodInspector } = await import('./ProjectMethodInspector');
 const { PROJECT_METHOD_INSPECTOR_COPY: COPY } = await import('./projectMethodInspectorCopy');
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); delete (HTMLElement.prototype as { animate?: unknown }).animate; });
 
 function rasters(result: ProjectMethodInspection['result'] | undefined): ProjectMethodReviewRasters {
   return {
@@ -34,6 +36,15 @@ const candidate = (deferred: boolean) => ({
 const base = { jobId: 'job-1', plan: {} as AutomationJobPlan, ordinal: 3, title: 'Mug', refresh: 0, ready: true, onClose: () => undefined,
   returnFocus: () => null, onHold: () => undefined };
 const labels = { hold: 'Not This One', held: 'Set aside', help: '→ Next · Esc Close' };
+const keys = [{ cap: '→', does: 'Next' }, { cap: '←', does: 'Back' }, { cap: 'Enter', does: 'Keep' }, { cap: 'H', does: 'Not This One' },
+  { cap: 'B', does: 'Before' }, { cap: 'Esc', does: 'Close' }];
+const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+/** jsdom has no Web Animations: stands in for `Element.animate` and returns the spy. */
+function stubAnimate() {
+  const animate = vi.fn(() => ({ cancel: () => undefined }));
+  (HTMLElement.prototype as { animate?: unknown }).animate = animate;
+  return animate;
+}
 
 function textNodes(): string[] {
   const out: string[] = [];
@@ -57,6 +68,116 @@ describe('ProjectMethodInspector walk props', () => {
     expect(document.querySelector('[data-inspector-position]')).toBeNull();
     expect(document.querySelector('[data-inspector-key-help]')).toBeNull();
     expect(screen.getByText(COPY.help)).toBeTruthy();
+  });
+
+  it('draws the key help as six key caps when given the keys, and keeps the sentence for a screen reader', async () => {
+    render(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} labels={{ ...labels, keys }} />);
+    await screen.findByTestId('viewport');
+    const footer = document.querySelector<HTMLElement>('[data-inspector-key-help]')!;
+    expect(footer.getAttribute('aria-hidden')).toBe('true');
+    const caps = [...footer.querySelectorAll('kbd')];
+    expect(caps.map(cap => cap.textContent)).toEqual(['→', '←', 'Enter', 'H', 'B', 'Esc']);
+    for (const cap of caps) expect(cap.className).toBe(KEY_CAP);
+    expect(caps.map(cap => cap.parentElement!.textContent)).toEqual(['→Next', '←Back', 'EnterKeep', 'HNot This One', 'BBefore', 'EscClose']);
+    // The run-on sentence is no longer drawn under the photo; it is still the dialog's description.
+    expect(footer.textContent).not.toContain(labels.help);
+    expect(document.getElementById('method-inspector-help')?.textContent).toBe(labels.help);
+  });
+
+  it('keeps Previous, Next, Hold and Keep focusable when they cannot act, and refuses the press', async () => {
+    const onHold = vi.fn(), onKeep = vi.fn(), previous = vi.fn(), next = vi.fn();
+    // The Review dialog's inspector (no labels) at the first result, while nothing may be held or kept.
+    const view = render(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} onHold={onHold} holdDisabled onKeep={onKeep} keepDisabled />);
+    await screen.findByTestId('viewport');
+    expect(document.querySelector('[data-inspector-key-help]')).toBeNull();
+    for (const name of [COPY.previous, COPY.next, COPY.hold, COPY.keep]) {
+      const control = button(name);
+      expect(control.getAttribute('aria-disabled'), name).toBe('true');
+      expect(control.hasAttribute('disabled'), name).toBe(false);
+      control.focus();
+      fireEvent.click(control);
+      expect(document.activeElement, name).toBe(control);
+    }
+    expect([onHold, onKeep, previous, next].map(spy => spy.mock.calls.length)).toEqual([0, 0, 0, 0]);
+    // Not keeping: Keep is refused with its word on it and no ring.
+    expect(button(COPY.keep).getAttribute('aria-busy')).toBeNull();
+    expect(document.querySelector('[data-busy-mark]')).toBeNull();
+
+    view.rerender(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} onHold={onHold} onKeep={onKeep} previous={previous} next={next} />);
+    for (const name of [COPY.previous, COPY.next, COPY.hold, COPY.keep]) {
+      expect(button(name).getAttribute('aria-disabled'), name).toBeNull();
+      fireEvent.click(button(name));
+    }
+    expect([onHold, onKeep, previous, next].map(spy => spy.mock.calls.length)).toEqual([1, 1, 1, 1]);
+    expect(onHold).toHaveBeenCalledWith(3);
+    expect(onKeep).toHaveBeenCalledWith(3);
+  });
+
+  it('shows Keep keeping: a ring over the unseen word, the same name, and busy', async () => {
+    const view = render(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} onKeep={() => undefined} />);
+    await screen.findByTestId('viewport');
+    const keep = button(COPY.keep);
+    const word = keep.querySelector('span')!;
+    expect(word.textContent).toBe(COPY.keep);
+    expect(word.className).toBe('');
+    view.rerender(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} onKeep={() => undefined} keepDisabled keeping />);
+    expect(button(COPY.keep)).toBe(keep);
+    expect(keep.getAttribute('aria-busy')).toBe('true');
+    expect(keep.getAttribute('aria-disabled')).toBe('true');
+    // The word stays in the button, unseen, so the button is as wide as before; the ring is the 12 px one for a filled button.
+    expect(word.isConnected).toBe(true);
+    expect(word.className).toBe('invisible');
+    expect(keep.textContent).toBe(COPY.keep);
+    const ring = keep.querySelector<HTMLElement>('[data-busy-mark]')!;
+    expect(ring.style.width).toBe('12px');
+    expect(ring.style.color).toBe('rgb(255, 255, 255)');
+    expect(keep.className.split(' ')).toContain('relative');
+    // Kept, and on to the next photo: the word is back and the ring is gone.
+    view.rerender(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} onKeep={() => undefined} ordinal={4} />);
+    expect(keep.getAttribute('aria-busy')).toBeNull();
+    expect(keep.querySelector('[data-busy-mark]')).toBeNull();
+    expect(word.className).toBe('');
+  });
+
+  it('settles the next result in over swap in the look-through, once per photo and by opacity only', async () => {
+    const animate = stubAnimate();
+    const view = render(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} labels={labels} />);
+    await screen.findByTestId('viewport');
+    const layer = document.querySelector<HTMLElement>('[data-inspector-arriving]')!;
+    expect(layer.contains(screen.getByTestId('viewport'))).toBe(true);
+    // The layer takes the viewport's place in the dialog's column and is never drawn hidden: only the animation fades it.
+    expect(layer.className.split(' ')).toEqual(expect.arrayContaining(['flex', 'min-h-0', 'flex-1', 'flex-col']));
+    expect(layer.style.opacity).toBe('');
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate.mock.instances[0]).toBe(layer);
+    const [frames, timing] = animate.mock.calls[0] as unknown as [Keyframe[], KeyframeAnimationOptions];
+    expect(frames).toEqual([{ opacity: 0 }, { opacity: 1 }]);
+    expect(timing.duration).toBe(MOTION_MS.swap);
+    expect(timing.easing).toMatch(/^cubic-bezier\(/);
+    expect(timing.delay).toBeUndefined();
+    // The same photo drawn again (a refresh) does not fade again; the next photo does.
+    view.rerender(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} labels={labels} refresh={1} />);
+    await screen.findByTestId('viewport');
+    expect(animate).toHaveBeenCalledTimes(1);
+    view.rerender(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} labels={labels} refresh={1} ordinal={4} />);
+    await screen.findByTestId('viewport');
+    expect(animate).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('[data-inspector-arriving]')).not.toBe(layer);
+  });
+
+  it('moves nothing under reduced motion, and never in the Review dialog', async () => {
+    const animate = stubAnimate();
+    const view = render(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} />);
+    await screen.findByTestId('viewport');
+    expect(document.querySelector('[data-inspector-arriving]')).toBeNull();
+    view.unmount();
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined,
+      addListener: () => undefined, removeListener: () => undefined }));
+    render(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} labels={labels} />);
+    await screen.findByTestId('viewport');
+    expect(document.querySelector('[data-inspector-arriving]')).not.toBeNull();
+    expect(animate).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it('reports full-size only when the raster result is full', async () => {
