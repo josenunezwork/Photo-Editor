@@ -30,6 +30,8 @@ function stoppedWithEngineSentence(count: number): string {
 
 const openToKeep = (count: number): string => `${count === 1 ? 'Open it' : 'Open each'} to keep it.`;
 
+export type GroupEngineCeilingKind = 'limit' | 'remaining';
+
 export const GROUP_ENGINE_COPY = Object.freeze({
   heading: (count: number) => count === 1 ? 'Try the same on this photo?' : `Try the same on these ${countNoun(count, 'photo')}?`,
   words: (words: string) => `“${words}”`,
@@ -42,7 +44,13 @@ export const GROUP_ENGINE_COPY = Object.freeze({
     sharePreviews ? ASK_SET_REVIEW_COPY.enginePreviewSharing : ASK_SET_REVIEW_COPY.engineNoPreviewSharing,
     ...(wholePhotos ? [ASK_SET_REVIEW_COPY.engineImageSharing] : []),
   ],
-  upTo: (money: string, count: number) => count === 1 ? `Up to ${money}.` : `Up to ${money} for all ${count.toString()}.`,
+  upTo: (money: string, count: number, ceiling?: GroupEngineCeilingKind) => count === 1
+    ? ceiling === 'limit'
+      ? `Up to ${money} for the whole run (your spending limit).`
+      : ceiling === 'remaining'
+        ? `Up to ${money} for the whole run (what is left of the limit).`
+        : `Up to ${money} for the whole run.`
+    : `Up to ${money} for all ${count.toString()}.`,
   firstBeforeRest: 'You see the first one before the rest.',
   approve: (count: number) => count === 1 ? 'Try It' : `Try It on ${count.toString()}`,
   notNow: 'Not Now',

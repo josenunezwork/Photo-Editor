@@ -133,7 +133,55 @@ it('sends nothing before Approve, keeps waiting photos out of Skipped, and ignor
   const include = screen.getAllByRole('button', { name: new RegExp(`^${COPY.includeOne} #`) });
   expect(include).toHaveLength(1);
   expect(include[0]!.getAttribute('aria-label')).toContain(personSkippedRefId);
+  expect((include[0] as HTMLButtonElement).disabled).toBe(false);
+  expect(include[0]!.getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(include[0]!);
+  await settle();
+  expect(made.calls.slice(before)).toEqual([]);
+});
+
+it('locks Skip on a ready tile and keeps focus when a one-photo group run has no waiting photos', async () => {
+  const oneRef = ['photo-2'];
+  const readyRef = 'photo-ready';
+  made.view = {
+    ...view,
+    preparedCount: 2,
+    tiles: [
+      tile(oneRef[0]!, 1),
+      tile(readyRef, 2, { status: 'ready', afterUrl: 'blob:after-ready' }),
+    ],
+  } as unknown as AskSetSessionView;
+  useLibraryStore.setState({
+    projects: [{
+      ...project,
+      documents: [oneRef[0]!, readyRef].map(id => ({ id, title: id, width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: 1,
+        source: { kind: 'snapshot', tileDocumentId: `tile-${id}` } })),
+    }],
+    hubProjectId: 'project',
+  });
+  const singlePlan: AskProjectRepeatPlan = { ...plan, refIds: oneRef, count: 1, total: 40_000 };
+  render(<AskSetRuntime request={{ id: 2, repeat: singlePlan }} actions={null} visible inline engineCost={engineCost} onReply={vi.fn()}
+    bind={vi.fn()} onOpenChange={vi.fn()} onStatusChange={vi.fn()} onScopeLabelChange={vi.fn()} />);
+  await settle();
+
+  const skip = screen.getByRole('button', { name: new RegExp(`^${COPY.skipOne} #2 `) }) as HTMLButtonElement;
+  expect(skip.getAttribute('aria-disabled')).toBeNull();
+  skip.focus();
+  expect(document.activeElement).toBe(skip);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  await settle();
+  expect(made.calls.filter(call => call.startsWith('start:'))).toEqual(['start:consent-key']);
+  expect(screen.queryAllByText(COPY.waitingTurnBadge)).toHaveLength(0);
+  expect(document.activeElement).toBe(skip);
+  expect(skip.disabled).toBe(false);
+  expect(skip.getAttribute('aria-disabled')).toBe('true');
+  const reasonId = skip.getAttribute('aria-describedby');
+  expect(reasonId).toBeTruthy();
+  expect(document.getElementById(reasonId!)?.textContent).toBe(COPY.groupSkipLocked);
+
+  const before = made.calls.length;
+  fireEvent.click(skip);
   await settle();
   expect(made.calls.slice(before)).toEqual([]);
 });

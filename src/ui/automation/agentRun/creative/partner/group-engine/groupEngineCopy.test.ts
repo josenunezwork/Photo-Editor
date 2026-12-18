@@ -20,7 +20,7 @@ const CARD_SAMPLES: { readonly [K in keyof typeof GROUP_ENGINE_COPY]: readonly s
   hideNames: [GROUP_ENGINE_COPY.hideNames],
   goesTo: [GROUP_ENGINE_COPY.goesTo('openai')],
   sharing: [true, false].flatMap(previews => [true, false].flatMap(whole => GROUP_ENGINE_COPY.sharing(previews, whole))),
-  upTo: COUNTS.map(count => GROUP_ENGINE_COPY.upTo(MONEY, count)),
+  upTo: COUNTS.flatMap(count => ([undefined, 'limit', 'remaining'] as const).map(ceiling => GROUP_ENGINE_COPY.upTo(MONEY, count, ceiling))),
   firstBeforeRest: [GROUP_ENGINE_COPY.firstBeforeRest],
   approve: COUNTS.map(GROUP_ENGINE_COPY.approve),
   notNow: [GROUP_ENGINE_COPY.notNow],
@@ -110,7 +110,10 @@ describe('the group engine’s words', () => {
 
   it('counts in the singular at one', () => {
     expect(GROUP_ENGINE_COPY.heading(1)).toBe('Try the same on this photo?');
-    expect(GROUP_ENGINE_COPY.upTo(MONEY, 1)).toBe('Up to $1.40.');
+    expect(GROUP_ENGINE_COPY.upTo(MONEY, 1)).toBe('Up to $1.40 for the whole run.');
+    expect(GROUP_ENGINE_COPY.upTo(MONEY, 1, 'limit')).toBe('Up to $1.40 for the whole run (your spending limit).');
+    expect(GROUP_ENGINE_COPY.upTo('$0.40', 1, 'remaining')).toBe('Up to $0.40 for the whole run (what is left of the limit).');
+    expect(GROUP_ENGINE_COPY.upTo(MONEY, 12, 'remaining')).toBe('Up to $1.40 for all 12.');
     expect(GROUP_ENGINE_COPY.approve(1)).toBe('Try It');
     expect(GROUP_ENGINE_COPY.stopped('person', undefined, 1)).toBe('Stopped. 1 photo was not sent.');
     expect(GROUP_ENGINE_COPY.stopped('person', undefined, 0)).toBe('Stopped.');

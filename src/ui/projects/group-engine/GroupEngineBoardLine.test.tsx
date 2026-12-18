@@ -88,7 +88,7 @@ describe('GroupEngineBoardLine', () => {
     expect(when).toMatch(/17/);
     expect(when).not.toMatch(/2026/);
     render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" lastSend={{ count: 12, at, spentMicros: 840_000 }} />);
-    expect(screen.getByRole('status').textContent).toBe(`Sent 12 photos to the image engine on ${when!} · $0.84 spent`);
+    expect(screen.getByRole('status').textContent).toBe(`Sent 12 photos to the image engine on ${when!} · up to $0.84 spent (may include charges not yet confirmed)`);
     expect(line()!.getAttribute('data-group-engine-board')).toBe('last-send');
     expect(screen.queryByRole('button')).toBeNull();
     publish({ phase: 'rest-sending', sent: 7, cameBack: 5 });
@@ -99,6 +99,7 @@ describe('GroupEngineBoardLine', () => {
   it('leaves out what the record does not hold', () => {
     expect(GROUP_ENGINE_BOARD_COPY.lastSend(1, null, null)).toBe('Sent 1 photo to the image engine');
     expect(GROUP_ENGINE_BOARD_COPY.lastSend(3, '17 Dec', null)).toBe('Sent 3 photos to the image engine on 17 Dec');
+    expect(GROUP_ENGINE_BOARD_COPY.lastSend(1, '17 Dec', 50_000)).toBe('Sent 1 photo to the image engine on 17 Dec · up to $0.05 spent (may include charges not yet confirmed)');
     expect(groupEngineSendDate(Number.NaN)).toBeNull();
     const lastYear = new Date(2025, 11, 17, 10).getTime();
     expect(groupEngineSendDate(lastYear, new Date(2026, 0, 2).getTime())).toMatch(/2025/);

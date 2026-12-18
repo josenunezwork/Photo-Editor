@@ -4,7 +4,7 @@ import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/general
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
-import { GROUP_ENGINE_COPY as COPY } from './groupEngineCopy';
+import { GROUP_ENGINE_COPY as COPY, type GroupEngineCeilingKind } from './groupEngineCopy';
 
 export interface GroupEngineCardProps {
   readonly view: GroupEngineCardView;
@@ -93,6 +93,11 @@ function offerBlock(view: GroupEngineCardView): OfferBlock | null {
     case 'no-consent-key': return 'connect';
     case null: return view.recipients?.trim() && view.mostMicros !== null && view.mostMicros > 0 ? 'approve' : 'connect';
   }
+}
+
+function ceilingKind(view: GroupEngineCardView): GroupEngineCeilingKind | undefined {
+  if (view.mostMicros === null || view.limitMicros === null || view.limitMicros === undefined) return undefined;
+  return view.mostMicros === view.limitMicros ? 'limit' : view.mostMicros < view.limitMicros ? 'remaining' : undefined;
 }
 
 function Members({ members, listId }: { readonly members: readonly GroupEngineMemberView[]; readonly listId: string }) {
@@ -188,7 +193,7 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
         {block === 'approve' ? <>
           <p>{COPY.goesTo(view.recipients ?? '')}</p>
           {COPY.sharing(view.sharePreviews, view.wholePhotos).map(sentence => <p key={sentence}>{sentence}</p>)}
-          <p className="numeric">{COPY.upTo(generalImageMoney(view.mostMicros ?? 0), count)}</p>
+          <p className="numeric">{COPY.upTo(generalImageMoney(view.mostMicros ?? 0), count, ceilingKind(view))}</p>
           {count > 1 ? <p>{COPY.firstBeforeRest}</p> : null}
         </> : <p>{block === 'connect' ? COPY.connectFirst : block === 'too-many' ? COPY.tooMany : COPY.cannotSend}</p>}
         <div className={ROW}>

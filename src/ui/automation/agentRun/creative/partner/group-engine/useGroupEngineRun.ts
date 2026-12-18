@@ -200,7 +200,7 @@ function groupSpend(spend: SpendSnapshot | null | undefined, base: SpendSnapshot
   return Math.max(0, spendTotal(spend) - (base && base.assignmentId === spend.assignmentId ? spendTotal(base) : 0));
 }
 
-/** What the card shows as spent, using the same settled + unmatched basis as the set review's spend line directly below it. */
+/** What the card shows as spent, using the same settled + unmatched basis as the set review's spend line. */
 function groupSpentShown(spend: SpendSnapshot | null | undefined, base: SpendSnapshot | null): number | null {
   if (!spend) return null;
   return Math.max(0, spendSettled(spend) - (base && base.assignmentId === spend.assignmentId ? spendSettled(base) : 0));
@@ -503,6 +503,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     sharePreviews: approval ? approval.facts.sharePreviews : engineCost?.sharePreviews === true,
     wholePhotos: approval ? approval.facts.wholePhotos : engineCost?.imageServiceEnabled === true,
     mostMicros: mostMicros(limit, spend),
+    limitMicros: limit,
     refusal: approval ? null : box.refusal ?? (members.length === 0 ? 'no-members' : missingGroupEngineFact(engineCost)),
     first: run.first ? { ...memberView(tiles, cardProject, run.first), resultUrl: firstTile?.afterUrl ?? null,
       shown: Boolean(firstTile?.afterUrl) && box.shownUrl === firstTile?.afterUrl } : null,

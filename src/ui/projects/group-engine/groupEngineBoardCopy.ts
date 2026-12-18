@@ -28,9 +28,10 @@ export const GROUP_ENGINE_BOARD_COPY = Object.freeze({
   firstBack: (count: number) => `The first of ${count.toString()} is back. ${count === 2 ? 'The other one waits' : 'The rest wait'} for your word in Ask.`,
   made: (back: number) => `Made by the image engine · ${back.toString()}, ${back === 1 ? 'open it' : 'open each'} to keep`,
   stopped: (back: number, count: number) => `The image engine stopped · ${back.toString()} of ${count.toString()} back`,
+  /** The stored spent row counts unconfirmed calls so the record is never too low; the wording says so. */
   lastSend: (count: number, when: string | null, spentMicros: number | null) => [
     `Sent ${countNoun(count, 'photo')} to the image engine${when === null ? '' : ` on ${when}`}`,
-    ...(spentMicros === null ? [] : [`${formatGeneralImageMoney(spentMicros)} spent`]),
+    ...(spentMicros === null ? [] : [`up to ${formatGeneralImageMoney(spentMicros)} spent (may include charges not yet confirmed)`]),
   ].join(' · '),
   openAsk: 'Open Ask',
   openFirst: 'Open the First',

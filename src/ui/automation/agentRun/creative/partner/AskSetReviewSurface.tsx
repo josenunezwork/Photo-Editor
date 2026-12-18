@@ -71,6 +71,8 @@ export interface AskSetReviewSurfaceProps {
   readonly groupCard?: ReactNode;
   /** Queued tiles held back by a running group while waiting their turn (shown as Waiting without Skip / Include). */
   readonly waitingTurnTileIds?: ReadonlySet<string>;
+  /** True while the governing group run is locked, even when no queued tiles are waiting their turn. */
+  readonly groupLocked?: boolean;
 }
 
 type PhotoPoint = { readonly x: number; readonly y: number };
@@ -305,6 +307,8 @@ function SetTileCard({
   disabled,
   keepLocked,
   queueLocked,
+  groupLocked,
+  hasRunEngineAbove,
   waitingTurn,
   showToneReview,
   onToggleChecked,
@@ -325,6 +329,10 @@ function SetTileCard({
   readonly keepLocked: boolean;
   /** True while an engine run is dispatching: a photo queued for it can no longer leave the queue. */
   readonly queueLocked: boolean;
+  /** True while a group run is holding photos back: Skip / Include are unavailable until the group stops. */
+  readonly groupLocked?: boolean;
+  /** True when the set's own Run with Image Engine button is rendered above the grid. */
+  readonly hasRunEngineAbove?: boolean;
   /** True while a group run is holding this queued photo until a later batch (not skipped by the person). */
   readonly waitingTurn?: boolean;
   readonly showToneReview: boolean;
@@ -341,6 +349,7 @@ function SetTileCard({
   readonly onEnginePreviewPresented?: (url: string, candidateId: string) => void;
 }) {
   const beforeImageRef = useRef<HTMLImageElement>(null);
+  const skipLockReasonId = useId();
   const [loadedBeforeUrl, setLoadedBeforeUrl] = useState<string | null>(null);
   useEffect(() => {
     const img = beforeImageRef.current;
@@ -354,7 +363,16 @@ function SetTileCard({
   const isWaitingTurn = Boolean(waitingTurn) && needsEngine && !tile.engineTaskOpen && !tile.skipped;
   // A photo waiting for the engine with no task open yet can be skipped before the run, and included again.
   const queuedSkippable = needsEngine && !tile.engineTaskOpen && !tile.isReferenceSource && !isWaitingTurn;
-  const displayNote = isWaitingTurn ? COPY.noteWaitingTurn : tile.note;
+  const displayNote = isWaitingTurn
+    ? COPY.noteWaitingTurn
+    : needsEngine && !tile.engineTaskOpen && tile.note === COPY.noteWaitingForEngine && !hasRunEngineAbove
+      ? COPY.noteNotSentYet
+      : tile.note;
+  const skipLockedByGroup = Boolean(groupLocked);
+  const groupSkipReason = skipLockedByGroup ? (tile.skipped ? COPY.groupIncludeLocked : COPY.groupSkipLocked) : null;
+  const queuedSkipReason = groupSkipReason ?? (queueLocked && tile.skipped ? COPY.engineIncludeLocked : null);
+  const skipUnavailable = disabled || skipLockedByGroup || (tile.status !== 'ready' && tile.status !== 'error') || tile.busyAction !== null;
+  const queuedSkipUnavailable = disabled || queueLocked || skipLockedByGroup || tile.busyAction !== null;
   const reviewLabel = !tile.skipped && tile.status !== 'kept' ? subjectReviewLabel(tile) : null;
   const originalOnly = tile.noChange || needsSetProductChoice(tile) || (tile.matteConfidence === 'low' && !tile.afterUrl);
   const keepLabel = tile.smallerVersionAvailable ? COPY.keepSmallerVersion
@@ -492,7 +510,7 @@ function SetTileCard({
 
       {displayNote ? <p
         data-ask-set-note={tile.ordinal}
-        className={`${tile.smallerVersionAvailable || showToneReview || originalOnly ? 'whitespace-normal' : 'truncate'} text-[11px] leading-4 text-secondary`}
+        className={`${tile.smallerVersionAvailable || showToneReview || originalOnly || needsEngine ? 'whitespace-normal' : 'truncate'} text-[11px] leading-4 text-secondary`}
         title={displayNote}
       >
         {displayNote}
@@ -561,12 +579,15 @@ function SetTileCard({
               type="button"
               data-ask-set-skip={tile.ordinal}
               aria-label={`${tile.skipped ? COPY.includeOne : COPY.skipOne} #${tile.ordinal} ${tile.name}`}
-              disabled={disabled || (tile.status !== 'ready' && tile.status !== 'error') || tile.busyAction !== null}
-              onClick={onToggleSkip}
-              className={ASK_CONTROL_CLASS}
+              aria-describedby={groupSkipReason ? skipLockReasonId : undefined}
+              // aria-disabled, not disabled: native disabled drops focus when the group locks mid-run.
+              aria-disabled={skipUnavailable || undefined}
+              onClick={() => { if (!skipUnavailable) onToggleSkip(); }}
+              className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
             >
               {tile.skipped ? COPY.includeOne : COPY.skipOne}
             </button>
+            {groupSkipReason ? <span id={skipLockReasonId} className="whitespace-normal text-[11px] leading-4 text-secondary">{groupSkipReason}</span> : null}
           </>
         ) : null}
       </div> : queuedSkippable ? <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -574,12 +595,14 @@ function SetTileCard({
           type="button"
           data-ask-set-skip={tile.ordinal}
           aria-label={`${tile.skipped ? COPY.includeOne : COPY.skipOne} #${tile.ordinal} ${tile.name}`}
-          disabled={disabled || queueLocked || tile.busyAction !== null}
-          onClick={onToggleSkip}
-          className={ASK_CONTROL_CLASS}
+          aria-describedby={queuedSkipReason ? skipLockReasonId : undefined}
+          aria-disabled={queuedSkipUnavailable || undefined}
+          onClick={() => { if (!queuedSkipUnavailable) onToggleSkip(); }}
+          className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
         >
           {tile.skipped ? COPY.includeOne : COPY.skipOne}
         </button>
+        {queuedSkipReason ? <span id={skipLockReasonId} className="whitespace-normal text-[11px] leading-4 text-secondary">{queuedSkipReason}</span> : null}
       </div> : null}
     </article>
   );
@@ -610,6 +633,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     onClose,
     groupCard,
     waitingTurnTileIds,
+    groupLocked: groupLockedProp,
   } = props;
   const headingId = useId();
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
@@ -687,6 +711,12 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     && engineCost?.spendingLimitMicros !== undefined
     && totalEngineMicros > engineCost.spendingLimitMicros;
   const engineStatus = engineState ? ENGINE_CONNECTION_STATES[engineState] : null;
+  const groupLocked = Boolean(groupLockedProp || (waitingTurnTileIds && waitingTurnTileIds.size > 0));
+  const hasRunEngineAbove = !groupCard
+    && Boolean(engineWords)
+    && !view.engineStarted
+    && !nothingToRun
+    && Boolean(engineCost && canReviewEngine && onStartEngine && engineCost.spendingLimitMicros !== null && engineCost.recipients && engineCost.consentKey);
 
   const surface = (
     <section
@@ -848,9 +878,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               ) : null}
             </> : null}
           </div> : null}
-          {groupCard || !engineWords || view.engineStarted || nothingToRun ? null : engineCost && canReviewEngine && onStartEngine && engineCost.spendingLimitMicros !== null && engineCost.recipients && engineCost.consentKey ? (
+          {hasRunEngineAbove ? (
             <button type="button" className={ASK_CONTROL_CLASS} disabled={view.engineRunning || view.keepingAll || view.preparing} onClick={() => setConfirmEngine(true)}>{COPY.runEngine}</button>
-          ) : engineCost && canReviewEngine ? (
+          ) : groupCard || !engineWords || view.engineStarted || nothingToRun ? null : engineCost && canReviewEngine ? (
             <button
               ref={reviewEngineButton}
               type="button"
@@ -904,6 +934,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 disabled={view.keepingAll}
                 keepLocked={view.preparing}
                 queueLocked={Boolean(view.engineRunning)}
+                groupLocked={groupLocked}
+                hasRunEngineAbove={hasRunEngineAbove}
                 waitingTurn={Boolean(waitingTurnTileIds?.has(tile.id))}
                 showToneReview={Boolean(view.toneReviewLine)}
                 onToggleChecked={checked => onToggleChecked(tile.id, checked)}

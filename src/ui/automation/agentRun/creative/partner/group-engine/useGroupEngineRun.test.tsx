@@ -4,6 +4,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import { pickFirstMember } from '@/lib/automation/project/groupEngine';
+import { lastGroupSend } from '@/lib/automation/project/groupEngine/groupSendRecord';
 import type { AskProjectRepeatPlan } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
 import type { AskSetEngineCostSummary } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
 import type { AskSetTileView } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
@@ -221,7 +222,7 @@ describe('useGroupEngineRun', () => {
     const card = hook.result.current.card!;
     expect(card.phase).toBe('offered');
     expect(card.members.map(member => member.refId)).toEqual(refs(12).filter(refId => refId !== 'photo-05'));
-    expect(card).toMatchObject({ recipients: 'Engine / model', mostMicros: 1_400_000, refusal: null, notSent: 11 });
+    expect(card).toMatchObject({ recipients: 'Engine / model', mostMicros: 1_400_000, limitMicros: 1_400_000, refusal: null, notSent: 11 });
     expect(hook.result.current.board).toMatchObject({ projectId: PROJECT, jobId: 'job-1', phase: 'offered', count: 11 });
     expect(hook.result.current.governing).toBe(true);
     expect(hook.result.current.locked).toBe(false);
@@ -560,7 +561,13 @@ describe('useGroupEngineRun', () => {
     made.engineSpend = ledger(30_000, 0);
     made.emit();
     const spent: { settledMicros: number; ended: string; photos: number }[] = [];
-    const hook = mount(made, consentPlan(refs(6)), { sent: () => undefined, spent: input => { spent.push(input); } });
+    const sentRows: Record<string, unknown>[] = [];
+    const spentRows: Record<string, unknown>[] = [];
+    let seq = 0;
+    const hook = mount(made, consentPlan(refs(6)), {
+      sent: input => { sentRows.push({ v: 1, projectCreatedAt: 1, installId: 'c'.repeat(32), actor: 'person', seq: ++seq, at: seq * 100, type: 'sent', ...input }); },
+      spent: input => { spent.push(input); spentRows.push({ v: 1, projectCreatedAt: 1, installId: 'c'.repeat(32), actor: 'person', seq: ++seq, at: seq * 100, refId: null, type: 'spent', ...input }); },
+    });
     await approveAndShowFirst(made, hook);
     act(() => { hook.result.current.release(); });
     await waitFor(() => expect(made.startCount()).toBe(2));
@@ -572,13 +579,15 @@ describe('useGroupEngineRun', () => {
     expect(spent).toEqual([]);
     act(() => { made.engineSpend = ledger(100_000, 0, 5_000); made.emit(); });
     await waitFor(() => expect(spent).toHaveLength(1));
+    // Saved row counts unconfirmed calls so it is never too low; card shows confirmed + unmatched only.
     expect(spent[0]).toMatchObject({ settledMicros: 75_000, ended: 'stopped', photos: 3 });
-    // Card shows confirmed + unmatched spend only (matching the spend strip below it), excluding unconfirmed holds.
     expect(hook.result.current.card?.spentMicros).toBe(70_000);
+    expect(lastGroupSend(sentRows, spentRows, 'job-1')?.spentMicros).toBe(75_000);
     // A late settlement raises it: a corrected row. A lower reading writes nothing.
     act(() => { made.engineSpend = ledger(110_000, 0); made.emit(); });
     await waitFor(() => expect(spent).toHaveLength(2));
     expect(spent[1]).toMatchObject({ settledMicros: 80_000 });
+    expect(lastGroupSend(sentRows, spentRows, 'job-1')?.spentMicros).toBe(80_000);
     act(() => { made.engineSpend = ledger(90_000, 0); made.emit(); });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
     expect(spent).toHaveLength(2);
@@ -638,6 +647,35 @@ describe('useGroupEngineRun', () => {
     expect(hook.result.current.card?.phase).toBe('offered');
     act(() => { hook.result.current.approve(hook.result.current.card!.members.map(member => member.refId)); });
     await waitFor(() => expect(made.startCount()).toBe(1));
+  });
+
+  it('counts unconfirmed spend still present at write time in the stored spent row', async () => {
+    const made = new MadeSet(refs(1));
+    const ledger = (settled: number, held: number, unconfirmed = 0) => ({ assignmentId: 'a', allowanceMicros: 0, settledMicros: settled,
+      heldMicros: held, unconfirmedMicros: unconfirmed, unmatchedMicros: 0, remainingMicros: 1_000_000, calls: [] });
+    const spent: { settledMicros: number; ended: string; photos: number }[] = [];
+    const hook = mount(made, consentPlan(refs(1)), { sent: () => undefined, spent: input => { spent.push(input); } });
+    act(() => { hook.result.current.approve(); });
+    await waitFor(() => expect(made.startCount()).toBe(1));
+    const first = made.starts[0]!.sent[0]!;
+    await act(async () => {
+      made.settle(first, 'ok');
+      made.engineSpend = ledger(40_000, 0, 15_000);
+      made.emit();
+    });
+    await waitFor(() => expect(spent).toHaveLength(1));
+    expect(spent[0]).toMatchObject({ settledMicros: 55_000, ended: 'done', photos: 1 });
+    expect(hook.result.current.card?.spentMicros).toBe(40_000);
+  });
+
+  it('uses what is left of the limit when remaining is below the spending limit', () => {
+    const made = new MadeSet(refs(1));
+    made.engineSpend = { assignmentId: 'a', allowanceMicros: COST.spendingLimitMicros!, settledMicros: 600_000,
+      heldMicros: 0, unconfirmedMicros: 0, unmatchedMicros: 0, remainingMicros: 400_000, calls: [] };
+    made.emit();
+    const hook = mount(made, consentPlan(refs(1)));
+    expect(hook.result.current.card?.mostMicros).toBe(400_000);
+    expect(hook.result.current.card?.limitMicros).toBe(COST.spendingLimitMicros);
   });
 
   it('refuses without a receiver, limit or key and sends nothing', async () => {
