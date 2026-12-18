@@ -278,7 +278,8 @@ describe('source-bound subject proposals through the canvas host', () => {
   );
 
   // After a crop the one photo layer is larger than the canvas, which the adapter reports as S4, like a layered photo.
-  it.each([1, 2])('finds the product for "make the background white" on an S4 photo of %i layer(s) only when it is one photo', async layers => {
+  // A layered photo (one kept Ask edit adds a layer) is found from what it shows, so the next ordinary request works.
+  it.each([1, 2])('finds the product for "make the background white" on an S4 photo of %i layer(s)', async layers => {
     const width = 64, height = 64, f = fixture(width, height);
     const product = (i: number) => i % width >= 14 && i % width < 50 && i >= 15 * width && i < 49 * width;
     const data = new Uint8Array(width * height * 4);
@@ -293,8 +294,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     await f.session.admitSource(f.environment.document!);
     f.session.client.dispatch({ type: 'submit', text: 'make the background white', context: f.session.client.getView().inputContext });
     await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
-    if (layers === 1) await vi.waitFor(() => expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalled());
-    else expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalled());
   });
 
   it.each(['make the background white', 'remove the background', 'make the product red', 'remove the logo'])('refuses "%s" on a photo whose mask hides part of it, without looking for a subject', async text => {
