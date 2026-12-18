@@ -689,8 +689,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // "Show Them" narrows the grid to the left-alone photos; once none is left alone the filter has nothing to show.
   const showingLeftAlone = photoQuery.query.lookState === 'left-alone';
   useEffect(() => {
-    if (showingLeftAlone && leftAloneIds.size === 0) photoQuery.change({ lookState: 'any' });
-  }, [showingLeftAlone, leftAloneIds, photoQuery]);
+    // Only once the record has answered: on a return to the page the set is empty until then, and a saved Show Them
+    // view would be lost on every editor visit.
+    if (showingLeftAlone && lookScope.known && leftAloneIds.size === 0) photoQuery.change({ lookState: 'any' });
+  }, [showingLeftAlone, lookScope.known, leftAloneIds, photoQuery]);
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
   const [rejectRemovalResult, setRejectRemovalResult] = useState<RejectRemovalResult | null>(null);
   // --- IMP9 bulk ingest (pillar 1) + portable export (pillar 5) ---

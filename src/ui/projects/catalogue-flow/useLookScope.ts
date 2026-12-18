@@ -98,6 +98,8 @@ function holdForVisit(visit: VisitScope, lookMethodId: string, refIds: readonly 
 
 export interface LookScope {
   readonly leftAloneIds: ReadonlySet<string>;
+  /** The record has answered for this look (always true before a look exists): an empty set then means none. */
+  readonly known: boolean;
   /** Leaves out the photos with no result yet; returns how many it took. */
   leaveAlone(ids: readonly string[]): Promise<number>;
   /** Brings left-alone photos back to the look; returns how many came back. */
@@ -179,5 +181,6 @@ export function useLookScope(
     notifyLeftAloneChanged(project.id);
   }, [key, project]);
 
-  return { leftAloneIds, leaveAlone, useOnTheseToo, commitPending };
+  const known = !lookMethodId || (recorded?.key === key && recorded.look === lookMethodId);
+  return { leftAloneIds, known, leaveAlone, useOnTheseToo, commitPending };
 }

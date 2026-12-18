@@ -468,6 +468,34 @@ describe('ProjectDetail: the way back for a photo left alone after a run', () =>
   });
 });
 
+describe('ProjectDetail: a saved Show Them view survives a return to the page', () => {
+  it('keeps the grid narrowed to the left-alone photos after the page mounts again', async () => {
+    const runIds = ids(3, 'r');
+    project = projectOf([...runIds, 'a0']);
+    mocks.states = new Map(runIds.map(id => [id, 'ready']));
+    mocks.waiting = readyWaiting(3);
+    useAutomationJobsStore.setState({ jobs: [finishedRun(runIds)] });
+    const record = await import('@/lib/automation/project/record/index');
+    const { writeLeftAlone } = await import('@/lib/automation/project/record/lookScope');
+    await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', ['a0'], 'leave');
+    await mount(project);
+    const show = await waitFor(() => {
+      const found = document.querySelector<HTMLButtonElement>('[data-left-alone-line="compact"] [data-left-alone-control="show"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    fireEvent.click(show);
+    await waitFor(() => expect(shownTiles()).toBe(1));
+    // Back from the editor: a fresh page, whose record answer arrives after its first render.
+    cleanup();
+    resetLookScopeForTests({ reload: true });
+    await mount(project);
+    await waitFor(() => expect(line()?.textContent).toContain('Showing the 1 left alone.'));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(shownTiles()).toBe(1);
+  });
+});
+
 describe('ProjectDetail: after Keep, the band and Details say the same thing in the same words', () => {
   it('reads "5 photos kept, not exported yet · 1 left alone" beside Details\' "5 kept · 1 left alone", with Show still there', async () => {
     const runIds = ids(5, 'r');
