@@ -54,6 +54,22 @@ it('names the changed look as the reason when one photo is kept by hand, so its 
   expect(s.publication.publish).not.toHaveBeenCalled();
 });
 
+it('refuses Keep Again of a photo kept and undone once the look changed after its first Keep, and leaves the Undo as it was', async () => {
+  const s = await tenPhotoProject();
+  const v1 = await sampleTestVersion();
+  await s.save(v1);
+  const ordinals = await s.run('run', v1, [0, 1]);
+  expect(await keepProjectMethodResults('run', ordinals, s.ports)).toEqual(['kept', 'kept']);
+  for (const ordinal of ordinals) expect(await undoProjectMethodResult('run', ordinal, s.ports)).toBe('undone');
+  // Before the look changes, Keep Again of an undone photo keeps it as before.
+  expect(await keepProjectMethodResults('run', [ordinals[0]!], s.ports)).toEqual(['kept']);
+  await s.save(await lookWithBackground(v1, '#808080'));
+  expect(await keepProjectMethodResults('run', [ordinals[1]!], s.ports)).toEqual(['stale-look']);
+  expect((await s.database.loadItemWithJob('run', ordinals[1]!)).item?.methodKeep?.state).toBe('undone');
+  expect(s.project.documents.map(ref => ref.versions?.length).slice(0, 2)).toEqual([1, 0]);
+  expect(s.project.documents[1]!.source).toEqual({ kind: 'snapshot', tileDocumentId: 'head-1', fidelity: 'editable' });
+});
+
 it('keeps all 10 when the saved look is the version the drafts were made with', async () => {
   const s = await tenPhotoProject();
   const v1 = await sampleTestVersion();

@@ -42,7 +42,9 @@ A kept photo could otherwise differ from the look the person now sees under that
 
 ## Unchanged
 
-- Photos already kept stay kept, and their Undo works as before.
+- Photos already kept stay kept, and their Undo works as before. Keep Again of a photo that was kept and then undone
+  is a new Keep: once the look has changed since its draft was made, it is refused like any other such draft, and the
+  Undo stays as it was.
 - The refusal when an added part changed (`methodCapabilityBindingsSuperseded`) keeps its meaning and callers.
 - A saved look that cannot be read still refuses. A look no longer saved at all is not refused by this rule.
 - A newer version with identical content, or a saved version older than the draft's, is not refused.
