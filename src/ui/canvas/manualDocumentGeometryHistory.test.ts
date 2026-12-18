@@ -122,6 +122,16 @@ describe('manual document geometry history', () => {
     expect(retireState).toBeLessThan(execute);
   });
 
+  it('says nothing on success for a geometry step its caller names (an Ask Keep says Kept on the photo itself)', () => {
+    const manual = CANVAS_VIEW.slice(
+      CANVAS_VIEW.indexOf('const executeManualDocumentGeometry = useCallback('),
+      CANVAS_VIEW.indexOf('manualDocumentGeometryRef.current = (operation) => executeManualDocumentGeometry('),
+    );
+    const toasts = manual.split('\n').filter(line => line.includes('geometryEditSuccessMessage(operation)'));
+    expect(toasts).toHaveLength(2);
+    for (const line of toasts) expect(line.trim().startsWith('if (historyLabel === undefined) showDocumentEditSuccess(')).toBe(true);
+  });
+
   it('replays a resource-free canvas resize through two History undo/redo cycles after isolation release', () => {
     useEditorStore.getState().setDocument(resourceFreeResizeSource());
     const before = useEditorStore.getState().document;
