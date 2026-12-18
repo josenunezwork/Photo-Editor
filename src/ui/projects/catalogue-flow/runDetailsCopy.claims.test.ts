@@ -103,7 +103,7 @@ const BAND = entries(CATALOGUE_BAND_COPY, 'band');
 const GRID = entries(RESULT_GRID_COPY, 'grid');
 const EVERY = [...RUN_DETAILS, ...PHRASES, ...BAND, ...GRID];
 
-describe('run details copy: every sentence names what backs it (plan bar A)', () => {
+describe('run details copy: every sentence names what backs it', () => {
   it('reads the real copy tables, not a list kept beside them', () => {
     expect(RUN_DETAILS.length).toBe(Object.keys(RUN_DETAILS_COPY).length);
     expect(PHRASES.length).toBe(DEFECT_CLASSES.length);
@@ -152,7 +152,7 @@ describe('run details and band copy: no word that is never on screen, and nothin
     }
   });
 
-  it('catches what the experiments ruled out, with the same rules the tables are held to', () => {
+  it('catches what may not be said, with the same rules the tables are held to', () => {
     const ruledOut = [
       'The whole product is there.', 'Product not changed.', 'Framing is right.', 'Looked after by the app', 'Complete', '47 of 50 caught',
       '94%', '94 per cent', 'Unavailable', 'Checked at full size', 'A rule you taught', 'Held for you', 'Computed on this computer', 'Stale drafts',
