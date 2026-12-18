@@ -52,6 +52,15 @@ it('in Essentials and idle, More Options holds exactly Start Fresh, Apply to Oth
   expect(input.onOpenEngineDoor).toHaveBeenCalledTimes(1);
 });
 
+it('leaves Apply to Other Photos… out of More Options while nothing kept can be applied', () => {
+  useEditorStore.setState({ experienceMode: 'essentials' });
+  render(<AskExperience {...props({ onApplyToOtherPhotos: undefined })} />);
+  const menu = openMenu();
+  const items = within(menu).queryAllByRole('button').filter(item => !item.closest('[hidden]'));
+  expect(items.map(item => item.textContent)).toEqual([ASK_OFFER_COPY.startFresh, ASK_OFFER_COPY.engine]);
+  expect(menu.querySelector('[aria-disabled="true"]')).toBeNull();
+});
+
 it('in Pro keeps the view switcher and the older workspace, but no engine command, Use as Draft rows or idle Stop', () => {
   useEditorStore.setState({ experienceMode: 'pro' });
   render(<AskExperience {...props()} />);

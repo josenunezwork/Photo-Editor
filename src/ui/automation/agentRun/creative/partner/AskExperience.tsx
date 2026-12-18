@@ -3,7 +3,6 @@ import { describeImageEngineFallback, describeImageEngineFallbackPlan, type Imag
 import { AskEngineNeededReply } from './AskEngineNeededReply';
 import { ASK_OFFER_COPY } from './askOfferCopy';
 import { parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
-import { ASK_SET_COPY } from './askSetCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
 import { isSpotHealRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
@@ -69,7 +68,7 @@ import { askRequestParts } from './askRequestParts';
 import { askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, keptEdits } from './askExperienceHelpers';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askStarterGlyph } from './askStarterGlyphs';
-import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
+import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
 import { askCompoundHandoffs, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest } from './askEnginePrompt';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
@@ -1543,7 +1542,7 @@ export function AskExperience(props: AskExperienceProps) {
       <div data-ask-option-group="essentials" className="grid gap-0.5">
         {props.onStartFresh ? <AskOptionAction onAction={props.onStartFresh}>{ASK_OFFER_COPY.startFresh}</AskOptionAction> : null}
         {applyFromOptions ? <AskOptionAction onAction={applyFromOptions}>{ASK_OFFER_COPY.applyToOthers}</AskOptionAction>
-          : <button type="button" className={ASK_MENU_ROW_CLASS} aria-disabled="true" title={ASK_SET_COPY.unavailable}>{ASK_OFFER_COPY.applyToOthers}</button>}
+          : null}
         {onOpenEngineDoor ? <span data-ask-option-row="engine" className="contents"><AskOptionAction onAction={onOpenEngineDoor}>{ASK_OFFER_COPY.engine}</AskOptionAction></span>
           : engineStatusFallback ? <span data-ask-option-row="engine" className="contents"><AskOptionAction onAction={openEngineOptions}>{ASK_OFFER_COPY.engine}</AskOptionAction></span> : null}
       </div>
