@@ -1,6 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 
-import { SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { TriangleAlert } from 'lucide-react';
+
+import { RESERVE_LABEL, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 
 import { EXPORT_GAP_ORDER, type ExportGap } from './exportGap';
 import { EXPORT_RECORD_COPY as COPY } from './exportRecordCopy';
@@ -10,8 +12,6 @@ import { EXPORT_RECORD_COPY as COPY } from './exportRecordCopy';
 const NOTE_CLASS = 'grid gap-1.5 rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4 text-secondary';
 const CALLOUT_CLASS = 'grid gap-1.5 rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary';
 const ROW_CLASS = 'flex flex-wrap items-center gap-x-2 gap-y-1.5';
-const SHOW_CLASS =
-  'focus-ring rounded px-1 text-[11px] font-medium text-primary underline underline-offset-2 transition-colors duration-150 ease-pro hover:text-secondary';
 /** A list taller than this many names scrolls in place (8 rows of 16 px with 2 px between). */
 const NAME_ROWS = 8;
 
@@ -56,13 +56,13 @@ export function ExportGapLines({ gap, onLeaveOut }: {
         <div className={NOTE_CLASS} data-batch-export-gap-line="not-in-export">
           <p className={ROW_CLASS}>
             <span className="text-primary" id={`${id}-out`}>{COPY.notInExport(notInExport.length)}</span>
-            <button aria-controls={`${id}-out-names`} aria-describedby={`${id}-out`} aria-expanded={outShown} className={SHOW_CLASS}
+            <button aria-controls={`${id}-out-names`} aria-describedby={`${id}-out`} aria-expanded={outShown} className={TEXT_LINK}
               onClick={() => setOutShown(shown => !shown)} ref={outToggle} type="button">
-              {outShown ? COPY.hide : COPY.show}
+              <span className={RESERVE_LABEL} data-reserve={COPY.show}>{outShown ? COPY.hide : COPY.show}</span>
             </button>
           </p>
           {outShown ? (
-            <div className="grid gap-2" id={`${id}-out-names`}>
+            <div className="mo-reveal grid gap-2" id={`${id}-out-names`}>
               {EXPORT_GAP_ORDER.map((why) => {
                 const names = notInExport.filter(photo => photo.why === why).map(photo => photo.title);
                 if (names.length === 0) return null;
@@ -81,11 +81,12 @@ export function ExportGapLines({ gap, onLeaveOut }: {
       {unfinishedCount > 0 ? (
         <div className={CALLOUT_CLASS} data-batch-export-gap-line="unfinished">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-            <p className={`${ROW_CLASS} min-w-0 grow basis-60`}>
+            <p className={`${ROW_CLASS} min-w-0 grow basis-60 flex-nowrap items-start`}>
+              <TriangleAlert aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
               <span id={`${id}-unfinished`}>{COPY.unfinished(unfinishedCount)}</span>
               <button aria-controls={`${id}-unfinished-names`} aria-describedby={`${id}-unfinished`} aria-expanded={unfinishedShown}
-                className={SHOW_CLASS} onClick={() => setUnfinishedShown(shown => !shown)} type="button">
-                {unfinishedShown ? COPY.hide : COPY.show}
+                className={TEXT_LINK} onClick={() => setUnfinishedShown(shown => !shown)} type="button">
+                <span className={RESERVE_LABEL} data-reserve={COPY.show}>{unfinishedShown ? COPY.hide : COPY.show}</span>
               </button>
             </p>
             <button className={SECONDARY} onBlur={() => { refocus.current = false; }} onClick={() => {
@@ -96,7 +97,7 @@ export function ExportGapLines({ gap, onLeaveOut }: {
             </button>
           </div>
           {unfinishedShown ? (
-            <div id={`${id}-unfinished-names`}>
+            <div className="mo-reveal" id={`${id}-unfinished-names`}>
               <ExportNameList label={COPY.unfinished(unfinishedCount)} names={unfinishedInExport.map(photo => photo.title)} />
             </div>
           ) : null}

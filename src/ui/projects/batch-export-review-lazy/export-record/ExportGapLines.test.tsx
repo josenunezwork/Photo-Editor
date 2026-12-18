@@ -79,6 +79,20 @@ describe('ExportGapLines', () => {
     expect(screen.getByRole('button', { name: 'Leave It Out' })).toBeTruthy();
   });
 
+  it('marks the unfinished callout as a warning and keeps the toggle width when Show becomes Hide', async () => {
+    const user = userEvent.setup();
+    render(<ExportGapLines gap={{ notInExport: [], unfinishedInExport: made('need-you', 3) }} onLeaveOut={vi.fn()} />);
+    const callout = line('unfinished')!;
+    const glyph = callout.querySelector('svg');
+    expect(glyph).not.toBeNull();
+    expect(glyph!.getAttribute('aria-hidden')).toBe('true');
+    expect(glyph!.nextElementSibling?.textContent).toContain('3 photos in this export are not finished');
+    const toggle = within(callout).getByRole('button', { name: 'Show' });
+    expect(toggle.querySelector('[data-reserve="Show"]')).not.toBeNull();
+    await user.click(toggle);
+    expect(within(callout).getByRole('button', { name: 'Hide' }).querySelector('[data-reserve="Show"]')).not.toBeNull();
+  });
+
   it('Leave Those 3 Out hands over exactly those ids, once, and offers no second way to export', async () => {
     const onLeaveOut = vi.fn();
     const three = made('need-you', 3);

@@ -92,6 +92,16 @@ describe('ExportRecordSheet', () => {
     expect(screen.getByRole('status').textContent).toBe('No file or photo name matches.');
   });
 
+  it('the Find field has a clear control that empties it and restores every row', () => {
+    show({ files: madeFiles(30) });
+    const find = screen.getByRole('searchbox', { name: 'Find' });
+    fireEvent.change(find, { target: { value: 'mug 3' } });
+    expect(bodyRows().length).toBeLessThan(30);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect((find as HTMLInputElement).value).toBe('');
+    expect(bodyRows()).toHaveLength(30);
+  });
+
   it('says where a stopped export stopped', () => {
     show({ outcome: 'stopped', asked: 164, files: madeFiles(80) });
     expect(screen.getByText('80 files · ZIP')).toBeTruthy();
@@ -176,7 +186,7 @@ describe('ExportRecordSheet', () => {
   it('takes props only: it imports no record, store or library module', () => {
     const source = readFileSync('src/ui/projects/batch-export-review-lazy/export-record/ExportRecordSheet.tsx', 'utf8');
     const from = [...source.matchAll(/^import .* from '([^']+)';$/gm)].map(match => match[1]);
-    expect(from).toEqual(['react', 'lucide-react', '@/ui/primitives/Dialog', '@/ui/primitives/dialogLayout', './ExportGapLines', './exportRecordCopy']);
+    expect(from).toEqual(['react', 'lucide-react', '@/ui/primitives/Dialog', '@/ui/primitives/dialogLayout', '@/ui/primitives/SearchInput', '@/ui/projects/projectButtonStyles', './ExportGapLines', './exportRecordCopy']);
     expect(source).not.toMatch(/clipboard|navigator\.|fetch\(|localStorage|indexedDB/u);
   });
 });
