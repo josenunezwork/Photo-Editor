@@ -66,10 +66,17 @@ let latestSubmit = null as Submit | null;
 const refusals = new Map<string, UnattendedRefusal>();
 const projectKey = (project: LibraryProject) => ({ projectId: project.id, projectCreatedAt: project.createdAt });
 
-/** A run nobody started never starts the look model's download: a look that needs it runs only once it is here. */
+/**
+ * A run nobody started never starts the look model's download: a look that needs it runs only once it is here. A
+ * check that fails (its code did not load) reads as not ready, so nothing starts and the photos keep waiting.
+ */
 async function lookModelReady(definition: GeneralImageMethodDefinition): Promise<boolean> {
-  const { lookNeedsObjectModel, objectModelOnDevice } = await import('./away/objectModelAsk');
-  return !(await lookNeedsObjectModel(definition)) || await objectModelOnDevice();
+  try {
+    const { lookNeedsObjectModel, objectModelOnDevice } = await import('./away/objectModelAsk');
+    return !(await lookNeedsObjectModel(definition)) || await objectModelOnDevice();
+  } catch {
+    return false;
+  }
 }
 
 /** Photos of the project with no result for this look version, or null when that cannot be read (nothing starts). */
