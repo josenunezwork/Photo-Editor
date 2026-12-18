@@ -1,0 +1,21 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { FIRST_RUN_COPY } from './firstRunCopy';
+import { StartSection } from './StartSection';
+
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: () => null }));
+afterEach(() => { cleanup(); localStorage.clear(); });
+
+it('keeps the scrollbar gutter whether or not More is open, so opening it moves nothing sideways', () => {
+  const { container } = render(<TooltipProvider><StartSection sampleTourItems={[]} quickCanvasRequest={{ width: 1600, height: 1000, dpi: 72, fill: 'transparent' }}
+    onOpenNewDocumentSetup={vi.fn()} onOpenFilePicker={vi.fn()} onImportFolder={vi.fn()} onPasteImage={vi.fn()} onCreateSample={vi.fn()}
+    onCreateNewDocument={vi.fn()} onOpenSampleTour={vi.fn()} /></TooltipProvider>);
+  const scroller = container.querySelector<HTMLElement>('[data-start-scroll="true"]')!;
+  expect(scroller.classList.contains('overflow-y-auto')).toBe(true);
+  expect(scroller.classList.contains('[scrollbar-gutter:stable]')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: FIRST_RUN_COPY.more }));
+  expect(container.querySelector('[data-start-scroll="true"]')).toBe(scroller);
+  expect(scroller.classList.contains('[scrollbar-gutter:stable]')).toBe(true);
+});
