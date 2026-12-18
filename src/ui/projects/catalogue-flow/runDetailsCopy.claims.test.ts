@@ -21,6 +21,7 @@ const RUN_DETAILS_BACKING: Record<keyof typeof RUN_DETAILS_COPY, Backing> = {
   drafts: 'run-rows',
   measured: 'full-size-stage',
   needYou: 'run-rows',
+  setAside: 'run-rows',
   kept: 'run-rows',
   decided: 'run-rows',
   leftAlone: 'run-rows',

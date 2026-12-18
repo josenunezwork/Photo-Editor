@@ -129,6 +129,7 @@ import {
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
 import { useProjectRecord } from './useProjectRecord';
 import { useKeepJoin } from './keep-join/useKeepJoin';
+import { useKeepSettle } from './catalogue-flow/useKeepSettle';
 import { joinable } from '@/lib/automation/project/keepJoin/keepJoinPick';
 import { useProjectFullSizePass } from './catalogue-flow/useProjectFullSizePass';
 import { FIRST_ROW_COPY } from './first-row/firstRowCopy';
@@ -2537,11 +2538,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const runDetails = useMemo((): RunDetailsInput | null => {
     const targets = resultRunJob?.plan.projectMethod?.targets;
     if (!resultRunJob || !targets?.length || projectMethodReviewIsLive(resultRunJob)) return null;
-    const counts = { ready: 0, needYou: 0, kept: 0, decided: 0 };
+    const counts = { ready: 0, needYou: 0, setAside: 0, kept: 0, decided: 0 };
     const runIds = new Set(targets.map(target => target.documentRefId));
     for (const id of runIds) {
       const state = photoResolvedStates.get(id) ?? 'none';
       if (state === 'ready') counts.ready += 1;
+      // A set-aside result is counted on its own, as the band counts it, never as needing the person.
+      else if (setAside.ids.has(id) && (state === 'needs-check' || state === 'held')) counts.setAside += 1;
       else if (state === 'needs-check' || state === 'held') counts.needYou += 1;
       else if (state === 'kept') counts.kept += 1;
       else if (state === 'fixed') counts.decided += 1;
@@ -2549,7 +2552,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const leftAlone = [...leftAloneIds].filter(id => !runIds.has(id)).length;
     return { photos: runIds.size + leftAlone, ...counts, measured: runDetailsMeasured, leftAlone, results: targets.length,
       evidence: projectRecordView.evidence };
-  }, [resultRunJob, photoResolvedStates, leftAloneIds, runDetailsMeasured, projectRecordView.evidence]);
+  }, [resultRunJob, photoResolvedStates, leftAloneIds, runDetailsMeasured, projectRecordView.evidence, setAside.ids]);
   // After a spot check the person changed (set aside), the band offers Look Through the Rest first, while ready results
   // with no counted look remain. Putting the result back, or looking at the rest, returns Keep to first place.
   const lookThroughFirst = useMemo(() => {
@@ -2563,7 +2566,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // What the band's one-click Export sends, kept photos and photos left alone alike: the band and Ask both name this count.
   const deliverableExport = useMemo(() => withoutCulledRejects(projectDeliverableDocuments(exportableProjectDocuments, photoLookStates)),
     [exportableProjectDocuments, photoLookStates]);
-  const stageInputs: CatalogueStageInputs = {
+  const liveStageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {
       ready: runReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel',
@@ -2594,6 +2597,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     cullWaiting,
     withLook: [...photoLookStates.values()].filter(state => state === 'kept').length,
     exportCount: deliverableExport.documents.length,
+    exportOriginals: deliverableExport.documents.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
+    ...(leftAloneCount > 0 ? { leftAloneInExport: deliverableExport.documents.filter(ref => leftAloneIds.has(ref.id)).length } : {}),
     delivery: hasPhotos && delivery ? {
       when: formatRecentRelativeTime(delivery.receipt.at),
       summary: projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status),
@@ -2613,6 +2618,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     keeping: keepingReady,
     proposal: lookProposalPutAway ? 'dismissed' : lookProposalAvailable && !methodsOpen ? 'showing' : null,
   };
+  // After a Keep the band and Ask hold its last line until the photo states and the waiting items agree (no flash of a
+  // state that was never true); a photo this page's Keep took that still reads ready means they do not yet.
+  const stageInputs = useKeepSettle(liveStageInputs, lastKeep?.ids.some(id => photoResolvedStates.get(id) === 'ready') ?? false);
   const stageModel = catalogueStage(stageInputs);
   // Lines inside the band's panel, under its row, each only when it has something to say (an empty seat keeps today's band).
   const roomShown = room.full || (room.showFits && room.fits !== null);
@@ -2710,6 +2718,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const quickExport = quickExportCode && quickExportKind && quickExportDocuments.length > 0 ? {
     count: quickExportDocuments.length,
     summary: quickExportCode.catalogueExportSummary(quickExportCode.catalogueExportSettings(), quickExportDocuments.length),
+    originals: quickExportDocuments.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
   } : null;
   const runQuickExport = () => {
     const kind = quickExportKind;

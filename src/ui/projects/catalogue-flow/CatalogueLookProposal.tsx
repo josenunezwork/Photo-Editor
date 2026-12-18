@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { MOTION_EASE, playLoop } from '@/ui/primitives/motion';
 import { ENERGY_REST, energyView } from '@/ui/primitives/energy';
@@ -524,7 +525,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       // Without the model the suggestion does nothing until the question above is answered; it says so instead of "Choosing…".
       : modelReady === false ? COPY.waitingForModel
       : step.kind === 'stuck' ? (step.reason === 'too-few' ? COPY.tooFew(authoring.suggested.length) : step.reason === 'not-tried' ? COPY.changeNotTried
-        : chips.adjusted ? COPY.changeLeftChecks(failedCount) : COPY.stuck)
+        : chips.adjusted ? COPY.changeLeftChecks(failedCount) : COPY.stuck(failedCount))
         : step.kind === 'sizing-fix' ? COPY.wideningMargin
           : trialProgress !== null && current ? COPY.trying(doneCount, samples.length)
             : chips.busy ? COPY.updating
@@ -551,6 +552,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const adjustable = shown !== null && !nothingToShow;
   // Every photo left alone: no primary, because it would start a run on nothing.
   const nothingToRun = proposal.runCount === 0;
+  const stuckHeld = !ready && step.kind === 'stuck';
   return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-1 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2 [container-type:inline-size]`}
     data-catalogue-look-proposal={ready ? 'ready' : step.kind === 'stuck' ? 'stuck' : committing ? 'starting' : 'preparing'}>
     {/* One row while the panel itself is wide enough (LOOK_ONE_ROW_MIN_WIDTH), never taller than the layout's limit.
@@ -565,8 +567,10 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           state={trial ? 'done' : id === nextId || step.kind === 'sizing-fix' ? 'trying' : 'waiting'}
           updating={previous ? (id === nextId ? 'trying' : 'waiting') : null} />;
       })}
+      {/* Empty frames sweep only while something is being made; waiting for the person's answer they stay still. */}
       {samples.length === 0 ? [0, 1, 2].map(index => <li aria-hidden="true" className={`grid grid-cols-2 gap-1 ${PAIR}`} key={index}>
-        <span className={FRAME}><SkeletonSheen index={index * 2} /></span><span className={FRAME}><SkeletonSheen index={index * 2 + 1} /></span>
+        <span className={FRAME}>{modelReady === false ? null : <SkeletonSheen index={index * 2} />}</span>
+        <span className={FRAME}>{modelReady === false ? null : <SkeletonSheen index={index * 2 + 1} />}</span>
       </li>) : null}
     </ul>}
     <div className="grid max-w-full shrink-0 content-start gap-1" data-catalogue-look-proposal-actions style={{ width: LOOK_ACTION_COLUMN_WIDTH }}>
@@ -602,7 +606,9 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         <span className="absolute inset-0 origin-left bg-[var(--ask)] transition-transform duration-[240ms] ease-linear motion-reduce:transition-none"
           data-catalogue-look-model-bar-fill style={{ transform: `scaleX(${downloaded})` }} />
       </span> : null}
-      {nothingToShow || nothingToRun ? null : <button className={`${PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready} onClick={() => void proposal.applyToAll()} type="button">
+      {/* Samples that did not pass hold the button with its reason (title and refused press), never a silent dead button. */}
+      {nothingToShow || nothingToRun ? null : <button className={`${PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready && !stuckHeld}
+        {...busyRefusal(stuckHeld, () => void proposal.applyToAll(), stuckHeld ? COPY.stuck(failedCount) : undefined)} type="button">
         {proposal.pressed ? COPY.applyTo(proposal.pressed.run, proposal.pressed.total) : COPY.applyTo(proposal.runCount, proposal.runCount + leftAloneCount)}
       </button>}
       {nothingToShow ? null : inStripLine && leftAloneLineShows(inStripLine) ? <LeftAloneLine {...inStripLine} variant="in-strip" />

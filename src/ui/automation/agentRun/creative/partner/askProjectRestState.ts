@@ -1,4 +1,5 @@
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
+import { CATALOGUE_BAND_COPY as BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
 import { catalogueStage, type CatalogueStage, type CatalogueStageInputs } from '@/ui/projects/catalogue-flow/catalogueStage';
 import { HAND_BUILT_MAX_MARGIN } from '@/lib/automation/generalImage/methodHandBuiltLimits';
 import type { HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
@@ -257,7 +258,8 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
     const readyCount = measuring ? 0 : band.run?.measured !== undefined ? band.run.ready
       : bandKeep?.count ?? band.waiting?.readyCount ?? leadingCount(bandStage.headline);
     const keepCount = bandKeep?.count ?? 0;
-    const heldCount = runCounts?.held ?? leadingCount(bandStage.secondaryChecks?.label ?? band.secondaryWaiting?.label);
+    // The band's own need-you count (the grid's), never a waiting item's label: the two settle at different times.
+    const heldCount = runCounts?.held ?? band.needYou ?? leadingCount(bandStage.secondaryChecks?.label ?? band.secondaryWaiting?.label);
     const readyJobId = bandKeep?.jobId ?? reviewJobId(band.waiting) ?? '';
     const heldJobId = reviewJobId(bandStage.secondaryChecks) ?? reviewJobId(band.secondaryWaiting) ?? readyJobId;
     const steps: AskProjectRestStep[] = [];
@@ -298,7 +300,15 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
     if (fresh) {
       steps.push({ kind: 'use-look-on-new', label: COPY.applyLookToNew(fresh.count), count: fresh.count, waiting: fresh.waiting, primary: false });
     }
-    return base(COPY.kept(keptCount), steps);
+    // Results set aside in the run stay on the grid; Ask says so beside the kept count, as the band does.
+    const setAside = band.setAside ?? 0;
+    const sentence = setAside > 0 ? COPY.keptWithSetAside(keptCount, setAside) : COPY.kept(keptCount);
+    // An Export that also sends originals says the split, as the band's Export does, so "Export 6" beside "5 photos"
+    // is never unexplained.
+    const originals = band.exportOriginals ?? 0;
+    const split = steps[0]?.kind === 'export' && originals > 0 && originals < exportCount
+      ? COPY.exportSplit(exportCount, BAND_COPY.exportSplit(exportCount - originals, originals)) : null;
+    return base(split ? `${sentence}. ${split}` : sentence, steps);
   }
 
   if (bandStage.stage === 'new-photos') {

@@ -29,6 +29,8 @@ export const CATALOGUE_BAND_COPY = {
   noLookNext: 'Next: open Looks… to give these photos one look.',
   showProposal: 'Suggest a Look',
   noLookDetail: 'Try it on a few first; nothing changes until you keep it.',
+  /** Results the person set aside, beside the band's other counts; the results line says it the same way. */
+  setAside: (count: number) => `${count.toString()} set aside`,
   /** Photos kept with a look, in Details' own word for them. */
   settled: (kept: number) => `${countNoun(kept, 'photo')} kept, not exported yet`,
   exportPhotos: 'Export Photos…',
@@ -76,6 +78,10 @@ export const CATALOGUE_BAND_COPY = {
    * Details' "This run" counts them in the same words.
    */
   leftAlone: (count: number) => `${count.toString()} left alone`,
+  /** The same, when the Export beside it sends them unchanged: the line then adds up to the Export's count. */
+  leftAloneExported: (count: number) => `${count.toString()} left alone, exported as ${count === 1 ? 'the original' : 'originals'}`,
+  /** What one Export sends when some photos have no kept look: the button's hint and Ask's line say it in these words. */
+  exportSplit: (kept: number, originals: number) => `${kept.toString()} kept and ${countNoun(originals, 'original')}`,
   /** Muted beside the results line: the results are drafts until Keep. */
   nothingChangedYet: 'nothing in the project has changed yet',
   /** Beside it when the full-size pass could not load on this page: Keep measures each draft itself. */

@@ -2721,3 +2721,28 @@ it('does not decode or cache a record whose payload differs from the ledger', as
   expect(candidate).toHaveBeenCalledTimes(1);
   expect(prepare).not.toHaveBeenCalled();
 });
+
+it('holds Export Kept Photos… that arrives in Keep All Ready\'s seat under the pointer that pressed Keep (re-look medium 9)', async () => {
+  await capacityJob();
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+  keep.mockImplementationOnce(async (_jobId, ordinals) => {
+    for (const ordinal of ordinals) items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+    return ordinals.map(() => 'kept');
+  });
+  const onExportKept = vi.fn();
+  const footer = renderReview({ onExportKept });
+  const keepAll = await footer.findByRole('button', { name: COPY.keepPassing(1) });
+  await waitFor(() => expect(keepAll).toHaveProperty('disabled', false));
+  const seats = keepAll.parentElement!;
+  fireEvent.pointerEnter(seats);
+  fireEvent.click(keepAll);
+  const exportKept = await footer.findByRole('button', { name: COPY.exportKept });
+  expect(exportKept.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(exportKept);
+  expect(onExportKept).not.toHaveBeenCalled();
+  fireEvent.pointerLeave(seats);
+  await waitFor(() => expect(exportKept.getAttribute('aria-disabled')).toBeNull());
+  fireEvent.click(exportKept);
+  expect(onExportKept).toHaveBeenCalledTimes(1);
+});

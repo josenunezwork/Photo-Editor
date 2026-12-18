@@ -164,7 +164,7 @@ it('puts the look into words only once its framing has settled, so the line neve
 });
 
 it('points at the header\'s Looks… where the old Change… button was the way on', () => {
-  expect(COPY.stuck).toContain('Looks…');
+  expect(COPY.stuck(2)).toContain('Looks…');
   expect(Object.values(COPY).filter(value => typeof value === 'string').join(' ')).not.toMatch(/Change…|Tell it what to change/);
 });
 
@@ -283,4 +283,22 @@ it('draws the left-alone line in place of the small line only when the page asks
   expect(untilKept.textContent).toBe('Nothing changes until you keep.');
   // Both forms of the small line start at the column's left edge, so it does not jump when a photo is left alone.
   expect(untilKept.className).not.toMatch(/text-(center|right)/);
+});
+
+it('says how many samples did not pass, and its held Use button gives the reason and refuses a press (re-look medium 6)', () => {
+  strip({ step: 'stuck' });
+  const trial = (refId: string, status: string) => ({ refId, trial: { result: { status, receipt: {} } } });
+  Object.assign(mocks.proposal.authoring as object, { trials: [trial('a', 'needs-check'), trial('b', 'checks-passed'), trial('c', 'needs-check')] });
+  Object.assign(mocks.proposal, { step: { kind: 'stuck', reason: 'failed-samples' } });
+  render(panel());
+  const status = document.querySelector('[data-catalogue-look-proposal] [role="status"]')?.textContent ?? '';
+  expect(status).toContain('2 samples did not pass with this look.');
+  const use = document.querySelector<HTMLButtonElement>('[data-catalogue-look-proposal-use]')!;
+  expect(use.disabled).toBe(false);
+  expect(use.getAttribute('aria-disabled')).toBe('true');
+  expect(use.title).toBe(COPY.stuck(2));
+  fireEvent.click(use);
+  expect(mocks.proposal.applyToAll).not.toHaveBeenCalled();
+  expect(COPY.stuck(1)).toMatch(/^1 sample did not pass/);
+  expect(COPY.stuck(0)).toMatch(/^The samples did not pass/);
 });

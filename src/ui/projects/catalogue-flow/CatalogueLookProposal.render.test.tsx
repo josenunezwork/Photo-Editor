@@ -283,10 +283,13 @@ it('says it waits for the answer about the model, not that it is choosing sample
   const { unmount } = renderPanel({ modelReady: false });
   expect(document.body.textContent).toContain(COPY.waitingForModel);
   expect(document.body.textContent).not.toContain(COPY.choosingSamples);
+  // Nothing is being made while it waits, so the empty frames stay still (re-look low 6).
+  expect(document.querySelector('[data-skeleton-sheen]')).toBeNull();
   unmount();
   // Answered: the suggestion goes on with its own words.
   renderPanel({ modelReady: true });
   expect(document.body.textContent).toContain(COPY.choosingSamples);
+  expect(document.querySelector('[data-skeleton-sheen]')).not.toBeNull();
   expect(document.body.textContent).not.toContain(COPY.waitingForModel);
 });
 

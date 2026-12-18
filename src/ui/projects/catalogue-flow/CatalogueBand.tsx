@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, X } from 'lucide-react';
 import { MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
@@ -35,6 +35,7 @@ import {
   catalogueBandFillsPrimary, catalogueBandShown, nextRunPace, runPaceLine, RUNNING_STALL_MS,
   type CatalogueDetail, type CatalogueRunSplit, type CatalogueStage, type RunPace,
 } from './catalogueStage';
+import { useExportHeldUnderPointer } from './exportHeldUnderPointer';
 
 const subscribeDelivery = (listener: () => void) => {
   const offActivity = subscribeProjectExportActivity(listener);
@@ -391,37 +392,12 @@ export function CatalogueBeforeButton({ before }: Readonly<{ before: CatalogueBe
   </Tooltip>;
 }
 
-/** The band's buttons that a Keep is pressed on; the export that follows a Keep arrives in their seat. */
-const KEEP_SEATS: ReadonlySet<string> = new Set(['keep-ready', 'look-through', 'stop-keep']);
-
-/**
- * When a Keep ends, Export takes the seat Keep was in. If the pointer is still on the band's buttons then, a second
- * click meant for Keep would start an export: Export refuses clicks until the pointer has left the buttons once. A
- * Keep seat seen since the pointer came in arms the hold, so the stages the band passes through on the way (a need-you
- * line, no band) do not lose it. A keyboard or a pointer elsewhere sees no hold. Layout effect, so no click lands
- * between the swap and the hold.
- */
-function useExportHeldUnderPointer(kind: string | undefined) {
-  const inside = useRef(false);
-  const armed = useRef(false);
-  const [held, setHeld] = useState(false);
-  useLayoutEffect(() => {
-    if (kind !== undefined && KEEP_SEATS.has(kind)) { armed.current = true; return; }
-    if (kind !== 'export' && kind !== 'export-changed') return;
-    setHeld(armed.current && inside.current);
-    armed.current = false;
-  }, [kind]);
-  return {
-    held,
-    enter: () => { inside.current = true; },
-    leave: () => { inside.current = false; armed.current = false; setHeld(false); },
-  };
-}
-
 /** The band's one-click export: how many photos one click exports and the remembered settings it uses. */
 export interface CatalogueQuickExport {
   readonly count: number;
   readonly summary: string;
+  /** Of `count`, the photos with no kept look, sent as they are: the button's hint and name say the split. */
+  readonly originals?: number;
 }
 
 /**
@@ -488,8 +464,10 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const quickLabel = !quick ? null : primary?.kind === 'export-changed' ? COPY.exportChangedNow(quick.count)
     : quickAgain ? COPY.exportAgainNow : COPY.exportNow(quick.count);
 
-  const button = primary && quick && quickLabel ? <Tooltip content={primaryDisabledReason} open={primaryDisabledReason === null ? false : undefined} side="top"><button type="button" className={fill}
-    aria-label={refusedProjectControlName(COPY.exportNowLabel(quickLabel, quick.summary), primaryDisabledReason)}
+  // An Export that sends originals beside the kept photos says so in its hint and name ("5 kept photos and 1 original").
+  const quickSplit = quick && quick.originals && quick.originals > 0 && quick.originals < quick.count ? COPY.exportSplit(quick.count - quick.originals, quick.originals) : null;
+  const button = primary && quick && quickLabel ? <Tooltip content={primaryDisabledReason ?? quickSplit} open={primaryDisabledReason === null && quickSplit === null ? false : undefined} side="top"><button type="button" className={fill}
+    aria-label={refusedProjectControlName(COPY.exportNowLabel(quickLabel, quickSplit ? `${quickSplit} · ${quick.summary}` : quick.summary), primaryDisabledReason)}
     data-catalogue-band-primary={primary.kind}
     data-catalogue-band-quick-export="true"
     disabled={primaryDisabled}

@@ -21,6 +21,8 @@ import { proposalRunIds } from './catalogue-flow/useCatalogueLookProposal';
 import { resetLookScopeForTests } from './catalogue-flow/useLookScope';
 import type { ProjectWaiting } from './projectWaitingModel';
 import { ProjectDetail } from './ProjectDetail';
+import { askProjectStanding } from './askProjectStanding';
+import { askProjectRestState } from '@/ui/automation/agentRun/creative/partner/askProjectRestState';
 
 // Wave 2 joined on the project page: the first row, the look-through, Not This One, and the band's second Keep, which
 // keeps the count its own label names. The first-row hooks are cut to their seams; each is proven in its own files.
@@ -313,5 +315,42 @@ describe('ProjectDetail: the first row and Not This One', () => {
     expect(card('r0').querySelector('[data-project-doc-corner]')).toBeNull();
     fireEvent.click(notThisOne!);
     expect(mocks.setAsideCalls).toEqual(['r1']);
+  });
+});
+
+describe('ProjectDetail: need-you cleared with a result set aside (re-look medium 2)', () => {
+  it('the band and Ask say the kept count, the one set aside and Export, never "0 need you"', async () => {
+    mocks.aside = new Set(['r0']);
+    const photoIds = ids(4, 'r');
+    project = projectOf(photoIds);
+    mocks.states = new Map([['r0', 'held'], ...photoIds.slice(1).map(id => [id, 'kept'] as const)]);
+    mocks.waiting = readyWaiting(0);
+    useAutomationJobsStore.setState({ jobs: [finishedRun(photoIds)] });
+    await mount(project);
+    await waitFor(() => expect(band()).toContain('3 photos kept, not exported yet · 1 set aside'));
+    expect(band()).not.toMatch(/0 need you/);
+    expect(bandButton(/^Export/)).toBeTruthy();
+    const standing = askProjectStanding(project.id);
+    const ask = askProjectRestState({ band: standing!.band! });
+    // The set-aside photo has no kept look, so Export sends its original; Ask says that split as the band's Export does.
+    expect(ask.sentence).toBe('3 photos have this look · 1 set aside. Export 4 is 3 kept and 1 original.');
+    expect(ask.steps[0]?.kind).toBe('export');
+  });
+});
+
+describe('ProjectDetail: Details counts a set-aside result as the band does (re-look medium 7)', () => {
+  it('This run says "1 set aside" beside "2 need you", not "3 need you"', async () => {
+    mocks.aside = new Set(['r0']);
+    const photoIds = ids(6, 'r');
+    project = projectOf(photoIds);
+    mocks.states = new Map([['r0', 'held'], ['r1', 'needs-check'], ['r2', 'needs-check'], ...photoIds.slice(3).map(id => [id, 'kept'] as const)]);
+    mocks.waiting = readyWaiting(0);
+    useAutomationJobsStore.setState({ jobs: [finishedRun(photoIds)] });
+    await mount(project);
+    await waitFor(() => expect(band()).toContain('2 need you · 1 set aside · 3 photos kept, not exported yet'));
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-project-detail] [data-catalogue-band-details]')!);
+    const run = await waitFor(() => { const found = document.querySelector('[data-catalogue-band-detail="this-run"]'); expect(found).not.toBeNull(); return found!; });
+    await waitFor(() => expect(run.textContent).toContain('2 need you · 1 set aside · 3 kept'));
+    expect(run.textContent).not.toContain('3 need you');
   });
 });
