@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { ASK_ARIA_KEYS, askComposerEnterKeeps, askEscapeClosesOverlay, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/lib/shell/askKeys';
 import type { KeyboardEvent } from 'react';
-import type { GeneralImageCandidate, GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCandidate, GeneralImageTaskPhase, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
@@ -34,15 +34,31 @@ export function canKeepGeneralImageSelection(props: Pick<GeneralImageActionBarPr
   return changed !== null && (changed > 0 || (changed === 0 && (structuralCutout || selected.resize === true)));
 }
 
+/** A draft that cost money, or a run longer than this, asks for a second Esc when its discard cannot be brought back. */
+export const GENERAL_IMAGE_DISCARD_CONFIRM_AFTER_MS = 20_000;
+/** How long a first Esc on such a draft waits for the second one. */
+export const GENERAL_IMAGE_DISCARD_CONFIRM_WINDOW_MS = 4_000;
+
+/** Whether this result cost money or its run took over 20 s: Esc then asks twice unless the discard offers Bring back. */
+export function discardNeedsSecondEsc(view: Pick<GeneralImageTaskView, 'imageCostMicros' | 'modelCostMicros' | 'startedAt'> | null, now: number): boolean {
+  if (!view) return false;
+  return view.imageCostMicros > 0 || view.modelCostMicros > 0 || (view.startedAt !== null && now - view.startedAt > GENERAL_IMAGE_DISCARD_CONFIRM_AFTER_MS);
+}
+
 /** The first draft that is not among `known` (the drafts that existed when a direction took effect), or null. */
 export function firstDraftWithDirection(known: ReadonlySet<string>, candidates: readonly Pick<GeneralImageCandidate, 'id'>[]): string | null {
   return candidates.find(candidate => !known.has(candidate.id))?.id ?? null;
 }
 
 /** Persistent, phase-aware controls for the locally bounded General Image task. */
-export function GeneralImageActionBar(props: GeneralImageActionBarProps & ReviewControls & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly resultSwapPending?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void; readonly criticWarning?: string | null; readonly keepPrimary?: boolean; readonly checkedAlternative?: GeneralImageCheckedAlternative | null; readonly directionInputRef?: RefObject<HTMLInputElement>; readonly withDirection?: boolean; readonly onEnterKeepsChange?: (keeps: boolean) => void }) {
+export function GeneralImageActionBar(props: GeneralImageActionBarProps & ReviewControls & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly resultSwapPending?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void; readonly criticWarning?: string | null; readonly keepPrimary?: boolean; readonly checkedAlternative?: GeneralImageCheckedAlternative | null; readonly directionInputRef?: RefObject<HTMLInputElement>; readonly withDirection?: boolean; readonly onEnterKeepsChange?: (keeps: boolean) => void;
+  /** The panel's Discard hides the draft and offers Bring back (a settled result). Absent or false, it stops the run for good. */
+  readonly discardBringsBack?: boolean }) {
   const [composing, setComposing] = useState(false);
   const [directionFocused, setDirectionFocused] = useState(false);
+  // A first Esc on a costly or long result that Discard would end for good asks for a second one within the window.
+  const [discardArmed, setDiscardArmed] = useState(false);
+  const discardArmedUntil = useRef(0);
   const view = props.view;
   const phase = view?.phase ?? 'idle';
   const held = phase === 'held';
@@ -127,6 +143,21 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       } else if (action === 'discard') {
         if ((!canvas && !current.result) || !current.props.onDiscard) return;
         if (current.fenced || event.repeat) return;
+        if (!current.props.discardBringsBack) {
+          // No Bring back: an Escape that only closed a tooltip never throws the draft away, and a costly or long one
+          // asks for a second Esc. Dropping this guard lets one stray Esc stop a paid run with no way back.
+          if (tooltipEscapes.has(event)) return;
+          const now = Date.now();
+          if (discardNeedsSecondEsc(current.props.view, now) && discardArmedUntil.current <= now) {
+            discardArmedUntil.current = now + GENERAL_IMAGE_DISCARD_CONFIRM_WINDOW_MS;
+            setDiscardArmed(true);
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
+        }
+        discardArmedUntil.current = 0;
+        setDiscardArmed(false);
         current.props.onDiscard();
       } else if (action === 'before') {
         if (canvas && !event.repeat) {
@@ -163,6 +194,12 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     };
   }, []);
 
+  useEffect(() => {
+    if (!discardArmed) return;
+    const timer = window.setTimeout(() => { discardArmedUntil.current = 0; setDiscardArmed(false); }, Math.max(0, discardArmedUntil.current - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [discardArmed]);
+
   const preventCompositionSubmit = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter' && composing) event.preventDefault();
   };
@@ -177,6 +214,9 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     if (keepableId === null) keepableSince.current = null;
     else if (keepableSince.current?.id !== keepableId) keepableSince.current = { id: keepableId, at: Date.now() };
   }, [keepableId]);
+  // Words just sent leave the box empty while the same draft stays in view; the guard runs from the send too, so the
+  // second press of a double Enter never keeps the draft the words were meant to change.
+  const lastSentAt = useRef<number | null>(null);
   const enterKeepsNow = directionFocused && direction.length === 0 && enterKeepable;
   const reportEnterKeeps = useRef(props.onEnterKeepsChange);
   reportEnterKeeps.current = props.onEnterKeepsChange;
@@ -188,7 +228,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     const native = event.nativeEvent;
     if (askComposerEnterKeeps({ key: event.key, shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey,
       repeat: event.repeat, isComposing: native.isComposing || composing, keyCode: native.keyCode, target: event.target },
-    { text: props.direction, draftArrivedAt: keepableSince.current?.at ?? null, checking: view?.selectedKeepCheck === 'pending',
+    { text: props.direction, draftArrivedAt: keepableSince.current ? Math.max(keepableSince.current.at, lastSentAt.current ?? 0) : null, checking: view?.selectedKeepCheck === 'pending',
       before: props.canvasReviewRef?.current?.before ?? false, now: Date.now() }) !== 'keep') return;
     event.preventDefault();
     props.onKeep(modelAccepted ? undefined : 'human');
@@ -203,6 +243,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       <button type="button" className={`${ASK_PRIMARY_CLASS} w-full`} disabled={fenced || props.startDisabledReason !== null} onClick={props.onStart}>{COPY.start}</button>
     </div> : null}
 
+    {discardArmed ? <p role="status" data-general-image-discard-confirm="true" className="text-[12px] leading-4 text-primary">{COPY.pressEscAgainToDiscard}</p> : null}
     {props.withDirection && props.selected ? <p data-general-image-with-direction="true" className="text-[11px] leading-4 text-secondary">{COPY.withYourDirection}</p> : null}
 
     {view?.imageVariantsPending ? <p className="text-[11px] leading-4 text-secondary">{phase === 'stopped' || phase === 'expired' ? ACTION_COPY.variantsDraining : ACTION_COPY.variantsPending}</p> : null}
@@ -241,6 +282,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     {inputVisible && !props.suppressDirection && !answering && !(continuation && !props.refiningResult) && (!followupResult || direction) ? <GeneralImagePaidHoldDisclosure entry="send" summary={followupResult && sendHold ? COPY.possibleFollowupHold(sendHold) : sendHold} /> : null}
     {inputVisible && !props.suppressDirection ? <form className="flex flex-wrap gap-1" onSubmit={event => {
         event.preventDefault();
+        if (direction.length > 0) lastSentAt.current = Date.now();
         if (answering) { if (canSendDirection) props.onAnswer(direction); return; }
         if (held) { if (!fenced && !composing) props.onResume(direction || null); return; }
         if (continuesRequest) { if (canContinueNow && !composing) props.onContinue(false); return; }

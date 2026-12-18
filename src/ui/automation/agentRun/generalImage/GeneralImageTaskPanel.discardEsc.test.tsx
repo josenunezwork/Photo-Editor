@@ -157,3 +157,21 @@ describe('u-undoview2 fix round 1: the first Esc on the on-photo Discard never d
     discarded();
   });
 });
+
+describe('review finding 1: one Esc never ends a paid draft that cannot be brought back', () => {
+  it('a paid draft still improving on the photo asks for a second Esc before the run stops; a settled one discards at once with Bring back', async () => {
+    const { task, layer } = await mountReady();
+    act(() => task.setView({ ...ready, phase: 'experimenting', imageCostMicros: 40_000 }));
+    const divider = within(layer).getByRole('slider', { name: CANVAS_COPY.slider });
+    act(() => divider.focus());
+    fireEvent.keyDown(divider, { key: 'Escape' });
+    expect(task.controller.stop).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-general-image-discard-confirm]')?.textContent).toBe(COPY.pressEscAgainToDiscard);
+    act(() => task.setView({ ...ready, imageCostMicros: 40_000 }));
+    const settled = within(workspace.querySelector<HTMLElement>(`[data-general-image-canvas-result="${draft.id}"]`)!).getByRole('slider', { name: CANVAS_COPY.slider });
+    act(() => settled.focus());
+    fireEvent.keyDown(settled, { key: 'Escape' });
+    discarded();
+    expect(task.controller.stop).not.toHaveBeenCalled();
+  });
+});

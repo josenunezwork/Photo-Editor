@@ -18,7 +18,7 @@ function props(overrides: Partial<GeneralImageActionBarProps> = {}): GeneralImag
 }
 
 /** The panel Ask hosts the engine in, and the result layer over the photo with its option strip. */
-function mount(input: GeneralImageActionBarProps, extra: { resultSwapPending?: boolean; onDiscard?: () => void; onSelectOption?: (step: 1 | -1) => void } = {}) {
+function mount(input: GeneralImageActionBarProps, extra: { resultSwapPending?: boolean; onDiscard?: () => void; onSelectOption?: (step: 1 | -1) => void; discardBringsBack?: boolean } = {}) {
   const layer = document.createElement('section');
   layer.setAttribute('data-general-image-canvas-result', 'candidate-1');
   layer.innerHTML = '<div data-general-image-canvas-result-bar="true"><button type="button" aria-pressed="false" id="before">Before</button>'
@@ -199,9 +199,9 @@ describe('engine result review keys', () => {
     ['cost money', { imageCostMicros: 40_000 }],
     ['used a paid model', { modelCostMicros: 1 }],
     ['took more than 20 s', { startedAt: Date.now() - 20_001 }],
-  ] as const)('discards on the first Esc even for a result that %s', (_, overrides) => {
+  ] as const)('discards on the first Esc, when Discard offers Bring back, even for a result that %s', (_, overrides) => {
     const onDiscard = vi.fn();
-    const { panelControl } = mount(props({ view: view('ready', overrides) }), { onDiscard });
+    const { panelControl } = mount(props({ view: view('ready', overrides) }), { onDiscard, discardBringsBack: true });
     fireEvent.keyDown(panelControl, { key: 'Escape' });
     expect(onDiscard).toHaveBeenCalledOnce();
     expect(document.querySelector('[data-general-image-discard-confirm]')).toBeNull();

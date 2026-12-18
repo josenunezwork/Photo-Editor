@@ -1362,11 +1362,16 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
    * Discard hides a settled draft and offers Undo for GENERAL_IMAGE_DISCARD_UNDO_MS before anything stops. A running
    * request stops at once (it would keep working and spending), as do revisions and collection hand-offs.
    */
+  function discardBringsBack(): boolean {
+    const controller = state.controller;
+    const view = state.view;
+    return !discardPending && !revisionHandoff && !activeCollectionHandoff && !!controller && controller === currentController.current
+      && !!view && !!selected && !ACTIVE.has(view.phase) && !view.imageVariantsPending && !view.transitionPending;
+  }
   function discardResult() {
     const controller = state.controller;
     const view = state.view;
-    if (!discardPending && !revisionHandoff && !activeCollectionHandoff && controller && controller === currentController.current
-      && view && selected && !ACTIVE.has(view.phase) && !view.imageVariantsPending && !view.transitionPending) {
+    if (discardBringsBack() && controller && view) {
       discardStop.current = () => stopDiscarded(controller);
       setDiscardedOnPhoto(resultOnPhoto);
       const shownView = lastCanvasView.current;
@@ -2894,7 +2899,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       {keptPill > 0 && view?.phase === 'published' && keptUndo.available ? <GeneralImageCanvasSettled key={keptPill} kind="kept"
         onUndo={() => { undoKeep(); setKeptPill(0); }} onLeave={() => setKeptPill(0)} /> : null}
       {/* The card's own send buttons are its Start; the bar returns with the form or the request. */}
-      {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={(inThread && runLive) || (retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')) || (wholePhotoStop && view?.phase === 'needs-input')} onRequestRetry={runLive ? undefined : () => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} resultSwapPending={resultSwapPending} stopInProgress={!!view && generalImageProgressStopShown(view)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
+      {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={(inThread && runLive) || (retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')) || (wholePhotoStop && view?.phase === 'needs-input')} onRequestRetry={runLive ? undefined : () => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} resultSwapPending={resultSwapPending} stopInProgress={!!view && generalImageProgressStopShown(view)} onDiscard={discardResult} discardBringsBack={discardBringsBack()} view={view} selected={selected} direction={direction}
         criticWarning={runLive ? null : criticWarning} directionInputRef={directionInputRef}
         keepPrimary={draftSettle?.keepPrimary ?? true} checkedAlternative={checkedAlternative}
         canvasReviewRef={canvasReviewRef} onSelectOption={selectOption}
