@@ -124,6 +124,14 @@ export const DIALOG_CANCEL_BUTTON_CLASS =
   `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded px-3 text-[12px] font-medium text-secondary ${PRESS_CLASS} hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100`;
 
 /**
+ * The quiet text button for a control that is refused but stays focusable (`aria-disabled`, not native `disabled`):
+ * it looks like the native disabled one and does not light up on hover. Separate from the plain class because many
+ * callers already add their own aria-disabled opacity or cursor, which this would override.
+ */
+export const DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS =
+  `${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary aria-disabled:active:scale-100`;
+
+/**
  * The 1 px top-inner highlight and small drop shadow light the one primary from above.
  * Held off while focus-visible, where the shared focus ring owns the box shadow.
  */

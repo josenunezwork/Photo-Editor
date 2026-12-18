@@ -3,6 +3,7 @@ import { Check, Copy, FolderOpen } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
 import { COMMAND_LINE_RESULTS_COPY as COPY } from './commandLineResultsCopy';
@@ -118,7 +119,7 @@ export function CommandLineResultsCard({
         <p>{COPY.openLine}</p>
         <div className="flex items-center gap-2">
           <button
-            className={`${DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+            className={`${DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} whitespace-nowrap`}
             data-project-command-line-results-open-file="true"
             aria-describedby={!onOpenFile ? OPEN_FILE_REASON_ID : undefined}
             aria-disabled={!onOpenFile || undefined}
