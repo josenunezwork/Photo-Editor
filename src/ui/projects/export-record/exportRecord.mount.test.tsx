@@ -13,6 +13,7 @@ vi.mock('@/lib/automation/project/record/projectRecordHandle', () => ({ projectR
 import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createProjectRecordDb, type ProjectRecordDb } from '@/lib/automation/project/record/projectRecordDb';
 import type { RecordEventType } from '@/lib/automation/project/record/recordEvents';
+import { exportContentKeysFromRecord } from '@/lib/library/exportRecord/exportRecordWriter';
 import { captureDeliveryHeads, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { recordProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -69,26 +70,28 @@ it('an export of 3 files through the workflow leaves 3 exported rows and one exp
   expect((await rowsOf(project, 'export-finished'))[0]).toMatchObject({ destination: 'folder', outcome: 'completed', written: 3, asked: 3, inProject: 3 });
 });
 
-it('the band reads "Export 5 Changed" when 20 were kept again and 5 came out different', async () => {
-  const before = refs(20);
+it('the band reads "Export 5 Changed" when 20 were written as they are but the ledger lags, and 5 were retouched since', async () => {
+  const written = refs(20);
   const project = { id: 'library-project-band', createdAt: 9 };
   const receiptId = 'receipt-band';
   recordProjectExportReceipt({ id: receiptId, projectId: project.id, projectCreatedAt: project.createdAt, at: 5, delivery: 'folder',
     total: 20, requested: 20, failed: 0, unrequested: 0, outcome: 'completed' });
+  // The ledger holds older heads (an unconfirmed export does not move it), so on its own it calls all 20 changed.
+  const older = refs(20, 'older');
   recordProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt, receiptId, at: 5,
-    heads: captureDeliveryHeads(before), delivered: before.map(ref => ref.id) });
+    heads: captureDeliveryHeads(older), delivered: older.map(ref => ref.id) });
   const keys = { projectId: project.id, projectCreatedAt: project.createdAt };
   const db = record.db as ProjectRecordDb;
-  for (const [index, ref] of before.entries()) {
+  const latest = { unreadable: 0, truncated: false, rows: written.map((ref, index) => ({ refId: ref.id, kept: { outputDigest: H(index + 100) } })) };
+  record.db = { ...db, readPhotoLatest: async () => latest };
+  const atExport = await exportContentKeysFromRecord(async () => record.db as ProjectRecordDb)(keys, written);
+  for (const ref of written) {
     expect((await db.appendEvent({ ...keys, actor: 'person', refId: ref.id, jobId: null, type: 'exported', receiptId, fileName: `${ref.id}.png`,
-      fileDigest: H(1), fileByteLength: 1, contentKey: H(index + 100) } as never)).ok).toBe(true);
+      fileDigest: H(1), fileByteLength: 1, contentKey: atExport.get(ref.id) ?? null } as never)).ok).toBe(true);
   }
-  // What each photo would come out as now: the same for 15, different for 5.
-  record.db = { ...db, readPhotoLatest: async () => ({ unreadable: 0, truncated: false,
-    rows: before.map((ref, index) => ({ refId: ref.id, kept: { outputDigest: H(index < 5 ? index + 900 : index + 100) } })) }) };
-
-  const keptAgain = refs(20, 'kept-again');
-  const { result } = renderHook(() => useCatalogueDelivery(project, keptAgain));
+  // Five were retouched by hand after that export: same kept look, new head, so a different file would be written.
+  const now = written.map((ref, index) => index < 5 ? { ...ref, source: { kind: 'snapshot' as const, tileDocumentId: `retouched-${index}`, fidelity: 'editable' as const } } : ref);
+  const { result } = renderHook(() => useCatalogueDelivery(project, now));
   await waitFor(() => expect(result.current?.changed).toHaveLength(5));
   expect(CATALOGUE_BAND_COPY.exportChangedNow(result.current!.changed!.length)).toBe('Export 5 Changed');
 });

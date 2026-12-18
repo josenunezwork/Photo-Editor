@@ -17,7 +17,7 @@ record contract reserved two event names for this: `exported` and `export-finish
 
 1. **Two rows.** `exported`, one per file handed off: the photo (`refId`), the receipt id, the file's name as
    written (subfolder included, at most 255 code units, no control characters), the SHA-256 and length of the bytes
-   handed off, and the kept result's output digest when the export started (`contentKey`, or null). `export-finished`,
+   handed off, and a content key taken when the export started (`contentKey`, or null; see 5). `export-finished`,
    one per attempt: destination kind, outcome, and the account `inProject`, `asked`, `written`, `failed`,
    `notReached`, `leftOut`, `unhashed`. Both are written by `person` or `run` (an unattended run that writes kept
    files, owner decision 2; no such caller is added here), with `jobId` null.
@@ -33,10 +33,14 @@ record contract reserved two event names for this: `exported` and `export-finish
    stays responsive, then `export-finished`. A refused row does not stop the others. The record is written after the
    export settles and every failure is swallowed: an export is never failed, delayed or reported differently because
    of it. With several presets in one ZIP the rows wait for the archive, like the receipts.
-5. **"Export N Changed" by what was written.** A photo leaves "changed" only when its newest `exported` row has a
-   content key and its kept output digest now equals it. A photo gets a key only when exactly one of its `photoLatest`
-   rows is kept with a digest; an unreadable row, an unfinished read, or a null on either side keeps the photo
-   "changed", exactly as the delivery ledger alone says. The hub's "Exported" takes the same filter.
+5. **"Export N Changed" by what would be written.** A photo's content key is a digest of its kept result's output
+   digest together with the photo's head (`photoDeliveryHeadWitness`). The kept look alone does not say what an
+   export writes: a retouch by hand after Keep, a re-keep, a replacement or an export of the original moves the head
+   and leaves the kept digest alone. A photo leaves "changed" only when its newest `exported` row has a content key
+   and its key now equals it. A photo gets a key only when exactly one of its `photoLatest` rows is kept with a
+   digest; an unreadable row, an unfinished read, or a null on either side keeps the photo "changed", exactly as the
+   delivery ledger alone says. Keeping the same look again therefore still counts as a change until Keep records the
+   head it produced. The hub's "Exported" takes the same filter.
 6. **Local only.** File names are kept only in these rows, which follow the record's rules (owner decision 1: never
    uploaded, never sent to a model, not in exported project files; erased with the project). Nothing in this change
    returns them to anything but the page. No folder path, handle, photo title or destination detail beyond its kind

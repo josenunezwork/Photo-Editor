@@ -7,6 +7,8 @@
 import { sha256Text, type Sha256Hex } from '@/lib/automation/core/digest';
 import type { ProjectRecordDb } from '@/lib/automation/project/record/projectRecordDb';
 import type { ProjectKeyV1 } from '@/lib/automation/project/record/recordPrimitives';
+import { photoDeliveryHeadWitness } from '@/lib/library/projectDeliveryLedger';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 import { exportAccount, type SettledExportResult } from './exportAccount';
 import type { ExportTee } from './exportTee';
 
@@ -25,18 +27,23 @@ export async function storedExportFileName(fileName: string, kept: 'name' | 'dig
 }
 
 export interface ExportRecordPort { appendEvent(event: unknown): Promise<{ readonly ok: boolean }> }
-export type ExportContentKeys = (project: ProjectKeyV1, photoIds: readonly string[]) => Promise<ReadonlyMap<string, Sha256Hex | null>>;
+export type ExportContentKeys = (project: ProjectKeyV1, photos: readonly LibraryDocumentRef[]) => Promise<ReadonlyMap<string, Sha256Hex | null>>;
 
 /** Every photo: null, which never matches, so "changed" stays exactly as the delivery ledger says. */
-export const NO_EXPORT_CONTENT_KEYS: ExportContentKeys = async (_project, photoIds) => new Map(photoIds.map(id => [id, null]));
+export const NO_EXPORT_CONTENT_KEYS: ExportContentKeys = async (_project, photos) => new Map(photos.map(ref => [ref.id, null]));
+
+const CONTENT_KEY_DOMAIN = 'gimpshop.record.export-content-key.v2';
 
 /**
- * A photo's key is its kept result's output digest, and only when exactly one of its `photoLatest` rows is kept with
- * a digest; none, several, or any unreadable row in the read gives null.
+ * A photo's key stands for the file an export would write from it: its kept result's output digest bound to the
+ * photo's head as it is now (`photoDeliveryHeadWitness`). A hand retouch, a re-keep, a replacement or an export of the
+ * original all move the head, so the key differs and the photo stays "changed"; only a photo whose head is the one
+ * last written can match. Null when exactly one kept row with a digest cannot be found, or any row in the read is
+ * unreadable: what would be written is then unknown, and an unknown key never matches.
  */
 export function exportContentKeysFromRecord(db: () => Promise<Pick<ProjectRecordDb, 'readPhotoLatest'>>): ExportContentKeys {
-  return async (project, photoIds) => {
-    const keys = new Map<string, Sha256Hex | null>(photoIds.map(id => [id, null]));
+  return async (project, photos) => {
+    const keys = new Map<string, Sha256Hex | null>(photos.map(ref => [ref.id, null]));
     const read = await (await db()).readPhotoLatest(project);
     if (read.unreadable > 0 || read.truncated) return keys;
     const digests = new Map<string, Sha256Hex[]>();
@@ -44,7 +51,11 @@ export function exportContentKeysFromRecord(db: () => Promise<Pick<ProjectRecord
       if (!row.kept?.outputDigest || !keys.has(row.refId)) continue;
       digests.set(row.refId, [...digests.get(row.refId) ?? [], row.kept.outputDigest]);
     }
-    for (const [id, found] of digests) if (found.length === 1) keys.set(id, found[0]!);
+    for (const ref of photos) {
+      const found = digests.get(ref.id);
+      if (found?.length !== 1) continue;
+      keys.set(ref.id, await sha256Text(`${found[0]!}\u0000${photoDeliveryHeadWitness(ref)}`, { domain: CONTENT_KEY_DOMAIN }));
+    }
     return keys;
   };
 }

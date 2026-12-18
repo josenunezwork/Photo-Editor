@@ -3,15 +3,15 @@
  * they were last written, and the last export with its files. The record loads lazily; until it is read, and on any
  * failure, the view is {@link NO_EXPORT_RECORD}, which filters nothing.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { RecordEventType } from '@/lib/automation/project/record/recordEvents';
 import type { ProjectRecordDb } from '@/lib/automation/project/record/projectRecordDb';
 import type { ProjectKeyV1 } from '@/lib/automation/project/record/recordPrimitives';
 import { lastExportOf, sameContentIds, type LastExport } from '@/lib/library/exportRecord/exportChanged';
 import { exportContentKeysFromRecord, subscribeExportRecord } from '@/lib/library/exportRecord/exportRecordWriter';
-import { subscribeProjectDeliveryLedger } from '@/lib/library/projectDeliveryLedger';
-import type { LibraryProject } from '@/lib/library/types';
+import { photoDeliveryHeadWitness, subscribeProjectDeliveryLedger } from '@/lib/library/projectDeliveryLedger';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 export interface ExportRecordView {
   readonly sameContent: ReadonlySet<string>;
@@ -47,25 +47,34 @@ async function readAllOfType(db: ProjectRecordDb, project: ProjectKeyV1, type: s
  * A read that cannot see every row says nothing is the same: a missing newer row could otherwise let an older one
  * take a photo out of "changed".
  */
-async function readExportRecord(project: ProjectKeyV1): Promise<ExportRecordView> {
+async function readExportRecord(project: ProjectKeyV1, documents: readonly LibraryDocumentRef[]): Promise<ExportRecordView> {
   const { projectRecord } = await import('@/lib/automation/project/record/projectRecordHandle');
   const db = projectRecord();
   const [exported, finished] = await Promise.all([readAllOfType(db, project, EXPORTED), readAllOfType(db, project, EXPORT_FINISHED)]);
   if (!exported) return NO_EXPORT_RECORD;
-  const ids = [...new Set(exported.map(row => (row as { refId: string }).refId))];
-  const now = ids.length > 0 ? await exportContentKeysFromRecord(async () => db)(project, ids) : new Map<string, string | null>();
+  const ids = new Set(exported.map(row => (row as { refId: string }).refId));
+  // A photo no longer among `documents` gets no key, so it never matches.
+  const photos = documents.filter(ref => ids.has(ref.id));
+  const now = photos.length > 0 ? await exportContentKeysFromRecord(async () => db)(project, photos) : new Map<string, string | null>();
   return { sameContent: sameContentIds(exported, now), last: finished ? lastExportOf(exported, finished) : null };
 }
 
-export function useExportRecord(project: Pick<LibraryProject, 'id' | 'createdAt'>): ExportRecordView {
+/**
+ * `documents` are the project's photos as they are now; their heads are part of each photo's content key, so the
+ * record is read again whenever a head moves (a retouch, a Keep, a replacement), not on every library change.
+ */
+export function useExportRecord(project: Pick<LibraryProject, 'id' | 'createdAt'>, documents: readonly LibraryDocumentRef[]): ExportRecordView {
   const [view, setView] = useState<{ readonly key: string; readonly view: ExportRecordView } | null>(null);
-  const key = `${project.createdAt}:${project.id}`;
+  const heads = useMemo(() => documents.map(ref => `${ref.id}\u0000${photoDeliveryHeadWitness(ref)}`).join('\n'), [documents]);
+  const latest = useRef(documents);
+  latest.current = documents;
+  const key = `${project.createdAt}:${project.id}\n${heads}`;
   useEffect(() => {
     let live = true;
     let reading = 0;
     const read = () => {
       const ticket = ++reading;
-      void readExportRecord({ projectId: project.id, projectCreatedAt: project.createdAt })
+      void readExportRecord({ projectId: project.id, projectCreatedAt: project.createdAt }, latest.current)
         .catch(() => NO_EXPORT_RECORD)
         .then(next => { if (live && ticket === reading) setView({ key, view: next }); });
     };

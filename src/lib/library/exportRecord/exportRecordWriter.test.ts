@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { EXPORT_EVENT_RULES } from '@/lib/automation/project/record/exportEvents';
 import type { ProjectRecordDb } from '@/lib/automation/project/record/projectRecordDb';
 import type { PhotoLatestV1 } from '@/lib/automation/project/record/recordStores';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { SettledExportResult } from './exportAccount';
 import {
   EXPORT_FILE_NAME_DIGEST_PREFIX, NO_EXPORT_CONTENT_KEYS, exportContentKeysFromRecord, storedExportFileName, subscribeExportRecord,
@@ -122,17 +123,35 @@ describe('content keys', () => {
     ({ refId, kept: kept ? { outputDigest } : null }) as unknown as PhotoLatestV1;
   const reader = (rows: PhotoLatestV1[], unreadable = 0) =>
     exportContentKeysFromRecord(async () => ({ readPhotoLatest: async () => ({ rows, unreadable, truncated: false }) }) as Pick<ProjectRecordDb, 'readPhotoLatest'>);
+  const photo = (id: string, versions = 0): LibraryDocumentRef => ({
+    id, title: id, addedAt: 1, width: 10, height: 10, thumbnail: null, layerCount: 1,
+    source: { kind: 'snapshot', tileDocumentId: `tile-${id}-${versions}`, fidelity: 'editable' },
+    ...(versions > 0 ? { versions: Array.from({ length: versions }, (_, index) => ({ id: `v${index}` })) } : {}),
+  }) as LibraryDocumentRef;
+  const isHash = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 
   it('gives a key only for exactly one kept row with a digest', async () => {
     const keys = await reader([
       latest('one', H('1')), latest('two', H('2')), latest('two', H('3')), latest('none', null), latest('unkept', null, false),
       latest('stranger', H('4')),
-    ])(PROJECT, ['one', 'two', 'none', 'unkept', 'missing']);
-    expect([...keys]).toEqual([['one', H('1')], ['two', null], ['none', null], ['unkept', null], ['missing', null]]);
+    ])(PROJECT, ['one', 'two', 'none', 'unkept', 'missing'].map(id => photo(id)));
+    expect([...keys.keys()]).toEqual(['one', 'two', 'none', 'unkept', 'missing']);
+    expect(isHash(keys.get('one'))).toBe(true);
+    expect([...keys.values()].slice(1)).toEqual([null, null, null, null]);
+  });
+
+  it('binds the key to the photo as it is now: a hand retouch after Keep changes it though the kept look did not', async () => {
+    const read = reader([latest('one', H('1'))]);
+    const atExport = (await read(PROJECT, [photo('one')])).get('one');
+    expect(isHash(atExport)).toBe(true);
+    // The kept look's digest is unchanged; only the photo moved on. What an export writes now differs, so must the key.
+    expect((await read(PROJECT, [photo('one', 1)])).get('one')).not.toBe(atExport);
+    expect((await read(PROJECT, [photo('one')])).get('one')).toBe(atExport);
+    expect(atExport).not.toBe(H('1'));
   });
 
   it('gives null to every photo when any row is unreadable, and the default gives null throughout', async () => {
-    expect([...(await reader([latest('one', H('1'))], 1)(PROJECT, ['one'])).values()]).toEqual([null]);
-    expect([...(await NO_EXPORT_CONTENT_KEYS(PROJECT, ['a', 'b'])).values()]).toEqual([null, null]);
+    expect([...(await reader([latest('one', H('1'))], 1)(PROJECT, [photo('one')])).values()]).toEqual([null]);
+    expect([...(await NO_EXPORT_CONTENT_KEYS(PROJECT, [photo('a'), photo('b')])).values()]).toEqual([null, null]);
   });
 });
