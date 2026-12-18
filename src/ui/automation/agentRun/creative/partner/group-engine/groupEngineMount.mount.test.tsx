@@ -2,7 +2,7 @@
 // Mount test (ps-m6-driver): red until the integrator applies mount notes A (AskSetRuntime) and B
 // (AskSetReviewSurface). While a consent repeat governs the set, the set's own "Run with Image Engine…" is not drawn
 // and the group card is, so there is one approval.
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -45,8 +45,8 @@ vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus', ()
 }));
 // The card's own markup is ps-m6-ui's; this test only proves the runtime draws it in place of the set's prompt.
 vi.mock('./GroupEngineCard', () => ({
-  GroupEngineCard: (props: { readonly view: { readonly members: readonly unknown[] } }) =>
-    <div data-testid="group-engine-card">{props.view.members.length}</div>,
+  GroupEngineCard: (props: { readonly view: { readonly members: readonly unknown[] }; readonly onNotNow: () => void }) =>
+    <div data-testid="group-engine-card">{props.view.members.length}<button type="button" onClick={props.onNotNow}>Not Now</button></div>,
 }));
 
 const { AskSetRuntime } = await import('@/ui/automation/agentRun/creative/partner/AskSetRuntime');
@@ -101,6 +101,17 @@ it('a consent repeat draws the group card and not the set\'s own Run with Image 
   await act(async () => { await Promise.resolve(); });
   expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.runEngine })).toBeNull();
   expect(screen.getByTestId('group-engine-card').textContent).toBe('3');
+  expect(made.calls).toEqual([]);
+});
+
+it('after Not Now the set\'s own all-at-once prompt stays hidden for that group: the group card was the one approval', async () => {
+  render(<AskSetRuntime request={{ id: 3, repeat: plan }} actions={null} visible inline engineCost={engineCost} onReply={vi.fn()}
+    bind={vi.fn()} onOpenChange={vi.fn()} onStatusChange={vi.fn()} onScopeLabelChange={vi.fn()} />);
+  await act(async () => { await Promise.resolve(); });
+  fireEvent.click(screen.getByRole('button', { name: 'Not Now' }));
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.queryByTestId('group-engine-card')).toBeNull();
+  expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.runEngine })).toBeNull();
   expect(made.calls).toEqual([]);
 });
 
