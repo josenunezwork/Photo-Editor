@@ -29,10 +29,19 @@ type Availability = 'checking' | 'available' | 'unavailable';
 /** A started automatic step waits for its trial to begin ('start') and then to finish ('finish'). */
 type Awaiting = 'start' | 'finish' | null;
 
-/** Every photo of the project: the dialog's whole-project Apply scope, which hands the person back to the grid. */
-export function proposalRunIds(projectPhotoIds: readonly string[]): readonly string[] {
-  return projectPhotoIds;
+/**
+ * Every photo of the project the person did not leave alone: the dialog's whole-project Apply scope, which hands the
+ * person back to the grid. With no left-alone set, every photo.
+ */
+export function proposalRunIds(projectPhotoIds: readonly string[], leftAlone?: ReadonlySet<string>): readonly string[] {
+  return leftAlone?.size ? projectPhotoIds.filter(id => !leftAlone.has(id)) : projectPhotoIds;
 }
+
+/**
+ * Said when every photo is left alone and the button is pressed. Placeholder words: `ps-m3-ui` owns this sentence and
+ * moves it into `catalogueLookProposalCopy.ts`.
+ */
+export const ALL_PHOTOS_LEFT_ALONE = 'Every photo is left alone. Use the Look on These Too brings some back.';
 
 export interface CatalogueLookProposalHost {
   readonly project: LibraryProject;
@@ -45,6 +54,10 @@ export interface CatalogueLookProposalHost {
    * or the suggestion unmounts. The page pauses its own background photo prep meanwhile, so the two do not share cores.
    */
   readonly onTrying?: (trying: boolean) => void;
+  /** Photos the person left out of this look from the grid; the run, the button's count and every later run skip them. */
+  readonly leftAloneIds?: ReadonlySet<string>;
+  /** Called once the run is submitted, with the saved look's id, so a choice made before the look existed is recorded. */
+  readonly onLookUsed?: (lookMethodId: string) => void;
 }
 
 /** How long the line that names a replaced sample stays. */
@@ -109,7 +122,7 @@ export function smallerSizeChoice(widening: MarginWidening, choices: readonly Lo
  * click, accepts the samples, saves the look and starts it on every photo through the dialog's own Apply.
  * Unmounting cancels whatever is still being tried; nothing is saved or run before the click.
  */
-export function useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying }: CatalogueLookProposalHost) {
+export function useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying, leftAloneIds, onLookUsed }: CatalogueLookProposalHost) {
   const [availability, setAvailability] = useState<Availability>('checking');
   const [view, setView] = useState<ProposalView>('samples');
   const [message, setMessage] = useState<string | null>(null);
@@ -124,8 +137,8 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   const lookSaved = useRef(false);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  const hostCallbacks = useRef({ onStarted, onAvailability, onTrying });
-  hostCallbacks.current = { onStarted, onAvailability, onTrying };
+  const hostCallbacks = useRef({ onStarted, onAvailability, onTrying, onLookUsed, leftAloneIds });
+  hostCallbacks.current = { onStarted, onAvailability, onTrying, onLookUsed, leftAloneIds };
   useEffect(() => () => hostCallbacks.current.onTrying?.(false), []);
 
   useEffect(() => {
@@ -155,13 +168,20 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   const startRun = async (saved: ProjectLookSaved, projectPhotoIds: readonly string[]) => {
     const target = savedLookRunTarget(saved);
     setRunTarget(target);
+    // Read at the moment of the run, so a photo left alone while the look was being saved is still skipped.
+    const runIds = proposalRunIds(projectPhotoIds, hostCallbacks.current.leftAloneIds);
+    if (!runIds.length) {
+      if (live.current) { setMessage(ALL_PHOTOS_LEFT_ALONE); setCommitting(false); }
+      return;
+    }
     // The same call the dialog's Apply makes for its whole-project scope: not a fixed scope, not uncovered photos.
-    const outcome = await applyLook(target, proposalRunIds(projectPhotoIds), { fixedScope: false, applyingUncoveredPhotos: false });
+    const outcome = await applyLook(target, runIds, { fixedScope: false, applyingUncoveredPhotos: false });
     if (!outcome) { if (live.current) setCommitting(false); return; }
     consumeProjectMethodRunStart(project.id, outcome);
     if (outcome.state === 'submitted') {
       // The run carries on if this page has gone; the band and Review find it the way they find a dialog's run.
       rememberClosedProjectMethodRun(project.id, outcome.jobId);
+      hostCallbacks.current.onLookUsed?.(target.version.methodId);
       hostCallbacks.current.onStarted(outcome.jobId);
       return;
     }
@@ -300,8 +320,11 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     chips.adopt({ ...authoring.settings, size: next.size ?? authoring.settings.size,
       margin: next.marginSetByPerson ? next.margin : authoring.settings.margin, background: next.background, shadow: next.shadow });
   };
+  const runCount = proposalRunIds(authoring.projectPhotoIds, leftAloneIds).length;
   const applyToAll = async () => {
     if (!ready) return;
+    // Nothing is saved for a run that would take no photo.
+    if (!runCount) { setMessage(ALL_PHOTOS_LEFT_ALONE); return; }
     setCommitting(true);
     saveStarted.current = false;
     lookSaved.current = false;
@@ -352,7 +375,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     ready,
     committing,
     starting: start?.state === 'reading' ? start : null,
-    runCount: authoring.projectPhotoIds.length,
+    runCount,
     applyToAll,
     handoff,
     chips,
