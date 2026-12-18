@@ -131,7 +131,7 @@ function useProjectExported(project: LibraryProject): boolean {
   const read = () => readProjectDeliveryHeads(project.id, project.createdAt);
   const heads = useSyncExternalStore(subscribeExportSources, read, read);
   const { states } = useProjectPhotoLookSnapshot(project);
-  const { sameContent } = useExportRecord(project);
+  const { sameContent } = useExportRecord(project, project.documents);
   return useMemo(
     () => projectIsExported({ project, documents: project.documents, receipts, heads, lookStates: states, sameContent }),
     [project, receipts, heads, states, sameContent],

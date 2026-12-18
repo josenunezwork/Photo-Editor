@@ -181,7 +181,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     const recordDb = () => import('@/lib/automation/project/record/projectRecordHandle').then(m => m.projectRecord());
     const projectKey = { projectId: targetId, projectCreatedAt: createdAt };
     const tee = teeProjectExport(deps);
-    const contentAtStart = exportContentKeysFromRecord(recordDb)(projectKey, documents.map(ref => ref.id)).catch(() => new Map<string, string | null>());
+    const contentAtStart = exportContentKeysFromRecord(recordDb)(projectKey, documents).catch(() => new Map<string, string | null>());
     const projectPhotoIds = liveProject.documents.map(ref => ref.id);
     // Written now, or held for an archive saved later (several presets in one ZIP); built now either way.
     const record = (write: () => void, receipt?: ProjectExportReceipt) => { if (recordHold) recordHold.hold(write, receipt); else write(); };
