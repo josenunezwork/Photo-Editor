@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { notCheckedOf, VERIFIER_CATALOGUE, type ResultEvidenceV1 } from '@/lib/automation/project/record';
 import { testEvidence, testVerifier } from '@/lib/automation/project/record/recordTestFixtures';
+import { GHOST, RESERVE_LABEL, SECTION_HEADING } from '@/ui/projects/projectButtonStyles';
 import { NotLookedAfter, RunSummary, type RunDetailsInput } from './RunDetails';
 
 afterEach(cleanup);
@@ -85,6 +86,36 @@ describe('NotLookedAfter', () => {
     await userEvent.click(less);
     expect(screen.queryAllByRole('listitem')).toHaveLength(0);
     expect(screen.getByText(/and 16 more$/)).toBeTruthy();
+  });
+
+  it('fades in only the names Show adds, and holds the button at the wider label\'s width', async () => {
+    render(<NotLookedAfter input={input()} />);
+    const button = () => document.querySelector<HTMLButtonElement>('[data-run-details-show]')!;
+    const label = () => button().querySelector<HTMLElement>('span')!;
+    // The shared ghost and nothing else: no margin of its own pulls it out of the row.
+    expect(button().className).toBe(GHOST);
+    expect(label().className).toBe(RESERVE_LABEL);
+    expect(label().dataset.reserve).toBe('Show Less');
+    expect(document.querySelector('.mo-reveal')).toBeNull();
+
+    await userEvent.click(button());
+    const items = screen.getAllByRole('listitem');
+    expect(items.map(item => item.classList.contains('mo-reveal'))).toEqual(ALL_19.map((_, index) => index >= 3));
+    expect(items.every(item => item.classList.contains('inline'))).toBe(true);
+    expect(button().className).toBe(GHOST);
+    expect(label().dataset.reserve).toBe('Show');
+    expect(button().textContent).toBe('Show Less');
+  });
+
+  it('sets both headings in the page\'s one section heading', () => {
+    render(<><RunSummary input={input()} /><NotLookedAfter input={input()} /></>);
+    expect(screen.getAllByRole('heading', { level: 3 }).map(heading => heading.className)).toEqual([`mb-1 ${SECTION_HEADING}`, `mb-1 ${SECTION_HEADING}`]);
+  });
+
+  it('adds no arriving name to a list short enough to show whole', () => {
+    render(<NotLookedAfter input={input({ evidence: rows(4, { notChecked: ['tone-shifted', 'shadow-wrong'] }) })} />);
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    expect(document.querySelector('.mo-reveal')).toBeNull();
   });
 
   it('is reached and worked by keyboard alone, and the button keeps focus', async () => {
