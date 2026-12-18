@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -30,8 +30,16 @@ export function AskSetRuntime(props: {
   readonly onScopeLabelChange: (label: string) => void;
 }) {
   const controller = useAskSetController({ actions: props.actions, onReply: props.onReply, getReplyHandler: props.getReplyHandler });
-  const { startSetDraft, retire } = controller;
-  useEffect(() => { void startSetDraft(props.request.intent, undefined, props.request.onReply); }, [props.request, startSetDraft]);
+  const { startSetDraft, repeatKeptFix, retire } = controller;
+  // Each request starts once: a repeat drafts (or queues for the engine) only on the person's one press.
+  const started = useRef<AskSetRequest | null>(null);
+  const { request } = props;
+  useEffect(() => {
+    if (started.current === request) return;
+    started.current = request;
+    if (request.repeat) void repeatKeptFix(request.repeat, request.onReply);
+    else void startSetDraft(request.intent, undefined, request.onReply);
+  }, [request, repeatKeptFix, startSetDraft]);
   const effectiveScopeId = useEffectiveAskProjectScopeId();
   const hubAskTransient = useAgentWorkspaceStore(state => state.hubAskTransientLeaseCount > 0);
   const isolated = useEditorStore(state => state.automationDocumentIsolationActive);

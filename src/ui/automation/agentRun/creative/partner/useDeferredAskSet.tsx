@@ -2,13 +2,16 @@ import { Suspense, useCallback, useRef, useState } from 'react';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 import type { AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import type { AskSetReplyHandler } from './askSetReplies';
 import type { useAskSetController } from './useAskSetController';
 
 const AskSetRuntime = retryableSurface(async () => ({ default: (await import('./AskSetRuntime')).AskSetRuntime }), 'Set Review', 'inline');
 type Controller = ReturnType<typeof useAskSetController>;
-export interface AskSetRequest { readonly id: number; readonly intent: AskSetCompiledIntent; readonly onReply?: AskSetReplyHandler }
+/** A set from Ask's words (`intent`), or Ask's after-Keep repeat on a project's held photos (`repeat`). */
+export type AskSetRequest = { readonly id: number; readonly onReply?: AskSetReplyHandler }
+  & ({ readonly intent: AskSetCompiledIntent; readonly repeat?: never } | { readonly repeat: AskProjectRepeatPlan; readonly intent?: never });
 
 /** Ordinary Ask owns only an inert door; the controller and photo pipeline mount on a set request. */
 export function useDeferredAskSet(options: {
@@ -33,12 +36,19 @@ export function useDeferredAskSet(options: {
     setScopeLabel(null);
     setRequest(previous => ({ id: (previous?.id ?? 0) + 1, intent, onReply }));
   }, []);
+  /** The person pressed the repeat offer under a kept project photo; an engine plan still waits at the set's own prompt. */
+  const repeatKeptFix = useCallback((plan: AskProjectRepeatPlan) => {
+    setState({ open: true, onGrid: false });
+    setProgress(null);
+    setScopeLabel(null);
+    setRequest(previous => ({ id: (previous?.id ?? 0) + 1, repeat: plan }));
+  }, []);
   const handleFollowUp = useCallback(async (text: string, onAccepted?: () => AskSetReplyHandler | void) =>
     controllerRef.current?.handleFollowUp(text, onAccepted) ?? false, []);
   const bind = useCallback((controller: Controller | null) => { controllerRef.current = controller; }, []);
   return {
     askSet: { view: { open, onGrid }, status: progress?.status ?? null, preparing: progress?.preparing ?? false, scopeLabel,
-      startSetDraft, handleFollowUp, close: () => controllerRef.current?.close() },
+      startSetDraft, repeatKeptFix, handleFollowUp, close: () => controllerRef.current?.close() },
     surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={onOpenChange} onStatusChange={onStatusChange} onScopeLabelChange={setScopeLabel} /></Suspense> : null,
   };
 }

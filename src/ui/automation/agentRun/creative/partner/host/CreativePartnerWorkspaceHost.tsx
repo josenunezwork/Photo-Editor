@@ -33,6 +33,7 @@ import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
 import { askConversationNote } from '@/ui/automation/agentRun/creative/partner/AskProjectNextStep';
+import type { AskProjectKeptRequest } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
 import { AskDocumentWorkspace, type AskDocumentPort, type AskDocumentPrepareOptions, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, askWholePhotoOperations, bindAskPhotoLook, formatAskOperationsAsWords, askKeepReceipt, isAskKeepCommand, readAskEarlierKeep, recordAskKeepCommand, rememberAskKeepReceipt, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
@@ -618,6 +619,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [engineOpenRequest, setEngineOpenRequest] = useState<Readonly<{ id: number; goal: string; localUpscale?: true; localFrameCapture?: GeneralImageCapture }> | null>(null);
   const [engineContinueRequest, setEngineContinueRequest] = useState<Readonly<{ id: number; goal: string; send?: false }> | null>(null);
   const [engineKeepState, setEngineKeepState] = useState<Readonly<{ continuable: boolean }> | null>(null);
+  // The newest Keep's words on its photo, for the repeat offer under a kept project photo (askConversationNote).
+  const [keptRepeat, setKeptRepeat] = useState<Readonly<{ documentId: string; request: AskProjectKeptRequest }> | null>(null);
   const localFrameAttempt = useRef<AbortController | null>(null);
   useEffect(() => () => localFrameAttempt.current?.abort(), []);
   const [seriesRuntime, setSeriesRuntime] = useState<CreativePartnerSeriesRuntimeV1 | null>(null);
@@ -2646,7 +2649,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         }
         setEngineKeepState(null);
         keptUndo.admitCommand(outcome.historyCommand, keptDocument.activeLayerId, { restorable, requests: keptRequests });
+        const keptWords = (lookName || keptRequests.join(', ')).trim();
+        setKeptRepeat(keptWords ? { documentId: keptDocument.id, request: { words: keptWords, madeBy: 'device', markedArea: requiresMarkedArea } } : null);
       } else {
+        setKeptRepeat(null);
         keptUndo.retire();
       }
       const nativeEffects = live.readKeptLookEffects?.() ?? undefined;
@@ -2816,6 +2822,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         slots={{ conversationNote: askConversationNote({
           savedNote: currentDocumentId && !projectWorkspace?.thread && (photoStorageFailed || messages.length > 0 && keptUndo.available && !undone) ? <p data-ask-conversation-note="true" className={photoStorageFailed ? 'mt-2 text-[11px] text-secondary' : 'mt-1 px-1 text-[11px] leading-4 text-muted'}>{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null,
           documentId: currentDocumentId, kept: keptUndo.available, undone, onLeave: () => { askSet.close(); onClose?.(); },
+          keptRequest: keptRepeat && keptRepeat.documentId === currentDocumentId ? keptRepeat.request : null,
+          onRepeat: askSet.repeatKeptFix, perPhotoCostMicros: engineSetup?.allowImageServices ? null : estimate.costMicros,
         }),
           project: projectWorkspace?.controls, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: generalImageTasksAvailable && !engineNeedsReconnect && !(generalImageOpen && localUpscaleOpen) && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus compact={generalImageOpen} setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text, 'person'); }} /> : null,
@@ -2824,6 +2832,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={input => onInput(input)} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <details data-general-image-engine="absent" className="group mb-2 text-[11px] leading-4 text-muted"><summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-1 rounded [&::-webkit-details-marker]:hidden"><svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round" strokeLinejoin="round" className="shrink-0 transition-transform duration-[var(--mo-exit)] ease-pro group-open:rotate-90 motion-reduce:transition-none"><path d="M6 3.75L10.25 8L6 12.25" /></svg>{ASK_THREAD_COPY.engineAbsentSummary}</summary><p className="mt-1">{COPY.engineAbsent}</p></details> : null}{generalImageTasksAvailable ? <GeneralImageThreadContext.Provider value={engineThreadSeat}><GeneralImageTaskEntry onExportKept={exportEngineKept} exportKeptEnabled={engineExportCommandEnabled && !askOwnKeptRow} onKept={result => {
             const admitted = keptUndo.admit(result.before, result.layerId);
             setEngineKeepState(admitted ? { continuable: !result.upscale } : null);
+            setKeptRepeat(admitted && result.request && currentDocumentId ? { documentId: currentDocumentId, request: { ...result.request, madeBy: 'engine' } } : null);
             setUndone(false);
             changeDraft({ text: '', context: null });
           }} renderQuickVersion={renderQuickVersion} initialGoal={connectionGoal ?? draft.text} continueRequest={engineContinueRequest} undoAnswered={undone} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId && project.deletedAt === undefined) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name, createdAt }) => ({ id, name, createdAt }))} onOpenChange={changeGeneralImageOpen} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /></GeneralImageThreadContext.Provider> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">

@@ -1320,8 +1320,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         if (finishWith && admitted && useEditorStore.getState().document?.id === beforeDocumentId) {
           useEditorStore.getState().setActiveTool(finishWith);
         }
+        const keptGoal = state.view?.goal.trim() ?? '';
         if (onComplete && !activeCollectionHandoff) onComplete({
-          outcome: 'kept', before: historyBefore, layerId: publication.layerId, ...(targetCandidate.upscale ? { upscale: true } : {}),
+          outcome: 'kept', before: historyBefore, layerId: publication.layerId, ...(targetCandidate.upscale ? { upscale: true } : keptGoal ? {
+            request: { words: stripAskPointerNoteV1(keptGoal), markedArea: stripAskPointerNoteV1(keptGoal) !== keptGoal || (state.view?.regions?.length ?? 0) > 0 },
+          } : {}),
         });
       }
     }

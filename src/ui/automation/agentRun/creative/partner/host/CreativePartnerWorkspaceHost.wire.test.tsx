@@ -251,6 +251,19 @@ describe('Undo of a Keep has its Redo twin, Keep again', () => {
   });
 });
 
+describe('a kept fix reaches the repeat offer under a kept project photo', () => {
+  it('after a device Keep, the conversation note carries the kept words and a repeat that goes to the set', async () => {
+    const turn = await draftedTurn();
+    await act(async () => { await effects.props!.onKeep(turn.checked.publicationReview!); });
+    await waitFor(() => expect((effects.props!.keptUndo as { available: boolean } | null | undefined)?.available).toBe(true));
+    // The note is a fragment: [saved note, AskProjectNextStep]. Its props are what the offer is drawn from.
+    const note = effects.props!.slots?.conversationNote as React.ReactElement<{ children: React.ReactNode[] }>;
+    const step = note.props.children[1] as React.ReactElement<{ keptRequest?: unknown; onRepeat?: unknown }>;
+    expect(step.props.keptRequest).toEqual({ words: expect.stringMatching(/\S/u), madeBy: 'device', markedArea: expect.any(Boolean) });
+    expect(step.props.onRepeat).toBeTypeOf('function');
+  });
+});
+
 describe('a discarded draft can come back', () => {
   const hooks = () => ({ onBringBack: (effects.props as AskExperienceHostProps | null)?.discardedDraft?.onBringBack as (() => string | null) | undefined });
 
