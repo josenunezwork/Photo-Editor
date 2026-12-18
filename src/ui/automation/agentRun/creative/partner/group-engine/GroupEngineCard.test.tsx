@@ -170,6 +170,21 @@ describe('GroupEngineCard: the offer', () => {
   });
 });
 
+describe('GroupEngineCard: the words are fixed', () => {
+  // Pinned from the card before any mark or motion was added: this card is the approval to send photos and spend
+  // money, so finish work around it must leave every word where it was.
+  it.each<[string, Partial<GroupEngineCardView>, string]>([
+    ['approve', {}, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $1.40 for all 12.You see the first one before the rest.Try It on 12Not Now'],
+    ['approve, one photo', { members: members(1) }, 'Try the same on this photo?“remove the price sticker”Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $1.40.Try ItNot Now'],
+    ['connect first', { recipients: null }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesOpen the image engine to see who receives these and the most it can cost.Review in Image Engine…Not Now'],
+    ['too many', { refusal: 'too-many-members' }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesMore than 256 photos. Leave some out first.Not Now'],
+    ['cannot send', { refusal: 'no-words' }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesThese photos can’t be sent together as they are. Nothing was sent.Not Now'],
+  ])('the offer card reads the same, byte for byte: %s', (_, overrides, text) => {
+    mount(makeView(overrides));
+    expect(screen.getByRole('group').textContent).toBe(text);
+  });
+});
+
 describe('GroupEngineCard: the first one, then the rest', () => {
   it('says which photo is being worked on, and Stop is the person’s stop', () => {
     const { handlers } = mount(makeView({ phase: 'first-sending', notSent: 11 }));
