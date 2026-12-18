@@ -3,11 +3,10 @@ import type { AskMessage } from './askPresentationTypes';
 import { AskTurnAgain } from './AskTurnActions';
 import { AskTurnMark, showHistoryPanel } from './AskTurnGlyph';
 import { askKeepDropped, askTurnKey, type AskKeepStanding } from './askTurnFate';
-import { ASK_STEP_COPY } from './askStepCopy';
+import { ASK_REFINE_TURN_WORDS, ASK_STEP_COPY } from './askStepCopy';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { askFoldSteps, askTurnSummary, askTurnWords, formatAskReplySentence, type AskStepSummary, type AskStepTone, type AskTurnMessage } from './askTurnSummary';
 import { isAskRestoredTurn } from './host/askDocumentConversations';
-import { ASK_REFINE_ROW_COPY } from './askRefineRowCopy';
 
 /** Reuse of an opened row's words: More Options' Use as Draft path (or its review path), with that path's refusals. */
 export interface AskStepAgain {
@@ -117,7 +116,7 @@ export interface AskStepStackProps {
 /** Less or More from the refine row: the same change at another amount, not a change of its own. */
 function isAskRefineTurn(turn: AskMessage): boolean {
   const words = turn.text.trim();
-  return turn.role === 'user' && (words === ASK_REFINE_ROW_COPY.moreText || words === ASK_REFINE_ROW_COPY.lessText);
+  return turn.role === 'user' && (words === ASK_REFINE_TURN_WORDS.more || words === ASK_REFINE_TURN_WORDS.less);
 }
 
 /**

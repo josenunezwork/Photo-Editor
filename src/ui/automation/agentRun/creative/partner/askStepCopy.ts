@@ -1,5 +1,12 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
+/**
+ * The words the refine row's Less and More send. They live here, in the step stack's own copy, because the stack reads
+ * them to fold a refined step and the refine row's copy loads later behind its lazy seat (importing it would tie the
+ * two chunks in a cycle).
+ */
+export const ASK_REFINE_TURN_WORDS = Object.freeze({ less: 'A bit less', more: 'A bit more' });
+
 /** Words of Ask's step stack ("On this photo"), its opened rows, and the prompt row that waits on the person. */
 export const ASK_STEP_COPY = {
   /** Heads the stack once it holds a kept step, so the list reads as what is on the photo. */

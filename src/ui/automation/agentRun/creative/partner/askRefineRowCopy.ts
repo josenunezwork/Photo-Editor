@@ -1,4 +1,5 @@
 import { countNoun } from '@/lib/shell/copyFormat';
+import { ASK_REFINE_TURN_WORDS } from './askStepCopy';
 
 /** Collapses internal whitespace and strips trailing full stops or exclamation marks for short chip labels. */
 function cleanChipFragment(text: string): string {
@@ -14,9 +15,9 @@ function stripLeadingPrefix(text: string, prefix: RegExp): string {
 export const ASK_REFINE_ROW_COPY = Object.freeze({
   group: 'Refine this draft',
   less: 'Less',
-  lessText: 'A bit less',
+  lessText: ASK_REFINE_TURN_WORDS.less,
   more: 'More',
-  moreText: 'A bit more',
+  moreText: ASK_REFINE_TURN_WORDS.more,
   onlyHere: 'Only here',
   onlyHereHint: 'Click what should change',
   tryAgain: 'Try again',
