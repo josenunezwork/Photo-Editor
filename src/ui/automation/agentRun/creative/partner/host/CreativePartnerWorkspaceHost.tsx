@@ -43,7 +43,7 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { askCanReviewKeep } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { keptAskLook, type KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
-import { ASK_SET_COPY, ASK_SET_HEADER_COPY, ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { ASK_SET_HEADER_COPY, ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { isMatchPhotoToOthersRequest, readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/partner/askSetContext';
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
@@ -101,7 +101,7 @@ import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { isAssignmentStageActiveV1 } from '@/automationRuntime/creativePartner/assignmentScheduling';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
-import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_MENU_ROW_NOTE_CLASS, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CONTROL_CLASS, ASK_MENU_ROW_NOTE_CLASS, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { askCompoundHandoffs, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskInputMeta, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
@@ -542,7 +542,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const peek = useAgentWorkspacePeek();
   const askIds = useId();
   const setLook = askSetLook.look;
-  const setLookReasonId = `${askIds}-set-look-reason`;
   const [session, setSession] = useState<CreativePartnerCanvasSessionV1 | null>(null);
   const sessionRef = useRef<CreativePartnerCanvasSessionV1 | null>(null);
   const admittedDocument = useRef<Document | null>(null);
@@ -2759,6 +2758,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen && !engineNeedsReconnect && connection.phase === 'connected' ? text => openEngine(text) : undefined}
         onKeep={async review => { await keepPhotoDraft(review); }}
         onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision ? askSetLook.open : undefined}
+        onApplyLookFromOptions={setLook ? askSetLook.open : undefined}
         photo={photoPorts}
         keptUndo={askKeptUndoAvailable || undone ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
         onEngineFollowUp={generalImageOpen && engineLiveTurn ? text => engineLiveTurn.queue(text) : undefined}
@@ -2840,7 +2840,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             onUseWrittenIntentionAsDraft={useWrittenIntentionAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
             onOpenQuestions={openQuestions.observe}
             onReturnToConversation={() => navigateBody('conversation')} /></Suspense></> : undefined, sourceActions: session ? <Suspense fallback={null}><ProtectedAreaControls controls={session.protection} /></Suspense> : undefined,
-        optionActions: <>{setLook ? <AskOptionAction onAction={askSetLook.open}>{ASK_SET_COPY.action}</AskOptionAction> : <div className="grid" data-ask-option-row="set-look"><button type="button" className={ASK_MENU_ROW_CLASS} disabled aria-describedby={`${setLookReasonId}`} title={ASK_SET_COPY.unavailable}>{ASK_SET_COPY.action}</button><p id={setLookReasonId} className={ASK_MENU_ROW_NOTE_CLASS}>{ASK_SET_COPY.unavailable}</p></div>}{session ? <ReviewedAreasLauncher
+        // Apply to Other Photos is More Options' own row (onApplyLookFromOptions); a second one here repeated it.
+        optionActions: <>{session ? <ReviewedAreasLauncher
           session={session} view={view} foreground={active && !peekRequested && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
           presentation={presentation} observer={reviewedAreasObserver} onInput={onInput} /> : null}{session && <Suspense fallback={null}><DemonstrationHistoryPanel controller={session.demonstration}
           foreground={demonstrationForeground}

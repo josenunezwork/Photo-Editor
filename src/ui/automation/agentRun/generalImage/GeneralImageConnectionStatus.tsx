@@ -66,7 +66,7 @@ export function GeneralImageConnectionStatus({
   const placeholder = <p data-engine-door-placeholder="true" className="text-[12px] leading-5 text-secondary">{ENGINE_CONNECTION_STATES[engineConnectionState(state, working || state.working === true)].sentence}</p>;
   const body = <EngineDoorSeat fallback={placeholder} working={working} onConnected={onConnected} methodStatus={methodStatus} statusRef={statusRef} recheckOnFocus={monitoring}
     onUseOnDevice={onUseOnDevice ? () => { setOpen(false); onUseOnDevice(); } : undefined}
-    onDismiss={header ? undefined : onDismiss} onDone={header ? () => setOpen(false) : undefined} />;
+    onDismiss={header ? undefined : onDismiss} onDone={header ? () => setOpen(false) : undefined} commandOnAsk={header || undefined} />;
 
   if (!compact && !header) return variant === 'project' ? body : <div className="px-3 py-1">{body}</div>;
 

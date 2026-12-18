@@ -75,14 +75,12 @@ it('opens the engine’s door from the header chip, not the menu', async () => {
   expect(screen.queryByText('npm run engine')).toBeNull();
 });
 
-it('without the engine’s door, Engine… shows the engine’s status in place, and only when asked', () => {
+it('without the engine’s door, Engine… opens the engine’s status as its own popover, never inside the menu', () => {
   useEditorStore.setState({ experienceMode: 'essentials' });
   render(<AskExperience {...props({ onOpenEngineDoor: undefined })} />);
   const menu = openMenu();
   expect(menu.textContent).not.toContain('npm run engine');
-  const engine = within(menu).getByRole('button', { name: ASK_OFFER_COPY.engine });
-  expect(engine.getAttribute('aria-expanded')).toBe('false');
-  fireEvent.click(engine);
-  expect(engine.getAttribute('aria-expanded')).toBe('true');
-  expect(menu.textContent).toContain('npm run engine');
+  fireEvent.click(within(menu).getByRole('button', { name: ASK_OFFER_COPY.engine }));
+  expect(menu.textContent).not.toContain('npm run engine');
+  expect(document.querySelector('[data-ask-engine-door]')!.textContent).toContain('npm run engine');
 });

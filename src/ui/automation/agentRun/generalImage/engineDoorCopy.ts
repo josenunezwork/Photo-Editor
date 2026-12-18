@@ -4,7 +4,10 @@
  */
 export const ENGINE_CHECK_MIN_MS = 400;
 
-/** The words of the engine door (EngineDoor.tsx): one headline, one sentence and one button for each engine state. */
+/**
+ * The words of the engine door (EngineDoor.tsx): one headline, one sentence and one button for each engine state. Every
+ * sentence names "the image engine"; the short "Engine …" is only the door's title and headline.
+ */
 export const ENGINE_DOOR_COPY = Object.freeze({
   title: 'Engine',
   /** The one row a menu or a refusal shows to open the door. */
@@ -25,8 +28,8 @@ export const ENGINE_DOOR_COPY = Object.freeze({
   }),
   sentence: Object.freeze({
     checking: 'Looking for the image engine on this computer.',
-    offDesktop: 'The engine is off.',
-    offBrowser: 'The engine runs on this computer. Start it once, and it connects by itself.',
+    offDesktop: 'The image engine is off.',
+    offBrowser: 'The image engine runs on this computer. Start it once, and it connects by itself.',
     found: 'The image engine is running on this computer. Connect to use it here.',
     pageRefusedBrowser: 'The image engine doesn’t accept this page yet. Restart it with this page’s address.',
     linkRequiredBrowser: 'The image engine needs a fresh start to connect to this page.',
@@ -40,7 +43,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     reconnect: 'The connection to the image engine was lost. Reconnect to carry on.',
     reconnecting: 'Reconnecting to the image engine…',
     methodUnavailable: 'The image engine’s planner can’t set up your look.',
-    replay: 'The engine replays recorded results without generating images.',
+    replay: 'The image engine replays recorded results without generating images.',
     ready: 'The image engine is ready.',
   }),
   action: Object.freeze({
@@ -48,6 +51,8 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     copyStart: 'Copy Start Command',
     copyRestart: 'Copy Restart Command',
     copyCheck: 'Copy Check Command',
+    /** Shows the Terminal command beside a copy button; the door shows it unasked only when copying fails. */
+    showCommand: 'Show Command',
     /** The pairing button's existing words. */
     connect: 'Connect Engine',
     reconnect: 'Reconnect',
@@ -58,7 +63,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     done: 'Done',
   }),
   /** The line under the button once a start command is copied; the door re-checks after a moment and on focus. */
-  waiting: 'Waiting for the engine…',
+  waiting: 'Waiting for the image engine…',
   /** Said with the drawn tick when the engine connects while the door waits; the door closes itself after a moment. */
   connected: 'Engine on',
   planner: (name: string) => `Planner: ${name}`,
@@ -70,6 +75,6 @@ export const ENGINE_DOOR_COPY = Object.freeze({
   /** The engine address field, kept only inside a fix state of the door. */
   address: 'Engine Address',
   /** Always below a rule, whatever the state: what Ask does without the engine. */
-  withoutEngine: 'Without the engine, Ask still edits on this device: colour, light, crop, white or blurred backgrounds.',
+  withoutEngine: 'Without the image engine, Ask still edits on this device: colour, light, crop, white or blurred backgrounds.',
   close: 'Close',
 });

@@ -62,6 +62,7 @@ import { ChevronRight } from 'lucide-react';
 import { ASK_HEADER_ICON_CLASS, AskHeader, AskHeaderOptions } from './AskHeader';
 import { AskEngineChip } from './AskEngineChip';
 import { AskOptionAction, AskOptionsCloseContext, playAskOptionsEntry, useAskOptionsDismissal } from './askOptionsClose';
+import { AskEngineDoorPopover } from './AskEngineDoorPopover';
 import { AskLatestRequestGlyph, AskMarkAreaGlyph, AskOptionsGlyph } from './askOptionGlyphs';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askRequestParts } from './askRequestParts';
@@ -151,8 +152,10 @@ export function AskExperience(props: AskExperienceProps) {
   // Counts the person's sends from this box (and starting points); an engine reply opens the engine once per send.
   const [sendCount, setSendCount] = useState(0);
   const [optionsOpen, setOptionsOpen] = useState(false);
-  // Without the engine's door from the host, Engine… shows the host's engine status in place (closed with the menu).
-  const [engineDetailsOpen, setEngineDetailsOpen] = useState(false);
+  // Without the engine's door from the host, Engine… opens the host's engine status as its own popover under More
+  // Options (AskEngineDoorPopover); the menu closes, so it never expands a door inside it.
+  const [engineDoorOpen, setEngineDoorOpen] = useState(false);
+  const engineDoorPopover = useRef(false);
   const optionsRef = useRef<HTMLDetailsElement | null>(null);
   const optionsSummaryRef = useRef<HTMLElement | null>(null);
   // Closes More Options after an option starts something outside it. Focus inside the closing content would be
@@ -172,8 +175,12 @@ export function AskExperience(props: AskExperienceProps) {
   const openEngineOptions = useCallback(() => {
     const options = optionsRef.current;
     if (!options) return;
+    if (engineDoorPopover.current) {
+      if (options.open) { options.open = false; setOptionsOpen(false); }
+      setEngineDoorOpen(true);
+      return;
+    }
     if (!options.open) { options.open = true; setOptionsOpen(true); }
-    setEngineDetailsOpen(true);
     requestAnimationFrame(() => { options.querySelector('[data-ask-option-row="engine"], [data-ask-option-group="engine"]')?.scrollIntoView({ block: 'nearest' }); });
   }, []);
   // The options are a popover now (E1-4): a press outside it closes it, as Escape does. A press inside the `Select`'s
@@ -1225,7 +1232,12 @@ export function AskExperience(props: AskExperienceProps) {
   // The engine entry stays mounted in one place (it owns the open task). It is shown while More Options is open, while
   // its task owns the body, or as the answer to a request the quick edits cannot serve when no engine is offered (its
   // one line says how to start one). With an engine offered or connected the answer is the engine reply instead.
-  const engineEntryShown = taskWorkspaceActive || optionsOpen || props.engineNeedsReconnect
+  const engineStatusFallback = !onOpenEngineDoor && !taskWorkspaceActive && !nativeSpotRequest && Boolean(slots?.engineStatus);
+  engineDoorPopover.current = engineStatusFallback;
+  // More Options shows the entry only when the menu has no Engine… row of its own; with one, an entry in the thread
+  // while the menu is open was a second, stray way in.
+  const menuOwnsEngine = Boolean(onOpenEngineDoor) || engineStatusFallback;
+  const engineEntryShown = taskWorkspaceActive || optionsOpen && !menuOwnsEngine || props.engineNeedsReconnect
     || !props.engineSetupOpen && enginePrompt.kind === 'none' && onConnectEngine === undefined && !subjectBackgroundFailure && !engineReply && !hasTools && !currentRequestDrafted && (sentOnce || !simplifiedEmpty) && onDeviceCannot;
   // The engine entry owns the open task, so it is mounted once, as a portal into one node that never changes, and only
   // that node moves: to the entry's place in the body, or, while the task is open, into the Now turn's last row. The
@@ -1476,9 +1488,9 @@ export function AskExperience(props: AskExperienceProps) {
   // demonstration, which is a decision that waits there; held protection prompts stay in view as before.
   const reuseShown = !setReviewOpen && (props.subjectBackgroundDraft && slots?.sourceActions || !simplifiedEmpty && slots?.optionActions) ? true : false;
   const reuseHidden = essentials && !demonstrationPending && !(props.subjectBackgroundDraft && slots?.sourceActions);
-  const engineStatusFallback = !onOpenEngineDoor && !taskWorkspaceActive && !nativeSpotRequest && Boolean(slots?.engineStatus);
   const proEngineShown = !essentials && (Boolean(slots?.legacySwitch) || Boolean(slots?.advanced));
   const optionsDismissal = useAskOptionsDismissal(closeOptions);
+  const applyFromOptions = props.onApplyToOtherPhotos ?? props.onApplyLookFromOptions;
   const optionsDisclosure = <>
   {/* Ask's one disclosure (UX10 A1, A2), a popover under its icon in the header since E1-4: the view switcher and
       involvement, then the launchers a person reaches for, then the older workspace. It is no longer in the composer
@@ -1487,7 +1499,7 @@ export function AskExperience(props: AskExperienceProps) {
       its state. */}
   <details ref={optionsRef} data-ask-advanced="true" data-ask-header-options="true"
     onKeyDown={optionsDismissal.onKeyDown} onKeyDownCapture={optionsDismissal.onKeyDownCapture} onPointerDownCapture={optionsDismissal.onPointerDownCapture}
-    onToggle={event => { setOptionsOpen(event.currentTarget.open); if (!event.currentTarget.open) setEngineDetailsOpen(false); playAskOptionsEntry(event.currentTarget); }}>
+    onToggle={event => { setOptionsOpen(event.currentTarget.open); playAskOptionsEntry(event.currentTarget); }}>
     <summary ref={optionsSummaryRef} className={`${ASK_HEADER_ICON_CLASS} list-none [&::-webkit-details-marker]:hidden [details[data-ask-advanced][open]_&]:bg-accent-surface [details[data-ask-advanced][open]_&]:text-primary`} title={ASK_COPY.moreOptions}>
       <AskOptionsGlyph open={optionsOpen} /><span className="sr-only">{ASK_COPY.moreOptions}</span>
     </summary>
@@ -1501,15 +1513,10 @@ export function AskExperience(props: AskExperienceProps) {
         bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} />}
       <div data-ask-option-group="essentials" className="grid gap-0.5">
         {props.onStartFresh ? <AskOptionAction onAction={props.onStartFresh}>{ASK_OFFER_COPY.startFresh}</AskOptionAction> : null}
-        {props.onApplyToOtherPhotos ? <AskOptionAction onAction={props.onApplyToOtherPhotos}>{ASK_OFFER_COPY.applyToOthers}</AskOptionAction>
+        {applyFromOptions ? <AskOptionAction onAction={applyFromOptions}>{ASK_OFFER_COPY.applyToOthers}</AskOptionAction>
           : <button type="button" className={ASK_MENU_ROW_CLASS} aria-disabled="true" title={ASK_SET_COPY.unavailable}>{ASK_OFFER_COPY.applyToOthers}</button>}
         {onOpenEngineDoor ? <span data-ask-option-row="engine" className="contents"><AskOptionAction onAction={onOpenEngineDoor}>{ASK_OFFER_COPY.engine}</AskOptionAction></span>
-          : engineStatusFallback ? <div data-ask-option-row="engine" className="grid gap-1">
-            <button type="button" className={ASK_MENU_ROW_CLASS} aria-expanded={engineDetailsOpen} aria-controls={`${id}-engine-details`}
-              onClick={() => setEngineDetailsOpen(open => !open)}>{ASK_OFFER_COPY.engine}</button>
-            <div id={`${id}-engine-details`} hidden={!engineDetailsOpen} className={engineDetailsOpen ? 'grid gap-1 px-2' : 'hidden'}>
-              {engineDetailsOpen && optionsOpen ? slots?.engineStatus : null}</div>
-          </div> : null}
+          : engineStatusFallback ? <span data-ask-option-row="engine" className="contents"><AskOptionAction onAction={openEngineOptions}>{ASK_OFFER_COPY.engine}</AskOptionAction></span> : null}
       </div>
       {/* ASKTOUR: three labelled groups of menu rows: what acts on this request, what reuses it, and the engine. */}
       {requestActionsShown || requestToolsShown ? <section role="group" aria-labelledby={`${id}-options-request`} data-ask-option-group="request" className={ASK_OPTION_GROUP_CLASS}>
@@ -1524,8 +1531,9 @@ export function AskExperience(props: AskExperienceProps) {
         } : undefined}
         requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`} /> : null}
       </section> : null}
-      {reuseShown ? <section role="group" aria-labelledby={`${id}-options-reuse`} data-ask-option-group="reuse" hidden={reuseHidden} className={ASK_OPTION_GROUP_CLASS}>
-        <p id={`${id}-options-reuse`} className={ASK_OPTION_GROUP_LABEL_CLASS}>{ASK_COPY.optionGroups.reuse}</p>
+      {/* The reuse launchers follow the three rows without a heading of their own: a "Reuse" title over them read as a
+          second menu. The group keeps its name for assistive technology. */}
+      {reuseShown ? <section role="group" aria-label={ASK_COPY.optionGroups.reuse} data-ask-option-group="reuse" hidden={reuseHidden} className={ASK_OPTION_GROUP_CLASS}>
         {!setReviewOpen && props.subjectBackgroundDraft ? slots?.sourceActions : null}
         {!setReviewOpen && !simplifiedEmpty ? slots?.optionActions : null}
       </section> : null}
@@ -1543,6 +1551,7 @@ export function AskExperience(props: AskExperienceProps) {
       </div>
       </AskOptionsCloseContext.Provider>
     </details>
+    {engineStatusFallback ? <AskEngineDoorPopover open={engineDoorOpen} anchor={optionsSummaryRef} onClose={() => setEngineDoorOpen(false)}>{slots?.engineStatus}</AskEngineDoorPopover> : null}
   </>;
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} onKeyDown={onAskKeyDown}
     shareDocumentShortcuts={!taskWorkspaceActive && !liveDraftActive && !showProgressive && !setReviewOpen}

@@ -246,6 +246,11 @@ export interface AskExperienceProps {
   readonly photo?: AskPhotoPorts;
   /** MAGIC1 A1: Undo of the one History command the last Keep added, while it is the newest. */
   readonly onApplyToOtherPhotos?: () => void;
+  /**
+   * More Options' one Apply to Other Photos row while a kept look exists, wherever the person is (the Next row after Keep
+   * uses `onApplyToOtherPhotos`, which holds only on the photo just kept).
+   */
+  readonly onApplyLookFromOptions?: () => void;
   readonly keptUndo?: Readonly<{ available: boolean; onUndo: () => void; /** That Undo ran; Ask says so once. */ undone?: boolean;
     /** Redo of the same History step while it waits in Redo; absent, no step row offers Redo. */ onRedo?: (() => void) | null }> | null;
 }

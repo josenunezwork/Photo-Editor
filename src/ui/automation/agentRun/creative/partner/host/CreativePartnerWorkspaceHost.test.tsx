@@ -43,6 +43,7 @@ import { beginAskAreaPendingRequest, completeAskAreaMarkedGesture, getAskAreaRaw
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy';
 import { ENGINE_DOOR_COPY } from '@/ui/automation/agentRun/generalImage/engineDoorCopy';
+import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
 import { engineDoorDisplayedCommand } from '@/ui/automation/agentRun/generalImage/engineDoorView';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { DemonstrationWorkspaceControllerV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
@@ -2809,8 +2810,8 @@ it('keeps Apply to Other Photos open while its sheet moves Ask to another photo'
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const keep = await screen.findByRole('button', { name: ASK_COPY.keep });
     await act(async () => { fireEvent.click(keep); });
-    // Offered beside "Kept." and again in More Options; either opens the one sheet.
-    fireEvent.click((await screen.findAllByRole('button', { name: ASK_SET_COPY.action }))[0]!);
+    // More Options' one Apply to Other Photos… row opens the one sheet (the host no longer adds a second row).
+    fireEvent.click((await screen.findAllByRole('button', { name: ASK_OFFER_COPY.applyToOthers }))[0]!);
     expect(await screen.findByRole('dialog', { name: ASK_SET_COPY.title })).toBeTruthy();
     // Applying the look visits each chosen photo; the host for the visited photo is a different, keyed instance.
     act(() => useEditorStore.setState({ document: other }));
@@ -3225,7 +3226,7 @@ it('keeps the project thread out of a photo opened after Ask was used in the pro
   expect(screen.queryByText('Project-wide request')).toBeNull();
 });
 
-it('opens and focuses Ask without discovery, then checks when More Options shows the engine and stops when it closes', async () => {
+it('opens and focuses Ask without discovery, then checks when More Options opens the engine door and stops when it closes', async () => {
   sessionFixture();
   useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
   render(<CreativePartnerWorkspaceHost active presentation="column" />);
@@ -3239,8 +3240,10 @@ it('opens and focuses Ask without discovery, then checks when More Options shows
   fireEvent(options, new Event('toggle'));
   fireEvent.click(within(options).getByRole('button', { name: 'Engine…' }));
   await waitFor(() => expect(engineConnection.discover).toHaveBeenCalledOnce());
-  options.open = false;
-  fireEvent(options, new Event('toggle'));
+  // The row closed the menu and opened the door as its own popover; closing the door stops the checks.
+  const door = await screen.findByRole('dialog', { name: ENGINE_DOOR_COPY.title });
+  fireEvent.keyDown(door, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: ENGINE_DOOR_COPY.title })).toBeNull());
   fireEvent.focus(window);
   expect(engineConnection.discover).toHaveBeenCalledOnce();
 });

@@ -1589,6 +1589,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/automation/agentRun/generalImage/GeneralImageReconnect.tsx',
     // The engine door's one lazy seat, which those three draw the door through.
     'src/ui/automation/agentRun/generalImage/engineDoorSeat.tsx',
+    // Ask's door popover (agent-run) and the seat read whether a Terminal command waits to be asked for.
+    'src/ui/automation/agentRun/generalImage/engineDoorCommandOnAsk.ts',
     // The connection status and the reconnect control draw these; on the generalImage/ prefix they closed the same
     // agent-run -> agent-image-task -> agent-run cycle and put the whole image task in Ask's static closure.
     'src/ui/automation/agentRun/generalImage/EngineCopyCommand.tsx',

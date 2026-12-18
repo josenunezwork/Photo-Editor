@@ -117,3 +117,37 @@ describe('openEngineDoor', () => {
     anchor.remove();
   });
 });
+
+describe('the door as a popover', () => {
+  it('shows no Terminal command until the person asks for it, then shows it in place', async () => {
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => {}) } });
+    render(<EngineDoorBody commandOnAsk />, { wrapper: TooltipProvider });
+    expect(document.querySelector('[data-engine-command]')).toBeNull();
+    expect(screen.getByRole('button', { name: COPY.action.copyStart })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.action.showCommand }));
+    expect(document.querySelector('[data-engine-command]')!.textContent).toBe(engineDoorDisplayedCommand(ENGINE_CONNECTION_COPY.command));
+    expect(screen.queryByRole('button', { name: COPY.action.showCommand })).toBeNull();
+  });
+
+  it('shows the command at once when the clipboard refuses the copy, since the line then says to type it', async () => {
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => { throw new Error('denied'); }) } });
+    render(<EngineDoorBody commandOnAsk />, { wrapper: TooltipProvider });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.action.copyStart })); });
+    expect(document.querySelector('[data-engine-command]')).not.toBeNull();
+  });
+
+  it('openEngineDoor draws the popover without the command until asked', async () => {
+    act(() => openEngineDoor(null));
+    const door = await screen.findByRole('dialog', { name: COPY.title });
+    expect(door.querySelector('[data-engine-command]')).toBeNull();
+    expect(door.querySelector('[data-engine-show-command]')).not.toBeNull();
+  });
+});
+
+describe('the door\'s words', () => {
+  it('names “the image engine” in every sentence; the short “Engine …” is only the title and headlines', () => {
+    const sentences = [...Object.values(COPY.sentence), COPY.waiting, COPY.withoutEngine];
+    for (const sentence of sentences) expect(sentence, sentence).not.toMatch(/(^|[^e] )[Tt]he engine\b|^Without the engine\b/u);
+    for (const sentence of sentences.filter(line => /engine/iu.test(line))) expect(sentence.toLowerCase(), sentence).toContain('image engine');
+  });
+});

@@ -4,7 +4,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { Check, X } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { BusyMark } from '@/ui/primitives/BusyMark';
-import { ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { SANDBOX_COPY } from '@/ui/dialogs/accounts/sandboxCopy';
 import { generalImageConnection, generalImageSessionAddress, type EngineConnection } from './generalImageConnection';
@@ -54,6 +54,8 @@ export interface EngineDoorBodyProps {
   readonly statusRef?: Ref<HTMLParagraphElement>;
   /** Re-check an unreachable engine when the window regains focus (an inactive status leaves it off). Defaults to true. */
   readonly recheckOnFocus?: boolean;
+  /** The popover door: a Terminal command shows only when the person asks for it, or when copying it fails. */
+  readonly commandOnAsk?: boolean;
 }
 
 /**
@@ -62,7 +64,7 @@ export interface EngineDoorBodyProps {
  * with the person's click, the pairing Connect, Reconnect, the Accounts dialog, the clipboard); nothing here pairs,
  * signs in or spends on its own. Discovery after a copied command only finds the engine; pairing stays behind Connect.
  */
-export function EngineDoorBody({ phase: phaseOverride, working = false, onConnected, onDone, onDismiss, methodStatus, onUseOnDevice, reconnect, onStart, address, addressLabel = COPY.address, addressOpen = false, statusRef, recheckOnFocus = true }: EngineDoorBodyProps) {
+export function EngineDoorBody({ phase: phaseOverride, working = false, onConnected, onDone, onDismiss, methodStatus, onUseOnDevice, reconnect, onStart, address, addressLabel = COPY.address, addressOpen = false, statusRef, recheckOnFocus = true, commandOnAsk = false }: EngineDoorBodyProps) {
   const stored = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   const state = phaseOverride === undefined || phaseOverride === stored.phase ? stored : { ...stored, phase: phaseOverride, worker: phaseOverride === 'connected' ? stored.worker : null };
   const desktopEngine = useDesktopEngine();
@@ -74,6 +76,7 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [arrived, setArrived] = useState(false);
+  const [commandAsked, setCommandAsked] = useState(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -122,6 +125,8 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
   }, [waiting, recheckOnFocus, state.phase]);
   useEffect(() => () => { if (recheckTimer.current !== null) window.clearTimeout(recheckTimer.current); }, []);
   const copied = (outcome: 'copied' | 'failed') => {
+    // A refused copy says to type the command, so it is shown.
+    if (outcome === 'failed') setCommandAsked(true);
     if (outcome !== 'copied') return;
     setWaiting(true);
     if (recheckTimer.current !== null) window.clearTimeout(recheckTimer.current);
@@ -199,7 +204,10 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
   const confirming = confirmRestart && action.kind === 'restart-engine';
   const primary = arrived ? null
     : action.kind === 'copy-command'
-      ? <EngineCopyCommand primary command={action.command.copy} display={action.command.display} label={action.label} onOutcome={copied} />
+      ? <EngineCopyCommand primary command={action.command.copy} display={action.command.display} label={action.label} onOutcome={copied}
+        hideCommand={commandOnAsk && !commandAsked}>{commandOnAsk && !commandAsked
+          ? <button type="button" data-engine-show-command="true" className={ASK_CONTROL_CLASS} onClick={() => setCommandAsked(true)}>{COPY.action.showCommand}</button>
+          : null}</EngineCopyCommand>
       : action.kind === 'open-page'
         ? <a className={`${ASK_PRIMARY_CLASS} w-fit`} href={action.href} data-engine-host-mismatch="true">{action.label}</a>
         : action.kind === 'done' && !onDone ? null
@@ -292,7 +300,7 @@ export function EngineDoor({ open, anchor = null, onClose, ...body }: EngineDoor
       <Popover.Content data-automation-workspace-host="true" data-engine-door-popover="true" aria-label={COPY.title} align="end" sideOffset={6} collisionPadding={12}
         className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-floating border border-border bg-panel-raised p-3 shadow-lg"
         onOpenAutoFocus={event => { event.preventDefault(); statusRef.current?.focus(); }}>
-        <EngineDoorBody {...body} statusRef={statusRef} onDone={onClose} />
+        <EngineDoorBody {...body} commandOnAsk statusRef={statusRef} onDone={onClose} />
       </Popover.Content>
     </Popover.Portal>
   </Popover.Root>;

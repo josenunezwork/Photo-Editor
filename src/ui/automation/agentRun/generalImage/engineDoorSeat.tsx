@@ -1,6 +1,7 @@
-import { Suspense, useEffect, type ReactNode } from 'react';
+import { Suspense, useContext, useEffect, type ReactNode } from 'react';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import type { EngineDoorBodyProps } from './EngineDoor';
+import { EngineDoorCommandOnAsk } from './engineDoorCommandOnAsk';
 
 /**
  * The door's body (its checks, its one fix, the worker's abilities) loads as agent-ask-surfaces, fetched as soon as a
@@ -15,7 +16,8 @@ export function preloadEngineDoorBody(): Promise<void> {
   return EngineDoorBody.preload();
 }
 
-export function EngineDoorSeat({ fallback = null, ...props }: EngineDoorBodyProps & { readonly fallback?: ReactNode }) {
+export function EngineDoorSeat({ fallback = null, commandOnAsk, ...props }: EngineDoorBodyProps & { readonly fallback?: ReactNode }) {
+  const inPopover = useContext(EngineDoorCommandOnAsk);
   useEffect(() => { void preloadEngineDoorBody(); }, []);
-  return <Suspense fallback={fallback}><EngineDoorBody {...props} /></Suspense>;
+  return <Suspense fallback={fallback}><EngineDoorBody {...props} commandOnAsk={commandOnAsk ?? inPopover} /></Suspense>;
 }
