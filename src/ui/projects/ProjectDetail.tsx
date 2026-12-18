@@ -2442,7 +2442,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (!actions) return;
     // For the run on the grid, exactly what the band counted: the drafts the grid shows ready (measured at full size
     // while the pass works), never more than the count the pressed button named, even if one passed since it was
-    // drawn. Any other run keeps the ready drafts the record lets join, read at the press (the same rule).
+    // drawn. Any other run keeps the ready drafts the record lets join, read at the press (the same rule), and at
+    // most the count its button named.
     const counted = jobId === resultRunId ? [...keepSource].sort((a, b) => a - b).slice(0, total) : null;
     const onlyOrdinals = counted ? new Set(counted) : undefined;
     const signal = beginCatalogueKeepAll(project.id, counted ? counted.length : total);
@@ -2453,6 +2454,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     void import('./catalogue-flow/catalogueKeepAllReady')
       .then(({ keepAllReadyOnPage }) => keepAllReadyOnPage(actions, project, jobId, {
         signal, onProgress: (done, count) => reportCatalogueKeepAll(project.id, done, count), onlyOrdinals, lookedAtRule: true,
+        ...(counted ? {} : { atMost: total }),
       }))
       .then(result => {
         const toast = catalogueKeepAllEndToast(result, signal.aborted, catalogueKeepAllProgress(project.id));

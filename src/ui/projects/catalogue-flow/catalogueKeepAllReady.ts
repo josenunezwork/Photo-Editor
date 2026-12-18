@@ -34,6 +34,8 @@ export async function keepAllReadyOnPage(actions: CanvasActions, project: Librar
   readonly onProgress?: (done: number, total: number) => void;
   readonly onlyOrdinals?: ReadonlySet<number>;
   readonly lookedAtRule?: boolean;
+  /** Keeps at most this many, the first in run order: the count the pressed button named. */
+  readonly atMost?: number;
 } = {}): Promise<CatalogueKeepAllOutcome | null> {
   const job = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
   const scope = job?.plan.projectMethod;
@@ -48,8 +50,9 @@ export async function keepAllReadyOnPage(actions: CanvasActions, project: Librar
     const documentRefId = scope.targets[ordinal]?.documentRefId;
     return !documentRefId || saved.holds.get(ordinal) !== documentRefId;
   });
-  const ordinals = options.lookedAtRule && ready.length
+  const joined = options.lookedAtRule && ready.length
     ? await (await import('@/lib/automation/project/keepJoin/keepJoin')).keepJoinOrdinals(project, jobId, ready) : ready;
+  const ordinals = options.atMost === undefined ? joined : joined.slice(0, Math.max(0, options.atMost));
   if (!ordinals.length) return { requested: 0, kept: 0, earlierLook: 0, editorUpdated: 0 };
   options.onProgress?.(0, ordinals.length);
   const onProgress = (done: number) => options.onProgress?.(done, ordinals.length);

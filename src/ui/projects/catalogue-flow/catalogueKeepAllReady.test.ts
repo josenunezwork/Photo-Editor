@@ -93,3 +93,11 @@ it('without the looked-at rule (one opened photo), the record is not read', asyn
   expect(mocks.joined).not.toHaveBeenCalled();
   expect(mocks.keep.mock.calls[0]![1]).toEqual([3]);
 });
+
+it('keeps at most the count the button named, the first in run order', async () => {
+  const { keepAllReadyOnPage } = await import('./catalogueKeepAllReady');
+  mocks.keep.mockImplementation(async (_jobId: string, ordinals: readonly number[]) => ordinals.map(() => 'kept'));
+  mocks.holds = new Map([[1, 'photo-1']]);
+  expect(await keepAllReadyOnPage(actions, project, 'run', { lookedAtRule: true, atMost: 3 })).toEqual({ requested: 3, kept: 3, earlierLook: 0, editorUpdated: 0 });
+  expect(mocks.keep.mock.calls[0]![1]).toEqual([0, 2, 3]);
+});
