@@ -107,7 +107,7 @@ describe('NeedYouRow', () => {
     expect(container.firstChild).toBeNull();
 
     rerender(<NeedYouRow held={[{ ref: photo('a'), reason: 'would-enlarge', ordinal: 0 }]} {...handlers} />);
-    expect(screen.getByRole('heading', { level: 2, name: '1 need you' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: '1 needs you' })).toBeTruthy();
     expect(container.querySelectorAll('[data-need-you-group]')).toHaveLength(1);
 
     rerender(
