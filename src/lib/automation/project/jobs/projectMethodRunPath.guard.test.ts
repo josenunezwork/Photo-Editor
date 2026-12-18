@@ -21,3 +21,18 @@ it('a test in this folder runs the real projectMethodBatch.worker.ts through the
   });
   expect(drivers).toEqual(expect.arrayContaining(['projectMethodBatch.worker.real.test.ts', 'projectMethodRunPath.parity.test.ts']));
 });
+
+/**
+ * The stand-in worker (a class that ran its own copy of the prepare step as the global `Worker`) is retired: no file
+ * may bring it back under its old name. Other tests still stub `Worker` to test the pool's messages; those are not
+ * covered here.
+ */
+it('the stand-in project method worker fixture is gone and nothing imports it', () => {
+  expect(readdirSync(HERE)).not.toContain('projectMethodWorkerTestFixtures.ts');
+  const root = join(HERE, '../../../../..', 'src');
+  const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry =>
+    entry.isDirectory() ? walk(join(dir, entry.name)) : /\.tsx?$/u.test(entry.name) ? [join(dir, entry.name)] : []);
+  const users = walk(root).filter(file => !file.endsWith('projectMethodRunPath.guard.test.ts')
+    && /standInProjectMethodWorkers|projectMethodWorkerTestFixtures/u.test(readFileSync(file, 'utf8')));
+  expect(users.map(file => file.slice(root.length + 1))).toEqual([]);
+});
