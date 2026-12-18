@@ -54,6 +54,7 @@ import {
 import { detachProjectAutomationSubmission, type ProjectAutomationJobReceipt, type ProjectAutomationSubmission } from '@/ui/automation/projectMission/projectAutomationModel';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { requestProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
+import { noteRunsWorking, runStoppedByQuit } from '@/ui/projects/away/quitMarker';
 import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from '@/lib/shell/awayTitlePrefix';
 import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import { createProjectLookRolloutGateV1, publishProjectLookRolloutPumpV1 } from '@/automationRuntime/agentProjectLookRolloutController';
@@ -827,6 +828,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       },
       materialization: { ensureReadPermission: queryOnlyReadPermission },
       canAutoResume: (job) => canAutoResumeProjectMethod(job, loadProjectStrict),
+      stoppedByQuit: (job) => runStoppedByQuit(job.id),
       resolveLookPreset: resolveCurrentLookPreset,
       runProjectBatch: runAutomationProjectBatchWhileExclusive,
       cloudBackupBlocksLocalMutation: (projectId) => (
@@ -943,6 +945,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
   // Declared after the presence effect so the progress prefix is gone before the done marker goes on.
   useEffect(() => {
     finishWatchRef.current?.update(runningHereJob);
+    noteRunsWorking(runningHereJob === null ? [] : [runningHereJob]);
   }, [runningHereJob]);
 
   pumpRef.current = async () => {
