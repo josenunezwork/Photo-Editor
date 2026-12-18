@@ -635,9 +635,6 @@ export function projectSyncAuthorityProjection(
   return state.syncAuthorityByProjectId[projectId] === true ? 'enabled' : 'local-only';
 }
 
-// ── 4. Cache ordering and cross-tab refresh ──────────────────────────────────
-
-/** Newest-updated-first ordering, matching the `loadProjects` sort. */
 /**
  * What this device keeps beside a project outside the library, removed when the person deletes the project for
  * good: Review's Holds and Not This One's set-asides (`projectMethodReviewHolds.ts`, by id and creation time), and
@@ -654,6 +651,9 @@ export function removeProjectDeviceLeftovers(project: Pick<LibraryProject, 'id' 
   }
 }
 
+// ── 4. Cache ordering and cross-tab refresh ──────────────────────────────────
+
+/** Newest-updated-first ordering, matching the `loadProjects` sort. */
 function sortByUpdatedDesc(projects: LibraryProject[]): LibraryProject[] {
   return [...projects].sort((a, b) => b.updatedAt - a.updatedAt);
 }
