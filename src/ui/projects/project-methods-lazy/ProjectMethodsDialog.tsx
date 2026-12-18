@@ -128,8 +128,16 @@ export interface ProjectMethodsDialogProps {
   readonly onSelectPhotos?: (photoIds: readonly string[]) => void;
   /** Records the reviewed run so a remounted project page reopens it. */
   readonly onReviewJob?: (jobId: string | null, nextTargetPhotoIds?: readonly string[] | null) => void;
+  /**
+   * The photos the person left out of a look on the project page: chosen under `lookId`, or before any look exists
+   * (`lookId` null). A run of that look (any look, for a choice made before one existed) leaves them out of its
+   * whole-project, new and waiting scopes and its label says so; `onLookUsed` then writes a choice made before the look
+   * existed under the look it was used with, as the page's own suggested look does.
+   */
+  readonly leftAlone?: { readonly lookId: string | null; readonly ids: ReadonlySet<string>; readonly onLookUsed?: (lookId: string) => void };
   readonly onClose: () => void;
 }
+const NO_LEFT_ALONE: ReadonlySet<string> = new Set();
 type View = 'list' | 'role' | 'other-projects' | 'samples' | 'request' | 'proof' | 'run' | 'review' | 'teach-step';
 
 /**
@@ -254,7 +262,7 @@ function pickGroupSamples(ids: readonly string[]): readonly string[] {
  */
 const RUN_STATUS_TARGETS = ['[data-project-method-run-status]', '[data-project-method-band]', '[data-project-methods-open]'] as const;
 
-export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, recipeAutomationId, reviewSection, reviewPhotoId, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, onClose }: ProjectMethodsDialogProps) {
+export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, recipeAutomationId, reviewSection, reviewPhotoId, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, leftAlone, onClose }: ProjectMethodsDialogProps) {
   const coordinator = useAutomationJobCoordinator();
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
   const [view, setView] = useState<View>(() => repeatGoal ? 'role' : start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : newPhotos?.methodId ? 'run' : 'list');
@@ -478,18 +486,24 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     const ids = raw.filter(id => arrivals?.has(id) && (!newPhotoLimit || newPhotoLimit.has(id)));
     return ids.length ? ids : undefined;
   }, [arrivalsFor, coverage, fixedScope, newPhotoLimit, newPhotos?.waitingToTry]);
-  const runNewPhotoIds = useMemo(
-    () => runTarget ? newPhotoIdsFor(runTarget.version.methodId) : undefined,
-    [newPhotoIdsFor, runTarget],
-  );
+  // The photos this run leaves alone, as the project page counts them (see `leftAlone`).
+  const runLeftAlone = useMemo((): ReadonlySet<string> => leftAlone && leftAlone.ids.size && runTarget
+    && (leftAlone.lookId === null || leftAlone.lookId === runTarget.version.methodId) ? leftAlone.ids : NO_LEFT_ALONE, [leftAlone, runTarget]);
+  const withoutLeftAlone = useCallback((ids: readonly string[]) => runLeftAlone.size ? ids.filter(id => !runLeftAlone.has(id)) : ids, [runLeftAlone]);
+  const runNewPhotoIds = useMemo(() => {
+    const ids = runTarget ? newPhotoIdsFor(runTarget.version.methodId) : undefined;
+    const kept = ids && withoutLeftAlone(ids);
+    return kept?.length ? kept : undefined;
+  }, [newPhotoIdsFor, runTarget, withoutLeftAlone]);
+  const runProjectIds = useMemo(() => withoutLeftAlone(projectPhotoIds), [projectPhotoIds, withoutLeftAlone]);
   const waitingPhotoIdsFor = useCallback((methodId: string): readonly string[] => {
     if (fixedScope) return [];
     const arrivals = arrivalsFor(methodId);
     return coverage?.get(methodId)?.newPhotoIds.filter(id => (newPhotos?.waitingToTry || !arrivals?.has(id)) && (!newPhotoLimit || newPhotoLimit.has(id))) ?? [];
   }, [arrivalsFor, coverage, fixedScope, newPhotoLimit, newPhotos?.waitingToTry]);
   const runWaitingIds = useMemo(
-    () => runTarget ? waitingPhotoIdsFor(runTarget.version.methodId) : [],
-    [waitingPhotoIdsFor, runTarget],
+    () => runTarget ? withoutLeftAlone(waitingPhotoIdsFor(runTarget.version.methodId)) : [],
+    [waitingPhotoIdsFor, runTarget, withoutLeftAlone],
   );
   useEffect(() => {
     if (!pendingAutoNewScope.current || !coverage || !runTarget) return;
@@ -561,8 +575,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (effectiveRunScope === 'size-choice' && runSizeChoiceIds) return runSizeChoiceIds;
     if (effectiveRunScope === 'group' && runMatchingGroupIds?.length) return runMatchingGroupIds;
     if (effectiveRunScope === 'selection' && selectedRunIds.length) return selectedRunIds;
-    return projectPhotoIds;
-  }, [scopedRunIds, effectiveRunScope, runAffectedIds, runNewPhotoIds, runWaitingIds, runSizeChoiceIds, runMatchingGroupIds, selectedRunIds, projectPhotoIds]);
+    return runProjectIds;
+  }, [scopedRunIds, effectiveRunScope, runAffectedIds, runNewPhotoIds, runWaitingIds, runSizeChoiceIds, runMatchingGroupIds, selectedRunIds, runProjectIds]);
   const runProgress = start?.state === 'reading' ? start : null;
   const runScopeOptions: { scope: RunScope; label: string }[] = [];
   if (view === 'run' && runTarget && !runProgress && !scopedRunIds) {
@@ -580,7 +594,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     }
     if (selectedRunIds.length) runScopeOptions.push({ scope: 'selection', label: COPY.runSelection(selectedRunIds.length) });
     if (!runSizeChoiceIds || runOutsideSizeChoice > 0) {
-      const label = runSizeChoiceIds ? COPY.runProjectIncludingOutside(projectPhotoIds.length, runOutsideSizeChoice) : COPY.runProject(projectPhotoIds.length);
+      const leftOut = projectPhotoIds.length - runProjectIds.length;
+      const label = runSizeChoiceIds ? COPY.runProjectIncludingOutside(projectPhotoIds.length, runOutsideSizeChoice)
+        : leftOut > 0 ? COPY.runProjectLeavingAlone(runProjectIds.length, leftOut) : COPY.runProject(projectPhotoIds.length);
       runScopeOptions.push({ scope: 'project', label });
     }
   }
@@ -1015,6 +1031,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const leaveAfterSubmit = useRef(false);
   const run = async (watchHere = false) => {
     if (!runTarget || runTarget.stale || runProgress) return;
+    // A choice made on the page before any look existed now belongs to this look, as when the page's own look is used.
+    if (leftAlone?.lookId === null && runLeftAlone.size) {
+      leftAlone.onLookUsed?.(runTarget.version.methodId);
+    }
     await applyLook(runTarget, runIds, {
       fixedScope: Boolean(fixedScope),
       applyingUncoveredPhotos: Boolean(runTarget.newPhotoIds || (!scopedRunIds && (effectiveRunScope === 'new' || effectiveRunScope === 'waiting'))),

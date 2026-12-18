@@ -409,6 +409,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   loadingSavedLook: 'Loading the saved look…',
   runSelection: (count: number) => `The ${countNoun(count, 'selected photo')}`,
   runProject: (count: number) => `All ${countNoun(count, 'photo')} in the project`,
+  /** The whole project less the photos the person left alone on the project page, said before the run starts. */
+  runProjectLeavingAlone: (count: number, leftAlone: number) => `${countNoun(count, 'photo')} in the project (${leftAlone.toString()} left alone)`,
   runNew: (count: number) => countNoun(count, 'new photo'),
   runProjectIncludingOutside: (count: number, extra: number) => `All ${countNoun(count, 'photo')} in the project, including the ${extra} outside this size choice`,
   runSizeChoice: (count: number) => `The ${countNoun(count, 'photo')} included in the size choice`,
