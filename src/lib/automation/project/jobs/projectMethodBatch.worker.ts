@@ -1,30 +1,26 @@
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
-import { LocalMethodPhotoAnalysis, methodRequiresSubject, type PreparedClassicalReader } from '@/lib/automation/generalImage/methodLocalSubject';
-import { resolveMethodSubject, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import type { LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { ProjectSnapshotResourceCache } from '@/lib/library/projectDocuments';
-import { unpackPreparedProjectClassical } from '@/lib/library/projectPhotoPrepClassical';
-import { readVerifiedPhotoPrepClassical } from '@/lib/library/projectPhotoPrepStore';
 import { decodeProjectPhotoForBrandMarks } from '@/lib/library/projectPhotoBrandRaster';
 import { summarizePhotoForBrandMarks } from '@/lib/marketplace/brandMarks';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { ObjectSegmentationPort } from '@/lib/segmentation/objectSegmentationPort';
-import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import type {
   ProjectMethodWorkerCall, ProjectMethodWorkerCallValue, ProjectMethodWorkerConfig,
   ProjectMethodWorkerRequest, ProjectMethodWorkerResponse, ProjectMethodWorkerResult, ProjectMethodWorkerTask,
 } from './projectMethodBatchProtocol';
 import { projectMethodCandidateTransfers } from './projectMethodBatchProtocol';
-import { encodeStoredCandidate, encodedCandidateTransfers } from './projectMethodCandidateCodec';
-import { materializeProjectMethodCandidate, createMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
-import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
-import { prepareProjectMethodItemWithContext } from './projectMethodPrepareItem';
-import { ProjectMethodSourceError, readProjectMethodPixels } from './projectMethodSourceReader';
-import { projectMethodSource } from './projectMethodTypes';
-import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
+import { encodedCandidateTransfers } from './projectMethodCandidateCodec';
+import { materializeProjectMethodCandidate } from './projectMethodCandidate';
+import { prepareProjectMethodPhoto, projectMethodCachedClassicalReader, type ProjectMethodPhotoTask } from './projectMethodPhotoPrepare';
+import { readProjectMethodPlan } from './projectMethodPlan';
+import { readProjectMethodPixels } from './projectMethodSourceReader';
+
+// Read once, while this module loads: every later reply goes to the scope that loaded it.
+const scope = self;
 
 function reply(message: ProjectMethodWorkerResponse, transfer: Transferable[] = []): void {
-  self.postMessage(message, { transfer });
+  scope.postMessage(message, { transfer });
 }
 
 let config: ProjectMethodWorkerConfig | null = null;
@@ -83,84 +79,37 @@ function request<T extends ProjectMethodWorkerCallValue>(call: ProjectMethodWork
   });
 }
 
-async function prepare(task: Extract<ProjectMethodWorkerTask, { kind: 'prepare' }>): Promise<ProjectMethodWorkerResult> {
-  if (!config) throw new Error('The method worker has no job.');
-  const planSource = config.plan;
-  const parsedPlan = plan ??= await readProjectMethodPlan(planSource);
-  const { scope, version, proof } = parsedPlan;
-  const target = scope.targets[task.ordinal];
-  if (!target || target.documentRefId !== task.source.id) throw new Error('The method worker target is invalid.');
-  const expected = projectMethodSource(target);
-  let source: Awaited<ReturnType<typeof readProjectMethodPixels>>;
-  try {
-    source = await measureProjectMethodTiming('prepare.source-read', () => readProjectMethodPixels(task.source, {
-      snapshotCache: snapshotCache(0), expectedFileDigest: expected.originalByteDigest,
-      ...(task.source.kind === 'snapshot' ? { maxPixels: expected.width * expected.height } : {}),
-    }));
-  } catch (error) {
-    return { kind: 'skip', reason: error instanceof ProjectMethodSourceError && error.message === 'project-photo-changed'
-      ? COPY.staleSource : COPY.unavailableSource };
-  }
-
-  const capabilitySessions = new Map<string, LocalMethodCapabilitySessionHandle>();
-  for (const capability of config.capabilitySummaries) {
-    const { id: capabilityId, setSummary } = capability;
-    capabilitySessions.set(capabilityId, { setSummary, session: {
-      executePhoto: photo => request({ service: 'capability', capabilityId, photo }),
-      reduceSet: async () => { throw new Error('The capability set is already prepared.'); },
-      close: () => undefined,
-    } });
-  }
-  const segmenter: MethodSamPort | undefined = task.usePairedSam ? {
-    segment: (input, signal) => request({ service: 'sam', request: input }, signal),
-  } : undefined;
-  const definition = version.definition;
-  const artifact = definition.schema === 'general-image-method-v6' ? definition.artifact : null;
+function prepare(task: ProjectMethodPhotoTask): Promise<ProjectMethodWorkerResult> {
   const locator = task.preparedPhoto;
-  const readClassical: PreparedClassicalReader | undefined = locator ? async (pixelDigest, anchorClipped) => {
-    // prepareProjectMethodItem proves the full live witness before either subject path can ask for a matte.
-    if (pixelDigest !== expected.pixelDigest) return undefined;
-    return measureProjectMethodTiming('prepare.cached-classical', async () => {
-      const cached = await readVerifiedPhotoPrepClassical(locator, expected);
-      const result = unpackPreparedProjectClassical(cached, source, anchorClipped);
-      if (result) markProjectMethodTiming('prepare.cached-classical-hit');
-      return result;
-    });
-  } : undefined;
-  const photoAnalysis = new LocalMethodPhotoAnalysis(expected);
-  const subjectEvidence = config.useBrowserSubject && artifact && methodRequiresSubject(artifact)
-    ? async (photo: typeof source) => (await resolveMethodSubject(artifact, photo, {
-      capabilitySessions, segmenter, readClassical, photoAnalysis,
-      getObjectModel: async () => {
-        const port = await request<MessagePort>({ service: 'model' });
-        model = new ObjectSegmentationPort(port);
-        if (failedModel) model.close();
-        return model.model();
-      },
-    })).evidence : undefined;
-  const { prepared, context } = await prepareProjectMethodItemWithContext({ source, expected, definition, parameters: proof.parameters,
-    markSet: config.markSet, subjectEvidence,
-    assertActive: () => undefined, reviewDraft: config.reviewDrafts,
-    runOptions: { capabilitySessions, readClassical, photoAnalysis } }, config.photoContext === true);
-  reply({ kind: 'ports-done', id: activeId });
-  if (prepared.kind === 'skip') return context ? { ...prepared, context } : prepared;
-  if (prepared.kind !== 'passed') return prepared;
-  try {
-    const { jobId, plan: expectedPlan } = config;
-    const record = await measureProjectMethodTiming('prepare.pack-candidate',
-      () => createMethodCandidateRecord(jobId, task.ordinal, prepared.result, undefined, projectMethodTargetHead(target), true));
-    // The parsed plan is reused, not re-read; the planes are hashed again because they are mutable.
-    if (!await measureProjectMethodTiming('prepare.check-candidate', () => validateMethodCandidate(expectedPlan, record, {
-      ...(expectedPlan === planSource ? { parsedPlan } : {}),
-    }))) {
-      return { kind: 'skip', reason: COPY.storageRefused };
-    }
-    // Compress here, off the main thread; a compression failure refuses the photo like any other packing failure.
-    const stored = await measureProjectMethodTiming('prepare.encode-candidate', () => encodeStoredCandidate(record, { yieldBetweenSlices: false }));
-    return { kind: 'candidate', record, stored, ...(context ? { context } : {}) };
-  } catch {
-    return { kind: 'skip', reason: COPY.storageRefused };
-  }
+  return prepareProjectMethodPhoto(task, {
+    config: () => config,
+    readPlan: async planSource => plan ??= await readProjectMethodPlan(planSource),
+    readPixels: (source, options) => readProjectMethodPixels(source, { snapshotCache: snapshotCache(0), ...options }),
+    capabilitySessions: summaries => {
+      const capabilitySessions = new Map<string, LocalMethodCapabilitySessionHandle>();
+      for (const capability of summaries) {
+        const { id: capabilityId, setSummary } = capability;
+        capabilitySessions.set(capabilityId, { setSummary, session: {
+          executePhoto: photo => request({ service: 'capability', capabilityId, photo }),
+          reduceSet: async () => { throw new Error('The capability set is already prepared.'); },
+          close: () => undefined,
+        } });
+      }
+      return capabilitySessions;
+    },
+    segmenter: task.usePairedSam ? {
+      segment: (input, signal) => request({ service: 'sam', request: input }, signal),
+    } : undefined,
+    readClassical: locator ? (expected, source) => projectMethodCachedClassicalReader(locator, expected, source) : undefined,
+    getObjectModel: async () => {
+      const port = await request<MessagePort>({ service: 'model' });
+      model = new ObjectSegmentationPort(port);
+      if (failedModel) model.close();
+      return model.model();
+    },
+    portsDone: () => reply({ kind: 'ports-done', id: activeId }),
+    assertActive: () => undefined,
+  });
 }
 
 async function runTask(id: number, task: ProjectMethodWorkerTask): Promise<void> {
@@ -197,7 +146,7 @@ async function runTask(id: number, task: ProjectMethodWorkerTask): Promise<void>
   }
 }
 
-self.addEventListener('message', ({ data }: MessageEvent<ProjectMethodWorkerRequest>) => {
+scope.addEventListener('message', ({ data }: MessageEvent<ProjectMethodWorkerRequest>) => {
   if (data.kind === 'configure') { config = data.config; plan = null; }
   else if (data.kind === 'task' && !activeId) void runTask(data.id, data.task);
   else if (data.kind === 'reply' && data.id === activeId) replies.get(data.callId)?.(data);

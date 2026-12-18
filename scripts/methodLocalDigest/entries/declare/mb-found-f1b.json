@@ -1,0 +1,9 @@
+{
+  "lane": "mb-found-f1b",
+  "files": [
+    "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
+    "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "A move. The worker's per-photo prepare step now lives in projectMethodPhotoPrepare.ts as prepareProjectMethodPhoto, and the worker passes its request proxies, snapshot cache, plan cache and model port in as services; the statements run in the same order with the same arguments, and the job configuration is still read at the same three points. Replies now go through the scope captured when the worker module loads, which is self in every worker. No rule, threshold, read, pack, check or compression changed. projectMethodBatch.worker.real.test.ts and projectMethodRunPath.parity.test.ts pass unchanged against the real worker module, with the same records, payload digests, compressed rows, holds and notes, and an unchanged DRIVER_DIFFERENCES list; projectMethodPhotoPrepare.test.ts drives the moved procedure with direct services."
+}
