@@ -73,3 +73,9 @@ it('a ready image-engine result is named as kept one by one; a set with none say
   draw(view({ tiles: [tile(1, ready), tile(2, ready)] }));
   expect(screen.queryByText(KEEP_JOIN_COPY.engineOpenEach)).toBeNull();
 });
+
+it('the group card is not wrapped in the cost strip, so its own border and padding are not doubled', () => {
+  const { container } = draw(view(), <div data-testid="group-card" />);
+  expect(screen.getByTestId('group-card').closest('[data-ask-set-engine-cost]')).toBeNull();
+  expect(container.querySelector('[data-ask-set-engine-cost]')).toBeNull();
+});

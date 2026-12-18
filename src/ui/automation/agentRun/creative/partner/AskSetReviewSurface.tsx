@@ -808,13 +808,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         </div>
       ) : null}
 
+      {/* The group card is its own strip (border, fill and padding), so it sits here bare rather than inside the cost strip. */}
+      {groupCard ?? null}
       {/* The live spend line shows whenever there is spend; only the pre-run notice, estimate and Run need engineWords. */}
-      {groupCard || (engineWords && !view.engineStarted) || view.engineSpend || view.engineSpendUnavailable ? (
+      {(!groupCard && engineWords && !view.engineStarted) || view.engineSpend || view.engineSpendUnavailable ? (
         <div
           data-ask-set-engine-cost="true"
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel-raised px-3 py-2 text-[12px]"
         >
-          {groupCard ?? null}
           {!groupCard && engineWords && !view.engineStarted ? <div className="grid gap-0.5">
             <p className="text-primary">{engineStatus ? <>
               {COPY.engineNotice(engineWords)}{' '}
