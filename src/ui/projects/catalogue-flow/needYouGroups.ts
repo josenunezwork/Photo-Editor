@@ -130,3 +130,33 @@ export function groupNeedYouPhotos<T extends NeedYouPhotoRef = LibraryDocumentRe
       return { reason, label, glyph, refs };
     });
 }
+
+/** Reason lines drawn before the rest fold behind "more reasons". */
+export const NEED_YOU_SHOWN_REASONS = 3;
+/** Thumbnails drawn on one line before the rest are counted as `+n`. */
+export const NEED_YOU_THUMBS = 6;
+
+/** Lines are used only when some reason has two or more photos; otherwise each photo is its own tile. */
+export function needYouUsesLines(groups: readonly NeedYouGroup<NeedYouPhotoRef>[]): boolean {
+  return groups.some(group => group.refs.length >= 2);
+}
+
+/** The reason lines to draw, largest first as grouped, and how many more are folded away (`0` when `all`). */
+export function needYouShownGroups<T extends NeedYouPhotoRef>(
+  groups: readonly NeedYouGroup<T>[],
+  all: boolean,
+): { readonly shown: readonly NeedYouGroup<T>[]; readonly more: number } {
+  if (all || groups.length <= NEED_YOU_SHOWN_REASONS) return { shown: groups, more: 0 };
+  return { shown: groups.slice(0, NEED_YOU_SHOWN_REASONS), more: groups.length - NEED_YOU_SHOWN_REASONS };
+}
+
+/**
+ * How many thumbnails one line draws and how many it counts as `+n`. `seats` is how many 40 px seats the line has
+ * room for (`null` before it is measured); the `+n` takes a seat, so the count beside it is never short.
+ */
+export function needYouThumbs(total: number, seats: number | null): { readonly thumbs: number; readonly more: number } {
+  const room = Math.max(0, Math.min(seats ?? NEED_YOU_THUMBS + 1, NEED_YOU_THUMBS + 1));
+  if (total <= Math.min(room, NEED_YOU_THUMBS)) return { thumbs: Math.max(0, total), more: 0 };
+  const thumbs = Math.min(NEED_YOU_THUMBS, room - 1);
+  return thumbs <= 0 ? { thumbs: 0, more: 0 } : { thumbs, more: total - thumbs };
+}

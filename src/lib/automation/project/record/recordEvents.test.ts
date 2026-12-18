@@ -10,8 +10,8 @@ const decodes = (value: unknown) => decodeRecordEvent(value) !== null;
 
 describe('decodeRecordEvent: every type', () => {
   const types = Object.keys(EVENT_EXAMPLES) as RecordEventV1['type'][];
-  it('has twenty event types', () => {
-    expect(types).toHaveLength(20);
+  it('has twenty-four event types', () => {
+    expect(types).toHaveLength(24);
   });
 
   it.each(types)('decodes %s and refuses an unknown key, a missing key and v: 2', type => {
@@ -107,6 +107,13 @@ describe('decodeRecordEvent: who may write what', () => {
     expect(decodes(example('look-scope-set', { jobId: 'job-1' }))).toBe(false);
     expect(decodes(example('look-scope-set', { predicate: null }))).toBe(true);
     expect(decodes(example('left-alone-decided', { count: 5_001 }))).toBe(false);
+  });
+  it('left-alone-decided: one photo per row, and the person can take a choice back', () => {
+    expect(decodes(example('left-alone-decided', { refId: 'ref-1', decision: 'use-the-look' }))).toBe(true);
+    expect(decodes(example('left-alone-decided', { refId: 'ref-1', decision: 'leave' }))).toBe(true);
+    expect(decodes(example('left-alone-decided', { refId: 'ref-1', decision: 'suggest-a-look' }))).toBe(true);
+    expect(decodes(example('left-alone-decided', { refId: 'ref-1', decision: 'skip' }))).toBe(false);
+    expect(decodes(example('left-alone-decided', { refId: 'ref-1', decision: 'use-the-look', actor: 'run' }))).toBe(false);
   });
   it('autonomy-set: a person only', () => {
     expect(decodes(example('autonomy-set', { actor: 'run' }))).toBe(false);

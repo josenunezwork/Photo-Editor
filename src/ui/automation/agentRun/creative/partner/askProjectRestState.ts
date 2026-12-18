@@ -12,9 +12,14 @@ export interface AskProjectLookOnPage {
   readonly summary: string;
   /** Current look settings; tunes the 3–4 look-change chips so every chip changes the look. */
   readonly settings?: HandBuiltMethodSettings;
-  /** Number of photos the look will run on; defaults to `band.photoCount` when omitted. */
+  /** Number of photos the look will run on, without those left alone; defaults to `band.photoCount` when omitted. */
   readonly photoCount?: number;
-  /** Whether "Use This Look on All N" is ready to start (defaults to true). */
+  /**
+   * Every photo the look could run on, those left alone included: the strip's own total, so both buttons say "All" in
+   * the same cases. Defaults to `band.photoCount`, which also counts photos a look cannot run on yet.
+   */
+  readonly photoTotal?: number;
+  /** Whether the strip's "Use This Look on …" is ready to start (defaults to true). */
   readonly ready?: boolean;
 }
 
@@ -200,7 +205,7 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
   if (bandStage.stage === 'no-look') {
     if (lookOnPage) {
       const count = lookOnPage.photoCount ?? band.photoCount;
-      const primaryLabel = CATALOGUE_LOOK_PROPOSAL_COPY.applyToAll(count);
+      const primaryLabel = CATALOGUE_LOOK_PROPOSAL_COPY.applyTo(count, lookOnPage.photoTotal ?? band.photoCount);
       return base(
         COPY.noLookSuggested(count),
         [{ kind: 'apply-look', label: primaryLabel, count, primary: true }],
@@ -241,23 +246,29 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
       steps.push({ kind: 'change-look', label: COPY.changeLook, primary: false });
       return base(bandStage.headline, steps);
     }
-    const readyCount = bandStage.primary?.kind === 'keep-ready'
-      ? bandStage.primary.count
-      : band.waiting?.readyCount ?? leadingCount(bandStage.headline);
+    // While drafts are measured at full size Ask says what the band says and offers the band's Keep, or none: Keep
+    // takes only measured drafts, so with none measured there is nothing to keep yet.
+    const measuring = band.run?.measured !== undefined && band.run.measured < band.run.ready;
+    // Keep's count is the band's, whether its Keep leads or sits beside Look Through the Rest; with no Keep on the
+    // band there is none here either (a ready count can hold drafts that wait for a spot check).
+    const primary = bandStage.primary;
+    const bandKeep = primary?.kind === 'keep-ready' ? { count: primary.count, jobId: primary.jobId }
+      : primary?.kind === 'look-through' ? { count: primary.keep.count, jobId: primary.jobId } : null;
+    const readyCount = measuring ? 0 : band.run?.measured !== undefined ? band.run.ready
+      : bandKeep?.count ?? band.waiting?.readyCount ?? leadingCount(bandStage.headline);
+    const keepCount = bandKeep?.count ?? 0;
     const heldCount = runCounts?.held ?? leadingCount(bandStage.secondaryChecks?.label ?? band.secondaryWaiting?.label);
-    const readyJobId = bandStage.primary?.kind === 'keep-ready'
-      ? bandStage.primary.jobId
-      : reviewJobId(band.waiting) ?? '';
+    const readyJobId = bandKeep?.jobId ?? reviewJobId(band.waiting) ?? '';
     const heldJobId = reviewJobId(bandStage.secondaryChecks) ?? reviewJobId(band.secondaryWaiting) ?? readyJobId;
     const steps: AskProjectRestStep[] = [];
-    if (readyCount > 0 && band.canKeepReady !== false) {
-      steps.push({ kind: 'keep-ready', label: COPY.keepReady(readyCount), count: readyCount, jobId: readyJobId, primary: true });
+    if (keepCount > 0 && band.canKeepReady !== false) {
+      steps.push({ kind: 'keep-ready', label: COPY.keepReady(keepCount), count: keepCount, jobId: readyJobId, primary: true });
     }
     if (heldCount > 0) {
       steps.push({ kind: 'show-held', label: COPY.showHeld(heldCount), count: heldCount, jobId: heldJobId, primary: steps.length === 0 });
     }
     steps.push({ kind: 'change-look', label: COPY.changeLook, primary: false });
-    return base(COPY.resultsWaiting(readyCount, heldCount), steps);
+    return base(measuring ? bandStage.headline : COPY.resultsWaiting(readyCount, heldCount), steps);
   }
 
   if (bandStage.stage === 'checking') {
@@ -274,12 +285,14 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
   if (bandStage.stage === 'settled' || bandStage.stage === 'delivered' || bandStage.stage === 'changed-since-export'
     || (bandStage.stage === 'new-photos' && band.withLook > 0)) {
     const keptCount = band.withLook > 0 ? band.withLook : band.photoCount;
+    // The band's Export count, which sends photos left alone too; the sentence still counts the kept ones.
+    const exportCount = band.exportCount ?? keptCount;
     const fresh = newPhotosWaiting(band);
     const steps: AskProjectRestStep[] = [];
     if (bandStage.primary?.kind === 'export-changed') {
       steps.push({ kind: 'export-changed', label: COPY.exportChanged(bandStage.primary.count), count: bandStage.primary.count, primary: true });
-    } else if (keptCount > 0) {
-      steps.push({ kind: 'export', label: COPY.exportCount(keptCount), count: keptCount, primary: true });
+    } else if (exportCount > 0) {
+      steps.push({ kind: 'export', label: COPY.exportCount(exportCount), count: exportCount, primary: true });
     }
     steps.push({ kind: 'change-look', label: COPY.changeLook, primary: false });
     if (fresh) {
@@ -309,7 +322,7 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
     return base(bandStage.headline, [{ kind: 'stop-keep', label: bandStage.primary.label, disabled: bandStage.primary.disabled, primary: false }]);
   }
   if (bandStage.stage === 'export-problem') {
-    const count = band.withLook > 0 ? band.withLook : band.photoCount;
+    const count = band.exportCount ?? (band.withLook > 0 ? band.withLook : band.photoCount);
     return base(bandStage.headline, [{ kind: 'export', label: COPY.exportCount(count), count, primary: true }]);
   }
   if (bandStage.stage === 'stale-look' || bandStage.stage === 'sorting') {

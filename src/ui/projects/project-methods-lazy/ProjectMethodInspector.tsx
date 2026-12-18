@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import type { AutomationJobPlan } from '@/lib/automation/project/jobs/types';
@@ -8,6 +8,10 @@ import { ProjectMethodInspectorDraft, type ProjectMethodInspectorDraftReader } f
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
 import { ChevronLeft } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives';
+import { BusyMark } from '@/ui/primitives/BusyMark';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
+import { BUSY_FULL, KEY_CAP } from '@/ui/projects/projectButtonStyles';
 import { PROJECT_HEADER_PRIMARY, PROJECT_TOOLBAR_GHOST } from '@/ui/projects/projectToolbarStyles';
 import type { ProjectMethodGuides } from './projectMethodGuides';
 import { compareWithReference, measureResult, referenceDifferenceLine } from './projectMethodResultDifference';
@@ -50,6 +54,18 @@ interface InspectorProps {
   readonly readDraft?: ProjectMethodInspectorDraftReader;
   /** The result pinned as Reference in Review; the Reference side is offered on every other photo. */
   readonly reference?: { readonly ordinal: number; readonly title: string } | null;
+  /**
+   * Words for the hold control and the key help, for a caller that is not the Looks dialog. With `keys` the help under
+   * the photo is drawn as key caps; `help` stays the sentence a screen reader hears, so give both the same keys.
+   */
+  readonly labels?: { readonly hold: string; readonly held: string; readonly help: string; readonly keys?: readonly { readonly cap: string; readonly does: string }[] };
+  /** Drawn after the title, e.g. "Spot check 4 of 13". */
+  readonly position?: string;
+  /**
+   * Called when this ordinal's pixels are on screen, and again if they change from draft to full size. A Look whose
+   * results were never drafts draws its full-size result through the draft reader, so that reports 'full-size'.
+   */
+  readonly onShown?: (ordinal: number, view: 'full-size' | 'draft') => void;
 }
 
 /** The pinned result as the inspector holds it: undefined while loading, null when it has no full-size result. */
@@ -75,7 +91,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
     jobId, plan, ordinal, title, rasters, refresh, ready, previous, next,
     held = false, holdDisabled = false, onHold, keepDisabled = false, keeping = false, onKeep,
     onClose, returnFocus, guides = null, autoAdvance = false, onAutoAdvance, nextOrdinal, previousOrdinal, prefetch, onOpenInEditor, readDraft,
-    reference = null,
+    reference = null, labels, position, onShown,
   } = props;
   const editorButton = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -150,10 +166,13 @@ export function ProjectMethodInspector(props: InspectorProps) {
     // Only marking a photo held moves on; Unhold is a correction on the photo in front of you.
     if (autoAdvance && !held) next?.();
   };
+  const pixels = <InspectorPixels key={identity.sequence} jobId={jobId} ordinal={ordinal} rasters={valid ? rasters : null}
+    keeping={keeping} mode={mode} side={shownSide} reference={referenceView} controlsSlot={controlsSlot} onMode={setMode} onSide={setSide} guides={showGuides ? guides : null}
+    nextOrdinal={nextOrdinal} previousOrdinal={previousOrdinal} prefetch={prefetch} readDraft={readDraft} onShown={onShown} />;
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70" />
-      <Dialog.Content aria-describedby="method-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-panel text-primary shadow-2xl"
+      <Dialog.Content aria-describedby="method-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-panel text-primary shadow-2xl outline-none"
         ref={content}
         onOpenAutoFocus={event => {
           event.preventDefault();
@@ -212,28 +231,53 @@ export function ProjectMethodInspector(props: InspectorProps) {
               </button>
             </Tooltip>
             <Dialog.Title className="min-w-0 truncate text-[13px] font-semibold">{COPY.title(title)}</Dialog.Title>
+            {position ? <span className="shrink-0 tabular-nums text-[12px] text-secondary" data-inspector-position>{position}</span> : null}
           </div>
           <div className="flex justify-center" ref={setControlsSlot} />
           <div className="flex min-w-0 items-center justify-end gap-1">
-            {onHold ? <button aria-pressed={held} className={PROJECT_TOOLBAR_GHOST} disabled={holdDisabled} onClick={hold} type="button">{held ? COPY.held : COPY.hold}</button> : null}
+            {/* Hold, Previous, Next and Keep refuse a press while they cannot act but stay focusable: natively disabled, the one just clicked would drop focus to the page and the dialog's keys would stop. */}
+            {onHold ? <button {...busyRefusal(holdDisabled, hold)} aria-pressed={held} className={PROJECT_TOOLBAR_GHOST} type="button">{held ? labels?.held ?? COPY.held : labels?.hold ?? COPY.hold}</button> : null}
             {onHold && onAutoAdvance ? <button aria-pressed={autoAdvance} className={PROJECT_TOOLBAR_GHOST} onClick={() => onAutoAdvance(!autoAdvance)} type="button">{COPY.autoAdvance}</button> : null}
             {guides ? <button aria-pressed={showGuides} className={PROJECT_TOOLBAR_GHOST} onClick={() => setShowGuides(current => !current)} type="button">{COPY.guides}</button> : null}
             {onOpenInEditor ? <button className={PROJECT_TOOLBAR_GHOST} onClick={event => onOpenInEditor(event.currentTarget)} ref={editorButton} type="button">{COPY.openInEditor}</button> : null}
-            <button className={PROJECT_TOOLBAR_GHOST} disabled={!previous} onClick={previous} type="button">{COPY.previous}</button>
-            <button className={PROJECT_TOOLBAR_GHOST} disabled={!next} onClick={next} type="button">{COPY.next}</button>
-            {onKeep ? <button className={PROJECT_HEADER_PRIMARY} disabled={keepDisabled} onClick={() => onKeep(ordinal)} type="button">{COPY.keep}</button> : null}
+            <button {...busyRefusal(!previous, previous)} className={PROJECT_TOOLBAR_GHOST} type="button">{COPY.previous}</button>
+            <button {...busyRefusal(!next, next)} className={PROJECT_TOOLBAR_GHOST} type="button">{COPY.next}</button>
+            {/* While this photo is being kept the label keeps its place unseen under the ring, so the button's width holds; the name is said again because an unseen label is not read. */}
+            {onKeep ? <button {...busyRefusal(keepDisabled, () => onKeep(ordinal))} aria-busy={samePhotoWhileKeeping || undefined} aria-label={samePhotoWhileKeeping ? COPY.keep : undefined}
+              className={`${PROJECT_HEADER_PRIMARY} ${BUSY_FULL} relative`} type="button">
+              <span className={samePhotoWhileKeeping ? 'invisible' : undefined}>{COPY.keep}</span>
+              {samePhotoWhileKeeping ? <span className="absolute inset-0 grid place-items-center"><BusyMark size={12} onFill /></span> : null}
+            </button> : null}
           </div>
         </div>
-        <Dialog.Description className="sr-only" id="method-inspector-help">{COPY.help}</Dialog.Description>
-        <InspectorPixels key={identity.sequence} jobId={jobId} ordinal={ordinal} rasters={valid ? rasters : null}
-          keeping={keeping} mode={mode} side={shownSide} reference={referenceView} controlsSlot={controlsSlot} onMode={setMode} onSide={setSide} guides={showGuides ? guides : null}
-          nextOrdinal={nextOrdinal} previousOrdinal={previousOrdinal} prefetch={prefetch} readDraft={readDraft} />
+        <Dialog.Description className="sr-only" id="method-inspector-help">{labels?.help ?? COPY.help}</Dialog.Description>
+        {labels ? <ArrivingResult key={ordinal}>{pixels}</ArrivingResult> : pixels}
+        {labels?.keys ? <p className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-border px-3 py-1.5 text-[12px] text-secondary" aria-hidden="true" data-inspector-key-help>
+          {labels.keys.map(key => <span key={key.cap} className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd className={KEY_CAP}>{key.cap}</kbd>{key.does}</span>)}
+        </p> : labels ? <p className="shrink-0 border-t border-border px-3 py-1.5 text-center text-[12px] text-secondary" aria-hidden="true" data-inspector-key-help>{labels.help}</p> : null}
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;
 }
 
-function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, reference, controlsSlot, onMode, onSide, guides, nextOrdinal, previousOrdinal, prefetch, readDraft }: Pick<InspectorProps, 'jobId' | 'ordinal' | 'rasters' | 'nextOrdinal' | 'previousOrdinal' | 'prefetch' | 'readDraft'> & {
+/**
+ * The look-through's next result settles in: opacity only, over `swap`, once per photo (the caller keys it by ordinal).
+ * The animation runs over a layer that is already whole, so the result can be judged or kept from its first frame, and
+ * reduced motion, or a browser without Web Animations, shows it at once. It takes the viewport's place in the
+ * dialog's column so the photo fills it as before.
+ */
+function ArrivingResult({ children }: { readonly children: ReactNode }) {
+  const layer = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = layer.current;
+    if (!el || motionStill() || typeof el.animate !== 'function') return;
+    const fade = el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.swap, easing: MOTION_EASE.settle });
+    return () => { fade.cancel(); };
+  }, []);
+  return <div className="flex min-h-0 flex-1 flex-col" data-inspector-arriving ref={layer}>{children}</div>;
+}
+
+function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, reference, controlsSlot, onMode, onSide, guides, nextOrdinal, previousOrdinal, prefetch, readDraft, onShown }: Pick<InspectorProps, 'jobId' | 'ordinal' | 'rasters' | 'nextOrdinal' | 'previousOrdinal' | 'prefetch' | 'readDraft' | 'onShown'> & {
   readonly guides: ProjectMethodGuides | null;
   readonly reference: ReferenceView | null;
   readonly keeping: boolean;
@@ -264,7 +308,20 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
     const neighbours = [nextOrdinal, previousOrdinal].filter((value): value is number => value !== undefined);
     if (loaded && neighbours.length) prefetchRef.current?.(neighbours);
   }, [loaded, nextOrdinal, previousOrdinal]);
-  if ((!rasters && !(keeping && result)) || load === null) return <ProjectMethodInspectorDraft ordinal={ordinal} read={readDraft} mode={mode} side={side === 'reference' ? 'after' : side}
+  const shownRef = useRef(onShown);
+  shownRef.current = onShown;
+  const drawsDraft = (!rasters && !(keeping && result)) || load === null;
+  const full = !drawsDraft && result?.kind === 'full';
+  useEffect(() => {
+    if (full) shownRef.current?.(ordinal, 'full-size');
+  }, [ordinal, full]);
+  // The draft view reads its own pixels; only a caller that asked is told what they were.
+  const read: ProjectMethodInspectorDraftReader | undefined = onShown && readDraft ? async at => {
+    const value = await readDraft(at);
+    if (value) shownRef.current?.(at, value.deferredRaster ? 'draft' : 'full-size');
+    return value;
+  } : readDraft;
+  if (drawsDraft) return <ProjectMethodInspectorDraft ordinal={ordinal} read={read} mode={mode} side={side === 'reference' ? 'after' : side}
     controlsSlot={controlsSlot} onMode={onMode} onSide={onSide} guides={guides} reference={reference ? { disabledReason: COPY.referenceDraft } : null} />;
   if (!result) return <p className="p-4 text-[13px]" role="status">{COPY.loading}</p>;
   if (result.kind === 'needs-check') return <p className="p-4 text-[13px]" role="status">{COPY.failed(result.receipt.failures)}</p>;

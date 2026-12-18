@@ -406,6 +406,12 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
 export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/automationRuntime/generalImage/generalImageServiceAvailability.ts',
   'src/automationRuntime/generalImage/imageRouteAvailability.ts',
+  // Pure record shapes the image-engine group in Ask reads at its first paint (the sent row, the key checks and the
+  // spot-check sample). The record database itself stays in the on-demand project-record chunk, behind `import()`.
+  'src/lib/automation/project/groupEngine/groupSendRecord.ts',
+  'src/lib/automation/project/record/engineSendEvents.ts',
+  'src/lib/automation/project/record/recordPrimitives.ts',
+  'src/lib/automation/project/record/sampleOrder.ts',
   'src/lib/automation/agent/agentExportRequest.ts',
   'src/lib/automation/agent/agentPolicyFeedback.ts',
   'src/lib/automation/agent/agentRunProtocol.ts',

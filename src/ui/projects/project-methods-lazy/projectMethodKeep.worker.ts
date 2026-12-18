@@ -45,6 +45,16 @@ export interface ProjectMethodKeepWorkResult {
   readonly originalSnapshot?: PreparedProjectDocumentSnapshot;
   readonly thumbnail: string | null;
   readonly timings?: readonly { name: string; start: number; duration: number }[];
+  /**
+   * Set only when this worker made the full-size result itself: the facts the keep host's onFullSizeResult tap carries
+   * (no pixels, paths or names). The host forwards them and removes the field before Keep sees the result.
+   */
+  readonly fullSize?: ProjectMethodKeepFullSize;
+}
+
+export interface ProjectMethodKeepFullSize {
+  readonly receipt: MaterializedProjectMethodCandidate['receipt'];
+  readonly reviewOverride?: MaterializedProjectMethodCandidate['reviewOverride'];
 }
 
 let compositor: Compositor | undefined;
@@ -133,6 +143,7 @@ async function prepare({ jobId, ordinal, target, title, sourceHandle, sourceFold
   const candidate = await measureProjectMethodTiming('keep.worker-candidate', () => automationJobsDatabase.readMethodCandidate(jobId, ordinal));
   if (!candidate || candidate.sourceHead && !sameProjectMethodSourceHead(candidate.sourceHead, projectMethodTargetHead(target))) return null;
   let full = candidate;
+  let fullSize: ProjectMethodKeepFullSize | undefined;
   if (candidate.candidate.deferredRaster) {
     const finishRaster = startProjectMethodTiming('keep.worker-raster');
     if (reviewRaster && reviewRaster.draftDigest === candidate.payloadDigest
@@ -146,6 +157,7 @@ async function prepare({ jobId, ordinal, target, title, sourceHandle, sourceFold
       const materialized = await materializeProjectMethodCandidate(job.plan, candidate);
       if (materialized.kind !== 'full') return null;
       full = materialized.record;
+      fullSize = { receipt: full.receipt, ...(full.reviewOverride !== undefined ? { reviewOverride: full.reviewOverride } : {}) };
     }
     finishRaster();
   }
@@ -209,7 +221,8 @@ async function prepare({ jobId, ordinal, target, title, sourceHandle, sourceFold
     } catch { /* The existing thumbnail can remain when a new preview cannot be encoded. */ }
     if (renderer.isContextLost()) return null;
     return { jobId, ordinal, candidateId: candidate.id, payloadDigest: candidate.payloadDigest,
-      ...(candidate.candidate.deferredRaster ? { rasterPayloadDigest: full.payloadDigest } : {}), snapshot, originalSnapshot, thumbnail };
+      ...(candidate.candidate.deferredRaster ? { rasterPayloadDigest: full.payloadDigest } : {}), snapshot, originalSnapshot, thumbnail,
+      ...(fullSize ? { fullSize } : {}) };
   } finally {
     for (const id of ownedIds) renderer.disposeLayerResource(id);
     renderer.releaseDocumentPagingResources(documentId, ownedIds, true);

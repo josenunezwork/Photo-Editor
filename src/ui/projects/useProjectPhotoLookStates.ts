@@ -15,7 +15,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectRunOrdinal } from './catalogue-flow/useProjectRunTileState';
 import { projectGridHoldReason, type ProjectGridHoldReason } from './projectGridCopy';
 import { loadFixes, subscribeFixes } from './projectMethodFixes';
-import { loadHolds, subscribeHolds } from './projectMethodReviewHolds';
+import { loadHoldsWithAsides, subscribeHolds } from './projectMethodReviewHolds';
 
 const EMPTY_LOOK_STATES: ReadonlyMap<string, ProjectPhotoLookState> = new Map();
 const NO_FIXED_PHOTOS: ReadonlySet<string> = new Set();
@@ -42,7 +42,7 @@ export function projectHeldPhotoIds(
   for (const [photoId, { job, ordinal }] of newest) {
     let holds = holdsByJob.get(job.id);
     if (!holds) {
-      const loaded = loadHolds(project, job.id);
+      const loaded = loadHoldsWithAsides(project, job.id, at => job.plan.projectMethod?.targets[at]?.documentRefId);
       holds = loaded.ok ? loaded.holds : new Map();
       holdsByJob.set(job.id, holds);
     }

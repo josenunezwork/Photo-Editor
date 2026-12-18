@@ -21,6 +21,7 @@ import * as auditCsv from './batchExportAudit';
 import * as dimensions from './batchExportDimensions';
 import { batchExportOutputHelp, BATCH_EXPORT_DIMENSIONS_COPY as SIZE_COPY } from './batchExportDimensionsCopy';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
+import { EXPORT_RECORD_COPY as GAP } from './export-record/exportRecordCopy';
 import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
 
 async function chooseSelectOption(
@@ -51,6 +52,7 @@ const listCheckbox = () => screen.getByRole<HTMLInputElement>('checkbox', {
 });
 const auditCheckbox = () => screen.getByRole<HTMLInputElement>('checkbox', { name: COPY.includeExportAuditLabel });
 const sizeHelp = () => document.querySelector('[id$="-size-help"]');
+const gapLine = (name: 'not-in-export' | 'unfinished') => document.querySelector<HTMLElement>(`[data-batch-export-gap-line="${name}"]`);
 const originalHandle = { kind: 'file', name: 'shoe-front.png' } as FileSystemFileHandle;
 const docs: LibraryDocumentRef[] = [
   {
@@ -177,6 +179,8 @@ describe('ProjectBatchExportReviewDialog', () => {
 
       await user.click(auditCheckbox());
       expect(listCheckbox().checked).toBe(false);
+      // A Look export's photos were settled where it was asked for: none is called unfinished, whatever the ledger reads.
+      expect(gapLine('unfinished')).toBeNull();
       await user.click(screen.getByRole('button', { name: COPY.zip(3) }));
       expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         settings: expect.objectContaining({ includeExportAuditCsv: true }),
@@ -224,8 +228,9 @@ describe('ProjectBatchExportReviewDialog', () => {
 
     const chosen = first === 'shown' ? docs : photos;
     await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(first === 'shown' ? scopes.shown : scopes.all, chosen.length));
-    expect(screen.getByText(COPY.unchangedPhotos(chosen.length))).toBeTruthy();
-    expect(screen.queryByRole('button', { name: COPY.exportOnlyKept(0) })).toBeNull();
+    // No photo in this export is kept, so none is singled out as unfinished.
+    expect(gapLine('unfinished')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Leave /u })).toBeNull();
     expect(confirm().disabled).toBe(false);
     await user.click(confirm());
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
@@ -328,7 +333,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(scopeSelect().textContent).toContain(choseAll
       ? COPY.scopeOption(scopes.all, 2)
       : COPY.scopeOption(scopes['edited-kept'], 1));
-    expect(screen.getByText(choseAll ? COPY.unchangedPhotos(1) : COPY.scopeAppearance(1, 0))).toBeTruthy();
+    expect(screen.getByText(choseAll ? GAP.unfinished(1) : COPY.scopeAppearance(1, 0))).toBeTruthy();
     expect(screen.getByLabelText<HTMLInputElement>(COPY.suffixLabel).value).toBe('listing');
   });
 
@@ -1217,9 +1222,9 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(screen.getByRole('dialog', { name: COPY.projectTitle })).toBeTruthy();
     const scopeSelect = screen.getByRole('combobox', { name: COPY.scopeLabel });
     expect(scopeSelect.textContent).toContain(COPY.scopeOption(scopeNames['edited-kept'], 2));
-    expect(screen.queryByText(COPY.unchangedPhotos(1))).toBeNull();
-    expect(screen.queryByRole('button', { name: COPY.exportOnlyKept(1) })).toBeNull();
-    await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
+    // The suggested scope holds a photo that still needs the person: the sheet says so and the button changes.
+    expect(screen.getByText(GAP.unfinished(1))).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: GAP.exportAnyway }));
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       documents: editedKept,
       scope: scopeNames['edited-kept'],
@@ -1229,9 +1234,9 @@ describe('ProjectBatchExportReviewDialog', () => {
     onConfirm.mockClear();
 
     await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopeNames.all, 3));
-    expect(screen.getByRole('button', { name: COPY.zip(3) })).toBeTruthy();
-    expect(screen.getByText(COPY.unchangedPhotos(1))).toBeTruthy();
-    expect(screen.queryByRole('button', { name: COPY.exportOnlyKept(1) })).toBeNull();
+    expect(screen.getByRole('button', { name: GAP.exportAnyway })).toBeTruthy();
+    expect(screen.getByText(GAP.unfinished(2))).toBeTruthy();
+    expect(screen.getByRole('button', { name: GAP.leaveOut(2) })).toBeTruthy();
     await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopeNames.kept, 1));
     expect(scopeSelect.textContent).toContain(COPY.scopeOption(scopeNames.kept, 1));
     expect(onConfirm).not.toHaveBeenCalled();
@@ -1290,17 +1295,17 @@ describe('ProjectBatchExportReviewDialog', () => {
       expect(screen.queryByRole('option', { name: keptOption })).toBeNull();
       return;
     }
-    expect(screen.getByText(COPY.unchangedPhotos(1))).toBeTruthy();
+    expect(screen.getByText(GAP.unfinished(1))).toBeTruthy();
     if (route === 'menu') {
       await user.click(scopeSelect);
       await user.click(await screen.findByRole('option', { name: keptOption }));
     } else {
-      const shortcut = screen.getByRole('button', { name: COPY.exportOnlyKept(1) });
-      scopeSelect.focus();
-      await user.tab();
-      expect(document.activeElement).toBe(shortcut);
+      const shortcut = screen.getByRole('button', { name: GAP.leaveOut(1) });
+      shortcut.focus();
       await user.keyboard('{Enter}');
-      expect(document.activeElement).toBe(scopeSelect);
+      // The pressed button is gone with its line; focus lands on the count that rose, not on the page.
+      expect(gapLine('unfinished')).toBeNull();
+      expect(document.activeElement).toBe(within(gapLine('not-in-export')!).getByRole('button', { name: GAP.show }));
     }
     expect(onConfirm).not.toHaveBeenCalled();
     await user.click(document.querySelector<HTMLButtonElement>('[data-batch-export-confirm]')!);
@@ -1329,7 +1334,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     const { rerender } = render(<ProjectBatchExportReviewDialog {...settings} lookStates={new Map([['a', 'kept']])} />,
       { wrapper: TooltipPrimitive.Provider });
 
-    await user.click(screen.getByRole('button', { name: COPY.exportOnlyKept(1) }));
+    await user.click(screen.getByRole('button', { name: GAP.leaveOut(1) }));
     rerender(<ProjectBatchExportReviewDialog {...settings} />);
     const confirm = screen.getByRole<HTMLButtonElement>('button', { name: COPY.confirm(0) });
     expect(confirm.disabled).toBe(true);
@@ -1362,7 +1367,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       { wrapper: TooltipPrimitive.Provider },
     );
 
-    await user.click(screen.getByRole('button', { name: COPY.exportOnlyKept(3) }));
+    await user.click(screen.getByRole('button', { name: GAP.leaveOut(1) }));
     await chooseSelectOption(user, COPY.whereLabel, COPY.whereOptions.folder);
     await user.click(screen.getByRole('button', { name: COPY.saveToFolder(3) }));
     const refreshed = new Map(keptStates);
@@ -1440,40 +1445,48 @@ describe('ProjectBatchExportReviewDialog', () => {
       const onConfirm = vi.fn();
       render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} onConfirm={onConfirm} documents={six}
         keptOnly lookStates={states} lookStatus="ready" />, { wrapper: TooltipPrimitive.Provider });
-      const text = document.body.textContent ?? '';
-      expect(text).toContain(COPY.keptLeftOut(3, 3, 0));
-      expect(text).not.toContain('0 still need a check');
-      await userEvent.setup().click(screen.getByRole('button', { name: COPY.zip(3) }));
+      const user = userEvent.setup();
+      expect(gapLine('not-in-export')!.textContent).toContain(GAP.notInExport(3));
+      await user.click(screen.getByRole('button', { name: GAP.show }));
+      expect(within(screen.getByRole('group', { name: 'Need you · 3' })).getAllByRole('listitem').map(item => item.textContent))
+        .toEqual(['n1.png', 'n2.png', 'n3.png']);
+      expect(document.body.textContent).not.toContain('0 still need a check');
+      await user.click(screen.getByRole('button', { name: COPY.zip(3) }));
       expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         documents: six.slice(0, 3), keptOnly: true,
       }));
     });
 
-    it('counts ready-but-not-kept photos separately and reads the project universe for a Look', () => {
+    it('counts ready-but-not-kept photos separately and reads the project universe for a Look', async () => {
       const ready = new Map(states);
       ready.set('n3', 'ready');
       render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={six.slice(0, 3)}
         namingUniverse={six} lookName="White Catalogue" lookStates={ready} lookStatus="ready" />,
       { wrapper: TooltipPrimitive.Provider });
-      expect(document.body.textContent).toContain(COPY.keptLeftOut(3, 2, 1));
+      expect(gapLine('not-in-export')!.textContent).toContain(GAP.notInExport(3));
+      await userEvent.setup().click(screen.getByRole('button', { name: GAP.show }));
+      expect(within(gapLine('not-in-export')!).getAllByRole('group').map(group => group.textContent))
+        .toEqual(['Need you · 2n1.pngn2.png', 'Ready, not kept · 1n3.png']);
     });
 
-    it('names held photos as held and not included, never as ready to keep', () => {
+    it('names a ready photo by its state, never as held and never as ready to keep', async () => {
       const ready = new Map(states);
       ready.set('n3', 'ready');
       render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={six.slice(0, 3)}
         namingUniverse={six} lookName="White Catalogue" lookStates={ready} lookStatus="ready" />,
       { wrapper: TooltipPrimitive.Provider });
-      const text = document.body.textContent ?? '';
-      expect(text).toContain('1 photo held, not included.');
+      await userEvent.setup().click(screen.getByRole('button', { name: GAP.show }));
+      const text = gapLine('not-in-export')!.textContent ?? '';
+      expect(text).toContain('Ready, not kept · 1');
+      expect(text).not.toContain('held');
       expect(text).not.toContain('ready to keep');
-      expect(COPY.keptLeftOut(3, 0, 3)).toBe('3 photos with the kept look. 3 photos held, not included.');
     });
 
     it('keeps the old line when nothing is left out', () => {
       render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={six.slice(0, 3)}
         keptOnly lookStates={states} lookStatus="ready" />, { wrapper: TooltipPrimitive.Provider });
       expect(document.body.textContent).not.toContain('still need a check and');
+      expect(document.querySelector('[data-batch-export-gap]')).toBeNull();
     });
 
     it('keeps the loading copy while the look status loads', () => {
@@ -1481,6 +1494,124 @@ describe('ProjectBatchExportReviewDialog', () => {
         scopeOptions={[{ id: 'all', documents: six }, { id: 'edited-kept', documents: six.slice(0, 3) }]}
         lookStates={states} lookStatus="loading" />, { wrapper: TooltipPrimitive.Provider });
       expect(document.body.textContent).toContain(COPY.lookStatus.loading);
+      // Until the look states are known the sheet claims nothing about which photos stay behind.
+      expect(document.querySelector('[data-batch-export-gap]')).toBeNull();
+    });
+  });
+
+  describe('unfinished photos in the export, and the choice to leave them out', () => {
+    const photo = (id: string): LibraryDocumentRef => ({ ...docs[0]!, id, title: `${id}.png` });
+    // Four kept, one of each unfinished state, and one the person fixed by hand: so the Kept scope is not "the rest".
+    const eight = ['k1', 'n1', 'k2', 'r1', 'k3', 'p1', 'k4', 'f1'].map(photo);
+    const states = new Map<string, 'kept' | 'needs-check' | 'ready'>([
+      ['k1', 'kept'], ['k2', 'kept'], ['k3', 'kept'], ['k4', 'kept'], ['n1', 'needs-check'], ['r1', 'ready'],
+    ]);
+    const rest = eight.filter(entry => !['n1', 'r1', 'p1'].includes(entry.id));
+    const settings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'project-seq' as const, includeExportAuditCsv: true as const };
+    const scopes = PROJECT_COPY.photoScopes;
+    const confirm = () => document.querySelector<HTMLButtonElement>('[data-batch-export-confirm]')!;
+    const retired = ['will export unchanged', 'Export Only the', 'held, not included', 'with the kept look.'];
+    function openEight() {
+      const onConfirm = vi.fn();
+      render(<ProjectBatchExportReviewDialog documents={eight} scope={scopes.all} lookStates={states} lookStatus="ready"
+        fixedPhotoIds={new Set(['f1'])} initialSettings={settings}
+        scopeOptions={[{ id: 'all', documents: eight }, { id: 'selected', documents: [eight[0]!, eight[1]!] }]}
+        onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue" />, { wrapper: TooltipPrimitive.Provider });
+      return onConfirm;
+    }
+
+    it('reads Export Anyway while three photos are unfinished, and exports every photo as before', async () => {
+      const user = userEvent.setup();
+      const onConfirm = openEight();
+      expect(screen.getByText(GAP.unfinished(3))).toBeTruthy();
+      expect(gapLine('not-in-export')).toBeNull();
+      expect(confirm().textContent).toBe('Export Anyway');
+      await user.click(within(gapLine('unfinished')!).getByRole('button', { name: GAP.show }));
+      expect(within(gapLine('unfinished')!).getAllByRole('listitem').map(item => item.textContent)).toEqual(['n1.png', 'r1.png', 'p1.png']);
+      for (const sentence of retired) expect(document.body.textContent).not.toContain(sentence);
+      await user.click(confirm());
+      expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        documents: eight, scope: scopes.all, destination: { kind: 'zip' },
+        names: planConfiguredBatchExportNames(eight, 'Catalogue', settings),
+        auditContext: expect.objectContaining({ selectedIds: new Set(eight.map(entry => entry.id)) }),
+      }));
+    });
+
+    it('Leave Those 3 Out exports without exactly those photos: names renumbered, audit agreeing, label back', async () => {
+      const user = userEvent.setup();
+      const onConfirm = openEight();
+      await user.click(screen.getByRole('button', { name: GAP.leaveOut(3) }));
+      expect(gapLine('unfinished')).toBeNull();
+      expect(confirm().textContent).toBe(COPY.zip(5));
+      // The scope keeps its name; the photos left out are counted, and named, as outside this export.
+      expect(screen.getByRole('combobox', { name: COPY.scopeLabel }).textContent).toContain(COPY.scopeOption(scopes.all, 8));
+      expect(gapLine('not-in-export')!.textContent).toContain(GAP.notInExport(3));
+      await user.click(within(gapLine('not-in-export')!).getByRole('button', { name: GAP.show }));
+      expect(within(gapLine('not-in-export')!).getAllByRole('group').map(group => group.textContent))
+        .toEqual(['Need you · 1n1.png', 'Ready, not kept · 1r1.png', 'No look · 1p1.png']);
+      for (const sentence of retired) expect(document.body.textContent).not.toContain(sentence);
+      await user.click(confirm());
+      expect(onConfirm).toHaveBeenCalledOnce();
+      const review = onConfirm.mock.calls[0]![0];
+      expect(review.documents).toEqual(rest);
+      expect(review).not.toHaveProperty('keptOnly');
+      expect(review.names).toEqual(planConfiguredBatchExportNames(rest, 'Catalogue', settings));
+      expect(review.names.map((entry: { fileName: string }) => /(\d+)\.[a-z]+$/u.exec(entry.fileName)?.[1])).toEqual(['001', '002', '003', '004', '005']);
+      expect(review.auditContext.selectedIds).toEqual(new Set(rest.map(entry => entry.id)));
+    });
+
+    it('forgets the photos left out as soon as the scope changes', async () => {
+      const user = userEvent.setup();
+      const onConfirm = openEight();
+      await user.click(screen.getByRole('button', { name: GAP.leaveOut(3) }));
+      await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopes.selected, 2));
+      // n1 was left out of All; the selection still holds it.
+      expect(screen.getByText(GAP.unfinished(1))).toBeTruthy();
+      await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopes.all, 8));
+      expect(screen.getByText(GAP.unfinished(3))).toBeTruthy();
+      expect(gapLine('not-in-export')).toBeNull();
+      expect(confirm().textContent).toBe('Export Anyway');
+      await user.click(confirm());
+      expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documents: eight }));
+    });
+
+    it('counts a photo with a recorded fix as finished, as the status band does', () => {
+      render(<ProjectBatchExportReviewDialog documents={eight} scope={scopes.all} lookStates={states} lookStatus="ready"
+        fixKinds={new Map([['f1', 'by-hand'], ['p1', 'ask']])} scopeOptions={[{ id: 'all', documents: eight }]}
+        onCancel={vi.fn()} onConfirm={vi.fn()} open projectName="Catalogue" />, { wrapper: TooltipPrimitive.Provider });
+      expect(screen.getByText(GAP.unfinished(2))).toBeTruthy();
+      expect(screen.getByRole('button', { name: GAP.leaveOut(2) })).toBeTruthy();
+    });
+
+    it('counts a photo retouched by hand as finished: never "No look", and Leave Those N Out keeps it', async () => {
+      const user = userEvent.setup();
+      // p1 has no look of any run but was retouched by hand, so it has an earlier version.
+      const edited = eight.map(entry => entry.id === 'p1' ? { ...entry, versions: [{ id: 'v1' }] } as unknown as LibraryDocumentRef : entry);
+      const onConfirm = vi.fn();
+      render(<ProjectBatchExportReviewDialog documents={edited} scope={scopes.all} lookStates={states} lookStatus="ready"
+        fixedPhotoIds={new Set(['f1'])} initialSettings={settings} scopeOptions={[{ id: 'all', documents: edited }]}
+        onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue" />, { wrapper: TooltipPrimitive.Provider });
+      expect(screen.getByText(GAP.unfinished(2))).toBeTruthy();
+      await user.click(within(gapLine('unfinished')!).getByRole('button', { name: GAP.show }));
+      expect(within(gapLine('unfinished')!).getAllByRole('listitem').map(item => item.textContent)).toEqual(['n1.png', 'r1.png']);
+      await user.click(screen.getByRole('button', { name: GAP.leaveOut(2) }));
+      await user.click(within(gapLine('not-in-export')!).getByRole('button', { name: GAP.show }));
+      expect(document.body.textContent).not.toContain('No look');
+      await user.click(confirm());
+      expect(onConfirm.mock.calls[0]![0].documents.map((entry: LibraryDocumentRef) => entry.id)).toEqual(['k1', 'k2', 'k3', 'p1', 'k4', 'f1']);
+    });
+
+    it('calls no photo unfinished when the export reads linked originals, which carry no look at all', async () => {
+      const user = userEvent.setup();
+      const pair = [{ ...docs[0]!, originalHandle }, docs[1]!];
+      render(<ProjectBatchExportReviewDialog documents={pair} scope={scopes.all} lookStates={new Map([['a', 'kept']])} lookStatus="ready"
+        scopeOptions={[{ id: 'all', documents: pair }]}
+        onCancel={vi.fn()} onConfirm={vi.fn()} open projectName="Catalogue" />, { wrapper: TooltipPrimitive.Provider });
+      expect(screen.getByText(GAP.unfinished(1))).toBeTruthy();
+      expect(confirm().textContent).toBe('Export Anyway');
+      await chooseSelectOption(user, COPY.sourceLabel, COPY.sourceOriginals);
+      expect(gapLine('unfinished')).toBeNull();
+      expect(confirm().textContent).toBe(COPY.confirm(2));
     });
   });
 });

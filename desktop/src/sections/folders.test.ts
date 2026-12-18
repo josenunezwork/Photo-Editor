@@ -355,6 +355,24 @@ describe('watch', () => {
     expect(section.watching()).toEqual([]);
   });
 
+  it('keeps the app alive between watch and unwatch, names the grant (never its path), and not after stop', async () => {
+    const watcher = scripted();
+    const { section } = makeSection({ watch: watcher.factory });
+    const grant = await store.add(root);
+    expect(section.keepsAppAlive?.()).toBeNull();
+    expect(section.watchedFolderName?.()).toBeNull();
+    await section.handlers['folders.watch']!({ grantId: grant.id });
+    expect(section.keepsAppAlive?.()).toBe('watch');
+    expect(section.watchedFolderName?.()).toBe(grant.name);
+    expect(section.watchedFolderName?.()).not.toContain('/');
+    await section.handlers['folders.unwatch']!({ grantId: grant.id });
+    expect(section.keepsAppAlive?.()).toBeNull();
+    await section.handlers['folders.watch']!({ grantId: grant.id });
+    expect(section.keepsAppAlive?.()).toBe('watch');
+    await section.stop?.();
+    expect(section.keepsAppAlive?.()).toBeNull();
+  });
+
   it('reports real changes as relative names', async (context) => {
     // Some sandboxes deliver no file events at all; the real watch is then proven by the Electron smoke.
     if (!(await fileEventsDelivered())) context.skip();

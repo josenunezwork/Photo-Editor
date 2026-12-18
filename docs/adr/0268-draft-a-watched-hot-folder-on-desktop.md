@@ -9,8 +9,9 @@ They choose the folder in the system dialog (`host.folders.pick`), a saved Look,
 output folder inside it (default `GIMPshop output`).
 
 - The hot folder is a mode a person switches on. While it is on, reading new photos from that folder,
-  adding them to the project and starting the Look on them count as that person's action (kept rule 3,
-  read the same way as the folder-source plan §6). Nothing in automation, Ask or MCP can switch it on:
+  adding them to the project count as that person's action (kept rule 3, read the same way as the
+  folder-source plan §6). Watched photos get the Look only after the person's tick for that folder
+  (ADR 0294); without it they are added and wait. Nothing in automation, Ask or MCP can switch it on:
   only `HotFolderPanel.tsx` imports the hot folder module, and a test holds that.
 - It writes only inside the output folder: kept results as `<original name>.png` (a numbered name when
   that name is taken by a file it did not write) and its ledger `.gimpshop-hotfolder.json`. It replaces

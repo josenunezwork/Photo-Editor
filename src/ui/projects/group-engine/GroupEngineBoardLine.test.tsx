@@ -1,0 +1,145 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { GroupRunPhase } from '@/lib/automation/project/groupEngine';
+import { publishGroupEngineBoard, type GroupEngineBoardPublication } from './groupEngineBoard';
+import { GROUP_ENGINE_BOARD_COPY, groupEngineSendDate } from './groupEngineBoardCopy';
+import { GroupEngineBoardLine } from './GroupEngineBoardLine';
+
+const openAgentWorkspace = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/lib/shell/agentWorkspaceLayout', () => ({ openAgentWorkspace }));
+
+afterEach(() => {
+  act(() => publishGroupEngineBoard(null));
+  cleanup();
+  openAgentWorkspace.mockClear();
+});
+
+const publish = (overrides: Partial<GroupEngineBoardPublication> = {}) =>
+  act(() => publishGroupEngineBoard({ projectId: 'project-1', jobId: 'job-1', phase: 'offered', count: 12, sent: 0, cameBack: 0, ...overrides }));
+
+const line = () => document.querySelector('[data-group-engine-board]');
+
+describe('GroupEngineBoardLine', () => {
+  it('draws nothing, and reserves no space, without a live group or a record of one', () => {
+    const { container } = render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" />);
+    expect(container.innerHTML).toBe('');
+    publish({ projectId: 'project-2' });
+    expect(container.innerHTML).toBe('');
+    publish({ jobId: 'job-2' });
+    expect(container.innerHTML).toBe('');
+  });
+
+  it.each<[GroupRunPhase, number, number, string, string]>([
+    ['offered', 0, 0, '12 photos wait in Ask for your word.', 'Open Ask'],
+    ['first-sending', 0, 0, 'Sending the first of 12 to the image engine', 'Open Ask'],
+    ['first-sending', 1, 0, 'The image engine is working on the first of 12', 'Open Ask'],
+    ['rest-sending', 7, 5, 'Sent 7 of 12 to the image engine · 5 back', 'Open Ask'],
+    ['first-shown', 1, 1, 'The first of 12 is back. The rest wait for your word in Ask.', 'Open Ask'],
+    ['stopped', 5, 3, 'The image engine stopped · 3 of 12 back', 'Open Ask'],
+  ])('says where the group stands in %s (%i sent) and opens Ask', (phase, sent, cameBack, sentence, button) => {
+    const onOpenAsk = vi.fn(() => true);
+    const onOpenFirst = vi.fn();
+    render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" onOpenAsk={onOpenAsk} />);
+    publish({ phase, sent, cameBack, onOpenFirst });
+    expect(screen.getByRole('status').textContent).toBe(sentence);
+    expect(line()!.getAttribute('data-group-engine-board')).toBe(phase);
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map(each => each.textContent)).toEqual([button]);
+    expect(buttons[0]!.getAttribute('type')).toBe('button');
+    fireEvent.click(buttons[0]!);
+    expect(onOpenAsk).toHaveBeenCalledTimes(1);
+    expect(onOpenFirst).not.toHaveBeenCalled();
+    expect(openAgentWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('opens the first result once the group is done, with Ask opened for it', () => {
+    const onOpenAsk = vi.fn(() => true);
+    const onOpenFirst = vi.fn();
+    render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" onOpenAsk={onOpenAsk} />);
+    publish({ phase: 'done', cameBack: 12, onOpenFirst });
+    expect(screen.getByRole('status').textContent).toBe('Made by the image engine · 12, open each to keep');
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map(each => each.textContent)).toEqual(['Open the First']);
+    fireEvent.click(buttons[0]!);
+    expect(onOpenFirst).toHaveBeenCalledTimes(1);
+    expect(onOpenAsk).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to Open Ask when a done group gives no way to open the first', () => {
+    render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" />);
+    publish({ phase: 'done', cameBack: 1 });
+    expect(screen.getByRole('status').textContent).toBe('Made by the image engine · 1, open it to keep');
+    fireEvent.click(screen.getByRole('button', { name: 'Open Ask' }));
+    expect(openAgentWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the singular for one photo and for one other photo', () => {
+    render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" />);
+    publish({ count: 1 });
+    expect(screen.getByRole('status').textContent).toBe('1 photo waits in Ask for your word.');
+    publish({ phase: 'first-shown', count: 2, cameBack: 1 });
+    expect(screen.getByRole('status').textContent).toBe('The first of 2 is back. The other one waits for your word in Ask.');
+  });
+
+  it('shows the record of an earlier send, with no button, only while no group is live', () => {
+    const at = new Date(2026, 11, 17, 10).getTime();
+    const when = groupEngineSendDate(at, at);
+    expect(when).toMatch(/17/);
+    expect(when).not.toMatch(/2026/);
+    render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" lastSend={{ count: 12, at, spentMicros: 840_000 }} />);
+    expect(screen.getByRole('status').textContent).toBe(`Sent 12 photos to the image engine on ${when!} · $0.84 spent`);
+    expect(line()!.getAttribute('data-group-engine-board')).toBe('last-send');
+    expect(screen.queryByRole('button')).toBeNull();
+    publish({ phase: 'rest-sending', sent: 7, cameBack: 5 });
+    expect(screen.getByRole('status').textContent).toBe('Sent 7 of 12 to the image engine · 5 back');
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+  });
+
+  it('leaves out what the record does not hold', () => {
+    expect(GROUP_ENGINE_BOARD_COPY.lastSend(1, null, null)).toBe('Sent 1 photo to the image engine');
+    expect(GROUP_ENGINE_BOARD_COPY.lastSend(3, '17 Dec', null)).toBe('Sent 3 photos to the image engine on 17 Dec');
+    expect(groupEngineSendDate(Number.NaN)).toBeNull();
+    const lastYear = new Date(2025, 11, 17, 10).getTime();
+    expect(groupEngineSendDate(lastYear, new Date(2026, 0, 2).getTime())).toMatch(/2025/);
+  });
+
+  it.each<[GroupRunPhase | 'last-send', boolean]>([
+    ['offered', false],
+    ['first-sending', true],
+    ['first-shown', false],
+    ['rest-sending', true],
+    ['done', false],
+    ['stopped', false],
+    ['last-send', false],
+  ])('the mark is alive only while photos are with the image engine: %s', (phase, working) => {
+    render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" lastSend={{ count: 12, at: 0, spentMicros: null }} />);
+    if (phase !== 'last-send') publish({ phase, sent: 1, cameBack: 1 });
+    expect(line()!.getAttribute('data-group-engine-board')).toBe(phase);
+    const marks = line()!.querySelectorAll('[data-ask-mark]');
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.closest('[role="status"]')).not.toBeNull();
+    expect(marks[0]!.getAttribute('aria-hidden')).toBe('true');
+    expect(marks[0]!.hasAttribute('data-ask-mark-live')).toBe(working);
+    expect(marks[0]!.getAttribute('data-ask-mark-working')).toBe(working ? 'true' : null);
+  });
+
+  it('arrives once: the line rises in when it first appears and is the same line as the group moves on', () => {
+    render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" />);
+    publish({ phase: 'first-sending', sent: 1 });
+    const first = line()!;
+    expect(first.className.split(' ')).toContain('mo-reveal');
+    publish({ phase: 'rest-sending', sent: 7, cameBack: 5 });
+    publish({ phase: 'done', cameBack: 12 });
+    expect(line()).toBe(first);
+  });
+
+  it('never offers a second place to approve or send', () => {
+    const phases: readonly GroupRunPhase[] = ['offered', 'first-sending', 'first-shown', 'rest-sending', 'done', 'stopped'];
+    render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" lastSend={{ count: 12, at: 0, spentMicros: null }} />);
+    for (const phase of phases) {
+      publish({ phase, cameBack: 1, onOpenFirst: () => undefined });
+      for (const button of screen.getAllByRole('button')) expect(['Open Ask', 'Open the First']).toContain(button.textContent);
+    }
+  });
+});

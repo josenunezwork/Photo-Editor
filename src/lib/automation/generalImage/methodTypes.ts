@@ -13,7 +13,7 @@ export const GENERAL_IMAGE_METHOD_SCHEMA_V6 = 'general-image-method-v6' as const
 export const GENERAL_IMAGE_METHOD_SCHEMA_V5 = 'general-image-method-v5' as const;
 export const GENERAL_IMAGE_METHOD_SCHEMA_V4 = 'general-image-method-v4' as const;
 export const GENERAL_IMAGE_METHOD_SCHEMA_V3 = 'general-image-method-v3' as const;
-export const GENERAL_IMAGE_METHOD_LIMITS = /*#__PURE__*/ Object.freeze({ methods: 8, createdVersions: 8, catalogMethods: 16, trials: 16, parameters: 8, referenceSlots: 4, guidance: 1200, program: 32768, projectMethods: 20, projectVersions: 3 });
+export const GENERAL_IMAGE_METHOD_LIMITS = /*#__PURE__*/ Object.freeze({ methods: 8, createdVersions: 8, catalogMethods: 16, trials: 16, parameters: 8, referenceSlots: 4, guidance: 1200, program: 32768, projectMethods: 20, projectVersions: 12 });
 export type GeneralImageMethodScalar = number | boolean | string;
 export type GeneralImageMethodParameter =
   | Readonly<{ name: string; type: 'number'; min: number; max: number; default: number }>

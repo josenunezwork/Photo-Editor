@@ -377,6 +377,8 @@ export async function rootOrGone(grant: FolderGrantRecord): Promise<void> {
 
 interface WatchState {
   readonly watcher: WatcherLike;
+  /** The grant's own name, for the notice when the window hides; never a path. */
+  readonly name: string;
   readonly pending: Set<string>;
   timer: unknown;
 }
@@ -474,7 +476,7 @@ export function createFoldersSection(deps: FoldersDeps): FoldersSection {
         return null;
       }),
       'folders.watch': async (request) => {
-        const root = await onGrant(request.grantId, liveRoot);
+        const { root, name } = await onGrant(request.grantId, async grant => ({ root: await liveRoot(grant), name: grant.name }));
         if (watches.has(request.grantId)) return null;
         hookWindowClose();
         const grantId = request.grantId;
@@ -491,7 +493,7 @@ export function createFoldersSection(deps: FoldersDeps): FoldersSection {
           throw new FolderError('failed');
         }
         watcher.on('error', () => closeWatch(grantId));
-        watches.set(grantId, { watcher, pending: new Set(), timer: null });
+        watches.set(grantId, { watcher, name, pending: new Set(), timer: null });
         return null;
       },
       'folders.unwatch': (request) => {
@@ -505,6 +507,9 @@ export function createFoldersSection(deps: FoldersDeps): FoldersSection {
       },
     },
     stop: closeAll,
+    // A watched folder keeps the app alive after its window closes (stayAlive.ts); no power hold is taken.
+    keepsAppAlive: () => (watches.size > 0 ? 'watch' : null),
+    watchedFolderName: () => watches.values().next().value?.name ?? null,
     onEmit(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

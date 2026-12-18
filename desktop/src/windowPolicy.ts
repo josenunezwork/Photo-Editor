@@ -37,6 +37,7 @@ export interface AppWebPreferences {
   readonly experimentalFeatures: false;
   readonly navigateOnDragDrop: false;
   readonly spellcheck: false;
+  readonly backgroundThrottling: false;
   readonly devTools: boolean;
 }
 
@@ -56,6 +57,8 @@ export function createWebPreferences(options: { readonly preload: string; readon
     experimentalFeatures: false,
     navigateOnDragDrop: false,
     spellcheck: false,
+    // A run renews a 12 s lease from page timers, so a hidden window must not slow them.
+    backgroundThrottling: false,
     devTools: options.devTools,
   });
 }

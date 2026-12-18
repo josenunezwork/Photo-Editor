@@ -1,5 +1,5 @@
 {
   "file": "src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts",
-  "sha256": "5527c4e4991b37453ccbbec1d22da51d3f6a1b416fb0fd88e0ccefd025d2e8b9",
-  "reason": "mb-persistsave: Keep asks the browser to protect stored projects after the result is already saved. No decode, render, encode or parameter path changed, so no result can change."
+  "sha256": "1a6d61432b819ec075eacb9e69bca4bde83819b61540d9993d6c9e726d18698a",
+  "reason": "ps-keeptap: The keep worker adds one optional field, fullSize (the receipt and review override of a full-size result it materialized itself), to its answer; the keep host forwards it to the existing try/catch-wrapped, never-awaited onFullSizeResult tap and removes it before Keep sees the result. Pixels, snapshot, digests, accept/refuse branches and every other field are unchanged (projectMethodKeepHost.fullSize.test.ts asserts Keep gets the same result as from an old message, with no, a throwing and a never-settling listener), so no saved Look can produce different output or holds.; ps-m1-recorder: Adds onFullSizeResult and one synchronous, try/catch-wrapped call that hands an already prepared full-size receipt to an optional listener after reviewRasters.take resolves. The call reads the record and returns nothing; the raster, its order and what Keep publishes are unchanged (projectMethodKeepHost.fullSize.test.ts asserts the same result with no listener and with a throwing one). No pixels, mattes, tones, holds or proof fields change."
 }
