@@ -246,9 +246,12 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
       steps.push({ kind: 'change-look', label: COPY.changeLook, primary: false });
       return base(bandStage.headline, steps);
     }
+    // While drafts are measured at full size Ask says what the band says and offers the band's Keep, or none: Keep
+    // takes only measured drafts, so with none measured there is nothing to keep yet.
+    const measuring = band.run?.measured !== undefined && band.run.measured < band.run.ready;
     const readyCount = bandStage.primary?.kind === 'keep-ready'
       ? bandStage.primary.count
-      : band.waiting?.readyCount ?? leadingCount(bandStage.headline);
+      : measuring ? 0 : band.waiting?.readyCount ?? leadingCount(bandStage.headline);
     const heldCount = runCounts?.held ?? leadingCount(bandStage.secondaryChecks?.label ?? band.secondaryWaiting?.label);
     const readyJobId = bandStage.primary?.kind === 'keep-ready'
       ? bandStage.primary.jobId
@@ -262,7 +265,7 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
       steps.push({ kind: 'show-held', label: COPY.showHeld(heldCount), count: heldCount, jobId: heldJobId, primary: steps.length === 0 });
     }
     steps.push({ kind: 'change-look', label: COPY.changeLook, primary: false });
-    return base(COPY.resultsWaiting(readyCount, heldCount), steps);
+    return base(measuring ? bandStage.headline : COPY.resultsWaiting(readyCount, heldCount), steps);
   }
 
   if (bandStage.stage === 'checking') {

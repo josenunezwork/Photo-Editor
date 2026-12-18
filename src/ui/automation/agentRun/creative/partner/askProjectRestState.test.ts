@@ -154,6 +154,22 @@ describe('askProjectRestState', () => {
     ]);
   });
 
+  it('agrees with the band while drafts are measured at full size: no Keep at 0 measured, the band\'s Keep after', () => {
+    const waiting: ProjectWaiting = { label: '156 ready to keep', readyCount: 156, destination: { kind: 'review', jobId: 'run-3', section: 'ready' } };
+    const at = (measured: number) => {
+      const band: CatalogueStageInputs = { ...baseBand, waiting, run: { ready: 156, held: 0, stopping: false, measured } };
+      return { band: catalogueStage(band), ask: askProjectRestState({ band }) };
+    };
+    const none = at(0);
+    expect(none.band.primary).toBeUndefined();
+    expect(none.ask.steps.some(step => step.kind === 'keep-ready')).toBe(false);
+    expect(none.ask.sentence).toBe(none.band.headline);
+    const some = at(91);
+    expect(some.band.primary).toMatchObject({ kind: 'keep-ready', count: 91 });
+    expect(some.ask.steps[0]).toEqual({ kind: 'keep-ready', label: 'Keep 91', count: 91, jobId: 'run-3', primary: true });
+    expect(some.ask.sentence).toBe(some.band.headline);
+  });
+
   it('checking stage (only held photos waiting) offers Show the N and Change the look…', () => {
     const heldWaiting: ProjectWaiting = {
       label: '8 need a check',
