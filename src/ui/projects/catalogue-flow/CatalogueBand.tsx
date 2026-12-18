@@ -21,9 +21,10 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useExportRecord } from '@/ui/projects/export-record/useExportRecord';
 
 import { Tooltip } from '@/ui/primitives';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
-import { GHOST, GHOST_TOGGLE, PRIMARY, TINTED } from '@/ui/projects/projectButtonStyles';
+import { GHOST, GHOST_TOGGLE, PRIMARY, SECTION_HEADING, TINTED } from '@/ui/projects/projectButtonStyles';
 import { refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { projectDeliveryDiffDocuments } from '@/ui/projects/projectDeliverableDocuments';
@@ -115,7 +116,7 @@ const LAST_EXPORT_STAGES: ReadonlySet<CatalogueStage['stage']> = new Set(['deliv
 const DETAIL_DOT: Partial<Record<CatalogueDetail, string>> = { import: 'bg-muted', 'export-run': 'bg-success', delivery: 'bg-muted' };
 
 /** Sections whose content the band heads itself; the others bring their own heading. */
-const DETAIL_HEADING_CLASS = 'mb-1 text-[11px] font-medium uppercase tracking-wide text-secondary';
+const DETAIL_HEADING_CLASS = `mb-1 ${SECTION_HEADING}`;
 const DETAIL_HEADING: Partial<Record<CatalogueDetail, string>> = { 'spot-checks': COPY.spotChecksSection, away: COPY.awaySection };
 
 /**
@@ -487,8 +488,8 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     }}>{runView ? PROJECT_CARD_COPY.viewWaiting : primary.label}</button></Tooltip> : null;
   // After a changed spot check Keep is still one press away, beside Look Through the Rest and quieter than it.
   const keepSecond = primary?.kind === 'look-through' ? <Tooltip content={heldReason ?? primary.keep.label} side="top"><button type="button" className={TINTED}
-    aria-label={refusedProjectControlName(primary.keep.label, heldReason)} data-catalogue-band-keep-second="true" disabled={disabled}
-    onClick={event => handlers.onKeepReady?.(primary.jobId, event.currentTarget, primary.keep.count)}>{primary.keep.label}</button></Tooltip> : null;
+    aria-label={refusedProjectControlName(primary.keep.label, heldReason)} data-catalogue-band-keep-second="true"
+    {...busyRefusal(disabled, event => handlers.onKeepReady?.(primary.jobId, event.currentTarget, primary.keep.count))}>{primary.keep.label}</button></Tooltip> : null;
 
   const row = <>
       {model.work ? <span className="inline-flex shrink-0" data-catalogue-band-dot="work">
@@ -548,7 +549,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
           <Popover.Portal>
             <Popover.Content align="end" sideOffset={4} collisionPadding={12}
               aria-label={COPY.detailsLabel}
-              className="z-50 max-h-[min(480px,var(--radix-popover-content-available-height))] w-[min(460px,calc(100vw-24px))] overflow-auto rounded border border-border bg-panel-raised py-1 text-[12px] text-primary shadow-xl"
+              className="z-50 max-h-[min(480px,var(--radix-popover-content-available-height))] w-[min(460px,calc(100vw-24px))] origin-[var(--radix-popover-content-transform-origin)] overflow-auto rounded-floating border border-border bg-panel-raised py-1 text-[12px] text-primary floating-material data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
               data-catalogue-band-details-panel="true">
               {sections.map(key => <div key={key} className="flex items-start gap-2 px-3 py-2" data-catalogue-band-detail={key}>
                 {DETAIL_DOT[key] ? <span aria-hidden="true" className={`mt-1.5 size-2 shrink-0 rounded-full ${DETAIL_DOT[key]}`} /> : null}
@@ -574,7 +575,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       data-project-new-photos={isNewPhotos ? '' : undefined}>
       {column ? <>
         <div className="flex min-h-9 w-full min-w-0 items-center gap-2 pl-3 pr-1">{row}</div>
-        <div data-catalogue-band-below="true" className="flex min-w-0 flex-col gap-1 pb-2 pl-3 pr-3">{below}</div>
+        <div data-catalogue-band-below="true" className="mo-reveal flex min-w-0 flex-col gap-1 pb-2 pl-3 pr-1">{below}</div>
       </> : row}
     </section>
   );
