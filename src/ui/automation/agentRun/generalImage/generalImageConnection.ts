@@ -18,6 +18,14 @@ export function engineSeen(): boolean {
 let current: EngineConnection = { phase: 'checking', worker: null, seen: engineSeen() };
 let challenge: string | null = null;
 let pairedAddress: string | null = null;
+let lastOffer: string | null = generalImageSessionSetup.getOffer();
+// A fresh offer supersedes an earlier in-memory pairing (for example, a desktop restart or hash link in the same tab).
+generalImageSessionSetup.subscribe(() => {
+  const nextOffer = generalImageSessionSetup.getOffer();
+  if (nextOffer === lastOffer) return;
+  lastOffer = nextOffer;
+  if (nextOffer !== null) { pairedAddress = null; challenge = null; }
+});
 let pending: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of listeners) listener(); };

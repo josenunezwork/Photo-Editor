@@ -78,8 +78,17 @@ if (current && !current.allowImageServices && !current.imageServiceChoiceUnset &
 }
 let localOnlyCurrent: GeneralImageSessionSetup | null = null;
 let offer: string | null = __AGENTIC_PROVIDERS__ ? (() => { const stored = read(OFFER_KEY); return stored && TOKEN.test(stored) ? stored : null; })() : null;
+// An `#engine=` link written at boot (engineOffer.ts) precedes this module; drop any older tab setup after preserving a legacy opt-out above.
+if (offer && current) {
+  current = null;
+  write(SETUP_KEY, null);
+}
 const listeners = new Set<() => void>();
 const notify = (): void => { for (const listener of listeners) listener(); };
+const acceptOffer = (token: string): void => {
+  // Replacing current keeps pairing pointed at the new link and prevents an earlier run's sharing choices from carrying over.
+  offer = token; current = null; localOnlyCurrent = null; write(SETUP_KEY, null); write(OFFER_KEY, token); notify();
+};
 preference.subscribe((next, previous) => { if (next.choice !== previous.choice) notify(); });
 
 /**
@@ -106,7 +115,7 @@ export const generalImageSessionSetup = Object.freeze({
   /** The origin-checked, one-use handshake offers pairing, never a sharing choice. */
   offer: (token: string): void => {
     if (!TOKEN.test(token)) return;
-    offer = token; write(OFFER_KEY, token); notify();
+    acceptOffer(token);
   },
   /** Reconnect can recheck a live token, while a fresh Send must supply the sharing choices. */
   offerForReview: (): void => {
@@ -121,7 +130,7 @@ export const generalImageSessionSetup = Object.freeze({
     const token = generalImageEngineOfferFromHash(window.location.hash);
     if (!token) return false;
     try { window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search); } catch { /* The token is still taken below. */ }
-    offer = token; write(OFFER_KEY, token); notify();
+    acceptOffer(token);
     return true;
   },
   subscribe: (listener: () => void): (() => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },

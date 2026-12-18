@@ -1,9 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 const status = vi.hoisted(() => vi.fn(async (_signal: AbortSignal) => ({ provider: 'fixture' })));
-vi.mock('./generalImageConnectionProbe', async () => ({ probeEngineConnection: (await import('./runEngineProbe')).runEngineProbe }));
+const probedAddresses = vi.hoisted(() => [] as string[]);
+vi.mock('./generalImageConnectionProbe', async () => {
+  const { runEngineProbe } = await import('./runEngineProbe');
+  return { probeEngineConnection: (input: Parameters<typeof runEngineProbe>[0]) => {
+    if (input.kind === 'status') probedAddresses.push(input.address);
+    return runEngineProbe(input);
+  } };
+});
 vi.mock('@/lib/automation/generalImage/statusDiscovery', () => ({ readGeneralImageWorkerStatus: async (session: { close: () => void }, signal: AbortSignal) => { try { return await status(signal); } finally { session.close(); } } }));
-afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); sessionStorage.clear(); localStorage.clear(); status.mockClear(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); sessionStorage.clear(); localStorage.clear(); status.mockClear(); probedAddresses.length = 0; });
 it('discovers without obtaining a credential and exchanges it only through Connect, without sending a task', async () => {
   const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/discover')
     ? { version: 'engine-connect-v1', challenge: 'b'.repeat(64) } : { version: 'engine-connect-v1', token: 'c'.repeat(64) })));
@@ -214,4 +221,50 @@ it('starts as seen on a browser that connected in an earlier visit', async () =>
   localStorage.setItem('gimpshop.engine.seen.v1', '1');
   const { generalImageConnection: connection } = await import('./generalImageConnection');
   expect(connection.get()).toMatchObject({ phase: 'checking', seen: true });
+});
+
+it('uses a fresh #engine= offer instead of an older stored setup from an earlier engine run', async () => {
+  const oldToken = '11'.repeat(32);
+  const newToken = '22'.repeat(32);
+  sessionStorage.setItem('gimpshop.generalImage.engine', JSON.stringify({
+    pairingAddress: 'http://127.0.0.1:48732#' + oldToken,
+    sharePreviews: true, maxModelCostMicros: 1_000_000, pace: 'until-accepted',
+    allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'fixture / image',
+  }));
+  sessionStorage.setItem('gimpshop.generalImage.engineOffer', newToken);
+  const fetcher = vi.fn(async () => Response.json({ version: 'engine-connect-v1', challenge: 'b'.repeat(64), proofRequired: true }));
+  vi.stubGlobal('fetch', fetcher);
+  status.mockImplementationOnce(async () => {
+    if (probedAddresses.at(-1)?.endsWith('#' + oldToken)) throw Error('forbidden');
+    return { provider: 'fixture' };
+  });
+  const { generalImageConnection: connection, generalImageSessionAddress } = await import('./generalImageConnection');
+  const { generalImageSessionSetup: setup } = await import('./generalImageSessionSetup');
+  await connection.discover();
+  expect(connection.get().phase).toBe('connected');
+  expect(setup.get()).toBeNull();
+  expect(setup.getOffer()).toBe(newToken);
+  expect(generalImageSessionAddress()).toBe('http://127.0.0.1:48732#' + newToken);
+  expect(probedAddresses).toEqual(['http://127.0.0.1:48732#' + newToken]);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('drops a stale in-memory pairedAddress when a fresh offer arrives in the same tab', async () => {
+  const oldToken = '55'.repeat(32);
+  const newToken = '66'.repeat(32);
+  const fetcher = vi.fn(async () => Response.json({ version: 'engine-connect-v1', challenge: 'b'.repeat(64), proofRequired: true }));
+  vi.stubGlobal('fetch', fetcher);
+  status.mockImplementationOnce(async () => {
+    if (probedAddresses.at(-1)?.endsWith('#' + oldToken)) throw Error('forbidden');
+    return { provider: 'fixture' };
+  });
+  const { generalImageConnection: connection, generalImageSessionAddress } = await import('./generalImageConnection');
+  const { generalImageSessionSetup: setup } = await import('./generalImageSessionSetup');
+  connection.paired({ provider: 'fixture' } as never, 'http://127.0.0.1:48732#' + oldToken);
+  setup.offer(newToken);
+  expect(generalImageSessionAddress()).toBe('http://127.0.0.1:48732#' + newToken);
+  await connection.discover();
+  expect(connection.get().phase).toBe('connected');
+  expect(probedAddresses).toEqual(['http://127.0.0.1:48732#' + newToken]);
+  expect(fetcher).not.toHaveBeenCalled();
 });
