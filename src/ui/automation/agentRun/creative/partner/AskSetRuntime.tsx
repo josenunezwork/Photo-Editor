@@ -1,10 +1,13 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { groupEngineSendSink } from '@/lib/automation/project/groupEngine/groupSendRecord';
+import { photoDeliveryHeadWitness } from '@/lib/library/projectDeliveryLedger';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
+import { publishGroupEngineBoard } from '@/ui/projects/group-engine/groupEngineBoard';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
 import { useAskSetController } from './useAskSetController';
@@ -12,6 +15,8 @@ import type { AskSetRequest } from './useDeferredAskSet';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { ASK_SET_HEADER_COPY } from './askSetCopy';
 import { askSetProgress } from './askSetProgress';
+import { GroupEngineCard } from './group-engine/GroupEngineCard';
+import { useGroupEngineRun } from './group-engine/useGroupEngineRun';
 
 type Controller = ReturnType<typeof useAskSetController>;
 
@@ -52,6 +57,25 @@ export function AskSetRuntime(props: {
   const openDocId = useEditorStore(state => state.document?.id ?? null);
   const hubProjectId = useLibraryStore(state => state.hubProjectId);
   const view = controller.view;
+  // Sent and spent rows go to the project's record, which loads only when a group run first writes.
+  const groupSendSink = useMemo(() => {
+    const project = useLibraryStore.getState().projects.find(p => p.id === view.projectId);
+    return project ? groupEngineSendSink(() => import('@/lib/automation/project/record/projectRecordHandle').then(m => m.projectRecord()),
+      { projectId: project.id, projectCreatedAt: project.createdAt }) : undefined;
+  }, [view.projectId]);
+  // A repeat that needs consent is sent as one group: one approval on its card, then the rest two at a time.
+  const group = useGroupEngineRun({
+    plan: request.repeat ?? null, set: controller, engineCost: props.engineCost,
+    headKeyOf: refId => {
+      const ref = useLibraryStore.getState().projects.find(p => p.id === view.projectId)?.documents.find(d => d.id === refId);
+      return ref ? photoDeliveryHeadWitness(ref) : null;
+    },
+    sink: groupSendSink,
+  });
+  useEffect(() => {
+    publishGroupEngineBoard(group.board ? { ...group.board, onOpenFirst: group.openFirst } : null);
+    return () => publishGroupEngineBoard(null);
+  }, [group.board, group.openFirst]);
   const transientWork = view.keepingAll || Boolean(view.inspection?.loading) || view.tiles.some(tile => tile.busyAction !== null) || hubAskTransient || isolated;
   const linkedProjectId = openDocId ? getProjectDocumentLink(openDocId)?.projectId ?? null : null;
   const liveTargetProjectId = effectiveScopeId ?? linkedProjectId ?? hubProjectId;
@@ -82,7 +106,7 @@ export function AskSetRuntime(props: {
   if (!props.visible || !targetMatches) return null;
   return <AskSetReviewSurface view={view} engineCost={props.engineCost} inline={props.inline}
     onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
-    onKeepAll={() => { void controller.keepAll(); }} onToggleSkipTile={controller.toggleSkipTile}
+    onKeepAll={() => { void controller.keepAll(); }} onToggleSkipTile={group.locked ? () => undefined : controller.toggleSkipTile}
     onRetryTile={controller.retryTile} onSendTileToEngine={controller.sendTileToEngine}
     onUndoTile={id => { void controller.undoTile(id); }} onInspectTile100={id => { void controller.inspectTile100(id); }}
     onFixTileAtPoint={(id, point) => { void controller.fixTileAtPoint(id, point); }}
@@ -91,5 +115,8 @@ export function AskSetRuntime(props: {
     onStartEngine={key => { void controller.startEngine(key); }}
     onAuthorizeEngineWholePhoto={(id, question) => { void controller.authorizeEngineWholePhoto(id, question); }}
     onAnswerEngineQuestion={(id, question, answer) => { void controller.answerEngineQuestion(id, question, answer); }}
-    onEnginePreviewPresented={controller.markEnginePreviewPresented} />;
+    onEnginePreviewPresented={controller.markEnginePreviewPresented}
+    groupCard={group.governing && group.card ? <GroupEngineCard view={group.card} onApprove={group.approve} onRelease={group.release}
+      onStop={group.stopHere} onNotNow={group.notNow} onOpenFirst={group.openFirst}
+      onOpenEngine={() => { if (group.card) props.engineCost?.onOpenEngine(group.card.words); }} /> : undefined} />;
 }
