@@ -58,6 +58,8 @@ describe('ProjectMethodInspector walk props', () => {
     render(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} labels={labels} position="Spot check 4 of 13" />);
     expect(await screen.findByRole('button', { name: 'Not This One' })).toBeTruthy();
     expect(screen.getByText('Spot check 4 of 13')).toBeTruthy();
+    // The dialog itself takes focus when the result under it changes; it draws no ring round the whole look-through.
+    expect(screen.getByRole('dialog').className.split(' ')).toContain('outline-none');
     expect(screen.getAllByText(labels.help).length).toBeGreaterThan(0);
     expect(textNodes().filter(text => /Hold/.test(text))).toEqual([]);
   });

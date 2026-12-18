@@ -172,7 +172,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70" />
-      <Dialog.Content aria-describedby="method-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-panel text-primary shadow-2xl"
+      <Dialog.Content aria-describedby="method-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-panel text-primary shadow-2xl outline-none"
         ref={content}
         onOpenAutoFocus={event => {
           event.preventDefault();
