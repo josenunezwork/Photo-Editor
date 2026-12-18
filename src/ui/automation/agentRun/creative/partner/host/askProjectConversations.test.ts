@@ -1,7 +1,7 @@
 import { ASK_SET_REVIEW_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
-import { askProjectConversationKey, clearAskProjectConversation, isAskProjectKeptFix, projectConversationWords, readAskProjectConversation, withAskProjectKeptFix, writeAskProjectConversation } from './askProjectConversations';
+import { askProjectConversationKey, askProjectThreadForDisplay, clearAskProjectConversation, isAskProjectKeptFix, projectConversationWords, readAskProjectConversation, withAskProjectKeptFix, writeAskProjectConversation } from './askProjectConversations';
 
 it('stores requests, answers and affected ids locally, with no native state or draft authority', () => {
   const key = askProjectConversationKey('project', 1);
@@ -71,4 +71,12 @@ it('reads an older conversation unchanged and drops a photo id that is not on a 
 it('preserves the person’s own words when migrating an old Undo sentence', () => {
   const text = 'Please explain this:' + COPY.legacyUndoHint;
   expect(projectConversationWords([{ id: 'words', role: 'user', text }])[0]?.text).toBe(text);
+});
+
+it('draws a kept fix as the photo\'s name, the change and Kept, and leaves the stored words as they were', () => {
+  const lines = withAskProjectKeptFix([{ id: 'one', role: 'user', text: 'Warmer' }], { id: 'fix', photoId: 'jar', request: 'make the background pure white' });
+  const shown = askProjectThreadForDisplay(lines, id => id === 'jar' ? 'Honey jar' : null);
+  expect(shown.map(line => line.text)).toEqual(['Warmer', 'Honey jar: make the background pure white · Kept']);
+  expect(lines[1]!.text).toBe('make the background pure white');
+  expect(askProjectThreadForDisplay(lines, () => null)[1]!.text).toBe('Photo no longer in this project: make the background pure white · Kept');
 });

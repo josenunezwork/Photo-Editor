@@ -38,6 +38,8 @@ export const ASK_PROJECT_COPY = {
   backToProject: (project: string) => `Back to “${project}”`,
   /** A kept fix in the project thread: the photo's current name, then the person's own words. */
   keptFix: (photo: string, request: string) => `${photo}: ${request}`,
+  /** The same fix as the project thread draws it, with its state word. */
+  keptFixLine: (photo: string, request: string) => `${photo}: ${request} · Kept`,
   openKeptPhoto: (photo: string) => `Open “${photo}”`,
 };
 

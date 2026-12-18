@@ -15,7 +15,7 @@ import { PHOTO_TRIAGE_COPY, parsePhotoTriageRequest } from '@/lib/library/projec
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import type { ReactNode } from 'react';
 import { currentAskProject, useEffectiveAskProjectScopeId } from './askProjectContext';
-import { askProjectConversationKey, useAskProjectConversation, withAskProjectKeptFix } from './askProjectConversations';
+import { askProjectConversationKey, askProjectThreadForDisplay, useAskProjectConversation, withAskProjectKeptFix } from './askProjectConversations';
 import { AskProjectPinnedRow } from '@/ui/automation/agentRun/creative/partner/AskProjectPinnedRow';
 import { askProjectPinnedRow } from '@/ui/automation/agentRun/creative/partner/askProjectPinnedRowModel';
 import { askProjectLookPort } from './askProjectLookPort';
@@ -379,7 +379,11 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     setStorageFlag(flag => recordAskProjectStorage(flag, projectKey, saved));
     return saved;
   }, [conversationUpdate, projectKey]);
-  const projectConversation: ReturnType<typeof useAskProjectConversation> = { messages: conversation.messages, update: updateProjectThread, clear: () => {
+  // Memoised: the thread's identity feeds Ask's effects, so a new array each render would rerun them without end.
+  const projectDocuments = project?.documents;
+  const shownProjectThread = useMemo(() => askProjectThreadForDisplay(conversation.messages,
+    photoId => projectDocuments?.find(ref => ref.id === photoId)?.title ?? null), [conversation.messages, projectDocuments]);
+  const projectConversation: ReturnType<typeof useAskProjectConversation> = { messages: shownProjectThread, update: updateProjectThread, clear: () => {
     const cleared = conversation.clear();
     setStorageFlag(flag => recordAskProjectStorage(flag, projectKey, cleared));
     return cleared;

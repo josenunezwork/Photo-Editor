@@ -3,6 +3,7 @@ import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automati
 import { useCallback, useSyncExternalStore } from 'react';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { isRecord } from '@/lib/guards';
+import { ASK_PROJECT_COPY } from './askProjectCopy';
 
 const PREFIX = 'gimpshop:ask-project-conversation:v1:';
 const LIMIT = 100;
@@ -32,6 +33,17 @@ export function withAskProjectKeptFix(lines: readonly AskProjectThreadLine[], fi
   if (!request || !fix.photoId || lines.some(line => line.id === fix.id)) return lines;
   const line: AskProjectKeptFixLine = { id: fix.id, role: 'assistant', text: request, keptPhotoId: fix.photoId };
   return [...lines, line];
+}
+
+/**
+ * The project thread as drawn: a kept-fix line reads as the photo's current name, the change and "Kept", never as the
+ * stored words alone under Ask's name. Display only: writes go through the stored lines, so nothing here is saved.
+ */
+export function askProjectThreadForDisplay(lines: readonly AskProjectThreadLine[], photoName: (photoId: string) => string | null): readonly AskProjectThreadLine[] {
+  if (!lines.some(isAskProjectKeptFix)) return lines;
+  return lines.map(line => isAskProjectKeptFix(line)
+    ? { ...line, text: ASK_PROJECT_COPY.keptFixLine(photoName(line.keptPhotoId) ?? ASK_PROJECT_COPY.photoUnavailable, line.text) }
+    : line);
 }
 
 /** Persist only a bounded transcript of words and saved-photo navigation references, never a draft, source, review, grant, or native frame. */
