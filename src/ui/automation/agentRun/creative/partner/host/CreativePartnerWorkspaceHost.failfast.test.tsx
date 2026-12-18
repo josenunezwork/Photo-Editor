@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -209,6 +209,9 @@ describe('CreativePartnerWorkspaceHost respects engineFailFastGuard when paused 
     mount();
     await submit('Put it on a beach');
     expect(screen.queryByTestId('engine-task')).toBeNull();
+    // The paused line's card is a lazy chunk (it loads only once the engine has failed): wait for its sentence rather
+    // than relying on an earlier file in the same worker having loaded it.
+    await waitFor(() => expect(document.querySelector('[data-ask-engine-paused] [data-engine-failure-sentence]')).not.toBeNull());
     // The route is the unpaused one (Ask never sees the send); only its hand-off waits. The paused card's one button
     // is Engine… (the door); once the pause lifts, Send Again opens it as a review with Start, never an express start.
     expect(document.body.textContent).not.toContain('“Put it on a beach”');

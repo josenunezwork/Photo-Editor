@@ -44,9 +44,9 @@ describe('desktop renderer budget table (--desktop)', () => {
       expect(budget.precachedGzipBytes).toBe(2_500 * KB);
       expect(budget.precacheTotalRawBytes).toBe(10_000 * KB);
       expect(budget.firstUseChunkWarnGzipBytes).toBe(FIRST_USE_CHUNK_WARN_GZIP_BYTES);
-      expect(budget.firstUseChunkHardCeilingGzipBytes).toBe(425 * KB);
+      expect(budget.firstUseChunkHardCeilingGzipBytes).toBe(500 * KB);
       expect(budget.firstUseClosureWarnGzipBytes).toBe(mode === 'agentic' ? AGENTIC_FIRST_USE_CLOSURE_WARN_GZIP_BYTES : FIRST_USE_CLOSURE_WARN_GZIP_BYTES);
-      expect(budget.firstUseClosureHardCeilingGzipBytes).toBe(1_500 * KB);
+      expect(budget.firstUseClosureHardCeilingGzipBytes).toBe(1_750 * KB);
     }
   });
 
@@ -83,7 +83,12 @@ describe('desktop renderer budget table (--desktop)', () => {
 
   it('the measured desktop chunks fail the agentic web table and pass the desktop table, with warnings', () => {
     const web = evaluateFirstUseChunks(report, defaultBundleBudgetForMode('agentic'));
-    expect(web.errors).toHaveLength(3);
+    // The agentic web table (500 kB chunk, 1,750 kB closure) still fails two: the image-task chunk's own size (784.12 kB)
+    // and the methods chunk's closure (2,137.19 kB). The image-task closure (1,733.77 kB) fit under the raised 1,750 kB
+    // closure ceiling, so it no longer adds a third error.
+    expect(web.errors).toHaveLength(2);
+    expect(web.errors.some(error => error.includes('agent-image-task-x.js is 784.12 kB gzip'))).toBe(true);
+    expect(web.errors.some(error => error.includes('project-methods-x.js unprecached static closure is 2137.19 kB'))).toBe(true);
     const desktop = evaluateFirstUseChunks(report, bundleBudgetForRun('agentic', true));
     expect(desktop.chunks).toHaveLength(2);
     expect(desktop.errors).toEqual([]);
