@@ -1,50 +1,18 @@
 {
-  "base": "62c67fa1197060b8d3ee60896d4180d8b8da62b8b4164656accb1114f3d43f87",
-  "accepted": "e7981aa3babb10e39f2268024fa70d0298288aba0fce5af243de56cdfaa40f73",
+  "base": "e7981aa3babb10e39f2268024fa70d0298288aba0fce5af243de56cdfaa40f73",
+  "accepted": "682a5c12d49ee8c148d87e56c63f94a7c8cddbde481ffdd92ac535b14ec2b27e",
   "declarations": [
     {
-      "lane": "ps-keeptap",
+      "lane": "mb-ps-holdnotes",
       "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts"
+        "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
+        "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",
+        "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
+        "src/lib/automation/project/jobs/projectMethodExecutor.ts",
+        "src/lib/automation/project/jobs/projectMethodPrepareItem.ts"
       ],
       "kind": "equivalent",
-      "reason": "The keep worker adds one optional field, fullSize (the receipt and review override of a full-size result it materialized itself), to its answer; the keep host forwards it to the existing try/catch-wrapped, never-awaited onFullSizeResult tap and removes it before Keep sees the result. Pixels, snapshot, digests, accept/refuse branches and every other field are unchanged (projectMethodKeepHost.fullSize.test.ts asserts Keep gets the same result as from an old message, with no, a throwing and a never-settling listener), so no saved Look can produce different output or holds."
-    },
-    {
-      "lane": "ps-m1-recorder",
-      "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Adds onFullSizeResult and one synchronous, try/catch-wrapped call that hands an already prepared full-size receipt to an optional listener after reviewRasters.take resolves. The call reads the record and returns nothing; the raster, its order and what Keep publishes are unchanged (projectMethodKeepHost.fullSize.test.ts asserts the same result with no listener and with a throwing one). No pixels, mattes, tones, holds or proof fields change."
-    },
-    {
-      "lane": "ps-m1-stale-keep",
-      "files": [
-        "src/lib/automation/project/jobs/projectMethodKeep.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Keep only gains a refusal: a draft made with a look version older than the newest saved version of that look, with other content (a rename alone excepted), now answers stale-look instead of being published, and Keep tells its caller which check refused. A new read-only function answers the same rule for a whole run without keeping anything. No look runs differently, no draft or proof is recomputed, and no saved look's output, holds or recorded proof can change; Keep still writes the same pixels for every draft it publishes."
-    },
-    {
-      "lane": "ps-m4-look-change",
-      "files": [
-        "src/lib/automation/generalImage/methodTypes.ts",
-        "src/lib/automation/generalImage/methodLibrary.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "A look may keep twelve saved versions instead of three, and saving never drops a version by itself unless the caller said which versions are in use: with no list at the limit the save is refused and nothing is dropped. No look runs differently, no draft or proof is recomputed, and no saved look's output, holds or recorded proof can change; the only new behaviour on stored looks is that refusal."
-    },
-    {
-      "lane": "ps-program-final",
-      "files": [
-        "src/lib/automation/project/jobs/database.ts",
-        "src/lib/segmentation/salientObjectModel.ts",
-        "src/lib/segmentation/salientObjectModelFacts.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "database.ts: two comments now name ADR 0294 instead of a draft file name; no code changed. salientObjectModel.ts: the model's byte length (176,223,448) now comes from salientObjectModelFacts.ts, a new file that imports nothing and exports only that number, so the project page can show the size without the model's URL; SALIENT_OBJECT_MODEL keeps the same id, file name, URL, byte length, sha256, licence and size, and the preprocessing and decoding are untouched. No saved Look can produce different output or holds."
+      "reason": "Shadow notes only. The worker path now records the same per-photo hold notes and released-scene entries as the serial path, after each photo's own write; the worker reports the photo's context beside its result only when the run keeps notes. prepareProjectMethodItem, runLocalMethod inputs, results, receipts, candidates and holds are unchanged; projectMethodExecutor.context.test.ts asserts byte-identical item rows, receipts and candidate payloads with notes on and off on both paths."
     }
   ],
   "legacyIdentity": []
