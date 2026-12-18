@@ -60,6 +60,7 @@ import { ENGINE_CONNECTION_COPY, engineConnectionState } from '@/ui/automation/a
 import { askSubjectStartersEligible } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
 import { nextAskMessageId, retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
 import { askTurnKey } from '@/ui/automation/agentRun/creative/partner/askTurnFate';
+import { askTurnWords, formatAskDraftName } from '@/ui/automation/agentRun/creative/partner/askTurnSummary';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
@@ -2656,9 +2657,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       conversation.strength = null;
       conversation.generation++;
       setMessages(current => settleAskMessages(current, 'keep'));
-      // A Keep on a project photo is one line in the project thread, which opens the photo again.
+      // A Keep on a project photo is one line in the project thread, which opens the photo again. It names the change
+      // as the step row does (the newest kept turn's draft name, else the chip the person picked), not the internal words.
       if (projectWorkspace?.photoId && !projectWorkspace.thread) {
-        projectWorkspace.recordKeptFix({ id: `ask-kept-fix-${review.reviewId}`, photoId: projectWorkspace.photoId, request: lookName || keptRequests.join(', ') });
+        const keptTurn = [...messages].reverse().find(message => message.role === 'user' && message.unkept);
+        const keptName = keptTurn ? formatAskDraftName(keptTurn.reply) ?? askTurnWords(keptTurn) : null;
+        projectWorkspace.recordKeptFix({ id: `ask-kept-fix-${review.reviewId}`, photoId: projectWorkspace.photoId, request: keptName || lookName || keptRequests.join(', ') });
       }
       askSetLook.keep(null, null);
       const { document, history: { undoStack } } = useEditorStore.getState();

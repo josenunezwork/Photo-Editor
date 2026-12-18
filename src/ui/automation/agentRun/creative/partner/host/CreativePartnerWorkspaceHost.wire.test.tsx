@@ -432,6 +432,8 @@ describe('a project photo keeps the project in view', () => {
     const lines = readAskProjectConversation(key).filter(isAskProjectKeptFix);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ keptPhotoId: 'honey' });
+    // Named as the step row and the bar name the change, not by the internal request words.
+    expect(lines[0]!.text).toBe('Warmer');
   });
 });
 
