@@ -128,12 +128,12 @@ export interface ApplyOutcome {
   readonly skipped: number;
 }
 
-/** Every 'choice-made' event of the project, read page by page so a long record is never cut short. */
-async function choiceEventsOf(db: ApplyPorts['db'], project: ProjectKeyV1): Promise<readonly RecordEventV1[]> {
+/** Every event of one type in the project, read page by page so a long record is never cut short. */
+async function eventsOfType(db: ApplyPorts['db'], project: ProjectKeyV1, type: 'choice-made' | 'run-started'): Promise<readonly RecordEventV1[]> {
   const out: RecordEventV1[] = [];
   let afterSeq = 0;
   for (;;) {
-    const read = await db.readEventsOfType(project, 'choice-made', { afterSeq });
+    const read = await db.readEventsOfType(project, type, { afterSeq });
     out.push(...read.rows);
     const last = read.rows[read.rows.length - 1];
     if (!read.truncated || !last || last.seq <= afterSeq) return out;
@@ -160,6 +160,13 @@ export async function applyRememberedAfterRun(input: {
     || binding.projectId !== project.projectId || binding.projectCreatedAt !== project.projectCreatedAt) {
     return { status: 'no-binding', applied: [], skipped: 0 };
   }
+  // Only a run a person started that stays on this device: checked here from the binding and from the record's own
+  // 'run-started' rows, whatever wrote the binding. A watched-folder or scheduled run never uses a remembered choice.
+  if (binding.limits.startedBy !== 'person' || binding.limits.leavesDevice !== false) return { status: 'nothing-bound', applied: [], skipped: 0 };
+  const starts = await eventsOfType(ports.db, project, 'run-started');
+  if (starts.some(event => event.type === 'run-started' && event.jobId === jobId && event.startedBy !== 'person')) {
+    return { status: 'nothing-bound', applied: [], skipped: 0 };
+  }
   const current = new Map((await ports.db.readRememberedFixes(project)).rows.map(fix => [fix.id, fix] as const));
   let skipped = 0;
   const usable: { readonly fix: RunBoundFixV1; readonly reason: ContextHoldReason; readonly override: RememberedOverride }[] = [];
@@ -171,7 +178,7 @@ export async function applyRememberedAfterRun(input: {
     if (rememberedFixRefusal(fix.scope, fix.action) !== null) continue;
     if (fix.action.kind === 'use-original' || fix.action.kind === 'leave-out') {
       // Only ever confirmed by a person for a run a person started, and even then no port applies it this wave.
-      if (fix.confirmedThisRun === true && binding.limits.startedBy === 'person') skipped += 1;
+      if (fix.confirmedThisRun === true) skipped += 1;
       continue;
     }
     if (fix.scope.kind !== 'hold-reason' || fix.action.kind !== 'override' || !isRememberedOverride(fix.action.override)) continue;
@@ -180,7 +187,7 @@ export async function applyRememberedAfterRun(input: {
   if (usable.length === 0) return { status: 'nothing-bound', applied: [], skipped };
 
   const [held, kept, decided, events] = await Promise.all([
-    ports.heldItems(jobId), ports.keptRefIds(), ports.decidedOrdinals(jobId), choiceEventsOf(ports.db, project),
+    ports.heldItems(jobId), ports.keptRefIds(), ports.decidedOrdinals(jobId), eventsOfType(ports.db, project, 'choice-made'),
   ]);
   const marked = new Set(events.filter(event => event.type === 'choice-made' && event.jobId === jobId)
     .map(event => (event as Extract<RecordEventV1, { type: 'choice-made' }>).ordinal));

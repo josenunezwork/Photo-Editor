@@ -333,7 +333,8 @@ export async function applyAfterRun(project: LibraryProject, jobId: string,
   options: { readonly signal?: AbortSignal; readonly onProgress?: (done: number, total: number) => void } = {},
   deps: RememberDeps = realRememberDeps()): Promise<ApplyOutcome> {
   const { job } = await deps.jobs.load(jobId);
-  if (!isLookRunOf(job, project)) return { status: 'no-binding', applied: [], skipped: 0 };
+  // The stored plan must say itself that the run stays on this device, whatever the binding says.
+  if (!isLookRunOf(job, project) || job.plan.projectMethod?.browserOnly !== true) return { status: 'no-binding', applied: [], skipped: 0 };
   const ports: ApplyPorts = {
     db: deps.db,
     heldItems: async id => heldItemsOf((await deps.jobs.listItems(id)).items),

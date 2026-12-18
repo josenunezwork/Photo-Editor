@@ -266,6 +266,39 @@ describe('applying after the run', () => {
     });
   }
 
+  for (const startedBy of ['watch-folder', 'schedule'] as const) {
+    it(`a ${startedBy} run makes no draft with a remembered override`, async () => {
+      const fix = await fixRow({});
+      const binding = await bindingOf([bound(fix)], { startedBy, leavesDevice: false, spendCeilingMicros: 0 });
+      const world: World = { binding, fixes: [fix], events: [], held: [held(0), held(1)], kept: new Set(), decided: new Set() };
+      const { outcome, appended, resolveCalls } = run(world);
+      expect(await outcome).toEqual({ status: 'nothing-bound', applied: [], skipped: 0 });
+      expect(appended).toEqual([]);
+      expect(resolveCalls).toEqual([]);
+    });
+
+    it(`a binding that says 'person' is not trusted when the record says the run was started by ${startedBy}`, async () => {
+      const fix = await fixRow({});
+      const started = {
+        ...PROJECT, v: 1, seq: 1, at: 5, installId: 'c'.repeat(32), actor: 'run', refId: null, jobId: JOB, type: 'run-started',
+        lookMethodId: LOOK, lookContentDigest: H('3'), targetCount: 2, startedBy,
+      } as RecordEventV1;
+      const world: World = { binding: await bindingOf([bound(fix)]), fixes: [fix], events: [started], held: [held(0)], kept: new Set(), decided: new Set() };
+      const { outcome, appended, resolveCalls } = run(world);
+      expect(await outcome).toEqual({ status: 'nothing-bound', applied: [], skipped: 0 });
+      expect(appended).toEqual([]);
+      expect(resolveCalls).toEqual([]);
+    });
+  }
+
+  it('a person-started run that may send a photo makes no remembered draft', async () => {
+    const fix = await fixRow({});
+    const binding = await bindingOf([bound(fix)], { startedBy: 'person', leavesDevice: { recipient: 'r', what: 'crop' }, spendCeilingMicros: 0 });
+    const { outcome, appended } = run({ binding, fixes: [fix], events: [], held: [held(0)], kept: new Set(), decided: new Set() });
+    expect((await outcome).status).toBe('nothing-bound');
+    expect(appended).toEqual([]);
+  });
+
   it('a person-started run with use-original not confirmed applies nothing', async () => {
     const fix = await fixRow({ action: { kind: 'use-original' } });
     const world: World = { binding: await bindingOf([bound(fix, false)]), fixes: [fix], events: [], held: [held(0)], kept: new Set(), decided: new Set() };

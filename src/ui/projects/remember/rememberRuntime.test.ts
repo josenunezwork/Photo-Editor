@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
-import type { RunBindingV1 } from '@/lib/automation/project/record/recordStores';
+import { fixSetDigestOf, type RunBindingV1 } from '@/lib/automation/project/record/recordStores';
+import { actionDigestOf, type RememberedFixV1 } from '@/lib/automation/project/record/rememberedFix';
 import type { LibraryProject } from '@/lib/library/types';
 import {
-  EMPTY_REMEMBERED_STATE, NO_LEDGER, bindRun, heldItemsOf, keptRefIdsOf, readRememberedState, resultOfItems,
+  EMPTY_REMEMBERED_STATE, NO_LEDGER, applyAfterRun, bindRun, heldItemsOf, keptRefIdsOf, readRememberedState, resultOfItems,
   type RememberDeps,
 } from './rememberRuntime';
 
@@ -124,5 +125,47 @@ describe('binding a run a person started', () => {
     const { deps, writeRunBinding } = fakeDeps(lookRun({ versionJson: '{}' }));
     expect(await bindRun(project, 'job-1', deps)).toBe(false);
     expect(writeRunBinding).not.toHaveBeenCalled();
+  });
+});
+
+/** A run bound by a person to one active keep-size choice, with one photo held for being too small. */
+async function boundWorld(job: AutomationJobRecord) {
+  const scope = { kind: 'hold-reason', lookMethodId: 'look-1', reason: 'source-enlargement-required' } as const;
+  const action = { kind: 'override', override: 'keep-size' } as const;
+  const actionDigest = await actionDigestOf(scope, action);
+  const fix = {
+    v: 1, projectId: project.id, projectCreatedAt: project.createdAt, id: 'fix-a', scope, action, actionDigest, origin: 'inferred',
+    fromEventSeqs: [1], state: 'active', createdAt: 10, stateAt: 10, appliesTo: 'photos-without-a-kept-result', confirmEachRun: false,
+  } as RememberedFixV1;
+  const fixes = [{ id: fix.id, scope, action, actionDigest, confirmedThisRun: false }];
+  const binding: RunBindingV1 = {
+    v: 1, jobId: 'job-1', projectId: project.id, projectCreatedAt: project.createdAt, lookMethodId: 'look-1', lookContentDigest: 'b'.repeat(64) as never,
+    limits: { startedBy: 'person', leavesDevice: false, spendCeilingMicros: 0 }, fixes, fixSetDigest: await fixSetDigestOf(fixes), scope: null, createdAt: 20,
+  };
+  const { deps } = fakeDeps(job, [item(0)]);
+  const resolve = vi.fn(async () => [0]);
+  const world: RememberDeps = {
+    ...deps, resolve,
+    db: {
+      ...deps.db,
+      readRememberedFixes: async () => ({ rows: [fix], unreadable: 0, truncated: false }),
+      readRunBinding: async () => ({ row: binding, unreadable: false }),
+      appendEvent: vi.fn(async event => ({ ok: true as const, value: { ...event, v: 1, seq: 9, at: 30, installId: 'c'.repeat(32) } as never })),
+    },
+  };
+  return { deps: world, resolve };
+}
+
+describe('applying after a run', () => {
+  it('makes a draft on a device-only run a person bound', async () => {
+    const { deps, resolve } = await boundWorld(lookRun());
+    expect((await applyAfterRun(project, 'job-1', {}, deps)).applied).toEqual([{ fixId: 'fix-a', ordinal: 0 }]);
+    expect(resolve).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes nothing when the stored plan does not say the run stays on the device, whatever the binding says', async () => {
+    const { deps, resolve } = await boundWorld(lookRun({ browserOnly: false }));
+    expect((await applyAfterRun(project, 'job-1', {}, deps)).status).toBe('no-binding');
+    expect(resolve).not.toHaveBeenCalled();
   });
 });
