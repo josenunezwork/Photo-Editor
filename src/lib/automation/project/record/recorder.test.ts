@@ -98,6 +98,21 @@ describe('look run recorder', () => {
     expect(events[0]).toMatchObject({ actor: 'person', resultId: 'method:job-1:0', jobId: 'job-1' });
   });
 
+  it('writes each event once when catch-ups and full-size writes overlap (bar D)', async () => {
+    const run = source([
+      { ordinal: 0, documentRefId: 'ref-0', methodResult: { executionJson: draftJson }, methodKeep: { operationId: 'op-1', state: 'undone' } },
+      { ordinal: 1, documentRefId: 'ref-1', methodResult: { executionJson: draftJson }, methodKeep: { operationId: 'op-2', state: 'kept' } },
+    ]);
+    const full = { project: PROJECT, refId: 'ref-1', jobId: 'job-1', ordinal: 1, receipt: fullReceipt, checks, replacementEpoch: 0 };
+    await Promise.all([
+      catchUpLookRun(db, run, PROJECT, 'job-1'), catchUpLookRun(db, run, PROJECT, 'job-1'),
+      recordFullSizeResult(db, full), catchUpLookRun(db, run, PROJECT, 'job-1'),
+    ]);
+    const types = async (refId: string) => (await db.readEventsOfPhoto(PROJECT, refId)).rows.map(e => e.type);
+    expect(await types('ref-0')).toEqual(['result-kept', 'result-undone']);
+    expect(await types('ref-1')).toEqual(['result-kept']);
+  });
+
   it('writes the missing kept event before the undone one when only the undo was seen', async () => {
     const run = source([{ ordinal: 0, documentRefId: 'ref-0', methodResult: { executionJson: draftJson }, methodKeep: { operationId: 'op-9', state: 'undone' } }]);
     await catchUpLookRun(db, run, PROJECT, 'job-1');

@@ -103,6 +103,17 @@ const NO_SET_INPUTS = { photoSetDigest: null, markSetDigest: null, setSummaryDig
 
 const yieldToPage = (): Promise<void> => new Promise(resolve => { setTimeout(resolve, 0); });
 
+/**
+ * One queue per record handle. "Once" is a read of the photo's events followed by an append in its own transaction,
+ * so two writers that overlap would both see an event missing and both add it. Every write in this file waits its turn.
+ */
+const queues = new WeakMap<ProjectRecordDb, Promise<unknown>>();
+function inTurn<T>(db: ProjectRecordDb, work: () => Promise<T>): Promise<T> {
+  const next = (queues.get(db) ?? Promise.resolve()).then(work, work);
+  queues.set(db, next.catch(() => undefined));
+  return next;
+}
+
 /** A stored receipt, read structurally. Null for anything that is not one. */
 function parseReceipt(json: string | undefined): LookReceiptLike | null {
   if (!json) return null;
@@ -164,7 +175,11 @@ async function catchUpItem(db: ProjectRecordDb, project: ProjectKeyV1, jobId: st
 }
 
 /** Writes what is missing from the record for one look run. Resolves with counts; never throws. */
-export async function catchUpLookRun(db: ProjectRecordDb, source: LookRunSource, project: ProjectKeyV1, jobId: string): Promise<CatchUpCounts> {
+export function catchUpLookRun(db: ProjectRecordDb, source: LookRunSource, project: ProjectKeyV1, jobId: string): Promise<CatchUpCounts> {
+  return inTurn(db, () => catchUpInTurn(db, source, project, jobId));
+}
+
+async function catchUpInTurn(db: ProjectRecordDb, source: LookRunSource, project: ProjectKeyV1, jobId: string): Promise<CatchUpCounts> {
   const counts = { wrote: 0, skipped: 0, failed: 0 };
   try {
     const [facts, items] = await Promise.all([source.readRun(jobId), source.listItems(jobId)]);
@@ -190,7 +205,11 @@ export async function catchUpLookRun(db: ProjectRecordDb, source: LookRunSource,
  * Writes the 'full-size' row of one result. Its basis is the draft row's (the same result, measured again at full
  * size), so it writes nothing until catch-up has written that draft. Resolves; never throws.
  */
-export async function recordFullSizeResult(db: ProjectRecordDb, input: FullSizeResultInput): Promise<void> {
+export function recordFullSizeResult(db: ProjectRecordDb, input: FullSizeResultInput): Promise<void> {
+  return inTurn(db, () => fullSizeInTurn(db, input));
+}
+
+async function fullSizeInTurn(db: ProjectRecordDb, input: FullSizeResultInput): Promise<void> {
   try {
     const { project, refId, jobId, ordinal } = input;
     const read = await db.readResultEvidence(project, refId, lookResultId(jobId, ordinal));
