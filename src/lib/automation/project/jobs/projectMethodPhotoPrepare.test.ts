@@ -1,0 +1,88 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import type { ProjectMethodWorkerConfig } from './projectMethodBatchProtocol';
+import { adoptEncodedCandidate } from './projectMethodCandidateCodec';
+import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
+import { prepareProjectMethodPhoto, type ProjectMethodPhotoServices, type ProjectMethodPhotoTask } from './projectMethodPhotoPrepare';
+import { readProjectMethodPlan } from './projectMethodPlan';
+import { ProjectMethodSourceError } from './projectMethodSourceReader';
+import { realWorkerJobSetup, type ProjectMethodSnapshotPixels } from './projectMethodBatchWorker.testFixture';
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+/** The procedure on the calling thread, with direct services: pixels from the setup's sources, no shared services. */
+async function direct(options: { readonly photoContext?: boolean; readonly readPixels?: ProjectMethodPhotoServices['readPixels'] } = {}) {
+  const s = await realWorkerJobSetup(new Map() as ProjectMethodSnapshotPixels, { total: 2 });
+  const config: ProjectMethodWorkerConfig = { jobId: 'method-job', plan: s.submission.plan, markSet: null, useBrowserSubject: false,
+    capabilitySummaries: [], ...(options.photoContext ? { photoContext: true } : {}) };
+  const readPixels = vi.fn(options.readPixels ?? (async (input): Promise<LocalMethodSource> => {
+    const source = s.sources.find(row => row.identity === input.id)!;
+    return { ...source, rgba: new Uint8Array(source.rgba) };
+  }));
+  const services = {
+    config: vi.fn((): ProjectMethodWorkerConfig | null => config),
+    readPlan: vi.fn(readProjectMethodPlan),
+    readPixels,
+    capabilitySessions: vi.fn(() => new Map()),
+    getObjectModel: () => { throw new Error('No model on this path.'); },
+    portsDone: vi.fn(),
+    assertActive: vi.fn(),
+  } satisfies ProjectMethodPhotoServices;
+  const task = (ordinal: number): ProjectMethodPhotoTask => ({ kind: 'prepare', ordinal, usePairedSam: false,
+    source: { kind: 'snapshot', id: s.sources[ordinal]!.identity, tileDocumentId: `head-${ordinal}` } });
+  return { s, config, services, task };
+}
+
+describe('prepareProjectMethodPhoto with direct services', () => {
+  it('prepares, packs and compresses a photo, and releases the shared services before packing', async () => {
+    const { s, services, task } = await direct();
+    const outcome = await prepareProjectMethodPhoto(task(1), services);
+    expect(outcome.kind).toBe('candidate');
+    if (outcome.kind !== 'candidate') return;
+    expect(outcome.record.ordinal).toBe(1);
+    expect(outcome.record.jobId).toBe('method-job');
+    expect(outcome).not.toHaveProperty('context');
+    // The row compressed here is the one staging accepts for this record.
+    expect(adoptEncodedCandidate(outcome.record, outcome.stored)).not.toBeNull();
+    expect(services.portsDone).toHaveBeenCalledTimes(1);
+    expect(services.capabilitySessions).toHaveBeenCalledWith([]);
+    // A snapshot photo is read against the witness's byte digest and bounded to the witnessed size.
+    const source = s.sources[1]!;
+    expect(services.readPixels).toHaveBeenCalledWith(task(1).source,
+      { expectedFileDigest: source.originalByteDigest, maxPixels: source.width * source.height });
+  });
+
+  it('reports the photo context beside the result only when the run keeps notes', async () => {
+    const { services, task } = await direct({ photoContext: true });
+    const outcome = await prepareProjectMethodPhoto(task(0), services);
+    expect(outcome.kind).toBe('candidate');
+    expect(outcome).toHaveProperty('context');
+  });
+
+  it('labels a changed photo stale and any other read failure unavailable, without reaching the shared services', async () => {
+    const changed = await direct({ readPixels: async () => { throw new ProjectMethodSourceError('source-unavailable', 'project-photo-changed'); } });
+    expect(await prepareProjectMethodPhoto(changed.task(0), changed.services)).toEqual({ kind: 'skip', reason: COPY.staleSource });
+    expect(changed.services.portsDone).not.toHaveBeenCalled();
+    expect(changed.services.capabilitySessions).not.toHaveBeenCalled();
+    const unreadable = await direct({ readPixels: async () => { throw new Error('disk gone'); } });
+    expect(await prepareProjectMethodPhoto(unreadable.task(0), unreadable.services)).toEqual({ kind: 'skip', reason: COPY.unavailableSource });
+  });
+
+  it('refuses a task whose source is not the plan target, and a worker with no job', async () => {
+    const { s, services, task } = await direct();
+    await expect(prepareProjectMethodPhoto({ ...task(0), source: { ...task(0).source, id: s.sources[1]!.identity } }, services))
+      .rejects.toThrow('The method worker target is invalid.');
+    await expect(prepareProjectMethodPhoto({ ...task(0), ordinal: 9 }, services)).rejects.toThrow('The method worker target is invalid.');
+    expect(services.readPixels).not.toHaveBeenCalled();
+    services.config.mockReturnValue(null);
+    await expect(prepareProjectMethodPhoto(task(0), services)).rejects.toThrow('The method worker has no job.');
+  });
+
+  it('reads the job again after the photo is prepared, as the worker does when a new job arrives mid-photo', async () => {
+    const { config, services, task } = await direct();
+    const replaced = { ...config, jobId: 'next-job' };
+    services.portsDone.mockImplementation(() => { services.config.mockReturnValue(replaced); });
+    const outcome = await prepareProjectMethodPhoto(task(0), services);
+    expect(outcome.kind === 'candidate' && outcome.record.jobId).toBe('next-job');
+  });
+});
