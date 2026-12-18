@@ -104,6 +104,36 @@ describe('GroupEngineBoardLine', () => {
     expect(groupEngineSendDate(lastYear, new Date(2026, 0, 2).getTime())).toMatch(/2025/);
   });
 
+  it.each<[GroupRunPhase | 'last-send', boolean]>([
+    ['offered', false],
+    ['first-sending', true],
+    ['first-shown', false],
+    ['rest-sending', true],
+    ['done', false],
+    ['stopped', false],
+    ['last-send', false],
+  ])('the mark is alive only while photos are with the image engine: %s', (phase, working) => {
+    render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" lastSend={{ count: 12, at: 0, spentMicros: null }} />);
+    if (phase !== 'last-send') publish({ phase, sent: 1, cameBack: 1 });
+    expect(line()!.getAttribute('data-group-engine-board')).toBe(phase);
+    const marks = line()!.querySelectorAll('[data-ask-mark]');
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.closest('[role="status"]')).not.toBeNull();
+    expect(marks[0]!.getAttribute('aria-hidden')).toBe('true');
+    expect(marks[0]!.hasAttribute('data-ask-mark-live')).toBe(working);
+    expect(marks[0]!.getAttribute('data-ask-mark-working')).toBe(working ? 'true' : null);
+  });
+
+  it('arrives once: the line rises in when it first appears and is the same line as the group moves on', () => {
+    render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" />);
+    publish({ phase: 'first-sending', sent: 1 });
+    const first = line()!;
+    expect(first.className.split(' ')).toContain('mo-reveal');
+    publish({ phase: 'rest-sending', sent: 7, cameBack: 5 });
+    publish({ phase: 'done', cameBack: 12 });
+    expect(line()).toBe(first);
+  });
+
   it('never offers a second place to approve or send', () => {
     const phases: readonly GroupRunPhase[] = ['offered', 'first-sending', 'first-shown', 'rest-sending', 'done', 'stopped'];
     render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" lastSend={{ count: 12, at: 0, spentMicros: null }} />);
