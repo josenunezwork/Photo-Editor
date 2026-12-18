@@ -1,0 +1,401 @@
+/**
+ * Drives one group through Ask's set to the image engine (ADR draft-ps-m6-approval): the first photo alone, then,
+ * only after the person releases them, the rest two at a time. It adds no sender: it only skips and un-skips the
+ * set's queued tiles and calls the set's own `startEngine` with the approved consent key, so the set's one
+ * assignment, spending limit and per-call holds cover the whole group.
+ *
+ * `approve` and `release` are the only ways in; effects only carry on a run the person approved. The approval and
+ * the run live in this hook's state: unmounting or a new plan object drops them, and nothing is stored.
+ */
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import {
+  approvalStillHolds,
+  approveGroup,
+  GROUP_RUN_START,
+  groupRunReducer,
+  nextSend,
+  notSent,
+  pickFirstMember,
+  type GroupApprovalRefusal,
+  type GroupEngineApproval,
+  type GroupEngineBoardView,
+  type GroupEngineCardView,
+  type GroupEngineMemberView,
+  type GroupRunEvent,
+  type GroupRunState,
+} from '@/lib/automation/project/groupEngine';
+import type { AskProjectRepeatPlan } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
+import type { AskSetEngineCostSummary } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
+import type { AskSetTileView } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
+import { groupEngineFacts, groupEngineFactsAsShown, missingGroupEngineFact, mostMicros } from './groupEngineFacts';
+import { NO_GROUP_ENGINE_SEND_SINK, type GroupEngineSendSink, type GroupEngineSetPort } from './groupEngineSetPort';
+
+export interface GroupEngineRun {
+  /** True while this set is a group run: the set's own "Run with Image Engine…" prompt must not be shown. */
+  readonly governing: boolean;
+  /** True from approval until done or stopped: the set's own skip toggles must not act. */
+  readonly locked: boolean;
+  readonly card: GroupEngineCardView | null;
+  readonly board: GroupEngineBoardView | null;
+  /** Call only from the card's button handler. */
+  readonly approve: () => void;
+  /** "Send the Other N". Call only from the card's button handler. */
+  readonly release: () => void;
+  readonly stopHere: (cause: 'person' | 'not-right') => void;
+  /** Leaves the photos queued and unsent; the card closes. Acts before approval and after the run ended. */
+  readonly notNow: () => void;
+  /** Opens the first member's result at 100%. */
+  readonly openFirst: () => void;
+}
+
+export interface GroupEngineRunInput {
+  /** Governing only when `plan?.needsConsent === true`. */
+  readonly plan: AskProjectRepeatPlan | null;
+  readonly set: GroupEngineSetPort;
+  readonly engineCost: AskSetEngineCostSummary | null | undefined;
+  /** The photo's head identity now; null leaves the photo out of the group. */
+  readonly headKeyOf: (refId: string) => string | null;
+  readonly sink?: GroupEngineSendSink;
+  readonly now?: () => number;
+}
+
+interface Box {
+  readonly plan: AskProjectRepeatPlan | null;
+  readonly run: GroupRunState;
+  readonly refusal: GroupApprovalRefusal | null;
+  readonly closed: boolean;
+}
+
+type BoxEvent =
+  | { readonly type: 'reset'; readonly plan: AskProjectRepeatPlan | null }
+  | { readonly type: 'run'; readonly event: GroupRunEvent }
+  | { readonly type: 'refused'; readonly refusal: GroupApprovalRefusal }
+  | { readonly type: 'close' };
+
+function startBox(plan: AskProjectRepeatPlan | null): Box {
+  return { plan, run: GROUP_RUN_START, refusal: null, closed: false };
+}
+
+function boxReducer(box: Box, event: BoxEvent): Box {
+  switch (event.type) {
+    case 'reset':
+      return startBox(event.plan);
+    case 'run': {
+      const run = groupRunReducer(box.run, event.event);
+      return run === box.run ? box : { ...box, run, refusal: event.event.type === 'approved' ? null : box.refusal };
+    }
+    case 'refused':
+      return box.run.phase === 'offered' ? { ...box, refusal: event.refusal } : box;
+    case 'close':
+      return { ...box, closed: true };
+  }
+}
+
+/**
+ * Where a batch is. `arming`: the skips that leave exactly the batch queued were asked for, and the next render
+ * checks they took. `sending`: `startEngine` was called once for the batch; the next batch waits until that call
+ * returned, the set is idle and every member of the batch has an outcome.
+ */
+type Step =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'checking' }
+  | { readonly kind: 'arming'; readonly batch: readonly string[]; readonly tick: number }
+  | { readonly kind: 'sending'; readonly batch: readonly string[]; ended: boolean };
+
+const IDLE: Step = { kind: 'idle' };
+
+/** A tile still waiting in the set's engine queue with no task open: what `startEngine` would send. */
+function queued(tile: AskSetTileView): boolean {
+  return tile.status === 'needs-engine' && !tile.engineTaskOpen;
+}
+
+function tileOf(tiles: readonly AskSetTileView[], projectId: string, refId: string): AskSetTileView | undefined {
+  return tiles.find(tile => tile.projectId === projectId && tile.projectRefId === refId);
+}
+
+/** The photos the card names before approval: the plan's photos still queued, not skipped and with a known head. */
+function offeredMembers(
+  plan: AskProjectRepeatPlan,
+  tiles: readonly AskSetTileView[],
+  headKeyOf: (refId: string) => string | null,
+): readonly { readonly tile: AskSetTileView; readonly refId: string; readonly headKey: string }[] {
+  const wanted = new Set(plan.refIds);
+  const seen = new Set<string>();
+  const members: { tile: AskSetTileView; refId: string; headKey: string }[] = [];
+  for (const tile of tiles) {
+    const refId = tile.projectRefId;
+    if (refId === null || tile.projectId !== plan.projectId || !wanted.has(refId) || seen.has(refId)) continue;
+    if (!queued(tile) || tile.skipped || tile.engineDraft) continue;
+    const headKey = headKeyOf(refId);
+    if (headKey === null) continue;
+    seen.add(refId);
+    members.push({ tile, refId, headKey });
+  }
+  return members;
+}
+
+/** A member's outcome from its tile; null while it is out or waits on the person's answer to the engine. */
+function outcomeOf(tile: AskSetTileView | undefined, runEnded: boolean): 'came-back' | 'failed' | null {
+  if (tile && (tile.status === 'kept' || tile.engineDraft)) return 'came-back';
+  if (tile?.status === 'error') return 'failed';
+  if (!runEnded) return null;
+  // The engine asked the person something: only their answer moves this photo on.
+  if (tile?.engineQuestion || tile?.engineWholePhotoQuestion) return null;
+  return 'failed';
+}
+
+function sentSoFar(run: GroupRunState): ReadonlySet<string> {
+  return new Set([...run.outcomes.keys(), ...run.inFlight]);
+}
+
+/** The facts now, for the approved members: a member already sent keeps its approved head (keeping it moves the head). */
+function factsNow(
+  approval: GroupEngineApproval,
+  run: GroupRunState,
+  tiles: readonly AskSetTileView[],
+  engineCost: AskSetEngineCostSummary | null | undefined,
+  headKeyOf: (refId: string) => string | null,
+) {
+  const was = approval.facts;
+  const sent = sentSoFar(run);
+  const members: { refId: string; headKey: string }[] = [];
+  for (const member of was.members) {
+    if (sent.has(member.refId)) { members.push(member); continue; }
+    const headKey = tileOf(tiles, was.projectId, member.refId) ? headKeyOf(member.refId) : null;
+    if (headKey !== null) members.push({ refId: member.refId, headKey });
+  }
+  return groupEngineFactsAsShown({ plan: { projectId: was.projectId, jobId: was.jobId, words: was.words }, members, engineCost });
+}
+
+function memberView(tiles: readonly AskSetTileView[], projectId: string, refId: string): GroupEngineMemberView {
+  const tile = tileOf(tiles, projectId, refId);
+  return { refId, tileId: tile?.id ?? '', name: tile?.name ?? refId, thumbUrl: tile?.beforeUrl ?? null };
+}
+
+export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
+  const { plan, set, engineCost, headKeyOf } = input;
+  const [stored, dispatch] = useReducer(boxReducer, plan, startBox);
+  // A new plan object is a new press of the offer: it starts again from nothing.
+  if (stored.plan !== plan) dispatch({ type: 'reset', plan });
+  const box = stored.plan === plan ? stored : startBox(plan);
+  const { run } = box;
+  const governing = plan?.needsConsent === true;
+  const [tick, setTick] = useState(0);
+
+  const latest = useRef({ input, run, tick });
+  useLayoutEffect(() => { latest.current = { input, run, tick }; });
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const step = useRef<Step>(IDLE);
+  const busy = useRef(false);
+  // The approval a run's end was already reported for, so `set.stop` and `sink.spent` happen once per run.
+  const ended = useRef<GroupEngineApproval | null>(null);
+  useEffect(() => { step.current = IDLE; }, [plan]);
+
+  const stillOffered = useCallback((asked: AskProjectRepeatPlan) =>
+    mounted.current && latest.current.input.plan === asked && latest.current.run.phase === 'offered', []);
+
+  const approve = useCallback(() => {
+    const { input: now, run: current } = latest.current;
+    const asked = now.plan;
+    if (asked?.needsConsent !== true || current.phase !== 'offered' || busy.current) return;
+    const members = offeredMembers(asked, now.set.view.tiles, now.headKeyOf);
+    const facts = groupEngineFacts({ plan: asked, members, engineCost: now.engineCost });
+    if (!facts) {
+      dispatch({ type: 'refused', refusal: missingGroupEngineFact(now.engineCost) ?? 'no-members' });
+      return;
+    }
+    busy.current = true;
+    void (async () => {
+      try {
+        const approved = await approveGroup(facts, (now.now ?? Date.now)());
+        if (!stillOffered(asked)) return;
+        if (!approved.ok) { dispatch({ type: 'refused', refusal: approved.refusal }); return; }
+        const first = await pickFirstMember(facts.jobId, facts.members.map(member => member.refId));
+        if (first === null || !stillOffered(asked)) return;
+        // The send itself is the effect below: it skips all but `first`, checks that took, then calls startEngine.
+        dispatch({ type: 'run', event: { type: 'approved', approval: approved.approval, first } });
+      } finally {
+        busy.current = false;
+      }
+    })();
+  }, [stillOffered]);
+
+  const release = useCallback(() => {
+    const { input: now, run: current } = latest.current;
+    const approval = current.approval;
+    if (current.phase !== 'first-shown' || !approval || busy.current) return;
+    busy.current = true;
+    void (async () => {
+      try {
+        const holds = await approvalStillHolds(approval, factsNow(approval, current, now.set.view.tiles, now.engineCost, now.headKeyOf),
+          sentSoFar(current));
+        if (!mounted.current || latest.current.run.approval !== approval || latest.current.run.phase !== 'first-shown') return;
+        dispatch({ type: 'run', event: holds.ok ? { type: 'release' } : { type: 'stop', cause: 'approval-void', why: holds.why } });
+      } finally {
+        busy.current = false;
+      }
+    })();
+  }, []);
+
+  const stopHere = useCallback((cause: 'person' | 'not-right') => {
+    dispatch({ type: 'run', event: { type: 'stop', cause } });
+  }, []);
+
+  const notNow = useCallback(() => {
+    const phase = latest.current.run.phase;
+    if (phase === 'offered' || phase === 'done' || phase === 'stopped') dispatch({ type: 'close' });
+  }, []);
+
+  const openFirst = useCallback(() => {
+    const { input: now, run: current } = latest.current;
+    if (!current.first || !current.approval) return;
+    const tile = tileOf(now.set.view.tiles, current.approval.facts.projectId, current.first);
+    if (tile) void now.set.inspectTile100(tile.id);
+  }, []);
+
+  const tiles = set.view.tiles;
+  const engineRunning = set.view.engineRunning === true;
+
+  // The send loop. It acts only on an approved run and sends only what the run's `nextSend` allows.
+  useEffect(() => {
+    const now = latest.current.input;
+    const approval = run.approval;
+    if (!approval || !mounted.current || run.phase === 'offered') return;
+    const projectId = approval.facts.projectId;
+    const current = step.current;
+    const runEnded = current.kind === 'sending' && current.ended && !engineRunning;
+    if (run.phase === 'done' || run.phase === 'stopped') return;
+    let reported = false;
+    for (const refId of run.inFlight) {
+      const outcome = outcomeOf(tileOf(tiles, projectId, refId), runEnded);
+      if (outcome) {
+        dispatch({ type: 'run', event: { type: outcome, refId } });
+        reported = true;
+      }
+    }
+    if (reported) return;
+    if (current.kind === 'sending') {
+      if (!runEnded || !current.batch.every(refId => run.outcomes.has(refId))) return;
+      step.current = IDLE;
+    }
+    const batch = nextSend(run);
+    if (batch.length === 0 || engineRunning || step.current.kind === 'checking') return;
+
+    const stop = (why: 'members-changed') => {
+      step.current = IDLE;
+      dispatch({ type: 'run', event: { type: 'stop', cause: 'approval-void', why } });
+    };
+    const arm = () => {
+      // Exactly the batch stays queued: every other queued photo is skipped, a later arrival included.
+      for (const tile of latest.current.input.set.view.tiles) {
+        if (!queued(tile)) continue;
+        const inBatch = tile.projectId === projectId && tile.projectRefId !== null && batch.includes(tile.projectRefId);
+        if (inBatch === tile.skipped) latest.current.input.set.toggleSkipTile(tile.id);
+      }
+      const armedAt = latest.current.tick + 1;
+      step.current = { kind: 'arming', batch, tick: armedAt };
+      setTick(armedAt);
+    };
+
+    if (step.current.kind === 'idle') {
+      if (run.phase !== 'rest-sending') { arm(); return; }
+      // Before every batch of the rest, the approval must still hold for what the person would see now.
+      step.current = { kind: 'checking' };
+      const facts = factsNow(approval, run, tiles, now.engineCost, now.headKeyOf);
+      void approvalStillHolds(approval, facts, sentSoFar(run)).then(holds => {
+        if (!mounted.current || step.current.kind !== 'checking' || latest.current.run !== run) {
+          if (step.current.kind === 'checking') { step.current = IDLE; setTick(value => value + 1); }
+          return;
+        }
+        if (!holds.ok) {
+          step.current = IDLE;
+          dispatch({ type: 'run', event: { type: 'stop', cause: 'approval-void', why: holds.why } });
+          return;
+        }
+        arm();
+      });
+      return;
+    }
+
+    if (step.current.kind !== 'arming' || tick < step.current.tick) return;
+    const armed = step.current.batch;
+    if (armed.length !== batch.length || armed.some((refId, index) => batch[index] !== refId)) { stop('members-changed'); return; }
+    // The skips took: the set's queue is exactly this batch, one tile per member, or nothing is sent.
+    const waiting = tiles.filter(tile => queued(tile) && !tile.skipped);
+    const exact = waiting.length === batch.length
+      && batch.every(refId => waiting.filter(tile => tile.projectId === projectId && tile.projectRefId === refId).length === 1);
+    if (!exact) { stop('members-changed'); return; }
+    const sending: Step = { kind: 'sending', batch, ended: false };
+    step.current = sending;
+    dispatch({ type: 'run', event: { type: 'sent', refIds: batch } });
+    const finish = () => {
+      sending.ended = true;
+      if (mounted.current) setTick(value => value + 1);
+    };
+    now.set.startEngine(approval.facts.consentKey).then(finish, finish);
+    const sink = now.sink ?? NO_GROUP_ENGINE_SEND_SINK;
+    for (const refId of batch) {
+      try {
+        sink.sent({ projectId, refId, jobId: approval.facts.jobId, approvalDigest: approval.digest,
+          sentTo: approval.facts.recipients, whole: approval.facts.wholePhotos, first: refId === run.first });
+      } catch { /* the record never blocks a send */ }
+    }
+  }, [run, tiles, engineRunning, tick]);
+
+  // The end of a run: the set stops what is still out (unless it finished), and the spend is reported once.
+  useEffect(() => {
+    const approval = run.approval;
+    if (!approval || (run.phase !== 'done' && run.phase !== 'stopped') || ended.current === approval) return;
+    ended.current = approval;
+    step.current = IDLE;
+    const now = latest.current.input;
+    if (run.phase === 'stopped') now.set.stop();
+    const spend = now.set.view.engineSpend;
+    if (!spend) return;
+    try {
+      (now.sink ?? NO_GROUP_ENGINE_SEND_SINK).spent({
+        projectId: approval.facts.projectId, jobId: approval.facts.jobId, approvalDigest: approval.digest,
+        settledMicros: spend.settledMicros + (spend.unmatchedMicros ?? 0), limitMicros: approval.facts.limitMicros,
+        photos: sentSoFar(run).size, ended: run.phase === 'done' ? 'done' : 'stopped',
+      });
+    } catch { /* the record never blocks the run */ }
+  }, [run]);
+
+  const approval = run.approval;
+  const cardProject = approval?.facts.projectId ?? plan?.projectId ?? '';
+  const members: readonly GroupEngineMemberView[] = !governing || !plan ? []
+    : approval ? approval.facts.members.map(member => memberView(tiles, cardProject, member.refId))
+      : offeredMembers(plan, tiles, headKeyOf).map(member => memberView(tiles, cardProject, member.refId));
+  const outcomes = [...run.outcomes.values()];
+  // Results that arrive after a stop are not run outcomes, but the person still sees them come back.
+  const lateBack = run.phase === 'stopped'
+    ? run.inFlight.filter(refId => outcomeOf(tileOf(tiles, cardProject, refId), false) === 'came-back').length : 0;
+  const cameBack = outcomes.filter(outcome => outcome === 'came-back').length + lateBack;
+  const firstTile = run.first ? tileOf(tiles, cardProject, run.first) : undefined;
+  const spend = set.view.engineSpend;
+  const limit = approval ? approval.facts.limitMicros : engineCost?.spendingLimitMicros ?? null;
+  const card: GroupEngineCardView | null = !governing || !plan || box.closed ? null : {
+    phase: run.phase,
+    words: plan.words,
+    members,
+    recipients: approval ? approval.facts.recipients : engineCost?.recipients?.trim() ? engineCost.recipients : null,
+    sharePreviews: approval ? approval.facts.sharePreviews : engineCost?.sharePreviews === true,
+    wholePhotos: approval ? approval.facts.wholePhotos : engineCost?.imageServiceEnabled === true,
+    mostMicros: mostMicros(limit, spend),
+    refusal: approval ? null : box.refusal ?? (members.length === 0 ? 'no-members' : missingGroupEngineFact(engineCost)),
+    first: run.first ? { ...memberView(tiles, cardProject, run.first), resultUrl: firstTile?.afterUrl ?? null } : null,
+    cameBack,
+    failed: outcomes.filter(outcome => outcome === 'failed').length,
+    notSent: approval ? notSent(run).length : members.length,
+    spentMicros: spend ? spend.settledMicros + (spend.unmatchedMicros ?? 0) : null,
+    stop: run.stop,
+  };
+  const board: GroupEngineBoardView | null = !governing || !plan ? null
+    : { projectId: plan.projectId, jobId: plan.jobId, phase: run.phase, count: members.length, cameBack };
+  const locked = governing && (run.phase === 'first-sending' || run.phase === 'first-shown' || run.phase === 'rest-sending');
+  return { governing, locked, card, board, approve, release, stopHere, notNow, openFirst };
+}
