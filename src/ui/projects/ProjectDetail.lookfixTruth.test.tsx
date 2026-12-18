@@ -256,11 +256,11 @@ describe('the band and Ask name one Export count', () => {
     const { writeLeftAlone } = await import('@/lib/automation/project/record/lookScope');
     await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', ['a0'], 'leave');
     await mount(project);
-    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left alone goes out as the original'));
+    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left alone, exported as the original'));
     const exportButton = await waitFor(() => { const found = bandButton(/^Export 6 Photos$/); expect(found).toBeTruthy(); return found!; });
-    expect(exportButton.getAttribute('aria-label')).toContain('5 kept photos and 1 original, as it is');
+    expect(exportButton.getAttribute('aria-label')).toContain('5 kept and 1 original');
     const ask = askProjectRestState({ band: askProjectStanding(project.id)!.band! });
-    expect(ask.sentence).toBe('5 photos have this look. Export 6 is 5 kept photos and 1 original, as it is.');
+    expect(ask.sentence).toBe('5 photos have this look. Export 6 is 5 kept and 1 original.');
   });
 });
 

@@ -608,7 +608,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       </span> : null}
       {/* Samples that did not pass hold the button with its reason (title and refused press), never a silent dead button. */}
       {nothingToShow || nothingToRun ? null : <button className={`${PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready && !stuckHeld}
-        {...busyRefusal(stuckHeld, () => void proposal.applyToAll(), stuckHeld ? COPY.useHeldStuck : undefined)} type="button">
+        {...busyRefusal(stuckHeld, () => void proposal.applyToAll(), stuckHeld ? COPY.stuck(failedCount) : undefined)} type="button">
         {proposal.pressed ? COPY.applyTo(proposal.pressed.run, proposal.pressed.total) : COPY.applyTo(proposal.runCount, proposal.runCount + leftAloneCount)}
       </button>}
       {nothingToShow ? null : inStripLine && leftAloneLineShows(inStripLine) ? <LeftAloneLine {...inStripLine} variant="in-strip" />

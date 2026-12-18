@@ -1,9 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-/** The seats a Keep is pressed on: the band's primary kinds and Ask's step kinds share these names. */
-const KEEP_SEATS: ReadonlySet<string> = new Set(['keep-ready', 'look-through', 'stop-keep']);
-const EXPORT_SEATS: ReadonlySet<string> = new Set(['export', 'export-changed']);
-
 /** After this long under a still pointer the held Export goes live: a second click meant for Keep comes sooner. */
 export const EXPORT_HELD_SETTLE_MS = 700;
 
@@ -19,14 +15,13 @@ export function useExportHeldUnderPointer(kind: string | undefined): { readonly 
   const armed = useRef(false);
   const [held, setHeld] = useState(false);
   useLayoutEffect(() => {
-    if (kind !== undefined && KEEP_SEATS.has(kind)) { armed.current = true; return; }
-    if (kind === undefined || !EXPORT_SEATS.has(kind)) return;
-    setHeld(armed.current && inside.current);
-    armed.current = false;
+    // The band's primary kinds and Ask's step kinds share these names: Keep's seats arm the hold, Export's take it.
+    if (kind === 'keep-ready' || kind === 'look-through' || kind === 'stop-keep') armed.current = true;
+    else if (kind === 'export' || kind === 'export-changed') { setHeld(armed.current && inside.current); armed.current = false; }
   }, [kind]);
   useEffect(() => {
     if (!held) return undefined;
-    const timer = window.setTimeout(() => { setHeld(false); }, EXPORT_HELD_SETTLE_MS);
+    const timer = window.setTimeout(setHeld, EXPORT_HELD_SETTLE_MS, false);
     return () => { window.clearTimeout(timer); };
   }, [held]);
   return {

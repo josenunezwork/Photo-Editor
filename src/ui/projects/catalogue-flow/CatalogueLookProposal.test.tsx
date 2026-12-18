@@ -292,13 +292,13 @@ it('says how many samples did not pass, and its held Use button gives the reason
   Object.assign(mocks.proposal, { step: { kind: 'stuck', reason: 'failed-samples' } });
   render(panel());
   const status = document.querySelector('[data-catalogue-look-proposal] [role="status"]')?.textContent ?? '';
-  expect(status).toContain('Two samples did not pass with this look.');
+  expect(status).toContain('2 samples did not pass with this look.');
   const use = document.querySelector<HTMLButtonElement>('[data-catalogue-look-proposal-use]')!;
   expect(use.disabled).toBe(false);
   expect(use.getAttribute('aria-disabled')).toBe('true');
-  expect(use.title).toBe(COPY.useHeldStuck);
+  expect(use.title).toBe(COPY.stuck(2));
   fireEvent.click(use);
   expect(mocks.proposal.applyToAll).not.toHaveBeenCalled();
-  expect(COPY.stuck(1)).toMatch(/^One sample did not pass/);
+  expect(COPY.stuck(1)).toMatch(/^1 sample did not pass/);
   expect(COPY.stuck(0)).toMatch(/^The samples did not pass/);
 });

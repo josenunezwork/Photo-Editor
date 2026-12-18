@@ -333,7 +333,7 @@ describe('ProjectDetail: need-you cleared with a result set aside (re-look mediu
     const standing = askProjectStanding(project.id);
     const ask = askProjectRestState({ band: standing!.band! });
     // The set-aside photo has no kept look, so Export sends its original; Ask says that split as the band's Export does.
-    expect(ask.sentence).toBe('3 photos have this look · 1 set aside. Export 4 is 3 kept photos and 1 original, as it is.');
+    expect(ask.sentence).toBe('3 photos have this look · 1 set aside. Export 4 is 3 kept and 1 original.');
     expect(ask.steps[0]?.kind).toBe('export');
   });
 });
