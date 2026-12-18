@@ -11,7 +11,7 @@ import { Tooltip } from '@/ui/primitives';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
-import { KEY_CAP } from '@/ui/projects/projectButtonStyles';
+import { BUSY_FULL, KEY_CAP } from '@/ui/projects/projectButtonStyles';
 import { PROJECT_HEADER_PRIMARY, PROJECT_TOOLBAR_GHOST } from '@/ui/projects/projectToolbarStyles';
 import type { ProjectMethodGuides } from './projectMethodGuides';
 import { compareWithReference, measureResult, referenceDifferenceLine } from './projectMethodResultDifference';
@@ -244,7 +244,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
             <button {...busyRefusal(!next, next)} className={PROJECT_TOOLBAR_GHOST} type="button">{COPY.next}</button>
             {/* While this photo is being kept the label keeps its place unseen under the ring, so the button's width holds; the name is said again because an unseen label is not read. */}
             {onKeep ? <button {...busyRefusal(keepDisabled, () => onKeep(ordinal))} aria-busy={samePhotoWhileKeeping || undefined} aria-label={samePhotoWhileKeeping ? COPY.keep : undefined}
-              className={`${PROJECT_HEADER_PRIMARY} relative`} type="button">
+              className={`${PROJECT_HEADER_PRIMARY} ${BUSY_FULL} relative`} type="button">
               <span className={samePhotoWhileKeeping ? 'invisible' : undefined}>{COPY.keep}</span>
               {samePhotoWhileKeeping ? <span className="absolute inset-0 grid place-items-center"><BusyMark size={12} onFill /></span> : null}
             </button> : null}

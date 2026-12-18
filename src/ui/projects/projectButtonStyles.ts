@@ -46,5 +46,7 @@ export const BAND_LINE = 'flex min-h-7 min-w-0 items-center justify-between gap-
 export const SECTION_HEADING = 'text-[11px] font-medium uppercase tracking-wide text-secondary';
 /** On the `<span>` that holds a button's label, with `data-reserve` set to the other label it can show: the button is as wide as the wider of the two, so a label swap never moves its neighbours. */
 export const RESERVE_LABEL = 'inline-grid after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]';
+/** On a button that is `aria-busy` while its own press works: it keeps full strength, so the ring on it reads, and only the buttons it holds back dim. */
+export const BUSY_FULL = 'aria-busy:aria-disabled:opacity-100';
 /** A key in a line of key help. */
 export const KEY_CAP = 'numeric rounded bg-control-fill px-1.5 py-0.5 font-sans text-[11px] leading-4 text-muted';
