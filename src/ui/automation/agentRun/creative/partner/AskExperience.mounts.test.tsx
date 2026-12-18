@@ -182,6 +182,17 @@ it('drafts a mark’s Brighter at once on a photo Ask has not opened yet, as the
   expect(onDraftChange).not.toHaveBeenCalledWith(expect.objectContaining({ text: brighter.words }));
 });
 
+it('a mark’s job sent past filter words in the box clears them, so the next Enter does not steer with them', () => {
+  const view = creativeAssignmentViewFixtureV1({ source: null, sourceStatus: 'unavailable', inputContext: null, brief: null });
+  const unbound = { ...view, actions: { ...view.actions, submit: { enabled: false, reason: 'needs-source' as const }, steer: { enabled: false, reason: 'needs-source' as const } } };
+  const onInput = vi.fn(), onDraftChange = vi.fn();
+  render(<AskExperience {...props({ view: unbound, canAdmitCurrentPhoto: true, onInput, onDraftChange, draft: { text: 'bri', context: null } })} />);
+  const brighter = ASK_AREA_MENU_JOBS.find(job => job.id === 'brighter')!;
+  act(() => getAskAreaMenuHandlers()!.onJob!(brighter));
+  expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: brighter.words, context: null });
+  expect(onDraftChange).toHaveBeenCalledWith({ text: '', context: null });
+});
+
 it('tells the mark’s menu Remove may be paid only while the paid image route is open', () => {
   const mounted = render(<AskExperience {...props()} />);
   expect(getAskAreaMenuHandlers()!.removePaid).toBe(false);

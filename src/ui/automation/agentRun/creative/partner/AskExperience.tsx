@@ -618,6 +618,8 @@ export function AskExperience(props: AskExperienceProps) {
     && (pickAdmits || view.sourceStatus === 'current') && view.publication !== 'uncertain';
   const submitPick = (text: string, label: string): boolean => {
     if (!pickSendable) return false;
+    // A pick replaces whatever the box held (filter words, a half-typed line): the next Enter must not steer with them.
+    if (draft.text.length > 0) onDraftChange({ text: '', context: null });
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
     const sent = emit({ type: 'submit', text, context: pickAdmits ? null : view.inputContext }, picked(label));
@@ -696,7 +698,6 @@ export function AskExperience(props: AskExperienceProps) {
     if (row.action === 'write') { writeStarter(row.text); return; }
     if (row.engine && props.onOpenEngineStarter) { props.onOpenEngineStarter(row.text); return; }
     if (!pickSendable) { writeStarter(row.text); return; }
-    if (draft.text.length > 0) onDraftChange({ text: '', context: null });
     submitPick(row.text, row.name);
   };
   const previewJob = (row: AskJobRow | null) => {
