@@ -67,3 +67,16 @@ holds lifecycle, the session wiring and the view.
   still fails.
 - S0 (2026-12-18): the chunk rule for the controller lives in `vite.config.ts` as well as in the chunk-policy test;
   constraint 6 names both.
+- S3 (2026-12-18): `useAskSetScope.ts` holds two hooks, not one. `useAskSetBinding` is called where the binding refs
+  were declared (the Keep, Keep All, Stop and look-offer checks above the watcher read it); `useAskSetScopeWatcher` is
+  called where the retire effect was, because it needs `retire`. The store reads moved to `scope/askScopeFacts.ts`;
+  `host/askProjectContext.ts` re-exports its two seat readers.
+- S3 (2026-12-18): the shipped readers did not all ask the same question, so the pure rule takes a reader: `live`
+  (both watchers, once the review has shown), `unshown` (the controller's watcher alone, during a first read) and
+  `action` (the Keep-time check, which never asked whether the project exists). Binding reads a project the library
+  lists even when it is deleted, as `runPreparation` did; the watcher then closes that set.
+- S3 (2026-12-18): with one watcher, three cells no longer match exactly. A scope change to Project or Selection that
+  finds no project binds the tabs and stays (the controller kept it; the runtime retired it); the review disables
+  that choice without a project. The controller's half is now also judged when the review's own busy work changes,
+  so it closes no later than before. During a new set's first read, both halves judge the new binding; the runtime
+  used to judge the set still on screen.

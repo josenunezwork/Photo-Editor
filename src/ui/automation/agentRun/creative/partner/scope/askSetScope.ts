@@ -5,14 +5,14 @@
  * set binds to (`bindAskSet`), and whether a live set stays (`judgeAskSet`). `askActiveScope` is what Ask says it is
  * about while no set is live.
  *
- * Only the `as-shipped` rules exist. They decide exactly what the shipped code decides with two watchers: the
- * controller's scope effect in `useAskSetController` and `targetMatches` in `AskSetRuntime`. A live set closes when
- * either of them would retire it. The test file keeps both watchers, copied as an oracle, and requires agreement on
+ * Only the `as-shipped` rules exist. They decide exactly what the code decided with two watchers before they became
+ * one (`useAskSetScope`): the controller's scope effect and the runtime's `targetMatches`. A live set closes when
+ * either of them would have retired it. The test file keeps both watchers, copied as an oracle, and requires agreement on
  * every combination of facts; it also lists the cells where today's answer is known to be wrong. Changing a cell
  * means adding a rule set beside `as-shipped`, never editing `as-shipped` in place.
  *
- * Nothing imports this module yet. It must import types only: the Ask host will read it, so it may not pull the set
- * chunk onto Ask's opening path.
+ * `askScopeFacts` gathers the facts from the stores; `useAskSetScope` holds the set's one binding and its one watcher.
+ * This module must import nothing: the Ask host will read it, so it may not pull the set chunk onto Ask's opening path.
  */
 
 /** What the editor shows. A photo behind the open hub is still reported; `hubOpen` says it is covered. */
@@ -91,6 +91,13 @@ export type AskSetVerdict =
 
 export type AskScopeRules = 'as-shipped';
 export type AskActiveScope = 'photo' | 'tabs' | 'project' | 'selection';
+/**
+ * Who asks, under `as-shipped`, where the shipped readers asked different questions. `live`: a set whose review has
+ * shown (open, or holding its words), judged by both watchers. `unshown`: a set still in its first read; only the
+ * controller's watcher judged it. `action`: the controller's check at a Keep, a Keep All or the project-look offer,
+ * which never asked whether the project still exists. A tabs set is judged the same by all three.
+ */
+export type AskSetReader = 'live' | 'unshown' | 'action';
 
 /** Where the person is looking: the hub's project page, else the photo the editor shows, else nowhere. */
 export function askPlace(facts: AskScopeFacts): AskPlace {
@@ -132,6 +139,7 @@ export function bindAskSet(facts: AskScopeFacts, request: AskSetRequest, rules: 
   const projectId = boundProjectFor(facts, request);
   if (projectId === null) return { kind: 'tabs' };
   // An offer is always beside the photo it sits under; a typed request is beside a photo of the project it binds.
+  // Such a set is never a hub set, even under a stale seat: counted as one, the photo on screen closed it as it showed.
   const beside = photoInEditor(facts) && (request.offerProjectId !== undefined || shownProjectId(facts) === projectId);
   const origin: AskSetOrigin = (facts.seatedProjectId !== null && !beside) || facts.hubOpen || facts.shown.kind === 'none'
     ? 'hub' : 'beside-photo';
@@ -192,12 +200,14 @@ function keepReason(binding: Extract<AskSetBinding, { kind: 'project' }>, facts:
 }
 
 /** Whether a live set stays where the facts put the person now. */
-export function judgeAskSet(binding: AskSetBinding, facts: AskScopeFacts, rules: AskScopeRules = 'as-shipped'): AskSetVerdict {
+export function judgeAskSet(
+  binding: AskSetBinding, facts: AskScopeFacts, rules: AskScopeRules = 'as-shipped', reader: AskSetReader = 'live',
+): AskSetVerdict {
   void rules;
   if (binding.kind === 'tabs') {
     return facts.seatedProjectId === null ? KEEP_TABS : { action: 'close', reason: 'seated-on-project' };
   }
-  if (!facts.liveProjectIds.has(binding.projectId)) return { action: 'close', reason: 'project-gone' };
-  const reason = controllerCloses(binding, facts) ?? runtimeCloses(binding, facts);
+  if (reader !== 'action' && !facts.liveProjectIds.has(binding.projectId)) return { action: 'close', reason: 'project-gone' };
+  const reason = controllerCloses(binding, facts) ?? (reader === 'live' ? runtimeCloses(binding, facts) : null);
   return reason === null ? { action: 'keep', reason: keepReason(binding, facts) } : { action: 'close', reason };
 }

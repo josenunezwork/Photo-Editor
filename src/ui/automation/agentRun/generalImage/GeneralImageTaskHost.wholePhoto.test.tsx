@@ -21,7 +21,7 @@ const SRC_ROOT = join(REPO_ROOT, 'src');
 // approval cannot leave this scan's sight by changing file. Every `useAskSet*` source file in the folder must be
 // listed; a file with another name is listed by hand when code moves into it.
 const ASK_SET_FOLDER = 'src/ui/automation/agentRun/creative/partner';
-const ASK_SET_SOURCE_FILES = ['useAskSetController.ts'];
+const ASK_SET_SOURCE_FILES = ['useAskSetController.ts', 'useAskSetScope.ts'];
 
 function askSetSourcePaths(): string[] {
   const unlisted = readdirSync(join(REPO_ROOT, ASK_SET_FOLDER), { recursive: true, encoding: 'utf8' })

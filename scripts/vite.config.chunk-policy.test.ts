@@ -482,6 +482,16 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     }
   });
 
+  it('keeps the Ask scope facts with the scope rule, and the set\'s scope hook with the set controller', () => {
+    // The facts are read by the host's scope hooks as well as the set; the hook is the set controller's own.
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/scope/askScopeFacts.ts', mode))
+        .toBe('agent-run');
+      expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/useAskSetScope.ts', mode))
+        .toBe('agent-ask-set');
+    }
+  });
+
   it('defers the series review screens until a series opens while Activity keeps the controller registry', () => {
     const series = '/project/src/ui/automation/agentRun/creative/partner/series';
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
@@ -1527,6 +1537,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/series/SeriesWorkspace.tsx': ['agent-ask-replay', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/series/seriesReviewController.ts': ['agent-ask-replay', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/useAskSetController.ts': ['agent-ask-set', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/useAskSetScope.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/references/ReferenceProvenance.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/references/ReferenceTray.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/references/referenceCopy.ts': ['agent-ask-surfaces', 'agent-run'],

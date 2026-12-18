@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 // here, so its Keep and Undo writes cannot leave these checks' sight by changing file. Every `useAskSet*` source file
 // in the folder must be listed; a file with another name is listed by hand when code moves into it.
 const ASK_SET_FOLDER = 'ui/automation/agentRun/creative/partner';
-const ASK_SET_SOURCE_FILES = ['useAskSetController.ts'];
+const ASK_SET_SOURCE_FILES = ['useAskSetController.ts', 'useAskSetScope.ts'];
 /** Stands in for a path in the table below: the pattern must match inside one of the Ask set source files. */
 const ASK_SET_SOURCES = 'the Ask set controller source files';
 

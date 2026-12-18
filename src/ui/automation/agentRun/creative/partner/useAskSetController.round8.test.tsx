@@ -243,7 +243,7 @@ it('round 15: changeScope while a follow-up renders is refused; the follow-up fi
 // The set controller's source files, relative to this folder. Moving code out of the controller adds the new file
 // here, so a lifecycle marker cannot leave this check's sight by changing file. Every `useAskSet*` source file in the
 // folder must be listed; a file with another name is listed by hand when code moves into it.
-const ASK_SET_SOURCE_FILES = ['useAskSetController.ts'];
+const ASK_SET_SOURCE_FILES = ['useAskSetController.ts', 'useAskSetScope.ts'];
 
 /**
  * Every set lifecycle path calls the one helper. The paths are found from the source, not listed by hand:

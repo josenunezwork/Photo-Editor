@@ -1,7 +1,7 @@
 import type { LibraryProject } from '@/lib/library/types';
 
 export type AskSetScopeChoice = 'tabs' | 'project' | 'selection';
-export type AskActiveScope = 'photo' | AskSetScopeChoice;
+export type { AskActiveScope } from '@/ui/automation/agentRun/creative/partner/scope/askSetScope';
 
 export interface AskScopeInput {
   /** Whether a photo is open in the photo editor. */
@@ -31,11 +31,14 @@ export function initialAskSetScope(project: LibraryProject | undefined, selected
   return project.documents.some(ref => ref.id !== sourceRefId && selected.has(ref.id)) ? 'selection' : 'project';
 }
 
+// `resolveAskScope` and `resolveLiveSetProjectId` have no reader in the app: the set's scope is decided by
+// `scope/askSetScope` (its `as-shipped` rules are these, cell for cell). They stay until their test moves there.
+
 /**
  * Resolves Ask's active scope: an open photo in the photo editor always yields `photo`,
  * whatever was last asked in a project or remains remembered in the hub.
  */
-export function resolveAskScope(input: AskScopeInput): AskActiveScope {
+export function resolveAskScope(input: AskScopeInput): 'photo' | AskSetScopeChoice {
   if (input.hasOpenPhoto && !input.hubOpen) return 'photo';
   if (input.projectScopeId || input.hubProjectId) return input.lastProjectScope ?? 'project';
   return 'photo';

@@ -505,3 +505,33 @@ describe('askPlace and askActiveScope', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The shipped readers that asked a narrower question than "either watcher".
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('as-shipped readers', () => {
+  it('unshown is the controller watcher alone; action is the same without asking whether the project exists', () => {
+    let cells = 0;
+    const disagreements: string[] = [];
+    for (const w of worlds()) for (const binding of LIVE_BINDINGS) {
+      if (binding.kind !== 'project') continue;
+      cells += 1;
+      const oracle = oracleWorldOf(w, binding);
+      const unshown = judgeAskSet(binding, factsOf(w), 'as-shipped', 'unshown').action === 'close';
+      const action = judgeAskSet(binding, factsOf(w), 'as-shipped', 'action').action === 'close';
+      if (unshown !== oracleControllerRetires(oracle)) disagreements.push(`unshown ${binding.origin} ${describeWorld(w)}`);
+      if (action !== oracleControllerRetires({ ...oracle, liveProjectIds: new Set([P, Q]) })) disagreements.push(`action ${binding.origin} ${describeWorld(w)}`);
+    }
+    expect(cells).toBeGreaterThan(4000);
+    expect(disagreements.slice(0, 5)).toEqual([]);
+  });
+
+  it('a tabs set is judged alike by every reader', () => {
+    for (const w of worlds()) {
+      const live = judgeAskSet({ kind: 'tabs' }, factsOf(w));
+      expect(judgeAskSet({ kind: 'tabs' }, factsOf(w), 'as-shipped', 'unshown')).toEqual(live);
+      expect(judgeAskSet({ kind: 'tabs' }, factsOf(w), 'as-shipped', 'action')).toEqual(live);
+    }
+  });
+});
