@@ -80,3 +80,11 @@ holds lifecycle, the session wiring and the view.
   that choice without a project. The controller's half is now also judged when the review's own busy work changes,
   so it closes no later than before. During a new set's first read, both halves judge the new binding; the runtime
   used to judge the set still on screen.
+- S1 (2026-12-18): section 1 keeps its banner and map entry; it now holds the controller's re-exports of the moved
+  types and the one moved value that was exported. Every other moved declaration gained `export` and nothing else.
+- S2 to S9 (2026-12-18, paused): a move that hands refs and state setters to a new hook as arguments, or returns them to
+  the controller, turns `react-hooks/exhaustive-deps` red. A ref or setter destructured from an argument is not known
+  to be stable, so each callback whose array omits it is reported (measured on trial moves of the tree after S1:
+  S2 49 errors in the controller, S4 7, S5 2, S6 6, S7 8). Fixing it means adding those names to the arrays, which
+  constraint 1 forbids, or an eslint-disable, which is not allowed. These steps wait for a ruling on that; the trial
+  moves were not committed.
