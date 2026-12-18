@@ -21,6 +21,9 @@ import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
 import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_REFUSAL_COPY, ASK_THREAD_COPY, ASK_SET_STARTERS, ASK_STARTERS } from './askCopy';
 import { ASK_STEP_COPY } from './askStepCopy';
+import { askTurnKey } from './askTurnFate';
+import { rememberAskKeepReceipt, type AskKeptUndoReceipt } from './host/askDocumentConversations';
+import type { Command } from '@/state/history';
 import { formatAskReplySentence } from './askTurnSummary';
 import { AskOptionAction } from './askOptionsClose';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
@@ -611,6 +614,24 @@ describe('Ask controlled continuity and admission', () => {
     const chips = [...document.querySelectorAll<HTMLButtonElement>('[data-ask-refusal-starters] button')].map(chip => chip.textContent);
     expect(chips).toEqual([ASK_THREAD_COPY.healingBrush]);
     act(() => { resetAskAreaState(); useEditorStore.setState({ document: null }); });
+  });
+
+  it('gives the newest kept step row its Undo, and an undone one its Redo', async () => {
+    const view = await creativeAssignmentCheckedViewFixtureV1();
+    const kept: AskMessage = { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +12', replyDrafted: true, unkept: false };
+    const keep = { label: 'Keep' } as unknown as Command;
+    rememberAskKeepReceipt(keep, { turns: [askTurnKey(kept)] } as unknown as AskKeptUndoReceipt);
+    const history = useEditorStore.getState().history;
+    onTestFinished(() => { act(() => useEditorStore.setState({ history })); });
+    act(() => useEditorStore.setState({ history: { ...history, undoStack: [keep], redoStack: [] } }));
+    const onUndo = vi.fn(), onRedo = vi.fn();
+    const messages = [kept, { id: 'm2', role: 'user', text: 'what else?' } as AskMessage];
+    render(<AskExperience {...props({ view: { ...view, currentDraft: null }, messages, keptUndo: { available: true, onUndo, onRedo } })} />);
+    fireEvent.click(document.querySelector<HTMLButtonElement>(`[data-ask-row-id="m1"] [data-ask-step-undo]`)!);
+    expect(onUndo).toHaveBeenCalledOnce();
+    act(() => useEditorStore.setState({ history: { ...history, undoStack: [], redoStack: [keep] } }));
+    fireEvent.click(document.querySelector<HTMLButtonElement>(`[data-ask-row-id="m1"] [data-ask-step-redo]`)!);
+    expect(onRedo).toHaveBeenCalledOnce();
   });
 
   it('gives Cmd+Z and Cmd+Shift+Z in an empty box to the photo, but leaves a box emptied by hand its own undo', async () => {
