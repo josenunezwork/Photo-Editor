@@ -32,7 +32,7 @@ describe('command line text', () => {
     expect(usage).toContain('run --method FILE --in DIR --out DIR');
     for (const flag of ['run', '--method', '--in', '--out', '--json']) {
       expect(COMMAND_LINE_RUN_TEXT.split(' ')).toContain(flag);
-      expect(usage).toContain(flag === 'run' ? "method -- run --method FILE" : flag);
+      expect(usage).toContain(flag === 'run' ? 'method -- run --method FILE' : flag);
     }
   });
 
