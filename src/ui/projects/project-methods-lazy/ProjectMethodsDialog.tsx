@@ -60,6 +60,8 @@ import { hasOtherProjectMethods, openProjectLookFile, prepareImportedProjectLook
 import { ProjectMethodImportedBanner, ProjectMethodOtherProjectsView } from './ProjectMethodShareList';
 import { ProjectMethodSampleCard, type ProjectMethodSampleMaskInspector } from './ProjectMethodProof';
 import { ProjectMethodReview } from './ProjectMethodReview';
+import { readLookVersionUse, type LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
+import { LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 
 const LazyProjectMethodTeachStep = __AGENTIC_PROVIDERS__
@@ -672,6 +674,19 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   }, [fixedScope, newPhotoLimit, projectSizeSplit.groups, savedLooks]);
   const [renaming, setRenaming] = useState<{ method: SavedProjectMethod; name: string } | null>(null);
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
+  // What deleting the version would cost: undefined while it is read, null when the runs could not be read.
+  const [deleteUse, setDeleteUse] = useState<LookVersionUse | null | undefined>(undefined);
+  useEffect(() => {
+    if (!deleting) { setDeleteUse(undefined); return undefined; }
+    let live = true;
+    setDeleteUse(undefined);
+    void readLookVersionUse(project.id, deleting.methodId).then(use => {
+      if (live) setDeleteUse(use ? use.get(deleting.contentDigest) ?? { kept: 0, drafts: 0, running: false } : null);
+    });
+    return () => { live = false; };
+  }, [deleting, project.id]);
+  const deleteNote = deleting && deleteUse !== undefined
+    ? lookVersionDeleteText(deleting.definition.name, deleting.version, deleteUse, LOOK_VERSION_FACTS) : null;
   const [proofSheetMethod, setProofSheetMethod] = useState<SavedProjectMethod | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const exportingLook = useRef(false);
@@ -1972,10 +1987,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
       {message && view !== 'proof' ? <p aria-live="polite" className="text-[12px] text-primary" data-project-methods-message="true" role="status">{message}</p> : null}
     </div>
-    {deleting ? <Dialog description={COPY.deleteConfirm(deleting.definition.name, deleting.version)} icon={Trash2} onOpenChange={open => { if (!open) setDeleting(null); }} open role="alertdialog" title={COPY.deleteTitle} tone="danger">
+    {deleting ? <Dialog description={deleteNote?.text ?? ''} icon={Trash2} onOpenChange={open => { if (!open) setDeleting(null); }} open role="alertdialog" title={COPY.deleteTitle} tone="danger">
       <div className="flex justify-end gap-2 pt-3">
         <button className={CONFIRM_CANCEL_BUTTON_CLASS} onClick={() => setDeleting(null)} type="button">{COPY.cancel}</button>
-        <button className={CONFIRM_DANGER_BUTTON_CLASS} onClick={() => { const target = deleting; setDeleting(null); void deleteProjectMethodVersion(project.id, target).then(() => { onLooksChanged?.(); return reload(); }); }} type="button">{COPY.deleteAction}</button>
+        <button className={CONFIRM_DANGER_BUTTON_CLASS} data-project-method-delete-confirm="true" disabled={!deleteNote || deleteNote.blocked} onClick={() => { const target = deleting; setDeleting(null); void deleteProjectMethodVersion(project.id, target).then(() => { onLooksChanged?.(); return reload(); }); }} type="button">{COPY.deleteAction}</button>
       </div>
     </Dialog> : null}
     {proofSheetMethod ? (

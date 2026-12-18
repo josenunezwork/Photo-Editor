@@ -627,7 +627,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   renameContinue: 'Try New Version',
   deleteVersion: 'Delete Version…',
   deleteTitle: 'Delete Look Version',
-  deleteConfirm: (name: string, version: number) => `Delete ${name}, version ${version}? Photos you kept stay as they are. This cannot be undone.`,
   deleteAction: 'Delete Version',
   cancel: 'Cancel',
   loadFailed: 'The editor couldn’t read your saved looks on this device. A look may have been saved by a newer version of the editor—reload this tab to use it.',
