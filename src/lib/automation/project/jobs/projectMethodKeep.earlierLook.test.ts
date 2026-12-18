@@ -10,7 +10,7 @@ import { AutomationJobsDatabase } from './database';
 import { AutomationJobCoordinator } from './coordinator';
 import { createProjectMethodSubmission } from './projectMethodPlan';
 import { keepProjectMethodResults, undoProjectMethodResult, type PreparedProjectMethodKeep, type ProjectMethodKeepPorts,
-  type ProjectMethodPublicationRequest, type ProjectMethodUndoRequest } from './projectMethodKeep';
+  type ProjectMethodPublicationRequest, type ProjectMethodStaleLookReason, type ProjectMethodUndoRequest } from './projectMethodKeep';
 
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
 afterEach(() => vi.unstubAllGlobals());
@@ -106,6 +106,19 @@ it('keeps 6 drafts made with the saved look and refuses the 4 made before its ba
   expect((await s.database.listItems('earlier-run')).items.every(item => item.status === 'succeeded' && item.methodResult)).toBe(true);
 });
 
+it('names the changed look as the reason when one photo is kept by hand, so its refusal can say so', async () => {
+  const s = await tenPhotoProject();
+  const v1 = await sampleTestVersion();
+  await s.save(v1);
+  const ordinals = await s.run('run', v1, [0, 1]);
+  await s.save(await lookWithBackground(v1, '#808080'));
+  const reasons: [number, ProjectMethodStaleLookReason][] = [];
+  const onStaleLook = (ordinal: number, reason: ProjectMethodStaleLookReason) => reasons.push([ordinal, reason]);
+  expect(await keepProjectMethodResults('run', [ordinals[1]!], { ...s.ports, onStaleLook })).toEqual(['stale-look']);
+  expect(reasons).toEqual([[1, 'look-changed']]);
+  expect(s.publication.publish).not.toHaveBeenCalled();
+});
+
 it('keeps all 10 when the saved look is the version the drafts were made with', async () => {
   const s = await tenPhotoProject();
   const v1 = await sampleTestVersion();
@@ -165,10 +178,13 @@ it('refuses a prepared Keep that waited behind another while the saved look chan
     },
     dispose() {},
   });
+  const reasons: [number, ProjectMethodStaleLookReason][] = [];
   const outcomes = await keepProjectMethodResults('run', ordinals, { ...s.ports, publish, prepareKeep,
-    publishPrepared: async () => null, currentLookVersion: async () => latest }, undefined, 'ready-only');
+    publishPrepared: async () => null, currentLookVersion: async () => latest,
+    onStaleLook: (ordinal, reason) => reasons.push([ordinal, reason]) }, undefined, 'ready-only');
   expect(admitted).toEqual([0, 1]);
   expect(outcomes).toEqual(['kept', 'stale-look']);
+  expect(reasons).toEqual([[1, 'look-changed']]);
   expect(s.publication.publish).toHaveBeenCalledTimes(1);
   expect((await s.database.loadItemWithJob('run', 1)).item?.methodKeep).toBeUndefined();
   expect(s.project.documents.map(ref => ref.versions?.length).slice(0, 2)).toEqual([1, 0]);

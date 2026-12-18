@@ -121,7 +121,15 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
    * is older than it with other content (a rename alone excepted), or whose capability proofs it supersedes.
    */
   readonly currentLookVersion?: (projectId: string, methodId: string) => Promise<GeneralImageMethodVersion | null>;
+  /** Told which check refused a draft as `stale-look`, so the person can be given the matching reason. */
+  readonly onStaleLook?: (ordinal: number, reason: ProjectMethodStaleLookReason) => void;
 }
+/**
+ * Why Keep answered `stale-look`: the installed editor no longer runs the draft's look version, the person saved
+ * other content for that look after the draft was made (or changed its added parts), or the saved looks could not
+ * be read. The outcome stays one value so every existing caller still refuses; this only names the cause.
+ */
+export type ProjectMethodStaleLookReason = 'editor-updated' | 'look-changed' | 'look-unreadable';
 export type ProjectMethodKeepRefusal = 'cannot-open' | 'keep-storage' | 'versions-full' | 'keep-check-unavailable';
 export type ProjectMethodKeepOutcome = ProjectMethodKeepRefusal | ProjectMethodRekeepEditorRefusal | 'kept' | 'already-kept' | 'stale-source' | 'stale-look' | 'storage-refused' | 'unavailable' | 'uncertain' | 'not-kept' | 'full-size-check-failed' | ProjectPhotoWriteRefusal
   | `editor-conflict-${ProjectPhotoConflictOrigin}`;
@@ -349,19 +357,23 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
     if (previous && previous.state !== 'undone') return previous.state === 'kept' ? 'already-kept' : 'uncertain';
     if (previous && selection === 'ready-only') return 'unavailable';
     if (version.definition.schema !== 'general-image-method-v6') return 'unavailable';
+    const refuseStale = (reason: ProjectMethodStaleLookReason) => {
+      ports.onStaleLook?.(ordinal, reason);
+      return 'stale-look' as const;
+    };
     try {
       await checkLook(version);
     } catch (error) {
-      if (error instanceof Error && error.message === COPY.staleLook) return 'stale-look';
+      if (error instanceof Error && error.message === COPY.staleLook) return refuseStale('editor-updated');
       return 'unavailable';
     }
-    const checkSavedLook = async () => {
+    const checkSavedLook = async (): Promise<ProjectMethodStaleLookReason | null> => {
       let latestVersion: GeneralImageMethodVersion | null = null;
       if (ports.currentLookVersion) {
         latestVersion = await measureProjectMethodTiming('keep.saved-look-read', () => ports.currentLookVersion!(projectId, version.methodId), ordinal);
       } else {
         const stored = await measureProjectMethodTiming('keep.saved-look-read', () => ports.readSavedLooks(projectId), ordinal);
-        if (stored.status === 'corrupt') return false;
+        if (stored.status === 'corrupt') return 'look-unreadable';
         if (stored.status === 'ready') {
           for (const candidateVersion of stored.methods) {
             if (candidateVersion.methodId === version.methodId
@@ -375,22 +387,21 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
       const changedSince = latestVersion !== null && latestVersion.methodId === version.methodId
         && latestVersion.version > version.version && latestVersion.contentDigest !== version.contentDigest
         && !await ports.onlyRenamed(version, latestVersion);
-      return !changedSince && !methodCapabilityBindingsSuperseded(version, latestVersion);
+      return changedSince || methodCapabilityBindingsSuperseded(version, latestVersion) ? 'look-changed' : null;
     };
-    if (!prepared && !await checkSavedLook()) return 'stale-look';
+    const savedLookRefusal = prepared ? null : await checkSavedLook();
+    if (savedLookRefusal) return refuseStale(savedLookRefusal);
     return await withProjectPhotoWrite<ProjectMethodKeepOutcome>(projectId, target.documentRefId, async () => {
       let attempt: ProjectMethodKeepJournal | null = null;
       let startAttempted = false;
       let started = false;
-      let staleLook = false;
-      let savedLookCheck: Promise<boolean> | undefined;
+      let staleLook: ProjectMethodStaleLookReason | null = null;
+      let savedLookCheck: Promise<ProjectMethodStaleLookReason | null> | undefined;
       const admitPublication = async () => {
         if ((enterPublication && !await enterPublication()) || stopping()) return false;
         // An overlapping render can wait behind another Keep while the saved Look changes.
-        if (prepared && !await (savedLookCheck ??= checkSavedLook())) {
-          staleLook = true;
-          return false;
-        }
+        staleLook = prepared ? await (savedLookCheck ??= checkSavedLook()) : null;
+        if (staleLook) return false;
         return !stopping();
       };
       try {
@@ -438,7 +449,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
         const preparedPublication = detached ? await ports.publishPrepared?.({ ...request, rasterPayloadDigest }, project!, detached, start, admitPublication) : null;
         let publication = preparedPublication?.receipt;
         if (!publication) {
-          if (!await admitPublication()) return staleLook ? 'stale-look' : 'not-kept';
+          if (!await admitPublication()) return staleLook ? refuseStale(staleLook) : 'not-kept';
           if (!previous && detached?.staged) {
             await detached.staged.discard();
             const liveRefusal = await ports.refusePublication?.(project!, target, resultProfile, false);
@@ -512,7 +523,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
           () => ports.database.writeMethodKeepJournal(jobId, ordinal, journalIntent, journal))).status !== 'updated') return 'uncertain';
         return 'kept';
       } catch (error) {
-        if (staleLook) return 'stale-look';
+        if (staleLook) return refuseStale(staleLook);
         if (error instanceof ProjectMethodNotPublishedError) {
           if (error.quotaRefusal) {
             ports.onStorageRefusal?.(ordinal, error.quotaRefusal.message);
