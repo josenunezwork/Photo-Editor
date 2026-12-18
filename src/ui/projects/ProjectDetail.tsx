@@ -127,6 +127,11 @@ import {
   type DocumentSortOrder,
 } from './browserModel';
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
+import { useProjectRecord } from './useProjectRecord';
+import { useProjectFullSizePass } from './catalogue-flow/useProjectFullSizePass';
+import { useLookScope } from './catalogue-flow/useLookScope';
+import { projectMethodReviewIsLive } from './projectMethodReviewModel';
+import type { RunDetailsInput } from './catalogue-flow/RunDetails';
 import { loadFixes } from './projectMethodFixes';
 import { useProjectFixKinds, useProjectFixedPhotoIds, useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
@@ -275,6 +280,10 @@ const ProjectRunAutomationPicker = retryableSurface(async () => ({ default: (awa
 const CatalogueNeedYou = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueNeedYou }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
 // The suggested look is loaded only on a project with photos and no look; it shares the authoring code with the dialog.
 const CatalogueLookProposal = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueLookProposal')).CatalogueLookProposal }), CATALOGUE_LOOK_PROPOSAL_COPY.region, 'inline');
+/** Details' two sections about the newest run, and the left-alone line: each loads with the project-methods chunk. */
+const RunSummary = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/RunDetails')).RunSummary }), CATALOGUE_BAND_COPY.runSection, 'inline');
+const NotLookedAfter = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/RunDetails')).NotLookedAfter }), CATALOGUE_BAND_COPY.notLookedAfterSection, 'inline');
+const LeftAloneLine = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/LeftAloneLine')).LeftAloneLine }), CATALOGUE_LOOK_PROPOSAL_COPY.region, 'inline');
 const CatalogueCheckDialog = retryableSurface(() => import('@/ui/projects/catalogue-check-lazy/CatalogueCheckDialog'), PROJECT_DETAIL_COPY.catalogueCheck);
 
 
@@ -438,6 +447,18 @@ function backTipWanted(button: HTMLElement | null): boolean {
 // ── 3. Project Detail Workspace Closure ───────────────────────────────────────
 
 const NO_DOCUMENTS: readonly LibraryDocumentRef[] = [];
+const NO_ORDINALS: readonly number[] = [];
+
+/**
+ * The full-size pass's `measuredBefore`: ordinals of `jobId` whose full-size row on this device reads ready. A row for
+ * a result that then failed or was refused does not count, so a reload never takes it as measured.
+ */
+async function measuredAtFullSize(jobId: string): Promise<ReadonlySet<number>> {
+  const [{ projectRecord }, { readinessOf }] = await Promise.all([
+    import('@/lib/automation/project/record/projectRecordHandle'), import('@/lib/automation/project/record/verifierResult')]);
+  const { rows } = await projectRecord().readResultEvidenceOfJob(jobId);
+  return new Set(rows.flatMap(row => row.stage === 'full-size' && row.ordinal !== null && readinessOf(row.verifiers) === 'ready' ? [row.ordinal] : []));
+}
 
 /**
  * The photos that need the person, pinned as the grid's first row under a small heading. `pinned` is the row's
@@ -654,7 +675,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const photoResolvedStates = photoLookSnapshot.resolvedStates;
   const photoFixKinds = useProjectFixKinds(project);
   const exportFixedPhotoIds = useProjectFixedPhotoIds(project, PROJECT_METHOD_EXPORTED_FIX_KINDS);
-  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates);
+  // The newest look run on this project: its record, its full-size pass and the photos left out of its look.
+  const resultRunJob = useAutomationJobsStore(state => projectResultRun(state.jobs, project.id));
+  const lookScope = useLookScope(project, resultRunJob?.plan.recipeId ?? null, photoResolvedStates);
+  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, lookScope.leftAloneIds);
+  // "Show Them" narrows the grid to the left-alone photos; once none is left alone the filter has nothing to show.
+  const showingLeftAlone = photoQuery.query.lookState === 'left-alone';
+  useEffect(() => {
+    if (showingLeftAlone && lookScope.leftAloneIds.size === 0) photoQuery.change({ lookState: 'any' });
+  }, [showingLeftAlone, lookScope.leftAloneIds, photoQuery]);
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
   const [rejectRemovalResult, setRejectRemovalResult] = useState<RejectRemovalResult | null>(null);
   // --- IMP9 bulk ingest (pillar 1) + portable export (pillar 5) ---
@@ -720,7 +749,37 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // After a Look run the grid is the result: photos that need the person pinned first, then the ready ones, then the
   // rest. A triage pick list keeps its own order. `gridDocuments` is the order the page shows (and ranges select over).
   const resultRunOrdinal = useProjectResultRunOrdinal(project.id);
-  const resultRunId = useAutomationJobsStore(state => projectResultRun(state.jobs, project.id)?.id ?? null);
+  const resultRunId = resultRunJob?.id ?? null;
+  const projectRecordView = useProjectRecord(project, resultRunId);
+  // The run's ready drafts by ordinal, as one stable array: the full-size pass restarts only when a new one appears.
+  const readyOrdinalKey = (resultRunJob?.plan.projectMethod?.targets ?? [])
+    .flatMap((target, ordinal) => photoResolvedStates.get(target.documentRefId) === 'ready' ? [ordinal] : []).join(',');
+  const readyOrdinals = useMemo(() => readyOrdinalKey ? readyOrdinalKey.split(',').map(Number) : NO_ORDINALS, [readyOrdinalKey]);
+  // Keep's look rule for the whole run, read once per run and whenever the saved looks change: drafts Keep would
+  // refuse are neither measured nor counted as ready. Until it answers, the pass waits.
+  const resultRunPlan = useRef(resultRunJob?.plan);
+  resultRunPlan.current = resultRunJob?.plan;
+  const [runLookRefusal, setRunLookRefusal] = useState<{ readonly jobId: string; readonly refused: boolean } | null>(null);
+  const savedLooksSignal = waitingInputs?.looks;
+  useEffect(() => {
+    const plan = resultRunPlan.current;
+    if (!resultRunId || !plan) return undefined;
+    let live = true;
+    void import('@/lib/automation/project/jobs/projectMethodKeep')
+      .then(({ projectMethodRunLookRefusal }) => projectMethodRunLookRefusal(plan))
+      .then(refusal => refusal !== null, () => true)
+      .then(refused => { if (live) setRunLookRefusal({ jobId: resultRunId, refused }); });
+    return () => { live = false; };
+  }, [resultRunId, savedLooksSignal]);
+  const runLookKnown = runLookRefusal?.jobId === resultRunId;
+  const fullSize = useProjectFullSizePass(project, resultRunJob, readyOrdinals, {
+    recordPassed: projectRecordView.recordMeasured,
+    measuredBefore: measuredAtFullSize,
+  }, {
+    // The Looks dialog (Review and its Keep) or the band's own Keep All measure their photos themselves.
+    paused: !runLookKnown || methodsOpen !== null || keepingReady !== null,
+    lookChanged: runLookKnown && runLookRefusal.refused,
+  });
   // A project Ask set paints its drafts on this grid while the page is on screen (askSetGridBridge); it takes the
   // grid's result seat ahead of a finished look run, which comes back once the set is kept or discarded.
   useEffect(() => triageResult ? undefined : hostAskSetGrid(project.id), [project.id, triageResult]);
@@ -1043,7 +1102,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (tile) tile.scrollIntoView({ block: 'center' });
       else grid.revealPhoto(searchHitRefId, 'center');
     };
-    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates)) {
+    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates, lookScope.leftAloneIds)) {
       scrollToHit();
       return undefined;
     }
@@ -2183,9 +2242,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const signal = beginCatalogueKeepAll(project.id, total);
     if (!signal) return;
     focusCatalogueBand();
+    // Only the drafts measured at full size, when the pass measures this run; any other run keeps every ready draft.
+    const onlyOrdinals = jobId === resultRunId ? fullSize.keepAllOrdinals : undefined;
     void import('./catalogue-flow/catalogueKeepAllReady')
       .then(({ keepAllReadyOnPage }) => keepAllReadyOnPage(actions, project, jobId, {
-        signal, onProgress: (done, count) => reportCatalogueKeepAll(project.id, done, count),
+        signal, onProgress: (done, count) => reportCatalogueKeepAll(project.id, done, count), onlyOrdinals,
       }))
       .then(result => {
         const toast = catalogueKeepAllEndToast(result, signal.aborted, catalogueKeepAllProgress(project.id));
@@ -2227,12 +2288,38 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const runJobId = waiting?.destination.kind === 'review' && waiting.destination.section === 'progress' ? waiting.destination.jobId : null;
   const runJob = runJobId ? waitingInputs?.jobs?.find(job => job.id === runJobId) ?? null : null;
   const runReady = runJob ? [...photoResolvedStates.values()].filter(state => state === 'ready').length : 0;
+  // A finished run whose ready drafts the full-size pass measures: every ready draft, and how many Keep may take now.
+  const finishedRunId = waiting?.destination.kind === 'review' && waiting.destination.section === 'ready' ? waiting.destination.jobId : null;
+  const measuredRun = !runJob && finishedRunId !== null && finishedRunId === resultRunId && fullSize.keepAllOrdinals
+    ? { ready: readyOrdinals.length, held: resultPinned.length, stopping: false, measured: fullSize.keepAllOrdinals.size } : null;
+  const leftAloneCount = lookScope.leftAloneIds.size;
+  // Details' "This run": the newest finished run's photos by state, from the same states the grid and band show, so
+  // its counts add up to the photos the run and the person's choices cover. Built once per change of those inputs.
+  const runDetailsMeasured = measuredRun?.measured ?? null;
+  const runDetails = useMemo((): RunDetailsInput | null => {
+    const targets = resultRunJob?.plan.projectMethod?.targets;
+    if (!resultRunJob || !targets?.length || projectMethodReviewIsLive(resultRunJob)) return null;
+    const counts = { ready: 0, needYou: 0, kept: 0, decided: 0 };
+    const runIds = new Set(targets.map(target => target.documentRefId));
+    for (const id of runIds) {
+      const state = photoResolvedStates.get(id) ?? 'none';
+      if (state === 'ready') counts.ready += 1;
+      else if (state === 'needs-check' || state === 'held') counts.needYou += 1;
+      else if (state === 'kept') counts.kept += 1;
+      else if (state === 'fixed') counts.decided += 1;
+    }
+    const leftAlone = [...lookScope.leftAloneIds].filter(id => !runIds.has(id)).length;
+    return { photos: runIds.size + leftAlone, ...counts, measured: runDetailsMeasured, leftAlone, results: targets.length,
+      evidence: projectRecordView.evidence };
+  }, [resultRunJob, photoResolvedStates, lookScope.leftAloneIds, runDetailsMeasured, projectRecordView.evidence]);
   const stageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {
       ready: runReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel',
       ...(runJob.batchSummary ? { done: runJob.batchSummary.processed, total: runJob.batchSummary.total } : {}),
-    } : null,
+    } : measuredRun,
+    ...(leftAloneCount > 0 ? { leftAlone: leftAloneCount } : {}),
+    ...(runDetails ? { runSummary: true as const } : {}),
     importing: ingestPhase ? {
       label: ingestPhase === 'stopping' ? PROJECT_INGEST_STOPPING : !ingestProgress ? PROJECT_INGEST_PREPARING
         : ingestProgress.total === null ? projectIngestScanning(ingestProgress.done) : projectIngestAdding(ingestProgress.done, ingestProgress.total),
@@ -2286,6 +2373,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Proposed without being asked only where nothing else is going on: photos, no look, no dialog, strip or busy work.
   const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway
     && lookProposalAvailable !== false && !working;
+  // The left-alone line: what the selection would leave out of the look, or how many are left out, and the ways back.
+  const selectedForLeaveAlone = [...selection.ids].filter(id => !lookScope.leftAloneIds.has(id));
+  const leftAloneLine = {
+    leftAlone: leftAloneCount,
+    selected: selectedForLeaveAlone.length,
+    selectedWithResult: selectedForLeaveAlone.filter(id => (photoResolvedStates.get(id) ?? 'none') !== 'none').length,
+    showing: showingLeftAlone,
+    total: exportableProjectDocuments.length,
+    onLeaveAlone: () => { void lookScope.leaveAlone([...selection.ids]); selection.clear(); },
+    onShow: () => photoQuery.change({ lookState: 'left-alone' }),
+    onShowAll: () => photoQuery.change({ lookState: 'any' }),
+    onUseOnThese: () => { void lookScope.useOnTheseToo([...lookScope.leftAloneIds]); },
+  };
   // The floating selection bar would sit on the look's controls, so while it shows the look stays mounted but hidden
   // behind one line; Show Look reveals it for the rest of this selection.
   const [lookRevealedForSelection, setLookRevealedForSelection] = useState(false);
@@ -2606,7 +2706,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         selected={askDraft ? askDraft.included : selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={pinned || grid.tabStopId === ref.id}
         working={working} selectionMode={askDraft !== null || selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
         triageReason={triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
-        edits={edits} lookState={lookState} detailsOpen={detailsOpen}
+        edits={edits} lookState={lookState} detailsOpen={detailsOpen} measuring={!askResult && fullSize.pendingPhotoIds.has(ref.id)}
         showProductSlot={hasProductMatches} showOriginal={holdingOriginals}
         details={detailsOpen ? (
             <div className="flex min-w-0 flex-col gap-1">
@@ -3299,6 +3399,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
       {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} /> : <CatalogueBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
         details={{
+          'this-run': runDetails ? <Suspense fallback={null}><RunSummary input={runDetails} /></Suspense> : null,
+          'not-looked-after': runDetails ? <Suspense fallback={null}><NotLookedAfter input={runDetails} /></Suspense> : null,
           // Review is no longer the band's destination; it stays one click into Details.
           'full-review': waiting?.destination.kind === 'review' ? <button type="button" className={RESULT_FULL_REVIEW_BUTTON}
             data-catalogue-band-full-review="true" data-project-method-review-open="true"
@@ -3376,7 +3478,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           rememberDialogOpener(methodsTriggerRef.current);
           setMethodsOpen({ reviewJobId: null, lookProposal });
         }}
-        onNotNow={() => { setLookProposalDismissed(project.id, true); focusCatalogueBand(); }} /></Suspense></div> : null}
+        onNotNow={() => { setLookProposalDismissed(project.id, true); focusCatalogueBand(); }}
+        leftAloneIds={lookScope.leftAloneIds} onLookUsed={id => { void lookScope.commitPending(id); }} leftAloneCount={leftAloneCount} /></Suspense></div> : null}
+      {/* Outside the strip's region, which hides while a selection exists: that is when "36 selected." must show. */}
+      {lookProposalShown && !lookFolded ? <Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="under-strip" /></Suspense>
+        : resultsOnGrid && (leftAloneCount > 0 || showingLeftAlone) ? <div className="mt-1 flex justify-end px-0.5" data-project-left-alone-compact="true">
+          <Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="compact" /></Suspense></div> : null}
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">
         <ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} workflow={rename} />
