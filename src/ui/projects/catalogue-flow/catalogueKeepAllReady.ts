@@ -1,5 +1,5 @@
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { keepProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { keepProjectMethodResults, type ProjectMethodStaleLookReason } from '@/lib/automation/project/jobs/projectMethodKeep';
 import type { LibraryProject } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -13,10 +13,12 @@ export interface CatalogueKeepAllResult {
   readonly kept: number;
 }
 
-/** What Keep All Ready returns: the band's two counts plus the drafts it refused. */
+/** What Keep All Ready returns: the band's two counts plus the drafts it refused, by why they stay drafts. */
 export interface CatalogueKeepAllOutcome extends CatalogueKeepAllResult {
-  /** Refused as `stale-look`: made with a look since changed and saved, or by an earlier editor. They stay as drafts. */
+  /** Refused because the person saved other content for the look after these drafts were made. */
   readonly earlierLook: number;
+  /** Refused because this editor no longer runs the look version they were made with; the person changed nothing. */
+  readonly editorUpdated: number;
 }
 
 /**
@@ -44,15 +46,19 @@ export async function keepAllReadyOnPage(actions: CanvasActions, project: Librar
     const documentRefId = scope.targets[ordinal]?.documentRefId;
     return !documentRefId || saved.holds.get(ordinal) !== documentRefId;
   });
-  if (!ordinals.length) return { requested: 0, kept: 0, earlierLook: 0 };
+  if (!ordinals.length) return { requested: 0, kept: 0, earlierLook: 0, editorUpdated: 0 };
   options.onProgress?.(0, ordinals.length);
   const onProgress = (done: number) => options.onProgress?.(done, ordinals.length);
+  const reasons = new Map<number, ProjectMethodStaleLookReason>();
+  const onStaleLook = (ordinal: number, reason: ProjectMethodStaleLookReason) => { reasons.set(ordinal, reason); };
   try {
     const outcomes = ordinals.length > 1
-      ? await withBulkProjectMethodKeepPorts(actions, ports => keepProjectMethodResults(jobId, ordinals, ports, undefined, 'ready-only', options.signal, onProgress))
-      : await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), undefined, 'ready-only', options.signal, onProgress);
+      ? await withBulkProjectMethodKeepPorts(actions, ports => keepProjectMethodResults(jobId, ordinals, { ...ports, onStaleLook }, undefined, 'ready-only', options.signal, onProgress))
+      : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), onStaleLook }, undefined, 'ready-only', options.signal, onProgress);
+    const refused = (reason: ProjectMethodStaleLookReason) =>
+      ordinals.filter((ordinal, index) => outcomes[index] === 'stale-look' && reasons.get(ordinal) === reason).length;
     return { requested: ordinals.length, kept: outcomes.filter(outcome => outcome === 'kept' || outcome === 'already-kept').length,
-      earlierLook: outcomes.filter(outcome => outcome === 'stale-look').length };
+      earlierLook: refused('look-changed'), editorUpdated: refused('editor-updated') };
   } finally {
     await useAutomationJobsStore.getState().refresh().catch(() => undefined);
   }

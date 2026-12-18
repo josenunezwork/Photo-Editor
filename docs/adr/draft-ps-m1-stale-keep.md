@@ -20,8 +20,17 @@ white draft keepable.
    Any other difference refuses.
 3. The refusal applies on both Keep routes: before publication, and again when a prepared Keep that waited behind
    another reaches its turn (the saved look may change while it waits).
-4. Keep All from the project page returns how many drafts were refused this way (`earlierLook`, every `stale-look`
-   outcome) next to how many were kept, and accepts an only-these set of ready photos.
+4. Keep All from the project page returns how many drafts were refused because the look changed (`earlierLook`)
+   and how many because the editor no longer runs their look version (`editorUpdated`), next to how many were kept,
+   and accepts an only-these set of ready photos. Keep names the cause of every `stale-look` to its caller
+   (`editor-updated`, `look-changed`, `look-unreadable`); the outcome itself stays one value, so every existing
+   caller still refuses.
+5. A re-proof after an editor update is not a change the person made. Re-proving saves a successor whose content
+   differs (rebound step digests, filled-in defaults), but re-proof is offered only for a version the installed editor
+   no longer runs, and Keep's catalog check refuses drafts of that version first, as it did before this decision. So
+   those drafts are counted as `editorUpdated`, never as made before the person changed the look. Exempting re-proof
+   normalisation from the content comparison was rejected: it would change nothing for those drafts, and normalising
+   parameter defaults would also hide a margin the person changed.
 
 ## Why
 

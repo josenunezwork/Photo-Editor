@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { ProjectMethodKeepPorts } from '@/lib/automation/project/jobs/projectMethodKeep';
 import type { LibraryProject } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
@@ -33,8 +34,22 @@ afterEach(() => vi.clearAllMocks());
 
 it('says how many drafts were refused because they were made before the look changed', async () => {
   const { keepAllReadyOnPage } = await import('./catalogueKeepAllReady');
-  mocks.keep.mockResolvedValue(['stale-look', 'stale-look', 'stale-look', 'stale-look', 'kept', 'kept', 'kept', 'kept', 'kept', 'already-kept']);
-  expect(await keepAllReadyOnPage(actions, project, 'run')).toEqual({ requested: 10, kept: 6, earlierLook: 4 });
+  mocks.keep.mockImplementation(async (_jobId: string, ordinals: readonly number[], ports: ProjectMethodKeepPorts) => ordinals.map(ordinal => {
+    if (ordinal > 3) return ordinal === 9 ? 'already-kept' : 'kept';
+    ports.onStaleLook?.(ordinal, 'look-changed');
+    return 'stale-look';
+  }));
+  expect(await keepAllReadyOnPage(actions, project, 'run')).toEqual({ requested: 10, kept: 6, earlierLook: 4, editorUpdated: 0 });
+});
+
+it('does not say the look changed for drafts refused because the editor was updated', async () => {
+  const { keepAllReadyOnPage } = await import('./catalogueKeepAllReady');
+  mocks.keep.mockImplementation(async (_jobId: string, ordinals: readonly number[], ports: ProjectMethodKeepPorts) => ordinals.map(ordinal => {
+    // One photo's saved looks could not be read: it is refused for neither reason.
+    ports.onStaleLook?.(ordinal, ordinal < 7 ? 'editor-updated' : ordinal < 9 ? 'look-changed' : 'look-unreadable');
+    return 'stale-look';
+  }));
+  expect(await keepAllReadyOnPage(actions, project, 'run')).toEqual({ requested: 10, kept: 0, earlierLook: 2, editorUpdated: 7 });
 });
 
 it('keeps exactly the ready photos named in the only-these set, and counts only them', async () => {
@@ -48,12 +63,12 @@ it('keeps exactly the ready photos named in the only-these set, and counts only 
   expect(mocks.keep).toHaveBeenCalledTimes(1);
   expect(mocks.keep.mock.calls[0]![1]).toEqual([2, 5, 7]);
   expect(mocks.keep.mock.calls[0]![4]).toBe('ready-only');
-  expect(result).toEqual({ requested: 3, kept: 3, earlierLook: 0 });
+  expect(result).toEqual({ requested: 3, kept: 3, earlierLook: 0, editorUpdated: 0 });
   expect(progress[0]).toEqual([0, 3]);
 });
 
 it('keeps nothing and asks Keep for nothing when the only-these set names no ready photo', async () => {
   const { keepAllReadyOnPage } = await import('./catalogueKeepAllReady');
-  expect(await keepAllReadyOnPage(actions, project, 'run', { onlyOrdinals: new Set() })).toEqual({ requested: 0, kept: 0, earlierLook: 0 });
+  expect(await keepAllReadyOnPage(actions, project, 'run', { onlyOrdinals: new Set() })).toEqual({ requested: 0, kept: 0, earlierLook: 0, editorUpdated: 0 });
   expect(mocks.keep).not.toHaveBeenCalled();
 });
