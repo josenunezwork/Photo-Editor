@@ -12,9 +12,9 @@ export interface AskProjectLookOnPage {
   readonly summary: string;
   /** Current look settings; tunes the 3–4 look-change chips so every chip changes the look. */
   readonly settings?: HandBuiltMethodSettings;
-  /** Number of photos the look will run on; defaults to `band.photoCount` when omitted. */
+  /** Number of photos the look will run on, without those left alone; defaults to `band.photoCount` when omitted. */
   readonly photoCount?: number;
-  /** Whether "Use This Look on All N" is ready to start (defaults to true). */
+  /** Whether the strip's "Use This Look on …" is ready to start (defaults to true). */
   readonly ready?: boolean;
 }
 
@@ -200,7 +200,7 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
   if (bandStage.stage === 'no-look') {
     if (lookOnPage) {
       const count = lookOnPage.photoCount ?? band.photoCount;
-      const primaryLabel = CATALOGUE_LOOK_PROPOSAL_COPY.applyToAll(count);
+      const primaryLabel = CATALOGUE_LOOK_PROPOSAL_COPY.applyTo(count, band.photoCount);
       return base(
         COPY.noLookSuggested(count),
         [{ kind: 'apply-look', label: primaryLabel, count, primary: true }],
