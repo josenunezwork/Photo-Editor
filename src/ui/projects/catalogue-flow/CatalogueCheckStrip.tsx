@@ -15,7 +15,7 @@ import { CATALOGUE_CHECK_KEYS, CATALOGUE_CHECK_SHIFT_KEYS, catalogueCheckKeyActi
 import { CATALOGUE_CHECK_STRIP_COPY as COPY, catalogueCheckAdvice } from './catalogueCheckStripCopy';
 import { useCatalogueCheckDraft } from './useCatalogueCheckDraft';
 import type { NeedYouReasonKind } from './needYouCopy';
-import { NeedYouRow } from './NeedYouRow';
+import { NeedYouRow, type NeedYouRowProps } from './NeedYouRow';
 import { catalogueCheckGroupMembers, useCatalogueCheckQueue, type CatalogueCheckDecision } from './useCatalogueCheckQueue';
 
 const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.get().phase === 'connected';
@@ -382,23 +382,33 @@ export interface CatalogueNeedYouProps {
   readonly renderTile: (ref: LibraryDocumentRef) => ReactNode;
   /** Opens Ask on one photo; false when Ask could not open. Absent where this build has no Ask. */
   readonly onOpenInAsk?: (documentRefId: string) => boolean;
+  /** Ready results the person set aside, in run order. Any of them also in `held` is drawn on the set-aside line only. */
+  readonly setAside?: readonly LibraryDocumentRef[];
+  /** Puts set-aside results back among the ready ones. Absent: the set-aside line has no Put Back. */
+  readonly onPutBack?: (refs: readonly LibraryDocumentRef[]) => void;
+  /** Ready results in this run, for the row's closing sentence. */
+  readonly readyCount?: number;
+  readonly renderThumb?: (ref: LibraryDocumentRef) => ReactNode;
+  readonly renderGroupExtras?: NeedYouRowProps['renderGroupExtras'];
 }
 
 /**
- * The project grid's pinned "need you" row, grouped by reason, with the group decisions Review records (the same
+ * The project grid's pinned "need you" row, one line per reason, with the group decisions Review records (the same
  * store, ledger and Undo as the strip above used). Fix with Ask opens the group's first photo in Ask with the reason
- * as its opening line. No keys: every decision is a button on its group.
+ * as its opening line. No keys: every decision is a button on its line. A result the person set aside has no open
+ * check, so it is taken out of the reasons and drawn on its own line; this component stores nothing about it.
  */
-export function CatalogueNeedYou({ project, jobId, held, runOrdinal, renderTile, onOpenInAsk }: CatalogueNeedYouProps) {
+export function CatalogueNeedYou({ project, jobId, held, runOrdinal, renderTile, onOpenInAsk, setAside, onPutBack, readyCount, renderThumb, renderGroupExtras }: CatalogueNeedYouProps) {
   const queue = useCatalogueCheckQueue(project, jobId);
   const { entries } = queue;
   const [message, setMessage] = useState<{ readonly text: string; readonly alert?: true } | null>(null);
   const [last, setLast] = useState<readonly CatalogueCheckDecision[] | null>(null);
   const byRef = useMemo(() => new Map((entries ?? []).map(entry => [entry.row.documentRefId, entry])), [entries]);
-  const photos = useMemo(() => held.map(ref => {
+  const asideIds = useMemo(() => new Set((setAside ?? []).map(ref => ref.id)), [setAside]);
+  const photos = useMemo(() => held.filter(ref => !asideIds.has(ref.id)).map(ref => {
     const ordinal = runOrdinal(ref.id);
     return { ref, reason: byRef.get(ref.id)?.group.kind ?? null, ...(ordinal === undefined ? {} : { ordinal }) };
-  }), [byRef, held, runOrdinal]);
+  }), [asideIds, byRef, held, runOrdinal]);
   const decide = (refs: readonly LibraryDocumentRef[], kind: 'original' | 'left-out') => {
     const result = queue.decidePhotos(refs.map(ref => ref.id), kind);
     if (!result.ok) { setMessage({ text: entries === null || queue.unavailable ? COPY.needYouNothingDecided : COPY.notSaved, alert: true }); return; }
@@ -418,9 +428,16 @@ export function CatalogueNeedYou({ project, jobId, held, runOrdinal, renderTile,
     rememberProjectAskFixNote({ projectId: project.id, documentRefId: photo.id, kind: reason, head: projectAskFixHeadKey(photo), jobId });
     if (!onOpenInAsk(photo.id)) clearProjectAskFixNote(project.id);
   };
+  // No fix note: a set-aside result has no reason for Ask to open with.
+  const fixSetAsideWithAsk = (photo: LibraryDocumentRef) => {
+    if (!onOpenInAsk) { setMessage({ text: COPY.needYouAskUnavailable, alert: true }); return; }
+    onOpenInAsk(photo.id);
+  };
   return <div data-catalogue-need-you={jobId}>
     <NeedYouRow held={photos} renderTile={renderTile} onFixWithAsk={fixWithAsk}
-      onUseOriginals={refs => decide(refs, 'original')} onLeaveOut={refs => decide(refs, 'left-out')} />
+      onUseOriginals={refs => decide(refs, 'original')} onLeaveOut={refs => decide(refs, 'left-out')}
+      setAside={setAside} onPutBack={onPutBack} onFixSetAsideWithAsk={fixSetAsideWithAsk}
+      readyCount={readyCount} renderThumb={renderThumb} renderGroupExtras={renderGroupExtras} />
     {message ? <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2 px-0.5 text-[12px]" data-catalogue-need-you-message="true">
       <p aria-atomic="true" className="min-w-0 text-secondary" role={message.alert ? 'alert' : 'status'}>{message.text}</p>
       {last?.length ? <button type="button" className={GHOST} data-catalogue-need-you-undo="true" onClick={undo}>{COPY.needYouUndo}</button> : null}
