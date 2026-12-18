@@ -629,7 +629,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
 
   useEffect(() => {
     if (lookOffer && (!shown || !lookOffer.isCurrent())) setLookOffer(null);
-  }, [lookOffer, view]);
+  }, [lookOffer, shown, view]);
 
   if (!shown || !view.intent) return null;
 
