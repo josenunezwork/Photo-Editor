@@ -228,8 +228,8 @@ describe('AskAreaPhotoTag', () => {
     fireEvent.click(row('pick-layer')!);
     expect(two.pickLayer).toHaveBeenCalledTimes(1);
     expect(row('pick-layer')).toBeNull();
-    // Off the mark, with no object marker provided, the canvas keeps its layer picker.
-    expect(rightClick(90, 45, ['a', 'b']).taken).toBe(false);
+    // Off the mark, the mounted overlay marks the object there (look3 H3), so the canvas's layer picker stays shut.
+    expect(rightClick(90, 45, ['a', 'b']).taken).toBe(true);
   });
 
   it('a disabled tag answers no click', () => {
