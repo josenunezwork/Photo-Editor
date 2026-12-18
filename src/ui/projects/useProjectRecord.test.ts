@@ -87,8 +87,9 @@ describe('useProjectRecord', () => {
     const none = renderHook(() => useProjectRecord(project, null));
     const notLook = renderHook(() => useProjectRecord(project, 'plain'));
     await new Promise(resolve => setTimeout(resolve, 50));
-    expect(none.result.current).toEqual({ evidence: [], unreadable: 0 });
-    expect(notLook.result.current).toEqual({ evidence: [], unreadable: 0 });
+    expect(none.result.current).toMatchObject({ evidence: [], unreadable: 0 });
+    expect(notLook.result.current).toMatchObject({ evidence: [], unreadable: 0 });
+    await expect(none.result.current.recordMeasured({ jobId: 'plain', ordinal: 0, receipt: fullReceipt })).resolves.toBeUndefined();
     expect(automationJobsDatabase.listItems).not.toHaveBeenCalled();
   });
 
@@ -164,6 +165,33 @@ describe('useProjectRecord: what it reads', () => {
     await waitFor(() => expect(result.current.evidence).toHaveLength(2), { timeout: 4_000 });
     expect(automationJobsDatabase.listItems).toHaveBeenCalledTimes(1);
   }, 10_000);
+});
+
+describe('useProjectRecord: the full-size pass', () => {
+  it('records a pass measurement after that photo\'s draft row, without Keep, and resolves when written', async () => {
+    const { result } = renderHook(() => useProjectRecord(project, jobId));
+    await waitFor(() => expect(result.current.evidence).toHaveLength(2));
+    const key = { projectId: project.id, projectCreatedAt: project.createdAt };
+    // The photo is not kept: a pass measurement does not wait for Keep.
+    await result.current.recordMeasured({ jobId, ordinal: 1, receipt: fullReceipt });
+    const read = await projectRecord().readResultEvidence(key, 'ref-1', `method:${jobId}:1`);
+    expect(read.draft).not.toBeNull();
+    expect(read.fullSize).not.toBeNull();
+    expect(readinessOf(read.fullSize!.verifiers)).toBe('ready');
+    await expect(result.current.recordMeasured({ jobId: 'another-job', ordinal: 0, receipt: fullReceipt })).resolves.toBeUndefined();
+  });
+
+  it('writes the draft row first when the pass measures before any catch-up ran', async () => {
+    const views: ProjectRecordView[] = [];
+    const session = startProjectRecordSession(() => project, jobId, view => views.push(view));
+    try {
+      await session.recordMeasured({ jobId, ordinal: 0, receipt: fullReceipt });
+      const key = { projectId: project.id, projectCreatedAt: project.createdAt };
+      const read = await projectRecord().readResultEvidence(key, 'ref-0', `method:${jobId}:0`);
+      expect([read.draft?.stage, read.fullSize?.stage]).toEqual(['draft', 'full-size']);
+    } finally { session.stop(); }
+    await expect(session.recordMeasured({ jobId, ordinal: 1, receipt: fullReceipt })).resolves.toBeUndefined();
+  });
 });
 
 describe('startProjectRecordSession', () => {

@@ -4,7 +4,7 @@
  * record, and reads the run's evidence rows back. It shows nothing itself, and a record failure never reaches the
  * person: the view then stays as it was.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectRecordDb } from '@/lib/automation/project/record/projectRecordDb';
 import type { LookRunItemLike } from '@/lib/automation/project/record/recorder';
 import type { ResultEvidenceV1 } from '@/lib/automation/project/record/resultEvidence';
@@ -39,7 +39,19 @@ const overrideOf = (value: ProjectMethodFullSizeResult['reviewOverride']) =>
 export interface ProjectRecordSession {
   /** Asks for a catch-up and a read. Requests during one are joined into the next. */
   refresh(): void;
+  /**
+   * Records a full-size measurement made outside Keep (the page's full-size pass) in this session's queue: that
+   * photo's draft row first, then the full-size row. Resolves when done or dropped; never rejects.
+   */
+  recordMeasured(result: ProjectMethodFullSizeResult): Promise<void>;
   stop(): void;
+}
+
+/** One full-size measurement waiting in the queue. Keep's wait for the photo to be kept; the pass's do not. */
+interface QueuedFullSize {
+  readonly result: ProjectMethodFullSizeResult;
+  readonly onlyWhenKept: boolean;
+  readonly settle: readonly (() => void)[];
 }
 
 /** A run that is still writing its items: catching up the whole run then would only compete with it. */
@@ -60,9 +72,21 @@ export function startProjectRecordSession(getProject: () => LibraryProject, jobI
   let timer: ReturnType<typeof setTimeout> | null = null;
   let offFullSize: (() => void) | null = null;
   /** By ordinal; a later measurement of the same result replaces an earlier one. */
-  const fullSizes = new Map<number, ProjectMethodFullSizeResult>();
+  const fullSizes = new Map<number, QueuedFullSize>();
   /** Handed over by Keep before it decided: tried again after each jobs refresh, dropped when the session stops. */
-  const notYetKept = new Map<number, ProjectMethodFullSizeResult>();
+  const notYetKept = new Map<number, QueuedFullSize>();
+  const settleAll = () => {
+    for (const queued of [...fullSizes.values(), ...notYetKept.values()]) for (const settle of queued.settle) settle();
+    fullSizes.clear();
+    notYetKept.clear();
+  };
+  function enqueue(result: ProjectMethodFullSizeResult, onlyWhenKept: boolean, settle: readonly (() => void)[]): void {
+    notYetKept.delete(result.ordinal);
+    const earlier = fullSizes.get(result.ordinal)?.settle ?? [];
+    fullSizes.set(result.ordinal, { result, onlyWhenKept, settle: [...earlier, ...settle] });
+    // Off the caller's path: the record work starts on a later task.
+    setTimeout(() => { void drain(); }, 0);
+  }
   const pieces = load().catch(() => null);
 
   function context(p: Pieces) {
@@ -94,14 +118,17 @@ export function startProjectRecordSession(getProject: () => LibraryProject, jobI
 
   async function step(p: Pieces): Promise<boolean> {
     const ctx = context(p);
-    if (!ctx) { fullSizes.clear(); notYetKept.clear(); catchUpWanted = false; readWanted = false; return false; }
+    if (!ctx) { settleAll(); catchUpWanted = false; readWanted = false; return false; }
     const next = fullSizes.entries().next();
     if (!next.done) {
-      const [ordinal, result] = next.value;
+      const [ordinal, queued] = next.value;
       fullSizes.delete(ordinal);
-      const done = await p.record.catchUpLookRunItem(ctx.db, ctx.source, ctx.key, jobId, ordinal,
-        { receipt: result.receipt, override: overrideOf(result.reviewOverride), onlyWhenKept: true });
-      if (done.waiting && !fullSizes.has(ordinal)) notYetKept.set(ordinal, result);
+      const { result } = queued;
+      try {
+        const done = await p.record.catchUpLookRunItem(ctx.db, ctx.source, ctx.key, jobId, ordinal,
+          { receipt: result.receipt, override: overrideOf(result.reviewOverride), onlyWhenKept: queued.onlyWhenKept });
+        if (done.waiting && !fullSizes.has(ordinal)) notYetKept.set(ordinal, queued);
+      } finally { for (const settle of queued.settle) settle(); }
       readWanted = true;
       lastWork = now();
       return true;
@@ -133,6 +160,7 @@ export function startProjectRecordSession(getProject: () => LibraryProject, jobI
     working = true;
     try {
       const p = await pieces;
+      if (!p) settleAll();
       for (let more = !!p; more && !stopped;) more = await step(p!).catch(() => false);
     } finally { working = false; }
   }
@@ -140,37 +168,45 @@ export function startProjectRecordSession(getProject: () => LibraryProject, jobI
   void import('@/ui/projects/project-methods-lazy/projectMethodKeepHost').then(host => {
     if (stopped) return;
     offFullSize = host.onFullSizeResult(result => {
-      if (result.jobId !== jobId) return;
-      // Off Keep's path: the listener returns at once and the record work starts on a later task.
-      notYetKept.delete(result.ordinal);
-      fullSizes.set(result.ordinal, result);
-      setTimeout(() => { void drain(); }, 0);
+      // Off Keep's path: the listener returns at once.
+      if (result.jobId === jobId) enqueue(result, true, []);
     });
   }).catch(() => undefined);
 
   return {
     refresh() {
-      for (const [ordinal, result] of notYetKept) if (!fullSizes.has(ordinal)) fullSizes.set(ordinal, result);
+      for (const [ordinal, queued] of notYetKept) if (!fullSizes.has(ordinal)) fullSizes.set(ordinal, queued);
       notYetKept.clear();
       catchUpWanted = true;
       readWanted = true;
       void drain();
     },
+    recordMeasured(result) {
+      if (stopped || result.jobId !== jobId) return Promise.resolve();
+      return new Promise<void>(resolve => { enqueue(result, false, [resolve]); });
+    },
     stop() {
       stopped = true;
-      fullSizes.clear();
-      notYetKept.clear();
+      settleAll();
       if (timer) clearTimeout(timer);
       offFullSize?.();
     },
   };
 }
 
+export interface ProjectRecordHook extends ProjectRecordView {
+  /**
+   * For the page's full-size pass: records one measurement after that photo's draft row, in the same queue as the rest
+   * of the record work. Resolves at once when the project has no look run; never rejects.
+   */
+  readonly recordMeasured: (result: ProjectMethodFullSizeResult) => Promise<void>;
+}
+
 /**
  * The evidence rows of `runJobId`, kept up to date while mounted: caught up when the run changes, ends, or a Keep or
  * Undo refreshes the jobs list. Empty when the project has no look run.
  */
-export function useProjectRecord(project: LibraryProject, runJobId: string | null): ProjectRecordView {
+export function useProjectRecord(project: LibraryProject, runJobId: string | null): ProjectRecordHook {
   const [view, setView] = useState<ProjectRecordView>(EMPTY);
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -189,5 +225,6 @@ export function useProjectRecord(project: LibraryProject, runJobId: string | nul
 
   useEffect(() => { session.current?.refresh(); }, [job, runJobId, isLookRun, project.id, project.createdAt]);
 
-  return view;
+  const recordMeasured = useCallback((result: ProjectMethodFullSizeResult) => session.current?.recordMeasured(result) ?? Promise.resolve(), []);
+  return useMemo(() => ({ ...view, recordMeasured }), [view, recordMeasured]);
 }
