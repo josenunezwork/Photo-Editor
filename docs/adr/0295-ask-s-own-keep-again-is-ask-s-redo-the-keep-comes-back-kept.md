@@ -1,4 +1,4 @@
-# ADR draft — Ask's own Keep again is Ask's Redo: the Keep comes back kept, with its Undo
+# ADR 0295 — Ask's own Keep again is Ask's Redo: the Keep comes back kept, with its Undo
 
 ## Status
 
