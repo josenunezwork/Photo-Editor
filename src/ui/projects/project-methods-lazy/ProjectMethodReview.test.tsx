@@ -2201,11 +2201,13 @@ it('opens only Ready rows, navigates Held Ready, and Escape leaves the parent Re
   expect(screen.getAllByRole('button', { name: INSPECT.inspect })).toHaveLength(2);
   fireEvent.click(within(first).getByRole('button', { name: INSPECT.inspect }));
   expect(await screen.findByRole('dialog', { name: INSPECT.title('Photo a') })).toBeTruthy();
-  expect(screen.getByRole('button', { name: INSPECT.previous })).toHaveProperty('disabled', true);
+  // At an end the control refuses the press but stays focusable, so the dialog's keys keep working after a click on it.
+  expect(screen.getByRole('button', { name: INSPECT.previous }).getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByRole('button', { name: INSPECT.previous })).toHaveProperty('disabled', false);
   expect(screen.queryByRole('button', { name: INSPECT.actual })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: INSPECT.next }));
   expect(screen.getByRole('dialog', { name: INSPECT.title('Photo c') })).toBeTruthy();
-  expect(screen.getByRole('button', { name: INSPECT.next })).toHaveProperty('disabled', true);
+  expect(screen.getByRole('button', { name: INSPECT.next }).getAttribute('aria-disabled')).toBe('true');
   fireEvent.keyDown(screen.getByRole('dialog', { name: INSPECT.title('Photo c') }), { key: 'j' });
   fireEvent.keyDown(screen.getByRole('dialog', { name: INSPECT.title('Photo c') }), { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog', { name: INSPECT.title('Photo c') })).toBeNull());

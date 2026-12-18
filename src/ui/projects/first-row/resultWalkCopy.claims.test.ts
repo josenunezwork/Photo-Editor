@@ -9,6 +9,7 @@ function everyString(): string[] {
   const out: string[] = [];
   for (const value of Object.values(RESULT_WALK_COPY)) {
     if (typeof value === 'string') out.push(value);
+    else if (typeof value !== 'function') for (const key of value) out.push(key.cap, key.does);
     else for (const [i, n] of [[1, 1], [4, 13], [12, 146], [500, 500]] as const) out.push(value(i, n));
   }
   return out;
@@ -27,6 +28,12 @@ describe('result walk copy', () => {
       expect(text.replace(/Spot check/g, '').toLowerCase(), text).not.toContain('check');
     }
     expect(RESULT_WALK_COPY.spotCheck(4, 13)).toBe('Spot check 4 of 13');
+  });
+
+  it('draws the same six keys as caps that the help sentence names, in the same order', () => {
+    expect(RESULT_WALK_COPY.help).toBe('→ Next · ← Back · Enter Keep · H Not This One · B Before · Esc Close');
+    expect(RESULT_WALK_COPY.keys.map(key => `${key.cap} ${key.does}`).join(' · ')).toBe(RESULT_WALK_COPY.help);
+    expect(RESULT_WALK_COPY.keys.find(key => key.cap === 'H')?.does).toBe(RESULT_WALK_COPY.notThisOne);
   });
 
   it('says nothing about how many were right', () => {

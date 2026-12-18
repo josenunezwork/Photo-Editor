@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SECTION_HEADING } from '@/ui/projects/projectButtonStyles';
 import { FIRST_ROW_TILE_WIDTH, FirstRow } from './FirstRow';
 import type { FirstRowMode, FirstRowView } from './useFirstRow';
 
@@ -36,12 +37,16 @@ describe('FirstRow: the row', () => {
     // The count wears the small uppercase heading style; the words after it stay in sentence case.
     const count = heading.querySelector('span')!;
     expect(count.textContent).toBe('156 ready');
+    expect(count.className).toBe(SECTION_HEADING);
     expect(count.className).toContain('uppercase');
     expect(heading.className).not.toContain('uppercase');
 
     const boxes = all(section!, '[data-first-row-tile]');
     expect(boxes.map(box => box.dataset.firstRowTile)).toEqual(['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9']);
+    // The row arrives left to right: each tile carries its place for the stagger.
+    expect(boxes.map(box => box.style.getPropertyValue('--mo-i'))).toEqual(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
     for (const box of boxes) {
+      expect(box.className.split(' ')).toContain('mo-reveal');
       expect(box.style.width).toBe('104px');
       expect(all(box, '[data-tile]')).toHaveLength(1);
       expect(all(box, '[data-caption]')).toHaveLength(1);
@@ -89,7 +94,7 @@ describe('FirstRow: the row', () => {
 });
 
 describe('FirstRow: the button and nothing', () => {
-  it('draws only "Look Through the 13" and hands the button to the page when it is pressed', () => {
+  it('draws the ready count over "Look Through the 13" and hands the button to the page when it is pressed', () => {
     const { section, onLookThrough } = draw(viewOf('button', { ready: 20 }));
     expect(section?.dataset.firstRow).toBe('button');
     expect(screen.getByRole('region', { name: 'First row' })).toBe(section);
@@ -98,8 +103,12 @@ describe('FirstRow: the button and nothing', () => {
     const button = buttons[0]!;
     expect(button.getAttribute('type')).toBe('button');
     expect(button.dataset.firstRowLookThrough).toBe('true');
-    expect(section!.textContent).toBe('Look Through the 13');
-    expect(screen.queryByRole('heading')).toBeNull();
+    // The count the view holds, in the page's section heading; the button under it is the only control.
+    const heading = screen.getByRole('heading');
+    expect(heading.textContent).toBe('20 ready');
+    expect(heading.className.split(' ')).toEqual(expect.arrayContaining(SECTION_HEADING.split(' ')));
+    expect(heading.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(section!.textContent).toBe('20 readyLook Through the 13');
     expect(section!.querySelector('[data-first-row-tile], [data-first-row-divider]')).toBeNull();
     // The project page's own button recipe: 28 px tall with a quiet fill, so it reads as a button on a line by itself.
     expect(button.className).toContain('min-h-7');
