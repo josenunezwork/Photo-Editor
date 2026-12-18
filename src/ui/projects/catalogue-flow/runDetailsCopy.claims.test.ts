@@ -79,8 +79,8 @@ function violations(text: string, listedAsNotLookedAfter = false): string[] {
   return [
     NEVER_WORD.test(text) ? 'a word that is never on screen' : '',
     PER_CENT.test(text) ? 'a per cent' : '',
-    // "Check" belongs to the caption "Spot check" and nowhere else.
-    /check/i.test(text.replace(/Spot check/g, '')) ? '"check" outside "Spot check"' : '',
+    // "Check" belongs to the caption "Spot check" (and Details' "Your spot checks") and nowhere else.
+    /check/i.test(text.replace(/Spot check/gi, '')) ? '"check" outside "Spot check"' : '',
     ASSURES.test(claim) ? 'says a thing is right, unchanged, complete or caught' : '',
     // "Looked after" is said only of what is not.
     /looked after/i.test(text.replace(/not looked after/gi, '')) ? 'says a thing is looked after' : '',
