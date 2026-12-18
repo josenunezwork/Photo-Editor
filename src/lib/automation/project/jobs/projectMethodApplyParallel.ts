@@ -12,7 +12,7 @@ import {
 import type { ProjectMethodWorkerOutcome } from './projectMethodBatchProtocol';
 import { rememberEncodedCandidate } from './projectMethodCandidateCodec';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
-import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
+import type { ProjectMethodContextNotes, ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import { methodJobJson, projectMethodTargetCurrent, type readProjectMethodPlan } from './projectMethodPlan';
 import { projectMethodSourceInput } from './projectMethodSourceReader';
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
@@ -70,9 +70,11 @@ export async function applyProjectMethodItems(input: {
   readonly guard: AutomationRunGuard;
   readonly workerSignal?: AbortSignal;
   readonly onProgress?: () => void;
+  /** The run's shadow notes; the workers then report each photo's context, recorded here after its own write. */
+  readonly contextNotes?: ProjectMethodContextNotes;
 }): Promise<{ stopped: boolean; markCheckError: string | null; hold?: ProjectMethodStorageHold }> {
   const { parsed, job, fence, database, readProject, browserWorker, capabilitySessions,
-    effectiveMarkSet, photoSetDigest, guard, workerSignal, onProgress } = input;
+    effectiveMarkSet, photoSetDigest, guard, workerSignal, onProgress, contextNotes } = input;
   const { scope, projectId, version } = parsed;
   const start = job.batchSummary?.nextOrdinal ?? 0;
   const targetCount = scope.targets.length - start;
@@ -156,7 +158,7 @@ export async function applyProjectMethodItems(input: {
       const refs = new Map(sourceProject?.documents.map(ref => [ref.id, ref]));
       signal?.throwIfAborted();
       pool.configure({ jobId: job.id, plan: job.plan, markSet: effectiveMarkSet, useBrowserSubject: !scope.offlineOnly,
-        reviewDrafts: scope.reviewDrafts,
+        reviewDrafts: scope.reviewDrafts, ...(contextNotes ? { photoContext: true } : {}),
         capabilitySummaries: [...capabilitySessions].map(([id, { setSummary }]) => ({ id, setSummary })) }, start, noteRetry);
       markProjectMethodTiming('prepare.first-progress');
       const runChunk = (from: number, end: number) => runOrderedProjectMethodWindow<ProjectMethodWorkerOutcome>({
@@ -199,6 +201,7 @@ export async function applyProjectMethodItems(input: {
             markCheckError = prepared.error;
           } else if (prepared.kind === 'skip') {
             if (!await accept(await skip(ordinal, prepared.reason, prepared.failureJson))) return false;
+            contextNotes?.held(ordinal, prepared.context);
           } else {
             const { record, stored } = prepared;
             // The worker already compressed this record; staging adopts the row only after checking it matches.
@@ -237,6 +240,7 @@ export async function applyProjectMethodItems(input: {
               if (!await accept(await skip(ordinal, COPY.storageRefused))) return false;
             } else {
               if (!await accept(result)) return false;
+              contextNotes?.released(ordinal, prepared.context);
               if (!firstReady) { firstReady = true; markProjectMethodTiming('prepare.first-ready'); }
             }
           }

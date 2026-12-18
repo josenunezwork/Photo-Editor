@@ -1,0 +1,12 @@
+{
+  "lane": "mb-ps-holdnotes",
+  "files": [
+    "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
+    "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",
+    "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
+    "src/lib/automation/project/jobs/projectMethodExecutor.ts",
+    "src/lib/automation/project/jobs/projectMethodPrepareItem.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Shadow notes only. The worker path now records the same per-photo hold notes and released-scene entries as the serial path, after each photo's own write; the worker reports the photo's context beside its result only when the run keeps notes. prepareProjectMethodItem, runLocalMethod inputs, results, receipts, candidates and holds are unchanged; projectMethodExecutor.context.test.ts asserts byte-identical item rows, receipts and candidate payloads with notes on and off on both paths."
+}

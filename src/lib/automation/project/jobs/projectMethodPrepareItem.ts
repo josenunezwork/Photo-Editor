@@ -38,8 +38,8 @@ export async function prepareProjectMethodItem(input: {
   /**
    * Shadow context (read-only): receives the plain values `buildPhotoContext` needs, beside the result, for a held
    * photo, and the native size alone (no hold reason) for a released one. Only the scene class (a fixed sample of the
-   * source pixels) is measured anew, and only when this is set; none of it is part of the result, so the result (and
-   * the worker message) is unchanged; a throwing callback is ignored.
+   * source pixels) is measured anew, and only when this is set; none of it is part of the result, so the result is
+   * unchanged; a throwing callback is ignored. The worker sends it beside the result only when its run asked for it.
    */
   readonly onPhotoContext?: (context: PhotoContextInput) => void;
 }): Promise<PreparedProjectMethodItem> {
@@ -104,4 +104,12 @@ export async function prepareProjectMethodItem(input: {
     });
   }
   return { kind: 'skip', reason, failureJson: methodJobJson(result.receipt) };
+}
+
+/** `prepareProjectMethodItem`, and with `captureContext` the context it reported for the photo (null if none). */
+export async function prepareProjectMethodItemWithContext(input: Omit<Parameters<typeof prepareProjectMethodItem>[0], 'onPhotoContext'>,
+  captureContext: boolean): Promise<{ readonly prepared: PreparedProjectMethodItem; readonly context: PhotoContextInput | null }> {
+  let context = null as PhotoContextInput | null;
+  const prepared = await prepareProjectMethodItem(captureContext ? { ...input, onPhotoContext: reported => { context = reported; } } : input);
+  return { prepared, context };
 }

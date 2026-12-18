@@ -4,6 +4,7 @@ import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSa
 import type { MethodSamRequest, MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
 import type { ProjectPhotoPrepLocator } from '@/lib/library/projectPhotoPrepStore';
 import type { BrandMarkPhotoSummary } from '@/lib/marketplace/brandMarks';
+import type { PhotoContextInput } from '@/lib/automation/project/context/photoContext';
 import type { ProjectMethodMarkError, ProjectMethodSkip } from './projectMethodPrepareItem';
 import type { ProjectMethodSourceInput } from './projectMethodSourceReader';
 import type { ProjectMethodMaterialization } from './projectMethodCandidate';
@@ -18,11 +19,20 @@ export interface ProjectMethodWorkerConfig {
   readonly useBrowserSubject: boolean;
   readonly reviewDrafts?: boolean;
   readonly capabilitySummaries: readonly { readonly id: string; readonly setSummary?: Uint8Array }[];
+  /** The run keeps shadow notes: each prepare reply carries the photo's `context` beside its result. */
+  readonly photoContext?: boolean;
 }
 
-export type ProjectMethodWorkerOutcome = ProjectMethodSkip | ProjectMethodMarkError
+/**
+ * Only with `photoContext` configured: the plain values the prepare step reported for this photo (sizes, short codes
+ * and the scene class; no pixels). The main thread builds the run's shadow note from it and never reads it for output.
+ */
+interface WithPhotoContext { readonly context?: PhotoContextInput }
+
+export type ProjectMethodWorkerOutcome = (ProjectMethodSkip & WithPhotoContext) | ProjectMethodMarkError
   /** `stored` is the row the worker compressed for `record`; staging re-checks it and older replies omit it. */
-  | { readonly kind: 'candidate'; readonly record: ProjectMethodCandidateRecord; readonly stored?: EncodedStoredCandidate };
+  | ({ readonly kind: 'candidate'; readonly record: ProjectMethodCandidateRecord; readonly stored?: EncodedStoredCandidate }
+    & WithPhotoContext);
 
 export type ProjectMethodWorkerTask =
   | { readonly kind: 'witness'; readonly source: ProjectMethodSourceInput; readonly cacheBytes: number }
