@@ -289,6 +289,11 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       return null;
     }
     void import('./projectPhotoPrepStore').then(({ deleteProjectPrep }) => deleteProjectPrep(project.id, project.createdAt)).catch(() => undefined);
+    // The project's record goes with it (never at the soft delete, which can be restored). It retries once, then queues.
+    try {
+      const { removeProjectRecordOrQueue } = await import('@/lib/automation/project/record/deleteProjectRecord');
+      await removeProjectRecordOrQueue(automationJobsDatabase, { projectId: project.id, projectCreatedAt: project.createdAt });
+    } catch { /* The record module did not load; the rows hold no pictures and stay until a later removal. */ }
     for (const photo of project.documents) {
       const key = askPhotoConversationKey(project.id, project.createdAt, photo.id);
       clearAskPhotoConversation(key);
