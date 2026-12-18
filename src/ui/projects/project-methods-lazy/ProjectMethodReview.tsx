@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase, type AutomationJobControlAction } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
-  type ProjectMethodKeepRefusal, type ProjectMethodKeepSelection, type ProjectMethodUndoOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
+  type ProjectMethodKeepRefusal, type ProjectMethodKeepSelection, type ProjectMethodStaleLookReason, type ProjectMethodUndoOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { methodCapabilityBindingsSuperseded, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { markProjectMethodTiming, measureProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
 import { projectMethodRunRestIds } from './projectMethodRunRest';
@@ -399,6 +399,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const [inspectorRasters, setInspectorRasters] = useState<ProjectMethodReviewRasters | null>(null);
   const stopUndoAll = useRef(false);
   const [keepSummary, setKeepSummary] = useState<KeepSummary | null>(null);
+  /** A Keep refused a draft because the saved look changed since the run: Review offers the newest look as the way back. */
+  const [earlierLookRefused, setEarlierLookRefused] = useState(false);
   // The photos of the last Undo All, and those it left kept; counts are read from the rows so they stay true afterwards.
   const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number>; stopped?: boolean } | null>(null);
   const undoAllSummaryFocus = useRef<HTMLParagraphElement>(null);
@@ -1011,10 +1013,16 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       };
       const storageDetails = new Map<number, string>();
       const onStorageRefusal = (ordinal: number, message: string) => { storageDetails.set(ordinal, message); };
+      // Why each draft made with an earlier look was refused: an earlier version of the look and an earlier version of
+      // the editor have different ways back, so each card names its own.
+      const staleReasons = new Map<number, ProjectMethodStaleLookReason>();
+      const onStaleLook = (ordinal: number, reason: ProjectMethodStaleLookReason) => { staleReasons.set(ordinal, reason); };
       const outcomes = ordinals.length > 1
         ? await measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
-          ports => keepProjectMethodResults(jobId, ordinals, { ...ports, reviewRasters: rasters, onStorageRefusal }, onResult, mode, signal, onProgress), () => warmKeep.current?.take()))
-        : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), reviewRasters: rasters, onStorageRefusal }, onResult, mode, signal, onProgress);
+          ports => keepProjectMethodResults(jobId, ordinals, { ...ports, reviewRasters: rasters, onStorageRefusal, onStaleLook }, onResult, mode, signal, onProgress), () => warmKeep.current?.take()))
+        : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), reviewRasters: rasters, onStorageRefusal, onStaleLook }, onResult, mode, signal, onProgress);
+      const earlierLook = (ordinal: number, outcome: ProjectMethodKeepOutcome | undefined) => outcome === 'stale-look' && staleReasons.get(ordinal) === 'look-changed';
+      if (outcomes.some((outcome, index) => earlierLook(ordinals[index]!, outcome))) setEarlierLookRefused(true);
       keptSingle = outcomes[0] === 'kept' || outcomes[0] === 'already-kept';
       if (keepFocus.current) keepFocus.current.kept = keptSingle;
       const singleFullSizeFailure = ordinals.length === 1 && outcomes[0] === 'full-size-check-failed';
@@ -1035,7 +1043,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           if (outcome === undefined) continue;
           if (!row || outcome === 'kept') next.delete(ordinal);
           else if (outcome === 'already-kept') next.set(ordinal, { text: COPY.keepOutcome[outcome], state: 'kept' });
-          else next.set(ordinal, { text: COPY.keepOutcome[outcome], storageDetail: storageDetails.get(ordinal), state: row.state, undoneOperationId: row.undoneOperationId });
+          else next.set(ordinal, { text: earlierLook(ordinal, outcome) ? COPY.keptWithEarlierLookOne : COPY.keepOutcome[outcome],
+            storageDetail: storageDetails.get(ordinal), state: row.state, undoneOperationId: row.undoneOperationId });
         }
         return next;
       });
@@ -2002,6 +2011,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       ) : staleLookUnavailable ? (
         <p className="text-[12px] text-secondary">{COPY.retryUnavailable}</p>
       ) : null}
+    </div> : null}
+    {earlierLookRefused && !staleLook ? <div className="flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2"
+      data-project-method-earlier-look="true">
+      <p className="text-[12px] text-secondary" role="status">{COPY.earlierLookBanner}</p>
+      {allowRerun && onApplyUpdatedLook ? <button className={PRIMARY} disabled={busy} onClick={onApplyUpdatedLook} type="button">
+        {COPY.applyUpdatedLook}</button> : null}
     </div> : null}
     {terminal && !actions && (changed.length > 0 || kept > 0) ? <p className="text-[12px] text-secondary">{COPY.keepUnavailable}</p> : null}
     {undoAllSummary ? <div className="scroll-mt-16 flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2" data-project-method-undo-all-summary="true">

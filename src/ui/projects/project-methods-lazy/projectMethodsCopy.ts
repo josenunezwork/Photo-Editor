@@ -39,6 +39,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   staleLook: STALE_PROJECT_LOOK_MESSAGE,
   staleLookSteps: STALE_PROJECT_LOOK_STEPS_MESSAGE,
   applyUpdatedLook: APPLY_UPDATED_PROJECT_LOOK_LABEL,
+  /** One card's Keep refused because the saved look changed after this draft was made (not an editor update). */
+  keptWithEarlierLookOne: 'Made with an earlier version of the look. Use the look on it again to keep it.',
+  /** Above the cards after such a refusal: why, and the button that runs the newest version of the look. */
+  earlierLookBanner: 'Some drafts were made with an earlier version of the look, so they were not kept. Apply the updated look to make them again.',
   staleRun: STALE_PROJECT_RUN_MESSAGE,
   retryStaleLook: RETRY_STALE_PROJECT_LOOK_LABEL,
   retrySavedSettings: (name: string) => `Using the saved settings for “${name}”.`,
