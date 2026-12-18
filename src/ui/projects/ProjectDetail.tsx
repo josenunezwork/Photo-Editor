@@ -678,12 +678,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // The newest look run on this project: its record, its full-size pass and the photos left out of its look.
   const resultRunJob = useAutomationJobsStore(state => projectResultRun(state.jobs, project.id));
   const lookScope = useLookScope(project, resultRunJob?.plan.recipeId ?? null, photoResolvedStates);
-  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, lookScope.leftAloneIds);
+  // The photos left alone as every count on the page reads them: still in the project and still with no result. The
+  // record is add-only, so a photo removed since, or one a later run gave a result, stays in it; it is not left out.
+  const leftAloneIds = useMemo(() => {
+    const inProject = new Set(project.documents.map(ref => ref.id));
+    const current = [...lookScope.leftAloneIds].filter(id => inProject.has(id) && (photoResolvedStates.get(id) ?? 'none') === 'none');
+    return current.length === lookScope.leftAloneIds.size ? lookScope.leftAloneIds : new Set(current);
+  }, [lookScope.leftAloneIds, project.documents, photoResolvedStates]);
+  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, leftAloneIds);
   // "Show Them" narrows the grid to the left-alone photos; once none is left alone the filter has nothing to show.
   const showingLeftAlone = photoQuery.query.lookState === 'left-alone';
   useEffect(() => {
-    if (showingLeftAlone && lookScope.leftAloneIds.size === 0) photoQuery.change({ lookState: 'any' });
-  }, [showingLeftAlone, lookScope.leftAloneIds, photoQuery]);
+    if (showingLeftAlone && leftAloneIds.size === 0) photoQuery.change({ lookState: 'any' });
+  }, [showingLeftAlone, leftAloneIds, photoQuery]);
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
   const [rejectRemovalResult, setRejectRemovalResult] = useState<RejectRemovalResult | null>(null);
   // --- IMP9 bulk ingest (pillar 1) + portable export (pillar 5) ---
@@ -1102,7 +1109,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (tile) tile.scrollIntoView({ block: 'center' });
       else grid.revealPhoto(searchHitRefId, 'center');
     };
-    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates, lookScope.leftAloneIds)) {
+    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates, leftAloneIds)) {
       scrollToHit();
       return undefined;
     }
@@ -2297,7 +2304,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const measuredRun = !runJob && finishedRunId !== null && finishedRunId === resultRunId
     ? { ready: readyOrdinals.length, held: resultPinned.length, stopping: false, measured: fullSize.keepAllOrdinals?.size ?? readyOrdinals.length,
       ...(fullSize.unavailable ? { checkedWhenKept: true } : {}) } : null;
-  const leftAloneCount = lookScope.leftAloneIds.size;
+  const leftAloneCount = leftAloneIds.size;
   // Details' "This run": the newest finished run's photos by state, from the same states the grid and band show, so
   // its counts add up to the photos the run and the person's choices cover. Built once per change of those inputs.
   const runDetailsMeasured = measuredRun?.measured ?? null;
@@ -2313,10 +2320,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       else if (state === 'kept') counts.kept += 1;
       else if (state === 'fixed') counts.decided += 1;
     }
-    const leftAlone = [...lookScope.leftAloneIds].filter(id => !runIds.has(id)).length;
+    const leftAlone = [...leftAloneIds].filter(id => !runIds.has(id)).length;
     return { photos: runIds.size + leftAlone, ...counts, measured: runDetailsMeasured, leftAlone, results: targets.length,
       evidence: projectRecordView.evidence };
-  }, [resultRunJob, photoResolvedStates, lookScope.leftAloneIds, runDetailsMeasured, projectRecordView.evidence]);
+  }, [resultRunJob, photoResolvedStates, leftAloneIds, runDetailsMeasured, projectRecordView.evidence]);
   const stageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {
@@ -2380,7 +2387,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway
     && lookProposalAvailable !== false && !working;
   // The left-alone line: what the selection would leave out of the look, or how many are left out, and the ways back.
-  const selectedForLeaveAlone = [...selection.ids].filter(id => !lookScope.leftAloneIds.has(id));
+  const selectedForLeaveAlone = [...selection.ids].filter(id => !leftAloneIds.has(id));
   const leftAloneLine = {
     leftAlone: leftAloneCount,
     selected: selectedForLeaveAlone.length,
@@ -2390,7 +2397,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     onLeaveAlone: () => { void lookScope.leaveAlone([...selection.ids]); selection.clear(); },
     onShow: () => photoQuery.change({ lookState: 'left-alone' }),
     onShowAll: () => photoQuery.change({ lookState: 'any' }),
-    onUseOnThese: () => { void lookScope.useOnTheseToo([...lookScope.leftAloneIds]); },
+    onUseOnThese: () => { void lookScope.useOnTheseToo([...leftAloneIds]); },
   };
   // The floating selection bar would sit on the look's controls, so while it shows the look stays mounted but hidden
   // behind one line; Show Look reveals it for the rest of this selection.
@@ -3485,7 +3492,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           setMethodsOpen({ reviewJobId: null, lookProposal });
         }}
         onNotNow={() => { setLookProposalDismissed(project.id, true); focusCatalogueBand(); }}
-        leftAloneIds={lookScope.leftAloneIds} onLookUsed={id => { void lookScope.commitPending(id); }} leftAloneCount={leftAloneCount} /></Suspense></div> : null}
+        leftAloneIds={leftAloneIds} onLookUsed={id => { void lookScope.commitPending(id); }} leftAloneCount={leftAloneCount} /></Suspense></div> : null}
       {/* Outside the strip's region, which hides while a selection exists: that is when "36 selected." must show. */}
       {lookProposalShown && !lookFolded ? <Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="under-strip" /></Suspense>
         : resultsOnGrid && (leftAloneCount > 0 || showingLeftAlone) ? <div className="mt-1 flex justify-end px-0.5" data-project-left-alone-compact="true">

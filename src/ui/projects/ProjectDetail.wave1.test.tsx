@@ -417,6 +417,30 @@ describe('ProjectDetail: Details adds up', () => {
   });
 });
 
+describe('ProjectDetail: left alone counts only photos still in the project with no result', () => {
+  it('drops a removed photo and one a later run gave a result from the band, the line and Details', async () => {
+    const runIds = ids(3, 'r');
+    // a0 stays left alone; a1 was given a result by a later Looks… run; a2 was removed from the project since.
+    project = projectOf([...runIds, 'a0', 'a1']);
+    mocks.states = new Map([['r0', 'ready'], ['r1', 'kept'], ['r2', 'kept'], ['a1', 'kept']]);
+    mocks.waiting = readyWaiting(1);
+    useAutomationJobsStore.setState({ jobs: [finishedRun(runIds)] });
+    const record = await import('@/lib/automation/project/record/index');
+    const { writeLeftAlone } = await import('@/lib/automation/project/record/lookScope');
+    await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', ['a0', 'a1', 'a2'], 'leave');
+    await mount(project);
+    const compact = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-left-alone-line="compact"]');
+      expect(found?.textContent).toContain('left alone');
+      return found!;
+    });
+    expect(compact.textContent).toContain('1 left alone');
+    const user = userEvent.setup();
+    await user.click(document.querySelector<HTMLButtonElement>('[data-project-detail] [data-catalogue-band-details]')!);
+    await waitFor(() => expect(document.querySelector('[data-run-details-counts]')?.textContent).toBe('4 photos · 1 ready · 2 kept · 1 left alone'));
+  });
+});
+
 describe('ProjectDetail: the record never reaches the person', () => {
   it('renders a run, keeps, and shows no error with every record call throwing', async () => {
     mocks.recordThrows = true;
