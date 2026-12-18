@@ -5,6 +5,7 @@ import {
   EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos, projectPhotoCameraOptions,
   projectPhotoDateError, projectPhotoHitNeedsReset, projectPhotoQueryActive, type ProjectPhotoQuery,
 } from './projectPhotoQueryModel';
+import { projectPhotoFilterSummary } from './projectPhotoQueryCopy';
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
 import { projectTileCullViewKey } from './projectTileCullModel';
 
@@ -171,5 +172,46 @@ describe('fixed photos in the look filter', () => {
     expect(filterProjectPhotos(refs, query({ lookState: 'needs-check' }), states)).toEqual([refs[0]]);
     expect(filterProjectPhotos(refs, query({ lookState: 'none' }), states)).toEqual([refs[2]]);
     expect(filterProjectPhotos(refs, query(), states)).toEqual(refs);
+  });
+});
+
+describe('the photos left alone as a look filter', () => {
+  const refs = [ref('a', { flag: 'pick' }), ref('b'), ref('c', { flag: 'pick' }), ref('d')];
+  const states = new Map<string, ProjectPhotoResolvedLookState>([['a', 'kept'], ['b', 'needs-check']]);
+
+  it('returns exactly the photos in the set, in the grid\'s order, whatever their look state', () => {
+    expect(filterProjectPhotos(refs, query({ lookState: 'left-alone' }), states, new Set(['d', 'a', 'gone'])).map(item => item.id)).toEqual(['a', 'd']);
+    expect(filterProjectPhotos(refs, query({ lookState: 'left-alone' }), undefined, new Set(['c'])).map(item => item.id)).toEqual(['c']);
+  });
+
+  it('returns none when the set is absent or empty, never every photo', () => {
+    expect(filterProjectPhotos(refs, query({ lookState: 'left-alone' }), states)).toEqual([]);
+    expect(filterProjectPhotos(refs, query({ lookState: 'left-alone' }), states, new Set())).toEqual([]);
+  });
+
+  it('combines with the other filters and counts as an active filter', () => {
+    const set = new Set(['a', 'b', 'd']);
+    expect(filterProjectPhotos(refs, query({ lookState: 'left-alone', flag: 'pick' }), states, set).map(item => item.id)).toEqual(['a']);
+    expect(filterProjectPhotos(refs, query({ lookState: 'left-alone', title: 'd port' }), states, set).map(item => item.id)).toEqual(['d']);
+    expect(projectPhotoQueryActive(query({ lookState: 'left-alone' }))).toBe(true);
+  });
+
+  it('leaves every other look filter blind to the set', () => {
+    const set = new Set(['c', 'd']);
+    expect(filterProjectPhotos(refs, query({ lookState: 'none' }), states, set).map(item => item.id)).toEqual(['c', 'd']);
+    expect(filterProjectPhotos(refs, query({ lookState: 'kept' }), states, set).map(item => item.id)).toEqual(['a']);
+    expect(filterProjectPhotos(refs, query(), states, set)).toEqual(refs);
+  });
+
+  it('is named for what it is in the grid\'s own filter summary, not as photos with no look yet', () => {
+    expect(projectPhotoFilterSummary(query({ lookState: 'left-alone' }))).toBe('Look: Left alone');
+    expect(projectPhotoFilterSummary(query({ lookState: 'none' }))).toBe('Look: No look yet');
+  });
+
+  it('asks for a reset when a search hit is not among the photos left alone', () => {
+    const narrowed = query({ lookState: 'left-alone' });
+    expect(projectPhotoHitNeedsReset(refs, narrowed, 'a', states, new Set(['a']))).toBe(false);
+    expect(projectPhotoHitNeedsReset(refs, narrowed, 'b', states, new Set(['a']))).toBe(true);
+    expect(projectPhotoHitNeedsReset(refs, narrowed, 'a', states)).toBe(true);
   });
 });
