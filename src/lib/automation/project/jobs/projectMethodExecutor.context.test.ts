@@ -4,9 +4,14 @@ import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLoca
 import type { ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
 import { buildProjectContext, type ProjectContextEvent } from '@/lib/automation/project/context/projectContext';
 import { inferProjectAdjustments, type ProjectAdjustmentV1 } from '@/lib/automation/project/context/projectInference';
+import { readContextNotes, recordContextNote } from '@/lib/automation/project/context/contextNotesStore';
+import { createProjectMethodContextShadow } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
+import { standInProjectMethodWorkers } from './projectMethodWorkerTestFixtures';
 import { methodJobJson } from './projectMethodPlan';
-import { projectMethodContextNote, runProjectMethodJob, type ProjectMethodExecutionPorts } from './projectMethodExecutor';
+import {
+  projectMethodContextNote, runProjectMethodJob, type ProjectMethodContextShadow, type ProjectMethodExecutionPorts,
+} from './projectMethodExecutor';
 
 // Photos whose identity is listed here come back from the real runner as a size hold, as a Look whose framing needs
 // more enlargement than it allows reports one. Every other photo runs the real Method.
@@ -29,7 +34,7 @@ vi.mock('@/lib/automation/generalImage/methodLocalRunner', async importOriginal 
   };
 });
 
-afterEach(() => { vi.restoreAllMocks(); shared.held.clear(); shared.fast = false; });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); shared.held.clear(); shared.fast = false; });
 
 const TOTAL = 8;
 const HELD = [3, 5, 7];
@@ -203,4 +208,77 @@ describe('project run shadow context notes', () => {
     for (let i = 0; i < 3; i++) rows.push(`off ${(await timeOne(false)).toFixed(0)} ms, on ${(await timeOne(true)).toFixed(0)} ms`);
     console.log(`[ctx-timing] 256 photos (253 held): ${rows.join(' | ')}`);
   }, 600_000);
+});
+
+function memoryStorage() {
+  const map = new Map<string, string>();
+  return () => ({
+    getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => { map.set(k, v); },
+    removeItem: (k: string) => { map.delete(k); }, get length() { return map.size; }, key: (i: number) => [...map.keys()][i] ?? null,
+  });
+}
+
+describe('project run shadow context notes on the worker path', () => {
+  const worker = { browserWorker: { ensureReadPermission: async () => false } };
+
+  it('stores each held photo\'s note through the app\'s shadow before the run ends, none for a passed photo, and changes no output', async () => {
+    const main = await setup();
+    const mainConfigs = standInProjectMethodWorkers(main);
+    await run(main, worker);
+    // Without a shadow the workers are not asked for context, so their replies are as before.
+    expect(mainConfigs.length).toBeGreaterThan(0);
+    expect(mainConfigs.every(config => !('photoContext' in config))).toBe(true);
+
+    const s = await setup();
+    const configs = standInProjectMethodWorkers(s);
+    const serialClaims = vi.spyOn(s.database, 'beginItem');
+    const storage = memoryStorage();
+    const appShadow = createProjectMethodContextShadow({ loadProject: async () => s.project, database: s.database, now: () => 50,
+      readEvents: async () => [
+        { jobId: 'run-a', ordinal: 0, reason: 'source-enlargement-required', outcome: 'keep-size', at: 10 },
+        { jobId: 'run-a', ordinal: 1, reason: 'source-enlargement-required', outcome: 'keep-size', at: 11 },
+        { jobId: 'run-b', ordinal: 4, reason: 'source-enlargement-required', outcome: 'keep-size', at: 12 },
+      ],
+      recordNote: (projectId, note, now) => recordContextNote(projectId, note, now, storage) });
+    let shadow = null as ProjectMethodContextShadow | null;
+    const scenes: number[] = [];
+    await run(s, { ...worker, contextShadow: async run => (shadow = await appShadow(run)),
+      recordReleasedScene: (_run, entry) => { scenes.push(entry.ordinal); } });
+
+    expect(serialClaims).not.toHaveBeenCalled();
+    expect(configs.length).toBeGreaterThan(0);
+    expect(configs.every(config => config.photoContext === true)).toBe(true);
+    // No waitFor: the notes are stored when the job reaches its terminal state.
+    expect((await s.database.load('method-job')).job!.status).toBe('succeeded');
+    const stored = readContextNotes('project', storage).jobs;
+    expect(stored.map(job => job.jobId)).toEqual(['method-job']);
+    expect(stored[0]!.notes.map(note => [note.ordinal, note.holdReason, note.wouldApply])).toEqual(
+      HELD.map(ordinal => [ordinal, 'source-enlargement-required', 'keep-size']));
+    // Released photos' scenes go where the serial path sends them, and nowhere into the notes.
+    expect(scenes).toEqual([0, 1, 2, 4, 6]);
+    // The app's shadow refuses a note for another job.
+    shadow!.recordContextNote({ ...stored[0]!.notes[0]!, jobId: 'another-run' });
+    expect(readContextNotes('project', storage).jobs.map(job => job.jobId)).toEqual(['method-job']);
+    expect(await output(s)).toEqual(await output(main));
+  }, 60_000);
+
+  it('a throwing or rejecting notes source, or a throwing recorder, notes nothing and never fails the run', async () => {
+    const main = await setup();
+    standInProjectMethodWorkers(main);
+    await run(main, worker);
+    const expected = await output(main);
+    const record = vi.fn(() => { throw new Error('storage full'); });
+    for (const contextShadow of [
+      () => { throw new Error('source threw'); },
+      async () => { throw new Error('source rejected'); },
+      async () => ({ adjustments: keepSizeAdjustments(), recordContextNote: record }),
+    ] as ProjectMethodExecutionPorts['contextShadow'][]) {
+      const s = await setup();
+      standInProjectMethodWorkers(s);
+      await run(s, { ...worker, contextShadow, recordReleasedScene: () => { throw new Error('storage full'); } });
+      expect(await output(s)).toEqual(expected);
+    }
+    // The throwing recorder was asked once per held photo, and the run still finished as without notes.
+    expect(record).toHaveBeenCalledTimes(HELD.length);
+  }, 120_000);
 });

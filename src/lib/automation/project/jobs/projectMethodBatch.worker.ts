@@ -18,7 +18,7 @@ import { projectMethodCandidateTransfers } from './projectMethodBatchProtocol';
 import { encodeStoredCandidate, encodedCandidateTransfers } from './projectMethodCandidateCodec';
 import { materializeProjectMethodCandidate, createMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
 import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
-import { prepareProjectMethodItem } from './projectMethodPrepareItem';
+import { prepareProjectMethodItemWithContext } from './projectMethodPrepareItem';
 import { ProjectMethodSourceError, readProjectMethodPixels } from './projectMethodSourceReader';
 import { projectMethodSource } from './projectMethodTypes';
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
@@ -138,11 +138,12 @@ async function prepare(task: Extract<ProjectMethodWorkerTask, { kind: 'prepare' 
         return model.model();
       },
     })).evidence : undefined;
-  const prepared = await prepareProjectMethodItem({ source, expected, definition, parameters: proof.parameters,
+  const { prepared, context } = await prepareProjectMethodItemWithContext({ source, expected, definition, parameters: proof.parameters,
     markSet: config.markSet, subjectEvidence,
     assertActive: () => undefined, reviewDraft: config.reviewDrafts,
-    runOptions: { capabilitySessions, readClassical, photoAnalysis } });
+    runOptions: { capabilitySessions, readClassical, photoAnalysis } }, config.photoContext === true);
   reply({ kind: 'ports-done', id: activeId });
+  if (prepared.kind === 'skip') return context ? { ...prepared, context } : prepared;
   if (prepared.kind !== 'passed') return prepared;
   try {
     const { jobId, plan: expectedPlan } = config;
@@ -156,7 +157,7 @@ async function prepare(task: Extract<ProjectMethodWorkerTask, { kind: 'prepare' 
     }
     // Compress here, off the main thread; a compression failure refuses the photo like any other packing failure.
     const stored = await measureProjectMethodTiming('prepare.encode-candidate', () => encodeStoredCandidate(record, { yieldBetweenSlices: false }));
-    return { kind: 'candidate', record, stored };
+    return { kind: 'candidate', record, stored, ...(context ? { context } : {}) };
   } catch {
     return { kind: 'skip', reason: COPY.storageRefused };
   }

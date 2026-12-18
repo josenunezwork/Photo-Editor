@@ -3,6 +3,10 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { recordContextNote } from '@/lib/automation/project/context/contextNotesStore';
+import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { runProjectMethodJob } from '@/lib/automation/project/jobs/projectMethodExecutor';
+import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
+import { standInProjectMethodWorkers } from '@/lib/automation/project/jobs/projectMethodWorkerTestFixtures';
 import type { ContextHoldReason, ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
@@ -14,6 +18,16 @@ import { AskProjectNextStep, askConversationNote, readAskProjectNextStep, type A
 
 const link = vi.hoisted(() => vi.fn());
 vi.mock('@/ui/projects/projectDocumentLinkage', () => ({ getProjectDocumentLink: link }));
+// While set, every photo a project run prepares comes back from the runner as a size hold (no Method runs).
+const holdAll = vi.hoisted(() => ({ on: false }));
+vi.mock('@/lib/automation/generalImage/methodLocalRunner', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/automation/generalImage/methodLocalRunner')>();
+  return { ...actual, runLocalMethod: vi.fn(async (...args: Parameters<typeof actual.runLocalMethod>) => (holdAll.on
+    ? { status: 'needs-check' as const, receipt: { methodDigest: null, invocationDigest: null, catalogDigest: null, pixelDigest: null,
+      source: { width: args[1].width, height: args[1].height }, checks: [], failures: ['source-enlargement-required'],
+      keepSizeEligible: true, requiredEnlargement: 2.5, enlargementLimit: 1.5 } }
+    : actual.runLocalMethod(...args))) };
+});
 
 const PROJECT = { id: 'proj', createdAt: 100, name: 'P', documents: [] } as unknown as LibraryProject;
 const SIZE = 'source-enlargement-required' as const;
@@ -45,7 +59,7 @@ beforeEach(() => {
   useEditorStore.getState().setHubOpen(false);
   takeProjectMethodReview(PROJECT.id);
 });
-afterEach(() => { cleanup(); link.mockReset(); });
+afterEach(() => { cleanup(); link.mockReset(); holdAll.on = false; vi.unstubAllGlobals(); });
 
 describe('readAskProjectNextStep', () => {
   it('reads the newest run that took the photo and leaves out settled photos', async () => {
@@ -65,6 +79,31 @@ describe('readAskProjectNextStep', () => {
     const result = await readAskProjectNextStep('doc', new AbortController().signal, { database: database([job('run', 5, REFS)]) });
     expect(result?.step.remaining).toBe(3);
   });
+
+  it('offers the other held photos of a run made on the worker path, from the notes that run stored', async () => {
+    const [sample] = await sampleTestSources(1);
+    const s = await methodJobTestSetup(() => 5_000, false, [3, 4].map(i => ({ ...sample!, identity: `catalogue-photo-${i}` })));
+    const refIds = s.project.documents.map(doc => doc.id);
+    useLibraryStore.setState({ projects: [s.project] });
+    link.mockReturnValue({ projectId: s.project.id, refId: refIds[2], projectCreatedAt: s.project.createdAt });
+    standInProjectMethodWorkers(s);
+    holdAll.on = true;
+    const claimed = await s.database.claim('method-job', 'tab', 100_000);
+    if (claimed.status !== 'claimed') throw new Error('Missing method job');
+    // The app's shadow writes to the default notes store; there are no earlier choices, so each note applies nothing.
+    await runProjectMethodJob(claimed.job, claimed.fence, s.database, { readSource: s.publication.readSource,
+      browserWorker: { ensureReadPermission: async () => false },
+      contextShadow: async run => ({ adjustments: [], recordContextNote: entry => {
+        if (entry.jobId === run.jobId) recordContextNote(run.projectId, entry, 10);
+      } }) }, async () => s.project, { assertActive() {} });
+    expect(s.publication.readSource).not.toHaveBeenCalled();
+
+    const result = await readAskProjectNextStep('doc', new AbortController().signal,
+      { database: s.database, decisions: () => [], fixes: () => [] });
+    expect(result).toEqual({ projectId: s.project.id, refId: refIds[2],
+      step: { label: '4 more photos in this run are held for size.', jobId: 'method-job', remaining: 4, reason: SIZE },
+      held: [0, 1, 3, 4].map(ordinal => ({ refId: refIds[ordinal], reason: SIZE })) });
+  }, 60_000);
 
   it('is null for a photo no project knows, and for a photo no run took', async () => {
     link.mockReturnValue(undefined);
