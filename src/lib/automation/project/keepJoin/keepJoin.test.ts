@@ -198,6 +198,7 @@ describe('joinable', () => {
   const ordinals = [0, 1, 2, 3];
   it('keeps every ordinal when the record has no answer', () => {
     expect(joinable(ordinals, { status: 'no-record' })).toEqual(ordinals);
+    expect(joinable(ordinals, { status: 'loading' })).toEqual([]);
   });
   it('leaves out what the stored items put in openEach when the record has no answer', () => {
     expect(joinable(ordinals, { status: 'no-record', openEach: new Set([2]) })).toEqual([0, 1, 3]);

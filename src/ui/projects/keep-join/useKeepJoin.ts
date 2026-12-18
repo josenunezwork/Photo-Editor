@@ -1,10 +1,11 @@
 /**
  * The record's answer to "which of this run's results may Keep N take", kept up to date while the page is open. The
- * record code loads with `import()`, as `useProjectRecord` does, so it stays out of the page's first paint. A failed
- * load or read never reaches the person: the answer then stays 'no-record', which keeps as before.
+ * record code loads with `import()`, as `useProjectRecord` does, so it stays out of the page's first paint. Until the
+ * first answer for the run the answer is 'loading', which lets nothing join. A failed load or read never reaches the
+ * person: the answer then becomes 'no-record', which keeps as before.
  */
 import { useEffect, useState } from 'react';
-import { NO_KEEP_JOIN_RECORD, type KeepJoinRead } from '@/lib/automation/project/keepJoin/keepJoinPick';
+import { KEEP_JOIN_LOADING, NO_KEEP_JOIN_RECORD, type KeepJoinRead } from '@/lib/automation/project/keepJoin/keepJoinPick';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 
@@ -23,7 +24,7 @@ async function loadPieces() {
   return { keepJoin, handle, jobs };
 }
 
-/** 'no-record' until the record has answered for `jobId`; read again whenever the run's row in the jobs list changes. */
+/** 'loading' until the record has answered for `jobId` ('no-record' with no run); read again whenever the run's row in the jobs list changes. */
 export function useKeepJoin(project: LibraryProject, jobId: string | null): KeepJoinRead {
   const [answer, setAnswer] = useState<{ readonly jobId: string; readonly read: KeepJoinRead } | null>(null);
   // A new job object arrives on every jobs refresh: after a Keep, an Undo, a run step or the run's end.
@@ -37,12 +38,14 @@ export function useKeepJoin(project: LibraryProject, jobId: string | null): Keep
       void loadPieces()
         .then(({ keepJoin, handle, jobs }) => keepJoin.readKeepJoin(handle.projectRecord(), key, jobId,
           async () => (await jobs.automationJobsDatabase.listItems(jobId)).items))
-        .then(result => { if (live) setAnswer({ jobId, read: result }); }, () => undefined);
+        .then(result => { if (live) setAnswer({ jobId, read: result }); },
+          () => { if (live) setAnswer(held => (held?.jobId === jobId ? held : { jobId, read: NO_KEEP_JOIN_RECORD })); });
     };
     read();
     const again = setTimeout(read, KEEP_JOIN_REREAD_MS);
     return () => { live = false; clearTimeout(again); };
   }, [job, jobId, project.id, project.createdAt]);
 
-  return jobId && answer?.jobId === jobId ? answer.read : NO_KEEP_JOIN_RECORD;
+  if (!jobId) return NO_KEEP_JOIN_RECORD;
+  return answer?.jobId === jobId ? answer.read : KEEP_JOIN_LOADING;
 }
