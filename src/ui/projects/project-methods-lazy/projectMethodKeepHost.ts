@@ -321,10 +321,13 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
   return {
     takeNext: (remaining: ReadonlySet<number>) => measureProjectMethodTiming('keep.host-take', async () => {
       stageReady();
-      const { index, result } = await pool.takeNext(remaining);
+      const { index, result: taken } = await pool.takeNext(remaining);
       ready.delete(index);
-      const ref = result && refs.get(ordinals[index]!);
-      if (!result || !ref) return { index, result: null };
+      const ref = taken && refs.get(ordinals[index]!);
+      if (!taken || !ref) return { index, result: null };
+      // The record hears of a full-size result the worker made itself; Keep gets the result without that field.
+      const { fullSize, ...result } = taken;
+      if (fullSize && result.jobId === jobId && result.ordinal === ordinals[index]) tellFullSizeResult({ jobId, ordinal: result.ordinal, ...fullSize });
       const record = ref.thumbnail ? (await priorThumbnails)?.get(ref.thumbnail) : null;
       const reference = parseLibraryThumbnailReference(ref.thumbnail);
       // The fresh Library row must still name this exact revision before publishing.

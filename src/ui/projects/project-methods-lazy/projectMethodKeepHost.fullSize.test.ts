@@ -9,19 +9,22 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { startProjectRecordSession } from '@/ui/projects/useProjectRecord';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import type { ProjectMethodKeepWork } from './projectMethodKeep.worker';
+import type { ProjectMethodKeepWork, ProjectMethodKeepWorkResult } from './projectMethodKeep.worker';
 import { onFullSizeResult, projectMethodKeepPorts, type ProjectMethodFullSizeResult } from './projectMethodKeepHost';
 
 // The keep host tells the project record about each full-size result it is handed, without waiting and without
 // letting a failing listener change what Keep receives.
-const captured = vi.hoisted(() => ({ getReviewRaster: null as null | ((work: ProjectMethodKeepWork) => Promise<unknown>) }));
+const captured = vi.hoisted(() => ({
+  getReviewRaster: null as null | ((work: ProjectMethodKeepWork) => Promise<unknown>),
+  taken: null as unknown,
+}));
 vi.mock('./projectMethodKeepPool', async importOriginal => {
   const actual = await importOriginal<typeof import('./projectMethodKeepPool')>();
   return {
     ...actual,
     createProjectMethodKeepPool(...args: Parameters<typeof actual.createProjectMethodKeepPool>) {
       captured.getReviewRaster = args[5] as typeof captured.getReviewRaster;
-      return { takeNext: async () => ({ index: 0, result: null }), release: () => undefined, dispose: () => undefined };
+      return { takeNext: async () => ({ index: 0, result: captured.taken }), release: () => undefined, dispose: () => undefined };
     },
   };
 });
@@ -35,6 +38,7 @@ beforeEach(() => {
   vi.stubGlobal('OffscreenCanvas', class {});
   useLibraryStore.setState({ syncAuthorityReady: true, syncAuthorityAccountId: null, syncAuthorityByProjectId: {} });
   captured.getReviewRaster = null;
+  captured.taken = null;
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -106,4 +110,55 @@ it('gives Keep the same raster at once while the page\'s record session listens 
     session.stop();
     useAutomationJobsStore.setState({ jobs: [] });
   }
+});
+
+// A result the keep worker built itself carries the same facts in an optional field; the host tells the record and
+// hands Keep the result without it.
+const workerResult = { jobId: 'method-job', ordinal: 0, candidateId: 'method:method-job:0', payloadDigest: 'd'.repeat(64),
+  snapshot: { casWrites: [] }, thumbnail: null } as unknown as ProjectMethodKeepWorkResult;
+const workerFullSize = { receipt, reviewOverride: 'keep-size' } as unknown as NonNullable<ProjectMethodKeepWorkResult['fullSize']>;
+
+async function takeWith(listener: ((result: ProjectMethodFullSizeResult) => void) | null, taken: ProjectMethodKeepWorkResult) {
+  const s = await methodJobTestSetup();
+  const plan = await readProjectMethodPlan((await s.database.loadItemWithJob('method-job', 0)).job!.plan);
+  captured.taken = taken;
+  const off = listener ? onFullSizeResult(listener) : () => undefined;
+  try {
+    const prepared = projectMethodKeepPorts({} as CanvasActions).prepareKeep!('method-job', [0], s.project, plan);
+    expect(prepared).not.toBeNull();
+    const started = performance.now();
+    const next = await prepared!.takeNext(new Set([0]));
+    const elapsed = performance.now() - started;
+    prepared!.dispose();
+    const { ref: _ref, ...rest } = next.result as NonNullable<typeof next.result>;
+    return { index: next.index, result: rest, elapsed };
+  } finally { off(); }
+}
+
+it('tells the record about a full-size result the keep worker made itself, and Keep gets the result an old message gave', async () => {
+  const told: ProjectMethodFullSizeResult[] = [];
+  const withField = await takeWith(result => { told.push(result); }, { ...workerResult, fullSize: workerFullSize });
+  expect(told).toEqual([{ jobId: 'method-job', ordinal: 0, receipt, reviewOverride: 'keep-size' }]);
+  expect(withField.result).not.toHaveProperty('fullSize');
+  const oldMessage = await takeWith(result => { told.push(result); }, workerResult);
+  expect(told).toHaveLength(1);
+  expect(withField).toEqual({ ...oldMessage, elapsed: withField.elapsed });
+  expect(withField.result).toMatchObject({ payloadDigest: 'd'.repeat(64), snapshot: { casWrites: [] } });
+});
+
+it('gives Keep the same worker result with a throwing, a never-settling or no listener', async () => {
+  const quiet = await takeWith(null, { ...workerResult, fullSize: workerFullSize });
+  const throwing = await takeWith(() => { throw new Error('record store gone'); }, { ...workerResult, fullSize: workerFullSize });
+  const slow = await takeWith(() => new Promise<never>(() => undefined) as unknown as void, { ...workerResult, fullSize: workerFullSize });
+  for (const run of [quiet, throwing, slow]) {
+    expect(run.result).toEqual(quiet.result);
+    expect(run.elapsed).toBeLessThan(1_000);
+  }
+});
+
+it('tells nothing when the worker\'s answer names another photo than the one Keep asked for', async () => {
+  const told: unknown[] = [];
+  await takeWith(result => { told.push(result); }, { ...workerResult, ordinal: 1, fullSize: workerFullSize });
+  await takeWith(result => { told.push(result); }, { ...workerResult, jobId: 'other-job', fullSize: workerFullSize });
+  expect(told).toEqual([]);
 });
