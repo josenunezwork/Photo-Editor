@@ -500,6 +500,57 @@ describe('hot folder: add while the earlier photo still waits for its Keep', () 
   });
 });
 
+describe('hot folder: a refused Replace', () => {
+  async function submittedThenRefused(results: HotFolderAddResult[]) {
+    const tries: string[] = [];
+    const shared = { heads: null as Map<string, string | null> | null };
+    const h = harness(new FakeFolder(), { extra: {
+      reshot: () => 'replace',
+      replacePhoto: async (documentId) => {
+        tries.push(documentId);
+        const result = results.shift() ?? { kind: 'failed' as const };
+        if (result.kind === 'added') shared.heads?.set(documentId, result.head);
+        return result;
+      },
+    } });
+    shared.heads = h.heads;
+    h.folder.put('a.jpg', 'aaa');
+    await h.hot.start();
+    await h.tick();
+    // doc1's Look started; its result is not kept yet when the file comes back and its Replace is refused.
+    h.folder.put('a.jpg', 'bbbb', 7);
+    h.folder.emit(['a.jpg']);
+    await h.tick();
+    await h.tick();
+    return { h, tries };
+  }
+
+  it('leaves the earlier photo\'s entry as it was, so the Keep it waits for is still written', async () => {
+    const { h, tries } = await submittedThenRefused([{ kind: 'failed' }]);
+    expect(tries).toEqual(['doc1']);
+    expect(ledgerOf(h.folder).entries['a.jpg']).toMatchObject({ size: 3, modified: 1, state: 'queued', documentId: 'doc1', submitted: true });
+    expect(h.hot.pendingKeptIds()).toEqual(new Set(['doc1']));
+    expect(h.hot.status()).toMatchObject({ asking: 1 });
+    // Not tried again on its own.
+    h.folder.emit(['a.jpg']);
+    await h.tick();
+    await h.tick();
+    expect(tries).toEqual(['doc1']);
+    h.heads.set('doc1', 'kept');
+    await h.hot.collectKept();
+    expect(text(h.folder, `${OUT}/a.png`)).toBe('result-doc1');
+  });
+
+  it('pressing Replace again after a refusal tries again, and a success replaces', async () => {
+    const { h, tries } = await submittedThenRefused([{ kind: 'failed' }, { kind: 'added', documentId: 'doc1', head: 'installed' }]);
+    h.hot.recheck();
+    await h.tick();
+    await h.tick();
+    expect(tries).toEqual(['doc1', 'doc1']);
+    expect(ledgerOf(h.folder).entries['a.jpg']).toMatchObject({ size: 4, modified: 7, state: 'queued', documentId: 'doc1', head: 'installed' });
+  });
+});
+
 describe('hot folder: written files', () => {
   it('reports each written file once, and a throwing listener does not stop the pass', async () => {
     const written: unknown[] = [];

@@ -215,6 +215,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   let seen = new Map<string, Pending>();
   /** Re-shot files whose last answer was `ask`, by path; kept between passes until the file goes or is answered. */
   let asking = new Set<string>();
+  // Files whose Replace was refused, not tried again until the person answers (`recheck`).
+  let refusedReplace = new Set<string>();
 
   const isWaiting = (entry: HotFolderLedgerEntry) => entry.state === 'queued' && !entry.submitted && !!entry.documentId;
   const counts = () => {
@@ -367,7 +369,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       if (deps.reshot && earlier?.documentId) {
         try { answer = await deps.reshot({ path: entry.path, size: entry.size, modified: entry.modified, documentId: earlier.documentId }); } catch { answer = 'ask'; }
         if (!running) return;
-        if (answer === 'replace' && !deps.replacePhoto) answer = 'ask';
+        if (answer === 'replace' && (!deps.replacePhoto || refusedReplace.has(entry.path))) answer = 'ask';
         if (answer !== 'replace' && answer !== 'add') answer = 'ask';
       }
       if (answer === 'ask') { asking.add(entry.path); continue; }
@@ -392,9 +394,12 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         let replaced: HotFolderAddResult;
         try { replaced = await deps.replacePhoto(earlier.documentId, bytesFile); } catch { replaced = { kind: 'failed' }; }
         seen.delete(entry.path);
+        // Refused: the earlier photo and its entry stay as they were, so a Keep it waits for is still written, and the
+        // file stays new to the ledger, so the person's next answer tries again. Asked again until then.
+        if (replaced.kind === 'failed') { refusedReplace.add(entry.path); asking.add(entry.path); continue; }
         // The same product: the photo keeps its id and output name, and its Look runs again.
         const base = { size: entry.size, modified: entry.modified, documentId: earlier.documentId, ...(earlier.output ? { output: earlier.output } : {}) };
-        record(entry.path, replaced.kind === 'failed' ? { ...base, state: 'failed' } : { ...base, state: 'queued', head: replaced.head });
+        record(entry.path, { ...base, state: 'queued', head: replaced.head });
         if (!running) break;
         continue;
       }
@@ -506,6 +511,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     },
     collectKept,
     recheck() {
+      // The person answered again (or something they did may let a file through): a refused Replace may be tried again.
+      refusedReplace = new Set();
       if (!running) return;
       if (pass) { again = true; againSoon = true; return; }
       later(0);
