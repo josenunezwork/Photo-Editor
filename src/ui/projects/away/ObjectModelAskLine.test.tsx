@@ -71,6 +71,27 @@ it('shows today’s download line, then a retry that names a missing connection'
   expect(screen.getByRole('status').textContent).toBe('The download needs a connection.');
 });
 
+it('draws one ring before the download sentence: filling with the bytes reported, turning before the first', () => {
+  const line = (change: Partial<ObjectModelAskModel>) => render(<ObjectModelAsk ask={model(change)} />).container;
+  const filling = line({ state: 'downloading', progress: { loaded: 44_055_862, total: 176_223_448 } });
+  const marks = filling.querySelectorAll('[data-busy-mark]');
+  expect(marks).toHaveLength(1);
+  expect(marks[0]!.getAttribute('data-busy-mark')).toBe('known');
+  expect(marks[0]!.querySelector('[data-busy-mark-arc]')!.getAttribute('stroke-dasharray')).toBe('25 100');
+  expect(marks[0]!.nextElementSibling).toBe(screen.getByRole('status'));
+  expect(screen.getByRole('status').className.split(/\s+/u)).toContain('tabular-nums');
+  expect(filling.querySelector('[role="progressbar"]')).toBeNull();
+  // The button has left; the line keeps a button's height so nothing under it moves.
+  expect(filling.querySelector('[data-object-model-ask]')!.className.split(/\s+/u)).toContain('min-h-7');
+  cleanup();
+  expect(line({ state: 'downloading', progress: null }).querySelector('[data-busy-mark]')!.getAttribute('data-busy-mark')).toBe('unknown');
+  cleanup();
+  for (const state of ['ask', 'failed'] as const) {
+    expect(line({ state }).querySelector('[data-busy-mark]'), state).toBeNull();
+    cleanup();
+  }
+});
+
 it('puts no never-on-screen word in any sentence it can show', () => {
   const texts = [COPY.download, COPY.failed, COPY.offline, COPY.tryAgain, COPY.ask(176), COPY.waiting(1, 176), COPY.waiting(3, 176)];
   for (const state of ['ask', 'downloading', 'failed'] as const) {
