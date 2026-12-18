@@ -673,10 +673,8 @@ describe('AskComposer reference thumbnail and drop light', () => {
 
 describe('AskComposer keys', () => {
   const field = () => document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer]')!;
-  const tools = <>
-    <button type="button" data-ask-area-tool="point">Point</button>
-    <button type="button" data-ask-area-tool="brush">Brush</button>
-  </>;
+  // As Ask mounts them: Brush is the one mode button; there is no Point button to arm.
+  const tools = <div data-ask-area-tools="true"><button type="button" data-ask-area-tool="brush">Brush</button></div>;
 
   // The test DOM lays nothing out; the composer only acts on a field that is on screen.
   beforeEach(() => {
@@ -732,22 +730,24 @@ describe('AskComposer keys', () => {
     expect(document.activeElement).toBe(field());
   });
 
-  it('toggles Point and Brush by chord from inside the field without touching the words', () => {
+  it('toggles the hover outlines and Brush by chord from inside the field without touching the words', () => {
     const input = props({ text: 'make it warmer', areaTools: tools });
     render(<AskComposer {...input} />);
     field().focus();
+    expect(getAskAreaRawState().liveHoverOutlines).toBe(true);
+    // The Point chord shows or hides the outline under the pointer (the shortcuts sheet's promise); it arms no mode.
     expect(fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true })).toBe(false);
-    expect(getAskAreaRawState().toolMode).toBe('point');
+    expect(getAskAreaRawState()).toMatchObject({ liveHoverOutlines: false, toolMode: 'idle' });
     fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true });
-    expect(getAskAreaRawState().toolMode).toBe('idle');
+    expect(getAskAreaRawState().liveHoverOutlines).toBe(true);
     fireEvent.keyDown(field(), { key: 'B', code: 'KeyB', ctrlKey: true, shiftKey: true });
     expect(getAskAreaRawState().toolMode).toBe('brush');
     fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', ctrlKey: true, shiftKey: true });
-    expect(getAskAreaRawState().toolMode).toBe('point');
+    expect(getAskAreaRawState()).toMatchObject({ liveHoverOutlines: false, toolMode: 'brush' });
     // The Project Hub chord and Alt chords are not the area tools.
     fireEvent.keyDown(field(), { key: 'P', code: 'KeyP', metaKey: true, shiftKey: true });
     fireEvent.keyDown(field(), { key: 'B', code: 'KeyB', metaKey: true, shiftKey: true, altKey: true });
-    expect(getAskAreaRawState().toolMode).toBe('point');
+    expect(getAskAreaRawState().toolMode).toBe('brush');
     expect(input.onChange).not.toHaveBeenCalled();
     expect(input.onSubmit).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(field());
@@ -763,16 +763,19 @@ describe('AskComposer keys', () => {
     document.body.appendChild(outside);
     fireEvent.keyDown(outside, { key: 'B', code: 'KeyB', metaKey: true, shiftKey: true });
     expect(getAskAreaRawState().toolMode).toBe('brush');
-    mounted.rerender(<section data-ask-experience="true"><AskComposer {...props({ areaTools: <button type="button" data-ask-area-tool="point" disabled>Point</button> })} /></section>);
-    fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true });
-    expect(getAskAreaRawState().toolMode).toBe('brush');
+    fireEvent.keyDown(chip, { key: 'B', code: 'KeyB', metaKey: true, shiftKey: true });
+    expect(getAskAreaRawState().toolMode).toBe('idle');
+    mounted.rerender(<section data-ask-experience="true"><AskComposer {...props({ areaTools: <button type="button" data-ask-area-tool="brush" disabled>Brush</button> })} /></section>);
+    fireEvent.keyDown(field(), { key: 'B', code: 'KeyB', metaKey: true, shiftKey: true });
+    expect(getAskAreaRawState().toolMode).toBe('idle');
     // The real tools are aria-disabled (so their tooltip can say why), never native disabled.
-    mounted.rerender(<section data-ask-experience="true"><AskComposer {...props({ areaTools: <button type="button" data-ask-area-tool="point" aria-disabled="true">Point</button> })} /></section>);
-    fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true });
-    expect(getAskAreaRawState().toolMode).toBe('brush');
+    mounted.rerender(<section data-ask-experience="true"><AskComposer {...props({ areaTools: <button type="button" data-ask-area-tool="brush" aria-disabled="true">Brush</button> })} /></section>);
+    fireEvent.keyDown(field(), { key: 'B', code: 'KeyB', metaKey: true, shiftKey: true });
+    expect(getAskAreaRawState().toolMode).toBe('idle');
+    // With no photo (no area tools) the outlines chord does nothing either.
     mounted.rerender(<section data-ask-experience="true"><AskComposer {...props()} /></section>);
     fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true });
-    expect(getAskAreaRawState().toolMode).toBe('brush');
+    expect(getAskAreaRawState().liveHoverOutlines).toBe(true);
   });
 
   it('puts the caret in the field once when a photo opens from nothing', async () => {
