@@ -40,9 +40,14 @@ const engineCost: AskSetEngineCostSummary = {
   recipients: 'Engine / model', sharePreviews: true, imageServiceEnabled: false, consentKey: 'consent-key',
 };
 
-function draw(shown: AskSetSessionView, groupCard?: AskSetReviewSurfaceProps['groupCard']) {
+function draw(
+  shown: AskSetSessionView,
+  groupCard?: AskSetReviewSurfaceProps['groupCard'],
+  waitingTurnTileIds?: AskSetReviewSurfaceProps['waitingTurnTileIds'],
+) {
   const none = () => undefined;
-  return render(<AskSetReviewSurface view={shown} engineCost={engineCost} inline groupCard={groupCard} onToggleChecked={none}
+  return render(<AskSetReviewSurface view={shown} engineCost={engineCost} inline groupCard={groupCard}
+    waitingTurnTileIds={waitingTurnTileIds} onToggleChecked={none}
     onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none} onInspectTile100={none} onCloseInspection={none}
     onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} onStartEngine={vi.fn()} />);
 }
@@ -78,4 +83,24 @@ it('the group card is not wrapped in the cost strip, so its own border and paddi
   const { container } = draw(view(), <div data-testid="group-card" />);
   expect(screen.getByTestId('group-card').closest('[data-ask-set-engine-cost]')).toBeNull();
   expect(container.querySelector('[data-ask-set-engine-cost]')).toBeNull();
+});
+
+it('a queued group photo waiting its turn says Waiting without Include, while a person-skipped photo stays Skipped with Include', () => {
+  draw(view({
+    engineRunning: true,
+    engineStarted: true,
+    tiles: [
+      tile(1, { engineTaskOpen: true }),
+      tile(2, { engineTaskOpen: true }),
+      tile(3, { note: COPY.noteWaitingForEngine }),
+      tile(4, { skipped: true, note: COPY.noteSkippedManual }),
+    ],
+  }), <div data-testid="group-card" />, new Set(['tile-3', 'tile-4']));
+  expect(screen.getAllByText(COPY.waitingTurnBadge)).toHaveLength(1);
+  expect(screen.getByText(COPY.noteWaitingTurn)).not.toBeNull();
+  expect(screen.queryByText(COPY.noteWaitingForEngine)).toBeNull();
+  expect(screen.getAllByText(COPY.skippedBadge)).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: new RegExp(`^${COPY.includeOne} #3 `) })).toBeNull();
+  expect(screen.queryByRole('button', { name: new RegExp(`^${COPY.skipOne} #3 `) })).toBeNull();
+  expect(screen.getByRole('button', { name: new RegExp(`^${COPY.includeOne} #4 `) })).not.toBeNull();
 });

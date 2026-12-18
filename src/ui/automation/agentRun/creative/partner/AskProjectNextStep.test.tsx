@@ -111,6 +111,82 @@ describe('readAskProjectNextStep', () => {
     link.mockReturnValue({ projectId: PROJECT.id, refId: 'elsewhere', projectCreatedAt: PROJECT.createdAt });
     expect(await readAskProjectNextStep('doc', new AbortController().signal, sources())).toBeNull();
   });
+
+  it('drops held photos whose saved head moved after the run, and keeps untouched or metadata-only photos', async () => {
+    const savedRefs = ['r0', 'r1', 'r2', 'r3', 'r4'].map(id => ({
+      id, title: id, width: 360, height: 360, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `tile-${id}` }, revisionAtAdd: 1, versions: [],
+    }));
+    // r0: edited and saved (new snapshot head + version); r3: replaced at version cap (new head, same version count);
+    // r4: handle promoted to snapshot on save; r1: metadata-only change (title/rating); r2: photo the offer sits under.
+    const docs = [
+      { ...savedRefs[0]!, source: { kind: 'snapshot' as const, tileDocumentId: 'tile-r0-saved' }, revisionAtAdd: 2,
+        versions: [{ id: 'v0', tileDocumentId: 'tile-r0', savedAt: 9, estimatedBytes: 16, revisionAtSave: 1 }] },
+      { ...savedRefs[1]!, title: 'Renamed', rating: 5 },
+      savedRefs[2]!,
+      { ...savedRefs[3]!, source: { kind: 'snapshot' as const, tileDocumentId: 'tile-r3-saved' }, revisionAtAdd: 4 },
+      { ...savedRefs[4]!, source: { kind: 'snapshot' as const, tileDocumentId: 'tile-r4-saved' }, revisionAtAdd: 2 },
+    ];
+    useLibraryStore.setState({ projects: [{ ...PROJECT, documents: docs }] });
+    const jobWithHeads = {
+      id: 'run', createdAt: 5, plan: {
+        kind: PROJECT_METHOD_JOB_KIND, recipeId: 'look', target: { kind: 'project', projectId: PROJECT.id },
+        projectMethod: {
+          projectCreatedAt: PROJECT.createdAt,
+          targets: ['r0', 'r1', 'r2', 'r3', 'r4'].map(documentRefId => ({
+            documentRefId,
+            headTileDocumentId: documentRefId === 'r4' ? null : `tile-${documentRefId}`,
+            revisionAtAdd: documentRefId === 'r4' ? null : 1,
+            versionCount: 0,
+            sourceJson: '{}',
+          })),
+        },
+      },
+    } as unknown as AutomationJobRecord;
+    const result = await readAskProjectNextStep('doc', new AbortController().signal, {
+      database: database([jobWithHeads]),
+      notes: () => [{ jobId: 'run', notes: [0, 1, 2, 3, 4].map(ordinal => note('run', ordinal, SIZE)) }],
+      decisions: () => [], fixes: () => [],
+    });
+    expect(result).toEqual({
+      projectId: PROJECT.id, refId: 'r2',
+      step: { label: '1 more photo in this run is held for size.', jobId: 'run', remaining: 1, reason: SIZE },
+      held: [{ refId: 'r1', reason: SIZE }],
+    });
+  });
+
+  it('keeps stale-source holds counted even when their head differs from the plan head, unless explicitly settled', async () => {
+    const refs = ['r0', 'r1', 'r2', 'r3'];
+    // Every photo's live head differs from the plan-time head because that mismatch is why stale-source fired.
+    const docs = refs.map(id => ({
+      id, title: id, width: 360, height: 360, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `tile-${id}-moved` }, revisionAtAdd: 2, versions: [],
+    }));
+    useLibraryStore.setState({ projects: [{ ...PROJECT, documents: docs }] });
+    const jobWithHeads = {
+      id: 'run', createdAt: 5, plan: {
+        kind: PROJECT_METHOD_JOB_KIND, recipeId: 'look', target: { kind: 'project', projectId: PROJECT.id },
+        projectMethod: {
+          projectCreatedAt: PROJECT.createdAt,
+          targets: refs.map(documentRefId => ({
+            documentRefId, headTileDocumentId: `tile-${documentRefId}`, revisionAtAdd: 1, versionCount: 0, sourceJson: '{}',
+          })),
+        },
+      },
+    } as unknown as AutomationJobRecord;
+    const result = await readAskProjectNextStep('doc', new AbortController().signal, {
+      database: database([jobWithHeads]),
+      notes: () => [{ jobId: 'run', notes: refs.map((_, ordinal) => note('run', ordinal, 'stale-source')) }],
+      // Explicit Review decision on r1 still drops r1; r0 and r3 stay counted.
+      decisions: () => [{ jobId: 'run', ordinal: 1 }],
+      fixes: () => [],
+    });
+    expect(result).toEqual({
+      projectId: PROJECT.id, refId: 'r2',
+      step: { label: '2 more photos in this run are held for a changed photo.', jobId: 'run', remaining: 2, reason: 'stale-source' },
+      held: [{ refId: 'r0', reason: 'stale-source' }, { refId: 'r3', reason: 'stale-source' }],
+    });
+  });
 });
 
 describe('AskProjectNextStep', () => {
@@ -152,6 +228,37 @@ describe('AskProjectNextStep', () => {
     render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={() => undefined}
       sources={sources({ fixes: () => [{ jobId: 'run', ordinal: 0 }] })} perPhotoCostMicros={50_000}
       keptRequest={{ words: 'marble background', madeBy: 'engine' }} onRepeat={onRepeat} />);
+    const offer = await screen.findByRole('button', { name: 'Try the same on the other 3 held for size with the image engine' });
+    await userEvent.click(offer);
+    expect(onRepeat).toHaveBeenCalledTimes(1);
+    expect(onRepeat.mock.calls[0]![0]).toMatchObject({ kind: 'needs-consent', needsConsent: true, count: 3, total: 150_000, refIds: ['r1', 'r3', 'r4'] });
+  });
+
+  it('drops a photo saved after the run from the repeat offer count and total', async () => {
+    const refs = ['r0', 'r1', 'r2', 'r3', 'r4'];
+    const docs = refs.map(id => ({
+      id, title: id, width: 360, height: 360, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: id === 'r0' ? 'tile-r0-saved' : `tile-${id}` },
+      revisionAtAdd: id === 'r0' ? 2 : 1,
+      versions: id === 'r0' ? [{ id: 'v0', tileDocumentId: 'tile-r0', savedAt: 9, estimatedBytes: 16, revisionAtSave: 1 }] : [],
+    }));
+    useLibraryStore.setState({ projects: [{ ...PROJECT, documents: docs }] });
+    const jobWithHeads = {
+      id: 'run', createdAt: 5, plan: {
+        kind: PROJECT_METHOD_JOB_KIND, recipeId: 'look', target: { kind: 'project', projectId: PROJECT.id },
+        projectMethod: {
+          projectCreatedAt: PROJECT.createdAt,
+          targets: refs.map(documentRefId => ({
+            documentRefId, headTileDocumentId: `tile-${documentRefId}`, revisionAtAdd: 1, versionCount: 0, sourceJson: '{}',
+          })),
+        },
+      },
+    } as unknown as AutomationJobRecord;
+    const onRepeat = vi.fn();
+    render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={() => undefined}
+      sources={{ database: database([jobWithHeads]), notes: () => [{ jobId: 'run', notes: refs.map((_, ordinal) => note('run', ordinal, SIZE)) }],
+        decisions: () => [], fixes: () => [] }}
+      perPhotoCostMicros={50_000} keptRequest={{ words: 'marble background', madeBy: 'engine' }} onRepeat={onRepeat} />);
     const offer = await screen.findByRole('button', { name: 'Try the same on the other 3 held for size with the image engine' });
     await userEvent.click(offer);
     expect(onRepeat).toHaveBeenCalledTimes(1);

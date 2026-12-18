@@ -18,6 +18,8 @@ export interface GroupEngineCardProps {
   readonly onNotNow: () => void;
   readonly onOpenFirst: () => void;
   readonly onOpenEngine: () => void;
+  /** True while the set's own spend line is shown directly below, so this card does not print a second spent figure with a different meaning. */
+  readonly hideSpent?: boolean;
 }
 
 const THUMBNAILS = 6;
@@ -158,11 +160,11 @@ function FirstResult({ view, nameId, onRelease, onFirstShown, onStop, onOpenFirs
  * A mark turns only while the image engine is working (`first-sending`, `rest-sending`), and it fills only by results
  * that came back; a finished or stopped card shows none.
  */
-export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onStop, onNotNow, onOpenFirst, onOpenEngine }: GroupEngineCardProps): ReactElement | null {
+export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onStop, onNotNow, onOpenFirst, onOpenEngine, hideSpent = false }: GroupEngineCardProps): ReactElement | null {
   const baseId = useId();
   const nameId = `${baseId}-name`;
   const count = view.members.length;
-  const spent = view.spentMicros === null ? null : generalImageMoney(view.spentMicros);
+  const spent = hideSpent || view.spentMicros === null ? null : generalImageMoney(view.spentMicros);
   const focus = useHeldFocus();
   const handFocus = focus.hand;
   useEffect(handFocus, [handFocus, view.phase]);
@@ -227,8 +229,10 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
     case 'stopped':
       return card(<>
         <div className="numeric grid gap-0.5">
-          <p id={nameId} role="status">{COPY.stopped(view.stop?.cause ?? 'person', view.stop?.why, view.notSent)}</p>
+          <p id={nameId} role="status">{COPY.stopped(view.stop?.cause ?? 'person', view.stop?.why, view.notSent, view.stoppedWithEngine)}</p>
           {view.cameBack > 0 ? <p>{COPY.cameBack(view.cameBack)}</p> : null}
+          {view.failed > 0 && view.stop?.cause !== 'first-failed' && !(view.stop?.cause === 'two-failures' && view.failed === 2)
+            ? <p>{COPY.didNotComeBack(view.failed)}</p> : null}
           {spent === null ? null : <p>{COPY.spent(spent)}</p>}
         </div>
         {openFirst}

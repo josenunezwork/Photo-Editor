@@ -25,10 +25,11 @@ vi.mock('./useAskSetController', () => ({
         made.calls.push(`toggle:${id}`);
         tiles(tile => (tile.id === id ? { ...tile, skipped: !tile.skipped } : tile));
       },
-      startEngine: async (key: string) => {
+      startEngine: async (key: string, onlyTileIds?: ReadonlySet<string>) => {
         made.calls.push(`start:${key}`);
         setShown(now => ({ ...now, engineStarted: true }));
-        tiles(tile => (tile.status === 'needs-engine' && !tile.skipped ? { ...tile, engineTaskOpen: true } : tile));
+        tiles(tile => (tile.status === 'needs-engine' && !tile.skipped && (!onlyTileIds || onlyTileIds.has(tile.id))
+          ? { ...tile, engineTaskOpen: true } : tile));
         // The first photo is still out with the engine for the rest of the test.
         await new Promise(() => undefined);
       },
@@ -53,17 +54,19 @@ vi.mock('./group-engine/GroupEngineCard', () => ({
 const { AskSetRuntime } = await import('./AskSetRuntime');
 
 const refIds = ['photo-2', 'photo-3', 'photo-4'];
+const personSkippedRefId = 'photo-5';
+const allRefIds = [...refIds, personSkippedRefId];
 const project: LibraryProject = {
   id: 'project', name: 'Photos', createdAt: 1, updatedAt: 1,
-  documents: refIds.map(id => ({ id, title: id, width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: 1,
+  documents: allRefIds.map(id => ({ id, title: id, width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: 1,
     source: { kind: 'snapshot', tileDocumentId: `tile-${id}` } })),
 };
 
-function tile(refId: string, ordinal: number): AskSetTileView {
+function tile(refId: string, ordinal: number, extra: Partial<AskSetTileView> = {}): AskSetTileView {
   return {
     id: `tile-${refId}`, ordinal, name: refId, projectId: 'project', projectRefId: refId, tabId: null, status: 'needs-engine',
     beforeUrl: null, afterUrl: null, checked: false, skipped: false, isReferenceSource: false, hasFace: false, isBlurry: false,
-    matteConfidence: 'none', warmthScore: 0, brightnessScore: 0, note: '', busyAction: null, canUndo: false,
+    matteConfidence: 'none', warmthScore: 0, brightnessScore: 0, note: '', busyAction: null, canUndo: false, ...extra,
   } as AskSetTileView;
 }
 
@@ -74,8 +77,13 @@ const view = {
     backgroundFill: null, toneMatch: 'none', referenceLook: null, directAdjustmentWords: null, engineStepWords: 'remove the price sticker',
   },
   scope: 'project', projectId: 'project', projectName: 'Photos', hasProject: true, hasSelection: false, hasMultipleTabs: false,
-  fidelity: 'editable', preparing: false, preparedCount: 3, keepingAll: false, keepProgress: null, firstPreviewMs: null,
-  allPreviewsMs: null, tiles: refIds.map((refId, index) => tile(refId, index + 1)), inspection: null,
+  fidelity: 'editable', preparing: false, preparedCount: 4, keepingAll: false, keepProgress: null, firstPreviewMs: null,
+  allPreviewsMs: null,
+  tiles: [
+    ...refIds.map((refId, index) => tile(refId, index + 1)),
+    tile(personSkippedRefId, 4, { skipped: true, note: COPY.noteSkippedManual }),
+  ],
+  inspection: null,
   engineRunning: false, engineStarted: false, engineSpend: null,
 } as unknown as AskSetSessionView;
 
@@ -99,7 +107,7 @@ async function settle() {
   for (let i = 0; i < 20; i += 1) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 }
 
-it('sends nothing before Approve, then the first photo only, and ignores Skip / Include while the run holds the set', async () => {
+it('sends nothing before Approve, keeps waiting photos out of Skipped, and ignores Include on a person-skipped photo while locked', async () => {
   render(<AskSetRuntime request={{ id: 1, repeat: plan }} actions={null} visible inline engineCost={engineCost} onReply={vi.fn()}
     bind={vi.fn()} onOpenChange={vi.fn()} onStatusChange={vi.fn()} onScopeLabelChange={vi.fn()} />);
   await settle();
@@ -108,12 +116,24 @@ it('sends nothing before Approve, then the first photo only, and ignores Skip / 
   fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
   await settle();
   expect(made.calls.filter(call => call.startsWith('start:'))).toEqual(['start:consent-key']);
-  expect(made.calls.filter(call => call.startsWith('toggle:'))).toHaveLength(2);
+  expect(made.calls.filter(call => call.startsWith('toggle:'))).toEqual([]);
 
+  // The two queued group photos waiting their turn say Waiting and do not offer Include.
+  expect(screen.getAllByText(COPY.waitingTurnBadge)).toHaveLength(2);
+  expect(screen.getAllByText(COPY.noteWaitingTurn)).toHaveLength(2);
+  // Only the person-skipped photo (#4) shows Skipped (its badge and note).
+  const skippedTile = document.querySelector('[data-ask-set-tile="4"]')!;
+  expect(skippedTile.textContent).toContain(COPY.skippedBadge);
+  expect(document.querySelector('[data-ask-set-tile="2"]')!.textContent).not.toContain(COPY.skippedBadge);
+  expect(document.querySelector('[data-ask-set-tile="3"]')!.textContent).not.toContain(COPY.skippedBadge);
+  expect(screen.getAllByText(COPY.skippedBadge)).toHaveLength(2);
+
+  // Only the photo the person actually skipped offers Include, and clicking it while locked does nothing.
   const before = made.calls.length;
   const include = screen.getAllByRole('button', { name: new RegExp(`^${COPY.includeOne} #`) });
-  expect(include).toHaveLength(2);
-  for (const button of include) fireEvent.click(button);
+  expect(include).toHaveLength(1);
+  expect(include[0]!.getAttribute('aria-label')).toContain(personSkippedRefId);
+  fireEvent.click(include[0]!);
   await settle();
   expect(made.calls.slice(before)).toEqual([]);
 });

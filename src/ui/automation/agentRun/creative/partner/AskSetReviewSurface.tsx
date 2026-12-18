@@ -69,6 +69,8 @@ export interface AskSetReviewSurfaceProps {
   readonly onClose: () => void;
   /** A group sent to the image engine: while set, it is the set's only engine approval and its own prompt is not drawn. */
   readonly groupCard?: ReactNode;
+  /** Queued tiles held back by a running group while waiting their turn (shown as Waiting without Skip / Include). */
+  readonly waitingTurnTileIds?: ReadonlySet<string>;
 }
 
 type PhotoPoint = { readonly x: number; readonly y: number };
@@ -303,6 +305,7 @@ function SetTileCard({
   disabled,
   keepLocked,
   queueLocked,
+  waitingTurn,
   showToneReview,
   onToggleChecked,
   onKeep,
@@ -322,6 +325,8 @@ function SetTileCard({
   readonly keepLocked: boolean;
   /** True while an engine run is dispatching: a photo queued for it can no longer leave the queue. */
   readonly queueLocked: boolean;
+  /** True while a group run is holding this queued photo until a later batch (not skipped by the person). */
+  readonly waitingTurn?: boolean;
   readonly showToneReview: boolean;
   readonly onToggleChecked: (checked: boolean) => void;
   readonly onKeep: () => void;
@@ -346,8 +351,10 @@ function SetTileCard({
   const needsEngine = tile.status === 'needs-engine' && !tile.afterUrl;
   // Pointing cannot pick a product here; the engine can try the whole request on this photo.
   const sendableToEngine = isSendableToEngine(tile) && !tile.skipped && tile.busyAction === null;
+  const isWaitingTurn = Boolean(waitingTurn) && needsEngine && !tile.engineTaskOpen && !tile.skipped;
   // A photo waiting for the engine with no task open yet can be skipped before the run, and included again.
-  const queuedSkippable = needsEngine && !tile.engineTaskOpen && !tile.isReferenceSource;
+  const queuedSkippable = needsEngine && !tile.engineTaskOpen && !tile.isReferenceSource && !isWaitingTurn;
+  const displayNote = isWaitingTurn ? COPY.noteWaitingTurn : tile.note;
   const reviewLabel = !tile.skipped && tile.status !== 'kept' ? subjectReviewLabel(tile) : null;
   const originalOnly = tile.noChange || needsSetProductChoice(tile) || (tile.matteConfidence === 'low' && !tile.afterUrl);
   const keepLabel = tile.smallerVersionAvailable ? COPY.keepSmallerVersion
@@ -410,6 +417,13 @@ function SetTileCard({
         ) : tile.isReferenceSource ? (
           <span className="shrink-0 rounded bg-input px-1.5 py-0.5 text-[10px] text-secondary">
             {COPY.referenceBadge}
+          </span>
+        ) : isWaitingTurn ? (
+          <span
+            data-ask-set-waiting-turn={tile.ordinal}
+            className="shrink-0 rounded bg-input px-1.5 py-0.5 text-[10px] text-secondary"
+          >
+            {COPY.waitingTurnBadge}
           </span>
         ) : tile.skipped ? (
           <span className="shrink-0 rounded bg-input px-1.5 py-0.5 text-[10px] text-secondary">
@@ -476,12 +490,12 @@ function SetTileCard({
         </div> : null}
       </div>
 
-      {tile.note ? <p
+      {displayNote ? <p
         data-ask-set-note={tile.ordinal}
         className={`${tile.smallerVersionAvailable || showToneReview || originalOnly ? 'whitespace-normal' : 'truncate'} text-[11px] leading-4 text-secondary`}
-        title={tile.note}
+        title={displayNote}
       >
-        {tile.note}
+        {displayNote}
       </p> : null}
 
       {wholePhotoQuestion && onAuthorizeEngineWholePhoto ? (
@@ -595,6 +609,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     onEnginePreviewPresented,
     onClose,
     groupCard,
+    waitingTurnTileIds,
   } = props;
   const headingId = useId();
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
@@ -889,6 +904,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 disabled={view.keepingAll}
                 keepLocked={view.preparing}
                 queueLocked={Boolean(view.engineRunning)}
+                waitingTurn={Boolean(waitingTurnTileIds?.has(tile.id))}
                 showToneReview={Boolean(view.toneReviewLine)}
                 onToggleChecked={checked => onToggleChecked(tile.id, checked)}
                 onKeep={() => onKeepTile(tile.id)}

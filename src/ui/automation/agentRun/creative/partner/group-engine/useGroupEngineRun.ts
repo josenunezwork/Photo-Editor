@@ -1,8 +1,9 @@
 /**
  * Drives one group through Ask's set to the image engine (ADR 0305): the first photo alone, then,
- * only after the person releases them, the rest two at a time. It adds no sender: it only skips and un-skips the
- * set's queued tiles and calls the set's own `startEngine` with the approved consent key, so the set's one
- * assignment, spending limit and per-call holds cover the whole group.
+ * only after the person releases them, the rest two at a time. It adds no sender: it calls the set's own
+ * `startEngine` with the approved consent key and `onlyTileIds` for the current batch (leaving other queued photos
+ * un-skipped instead of marked Skipped), so the set's one assignment, spending limit and per-call holds cover the
+ * whole group.
  *
  * `approve` and `release` are the only ways in; effects only carry on a run the person approved. The approval and
  * the run live in this hook's state: unmounting or a new plan object drops them, and nothing is stored.
@@ -34,6 +35,8 @@ export interface GroupEngineRun {
   readonly governing: boolean;
   /** True from approval until done or stopped: the set's own skip toggles must not act. */
   readonly locked: boolean;
+  /** Queued tile ids in this run that have not yet been sent and are waiting their turn (never person-skipped tiles). */
+  readonly waitingTileIds: ReadonlySet<string>;
   readonly card: GroupEngineCardView | null;
   readonly board: GroupEngineBoardView | null;
   /**
@@ -113,9 +116,9 @@ function boxReducer(box: Box, event: BoxEvent): Box {
 }
 
 /**
- * Where a batch is. `arming`: the skips that leave exactly the batch queued were asked for, and the next render
- * checks they took. `sending`: `startEngine` was called once for the batch; the next batch waits until that call
- * returned, the set is idle and every member of the batch has an outcome.
+ * Where a batch is. `arming`: the batch is waiting one render to verify every member is still queued and un-skipped.
+ * `sending`: `startEngine` was called once for the batch; the next batch waits until that call returned, the set is
+ * idle and every member of the batch has an outcome.
  */
 type Step =
   | { readonly kind: 'idle' }
@@ -124,6 +127,7 @@ type Step =
   | { readonly kind: 'sending'; readonly batch: readonly string[]; ended: boolean };
 
 const IDLE: Step = { kind: 'idle' };
+const EMPTY_WAITING_TILE_IDS: ReadonlySet<string> = new Set();
 
 /** A tile still waiting in the set's engine queue with no task open: what `startEngine` would send. */
 function queued(tile: AskSetTileView): boolean {
@@ -183,13 +187,23 @@ function dispatchedTile(tile: AskSetTileView | undefined): boolean {
 /** Everything the assignment may have cost: settled, unmatched receipts and calls whose cost is not confirmed yet. */
 const spendTotal = (spend: SpendSnapshot): number => spend.settledMicros + (spend.unmatchedMicros ?? 0) + spend.unconfirmedMicros;
 
+/** Settled spend shown on the set's spend line (`AskSetReviewSurface`): excludes unconfirmed holds shown under Reserved. */
+const spendSettled = (spend: SpendSnapshot): number => spend.settledMicros + (spend.unmatchedMicros ?? 0);
+
 /**
- * What this group cost: the set's assignment total, less what that same assignment had already cost when the person
- * approved (a set's later runs reuse its assignment). A new assignment started from nothing, so all of it counts.
+ * What this group cost for the persisted `spent` row: the set's assignment total, less what that same assignment had
+ * already cost when the person approved (a set's later runs reuse its assignment). A new assignment started from
+ * nothing, so all of it counts.
  */
 function groupSpend(spend: SpendSnapshot | null | undefined, base: SpendSnapshot | null): number | null {
   if (!spend) return null;
   return Math.max(0, spendTotal(spend) - (base && base.assignmentId === spend.assignmentId ? spendTotal(base) : 0));
+}
+
+/** What the card shows as spent, using the same settled + unmatched basis as the set review's spend line directly below it. */
+function groupSpentShown(spend: SpendSnapshot | null | undefined, base: SpendSnapshot | null): number | null {
+  if (!spend) return null;
+  return Math.max(0, spendSettled(spend) - (base && base.assignmentId === spend.assignmentId ? spendSettled(base) : 0));
 }
 
 function sentSoFar(run: GroupRunState): ReadonlySet<string> {
@@ -267,7 +281,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
         if (!approved.ok) { dispatch({ type: 'refused', refusal: approved.refusal }); return; }
         const first = await pickFirstMember(facts.jobId, facts.members.map(member => member.refId));
         if (first === null || !stillOffered(asked)) return;
-        // The send itself is the effect below: it skips all but `first`, checks that took, then calls startEngine.
+        // The send itself is the effect below: it checks the batch and calls startEngine with `onlyTileIds`.
         dispatch({ type: 'spend-base', spend: latest.current.input.set.view.engineSpend ?? null });
         dispatch({ type: 'run', event: { type: 'approved', approval: approved.approval, first } });
       } finally {
@@ -381,12 +395,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
       dispatch({ type: 'run', event: { type: 'stop', cause: 'approval-void', why } });
     };
     const arm = () => {
-      // Exactly the batch stays queued: every other queued photo is skipped, a later arrival included.
-      for (const tile of latest.current.input.set.view.tiles) {
-        if (!queued(tile)) continue;
-        const inBatch = tile.projectId === projectId && tile.projectRefId !== null && batch.includes(tile.projectRefId);
-        if (inBatch === tile.skipped) latest.current.input.set.toggleSkipTile(tile.id);
-      }
+      // Other queued photos (and later arrivals) stay un-skipped; `startEngine` receives only this batch's tile ids.
       const armedAt = latest.current.tick + 1;
       step.current = { kind: 'arming', batch, tick: armedAt };
       setTick(armedAt);
@@ -415,10 +424,12 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     if (step.current.kind !== 'arming' || tick < step.current.tick) return;
     const armed = step.current.batch;
     if (armed.length !== batch.length || armed.some((refId, index) => batch[index] !== refId)) { stop('members-changed'); return; }
-    // The skips took: the set's queue is exactly this batch, one tile per member, or nothing is sent.
-    const waiting = tiles.filter(tile => queued(tile) && !tile.skipped);
+    // Every member of this batch is still queued and un-skipped, one tile per member, or nothing is sent.
+    const batchSet = new Set(batch);
+    const waiting = tiles.filter(tile => queued(tile) && !tile.skipped
+      && tile.projectId === projectId && tile.projectRefId !== null && batchSet.has(tile.projectRefId));
     const exact = waiting.length === batch.length
-      && batch.every(refId => waiting.filter(tile => tile.projectId === projectId && tile.projectRefId === refId).length === 1);
+      && batch.every(refId => waiting.filter(tile => tile.projectRefId === refId).length === 1);
     if (!exact) { stop('members-changed'); return; }
     const sending: Step = { kind: 'sending', batch, ended: false };
     step.current = sending;
@@ -466,10 +477,21 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     : approval ? approval.facts.members.map(member => memberView(tiles, cardProject, member.refId))
       : offeredMembers(plan, tiles, headKeyOf).map(member => memberView(tiles, cardProject, member.refId));
   const outcomes = [...run.outcomes.values()];
-  // Results that arrive after a stop are not run outcomes, but the person still sees them come back.
-  const lateBack = run.phase === 'stopped'
-    ? run.inFlight.filter(refId => outcomeOf(tileOf(tiles, cardProject, refId), !engineRunning) === 'came-back').length : 0;
-  const cameBack = outcomes.filter(outcome => outcome === 'came-back').length + lateBack;
+  const isDispatched = (refId: string) => dispatched.has(refId)
+    || ((run.inFlight.includes(refId) || run.outcomes.has(refId)) && dispatchedTile(tileOf(tiles, cardProject, refId)));
+  // Results or errors that arrive after a stop are not run outcomes, but the person still sees them;
+  // partitioning run.order across cameBack, failed, stoppedWithEngine and notSent accounts for every photo once.
+  const lateBackIds = new Set(run.phase === 'stopped'
+    ? run.inFlight.filter(refId => isDispatched(refId) && outcomeOf(tileOf(tiles, cardProject, refId), !engineRunning) === 'came-back')
+    : []);
+  const lateFailedIds = new Set(run.phase === 'stopped'
+    ? run.inFlight.filter(refId => isDispatched(refId) && !lateBackIds.has(refId) && tileOf(tiles, cardProject, refId)?.status === 'error')
+    : []);
+  const cameBack = outcomes.filter(outcome => outcome === 'came-back').length + lateBackIds.size;
+  const failed = outcomes.filter(outcome => outcome === 'failed').length + lateFailedIds.size;
+  const stoppedWithEngine = approval && run.phase === 'stopped'
+    ? run.order.filter(refId => isDispatched(refId) && !run.outcomes.has(refId) && !lateBackIds.has(refId) && !lateFailedIds.has(refId)).length
+    : 0;
   const firstTile = run.first ? tileOf(tiles, cardProject, run.first) : undefined;
   const spend = set.view.engineSpend;
   const limit = approval ? approval.facts.limitMicros : engineCost?.spendingLimitMicros ?? null;
@@ -485,10 +507,11 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     first: run.first ? { ...memberView(tiles, cardProject, run.first), resultUrl: firstTile?.afterUrl ?? null,
       shown: Boolean(firstTile?.afterUrl) && box.shownUrl === firstTile?.afterUrl } : null,
     cameBack,
-    failed: outcomes.filter(outcome => outcome === 'failed').length,
+    failed,
+    stoppedWithEngine,
     // Not dispatched by the set, whether never sent or refused: what the person still has unsent.
-    notSent: approval ? run.order.filter(refId => !dispatched.has(refId)).length : members.length,
-    spentMicros: groupSpend(spend, spendBase),
+    notSent: approval ? run.order.filter(refId => !isDispatched(refId)).length : members.length,
+    spentMicros: groupSpentShown(spend, spendBase),
     stop: run.stop,
   };
   // One object per change of what the line says, so publishing it does not churn the page on every Ask render.
@@ -499,5 +522,17 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const board = useMemo<GroupEngineBoardView | null>(() => boardProject === null || boardJob === null || count === 0 ? null
     : { projectId: boardProject, jobId: boardJob, phase: run.phase, count, sent, cameBack }, [boardProject, boardJob, run.phase, count, sent, cameBack]);
   const locked = governing && (run.phase === 'first-sending' || run.phase === 'first-shown' || run.phase === 'rest-sending');
-  return { governing, locked, card, board, approve, release, firstShown, stopHere, notNow, openFirst };
+  const waitingTileIds = useMemo<ReadonlySet<string>>(() => {
+    if (!locked || !approval) return EMPTY_WAITING_TILE_IDS;
+    const projectId = approval.facts.projectId;
+    const sent = sentSoFar(run);
+    const ids = new Set<string>();
+    for (const refId of run.order) {
+      if (sent.has(refId)) continue;
+      const tile = tileOf(tiles, projectId, refId);
+      if (tile && queued(tile) && !tile.skipped) ids.add(tile.id);
+    }
+    return ids.size > 0 ? ids : EMPTY_WAITING_TILE_IDS;
+  }, [locked, approval, run, tiles]);
+  return { governing, locked, waitingTileIds, card, board, approve, release, firstShown, stopHere, notNow, openFirst };
 }
