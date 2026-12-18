@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { readValidPhotoPreps } from '@/lib/library/projectPhotoPrepStore';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { takeClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
 import type { ProjectLookAuthoringHost, ProjectLookSaved } from './useProjectLookAuthoring';
 import { readSource } from './useProjectLookAuthoring';
-import { useCatalogueLookProposal } from './useCatalogueLookProposal';
+import { ALL_PHOTOS_LEFT_ALONE, proposalRunIds, useCatalogueLookProposal } from './useCatalogueLookProposal';
 
 // The page's suggested look drives the authoring hook (faked here, its own test covers it) and starts the run through
 // the dialog's own Apply (`useProjectLookApply`, real here) with the dialog's whole-project scope.
@@ -214,4 +214,76 @@ it('keeps its own margin when the dialog hands back an automatic one, and takes 
   expect(mocks.authoring.updateSettings).toHaveBeenCalledTimes(1);
   expect(mocks.authoring.updateSettings).toHaveBeenCalledWith({ ...settings, margin: 0.12 });
   await waitFor(() => expect(mocks.authoring.tryOnSamples).toHaveBeenCalledTimes(1));
+});
+
+describe('photos the person left alone', () => {
+  const many = Array.from({ length: 200 }, (_, i) => `p${i}`);
+  const leftAlone = new Set(many.slice(0, 36));
+  const saved: ProjectLookSaved = { version: version as never, proof: proof as never, reproof: false, proofMarkScope: null };
+
+  async function pressUse(host: { leftAloneIds?: ReadonlySet<string>; onLookUsed?: (id: string) => void; onStarted?: (id: string) => void }) {
+    authoring({ projectPhotoIds: many });
+    const { result, rerender } = renderHook(() => useCatalogueLookProposal({ project, onStarted: host.onStarted ?? vi.fn(), ...host }));
+    await waitFor(() => expect(mocks.authoring.tryOnSamples).toHaveBeenCalledTimes(1));
+    authoring({ trialProgress: 0 }); rerender();
+    authoring({ trialProgress: null, version, trials: ['a', 'b', 'c'].map(passed), remaining: ['a', 'b', 'c'].map(passed) }); rerender();
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    (mocks.authoring.save as ReturnType<typeof vi.fn>).mockImplementation(async () => { mocks.host!.onLookSaved(saved); });
+    await act(async () => { await result.current.applyToAll(); });
+    authoring({ allAccepted: true, proof: { version, proof } }); rerender();
+    return { result, rerender };
+  }
+
+  it('runs the look on the other 164 only, and records the look once the run is submitted', async () => {
+    const onLookUsed = vi.fn();
+    const onStarted = vi.fn(() => expect(onLookUsed).toHaveBeenCalledTimes(1));
+    const { result } = await pressUse({ leftAloneIds: leftAlone, onLookUsed, onStarted });
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith('job-1'));
+    expect(result.current.runCount).toBe(164);
+    const runIds = mocks.submission.mock.calls[0]![3] as readonly string[];
+    expect(runIds).toEqual(many.slice(36));
+    expect(runIds.filter(id => leftAlone.has(id))).toHaveLength(0);
+    expect(onLookUsed.mock.calls).toEqual([['look']]);
+  });
+
+  it('keeps the counts the button named at the press while the run starts, though the left-alone photos are read again', async () => {
+    let leftAloneIds: ReadonlySet<string> = leftAlone;
+    authoring({ projectPhotoIds: many });
+    (mocks.authoring.acceptSamples as ReturnType<typeof vi.fn>).mockImplementation(async () => undefined);
+    const { result, rerender } = renderHook(() => useCatalogueLookProposal({ project, onStarted: vi.fn(), leftAloneIds }));
+    await waitFor(() => expect(mocks.authoring.tryOnSamples).toHaveBeenCalledTimes(1));
+    authoring({ trialProgress: 0 }); rerender();
+    authoring({ trialProgress: null, version, trials: ['a', 'b', 'c'].map(passed), remaining: ['a', 'b', 'c'].map(passed) }); rerender();
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await act(async () => { await result.current.applyToAll(); });
+    leftAloneIds = new Set(); rerender();
+    expect(result.current.committing).toBe(true);
+    expect(result.current.pressed).toEqual({ run: 164, total: 200 });
+  });
+
+  it('does not record the look when the run is not submitted', async () => {
+    mocks.submit.mockResolvedValue({ status: 'rejected', reason: 'no' });
+    const onLookUsed = vi.fn();
+    const { result } = await pressUse({ leftAloneIds: leftAlone, onLookUsed });
+    await waitFor(() => expect(mocks.submission).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.message).not.toBeNull());
+    expect(onLookUsed).not.toHaveBeenCalled();
+  });
+
+  it('starts no run and saves nothing when every photo is left alone', async () => {
+    const onStarted = vi.fn();
+    const { result } = await pressUse({ leftAloneIds: new Set(many), onStarted });
+    expect(result.current.runCount).toBe(0);
+    expect(result.current.message).toBe(ALL_PHOTOS_LEFT_ALONE);
+    expect(mocks.authoring.acceptSamples).not.toHaveBeenCalled();
+    expect(mocks.authoring.save).not.toHaveBeenCalled();
+    expect(mocks.submission).not.toHaveBeenCalled();
+    expect(onStarted).not.toHaveBeenCalled();
+  });
+
+  it('proposalRunIds keeps every photo when nothing is left alone', () => {
+    expect(proposalRunIds(many)).toBe(many);
+    expect(proposalRunIds(many, new Set())).toBe(many);
+    expect(proposalRunIds(['a', 'b', 'c'], new Set(['b']))).toEqual(['a', 'c']);
+  });
 });

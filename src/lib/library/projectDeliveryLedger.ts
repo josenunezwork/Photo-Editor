@@ -156,6 +156,35 @@ export function recordProjectDeliveryHeads(input: ProjectDeliveryHeadsInput): bo
   return storedLedger.write(records);
 }
 
+/**
+ * Stands in for a receipt id when a watched folder's kept files are the project's first delivery here.
+ * It names no export receipt, so nothing that looks receipts up by id finds one.
+ */
+export const WATCHED_FOLDER_DELIVERY_ID = 'watched-folder';
+
+export interface WatchedFolderDeliveryInput {
+  readonly projectId: string;
+  readonly projectCreatedAt: number;
+  /** The photos whose kept file a watched folder just wrote, at the head that was written. */
+  readonly refs: readonly LibraryDocumentRef[];
+  readonly at: number;
+}
+
+/**
+ * Files a watched folder writes are deliveries too: merges those photos' witnesses onto the project's
+ * delivered heads, as an export does, so they leave "changed since the last export". The project's
+ * last receipt id is kept; no receipt is made for the folder.
+ */
+export function recordWatchedFolderDelivery(input: WatchedFolderDeliveryInput): boolean {
+  const { projectId, projectCreatedAt, refs, at } = input;
+  if (refs.length === 0) return false;
+  const previous = readProjectDeliveryHeads(projectId, projectCreatedAt);
+  return recordProjectDeliveryHeads({
+    projectId, projectCreatedAt, receiptId: previous?.receiptId ?? WATCHED_FOLDER_DELIVERY_ID,
+    at: Math.max(at, previous?.at ?? 0), heads: captureDeliveryHeads(refs), delivered: refs.map(ref => ref.id),
+  });
+}
+
 /** Pure: compares the project's current photos with the heads last delivered. */
 export function diffProjectDeliveryState(
   documents: readonly LibraryDocumentRef[],

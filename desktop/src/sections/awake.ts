@@ -1,7 +1,8 @@
 // The `awake` section: keeps the app from being suspended (App Nap, system idle sleep) while a long
 // run or export works. A hold is one `powerSaveBlocker` of type `prevent-app-suspension`; the
 // renderer sees only a minted id. Release is idempotent, at most MAX_HOLDS are live, and every hold
-// is released when the app window closes and when the app quits.
+// is released when the app window closes and when the app quits. A live hold keeps the app alive
+// after its window closes: main hides the window instead (stayAlive.ts).
 
 import { randomBytes } from 'node:crypto';
 
@@ -68,6 +69,7 @@ export function createSection(_context: SectionContext, deps?: AwakeDeps): Deskt
       'awake.release': ({ id }) => release(id),
     },
     stop: releaseAll,
+    keepsAppAlive: () => (holds.size > 0 ? 'work' : null),
     // A hold taken and released through the real blocker leaves no live hold behind.
     smoke: () => {
       const taken = hold();

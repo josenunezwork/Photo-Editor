@@ -9,9 +9,10 @@ import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import { photoReplacementEpoch, readPhotoReplacement } from '@/lib/library/projectPhotoHead';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { readLeftAloneByLook, subscribeLeftAlone, withoutLeftAlone } from './catalogue-flow/lookScopeCoverage';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
-import { loadHolds, subscribeHolds } from './projectMethodReviewHolds';
+import { loadHoldsWithAsides, subscribeHolds } from './projectMethodReviewHolds';
 import {
   isProjectReviewWaitingPrioritized,
   projectNewLookPhotos,
@@ -24,6 +25,8 @@ import {
   type ProjectWaitingPair,
 } from './projectWaitingModel';
 import { useProjectFixedPhotoIds } from './useProjectPhotoLookStates';
+import { allNewSince, sinceFor, sinceWords } from './away/since';
+import { SINCE_COPY } from './away/sinceCopy';
 
 export interface ProjectWaitingInputs {
   readonly jobs?: readonly AutomationJobRecord[];
@@ -92,6 +95,8 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
   }>();
   const [dismissed, setDismissed] = useState<{ projectId: string; signature: string }>();
   const fixedPhotoIds = useProjectFixedPhotoIds(project);
+  const [leftAloneRevision, setLeftAloneRevision] = useState(0);
+  useEffect(() => subscribeLeftAlone(id => { if (id === project.id) setLeftAloneRevision(value => value + 1); }), [project.id]);
   useEffect(() => {
     if (!jobs.length) return;
     let current = true;
@@ -119,7 +124,8 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
     // Holds are saved by Review on this device; a held draft must not read as ready to keep.
     const holdsByJobId = new Map<string, ProjectWaitingHolds>();
     for (const id of itemsByJobId.keys()) {
-      const saved = loadHolds(project, id);
+      const targets = jobs.find(job => job.id === id)?.plan.projectMethod?.targets;
+      const saved = loadHoldsWithAsides(project, id, ordinal => targets?.[ordinal]?.documentRefId);
       if (saved.ok && saved.holds.size) holdsByJobId.set(id, saved.holds);
     }
     // A check the person settled (Use the original, Leave it out, a saved fix) is no longer waiting, as on its tile.
@@ -144,7 +150,9 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
     if (!canOfferNewPhotos || !looks?.length) return;
     let current = true;
     void (async () => {
-      const coverage = withoutFixedPhotos(await readProjectMethodCoverage(
+      const leftAlone = readLeftAloneByLook(project);
+      // Photos the person left alone under a look are not new for it, and never offered to it, until they bring them back.
+      const coverage = withoutLeftAlone(withoutFixedPhotos(await readProjectMethodCoverage(
         project,
         looks.map(look => ({
           methodId: look.methodId,
@@ -157,7 +165,7 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
             return cached ? Promise.resolve(cached) : automationJobsDatabase.listItems(id);
           },
         },
-      ), fixedPhotoIds);
+      ), fixedPhotoIds), await leftAlone);
       const { look, photoIds: rawPhotoIds } = projectNewLookPhotos(looks, coverage);
       const refsById = new Map(project.documents.map(ref => [ref.id, ref] as const));
       const arrivals = projectMethodArrivalPhotoIds(project.documents, jobs, look?.methodId);
@@ -166,6 +174,9 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
       const photoIds = arrivalIds.length > 0 || replacedOnlyMode ? arrivalIds : rawPhotoIds;
       if (!current) return;
       if (!photoIds.length) { setNewPhotos(undefined); return; }
+      // "14 new photos since Tuesday": only when every one of them arrived after the person left this project.
+      const away = arrivalIds.length ? sinceFor(project.id) : null;
+      const since = away && allNewSince(project.documents, photoIds, away) ? sinceWords(away.since, Date.now()) : null;
       const heads = new Map(project.documents.map(ref => [ref.id, [
         ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
         ref.revisionAtAdd ?? null,
@@ -175,13 +186,13 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
       ]]));
       const signature = await sha256Text(JSON.stringify([project.createdAt, [...photoIds].sort().map(id => [id, heads.get(id) ?? null])]));
       if (current) setNewPhotos({ project, looks, replacedOnly: replacedOnlyMode, waiting: {
-        label: (arrivalIds.length ? COPY.newPhotos : COPY.photosToTry)(photoIds.length, look?.name),
+        label: since ? SINCE_COPY.noLookYet(photoIds.length, since, look?.name) : (arrivalIds.length ? COPY.newPhotos : COPY.photosToTry)(photoIds.length, look?.name),
         destination: { kind: 'new-photos', methodId: look?.methodId, photoIds, signature, arrivals: arrivalIds.length > 0 },
       } });
     })().catch(() => { if (current) setNewPhotos(undefined); });
     return () => { current = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by jobsKey so inline [job] arrays do not re-trigger coverage reads.
-  }, [canOfferNewPhotos, fixedPhotoIds, jobsKey, looks, project, replacedOnlyMode, review, reviewReady]);
+  }, [canOfferNewPhotos, fixedPhotoIds, jobsKey, leftAloneRevision, looks, project, replacedOnlyMode, review, reviewReady]);
 
   const newWaiting = canOfferNewPhotos && newPhotos?.project === project && newPhotos.looks === looks
     && newPhotos.replacedOnly === replacedOnlyMode ? newPhotos.waiting : null;

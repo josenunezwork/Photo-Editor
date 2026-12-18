@@ -1,4 +1,4 @@
-/** Public names of the project record contracts (ADR draft-ps-contracts). Nothing outside tests calls them yet. */
+/** Public names of the project record (ADR 0294, 0298). The page loads this with `import()`. */
 
 // Key shape, validators and digest domains.
 export * from './recordPrimitives';
@@ -14,6 +14,10 @@ export * from './verifierResult';
 export * from './resultEvidence';
 // The append-only project record and its look counts.
 export * from './recordEvents';
+// The export rows: each file an export wrote, and its account.
+export * from './exportEvents';
+// Sent and spent rows for a group sent to the image engine.
+export * from './engineSendEvents';
 // Photo and run state machines, draft bytes and run limits.
 export * from './lookStates';
 // The spot-check sample.
@@ -22,3 +26,18 @@ export * from './sampleOrder';
 export * from './recordStores';
 // The only reader and writer of the seven stores.
 export * from './projectRecordDb';
+// One evidence row from a stored look receipt.
+export * from './lookEvidenceAdapter';
+// Catch-up of a look run into the record, and the full-size row.
+export * from './recorder';
+// Removal of a project's rows at its permanent delete.
+export * from './deleteProjectRecord';
+// The page's one record handle.
+export * from './projectRecordHandle';
+// Which results stand in the first row, and the look counter of one result.
+export * from './firstRowPolicy';
+export * from './lookCounter';
+// What the record says about repeated choices, and using and forgetting them.
+export * from './rememberLedger';
+export * from './applyRememberedFixes';
+export * from './forgetRememberedFix';

@@ -3,9 +3,9 @@ import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/job
 /**
  * Where each photo sits on the project grid once a look run has finished: the grid itself is the result. Photos that
  * need the person come first (in run order), then the ready ones, then everything else (kept, fixed, left out,
- * untouched). Ready photos keep the order the grid had (the person's sort) unless a measured difference is given, which
- * puts the most changed first; they are never re-sorted into run order, which shuffled the tiles on every run, set of
- * drafts and Keep while the sort still read "Added". Pure: the page builds the pinned row and the rest from it.
+ * untouched). Ready photos keep the order the grid had (the person's sort): they are never re-sorted into run order,
+ * which shuffled the tiles on every run, set of drafts and Keep while the sort still read "Added", and never by how much
+ * the run changed them. Pure: the page builds the pinned row and the rest from it.
  */
 export interface ResultGridOrderInput<T> {
   /** The photos as the grid would show them without a run (the current sort and filter). */
@@ -15,33 +15,18 @@ export interface ResultGridOrderInput<T> {
   readonly states: ReadonlyMap<string, ProjectPhotoResolvedLookState>;
   /** The photo's place in the run's target list; photos outside the run sort after those in it. */
   readonly runOrdinal: (id: string) => number | undefined;
-  /**
-   * How much the run changed each ready photo (higher is more). A photo with no entry has not been measured and
-   * counts as a small change.
-   */
-  readonly difference?: ReadonlyMap<string, number>;
-  /** A ready photo whose difference is below this is a small change. Defaults to `RESULT_SMALL_CHANGE`. */
-  readonly threshold?: number;
 }
 
 export interface ResultGridOrder<T> {
   /** Photos that need the person: a check, or a draft they held. */
   readonly pinned: readonly T[];
-  /** Ready photos, most changed first. */
+  /** Ready photos, in their given order. */
   readonly ready: readonly T[];
   /** Kept, fixed and left-out photos, and photos the run did not touch, in their given order. */
   readonly rest: readonly T[];
   /** `pinned`, `ready` and `rest` in one list, the order the grid shows. */
   readonly order: readonly T[];
-  /**
-   * Index in `order` of the first ready photo under the threshold, where "From here on, small changes" sits; null
-   * when every ready photo is a big change or every one is small (a divider at the top says nothing).
-   */
-  readonly dividerIndex: number | null;
 }
-
-/** A measured difference at or above this is a change worth looking at first; the measure's flags score above zero. */
-export const RESULT_SMALL_CHANGE = Number.EPSILON;
 
 const NEEDS_YOU: ReadonlySet<ProjectPhotoResolvedLookState> = new Set(['needs-check', 'held']);
 
@@ -51,7 +36,7 @@ export function resultNeedsYou(state: ProjectPhotoResolvedLookState | undefined)
 }
 
 export function resultGridOrder<T>(input: ResultGridOrderInput<T>): ResultGridOrder<T> {
-  const { photos, idOf, states, runOrdinal, difference, threshold = RESULT_SMALL_CHANGE } = input;
+  const { photos, idOf, states, runOrdinal } = input;
   const position = new Map<string, number>();
   for (const [index, photo] of photos.entries()) if (!position.has(idOf(photo))) position.set(idOf(photo), index);
   const byRun = (a: T, b: T) => {
@@ -67,12 +52,7 @@ export function resultGridOrder<T>(input: ResultGridOrderInput<T>): ResultGridOr
     else rest.push(photo);
   }
   pinned.sort(byRun);
-  const amount = (photo: T) => difference?.get(idOf(photo)) ?? 0;
-  // Stable: equal amounts (every photo, when nothing was measured) stay in the grid's own order.
-  ready.sort((a, b) => amount(b) - amount(a));
-  const firstSmall = ready.findIndex(photo => amount(photo) < threshold);
-  const dividerIndex = firstSmall > 0 ? pinned.length + firstSmall : null;
-  return { pinned, ready, rest, order: [...pinned, ...ready, ...rest], dividerIndex };
+  return { pinned, ready, rest, order: [...pinned, ...ready, ...rest] };
 }
 
 /** True when a finished run's results are on the grid: some photo is ready or waits on the person. */

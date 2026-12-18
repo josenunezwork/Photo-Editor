@@ -73,6 +73,10 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
   get: () => ({ phase: engine.phase }),
   subscribe: (listener: () => void) => { engine.listeners.add(listener); return () => engine.listeners.delete(listener); },
 } }));
+// Keep Passing reads the record's "Keep N" answer at the press; here every passing photo may join.
+vi.mock('@/lib/automation/project/keepJoin/keepJoin', () => ({
+  keepJoinOrdinals: async (_project: unknown, _jobId: string, ordinals: readonly number[]) => ordinals,
+}));
 const { ProjectMethodReview } = await import('./ProjectMethodReview');
 
 const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: ['a', 'b', 'c'].map(id => ({ id, title: `Photo ${id}`, width: 10, height: 10,
@@ -377,8 +381,8 @@ it.each(['card', 'keep-all', 'filtered-card'] as const)('explains a full-size re
   button.focus();
   fireEvent.click(button);
 
-  expect(keep).toHaveBeenCalledExactlyOnceWith('job', [2], expect.anything(), expect.any(Function),
-    entry === 'keep-all' ? 'ready-only' : 'card', expect.any(AbortSignal), expect.any(Function));
+  await waitFor(() => expect(keep).toHaveBeenCalledExactlyOnceWith('job', [2], expect.anything(), expect.any(Function),
+    entry === 'keep-all' ? 'ready-only' : 'card', expect.any(AbortSignal), expect.any(Function)));
   const status = document.querySelector('#method-review-keep-status[role="status"]')!;
   await waitFor(() => expect(status.textContent).toBe(COPY.singleKeepCheckFailed('Photo c', PROJECT_METHOD_MARK_REASONS.detachedInkIslands)));
   expect(document.activeElement).toBe(status);
@@ -730,6 +734,7 @@ it('keeps and undoes only the clicked card, and updates the pinned counts', asyn
   expect(within(ready).queryByText(COPY.undone)).toBeNull();
   expect((await undone.findByRole('button', { name: COPY.keep })).className).toBe(CARD_KEEP);
   fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(1) }));
+  await waitFor(() => expect(keep).toHaveBeenCalledTimes(2));
   expect(keep.mock.calls[1]!.slice(1)).toEqual([[0], expect.objectContaining({ ...ports, onStorageRefusal: expect.any(Function) }),
     expect.any(Function), 'ready-only', expect.any(AbortSignal), expect.any(Function)]);
   await footer.findByText(COPY.keptCount(1, 2));
@@ -2196,11 +2201,13 @@ it('opens only Ready rows, navigates Held Ready, and Escape leaves the parent Re
   expect(screen.getAllByRole('button', { name: INSPECT.inspect })).toHaveLength(2);
   fireEvent.click(within(first).getByRole('button', { name: INSPECT.inspect }));
   expect(await screen.findByRole('dialog', { name: INSPECT.title('Photo a') })).toBeTruthy();
-  expect(screen.getByRole('button', { name: INSPECT.previous })).toHaveProperty('disabled', true);
+  // At an end the control refuses the press but stays focusable, so the dialog's keys keep working after a click on it.
+  expect(screen.getByRole('button', { name: INSPECT.previous }).getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByRole('button', { name: INSPECT.previous })).toHaveProperty('disabled', false);
   expect(screen.queryByRole('button', { name: INSPECT.actual })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: INSPECT.next }));
   expect(screen.getByRole('dialog', { name: INSPECT.title('Photo c') })).toBeTruthy();
-  expect(screen.getByRole('button', { name: INSPECT.next })).toHaveProperty('disabled', true);
+  expect(screen.getByRole('button', { name: INSPECT.next }).getAttribute('aria-disabled')).toBe('true');
   fireEvent.keyDown(screen.getByRole('dialog', { name: INSPECT.title('Photo c') }), { key: 'j' });
   fireEvent.keyDown(screen.getByRole('dialog', { name: INSPECT.title('Photo c') }), { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog', { name: INSPECT.title('Photo c') })).toBeNull());
@@ -2391,7 +2398,7 @@ it('keeps the complete eligible set and full footer counts when most bodies are 
   expect(onExportKept.mock.calls[0]?.[0]).toEqual(['d']);
   expect(await reviewMoreItem(GROUP_COPY.exportReviewed)).toBeTruthy();
   fireEvent.click(footer.getByRole('button', { name: COPY.keepPassing(2) }));
-  expect(keep.mock.calls.map(([, ordinals]) => ordinals)).toEqual([[0, 2]]);
+  await waitFor(() => expect(keep.mock.calls.map(([, ordinals]) => ordinals)).toEqual([[0, 2]]));
 });
 
 it('J and K cross the near-set boundary and Tab reaches Keep', async () => {
@@ -2587,7 +2594,7 @@ it('pins only the selected cards during Keep and keeps a distant refusal without
   expect(mountedBodies()).toBe(1);
   expect(candidate.mock.calls).toEqual([['job', 0], ['job', 1]]);
   fireEvent.click(footer.getByRole('button', { name: COPY.keepPassing(2) }));
-  expect(keep.mock.calls[0]?.[1]).toEqual([0, 2]);
+  await waitFor(() => expect(keep.mock.calls[0]?.[1]).toEqual([0, 2]));
   for (const selected of [a!, c!]) expect(selected.querySelector('[data-project-method-card-body]')).toBeTruthy();
   expect(b!.querySelector('[data-project-method-card-body]')).toBeNull();
   expect(mountedBodies()).toBe(3);

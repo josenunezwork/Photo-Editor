@@ -643,7 +643,15 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The set controller imports these only when it sends a set to the engine or checks a set's areas.
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetEngineCanvas.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetInspectionRegions.ts' },
+  // The group engine's rule (approval, first pick, run order) runs only inside Ask's set; on its own it became an
+  // install-precached chunk that nothing precached reaches.
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/project/groupEngine/groupApproval.ts' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/project/groupEngine/groupFirstPick.ts' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/project/groupEngine/groupRun.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts' },
+  // The image-engine group in Ask: its driver, card and their words load with the set.
+  ...['GroupEngineCard.tsx', 'groupEngineCopy.ts', 'groupEngineFacts.ts', 'groupEngineSetPort.ts', 'useGroupEngineRun.ts']
+    .map(file => ({ chunk: 'agent-ask-set' as const, match: 'exact' as const, path: `src/ui/automation/agentRun/creative/partner/group-engine/${file}` as const })),
   // The set can offer a Look without loading its sample-review dialog or recipe builder, and the Look
   // dialog can read the mapping without loading set review.
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetToProjectLook.ts' },
@@ -1104,6 +1112,19 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-photo-prep', match: 'exact', path: 'src/lib/library/projectPhotoPrepScheduler.ts' },
   { chunk: 'project-photo-prep', match: 'exact', path: 'src/lib/library/projectPhotoPrepStore.ts' },
   { chunk: 'project-photo-prep', match: 'exact', path: 'src/lib/library/projectPhotoPrepClassical.ts' },
+  // The project's on-device record. The page and the hub reach it only through `import()`; inside the first-use
+  // project-methods root it would put that whole chunk on the hub's path.
+  // The two command-line cards under Project options; their menu copy stays with the page that reads it.
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/command-line/CommandLineCard.tsx' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/command-line/commandLineCopy.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/command-line/commandLineText.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/command-line-results/CommandLineResultsCard.tsx' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/command-line-results/commandLineResultsCopy.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/command-line-results/commandLineResultsText.ts' },
+  { chunk: 'project-record', match: 'prefix', path: 'src/lib/automation/project/record/' },
+  // Keep-join's record read, reached only by useKeepJoin's import() beside the record; its record-free half
+  // (keepJoinPick.ts) follows the page and Ask, which import it statically.
+  { chunk: 'project-record', match: 'exact', path: 'src/lib/automation/project/keepJoin/keepJoin.ts' },
   // Only the open look dialog reaches these. Unpinned, Rollup shares them with Ask command helpers in an install-precached
   // chunk that then statically imports the first-use project-method root.
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodUndoAll.ts' },
@@ -1115,7 +1136,21 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'CatalogueLookProposal.tsx', 'useCatalogueLookProposal.ts', 'useCatalogueLookChips.ts', 'catalogueLookChips.ts',
     'catalogueLookProposalSteps.ts', 'useProjectLookApply.ts', 'useProjectLookAuthoring.ts', 'catalogueKeepAllReady.ts',
     'lookProposalLayout.ts', 'catalogueLookPreviewCopy.ts', 'NeedYouRow.tsx', 'needYouGroups.ts', 'needYouCopy.ts', 'lookRequestRoute.ts',
+    // Details' run sections and the left-alone line: reached through `import()` or from files already in this chunk.
+    'RunDetails.tsx', 'runDetailsModel.ts', 'runDetailsCopy.ts', 'LeftAloneLine.tsx', 'leftAloneCopy.ts',
   ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/catalogue-flow/${file}` as const })),
+  // The first row, the look-through and Details' spot-check counts: reached through `import()` from the project page.
+  // The hooks, the walk order and the copy they share stay unpinned: the page imports them statically.
+  ...[
+    'FirstRow.tsx', 'ResultWalk.tsx', 'lookRecorder.ts', 'lookTimer.ts', 'walkRasters.ts', 'SpotCheckCounts.tsx', 'spotCheckTally.ts', 'spotCheckCopy.ts',
+  ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/first-row/${file}` as const })),
+  // Remember this, Forget, and the look-version notes: reached through `import()` from the project page or from
+  // files already in this chunk. The page's own hook (useRememberedChoices.ts) and the order helper stay unpinned.
+  { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/remember/' },
+  { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/look-versions/' },
+  // The need-you row's line about a group sent to the image engine.
+  ...['GroupEngineBoardLine.tsx', 'groupEngineBoardCopy.ts', 'useLastGroupSend.ts']
+    .map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/group-engine/${file}` as const })),
   // The catalogue check strip and the method live stage are its only readers.
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/SettleIn.tsx' },
   { chunk: 'catalogue-check', match: 'prefix', path: 'src/ui/projects/catalogue-check-lazy/' },
@@ -2034,6 +2069,7 @@ export function emittedChunkFileName(chunkName: string): string {
   const projectMethodsRoot = projectMethodsOnDemandChunkRoot(chunkName);
   if (projectMethodsRoot) return `${projectMethodsRoot}/[name]-[hash].js`;
   if (chunkName === 'project-photo-prep') return 'project-methods-lazy/[name]-[hash].js';
+  if (chunkName === 'project-record') return 'project-methods-lazy/[name]-[hash].js';
   // Brand Kits opens from the hub's button through `import()`; it is brand setup for project methods, not editing.
   if (chunkName === 'brand-kits') return 'project-methods-lazy/[name]-[hash].js';
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO

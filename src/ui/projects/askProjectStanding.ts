@@ -6,7 +6,8 @@ import type { ProjectWaiting } from './projectWaitingModel';
 /** The band's own next steps, as the project page runs them (same prompts, same refusals). */
 export interface AskProjectStandingActions {
   readonly onShowProposal?: () => void;
-  readonly onKeepReady?: (jobId: string) => void;
+  /** `count` is the number the step itself named; the page keeps no more than that. */
+  readonly onKeepReady?: (jobId: string, count?: number) => void;
   readonly onShowHeld?: (jobId?: string) => void;
   readonly onChangeLook?: () => void;
   readonly onExport?: () => void;
@@ -22,6 +23,8 @@ export interface AskProjectStandingLook {
   readonly summary: string;
   readonly settings: HandBuiltMethodSettings;
   readonly photoCount: number;
+  /** `photoCount` plus the photos the person left out of the look; the strip says "All" only when the two are equal. */
+  readonly photoTotal?: number;
   readonly ready: boolean;
   /** The strip's own "Use This Look on All N". */
   readonly apply: () => void;
@@ -71,7 +74,7 @@ export function publishAskProjectStandingPage(projectId: string, page: { readonl
 
 /** Publishes the suggested look on a project's page, or null once its strip has gone or has nothing settled to show. */
 export function publishAskProjectStandingLook(projectId: string, look: AskProjectStandingLook | null): void {
-  const key = look ? `${look.summary}\n${look.photoCount.toString()}\n${look.ready ? 'ready' : 'waiting'}` : null;
+  const key = look ? `${look.summary}\n${look.photoCount.toString()}\n${look.photoTotal?.toString() ?? ''}\n${look.ready ? 'ready' : 'waiting'}` : null;
   const slot = look ? slotFor(projectId) : slots.get(projectId);
   if (!slot || (slot.look?.key ?? null) === key) return;
   slot.look = look && key !== null ? { key, look } : null;
@@ -98,7 +101,7 @@ export function useAskProjectStanding(projectId: string | null): AskProjectStand
  * its words and its primary; the rest are the inputs Ask's own steps count from.
  */
 export function askProjectStandingKey(band: CatalogueStageInputs, stage: CatalogueStage): string {
-  return JSON.stringify([stage, band.photoCount, band.withLook, band.canChooseLook, band.canKeepReady ?? null,
+  return JSON.stringify([stage, band.photoCount, band.withLook, band.exportCount ?? null, band.canChooseLook, band.canKeepReady ?? null,
     band.waiting ?? null, band.secondaryWaiting ?? null]);
 }
 
@@ -115,7 +118,7 @@ export function useProvideAskProjectStanding(projectId: string, band: CatalogueS
     const now = () => latest.current.actions;
     publishAskProjectStandingPage(projectId, { key, band: latest.current.band, actions: {
       onShowProposal: () => now().onShowProposal?.(),
-      onKeepReady: jobId => now().onKeepReady?.(jobId),
+      onKeepReady: (jobId, count) => now().onKeepReady?.(jobId, count),
       onShowHeld: jobId => now().onShowHeld?.(jobId),
       onChangeLook: () => now().onChangeLook?.(),
       onExport: () => now().onExport?.(),

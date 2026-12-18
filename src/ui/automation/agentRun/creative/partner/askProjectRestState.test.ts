@@ -63,6 +63,23 @@ describe('askProjectRestState', () => {
     }
   });
 
+  it('offers the strip\'s own words: the count the look runs on, and All only when no photo is left alone', () => {
+    const band: CatalogueStageInputs = { ...baseBand, proposal: 'showing' };
+    const some = askProjectRestState({ band, lookOnPage: { summary: 'White · Square · Roomy framing', settings: defaultSettings, photoCount: 164 } });
+    expect(some.steps).toEqual([{ kind: 'apply-look', label: 'Use This Look on 164', count: 164, primary: true }]);
+    expect(some.lookRow).toMatchObject({ primaryLabel: 'Use This Look on 164', photoCount: 164 });
+    const all = askProjectRestState({ band, lookOnPage: { summary: 'White · Square · Roomy framing', settings: defaultSettings, photoCount: 200 } });
+    expect(all.steps).toEqual([{ kind: 'apply-look', label: 'Use This Look on All 200', count: 200, primary: true }]);
+    // The strip's own total wins over the band's: a project can hold photos a look cannot run on yet.
+    const strip = askProjectRestState({ band, lookOnPage: { summary: 'White · Square · Roomy framing', settings: defaultSettings, photoCount: 194, photoTotal: 194 } });
+    expect(strip.lookRow?.primaryLabel).toBe('Use This Look on All 194');
+    const stripSome = askProjectRestState({ band, lookOnPage: { summary: 'White · Square · Roomy framing', settings: defaultSettings, photoCount: 158, photoTotal: 194 } });
+    expect(stripSome.lookRow?.primaryLabel).toBe('Use This Look on 158');
+    // No count from the page means the whole project, as before.
+    const whole = askProjectRestState({ band, lookOnPage: { summary: 'White · Square · Roomy framing', settings: defaultSettings } });
+    expect(whole.lookRow?.primaryLabel).toBe('Use This Look on All 200');
+  });
+
   it('adapts look-change chips when the look already uses light grey, max margin, soft shadow, and Square 2000', () => {
     const tweaked: HandBuiltMethodSettings = {
       ...defaultSettings,
@@ -135,6 +152,22 @@ describe('askProjectRestState', () => {
       { kind: 'show-held', label: 'Show the 8', count: 8, jobId: 'run-2', primary: false },
       { kind: 'change-look', label: 'Change the look…', primary: false },
     ]);
+  });
+
+  it('agrees with the band while drafts are measured at full size: no Keep at 0 measured, the band\'s Keep after', () => {
+    const waiting: ProjectWaiting = { label: '156 ready to keep', readyCount: 156, destination: { kind: 'review', jobId: 'run-3', section: 'ready' } };
+    const at = (measured: number) => {
+      const band: CatalogueStageInputs = { ...baseBand, waiting, run: { ready: 156, held: 0, stopping: false, measured } };
+      return { band: catalogueStage(band), ask: askProjectRestState({ band }) };
+    };
+    const none = at(0);
+    expect(none.band.primary).toBeUndefined();
+    expect(none.ask.steps.some(step => step.kind === 'keep-ready')).toBe(false);
+    expect(none.ask.sentence).toBe(none.band.headline);
+    const some = at(91);
+    expect(some.band.primary).toMatchObject({ kind: 'keep-ready', count: 91 });
+    expect(some.ask.steps[0]).toEqual({ kind: 'keep-ready', label: 'Keep 91', count: 91, jobId: 'run-3', primary: true });
+    expect(some.ask.sentence).toBe(some.band.headline);
   });
 
   it('checking stage (only held photos waiting) offers Show the N and Change the look…', () => {
@@ -225,5 +258,28 @@ describe('askProjectRestState', () => {
     expect(state.steps.some(step => step.kind === 'keep-ready')).toBe(false);
     expect(state.lookRow).toBeNull();
     expect(state.lookChanges).toEqual([]);
+  });
+
+  describe('Keep counts the band\'s Keep, from the same stage', () => {
+    // The 42-photo board after Keep Own Size: 29 ready on the page, of which 27 may join Keep N; a spot check was changed.
+    const waiting: ProjectWaiting = { label: '29 ready to keep', readyCount: 29, destination: { kind: 'review', jobId: 'run-9', section: 'ready' } };
+    const board = { ...baseBand, photoCount: 42, waiting, needYou: 10, setAside: 1 };
+    const keepStep = (band: CatalogueStageInputs) => askProjectRestState({ band }).steps.find(step => step.kind === 'keep-ready');
+    it('names Keep 27 beside Look Through the Rest, as the band does, and says 29 ready', () => {
+      const band = { ...board, lookFirst: true, run: { ready: 29, held: 10, stopping: false, measured: 29, keepable: 27 } };
+      expect(catalogueStage(band).primary).toMatchObject({ kind: 'look-through', keep: { count: 27 } });
+      expect(keepStep(band)).toMatchObject({ count: 27, label: 'Keep 27', jobId: 'run-9' });
+      expect(askProjectRestState({ band }).sentence).toContain('29 ready');
+    });
+    it('offers no Keep when the band offers none: the ready ones all wait for a spot check', () => {
+      const band = { ...board, run: { ready: 2, held: 10, stopping: false, measured: 2, keepable: 0 } };
+      expect(catalogueStage(band).primary).toBeUndefined();
+      expect(keepStep(band)).toBeUndefined();
+    });
+    it('names the band\'s capped count when Keep leads', () => {
+      const band = { ...board, run: { ready: 29, held: 10, stopping: false, measured: 29, keepable: 27 } };
+      expect(keepStep(band)).toMatchObject({ count: 27, label: 'Keep 27' });
+      expect(askProjectRestState({ band }).sentence).toContain('29 ready');
+    });
   });
 });

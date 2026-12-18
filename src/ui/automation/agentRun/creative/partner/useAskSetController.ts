@@ -1631,7 +1631,8 @@ export function useAskSetController(options: {
     try { return await action(); } finally { release(); }
   }, []);
 
-  const startEngine = useCallback(async (consentKey: string) => {
+  // `onlyTileIds`: the group driver's batch; a tile queued after its check (a Retry click) is not sent under its approval.
+  const startEngine = useCallback(async (consentKey: string, onlyTileIds?: ReadonlySet<string>) => {
     const actions = actionsRef.current;
     const setup = generalImageSessionSetup.get();
     const confirmedStatus = generalImageConnection.get().worker;
@@ -1639,7 +1640,7 @@ export function useAskSetController(options: {
     // A photo whose engine task is still open (asking a question) keeps that task; only photos without one start.
     if (refuseWhileBusy()) return;
     const targets = tilesRef.current.filter(tile => tile.status === 'needs-engine' && !tile.skipped
-      && !internalMapRef.current.get(tile.id)?.engineController);
+      && !internalMapRef.current.get(tile.id)?.engineController && (!onlyTileIds || onlyTileIds.has(tile.id)));
     const words = intent ? askSetEngineWords(intent, targets) : null;
     // A finished run may leave its drafts' tasks open; a new run (Retry, Send to Engine) starts beside them.
     if (!actions?.generalImage || !words || engineRunActiveRef.current || !setup || !confirmedStatus || !targets.length

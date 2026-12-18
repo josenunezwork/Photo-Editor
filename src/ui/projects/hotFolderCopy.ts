@@ -6,7 +6,7 @@ export const HOT_FOLDER_COPY = {
   launch: 'Watch Folder…',
   launchWatching: 'Watching Folder',
   title: 'Watch a folder',
-  intro: 'New photos dropped into the folder are added to this project and get the Look. Kept results are saved into a folder inside it. Originals are never changed.',
+  intro: 'New photos dropped into the folder are added to this project. Kept results are saved into a folder inside it. Originals are never changed.',
   chooseFolder: 'Choose Folder…',
   changeFolder: 'Change…',
   noFolder: 'No folder chosen',
@@ -22,8 +22,7 @@ export const HOT_FOLDER_COPY = {
   pause: 'Pause',
   resume: 'Resume',
   stop: 'Stop Watching',
-  watching: (folder: string, look: string) => `Watching “${folder}” for new photos. They get “${look}”.`,
-  /** While saved Looks load, or when the running Look is no longer saved: never a raw id. */
+  /** Without the person's tick, while saved Looks load, or when the running Look is no longer saved: never a raw id. */
   watchingNoLook: (folder: string) => `Watching “${folder}” for new photos.`,
   counts: (queued: number, done: number, failed: number) => [
     `${queued} waiting`, `${done} saved`, ...(failed > 0 ? [`${failed} could not be added`] : []),

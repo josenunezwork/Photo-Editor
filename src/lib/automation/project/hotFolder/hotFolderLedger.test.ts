@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   emptyHotFolderLedger,
   HotFolderLedgerDamagedError,
+  hotFolderEarlierKey,
+  hotFolderSourcePath,
   isHotFolderOwnOutput,
   isNewToHotFolderLedger,
   parseHotFolderLedger,
@@ -57,5 +59,19 @@ describe('hot folder ledger', () => {
     const ledger = withHotFolderLedgerEntry(emptyHotFolderLedger(), 'a.jpg', { size: 3, modified: 10, state: 'done', output: 'o/a.png', updatedAt: 1 });
     expect(isHotFolderOwnOutput(ledger, 'o/a.png')).toBe(true);
     expect(isHotFolderOwnOutput(ledger, 'o/b.png')).toBe(false);
+  });
+
+  it('an earlier photo\'s second key names its watched file, and a version-1 ledger with it still parses', () => {
+    const key = hotFolderEarlierKey('b/a.jpg', 'doc1')!;
+    expect(key).toBe('b/a.jpg:doc1');
+    const earlier = { size: 3, modified: 10, state: 'queued' as const, documentId: 'doc1', head: 'h', submitted: true as const, updatedAt: 1 };
+    const newer = { size: 4, modified: 11, state: 'queued' as const, documentId: 'doc2', head: 'h', updatedAt: 2 };
+    let ledger = withHotFolderLedgerEntry(emptyHotFolderLedger(), 'b/a.jpg', newer);
+    ledger = withHotFolderLedgerEntry(ledger, key, earlier);
+    expect(hotFolderSourcePath(key, earlier)).toBe('b/a.jpg');
+    expect(hotFolderSourcePath('b/a.jpg', newer)).toBe('b/a.jpg');
+    expect(parseHotFolderLedger(serializeHotFolderLedger(ledger))).toEqual(ledger);
+    expect(isNewToHotFolderLedger(ledger, 'b/a.jpg', 4, 11)).toBe(false);
+    expect(hotFolderEarlierKey('x'.repeat(1020), 'doc1')).toBeNull();
   });
 });

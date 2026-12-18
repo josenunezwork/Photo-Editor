@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase, type AutomationJobControlAction } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
-  type ProjectMethodKeepRefusal, type ProjectMethodKeepSelection, type ProjectMethodUndoOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
+  type ProjectMethodKeepRefusal, type ProjectMethodKeepSelection, type ProjectMethodStaleLookReason, type ProjectMethodUndoOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { methodCapabilityBindingsSuperseded, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { markProjectMethodTiming, measureProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
 import { projectMethodRunRestIds } from './projectMethodRunRest';
@@ -77,7 +77,8 @@ import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './Pr
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { unusualReadyOrdinals } from './projectMethodReadyLens';
 import { PROJECT_METHOD_REVIEW_KEYS_COPY as KEYS_COPY } from './projectMethodReviewKeysCopy';
-import { loadHolds, pruneHolds, setHold } from '@/ui/projects/projectMethodReviewHolds';
+import { loadHoldsWithAsides, pruneHolds, setHold } from '@/ui/projects/projectMethodReviewHolds';
+import { useKeepJoin } from '@/ui/projects/keep-join/useKeepJoin';
 import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
 import { useProjectMethodRunWorkerStatus } from './projectMethodSlowPhoto';
 import { useProjectMethodReviewSeen } from './projectMethodReviewSeen';
@@ -86,7 +87,7 @@ import { useRovingResultSection } from './useRovingResultSection';
 import { ProjectMethodReviewShortcuts } from './ProjectMethodReviewShortcuts';
 import { ProjectMethodReviewMoreMenu, REVIEW_SEGMENT, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
 import { Tooltip } from '@/ui/primitives/Tooltip';
-import { contextPreselectMoreItem, ProjectMethodContextSuggestions, useContextPreselect } from './ProjectMethodContextSuggestions';
+import { resolveAndRecordChoice } from '@/ui/projects/remember/catalogueResolveGroup';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Module Constants and Props — Constants, digests, and the props contract shared by the review surface.
@@ -300,7 +301,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const [rawRows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
   const loadedRows = useRef<{ rows: readonly ProjectMethodResultRow[]; targets: typeof targets } | null>(null);
   const [holds, setHolds] = useState(() => {
-    const saved = loadHolds(project, jobId);
+    const saved = loadHoldsWithAsides(project, jobId, ordinal => targets?.[ordinal]?.documentRefId);
     return { documents: saved.ok ? saved.holds : new Map<number, string>(), unreadable: !saved.ok };
   });
   const [unsavedHolds, setUnsavedHolds] = useState<ReadonlySet<number>>(() => new Set());
@@ -399,6 +400,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const [inspectorRasters, setInspectorRasters] = useState<ProjectMethodReviewRasters | null>(null);
   const stopUndoAll = useRef(false);
   const [keepSummary, setKeepSummary] = useState<KeepSummary | null>(null);
+  /** A Keep refused a draft because the saved look changed since the run: Review offers the newest look as the way back. */
+  const [earlierLookRefused, setEarlierLookRefused] = useState(false);
   // The photos of the last Undo All, and those it left kept; counts are read from the rows so they stay true afterwards.
   const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number>; stopped?: boolean } | null>(null);
   const undoAllSummaryFocus = useRef<HTMLParagraphElement>(null);
@@ -520,6 +523,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     if (terminal && initialSection === 'stopped') setSectionTarget(element);
   }, [initialSection, setSectionTarget, terminal]);
   const focusedSection = useRef(false);
+  // Keep Passing's record read is in flight: a second press waits for it.
+  const joiningKeep = useRef(false);
+  // The record's "Keep N" answer as the page keeps it up to date: each new answer makes Keep Passing read its count again.
+  const keepJoinRead = useKeepJoin(project, jobId);
   const rows = useMemo(() => deriveProjectMethodRowFreshness(rawRows, project, scope), [rawRows, project, scope]);
   const held = useMemo(() => new Set(rows.flatMap(row => row.state === 'changed'
     && targets?.[row.ordinal]?.documentRefId === row.documentRefId
@@ -1011,10 +1018,16 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       };
       const storageDetails = new Map<number, string>();
       const onStorageRefusal = (ordinal: number, message: string) => { storageDetails.set(ordinal, message); };
+      // Why each draft made with an earlier look was refused: an earlier version of the look and an earlier version of
+      // the editor have different ways back, so each card names its own.
+      const staleReasons = new Map<number, ProjectMethodStaleLookReason>();
+      const onStaleLook = (ordinal: number, reason: ProjectMethodStaleLookReason) => { staleReasons.set(ordinal, reason); };
       const outcomes = ordinals.length > 1
         ? await measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
-          ports => keepProjectMethodResults(jobId, ordinals, { ...ports, reviewRasters: rasters, onStorageRefusal }, onResult, mode, signal, onProgress), () => warmKeep.current?.take()))
-        : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), reviewRasters: rasters, onStorageRefusal }, onResult, mode, signal, onProgress);
+          ports => keepProjectMethodResults(jobId, ordinals, { ...ports, reviewRasters: rasters, onStorageRefusal, onStaleLook }, onResult, mode, signal, onProgress), () => warmKeep.current?.take()))
+        : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), reviewRasters: rasters, onStorageRefusal, onStaleLook }, onResult, mode, signal, onProgress);
+      const earlierLook = (ordinal: number, outcome: ProjectMethodKeepOutcome | undefined) => outcome === 'stale-look' && staleReasons.get(ordinal) === 'look-changed';
+      if (outcomes.some((outcome, index) => earlierLook(ordinals[index]!, outcome))) setEarlierLookRefused(true);
       keptSingle = outcomes[0] === 'kept' || outcomes[0] === 'already-kept';
       if (keepFocus.current) keepFocus.current.kept = keptSingle;
       const singleFullSizeFailure = ordinals.length === 1 && outcomes[0] === 'full-size-check-failed';
@@ -1035,7 +1048,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           if (outcome === undefined) continue;
           if (!row || outcome === 'kept') next.delete(ordinal);
           else if (outcome === 'already-kept') next.set(ordinal, { text: COPY.keepOutcome[outcome], state: 'kept' });
-          else next.set(ordinal, { text: COPY.keepOutcome[outcome], storageDetail: storageDetails.get(ordinal), state: row.state, undoneOperationId: row.undoneOperationId });
+          else next.set(ordinal, { text: earlierLook(ordinal, outcome) ? COPY.keptWithEarlierLookOne : COPY.keepOutcome[outcome],
+            storageDetail: storageDetails.get(ordinal), state: row.state, undoneOperationId: row.undoneOperationId });
         }
         return next;
       });
@@ -1165,17 +1179,30 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     groupResolveAbort.current = controller;
     setGroupResolveNotice(null);
     setActivity({ kind: 'group-resolve', override, done: 0, total: ordinals.length });
+    const readSource = (proj: LibraryProject, id: string) => readProjectMethodSource(proj, id, { ensureReadPermission });
+    const onProgress = (done: number, total: number) => setActivity({ kind: 'group-resolve', override, done, total });
     try {
+      if (override === 'keep-size' || override === 'smaller-result') {
+        // A plain choice is the person's: it reaches the project record for the photos it made a draft for.
+        const outcome = await resolveAndRecordChoice({ project, jobId, choice: override, ordinals, rows, signal: controller.signal, onProgress }, {
+          resolve: resolveNeedCheckGroupInReview, database: automationJobsDatabase, readSource, subjectEvidence: browserProjectMethodSubjectEvidence,
+          listItems: id => automationJobsDatabase.listItems(id), refresh: () => Promise.resolve(),
+        });
+        if (!controller.signal.aborted) {
+          setGroupResolveNotice({ override, promoted: outcome.promoted.length, total: outcome.requested, saveState: 'idle' });
+        }
+        return;
+      }
       const outcome = await resolveNeedCheckGroupInReview({
         jobId,
         ordinals,
         override,
         project,
         database: automationJobsDatabase,
-        readSource: (proj, id) => readProjectMethodSource(proj, id, { ensureReadPermission }),
+        readSource,
         subjectEvidence: browserProjectMethodSubjectEvidence,
         signal: controller.signal,
-        onProgress: (done, total) => setActivity({ kind: 'group-resolve', override, done, total }),
+        onProgress,
       });
       if (!controller.signal.aborted) {
         setGroupResolveNotice({ override, promoted: outcome.promoted, total: outcome.total, saveState: 'idle' });
@@ -1377,6 +1404,22 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const row = rows.find(candidate => candidate.ordinal === activeInspectorOrdinal);
     if (row) lastInspectorRefId.current = row.documentRefId;
   }, [activeInspectorOrdinal, markReadySeen, rows]);
+  // Keep All Ready names the count it would keep: the passing results not held that the record lets join, by the same
+  // read the press makes (which reads again, so a later change still wins). Until this read answers, it names the unheld.
+  const unheldPassingKey = passing.filter(ordinal => !held.has(ordinal)).join(',');
+  const joinReadKey = `${jobId}|${unheldPassingKey}|${seenReady.size.toString()}`;
+  const [joinablePassing, setJoinablePassing] = useState<{ readonly key: string; readonly count: number } | null>(null);
+  useEffect(() => {
+    let current = true;
+    const ordinals = unheldPassingKey ? unheldPassingKey.split(',').map(Number) : [];
+    void import('@/lib/automation/project/keepJoin/keepJoin')
+      .then(({ keepJoinOrdinals }) => keepJoinOrdinals({ id: project.id, createdAt: project.createdAt }, jobId, ordinals))
+      .then(joined => { if (current) setJoinablePassing({ key: joinReadKey, count: joined.length }); }, () => undefined);
+    return () => { current = false; };
+    // `keepJoinRead` changes when the record answers again (a set-aside or Keep on the page): read the count again then.
+  }, [jobId, joinReadKey, keepJoinRead, project.createdAt, project.id, unheldPassingKey]);
+  const keepPassingCount = joinablePassing?.key === joinReadKey ? joinablePassing.count
+    : unheldPassingKey ? unheldPassingKey.split(',').length : 0;
   const enabledLatestCapabilityIds = useMemo(() => {
     if (!latestSavedArtifact) return undefined;
     const caps = latestSavedArtifact.capabilities ?? [];
@@ -1434,7 +1477,6 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const deliveryTerminal = job?.status === 'succeeded' || job?.status === 'failed' || job?.status === 'cancelled';
   const partition = splitNeedCheckDecisions(allChecks, groupDecisions.read, { project, scope, terminal: deliveryTerminal && terminal });
   const checks = partition.unresolved;
-  const preselect = useContextPreselect(project.id, jobId, checks);
   // Free… shows wherever the screen says prepared results filled the room: a storage-full group or a run paused for it.
   const storageHeld = job?.methodHold?.kind === 'storage-full' && (paused || resumeStopped);
   const storageRelease = useProjectMethodStorageRelease(automationJobsDatabase, project.id,
@@ -1495,14 +1537,21 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const awaitingBulkCapacity = changed.some(ordinal => !held.has(ordinal) && awaitingCapacity(ordinal));
   const keepAllReady = (owner: HTMLButtonElement) => {
     // Another tab can finish saving a Hold after this Review computed its bulk selection.
-    const saved = loadHolds(project, jobId);
+    const saved = loadHoldsWithAsides(project, jobId, ordinal => targets?.[ordinal]?.documentRefId);
     setHolds(current => current.unreadable === !saved.ok ? current : { ...current, unreadable: !saved.ok });
     if (!saved.ok) return;
     const unheld = passing.filter(ordinal => {
       const documentRefId = targets?.[ordinal]?.documentRefId;
       return !held.has(ordinal) && (!documentRefId || saved.holds.get(ordinal) !== documentRefId);
     });
-    void keep(unheld, 'ready-only', owner);
+    // The "Keep N" rule, read from the record at the press: a result set aside, or one nobody looked at where the
+    // record asks for a look, stays out. A record that cannot answer keeps as before. One read at a time.
+    if (joiningKeep.current) return;
+    joiningKeep.current = true;
+    void import('@/lib/automation/project/keepJoin/keepJoin')
+      .then(({ keepJoinOrdinals }) => keepJoinOrdinals(project, jobId, unheld))
+      .then(joined => { joiningKeep.current = false; return keep(joined, 'ready-only', owner); },
+        () => { joiningKeep.current = false; });
   };
   const heldIds = [...new Set(
     rows.filter(row => row.state === 'changed' && held.has(row.ordinal)
@@ -1676,7 +1725,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   };
   const holdDiffering = (ordinals: readonly number[]) => {
     // Another tab can finish saving a Hold after this Review ranked the section, as Keep All Ready re-reads.
-    const saved = loadHolds(project, jobId);
+    const saved = loadHoldsWithAsides(project, jobId, ordinal => targets?.[ordinal]?.documentRefId);
     setHolds(current => current.unreadable === !saved.ok ? current : { ...current, unreadable: !saved.ok });
     if (!saved.ok) return;
     for (const ordinal of ordinals) {
@@ -1885,7 +1934,6 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       hook: { 'data-project-method-show-all': 'true' }, onSelect: () => setShowOnly(null) }] : []),
     ...(runRestIds.length ? [{ key: 'run-rest', label: REVIEW_COPY.runRest(runRestIds.length), help: REVIEW_COPY.runRestHelp, disabled: busy, disabledReason,
       hook: { 'data-project-method-run-rest-item': 'true' }, onSelect: () => onRunRest?.(runRestIds) }] : []),
-    ...(terminal && preselect.offered ? [{ ...contextPreselectMoreItem(preselect, busy), disabledReason }] : []),
     ...(allowRerun && terminal && !staleLook && onChangeSettings ? [{ key: 'rerun', label: COPY.changeSettings, help: COPY.changeSettingsHelp, disabled: busy, disabledReason,
       hook: { 'data-project-method-change-settings': 'true' }, onSelect: onChangeSettings }] : []),
   ];
@@ -2003,6 +2051,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         <p className="text-[12px] text-secondary">{COPY.retryUnavailable}</p>
       ) : null}
     </div> : null}
+    {earlierLookRefused && !staleLook ? <div className="flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2"
+      data-project-method-earlier-look="true">
+      <p className="text-[12px] text-secondary" role="status">{COPY.earlierLookBanner}</p>
+      {allowRerun && onApplyUpdatedLook ? <button className={PRIMARY} disabled={busy} onClick={onApplyUpdatedLook} type="button">
+        {COPY.applyUpdatedLook}</button> : null}
+    </div> : null}
     {terminal && !actions && (changed.length > 0 || kept > 0) ? <p className="text-[12px] text-secondary">{COPY.keepUnavailable}</p> : null}
     {undoAllSummary ? <div className="scroll-mt-16 flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2" data-project-method-undo-all-summary="true">
         <p className="focus-ring scroll-mt-12 rounded text-[12px] tabular-nums text-primary" ref={undoAllSummaryFocus} role="status" tabIndex={-1}>{COPY.undoAllSummary(putBackCount, undoAllSummary.ordinals.length - putBackCount)}</p>
@@ -2021,8 +2075,6 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>
         {checks.length > 0 ? COPY.checksSection(checks.length) : GROUP_DECISION_COPY.decisionsSection}
       </h4>
-      <ProjectMethodContextSuggestions busy={busy} jobId={jobId} lookId={job?.plan.recipeId} onResolve={(override, ordinals) => void resolveGroup(override, ordinals)}
-        project={project} rows={checks} switchOn={preselect.on} terminal={terminal} />
       <ProjectMethodNeedCheckGroups
         busy={busy}
         connected={connected}
@@ -2156,9 +2208,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         </button>
         {showKeepAllReady ? (() => {
           const keepAll = <button aria-describedby={unseenPassing.length > 0 ? 'method-review-unseen-status' : undefined} className={PRIMARY}
-            disabled={busy || bandKeeping !== null || checkingLookVersion || passing.length === 0 || awaitingBulkCapacity}
+            disabled={busy || bandKeeping !== null || checkingLookVersion || keepPassingCount === 0 || awaitingBulkCapacity}
             onClick={event => keepAllReady(event.currentTarget)} type="button">
-            {bandKeeping && !busy ? CATALOGUE_BAND_COPY.keeping(bandKeeping.done, bandKeeping.total) : COPY.keepPassing(passing.length)}
+            {bandKeeping && !busy ? CATALOGUE_BAND_COPY.keeping(bandKeeping.done, bandKeeping.total) : COPY.keepPassing(keepPassingCount)}
           </button>;
           return unseenPassing.length > 0 ? <Tooltip content={REVIEW_COPY.notYetSeen(unseenPassing.length)} side="top">{keepAll}</Tooltip> : keepAll;
         })() : showKeepAgain ? <button className={PRIMARY} disabled={busy || checkingLookVersion}

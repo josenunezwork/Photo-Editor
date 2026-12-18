@@ -10,6 +10,7 @@ export const PROJECT_METHOD_AUTO_RESUME_REFUSAL_COPY: Readonly<Record<AutoResume
   'no-progress': 'It didn’t continue on its own because the last restarts prepared no photos.',
   'sources-need-access': 'It didn’t continue on its own because some photos need access again.',
   'control-pending': 'It didn’t continue on its own because a Pause or Cancel was waiting.',
+  'stopped-by-quit': 'It didn’t continue on its own because the app was quit while it was working.',
 });
 
 /** The coordinator's own reader and continued note, passed in so this screen loads the coordinator only when it needs it. */

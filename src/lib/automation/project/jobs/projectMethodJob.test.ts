@@ -671,6 +671,7 @@ it('version pruning never deletes a version referenced by a staged job or a kept
   const { methodSampleWitness } = await import('@/lib/automation/generalImage/methodSampleProof');
   const { readReferencedProjectMethodDigests } = await import('./projectMethodCoverage');
   const { saveProvenProjectMethod } = await import('@/ui/projects/project-methods-lazy/projectMethodFlow');
+  const { GENERAL_IMAGE_METHOD_LIMITS } = await import('@/lib/automation/generalImage/methodTypes');
 
   vi.stubGlobal('indexedDB', new IDBFactory());
   const s = await setup();
@@ -681,6 +682,14 @@ it('version pruning never deletes a version referenced by a staged job or a kept
   const v1Sample = await sampleTestProof(v1);
   expect(await saveProvenProjectMethod(s.project.id, v1Sample.context, v1Sample.proof, { jobsDatabase: s.database })).toBe('saved');
 
+  // Run v1 job and Keep photo 0 so v1 is needed for Undo! Kept while v1 is the saved look: a later version refuses it.
+  await s.coordinator.runNext();
+  expect(await keepProjectMethodResults('method-job', [0], {
+    database: s.database,
+    ...s.publication,
+    currentLookVersion: async () => v1,
+  })).toEqual(['kept']);
+
   const v2 = (await editMethodVersion(v1, [v1], { parameters: { margin: 0.11 } }))!;
   const v2Sample = await sampleTestProof(v2);
   expect(await saveProvenProjectMethod(s.project.id, v2Sample.context, v2Sample.proof, { jobsDatabase: s.database })).toBe('saved');
@@ -689,13 +698,22 @@ it('version pruning never deletes a version referenced by a staged job or a kept
   const v3Sample = await sampleTestProof(v3);
   expect(await saveProvenProjectMethod(s.project.id, v3Sample.context, v3Sample.proof, { jobsDatabase: s.database })).toBe('saved');
 
-  // Run v1 job and Keep photo 0 so v1 is needed for Undo!
-  await s.coordinator.runNext();
-  expect(await keepProjectMethodResults('method-job', [0], {
-    database: s.database,
-    ...s.publication,
-    currentLookVersion: async () => v3,
-  })).toEqual(['kept']);
+  // Fill the look to its version limit; the versions after v2 are held by unfinished runs below, so only v1 and v2
+  // decide what may be dropped.
+  const saved = [v1, v2, v3];
+  while (saved.length < GENERAL_IMAGE_METHOD_LIMITS.projectVersions) {
+    const next = (await editMethodVersion(saved.at(-1)!, saved, { parameters: { margin: 0.118 + saved.length * 0.001 } }))!;
+    const nextSample = await sampleTestProof(next);
+    expect(await saveProvenProjectMethod(s.project.id, nextSample.context, nextSample.proof, { jobsDatabase: s.database })).toBe('saved');
+    saved.push(next);
+  }
+  const newest = saved.at(-1)!;
+  const methodJob = async () => (await s.database.load('method-job')).job!;
+  const heldByRuns = async () => Promise.all(saved.slice(2, -1).map(async (version, index) => {
+    const job = structuredClone(await methodJob());
+    return { ...job, id: `held-${index}`, status: 'running' as const,
+      plan: { ...job.plan, projectMethod: { ...job.plan.projectMethod!, versionJson: JSON.stringify(version) } } } as typeof job;
+  }));
 
   // Stage a v2 job (unkept Ready candidate) so v2 is ALSO referenced!
   const witness1 = (await methodSampleWitness(s.sources[1]!.identity, s.sources[1]!))!;
@@ -714,22 +732,28 @@ it('version pruning never deletes a version referenced by a staged job or a kept
   const referencedBoth = await readReferencedProjectMethodDigests(s.project.id, v1.methodId, s.database);
   expect(referencedBoth).toEqual([v1.contentDigest, v2.contentDigest].sort());
 
-  // Attempting to save v4 (parent = v3) MUST return 'quota' because v1 (kept Undo), v2 (staged job), and v3 (parent) are all needed!
-  const v4 = (await editMethodVersion(v3, [v1, v2, v3], { parameters: { margin: 0.13 } }))!;
+  // Attempting to save the next version (parent = the newest) MUST return 'quota' because v1 (kept Undo), v2 (staged
+  // job), the held versions and the parent are all needed!
+  const v4 = (await editMethodVersion(newest, saved, { parameters: { margin: 0.13 } }))!;
   const v4Sample = await sampleTestProof(v4);
-  expect(await saveProvenProjectMethod(s.project.id, v4Sample.context, v4Sample.proof, { jobsDatabase: s.database })).toBe('quota');
-  const stillAllThree = await listProjectMethods(s.project.id);
-  expect(stillAllThree.status === 'ready' && stillAllThree.methods.map(v => v.version).sort()).toEqual([1, 2, 3]);
+  const allHeldDb = {
+    list: async () => { const listed = await s.database.list(); return { ...listed, jobs: [...listed.jobs, ...await heldByRuns()] }; },
+    listItems: (jobId: string) => s.database.listItems(jobId),
+  };
+  expect(await saveProvenProjectMethod(s.project.id, v4Sample.context, v4Sample.proof, { jobsDatabase: allHeldDb })).toBe('quota');
+  const stillAll = await listProjectMethods(s.project.id);
+  expect(stillAll.status === 'ready' && stillAll.methods.map(v => v.version).sort((a, b) => a - b)).toEqual(saved.map(v => v.version));
 
-  // Now simulate only v1 being referenced (v2 has no staged job or kept photo): saving v4 prunes v2, retaining [1, 3, 4],
-  // and Undo on the kept photo from v1 still works!
+  // Now simulate only v1 (and the held versions) being referenced (v2 has no staged job or kept photo): saving the next
+  // version prunes v2, retaining the rest, and Undo on the kept photo from v1 still works!
   const onlyV1Db = {
-    list: async () => ({ jobs: [(await s.database.load('method-job')).job!], corruptCount: 0 }),
+    list: async () => ({ jobs: [await methodJob(), ...await heldByRuns()], corruptCount: 0 }),
     listItems: (jobId: string) => s.database.listItems(jobId),
   };
   expect(await saveProvenProjectMethod(s.project.id, v4Sample.context, v4Sample.proof, { jobsDatabase: onlyV1Db })).toBe('saved');
   const afterPrune = await listProjectMethods(s.project.id);
-  expect(afterPrune.status === 'ready' && afterPrune.methods.map(v => v.version).sort()).toEqual([1, 3, 4]);
+  expect(afterPrune.status === 'ready' && afterPrune.methods.map(v => v.version).sort((a, b) => a - b))
+    .toEqual([1, ...saved.slice(2).map(v => v.version), v4.version]);
   expect(await undoProjectMethodResult('method-job', 0, {
     database: s.database,
     ...s.publication,

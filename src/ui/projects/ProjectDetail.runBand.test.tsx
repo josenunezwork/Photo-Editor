@@ -81,4 +81,13 @@ describe('ProjectDetail running band', () => {
     mount(job({ kind: 'cancel', requestedAt: 1, requestedBy: 'person' }));
     await waitFor(() => expect(bandEl()?.textContent).toContain(CATALOGUE_BAND_COPY.stoppingRun));
   });
+
+  it('counts photos the run has finished, need-you ones included, not only the ready ones', async () => {
+    // 24 finished: 20 made a draft, 4 need the person. The line read "20 of 42" before, and took the 4 off its ready again.
+    const record = { ...job({ kind: 'none' }), batchSummary: { total: 42, completed: 24, processed: 20, skipped: 4, needsCheck: 4,
+      exported: 0, nextOrdinal: 24, activeOrdinal: 24, activeTimeMs: null, resumeSafety: 'safe' } } as unknown as AutomationJobRecord;
+    mount(record);
+    await waitFor(() => expect(stop()).toBeTruthy());
+    expect(bandEl()!.textContent).toContain(CATALOGUE_BAND_COPY.runCount(24, 42));
+  });
 });

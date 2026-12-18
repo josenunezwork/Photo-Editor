@@ -1,0 +1,150 @@
+// @vitest-environment jsdom
+import { cleanup, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LOST_FOCUS_SETTLE_MS, LOST_FOCUS_WAIT_MS, useLostFocusLanding } from './useLostFocusLanding';
+
+afterEach(() => { cleanup(); document.body.innerHTML = ''; vi.useRealTimers(); });
+
+/** A project page in miniature: the band, a need-you line with a button, a first row and a grid of tiles. */
+function page() {
+  const root = document.createElement('div');
+  root.tabIndex = -1;
+  root.innerHTML = `
+    <section data-catalogue-band="checking" tabindex="-1"><button data-keep>Keep 4</button></section>
+    <div data-line><button data-put-back>Put Back</button></div>
+    <div data-first-row-tiles="true">
+      <div data-tile="a"><button data-project-photo-target="a" tabindex="0">a</button></div>
+      <div data-tile="b"><button data-project-photo-target="b" tabindex="0">b</button></div>
+    </div>
+    <div data-project-doc-grid="true">
+      <div data-tile="c"><button data-project-photo-target="c" tabindex="0">c</button><button data-not-this-one tabindex="0">Not This One</button></div>
+      <div data-tile="d"><button data-project-photo-target="d" tabindex="-1">d</button></div>
+    </div>`;
+  document.body.append(root);
+  const outside = document.createElement('button');
+  document.body.append(outside);
+  renderHook(() => useLostFocusLanding({ current: root }));
+  const get = (selector: string) => root.querySelector<HTMLElement>(selector)!;
+  return { root, outside, get, band: get('[data-catalogue-band]') };
+}
+/** Mutation records are delivered after the current task's microtasks, and the landing looks a moment after them. */
+const settle = () => new Promise<void>(resolve => { setTimeout(resolve, LOST_FOCUS_SETTLE_MS + 20); });
+/** Long enough for the change to be seen, too short for the landing to have looked. */
+const seen = () => new Promise<void>(resolve => { setTimeout(resolve, 0); });
+
+describe('useLostFocusLanding', () => {
+  it('lands on the band when the pressed control takes its own line away', async () => {
+    const { get, band } = page();
+    get('[data-put-back]').focus();
+    get('[data-line]').remove();
+    expect(document.activeElement).toBe(document.body);
+    await settle();
+    expect(document.activeElement).toBe(band);
+  });
+
+  it('hands a leaving tile\'s focus to the tab stop of the same line or grid', async () => {
+    const { get } = page();
+    get('[data-project-photo-target="a"]').focus();
+    get('[data-tile="a"]').remove();
+    await settle();
+    expect(document.activeElement).toBe(get('[data-project-photo-target="b"]'));
+
+    get('[data-not-this-one]').focus();
+    get('[data-tile="c"]').remove();
+    await settle();
+    // The grid has no tab stop left (its roving stop went with the tile), so the band takes it.
+    expect(document.activeElement).toBe(get('[data-catalogue-band]'));
+  });
+
+  it('waits for a band the page is redrawing, and gives up after the wait', async () => {
+    const { root, get, band } = page();
+    get('[data-keep]').focus();
+    band.remove();
+    await settle();
+    expect(document.activeElement).toBe(document.body);
+    const redrawn = document.createElement('section');
+    redrawn.setAttribute('data-catalogue-band', 'settled');
+    redrawn.tabIndex = -1;
+    root.prepend(redrawn);
+    await settle();
+    expect(document.activeElement).toBe(redrawn);
+
+    // Lost again, and this time nothing returns in time.
+    redrawn.remove();
+    await settle();
+    const now = vi.spyOn(Date, 'now');
+    now.mockReturnValue(Date.now() + LOST_FOCUS_WAIT_MS + 1);
+    const late = redrawn.cloneNode() as HTMLElement;
+    root.prepend(late);
+    await settle();
+    expect(document.activeElement).toBe(document.body);
+    now.mockRestore();
+  });
+
+  it('leaves the first turn to a control that places focus itself when it goes', async () => {
+    const { get, band } = page();
+    get('[data-put-back]').focus();
+    get('[data-line]').remove();
+    await seen();
+    // Not yet: an Undo that goes hands focus to a photo in this moment, and must not find it already moved.
+    expect(document.activeElement).toBe(document.body);
+    get('[data-project-photo-target="d"]').focus();
+    await settle();
+    expect(document.activeElement).toBe(get('[data-project-photo-target="d"]'));
+    expect(document.activeElement).not.toBe(band);
+  });
+
+  it('counts the first turn from the loss, not from an earlier change that armed the look', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const { root, get, band } = page();
+    get('[data-put-back]').focus();
+    // A late seat redraws part of the page, which arms the landing's look.
+    root.append(document.createElement('p'));
+    await vi.advanceTimersByTimeAsync(LOST_FOCUS_SETTLE_MS - 10);
+    // Just before that look is due the control leaves, and the page's own hand-off comes a frame later.
+    get('[data-line]').remove();
+    const neighbour = get('[data-project-photo-target="d"]');
+    setTimeout(() => { if (document.activeElement === document.body) neighbour.focus(); }, 16);
+    await vi.advanceTimersByTimeAsync(LOST_FOCUS_SETTLE_MS + 50);
+    expect(document.activeElement).toBe(neighbour);
+    expect(document.activeElement).not.toBe(band);
+  });
+
+  it('lands after a dialog closes only when the control that opened it has gone', async () => {
+    const { get, band } = page();
+    const dialog = () => { const node = document.createElement('div'); node.innerHTML = '<button>Keep</button>'; document.body.append(node); return node; };
+    // Opened from a tile that is still there: the dialog's own return of focus stands, and nothing is moved.
+    get('[data-project-photo-target="a"]').focus();
+    const first = dialog();
+    first.querySelector('button')!.focus();
+    first.remove();
+    await settle();
+    expect(document.activeElement).toBe(document.body);
+
+    // Opened from a tile that was kept while the dialog was open: its neighbour takes focus.
+    get('[data-project-photo-target="a"]').focus();
+    const second = dialog();
+    second.querySelector('button')!.focus();
+    get('[data-tile="a"]').remove();
+    second.remove();
+    await settle();
+    expect(document.activeElement).toBe(get('[data-project-photo-target="b"]'));
+    expect(document.activeElement).not.toBe(band);
+  });
+
+  it('moves nothing while focus is somewhere else, or when the page merely redraws', async () => {
+    const { root, outside, get } = page();
+    get('[data-put-back]').focus();
+    outside.focus();
+    get('[data-line]').remove();
+    await settle();
+    expect(document.activeElement).toBe(outside);
+
+    // Focus left for the page background by a click, and the last holder is still on the page.
+    get('[data-keep]').focus();
+    get('[data-keep]').blur();
+    root.append(document.createElement('p'));
+    await settle();
+    expect(document.activeElement).toBe(document.body);
+  });
+});

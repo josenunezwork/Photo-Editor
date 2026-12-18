@@ -34,6 +34,11 @@ import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel'
 const on = (el: HTMLElement) => (el as HTMLInputElement).checked ?? el.getAttribute('aria-checked') === 'true';
 
 const ports = vi.hoisted(() => ({ saved: vi.fn(), saveLook: vi.fn(), coverage: vi.fn(), submit: vi.fn(), readSource: vi.fn(), repeatState: vi.fn(), unsavedEdit: vi.fn() }));
+// This device already has the object model: Run is not held for the model question (proven in its own test).
+vi.mock('@/ui/projects/away/objectModelAsk', async (original) => ({
+  ...(await original<typeof import('@/ui/projects/away/objectModelAsk')>()),
+  objectModelReady: async () => true,
+}));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(),
   readSavedProjectMethods: ports.saved,
@@ -103,7 +108,7 @@ function withArrivals(project: LibraryProject, methodId: string, photoIds: reado
   return { ...project, documents: project.documents.map(ref => photoIds.includes(ref.id) ? { ...ref, addedAt: 3 } : ref) };
 }
 
-function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds' | 'repeatGoal'>, onClose = vi.fn()) {
+function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds' | 'repeatGoal' | 'leftAlone'>, onClose = vi.fn()) {
   return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={onClose} /></TooltipProvider>);
 }
 
@@ -297,6 +302,31 @@ it('offers all 600 photos and submits a single job for the entire project', asyn
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(document.querySelectorAll('[data-review-job]')).toHaveLength(0);
 }, 15_000);
+
+it('says the photos left alone on the page before Apply, leaves them out of the run, and files the choice under the look', async () => {
+  const { project, method } = await catalogue();
+  ports.coverage.mockReturnValue(new Map());
+  const aside = project.documents.slice(0, 2).map(ref => ref.id);
+  const onLookUsed = vi.fn();
+  mount({ project, selectedIds: [], leftAlone: { lookId: null, ids: new Set(aside), onLookUsed } }, vi.fn());
+  fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
+  expect(screen.getByText(COPY.runProjectLeavingAlone(3, 2))).toBeTruthy();
+  expect(screen.getByText('3 photos in the project (2 left alone)')).toBeTruthy();
+  expect(screen.queryByText(COPY.runProject(5))).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
+  const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
+  expect(submission.plan.projectMethod?.targets.map(target => target.documentRefId)).toEqual(project.documents.slice(2).map(ref => ref.id));
+  expect(onLookUsed).toHaveBeenCalledWith(method.methodId);
+});
+
+it('applies a look to every photo when the left-alone choice belongs to another look', async () => {
+  const { project } = await catalogue();
+  ports.coverage.mockReturnValue(new Map());
+  mount({ project, selectedIds: [], leftAlone: { lookId: 'another-look', ids: new Set([project.documents[0]!.id]) } }, vi.fn());
+  fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
+  expect(screen.getByText(COPY.runProject(5))).toBeTruthy();
+});
 
 it('fills Apply, not New Look, when a saved look can be applied', async () => {
   const { project } = await catalogue();
