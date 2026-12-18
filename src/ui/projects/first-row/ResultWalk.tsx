@@ -194,7 +194,7 @@ export function ResultWalk(props: ResultWalkProps): ReactElement | null {
   const nextStop = nextAt === null ? undefined : stops[nextAt];
   return <ProjectMethodInspector jobId={job.id} plan={job.plan} ordinal={stop.ordinal} title={titleOf(stop.documentRefId)}
     rasters={rasters} refresh={0} ready
-    labels={{ hold: COPY.notThisOne, held: COPY.setAside, help: COPY.help }} position={stop.position} onShown={onShown}
+    labels={{ hold: COPY.notThisOne, held: COPY.setAside, help: COPY.help, keys: COPY.keys }} position={stop.position} onShown={onShown}
     previous={!keeping && previousAt !== null ? previous : undefined} next={!keeping ? next : undefined}
     onHold={notThisOne} holdDisabled={keeping} onKeep={keep} keepDisabled={keeping} keeping={keeping}
     nextOrdinal={nextStop?.ordinal} prefetch={rasters ? ordinals => rasters.prefetch(ordinals) : undefined} readDraft={readDraft}
