@@ -241,7 +241,10 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Warmer, +48%');
     expect(screen.queryByText('What Changed')).toBeNull();
     expect(screen.queryByRole('group', { name: ASK_COPY.followUps })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
+    // Undo is on the thread's kept row and on the photo's "✓ Kept · Undo" pill; both undo the same Keep.
+    expect(screen.getAllByRole('button', { name: ASK_COPY.undoKeep })).toHaveLength(2);
+    expect(document.querySelector('[data-ask-kept-pill-action="undo"]')).not.toBeNull();
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-ask-kept-undo="true"]')!);
     expect(onUndo).toHaveBeenCalledTimes(1);
     rendered.rerender(<AskExperience {...props(kept, { keptUndo: { available: false, onUndo } })} />);
     expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();

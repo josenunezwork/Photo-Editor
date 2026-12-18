@@ -207,3 +207,23 @@ it('an engine plan sends nothing until the sharing and spend prompt is accepted,
   await act(async () => { await result.current.startEngine(askSetEngineConsentKey(setup, workerStatus)); });
   expect(propose).toHaveBeenCalled();
 });
+
+it('a repeat stopped before it drafts counts nothing, even when the set before it drafted the same photos', async () => {
+  const plan = askProjectRepeatFix(repeatInput('device', 'put every product on white'));
+  const actions = { applyAskSetFullSize: vi.fn() } as unknown as CanvasActions;
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(async () => { await result.current.repeatKeptFix(plan!); });
+  expect(result.current.view.tiles.map(tile => tile.projectRefId)).toEqual(['photo-2', 'photo-3', 'photo-4']);
+  hub.opened = [];
+
+  let outcome: Awaited<ReturnType<typeof result.current.repeatKeptFix>> | undefined;
+  await act(async () => {
+    const pending = result.current.repeatKeptFix(plan!);
+    result.current.stop();
+    outcome = await pending;
+  });
+
+  // The earlier set's tiles for the same photos are not this repeat's drafts: no count, no trip to the project.
+  expect(outcome).toBeNull();
+  expect(hub.opened).toEqual([]);
+});

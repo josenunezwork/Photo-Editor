@@ -105,10 +105,20 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     };
     // The result bar's buttons carry tooltips, and an open tooltip spends Escape on closing itself (it marks the key
     // handled). Escape is Discard's own key, so an Escape that only closed a tooltip still reaches the review keys.
-    // Noted before any document listener runs (window capture), while the tooltip is still open.
+    // Noted before any document listener runs (window capture), while the tooltip is still open. Only a tooltip whose
+    // trigger is in this review counts: with a menu or popover open elsewhere, the Escape that layer spends is not ours.
     const tooltipEscapes = new WeakSet<Event>();
+    const ownsTooltip = (tooltip: Element): boolean => {
+      const section = sectionRef.current;
+      if (!section || !tooltip.id) return false;
+      const panel = section.closest('[data-ask-experience]') ?? section.closest('[data-automation-workspace-host]') ?? section;
+      const canvas = review.current.props.canvasReviewRef?.current?.element ?? null;
+      return [...document.querySelectorAll('[aria-describedby]')].some(trigger =>
+        (trigger.getAttribute('aria-describedby') ?? '').split(/\s+/u).includes(tooltip.id) && (panel.contains(trigger) || canvas?.contains(trigger) === true));
+    };
     const noteTooltipEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && document.querySelector('[role="tooltip"]')) tooltipEscapes.add(event);
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if ([...document.querySelectorAll('[role="tooltip"]')].some(ownsTooltip)) tooltipEscapes.add(event);
     };
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       const section = sectionRef.current;

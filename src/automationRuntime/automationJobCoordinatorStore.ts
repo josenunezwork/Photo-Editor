@@ -40,6 +40,14 @@ function readPublishedCoordinator(): AutomationJobCoordinatorContextValue | null
 }
 
 /**
+ * The published coordinator at the moment of a click, or `null` while `AutomationRoot` has not loaded. For a control
+ * outside the provider that acts on a job the runner already owns (the project band's Stop), so it never throws.
+ */
+export function publishedAutomationJobCoordinator(): AutomationJobCoordinatorContextValue | null {
+  return publishedCoordinator;
+}
+
+/**
  * Publish (or, with `null`, retract) the coordinator for consumers outside the
  * provider's subtree. Called from the provider's layout effect so the value is
  * live before the browser paints the commit that mounted it.

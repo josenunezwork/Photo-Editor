@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { LibraryProject } from '@/lib/library/types';
@@ -7,6 +7,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { askProjectRepeatFix } from './askProjectRepeatFix';
 import { AskSetRuntime } from './AskSetRuntime';
 
 vi.mock('@/lib/library/projectDocumentAccess', () => ({
@@ -15,6 +16,17 @@ vi.mock('@/lib/library/projectDocumentAccess', () => ({
     projectSnapshotStorageHeadroom: async () => Infinity,
     projectDocumentToFile: vi.fn(),
   }),
+}));
+
+vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
+  warmSubjectCutoutRuntime: async () => undefined,
+  computeSubjectCutout: async () => null,
+}));
+
+const hub = vi.hoisted(() => ({ opened: [] as unknown[] }));
+vi.mock('@/lib/shell/projectHub', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/shell/projectHub')>(),
+  openProjectHub: (request: unknown) => { hub.opened.push(request); },
 }));
 
 const projectA: LibraryProject = {
@@ -94,7 +106,7 @@ describe('AskSetRuntime project binding', () => {
       await new Promise(resolve => setTimeout(resolve, 20));
     });
     expect(document.querySelector('[data-ask-set-review="true"]')).not.toBeNull();
-    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    expect(onOpenChange).toHaveBeenLastCalledWith(true, false);
 
     // Close Hub Ask, return to the Projects grid, then drop photos to open Ask on project B.
     act(() => {
@@ -134,6 +146,26 @@ describe('AskSetRuntime project binding', () => {
     );
 
     expect(document.querySelector('[data-ask-set-review="true"]')).toBeNull();
-    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false, false);
+  });
+});
+
+describe('AskSetRuntime after-Keep repeat', () => {
+  it('a repeat request drafts exactly the plan\'s photos, once, and a re-render with the same request starts nothing', async () => {
+    hub.opened = [];
+    const plan = askProjectRepeatFix({ projectId: projectA.id, jobId: 'job', keptRefId: 'a-1', reason: 'overlay-text',
+      held: [{ refId: 'a-2', reason: 'overlay-text' }], kept: { words: 'put every product on white', madeBy: 'device' } })!;
+    const request = { id: 1, repeat: plan };
+    let controller: { view: { tiles: readonly { projectRefId: string | null }[] } } | null = null;
+    const bind = vi.fn((next: typeof controller) => { if (next) controller = next; });
+    const runtime = () => <AskSetRuntime request={request} actions={null} visible engineCost={null} onReply={vi.fn()}
+      bind={bind as never} onOpenChange={vi.fn()} onStatusChange={vi.fn()} onScopeLabelChange={vi.fn()} />;
+    const mounted = render(runtime());
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    await waitFor(() => expect(hub.opened).toEqual([{ section: 'projects', projectId: projectA.id }]));
+    expect(controller!.view.tiles.map(tile => tile.projectRefId)).toEqual(['a-2']);
+    mounted.rerender(runtime());
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(hub.opened).toHaveLength(1);
   });
 });

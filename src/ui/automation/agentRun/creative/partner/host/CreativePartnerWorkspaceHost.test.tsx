@@ -111,8 +111,8 @@ vi.mock('@/ui/automation/agentRun/creative/partner/AskSetSheet', () => ({
 vi.mock('@/ui/automation/agentRun/creative/partner/AskSetRuntime', () => ({
   AskSetRuntime: ({ request, visible, engineCost, onReply }: { request: AskSetRequest; visible: boolean; engineCost: AskSetReviewSurfaceProps['engineCost']; onReply: AskSetReplyHandler }) => <>
     <output data-testid="set-draft" hidden={!visible}>{JSON.stringify(request.intent)}</output>
-    {engineCost?.connectionState === 'connected' && request.intent.engineStepWords && visible
-      ? <button onClick={() => engineCost.onOpenEngine(request.intent.engineStepWords!)}>{ASK_SET_REVIEW_COPY.openEngineButton}</button> : null}
+    {engineCost?.connectionState === 'connected' && request.intent?.engineStepWords && visible
+      ? <button onClick={() => engineCost.onOpenEngine(request.intent!.engineStepWords!)}>{ASK_SET_REVIEW_COPY.openEngineButton}</button> : null}
     <button onClick={() => request.onReply?.('Set drafts ready', true)}>Finish set request</button>
     <button onClick={() => onReply('Set kept', false, 'set-keep-action', [{ projectId: 'set-reply-owner', photoId: 'reply-photo-1' }])}>Report set Keep</button>
   </>,
@@ -3374,7 +3374,7 @@ it('opens engine review from an inline set before sending even when engine optio
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submitEngine }));
     const review = await screen.findByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton });
     const draft = screen.getByTestId('set-draft');
-    const intent = JSON.parse(draft.textContent!) as AskSetRequest['intent'];
+    const intent = JSON.parse(draft.textContent!) as NonNullable<AskSetRequest['intent']>;
     expect(screen.queryByTestId('engine-task')).toBeNull();
     fireEvent.click(review);
     const engine = await screen.findByTestId('engine-task');

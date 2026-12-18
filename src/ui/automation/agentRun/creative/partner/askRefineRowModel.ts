@@ -45,6 +45,13 @@ export interface AskRefineRowView {
   readonly reasons?: readonly string[] | null;
   /** True when a correction or new try on this engine result may spend on the paid image service. */
   readonly maySpend?: boolean;
+  /**
+   * False when the caller has no way to re-scope this result to a mark: "Only here" is then left out rather than drawn
+   * as a chip that can only ever show its hint. Defaults to true.
+   */
+  readonly scopable?: boolean;
+  /** False when one more try could only give the same result (an on-device draft already at its asked amount). Defaults to true. */
+  readonly retryable?: boolean;
 }
 
 interface AskRefineChipBase {
@@ -181,24 +188,24 @@ export function askRefineRow(view: AskRefineRowView): readonly AskRefineChip[] {
       text: COPY.moreText,
       ...(scalableDevice ? { nudge: ASK_REFINE_NUDGE_STEP as 0.25 } : {}),
     },
-    {
+    ...(view.scopable === false ? [] : [{
       id: 'only-here',
-      kind: 'only-here',
+      kind: 'only-here' as const,
       label: COPY.onlyHere,
-      emphasis: 'quiet',
+      emphasis: 'quiet' as const,
       // Without a mark, "Only here" only shows the hint and sends nothing, so it cannot spend.
       paid: engineMaySpend && hasMark,
-      action: 'scope',
+      action: 'scope' as const,
       ready: hasMark,
-    },
-    {
+    }]),
+    ...(view.retryable === false ? [] : [{
       id: 'try-again',
-      kind: 'try-again',
+      kind: 'try-again' as const,
       label: COPY.tryAgain,
-      emphasis: 'quiet',
+      emphasis: 'quiet' as const,
       paid: engineMaySpend,
-      action: 'try-again',
-    },
+      action: 'try-again' as const,
+    }]),
   ];
 
   return [...specific.slice(0, ASK_REFINE_MAX_SPECIFIC_CHIPS), ...base].slice(0, ASK_REFINE_MAX_CHIPS);

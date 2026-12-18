@@ -52,7 +52,7 @@ import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSumma
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { AskDecisionSlot } from './AskDecisionSlot';
-import { AskDraftBar, preloadAskDraftSurfaces, askDraftBarName, askKeepHistoryName, stripDraftBarTrailingPeriod, type AskSeamLoupeHandle } from './AskPhotoDraft';
+import { AskDraftBar, preloadAskDraftSurfaces, askDraftBarName, askKeepHistoryName, stripDraftBarTrailingPeriod, type AskDraftRefineControl, type AskDraftSettledControl, type AskSeamLoupeHandle } from './AskPhotoDraft';
 import { coverAskPhotoForRequest, playAskDiscardWipe } from './askBeforePlayers';
 import { markAskDraftBarDiscarded } from './askDraftBarMotion';
 import { setHistoryCommandTitle } from '@/state/history';
@@ -780,6 +780,9 @@ export function AskExperience(props: AskExperienceProps) {
     && view.publication !== 'committing' && !(photo?.auditioning ?? false);
   const [beforeAvailable, setBeforeAvailable] = useState(false);
   const hadDraft = useRef(false);
+  // The settled pill's arming (see `settledPill`): set by a bar on the photo, spent by the answer that replaced it.
+  const settleArm = useRef<{ bar: boolean; key: string | null }>({ bar: false, key: null });
+  const [settledGone, setSettledGone] = useState<string | null>(null);
   if (draftOnPhoto) hadDraft.current = true;
   useEffect(() => { if (!draftOnPhoto) setHolding(false); }, [draftOnPhoto]);
   // When the keepable draft on the photo arrived, so the box's Enter-keeps guard can wait out a key already down.
@@ -1206,6 +1209,32 @@ export function AskExperience(props: AskExperienceProps) {
   const bringBack = discardedTurn && props.discardedDraft ? <div className="flex px-1" data-ask-bring-back-row="true">
     <button type="button" data-ask-bring-back="true" className={ASK_QUIET_ACTION_CLASS} onClick={props.discardedDraft.onBringBack}>{ASK_KEPT_PILL_COPY.bringBack}</button>
   </div> : null;
+  // The device draft's stack on the photo (EXPERIENCE "Judging"): the refine row above the bar means "change this draft",
+  // so each chip steers through the box's own path. No device correction can be scoped to a mark yet, so Only here is
+  // left out; Try again is one more try at the same words, which on the device differs only when the amount was moved,
+  // so it returns the amount to as-asked and is offered only then.
+  const strengthAsAsked = view.strength === null || view.strength.percent === 100;
+  const deviceRefine: AskDraftRefineControl | null = draftOnPhoto && !showProgressive && view.currentDraft ? {
+    hasMark: activeAskArea.hasArea, scopable: false, retryable: !strengthAsAsked, scalable: false,
+    draftKey, busy: !wordsSendable || !photoQuiet,
+    onSend: text => { sendWords(text); }, onScope: () => undefined,
+    onTryAgain: () => { if (!strengthAsAsked && view.inputContext && view.actions['set-strength'].enabled) emit({ type: 'set-strength', percent: 100, context: view.inputContext }); },
+  } : null;
+  // After a judgement on the bar, the bar settles into its answer in the same seat: "✓ Kept · Undo" (then "Undone ·
+  // Keep again") or "Discarded · Bring back". The answer is armed only by a bar that was on the photo, so a thread
+  // reopened on an old Keep shows no pill; it leaves on its own clock and is not shown again for the same turn.
+  const pillSeat = !setReviewOpen && !taskWorkspaceActive && photo !== undefined && presentation === 'column' && view.sourceStatus === 'current';
+  const settledKind = !pillSeat || draftOnPhoto || !latestMessage ? null
+    : (kept && keptUndo?.available || undone) && keptUndo ? 'kept' as const : discardedTurn && props.discardedDraft ? 'discarded' as const : null;
+  const settledCandidate = settledKind && latestMessage ? `${latestMessage.id}:${settledKind}` : null;
+  if (draftOnPhoto) settleArm.current = { bar: true, key: null };
+  else if (settleArm.current.bar && settledCandidate) settleArm.current = { bar: false, key: settledCandidate };
+  const settledKey = settledCandidate !== null && settleArm.current.key === settledCandidate && settledGone !== settledCandidate ? settledCandidate : null;
+  const settledPill: AskDraftSettledControl | null = settledKey === null ? null : settledKind === 'kept' && keptUndo ? {
+    kind: 'kept', key: settledKey, onUndo: keptUndo.onUndo, ...(keptUndo.onRedo ? { onRedo: keptUndo.onRedo } : {}), onLeave: () => setSettledGone(settledKey),
+  } : props.discardedDraft ? {
+    kind: 'discarded', key: settledKey, onBringBack: props.discardedDraft.onBringBack, onLeave: () => setSettledGone(settledKey),
+  } : null;
   // R32: one render site for a reason sentence. When the composer's reason is the very
   // sentence the shared status region is already announcing, the composer points at that
   // region through `aria-describedby` instead of printing the same words a second time.
@@ -1723,7 +1752,8 @@ export function AskExperience(props: AskExperienceProps) {
         listOpen={jobListOpen} onListKey={key => { if (key === 'down') { if (jobListSeated) openJobList(true); } else setJobListState('closed'); }}
         onKeepDraft={keepControl.keep} onUndoKeep={keptUndo?.available ? keptUndo.onUndo : undefined} draftArrivedAt={draftArrivedAt}
         keepChecking={keepControl.checking} beforeShown={holding} onStop={composerStop} sendRoute={props.sendRoute} />
-      {draftOnPhoto ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : view.currentDraft?.graph ?? null} keep={keepControl}
+      {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : view.currentDraft?.graph ?? null} keep={keepControl}
+        refine={deviceRefine} settled={draftOnPhoto ? null : settledPill}
         strengthLook={view.strength?.earlierLook ?? null}
         strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense>
           : pureStraightenDraft

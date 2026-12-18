@@ -2,7 +2,7 @@ import { Lightbulb, X } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
-import { askAreaToolChord, askComposerEnterKeeps, askComposerEnterWouldKeep, askComposerFocusKey, askKeyTitle, ASK_ENTER_KEEP_GUARD_MS } from '@/lib/shell/askKeys';
+import { askAreaToolChord, askHoverOutlinesChord, askComposerEnterKeeps, askComposerEnterWouldKeep, askComposerFocusKey, askKeyTitle, ASK_ENTER_KEEP_GUARD_MS } from '@/lib/shell/askKeys';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacterCount, askComposerLabel, askSendTooltip } from './askCopy';
 import { AskTip } from './AskTip';
@@ -15,7 +15,7 @@ import { askComposerEnergy } from './askEnergy';
 import { askEmptyBoxHistory } from './askBoxHistory';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
 import { preloadAskMarkMenu, useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
-import { toggleAskAreaToolMode } from './area/askAreaState';
+import { toggleAskAreaLiveHoverOutlines, toggleAskAreaToolMode } from './area/askAreaState';
 import { ASK_REFERENCE_ATTACHMENT_COPY, chooseAskReferenceUse, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useAskReferenceUnused, useAskReferenceUse, useStagedAskReference, type AskReferenceRoute } from './askReferenceAttachmentState';
 import { ASK_REFERENCE_ATTACHMENT_MAX_BYTES } from './askReferenceAttachmentState';
 import { dragCarriesImage, droppedImageFile } from './AskReferenceDrop';
@@ -263,12 +263,18 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     attachImage(droppedImageFile(event.dataTransfer));
   };
   /**
-   * Point and Brush by chord, exactly as a press of their buttons: only while this composer shows them and they are
-   * enabled (a photo is open, nothing is being found, no input-method composition).
+   * Brush by chord, exactly as a press of its button: only while this composer shows it and it is enabled (a photo is
+   * open, nothing is being found, no input-method composition). Point is no longer a mode: its chord shows or hides the
+   * outline under the pointer, while the area tools are shown (a photo is open).
    */
   const toggleAreaToolByChord = (event: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'isComposing' | 'keyCode' | 'target'>): boolean => {
     const tool = askAreaToolChord(event);
     if (!tool || composing.current || compositionActive) return false;
+    if (askHoverOutlinesChord(event)) {
+      if (!formRef.current?.querySelector('[data-ask-area-tools], [data-ask-area-tool]')) return false;
+      toggleAskAreaLiveHoverOutlines();
+      return true;
+    }
     const button = formRef.current?.querySelector<HTMLButtonElement>(`[data-ask-area-tool="${tool}"]`);
     if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false;
     toggleAskAreaToolMode(tool);

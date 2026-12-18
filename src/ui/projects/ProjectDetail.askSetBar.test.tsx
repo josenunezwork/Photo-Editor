@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { publishAskSetGrid, type AskSetGridPublication } from '@/ui/automation/agentRun/creative/partner/askSetGridResults';
 import type { AskSetTileView } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { installProjectDetailHarness, project, renderDetail, versionedDocument } from './ProjectDetail.interactions.harness';
 
 // Project Ask's drafts on the project grid: the one bar across the top, and the suggested look folded under it.
@@ -104,6 +105,19 @@ describe('Project page: Ask drafts on the grid', () => {
     expect(keepButton().textContent).toBe('Keep 2');
     fireEvent.click(keepButton());
     expect(calls).toEqual(['keep']);
+  });
+
+  it('a tick on a draft that is busy being kept is not sent to Ask', async () => {
+    renderDetail(threePhotos());
+    await waitFor(() => expect(stub()).not.toBeNull());
+    const { publication, calls } = drafts([1]);
+    const busy = { ...publication, tiles: publication.tiles.map(entry => entry.id === 'tile-2' ? { ...entry, busyAction: 'keeping' } as AskSetTileView : entry) };
+    act(() => publishAskSetGrid(busy));
+    await waitFor(() => expect(keepButton()).not.toBeNull());
+    fireEvent.click(screen.getByRole('checkbox', { name: PROJECT_DOCUMENT_SELECTION_COPY.checkbox('ref-2') }));
+    expect(calls).toEqual([]);
+    fireEvent.click(screen.getByRole('checkbox', { name: PROJECT_DOCUMENT_SELECTION_COPY.checkbox('ref-3') }));
+    expect(calls).toEqual(['tick tile-3']);
   });
 
   it('folds the suggested look while drafts are on the grid and opens it again when they are discarded', async () => {

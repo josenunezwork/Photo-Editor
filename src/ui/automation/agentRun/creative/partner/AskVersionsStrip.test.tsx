@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AskVersionsStrip, type AskVersion } from './AskVersionsStrip';
 import { ASK_VERSIONS_COPY as COPY } from './askVersionsCopy';
-import { ASK_VERSION_ORIGINAL_ID, useAskVersionsSelection } from './askVersionsSelection';
+import { ASK_VERSION_ORIGINAL_ID, ASK_VERSIONS_EMPTY, askVersionsReducer, type AskVersionsSelection } from './askVersionsSelection';
 
 const version = (index: number, extra: Partial<AskVersion> = {}): AskVersion => ({ id: `v${String(index)}`, thumbnailUrl: `blob:v${String(index)}`, ...extra });
 const list = (count: number) => Array.from({ length: count }, (_, index) => version(index + 1));
@@ -13,10 +14,15 @@ const tileButton = (container: HTMLElement, id: string) => tile(container, id).q
 
 /** The strip as a caller mounts it: selection held by the arrival reducer, fed only the list of versions. */
 function Fixture({ versions, onPreview = () => undefined }: Readonly<{ versions: readonly AskVersion[]; onPreview?: (id: string | null) => void }>) {
-  const selection = useAskVersionsSelection(versions.map(item => item.id));
+  const ids = versions.map(item => item.id);
+  const [state, setState] = useState<AskVersionsSelection>(() => askVersionsReducer(ASK_VERSIONS_EMPTY, { type: 'sync', ids }));
+  // Reconciled during render, as the engine's strip does, so the frame a version arrives in already has its selection.
+  const selection = askVersionsReducer(state, { type: 'sync', ids });
+  if (selection !== state) setState(selection);
   return <>
     <output data-testid="selected">{selection.selectedId}</output>
-    <AskVersionsStrip original={original} versions={versions} selectedId={selection.selectedId} newIds={selection.newIds} onPreview={onPreview} onSelect={selection.select} />
+    <AskVersionsStrip original={original} versions={versions} selectedId={selection.selectedId} newIds={selection.newIds} onPreview={onPreview}
+      onSelect={id => setState(current => askVersionsReducer(current, { type: 'select', id }))} />
   </>;
 }
 

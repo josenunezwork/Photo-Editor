@@ -167,7 +167,13 @@ export interface AskSetInspectionView {
 }
 
 export interface AskSetSessionView {
+  /** A set is live. Routing reads this: while it is true, Ask's words are the set's follow-ups, never a new set. */
   readonly open: boolean;
+  /**
+   * The live set paints on the project grid, so only Ask's in-panel review hides; `open` stays true. Absent means false.
+   * Do not fold this back into `open`: a set "closed" for the panel lets follow-up words start a new set over it.
+   */
+  readonly onGrid?: boolean;
   readonly intent: AskSetCompiledIntent | null;
   readonly scope: AskActiveScope;
   readonly projectId: string | null;
@@ -4873,7 +4879,11 @@ export function useAskSetController(options: {
         ...read, engineStepWords: read.engineStepWords ?? plan.words, backgroundFill: null, toneMatch: 'none' as const,
         referenceLook: null, directAdjustmentWords: null, reusedOperations: undefined, reuseCurrentLook: false,
       }) : read;
+      // runPreparation can end before it replaces the set (Stop, a newer request), leaving the earlier set's tiles for
+      // these same photos: only a set this call published (its teardown moved the revision) is counted.
+      const revisionBefore = reviewRevisionRef.current;
       await runPreparation(compiled, 'selection', requestReply, { only: { projectId: plan.projectId, refIds } });
+      if (reviewRevisionRef.current === revisionBefore) return null;
       const drafted = tilesRef.current.filter(tile => tile.projectId === plan.projectId && tile.projectRefId !== null && refIds.includes(tile.projectRefId));
       if (drafted.length === 0) return null;
       if (!plan.needsConsent) openProjectHub({ section: 'projects', projectId: plan.projectId });
@@ -5075,9 +5085,10 @@ export function useAskSetController(options: {
   }
 
   // A project set whose grid is on screen paints its drafts there (askSetGridResults) instead of in Ask's review:
-  // Ask sees the set as closed, so its panel keeps the thread and the composer in place. The image engine, a product
-  // to point at and the 100% view still need the review. `gridHold` keeps a new set reported open for one commit, so
-  // the deferred host, which marked it open when the request started, hears the close.
+  // `view.onGrid` hides the review, so the panel keeps the thread and the composer in place, while `view.open` stays
+  // true so Ask's words still reach the set. The image engine, a product
+  // to point at and the 100% view still need the review. `gridHold` keeps a new set off the grid for one commit, so
+  // the deferred host, which marked it live and off the grid when the request started, hears the change.
   const gridBridge = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
   const onGrid = open && !gridHold && scope !== 'tabs' && intent !== null && askSetGridHosted(projectId, gridBridge)
     && !askSetNeedsPanel({ tiles, inspection, engineRunning: engineRunning || engineRepliesRunning > 0, engineStarted });
@@ -5098,7 +5109,8 @@ export function useAskSetController(options: {
   }, []);
 
   const view: AskSetSessionView = {
-    open: open && !onGrid,
+    open,
+    onGrid,
     intent,
     scope,
     projectId,

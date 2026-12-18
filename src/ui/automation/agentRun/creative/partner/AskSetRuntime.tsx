@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -24,13 +24,22 @@ export function AskSetRuntime(props: {
   readonly onReply: AskSetReplyHandler;
   readonly getReplyHandler?: () => AskSetReplyHandler | undefined;
   readonly bind: (controller: Controller | null) => void;
-  readonly onOpenChange: (open: boolean) => void;
+  /** `open`: the set is live (routing). `onGrid`: it paints on the project grid, so the panel's review stands aside. */
+  readonly onOpenChange: (open: boolean, onGrid: boolean) => void;
   readonly onStatusChange: (status: string, preparing: boolean) => void;
   readonly onScopeLabelChange: (label: string) => void;
 }) {
   const controller = useAskSetController({ actions: props.actions, onReply: props.onReply, getReplyHandler: props.getReplyHandler });
-  const { startSetDraft, retire } = controller;
-  useEffect(() => { void startSetDraft(props.request.intent, undefined, props.request.onReply); }, [props.request, startSetDraft]);
+  const { startSetDraft, repeatKeptFix, retire } = controller;
+  // Each request starts once: a repeat drafts (or queues for the engine) only on the person's one press.
+  const started = useRef<AskSetRequest | null>(null);
+  const { request } = props;
+  useEffect(() => {
+    if (started.current === request) return;
+    started.current = request;
+    if (request.repeat) void repeatKeptFix(request.repeat, request.onReply);
+    else void startSetDraft(request.intent, undefined, request.onReply);
+  }, [request, repeatKeptFix, startSetDraft]);
   const effectiveScopeId = useEffectiveAskProjectScopeId();
   const hubAskTransient = useAgentWorkspaceStore(state => state.hubAskTransientLeaseCount > 0);
   const isolated = useEditorStore(state => state.automationDocumentIsolationActive);
@@ -52,7 +61,8 @@ export function AskSetRuntime(props: {
   useLayoutEffect(() => { bind(controller); });
   useEffect(() => () => bind(null), [bind]);
   const effectiveOpen = view.open && targetMatches;
-  useEffect(() => { onOpenChange(effectiveOpen); }, [effectiveOpen, onOpenChange]);
+  const onGrid = view.onGrid === true;
+  useEffect(() => { onOpenChange(effectiveOpen, onGrid); }, [effectiveOpen, onGrid, onOpenChange]);
   // The first set on a device waits on the look model's one-time download; the status says so.
   const modelDownload = useObjectModelDownload();
   const status = askSetProgress(view, modelDownload);

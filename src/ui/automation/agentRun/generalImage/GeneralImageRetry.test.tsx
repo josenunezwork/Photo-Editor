@@ -10,7 +10,7 @@ it('is the refine row: every sending chip goes through the one correction, and T
   const onCorrection = vi.fn();
   render(<GeneralImageRetry busy={false} onCorrection={onCorrection} />);
   const row = screen.getByRole('group', { name: REFINE.group });
-  expect(within(row).getAllByRole('button').map(button => button.textContent)).toEqual([REFINE.reasons.edges.label, REFINE.reasons.colour.label, REFINE.less, REFINE.more, REFINE.onlyHere, REFINE.tryAgain]);
+  expect(within(row).getAllByRole('button').map(button => button.textContent)).toEqual([REFINE.reasons.edges.label, REFINE.reasons.colour.label, REFINE.less, REFINE.more, REFINE.tryAgain]);
   expect(onCorrection).not.toHaveBeenCalled();
   fireEvent.click(within(row).getByRole('button', { name: REFINE.reasons.edges.label }));
   expect(onCorrection).toHaveBeenLastCalledWith(REFINE.reasons.edges.text);

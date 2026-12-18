@@ -604,7 +604,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const engineState = engineCost?.connectionState;
   const engineWords = view.intent ? askSetEngineWords(view.intent, view.tiles) : null;
   const canReviewEngine = engineState === 'connected' || engineState === 'working' || engineState === 'replay';
-  const checkEngine = view.open && Boolean(engineWords) && engineState === 'checking';
+  // A set painted on the project grid is still live (`view.open`); only this review stands aside for the grid.
+  const shown = view.open && view.onGrid !== true;
+  const checkEngine = shown && Boolean(engineWords) && engineState === 'checking';
 
   useEffect(() => {
     if (checkEngine) void generalImageConnection.discover();
@@ -617,19 +619,19 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   }, [setupOpen, canReviewEngine]);
 
   useEffect(() => {
-    if (!view.open || inline || typeof document === 'undefined') {
+    if (!shown || inline || typeof document === 'undefined') {
       setPortalHost(null);
       return;
     }
     const host = document.getElementById('canvas-workspace');
     setPortalHost(host && !host.closest('[inert], [hidden], [aria-hidden="true"]') ? host : null);
-  }, [inline, view.open]);
+  }, [inline, shown]);
 
   useEffect(() => {
-    if (lookOffer && (!view.open || !lookOffer.isCurrent())) setLookOffer(null);
-  }, [lookOffer, view]);
+    if (lookOffer && (!shown || !lookOffer.isCurrent())) setLookOffer(null);
+  }, [lookOffer, shown, view]);
 
-  if (!view.open || !view.intent) return null;
+  if (!shown || !view.intent) return null;
 
   const counts = countAskSetOutcomes(view.tiles);
   const waitingForTiles = view.preparing && counts.total === 0;

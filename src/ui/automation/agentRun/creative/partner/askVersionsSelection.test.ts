@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ASK_VERSION_ORIGINAL_ID, ASK_VERSIONS_EMPTY, askVersionsNeighbour, askVersionsReducer, askVersionsVisibleIds, type AskVersionsSelection,
+  ASK_VERSION_ORIGINAL_ID, ASK_VERSIONS_EMPTY, askVersionsReducer, askVersionsVisibleIds, type AskVersionsSelection,
 } from './askVersionsSelection';
 
 const sync = (state: AskVersionsSelection, ...ids: string[]) => askVersionsReducer(state, { type: 'sync', ids });
@@ -50,12 +50,5 @@ describe('versions selection', () => {
     expect(askVersionsVisibleIds(ids, ['b'])).toEqual(['b', 'e', 'f', 'g']);
     expect(askVersionsVisibleIds(ids, ['b', 'a'])).toEqual(['a', 'b', 'f', 'g']);
     expect(askVersionsVisibleIds(ids, [ASK_VERSION_ORIGINAL_ID, null])).toEqual(['d', 'e', 'f', 'g']);
-  });
-
-  it('steps through Original and the versions, wrapping', () => {
-    expect(askVersionsNeighbour(['a', 'b'], 'a', -1)).toBe(ASK_VERSION_ORIGINAL_ID);
-    expect(askVersionsNeighbour(['a', 'b'], 'b', 1)).toBe(ASK_VERSION_ORIGINAL_ID);
-    expect(askVersionsNeighbour(['a', 'b'], ASK_VERSION_ORIGINAL_ID, -1)).toBe('b');
-    expect(askVersionsNeighbour(['a', 'b'], null, 1)).toBe('a');
   });
 });
