@@ -9,6 +9,8 @@ import { runningHotFolder, runningHotFolders, subscribeHotFolders } from '@/lib/
 import { useLibraryStore } from '@/state/libraryStore';
 
 export interface WatchedFolderView {
+  /** The folder grant, for the person's tick and for Show in Finder. */
+  readonly grantId: string;
   /** The watched folder's display name. */
   readonly name: string;
   /** The output subfolder's name. */
@@ -46,10 +48,11 @@ export function watchedFolder(projectId: string): WatchedFolderView | null {
   const status = folder?.status();
   if (!folder || !status || status.kind === 'off') { views.delete(projectId); return null; }
   const willSave = folder.pendingKeptIds();
-  const key = JSON.stringify([folder.config.grantName, folder.config.outputSubfolder, status.kind, status.waiting, status.asking, [...willSave].sort()]);
+  const key = JSON.stringify([folder.config.grantId, folder.config.grantName, folder.config.outputSubfolder, status.kind, status.waiting, status.asking, [...willSave].sort()]);
   const cached = views.get(projectId);
   if (cached?.key === key) return cached.view;
   const view: WatchedFolderView = {
+    grantId: folder.config.grantId,
     name: folder.config.grantName,
     output: folder.config.outputSubfolder,
     state: status.kind,

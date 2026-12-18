@@ -70,7 +70,7 @@ describe('watch runtime', () => {
     await folder.idle();
     expect(s.written).toHaveLength(20);
     expect(s.files.has(`${OUT}/0.png`)).toBe(true);
-    expect(watchedFolder('p1')).toMatchObject({ name: 'Drop', output: OUT, state: 'watching' });
+    expect(watchedFolder('p1')).toMatchObject({ grantId: GRANT, name: 'Drop', output: OUT, state: 'watching' });
     expect(watchedFolder('p1')?.willSave.size).toBe(0);
   });
 
