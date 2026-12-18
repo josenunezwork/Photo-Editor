@@ -2559,7 +2559,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     photoCount: project.documents.length,
     run: runJob ? {
       ready: runReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel',
-      ...(runJob.batchSummary ? { done: runJob.batchSummary.processed, total: runJob.batchSummary.total } : {}),
+      // `completed` is every photo the run has finished; `processed` leaves out the ones that need the person.
+      ...(runJob.batchSummary ? { done: runJob.batchSummary.completed, total: runJob.batchSummary.total } : {}),
     } : measuredRun,
     ...(leftAloneCount > 0 ? { leftAlone: leftAloneCount } : {}),
     ...(runDetails ? { runSummary: true as const } : {}),
