@@ -359,8 +359,9 @@ export function AskRefusalChips({ point, removal, heal, getCommands, engine, sta
  * A move that starts while an earlier glide runs starts from where the row is seen, not from its old resting place.
  * Places are taken in scroll-content coordinates, so scrolling alone never animates.
  */
+type AskGlidePlace = Readonly<{ place: number; height: number; from: number; glide: Animation | null; clip: Animation | null }>;
 function useAskThreadGlide(root: { readonly current: HTMLElement | null }): void {
-  const places = useRef(new Map<string, Readonly<{ place: number; from: number; glide: Animation | null }>>());
+  const places = useRef(new Map<string, AskGlidePlace>());
   const measure = useRef<() => void>(() => undefined);
   measure.current = () => {
     const element = root.current;
@@ -368,26 +369,33 @@ function useAskThreadGlide(root: { readonly current: HTMLElement | null }): void
     const scroller = element.closest<HTMLElement>('[data-ask-conversation-scroll]');
     const origin = scroller ? scroller.getBoundingClientRect().top - scroller.scrollTop : 0;
     const still = motionStill();
-    const next = new Map<string, Readonly<{ place: number; from: number; glide: Animation | null }>>();
+    const next = new Map<string, AskGlidePlace>();
     for (const row of element.querySelectorAll<HTMLElement>('[data-ask-row-id]')) {
       const id = row.dataset.askRowId!;
       const previous = places.current.get(id);
       // The offset a running glide still adds, so the row's resting place and where it is seen can both be known.
       const progress = previous?.glide?.playState === 'running' ? previous.glide.effect?.getComputedTiming().progress ?? 1 : 1;
       const offset = previous ? previous.from * (1 - progress) : 0;
-      const place = row.getBoundingClientRect().top - origin - offset;
+      const box = row.getBoundingClientRect();
+      const place = box.top - origin - offset;
       const seenAt = previous ? previous.place + offset : place;
-      if (previous && Math.abs(previous.place - place) < 1) { next.set(id, previous); continue; }
+      if (previous && Math.abs(previous.place - place) < 1) { next.set(id, { ...previous, height: box.height }); continue; }
       if (still || !previous || Math.abs(seenAt - place) < 1 || typeof row.animate !== 'function') {
-        next.set(id, { place, from: 0, glide: null });
+        next.set(id, { place, height: box.height, from: 0, glide: null, clip: null });
         continue;
       }
       previous.glide?.cancel();
+      previous.clip?.cancel();
       const from = seenAt - place;
+      const timing = { duration: MOTION_MS.enter, easing: MOTION_EASE.settle };
       const glide = row.animate([{ transform: `translateY(${from.toFixed(1)}px)` }, { transform: 'translateY(0)' }],
         // Added on top of a row's own slide-up entrance, so a new row that also moves does not lose either motion.
-        { duration: MOTION_MS.enter, easing: MOTION_EASE.settle, composite: 'add' });
-      next.set(id, { place, from, glide });
+        { ...timing, composite: 'add' });
+      // A row that opened (grew) in this commit replays from below its resting place, already full height: what hangs
+      // past its resting bottom is clipped, so it grows downward in place and never draws over the rows under it.
+      const clip = from > 0 && box.height - previous.height >= 1
+        ? row.animate([{ clipPath: `inset(0 0 ${from.toFixed(1)}px 0)` }, { clipPath: 'inset(0 0 0 0)' }], timing) : null;
+      next.set(id, { place, height: box.height, from, glide, clip });
     }
     places.current = next;
   };
