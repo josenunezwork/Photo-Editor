@@ -54,7 +54,7 @@ import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskDraftBar, preloadAskDraftSurfaces, askDraftBarName, askKeepHistoryName, stripDraftBarTrailingPeriod, type AskDraftRefineControl, type AskDraftSettledControl, type AskSeamLoupeHandle } from './AskPhotoDraft';
 import { coverAskPhotoForRequest, playAskDiscardWipe } from './askBeforePlayers';
 import { markAskDraftBarDiscarded } from './askDraftBarMotion';
-import { setHistoryCommandTitle } from '@/state/history';
+import { setHistoryCommandTitle, type Command } from '@/state/history';
 import { askCanReviewKeep, useAskKeep } from './useAskKeep';
 import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { ChevronRight } from 'lucide-react';
@@ -129,6 +129,9 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
 
 /** How long after a send the send button stays Send before it becomes the turn's Stop (a double-click is one send). */
 export const ASK_STOP_SEAT_GUARD_MS = 500;
+
+/** Each Ask Keep's name on its kept line, by its History command: Keep again (the editor's Redo) brings the same name back. */
+const ASK_KEPT_LINE_NAMES = new WeakMap<Command, string>();
 
 export function AskExperience(props: AskExperienceProps) {
   useEffect(() => { void preloadAskOpenSurfaces(); }, []);
@@ -276,13 +279,15 @@ export function AskExperience(props: AskExperienceProps) {
     && (availability.enabled || availability.reason === 'needs-source');
   const inputContextMatches = inputContextsMatch(draft.context, view.inputContext);
   const sourceMismatch = !setReviewOpen && draft.text.trim().length > 0 && !inputContextMatches;
+  // Ask's own Keep again changed the photo; the host is reading it again, so this is never "The photo changed".
+  const ownPhotoChange = keptUndo?.redone === true && view.sourceStatus === 'changed';
   const unsafe = !setReviewOpen && ((!unboundAdmission && view.sourceStatus !== 'current') || view.publication === 'uncertain' || sourceMismatch);
   const projectReview = props.canReviewProject && parsePhotoTriageRequest(draft.text) !== null;
   // Project questions route before project exports, so a triage question never becomes an export plan.
   const projectRequestReady = !projectReview && props.projectRequest?.matches(draft.text) === true;
   const canSubmit = projectReview || projectRequestReady || (setReviewOpen || ((Boolean(view.source) || unboundAdmission) && (availability.enabled || unboundAdmission) && !unsafe)) && draft.text.trim().length > 0;
   const disabledReason = projectReview || setReviewOpen ? null : view.publication === 'uncertain' ? ASK_COPY.recovery : unboundAdmission ? null : !view.source ? (checkingPhoto ? ASK_COPY.checkingPhoto : ASK_COPY.noSource)
-    : view.sourceStatus === 'changed' ? ASK_COPY.sourceChanged : view.sourceStatus === 'unavailable' ? ASK_COPY.sourceUnavailable
+    : view.sourceStatus === 'changed' ? (ownPhotoChange ? ASK_COPY.checkingPhoto : ASK_COPY.sourceChanged) : view.sourceStatus === 'unavailable' ? ASK_COPY.sourceUnavailable
     : !availability.enabled ? askRefusalLine(view, availability.reason) : sourceMismatch ? ASK_COPY.staleDraft : null;
   const currentDraft = view.currentDraft;
   const markRemovalDraft = currentDraft?.graph.operations.some(op => op.kind === 'mark-removal') ?? false;
@@ -740,6 +745,8 @@ export function AskExperience(props: AskExperienceProps) {
   // person chose that has not landed yet keeps Keep in its quiet checking state (presentation only, never authority).
   const [strengthPending, setStrengthPending] = useState(false);
   const keepName = useRef<string | null>(null);
+  // The newest Keep in History, so a Keep that Keep again put back is named on its kept line as when it was kept.
+  const historyTop = useEditorStore(state => state.history.undoStack.at(-1) ?? null);
   /** The newest Keep's name and edits, so Undo bringing that edit back as the draft brings its name back too. */
   const lastKept = useRef<Readonly<{ edits: string; name: string }> | null>(null);
   const keepControl = useAskKeep({ view, onKeep: async review => {
@@ -751,10 +758,13 @@ export function AskExperience(props: AskExperienceProps) {
     // History names this Keep as the bar and the kept line do; a long name keeps its full form as the row's tooltip.
     const graph = view.currentDraft?.graph, named = keepName.current ? askKeepHistoryName(keepName.current) : null;
     const release = graph && named ? nameCreativeAssignmentKeepV1(graph, named.label) : null;
+    const topBefore = useEditorStore.getState().history.undoStack.at(-1);
+    const lineName = keptSummary.current ?? draftName.current;
     try {
       await onKeep(review);
       const command = useEditorStore.getState().history.undoStack.at(-1);
       if (graph && keepName.current && command?.label === named?.label) lastKept.current = { edits: keptEdits(graph), name: keepName.current };
+      if (command && command !== topBefore && lineName) ASK_KEPT_LINE_NAMES.set(command, lineName);
       if (named && command?.label === named.label && named.full !== named.label) setHistoryCommandTitle(command, named.full);
     } finally { release?.(); }
   }, progressing: showProgressive || strengthPending, comparing: holding || pickingCorrectedSubject || (photo?.auditioning ?? false) });
@@ -853,7 +863,7 @@ export function AskExperience(props: AskExperienceProps) {
     && keptEdits(view.currentDraft.graph) !== lastKept.current.edits ? new Set(lastKept.current.edits.split(' ')) : null;
   const barName = showProgressive ? latestRequestWords : draftName.current ?? lastSuccessfulDescription ?? (draftRequestWords || ASK_COPY.draftBar);
   // After Keep, the thread says it: "Kept." with Undo beside it (MAGIC1 A2 item 6); after that Undo, "Undone.".
-  const retainedKeep = keptUndo?.available === true && view.brief === null && !draftOnPhoto && photoQuiet;
+  const retainedKeep = keptUndo?.available === true && (view.brief === null || keptUndo.redone === true) && !draftOnPhoto && photoQuiet;
   const kept = !taskWorkspaceActive && (retainedKeep || view.publication === 'committed' && view.sourceStatus === 'current'
     && (view.decision === null || view.decision.kind === 'partial')) && !showProgressive;
   const undone = keptUndo?.undone === true && !draftOnPhoto;
@@ -1274,7 +1284,7 @@ export function AskExperience(props: AskExperienceProps) {
   // sentence the composer's reason carries, so the column printed "Open or create a document to
   // preview an edit" twice (G18). The composer points at whichever site already says it;
   // `currentFailure` keeps priority because the live region is the runtime's own statement.
-  const stageLine = setReviewOpen ? (props.setReviewStatus ?? projectSetLabel ?? ASK_COPY.readyNext) : unboundAdmission ? (canAdmitCurrentPhoto ? ASK_COPY.readyToAdmit : (projectSetLabel ?? ASK_COPY.readyToAdmit)) : showProgressive ? ASK_COPY.checkingDraft : checkingPhoto && !view.source ? ASK_COPY.checkingPhoto : askStageCopy(view);
+  const stageLine = setReviewOpen ? (props.setReviewStatus ?? projectSetLabel ?? ASK_COPY.readyNext) : unboundAdmission ? (canAdmitCurrentPhoto ? ASK_COPY.readyToAdmit : (projectSetLabel ?? ASK_COPY.readyToAdmit)) : showProgressive ? ASK_COPY.checkingDraft : checkingPhoto && !view.source ? ASK_COPY.checkingPhoto : ownPhotoChange ? ASK_COPY.readyNext : askStageCopy(view);
   const quietStage = setReviewOpen || nativeSpotRequest || stageLine === ASK_COPY.checkingPhoto || stageLine === ASK_COPY.fullSizeDraft || stageLine === ASK_COPY.draftPreview
     || (draftOnPhoto && stageLine === ASK_COPY.checkingDraft) || stageLine === ASK_COPY.readyNext || stageLine === ASK_COPY.readyToAdmit
     // A partial draft on the photo: its card and the bar say what is wanted; "Your choice is needed below" over it said nothing more.
@@ -1646,7 +1656,7 @@ export function AskExperience(props: AskExperienceProps) {
           onMakeConsistent={props.onMakeConsistent} renderChip={starterButton} imageRouteAvailable={props.imageRouteAvailable === true} onLeave={onClose} /></Suspense> : null}
         {!view.source && !unboundAdmission && !checkingPhoto ? <AskOpenPhotoTarget onOpenPhoto={onOpenPhoto}
           onCreateDocument={onCreateDocument} onTrySample={onTrySample} waitingWords={Boolean(draft.text)} /> : null}
-        {!setReviewOpen && view.sourceStatus === 'changed' && onReconcileSource ? <button type="button" className={ASK_CONTROL_CLASS}
+        {!setReviewOpen && view.sourceStatus === 'changed' && !ownPhotoChange && onReconcileSource ? <button type="button" className={ASK_CONTROL_CLASS}
           disabled={!view.actions['reconcile-source'].enabled} onClick={onReconcileSource}>{ASK_COPY.reconcile}</button> : null}
         {!setReviewOpen && !simplifiedEmpty && !props.subjectBackgroundDraft ? slots?.sourceActions : null}
         {/* UX10 A2: only what is running or what answers the pending question sits above the box. */}
@@ -1670,7 +1680,7 @@ export function AskExperience(props: AskExperienceProps) {
           onUseWordsAsDraft={onUseRequestAsDraft ? useWordsAsDraft : undefined}
           wordsDraftDisabledReason={composing ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : requestDraftDisabledReason ? ASK_REQUEST_DRAFT_REFUSAL_COPY[requestDraftDisabledReason] : null}
           {...{ waiting }}
-          reply={needsAreaPromptShown || engineNeededReply ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? (keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
+          reply={needsAreaPromptShown || engineNeededReply ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? (keptUndo?.redone && historyTop ? ASK_KEPT_LINE_NAMES.get(historyTop) ?? null : keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
           question={questionInConversation ? question : null} questionActions={questionInConversation ? answerButtons : null}
           working={shownWorkingLine === null || !hasRequests ? null : { line: shownWorkingLine, action: null }}
           nowReply={props.engineTurn ? props.engineTurn.live : null} nowBelow={bringBack}

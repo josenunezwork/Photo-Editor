@@ -1558,6 +1558,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   }, [active, conversation, currentDocumentId, currentDocumentRevision, session, undoHistory]);
   /** The Keep an Undo (Ask's own, Cmd+Z or the History panel) moved to Redo: what Keep again puts back. */
   const redoableKeep = useRef<Readonly<{ command: Command; documentId: string }> | null>(null);
+  /** The Keep Ask's own Keep again put back, and the request count then (see `redone`). */
+  const [redoneKeep, setRedoneKeep] = useState<Readonly<{ command: Command; requestSeq: number }> | null>(null);
   const undoKeep = (
     fromButton = false,
     submitted?: Readonly<{ input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>; generation: number; followUpText?: string | null }>,
@@ -1619,8 +1621,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     setFailure(null);
     setUndone(false);
     const receipt = askKeepReceipt(target.command);
-    keptUndo.admitCommand(target.command, after.document.activeLayerId, receipt ? { restorable: receipt.restorable, requests: receipt.requests } : undefined);
+    keptUndo.admitCommand(target.command, after.document.activeLayerId, receipt ? { restorable: receipt.restorable, requests: receipt.requests } : undefined, true);
     setMessages(current => settleAskMessages(current, 'keep'));
+    setRedoneKeep({ command: target.command, requestSeq });
+    // The Redo changed the photo under the session as Undo did, so Ask reads the photo again itself, as after Undo.
+    // Without it the session saw an outside change: "The photo changed" and Continue From This Photo, and no Kept.
+    const redoneDocument = after.document;
+    window.setTimeout(() => {
+      if (mounted.current && sessionRef.current === live && useEditorStore.getState().document === redoneDocument) void admitSource(undefined, redoneDocument);
+    }, UNDO_ADMISSION_DELAY_MS);
     return true;
   };
   /**
@@ -1672,8 +1681,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     && currentDocumentRevision !== null && currentDocumentRevision !== undefined && commandPublishedForDocument(currentDocumentRevision) === undoTop;
   // Keep again stays offered while its Keep waits on top of Redo, past the next request (which clears `undone`).
   const keepRedoable = redoTop !== null && redoableKeep.current?.command === redoTop && redoableKeep.current.documentId === currentDocumentId;
+  // The Keep Ask's own Keep again put back stays "redone" while it is the top of History and no request followed.
+  const redone = redoneKeep !== null && !undone && undoTop === redoneKeep.command && requestSeq === redoneKeep.requestSeq;
   // Keep again rides beside Undo for the undone row, the "Undone." line and the kept pill.
-  const keptUndoBinding = { available: askKeptUndoAvailable, undone, onUndo: () => { undoKeep(true); }, onRedo: () => { redoKeep(); },
+  const keptUndoBinding = { available: askKeptUndoAvailable, undone, redone, onUndo: () => { undoKeep(true); }, onRedo: () => { redoKeep(); },
     stepUndoAvailable: askKeptUndoAvailable || earlierKeepUndoable, onStepUndo: undoTopKeep };
   const takeOffEarlierKeep = (live: CreativePartnerCanvasSessionV1, input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>): boolean => {
     const current = live.client.getView();

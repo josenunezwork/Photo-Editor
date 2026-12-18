@@ -252,6 +252,11 @@ export interface AskExperienceProps {
    */
   readonly onApplyLookFromOptions?: () => void;
   readonly keptUndo?: Readonly<{ available: boolean; onUndo: () => void; /** That Undo ran; Ask says so once. */ undone?: boolean;
+    /**
+     * Ask's own Keep again put this Keep back (the editor's Redo) and no request has followed: the Keep reads as kept,
+     * and the photo change that Redo made is Ask's own, never "The photo changed", while Ask reads the photo again.
+     */
+    redone?: boolean;
     /** Redo of the same History step while it waits in Redo; absent, no step row offers Redo. */ onRedo?: (() => void) | null;
     /** The step rows' Undo: `onUndo`, or the editor's Undo of an earlier Ask Keep once it is on top of History. */
     onStepUndo?: () => void; stepUndoAvailable?: boolean }> | null;
