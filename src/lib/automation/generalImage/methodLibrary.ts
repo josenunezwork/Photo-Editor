@@ -730,8 +730,10 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
         if (!localRecipe || version.version <= 1) return { status: 'quota' };
         // Prune only the oldest unreferenced stored version(s) of this look inside the same
         // readwrite transaction; never evict `parentDigest` or any version needed by a staged job
-        // or a kept photo's Undo.
-        const protectedSet = new Set<string>(protectedContentDigests ?? []);
+        // or a kept photo's Undo. A caller that did not say which versions are in use (no list, as
+        // opposed to an empty one) drops nothing: an unchecked version may be what a kept photo needs.
+        if (protectedContentDigests === undefined) return { status: 'quota' };
+        const protectedSet = new Set<string>(protectedContentDigests);
         if (version.parentDigest) protectedSet.add(version.parentDigest);
         const needed = methodCount - GENERAL_IMAGE_METHOD_LIMITS.projectVersions + 1;
         const prunable = checked
