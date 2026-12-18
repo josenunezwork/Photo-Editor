@@ -32,6 +32,8 @@ The person saw sets bind a project they had left, vanish as they appeared, or st
   project's page belongs to that page's project, even if Ask still carried another one.
 - W3: closing the last photo tab no longer closes a set; before, it closed whenever the hub happened to remember
   another project, or none, stopping any engine run on it.
+- W8: the hub showing Start or another section no longer closes a set; before, it closed if Ask's seat or a photo
+  behind the hub named another project. The set still closes once another project's page or photo is shown.
 
 ## What still may not happen
 

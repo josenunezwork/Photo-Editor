@@ -227,7 +227,7 @@ function* worlds(): Generator<World> {
 /** Where a live set is judged: its kind, a project gone, a hold, or where the person is. */
 type Region = 'tabs' | 'gone' | 'hold' | 'photo-beside' | 'photo-hub' | 'page' | 'nothing-shown' | 'hub-no-page';
 /** Regions the module decides by the place rule. Each row fix adds its region. */
-const MOVED: ReadonlySet<Region> = new Set<Region>(['tabs', 'gone', 'photo-beside', 'page', 'nothing-shown']);
+const MOVED: ReadonlySet<Region> = new Set<Region>(['tabs', 'gone', 'photo-beside', 'page', 'nothing-shown', 'hub-no-page']);
 
 function regionOf(w: World, binding: AskSetBinding): Region {
   if (binding.kind === 'tabs') return 'tabs';
@@ -500,9 +500,14 @@ const ROWS: readonly Row[] = [
   { id: 'row7-hub', world: ROW7, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'ok' },
   { id: 'row7-beside', world: ROW7, live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-other-project' }, status: 'untested' },
 
-  { id: 'row8-typed', world: ROW8, start: { request: typed, binding: hubOn(P) }, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'undefined', intended: 'keep' },
+  { id: 'row8-typed', world: ROW8, start: { request: typed, binding: hubOn(P) }, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
   { id: 'row8-hub', world: ROW8, live: HUB_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
   { id: 'row8-beside', world: ROW8, live: BESIDE_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
+  // The hub on Start or another section is not another project, whatever sits behind it or Ask's seat says.
+  { id: 'row8-hub-other-seat', world: { ...ROW8, seated: Q }, live: HUB_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok',
+    fixed: { by: 'W8', before: { action: 'close', reason: 'seated-on-other-project' } } },
+  { id: 'row8-hub-q-photo-behind', world: at({ hubOpen: true, remembered: P, shown: 'q1' }), live: HUB_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok',
+    fixed: { by: 'W8', before: { action: 'close', reason: 'photo-of-other-project' } } },
 
   { id: 'row9-typed', world: ROW9, start: { request: typed, binding: hubOn(P) }, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'undefined' },
   { id: 'row9-tabs', world: ROW9, live: { kind: 'tabs', seatedProjectId: null }, expect: { action: 'keep', reason: 'tabs' }, status: 'undefined' },
@@ -675,9 +680,10 @@ describe('the old resolvers\' named cases', () => {
     expect(judgeAskSet(besideOn('d1', P, 'typed'), factsOf(at({ shown: 'd1', remembered: Q })))).toEqual({ action: 'keep', reason: 'photo-of-project' });
   });
 
-  it('in the hub, the seated project is the set\'s project, over the remembered one', () => {
+  it('in the hub on another section, a new set binds the seated project over the remembered one, and either stays (W8)', () => {
     const hub = at({ hubOpen: true, seated: Q, remembered: P });
+    expect(bindAskSet(factsOf(hub), typed)).toEqual(hubOn(Q));
     expect(judgeAskSet(hubOn(Q), factsOf(hub))).toMatchObject({ action: 'keep' });
-    expect(judgeAskSet(hubOn(P), factsOf(hub))).toEqual({ action: 'close', reason: 'seated-on-other-project' });
+    expect(judgeAskSet(hubOn(P), factsOf(hub))).toEqual({ action: 'keep', reason: 'nothing-shown' });
   });
 });

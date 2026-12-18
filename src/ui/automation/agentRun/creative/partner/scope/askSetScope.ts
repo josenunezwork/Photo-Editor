@@ -247,7 +247,7 @@ export function judgeAskSet(
     return facts.hubPageProjectId === binding.projectId
       ? { action: 'keep', reason: 'project-page' } : { action: 'close', reason: 'other-project-page' };
   }
-  // Nothing in the editor and the hub closed: the person has not gone anywhere, whatever the hub last remembered.
-  if (!facts.hubOpen) return { action: 'keep', reason: 'nothing-shown' };
-  return bothOldWatchers(binding, facts, reader);
+  // Nothing in the editor with the hub closed, or the hub on Start or another section: the person has not gone into
+  // another project, whatever the hub last remembered, a photo behind the hub, or Ask's seat says.
+  return { action: 'keep', reason: 'nothing-shown' };
 }

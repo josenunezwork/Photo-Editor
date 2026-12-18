@@ -369,6 +369,26 @@ describe('cells fixed by the place rule', () => {
     expect(askSetReview()!.textContent).toContain('Jar 5');
     expect(effects.clients).toBe(sentBefore);
   });
+
+  it('W8: a hub set on P stays live while the hub shows Start over a Q photo, and closes once the Q photo is shown (before: Start closed it)', { timeout: 30_000 }, async () => {
+    askApp.openPhoto('Bottle 1', Q_PHOTO);
+    askApp.openAsk();
+    askApp.showProjectPage(P.id);
+    askApp.openHubAsk(P.id);
+    renderAskHost();
+    await askApp.send(SET_WORDS);
+    await expectSetReviewStays();
+    const sentBefore = effects.clients;
+    askApp.showStart();
+    for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
+    // The hub hides the review (Ask has no project there), but the P set is still the one Ask holds.
+    expect(effects.sets.at(-1)).toEqual({ open: true, started: true, projectId: P.id });
+    expect(screen.getAllByText(ASK_SET_HEADER_COPY.project(P.name, REFS.length)).length).toBeGreaterThan(0);
+    act(() => { useEditorStore.getState().setHubOpen(false); });
+    await waitFor(() => expect(effects.sets.at(-1)).toEqual({ open: false, started: false, projectId: null }));
+    expect(askSetReview()).toBeNull();
+    expect(effects.clients).toBe(sentBefore);
+  });
 });
 
 it('reaches every state through the app\'s own moves: no store write of Ask\'s scope, hub Ask or the hub\'s project', () => {
