@@ -1,5 +1,5 @@
 /**
- * Watches an export's own hand-offs so the project record can name each file it wrote (ADR draft-ps-m8-record).
+ * Watches an export's own hand-offs so the project record can name each file it wrote (ADR 0307).
  * The wrapped deps behave exactly as the originals: same calls in the same order, same return values, same errors.
  * A file counts as handed off once `download` returned or `write` resolved true; its hash starts then and is never
  * awaited on the export's path, so the record can neither slow nor fail an export.

@@ -1,4 +1,4 @@
-# Keep refuses a draft made before the look was changed
+# ADR 0299 — Keep refuses a draft made before the look was changed
 
 Status: draft (lane ps-m1-stale-keep), 2026-12-17. Decided by the lane under delegated product authority.
 

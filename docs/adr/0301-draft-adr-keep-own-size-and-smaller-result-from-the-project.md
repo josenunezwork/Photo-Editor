@@ -1,4 +1,4 @@
-# Draft ADR: Keep Own Size and Smaller Result from the project page
+# ADR 0301 — Draft ADR: Keep Own Size and Smaller Result from the project page
 
 Status: draft (lane ps-m4-choices). Decided by the lane under the program brief; the integrator numbers it.
 

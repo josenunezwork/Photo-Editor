@@ -1,4 +1,4 @@
-/** Public names of the project record (ADR draft-ps-contracts, draft-ps-m1-recorder). The page loads this with `import()`. */
+/** Public names of the project record (ADR 0294, 0298). The page loads this with `import()`. */
 
 // Key shape, validators and digest domains.
 export * from './recordPrimitives';

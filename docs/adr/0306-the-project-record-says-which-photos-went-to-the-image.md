@@ -1,4 +1,4 @@
-# ADR draft — The project record says which photos went to the image engine, and what it cost
+# ADR 0306 — The project record says which photos went to the image engine, and what it cost
 
 ## Status
 

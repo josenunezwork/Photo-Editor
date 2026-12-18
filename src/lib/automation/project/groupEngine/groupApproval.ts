@@ -1,5 +1,5 @@
 /**
- * One approval for sending one group of project photos to the image engine (ADR draft-ps-m6-approval).
+ * One approval for sending one group of project photos to the image engine (ADR 0305).
  *
  * An approval is a value: it is never stored, and nothing here sends, reads a connection or keeps state between
  * calls. It is tied to a digest of everything the person saw when they approved, and `approvalStillHolds` names the

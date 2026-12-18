@@ -19,7 +19,7 @@ export interface ForgetDialogProps {
 }
 
 /**
- * Forget a remembered choice that changed photos (ADR draft-ps-m4-forget). Shaped like the Looks dialog's delete
+ * Forget a remembered choice that changed photos (ADR 0302). Shaped like the Looks dialog's delete
  * confirmation: focus starts on Cancel, Escape is Cancel, an outside click does nothing. While photos go back there is
  * no way out half-way: each photo finishes through its own Undo.
  */

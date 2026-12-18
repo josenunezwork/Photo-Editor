@@ -1,5 +1,5 @@
 /**
- * Every sentence of Forget (ADR draft-ps-m4-forget). The export list keeps one time per project, not per photo, so no
+ * Every sentence of Forget (ADR 0302). The export list keeps one time per project, not per photo, so no
  * sentence here carries a date; the list's own name stays off the screen.
  */
 import type { ForgetOutcome, PutBackRefusal } from '@/lib/automation/project/record/forgetRememberedFix';

@@ -1,5 +1,5 @@
 /**
- * The project page's remembered choices for the shown run (ADR draft-ps-m4-remember). Outside `remember/` on purpose:
+ * The project page's remembered choices for the shown run (ADR 0304). Outside `remember/` on purpose:
  * the page imports this file statically, so it holds only React, the jobs store and types, and reaches the runtime
  * (and through it the record) with `import()`. A failure anywhere leaves the view as it was; the page never sees it.
  */

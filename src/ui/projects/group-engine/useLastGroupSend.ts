@@ -1,5 +1,5 @@
 /**
- * The board's one line about an earlier group sent to the image engine (ADR draft-ps-m6-record): how many photos went
+ * The board's one line about an earlier group sent to the image engine (ADR 0306): how many photos went
  * under the run's newest approval, when, and what it spent. Null until the record is read, on any failure, and while
  * this build's decoder does not know the two rows (they are then counted unreadable and never returned).
  *

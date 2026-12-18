@@ -1,6 +1,6 @@
 /**
  * Writes the `sent` and `spent` record rows for a group sent to the image engine, and reads them back for the board's
- * one line (ADR draft-ps-m6-record). The writer takes a narrow port rather than `ProjectRecordDb`: its `appendEvent`
+ * one line (ADR 0306). The writer takes a narrow port rather than `ProjectRecordDb`: its `appendEvent`
  * accepts these two types only once they join `RecordEventV1`, and then it satisfies this port as it is.
  *
  * The rows never leave the device and are never put into text for a model; nothing here may feed a count that claims

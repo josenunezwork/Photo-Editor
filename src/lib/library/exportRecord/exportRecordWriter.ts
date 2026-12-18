@@ -1,5 +1,5 @@
 /**
- * Writes one export into the project record (ADR draft-ps-m8-record): an `exported` row per file written, then one
+ * Writes one export into the project record (ADR 0307): an `exported` row per file written, then one
  * `export-finished` row. Runs after the export has settled and swallows every failure, so an export is never failed,
  * delayed or reported differently because of its record. Nothing here imports the record at run time; the caller
  * passes the record in, so this file loads with the export workflow without the record's chunk.

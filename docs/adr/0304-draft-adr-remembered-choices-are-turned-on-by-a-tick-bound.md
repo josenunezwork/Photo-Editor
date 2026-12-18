@@ -1,4 +1,4 @@
-# Draft ADR: remembered choices are turned on by a tick, bound at run start, and used only for drafts
+# ADR 0304 — Draft ADR: remembered choices are turned on by a tick, bound at run start, and used only for drafts
 
 Status: draft (lane ps-m4-remember, 2026-12-17). Decided by the lane under the owner's delegation of product and
 architecture choices; the integrator numbers it.

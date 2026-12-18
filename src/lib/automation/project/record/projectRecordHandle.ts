@@ -1,5 +1,5 @@
 /**
- * The page's one project record (ADR draft-ps-m1-recorder): made on first use over the shared jobs database. Making it
+ * The page's one project record (ADR 0298): made on first use over the shared jobs database. Making it
  * also retries any removal a permanent project delete could not finish.
  */
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';

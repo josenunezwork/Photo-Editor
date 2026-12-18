@@ -1,4 +1,4 @@
-# Forget a remembered choice, and Forget and Put Back
+# ADR 0302 — Forget a remembered choice, and Forget and Put Back
 
 Status: draft (lane ps-m4-forget), 2026-12-17. Decided by the lane under delegated product authority.
 

@@ -1,5 +1,5 @@
 /**
- * The only reader and writer of the seven project record stores (ADR draft-ps-contracts). Every method is one call
+ * The only reader and writer of the seven project record stores (ADR 0294). Every method is one call
  * to `port.transactProjectRecord`; a refusal throws inside the transaction so it aborts and writes nothing, which is
  * what keeps a remembered choice and its event together. There is no delete, clear or prune here by design.
  */

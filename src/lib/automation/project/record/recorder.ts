@@ -1,5 +1,5 @@
 /**
- * Writes a look run's stored results into the project record (ADR draft-ps-m1-recorder): one 'draft' evidence row
+ * Writes a look run's stored results into the project record (ADR 0298): one 'draft' evidence row
  * per stored result or failure, the 'full-size' row when Keep's full-size pass measured one, and the kept and undone
  * events from each photo's keep journal. Every function swallows its own errors: a record write never blocks Keep,
  * Undo or a run. Catching up twice writes nothing new.

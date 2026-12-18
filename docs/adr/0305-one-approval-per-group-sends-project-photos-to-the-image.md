@@ -1,4 +1,4 @@
-# ADR draft — One approval per group sends project photos to the image engine, first one before the rest
+# ADR 0305 — One approval per group sends project photos to the image engine, first one before the rest
 
 ## Status
 

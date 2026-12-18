@@ -1,4 +1,4 @@
-# ADR draft — Each export is written to the project's record: which files went out, by name
+# ADR 0307 — Each export is written to the project's record: which files went out, by name
 
 ## Status
 

@@ -1,5 +1,5 @@
 /**
- * The real ports for remembered choices (ADR draft-ps-m4-remember). The page hook `useRememberedChoices` loads this file
+ * The real ports for remembered choices (ADR 0304). The page hook `useRememberedChoices` loads this file
  * with `import()` only; Review's resolve entry, the subject reader and the quiet photo reader load later still, on the
  * first draft a remembered choice makes. Every function takes its reads and writes as `deps` so its test can pass made
  * rows; the page always uses `realRememberDeps()`.

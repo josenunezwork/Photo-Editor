@@ -81,7 +81,7 @@ export const AUTOMATION_JOB_ITEMS_STORE = 'jobItems';
 export const AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE = 'interactiveRunCheckpoints';
 /** ADR 0084 compatibility store. No draft writer or payload reader is enabled. */
 export const AUTOMATION_SERIES_DRAFTS_STORE = 'seriesDrafts';
-/** Project record stores (ADR draft-ps-contracts). The v8 upgrade creates them empty; rows are read and written only by `project/record/projectRecordDb.ts`. */
+/** Project record stores (ADR 0294). The v8 upgrade creates them empty; rows are read and written only by `project/record/projectRecordDb.ts`. */
 export const AUTOMATION_PROJECT_RECORD_STORE = 'projectRecord';
 export const AUTOMATION_REMEMBERED_FIXES_STORE = 'rememberedFixes';
 export const AUTOMATION_PHOTO_FEATURES_STORE = 'photoFeatures';
@@ -874,7 +874,7 @@ export class AutomationJobsDatabase {
   }
 
   /**
-   * One transaction over the project record stores only (ADR draft-ps-contracts). Their readers and writers live in
+   * One transaction over the project record stores only (ADR 0294). Their readers and writers live in
    * `project/record/projectRecordDb.ts`; this class adds no behaviour for them and names no other store here.
    */
   transactProjectRecord<T>(stores: readonly AutomationProjectRecordStoreName[], mode: IDBTransactionMode, work: (tx: IDBTransaction) => Promise<T>): Promise<T> {

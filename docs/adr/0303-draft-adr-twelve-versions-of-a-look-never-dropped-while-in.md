@@ -1,4 +1,4 @@
-# Draft ADR: twelve versions of a look, never dropped while in use, and what deleting one costs
+# ADR 0303 — Draft ADR: twelve versions of a look, never dropped while in use, and what deleting one costs
 
 Status: draft (lane ps-m4-look-change, 2026-12-17). Decided by the lane under the owner's delegation of product and
 architecture choices; the integrator numbers it.

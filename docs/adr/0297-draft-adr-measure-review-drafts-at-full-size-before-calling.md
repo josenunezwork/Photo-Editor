@@ -1,4 +1,4 @@
-# Draft ADR: measure review drafts at full size before calling them ready
+# ADR 0297 — Draft ADR: measure review drafts at full size before calling them ready
 
 Status: draft (lane ps-m1-fullsize, 2026-12-17). Decided by the lane under the owner's delegation of product and
 architecture choices; the integrator numbers it.

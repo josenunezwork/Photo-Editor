@@ -1,5 +1,5 @@
 /**
- * The photos the person leaves out of a look, chosen from the grid (ADR draft-ps-m3-scope). Before the look exists the
+ * The photos the person leaves out of a look, chosen from the grid (ADR 0300). Before the look exists the
  * choice is held on this page and written by `commitPending` once the look is used; with a look, each choice is
  * written at once. A record write never blocks the person: a refused write still holds for this visit.
  *

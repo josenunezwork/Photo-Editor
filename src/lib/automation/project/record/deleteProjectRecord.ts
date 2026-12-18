@@ -1,5 +1,5 @@
 /**
- * Removes every record row of one project when the project is deleted for good (ADR draft-ps-m1-recorder). The only
+ * Removes every record row of one project when the project is deleted for good (ADR 0298). The only
  * file besides `projectRecordDb.ts` that opens the record stores, and only to remove. `recordMeta` holds the install
  * id, which belongs to no project, so it stays. The soft delete never calls this: a restored project keeps its record.
  */

@@ -1,5 +1,5 @@
 /**
- * The order and stop rule of one approved group (ADR draft-ps-m6-approval): the first member alone, then, after the
+ * The order and stop rule of one approved group (ADR 0305): the first member alone, then, after the
  * person releases them, the rest two at a time. Two failures in a row, the first one failing, or the person stopping
  * ends the run. A pure reducer: the driver sends only what `nextSend` returns and reports back as events.
  */

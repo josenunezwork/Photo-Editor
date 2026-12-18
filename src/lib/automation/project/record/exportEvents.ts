@@ -1,5 +1,5 @@
 /**
- * The record's two export rows (ADR draft-ps-m8-record): `exported`, one per file an export handed off, and
+ * The record's two export rows (ADR 0307): `exported`, one per file an export handed off, and
  * `export-finished`, one per export attempt. `recordEvents.ts` spreads {@link EXPORT_EVENT_RULES} into its rules.
  * This file must not import `recordEvents.ts` at run time: that file imports this one while it initialises, so a
  * value import back would read the rules before they exist.

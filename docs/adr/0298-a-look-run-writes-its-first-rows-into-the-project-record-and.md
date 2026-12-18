@@ -1,4 +1,4 @@
-# ADR draft — A look run writes its first rows into the project record, and a deleted project takes its record with it
+# ADR 0298 — A look run writes its first rows into the project record, and a deleted project takes its record with it
 
 ## Status
 

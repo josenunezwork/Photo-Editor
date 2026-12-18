@@ -1,5 +1,5 @@
 /**
- * The project's export rows, read for the page (ADR draft-ps-m8-record): which photos would come out the same as
+ * The project's export rows, read for the page (ADR 0307): which photos would come out the same as
  * they were last written, and the last export with its files. The record loads lazily; until it is read, and on any
  * failure, the view is {@link NO_EXPORT_RECORD}, which filters nothing.
  */

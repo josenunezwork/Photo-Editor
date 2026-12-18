@@ -1,5 +1,5 @@
 /**
- * Keeps photos the person left alone out of a look's waiting photos (ADR draft-ps-m3-scope), the twin of
+ * Keeps photos the person left alone out of a look's waiting photos (ADR 0300), the twin of
  * `withoutFixedPhotos`. The two places that build a look's waiting photos (`useProjectMethodCoverage`,
  * `useProjectWaiting`) both pass through here, so no run scope and no "new photos" offer takes a left-alone photo.
  * The record code is loaded with `import()`: hub cards and the page import this file statically.

@@ -1,5 +1,5 @@
 /**
- * Where every photo of a project went in one export (ADR draft-ps-m8-record), so the `export-finished` row adds up
+ * Where every photo of a project went in one export (ADR 0307), so the `export-finished` row adds up
  * exactly. Pure.
  */
 import type { ControlledProjectExportResult } from '@/lib/library/batchExport';

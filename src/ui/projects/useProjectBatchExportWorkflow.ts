@@ -177,7 +177,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     const receiptId = newProjectExportReceiptId();
     // Head witnesses as the export started; settlement records only the photos it delivered.
     const deliveryHeads = captureDeliveryHeads(documents);
-    // The record of which files went out (ADR draft-ps-m8-record): a tee on the export's own hand-offs, written after it settles.
+    // The record of which files went out (ADR 0307): a tee on the export's own hand-offs, written after it settles.
     const recordDb = () => import('@/lib/automation/project/record/projectRecordHandle').then(m => m.projectRecord());
     const projectKey = { projectId: targetId, projectCreatedAt: createdAt };
     const tee = teeProjectExport(deps);

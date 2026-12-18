@@ -1,5 +1,5 @@
 /**
- * Which of a run's results "Keep N" may sweep up, read from the project record (ADR draft-ps-contracts). Every class
+ * Which of a run's results "Keep N" may sweep up, read from the project record (ADR 0294). Every class
  * decision is `mayJoinSetKeep`'s; this file only gathers its facts: the run's evidence rows, the counted spot checks
  * of each engine-written part, and what the person set aside. It only reads. The page loads it with `import()`; the
  * record-free half the page and Ask import directly is `keepJoinPick.ts`.

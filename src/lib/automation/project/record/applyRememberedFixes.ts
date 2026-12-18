@@ -1,5 +1,5 @@
 /**
- * Remembered choices put to use (ADR draft-ps-m4-remember): turning one on, binding a run to the choices that were on
+ * Remembered choices put to use (ADR 0304): turning one on, binding a run to the choices that were on
  * when it started, and making drafts with them after the run. Pure rules over ports; it imports only `record/` and
  * `context/` modules, so it stays in the `project-record` chunk and never reaches the screens.
  */

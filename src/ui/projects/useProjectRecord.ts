@@ -1,5 +1,5 @@
 /**
- * The project page's view of its record for one look run (ADR draft-ps-m1-recorder). Loads the record code with
+ * The project page's view of its record for one look run (ADR 0298). Loads the record code with
  * `import()`, so it stays out of the Ask chunk and the first paint, writes what the run's stored results add to the
  * record, and reads the run's evidence rows back. It shows nothing itself, and a record failure never reaches the
  * person: the view then stays as it was.

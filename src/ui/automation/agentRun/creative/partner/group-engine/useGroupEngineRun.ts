@@ -1,5 +1,5 @@
 /**
- * Drives one group through Ask's set to the image engine (ADR draft-ps-m6-approval): the first photo alone, then,
+ * Drives one group through Ask's set to the image engine (ADR 0305): the first photo alone, then,
  * only after the person releases them, the rest two at a time. It adds no sender: it only skips and un-skips the
  * set's queued tiles and calls the set's own `startEngine` with the approved consent key, so the set's one
  * assignment, spending limit and per-call holds cover the whole group.

@@ -1,5 +1,5 @@
 /**
- * Which photos the person left out of a look (ADR draft-ps-m3-scope). The `left-alone-decided` events are the truth:
+ * Which photos the person left out of a look (ADR 0300). The `left-alone-decided` events are the truth:
  * one row per photo, and the newest row for a photo and look decides. Nothing here sorts or guesses photos; every row
  * is a person's choice from the grid.
  */

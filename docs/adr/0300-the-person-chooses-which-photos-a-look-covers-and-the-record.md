@@ -1,4 +1,4 @@
-# ADR draft — The person chooses which photos a look covers, and the record remembers it
+# ADR 0300 — The person chooses which photos a look covers, and the record remembers it
 
 ## Status
 

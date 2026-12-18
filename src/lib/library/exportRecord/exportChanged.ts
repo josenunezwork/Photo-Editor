@@ -1,5 +1,5 @@
 /**
- * Reads the record's export rows for the page (ADR draft-ps-m8-record): the last export and its files, and which
+ * Reads the record's export rows for the page (ADR 0307): the last export and its files, and which
  * photos would come out the same as they were last written. Pure, and with no run-time import from the record, so
  * the catalogue band can filter its "Export N Changed" count without loading the record's chunk.
  */

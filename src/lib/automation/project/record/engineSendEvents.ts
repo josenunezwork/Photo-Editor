@@ -1,5 +1,5 @@
 /**
- * The two record rows the contract reserved for sending a group to the image engine (ADR draft-ps-m6-record): `sent`,
+ * The two record rows the contract reserved for sending a group to the image engine (ADR 0306): `sent`,
  * one per photo that left the device, and `spent`, one per group run. They join `RecordEventV1` and `EVENT_RULES` in
  * `recordEvents.ts` by spread, so the decoder reads them like every other type and an older build counts them as
  * unreadable. Both are person-only: the record has no way to say that a run, a remembered choice or an import sent

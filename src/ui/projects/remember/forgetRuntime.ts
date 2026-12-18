@@ -1,5 +1,5 @@
 /**
- * The real ports for Forget and Put Back (ADR draft-ps-m4-forget). The page reaches this file only through `import()`.
+ * The real ports for Forget and Put Back (ADR 0302). The page reaches this file only through `import()`.
  * Every write goes through an existing path the person already has: Review's Undo for a kept photo (the same bulk
  * ports Undo All Kept uses) and Review's Holds list for a draft. Nothing here deletes a draft, a kept result, a saved
  * version or an exported file, and the export list is only read.

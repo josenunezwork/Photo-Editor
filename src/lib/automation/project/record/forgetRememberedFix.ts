@@ -1,5 +1,5 @@
 /**
- * Forget a remembered choice, and on request put back what it changed (ADR draft-ps-m4-forget). Only the order lives
+ * Forget a remembered choice, and on request put back what it changed (ADR 0302). Only the order lives
  * here; the Undo and the Holds list arrive as ports, so this file imports nothing outside `record/`.
  *
  * Put back means: a kept photo goes back through Review's own Undo, then every photo that went back gets a Hold so it

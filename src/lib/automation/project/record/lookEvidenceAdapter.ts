@@ -1,5 +1,5 @@
 /**
- * Turns one stored look receipt into one evidence row (ADR draft-ps-m1-recorder). Pure: no storage, and the receipt
+ * Turns one stored look receipt into one evidence row (ADR 0298). Pure: no storage, and the receipt
  * and the look's checks are read through structural shapes, so nothing is imported from a file under the look digest
  * guard. A measurement the receipt does not carry is left out, never written as a pass.
  */
