@@ -227,9 +227,9 @@ describe('ProjectDetail: the full-size pass on the band', () => {
   it('counts drafts and measured ones, and Keep takes exactly the measured ordinals', async () => {
     await mountRun(10, new Set([0, 1, 2, 3, 4, 5]));
     await waitFor(() => expect(band()).toContain('10 drafts · 6 measured at full size'));
-    const keep = bandButton(/^Keep \d+$/);
-    expect(keep?.textContent).toBe('Keep 6');
-    fireEvent.click(keep!);
+    // Keep N waits for the record's looked-at answer (nothing joins while it loads).
+    await waitFor(() => expect(bandButton(/^Keep \d+$/)?.textContent).toBe('Keep 6'));
+    fireEvent.click(bandButton(/^Keep \d+$/)!);
     await waitFor(() => expect(mocks.keepCalls).toHaveLength(1));
     expect(mocks.keepCalls[0]!.jobId).toBe('job-1');
     expect([...mocks.keepCalls[0]!.onlyOrdinals!].sort()).toEqual([0, 1, 2, 3, 4, 5]);
@@ -239,7 +239,7 @@ describe('ProjectDetail: the full-size pass on the band', () => {
     await mountRun(10, new Set(Array.from({ length: 10 }, (_, index) => index)));
     await waitFor(() => expect(band()).toContain('10 ready'));
     expect(band()).not.toContain('measured');
-    expect(bandButton(/^Keep \d+$/)?.textContent).toBe('Keep 10');
+    await waitFor(() => expect(bandButton(/^Keep \d+$/)?.textContent).toBe('Keep 10'));
   });
 
   it('offers no Keep while none is measured', async () => {
@@ -524,6 +524,8 @@ describe('ProjectDetail: the record never reaches the person', () => {
     await waitFor(() => expect(band()).toContain('6 ready'));
     await waitFor(() => expect(mocks.recordCalls).toBeGreaterThan(0));
     mocks.keepResult = { requested: 6, kept: 6, earlierLook: 0, editorUpdated: 0 };
+    // A record that throws answers "cannot tell": Keep N comes back once that answer is in, and keeps as before.
+    await waitFor(() => expect(bandButton(/^Keep \d+$/)).toBeDefined());
     fireEvent.click(bandButton(/^Keep \d+$/)!);
     await waitFor(() => expect(mocks.keepCalls).toHaveLength(1));
     // A jobs refresh (as after a Keep or an Undo) asks the record again; it throws again and the page stays as it was.
