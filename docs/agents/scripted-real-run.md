@@ -25,8 +25,22 @@ By hand only. It is not part of `verify`, a gate, a lane's checks or CI.
   release, Stop and Keep All were pressed, what the card listed, which photos changed across Keep All, the money
   the page showed, and which ledger the page asked about.
 
-On screen, the stand-in names itself: the engine chip's tip, the group card and the set's spend line all say
-"Stand-in engine". A real engine's wording is unchanged.
+On screen, the stand-in names itself: the engine chip's tip, the engine's send card, the group card and the set's
+spend line all say "Stand-in engine". A real engine's wording is unchanged. The send card still lists the planner
+and image-service names under that line; for the stand-in they are a test fixture's names, and nothing goes to them.
+
+## The one fix that starts it
+
+The group offer repeats a fix the image engine made, so the single fix must go to the engine. Ask drafts plain words
+such as "Make the photo a little warmer." on the device, and a device Keep does not make the engine group offer. The
+steps therefore type "Use the image engine to make the photo a little warmer.". Naming the engine is Ask's own route
+for a person who asks for it: Ask opens the engine's send card with those words, and you press Send with photo as a
+person would. `scripts/standin/askRoute.test.ts` checks that no earlier rule in Ask's send path takes these words,
+and that a kept engine fix gives the offer for the other held photos. Requests that place the product in a new scene
+are refused before sending, and requests that need a marked area ask for one, so neither works here.
+
+Each wait in the page helper (`standinFlow.until(...)`) returns within about 30 seconds, with `ok` and what the page
+shows, because a browser tool gives up on a page script after about 45 seconds. Call it again to wait longer.
 
 ## How to run it
 

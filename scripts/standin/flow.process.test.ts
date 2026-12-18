@@ -18,6 +18,7 @@ import { REPLAY_ENGINE_ID } from '../generalImageWorker/replayService';
 import { pickLoopbackPort, portAnswers, startStandinFlow, type StandinFlow, type StartPageServer } from './flow';
 import { standinSentPhotos } from './journal';
 import { drawStandInPicture } from './pictures';
+import { FLOW_REQUEST } from './steps';
 
 const PAGE_ENGINE_ORIGIN = 'http://127.0.0.1:48732';
 const flows: StandinFlow[] = [];
@@ -89,12 +90,14 @@ describe('the scripted run flow', () => {
     const controller = createGeneralImageTaskController(client, host.port);
     try {
       await controller.start({
-        goal: 'Make the photo a little warmer.', assets: [capture.asset], binding: capture.binding, sourceKey: capture.sourceKey,
+        goal: FLOW_REQUEST, assets: [capture.asset], binding: capture.binding, sourceKey: capture.sourceKey,
         sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
         assignmentId: 'flow-asg', assignmentAllowanceMicros: 0, assignmentModelAllowanceMicros: 400_000, assignmentTotalAllowanceMicros: 400_000,
       });
       // The stand-in's review answers as a review, so a fine send's draft waits ready to keep, with no review failure.
       expect(controller.getSnapshot().phase).toBe('ready');
+      // Keep publishes the engine's result: the engine fix the group offer repeats.
+      expect((await controller.keep('human')).status).toBe('published');
     } finally {
       controller.dispose?.();
     }

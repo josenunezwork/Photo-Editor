@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { FLOW_HELD, FLOW_READY, flowFiles, flowSteps, formatFlowSteps, parseFlowArguments } from './steps';
+import { GROUP_ENGINE_COPY } from '@/ui/automation/agentRun/creative/partner/group-engine/groupEngineCopy';
+import { GENERAL_IMAGE_SEND_CARD_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSendCardCopy';
+import { FLOW_HELD, FLOW_READY, FLOW_REQUEST, flowFiles, flowSteps, formatFlowSteps, parseFlowArguments } from './steps';
 
 const NOW = new Date('2026-12-18T10:11:12.345Z');
 
@@ -37,7 +39,7 @@ describe('the numbered steps', () => {
   const steps = flowSteps(context);
 
   it('go from the pairing link to the page record in order: seed, open, fix, keep, offer, card, approve, release, Stop, Keep All', () => {
-    const order = ['pairing-link.txt', 'pageRun.ts', 'seed(', 'openHeld', 'type "', "until('draft')", "until('offer')", "press('offer')",
+    const order = ['pairing-link.txt', 'pageRun.ts', 'seed(', 'openHeld', 'type exactly', "until('send-card')", "press('send-with-photo')", "until('engine-draft')", "press('keep-draft')", "until('offer')", "press('save')", "press('offer')",
       "press('approve')", "press('release')", "press('stop')", "press('keep-all')", 'record()'];
     const positions = order.map(marker => steps.findIndex(step => step.includes(marker)));
     expect(positions.every(position => position >= 0), JSON.stringify(positions)).toBe(true);
@@ -52,9 +54,18 @@ describe('the numbered steps', () => {
     expect(steps.join('\n')).toContain(`Send the Other ${(FLOW_HELD - 2).toString()}`);
   });
 
+  it('type the engine request and say what the page shows after each click, in the page\'s own words', () => {
+    const text = steps.join('\n');
+    expect(text).toContain(`type exactly "${FLOW_REQUEST}"`);
+    expect(text).toContain(GENERAL_IMAGE_SEND_CARD_COPY.standIn);
+    expect(text).toContain(GROUP_ENGINE_COPY.standIn);
+    expect(text).toContain('Send with photo');
+    expect(text).toContain("look.offer.kind is 'needs-consent'");
+  });
+
   it('never put the pairing token in a step, and say not to press Return', () => {
     expect(steps.join('\n')).not.toMatch(/#engine=|[a-f0-9]{64}/);
-    expect(steps.join('\n')).toContain('Do not press Return');
+    expect(steps.join('\n')).toContain('do not press Return');
   });
 
   it('are numbered from 1', () => {

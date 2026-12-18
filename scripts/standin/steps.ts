@@ -14,8 +14,13 @@ export const FLOW_DEFAULT_ENGINE_PORT = 48732;
 /** The seed the steps ask for: six held for one reason (the kept one plus five on the card) and three finished (a look is proved on three). */
 export const FLOW_HELD = 6;
 export const FLOW_READY = 3;
-/** The request typed into Ask for the single fix the offer needs. */
-export const FLOW_REQUEST = 'Make the photo a little warmer.';
+/**
+ * The request typed into Ask for the single fix the offer needs. It names the image engine, which is Ask's own
+ * route for "the person asked for the engine" (`isExplicitImageEngineRequest`): plain words such as "Make the photo a
+ * little warmer." are drafted on the device, and a device Keep is not the engine fix the group offer repeats.
+ * askRoute.test.ts checks each routing rule Ask applies before that one, and the stand-in's answer to it.
+ */
+export const FLOW_REQUEST = 'Use the image engine to make the photo a little warmer.';
 const DEFAULT_TIMEOUT_MINUTES = 30;
 const MAX_TIMEOUT_MINUTES = 240;
 
@@ -103,15 +108,16 @@ export function flowSteps(context: FlowStepContext): string[] {
   return [
     `Read the link in ${context.linkFile} (it holds the pairing token: do not paste it anywhere else) and navigate the browser to it. The page must be ${context.pageUrl} (127.0.0.1, not localhost).`,
     `Run in the page: \`window.standinFlow = await import('${helper}'); await standinFlow.begin()\`. It must return ok: true (the driver is ready, the build is agentic, the origin is right). If its engineState is not 'replay', open the engine from Ask (the engine chip in Ask's header, or the engine setup Ask shows on arrival), connect, keep the default sharing and spending choices and confirm, until \`standinFlow.look().engineState\` is 'replay'. The engine chip's tip must read "Stand-in engine".`,
-    `Run: \`await standinFlow.seed(${FLOW_HELD.toString()}, ${FLOW_READY.toString()})\`. It takes up to three minutes. It must return mode 'real-run', ${FLOW_HELD.toString()} held photos and ${FLOW_READY.toString()} finished ones, all held for one reason. The journal is still empty: the on-device run never calls the engine.`,
+    `Run: \`await standinFlow.seed(${FLOW_HELD.toString()}, ${FLOW_READY.toString()})\`. It usually takes a few seconds. It must return mode 'real-run', ${FLOW_HELD.toString()} held photos and ${FLOW_READY.toString()} finished ones, all held for one reason. The journal is still empty: the on-device run never calls the engine.`,
     `Run: \`await standinFlow.openHeld()\`. The first held photo opens with Ask open.`,
-    `Click into Ask's text box, type "${FLOW_REQUEST}", and click Ask's send button. If a send card asks to send the photo, click its main button (Send with Photo). Do not press Return: a scripted Return does not send.`,
-    `Run: \`await standinFlow.until('draft')\`, then click Keep on the draft bar over the photo (\`standinFlow.press('keep-draft')\` does the same click).`,
-    `Run: \`await standinFlow.until('offer')\`. The offer must say the other ${(FLOW_HELD - 1).toString()} and its kind must be 'needs-consent'. Then run \`await standinFlow.press('save')\` and \`await standinFlow.until('offer')\` again: the offer stays after Save.`,
-    `Run: \`await standinFlow.press('offer')\`, then \`await standinFlow.until('card')\` and \`await standinFlow.press('show-names')\`. The card asks to try the same on ${(FLOW_HELD - 1).toString()} photos and says "Stand-in engine".`,
-    `Run: \`await standinFlow.press('approve')\` (the card's Try It on ${(FLOW_HELD - 1).toString()}), then \`await standinFlow.until('first-shown')\`. Wait five more seconds before the next step: nothing else may be sent while you wait.`,
-    `Run: \`await standinFlow.press('release')\` (Send the Other ${(FLOW_HELD - 2).toString()}). Then \`await standinFlow.until('rest-sending')\`, wait until the journal or the card shows three photos back or about 20 seconds have passed (in the default scenario the fourth is scripted to take 20 seconds), and run \`await standinFlow.press('stop')\` (Stop the Rest). Wait 30 seconds.`,
-    `Run: \`await standinFlow.until('stopped')\`, then \`await standinFlow.press('keep-all')\`. If Keep All is not offered or is disabled, the press says so; that is a pass by construction.`,
+    `Click into Ask's text box and type exactly "${FLOW_REQUEST}" (it names the image engine; plain words such as "Make the photo a little warmer." are drafted on the device and give no group offer). Click Ask's send button once; do not press Return (a scripted Return does not send). The page must now show the image engine's send card: \`await standinFlow.until('send-card')\` returns ok: true, and the card says "Stand-in engine: nothing leaves this computer and nothing is charged." above its recipients (the planner and image-service names under it are the stand-in's fixture names). If instead a draft bar such as "Warmer" appears, the words went to the device: undo it and retype the request exactly.`,
+    `Click the send card's main button, Send with photo (\`await standinFlow.press('send-with-photo')\` does the same click). The page must show the engine working, then its result on the photo: \`await standinFlow.until('engine-draft')\` returns ok: true within about 30 seconds (call it again if it returns ok: false while the engine still shows as working). The run's journal now has its first lines (one photo sent). If the page answers with a refusal or asks you to mark an area instead, stop: that is a finding, not a step to work around.`,
+    `Click Keep on the result bar over the photo (\`await standinFlow.press('keep-draft')\`). The result is kept as one change in History, and Ask offers to try the same on the other held photos: \`await standinFlow.until('offer')\` returns ok: true, its look.offer.kind is 'needs-consent' and its text says the other ${(FLOW_HELD - 1).toString()}.`,
+    `Run \`await standinFlow.press('save')\`, then \`await standinFlow.until('offer')\` again: the photo is saved to the project and the offer is still there.`,
+    `Run: \`await standinFlow.press('offer')\`, then \`await standinFlow.until('card')\` and \`await standinFlow.press('show-names')\`. The card asks to try the same on ${(FLOW_HELD - 1).toString()} photos and says "Stand-in engine: nothing is made or charged."; the press returns the names it listed.`,
+    `Run: \`await standinFlow.press('approve')\` (the card's Try It on ${(FLOW_HELD - 1).toString()}), then \`await standinFlow.until('first-shown')\` until it returns ok: true. Wait five more seconds before the next step: nothing else may be sent while you wait.`,
+    `Run: \`await standinFlow.press('release')\` (Send the Other ${(FLOW_HELD - 2).toString()}). Then \`await standinFlow.until('rest-sending')\`, wait about 20 seconds (in the default scenario the fourth photo is scripted to take 20 seconds, so it is still out), and run \`await standinFlow.press('stop')\` (Stop the Rest). Wait 30 seconds.`,
+    `Run: \`await standinFlow.until('stopped')\` until ok: true, then \`await standinFlow.press('keep-all')\`. If Keep All is not offered or is disabled, the press says so; that is a pass by construction.`,
     `Run: \`JSON.stringify(standinFlow.record())\` and write its text, unchanged, to ${context.pageRecordFile}. The run then reads its own journal and ledger, prints the five numbers, writes report.json and stops everything it started.`,
   ];
 }

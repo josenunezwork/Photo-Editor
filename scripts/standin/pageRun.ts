@@ -21,11 +21,17 @@ import { seedHeldRun, type SeedHeldRunResult } from './pageSeed';
 import type { StandinPageRecord } from './report';
 
 type Mark = 'approve' | 'release' | 'stop' | 'keepAll';
-type Control = 'keep-draft' | 'save' | 'offer' | 'show-names' | 'approve' | 'release' | 'stop' | 'keep-all';
-type Wait = 'draft' | 'offer' | 'card' | 'first-shown' | 'rest-sending' | 'stopped' | 'done';
+type Control = 'send-with-photo' | 'keep-draft' | 'save' | 'offer' | 'show-names' | 'approve' | 'release' | 'stop' | 'keep-all';
+type Wait = 'send-card' | 'draft' | 'engine-draft' | 'offer' | 'card' | 'first-shown' | 'rest-sending' | 'stopped' | 'done';
 
 const POLL_MS = 250;
 const KEEP_ALL_SETTLE_MS = 3000;
+/**
+ * A browser tool's page-script call gives up after about 45 s, so no call here waits longer than this by default:
+ * a wait that runs out resolves with what the page shows instead of hanging the tool.
+ */
+const DEFAULT_WAIT_MS = 30_000;
+const IDLE_WAIT_MS = 15_000;
 
 let seeded: SeedHeldRunResult | null = null;
 let keptRefId: string | null = null;
@@ -67,6 +73,10 @@ export interface PageLook {
   readonly engineState: string;
   readonly standInWords: boolean;
   readonly draft: boolean;
+  /** The draft on the photo is the image engine's result (its canvas result carries the bar), not a device draft. */
+  readonly engineDraft: boolean;
+  /** The engine's send card is open, with its main Send with photo button. */
+  readonly sendCard: boolean;
   readonly offer: Readonly<{ kind: string | null; text: string }> | null;
   readonly card: Readonly<{ phase: string | null; text: string; names: readonly string[] | null }> | null;
   readonly keepAll: Readonly<{ disabled: boolean }> | null;
@@ -79,7 +89,7 @@ export function look(): PageLook {
   const connection = generalImageConnection.get();
   const engineState = engineConnectionState(connection, connection.working === true);
   const chip = document.querySelector('[data-ask-engine-chip-button]')?.getAttribute('aria-label') ?? '';
-  const standInWords = chip.includes(ENGINE_STATE_WORDS.standIn) || Boolean(document.querySelector('[data-group-engine-stand-in]'))
+  const standInWords = chip.includes(ENGINE_STATE_WORDS.standIn) || Boolean(document.querySelector('[data-group-engine-stand-in], [data-general-image-send-stand-in]'))
     || text(document.body).includes(ENGINE_STATE_WORDS.standIn);
   if (standInWords) standInShown = true;
   const offer = document.querySelector('[data-ask-project-repeat]');
@@ -91,6 +101,8 @@ export function look(): PageLook {
   return {
     engineState, standInWords,
     draft: Boolean(document.querySelector('[data-ask-keep="bar"]')),
+    engineDraft: Boolean(document.querySelector('[data-general-image-canvas-result] [data-ask-keep="bar"]')),
+    sendCard: Boolean(document.querySelector('[data-general-image-send-primary]')),
     offer: offer ? { kind: offer.getAttribute('data-ask-project-repeat'), text: text(offer) } : null,
     card: card ? { phase: card.getAttribute('data-group-engine-card'), text: text(card), names: names ? [...names.querySelectorAll('li')].map(text) : null } : null,
     keepAll: keep ? { disabled: keep.disabled || keep.getAttribute('aria-disabled') === 'true' } : null,
@@ -127,26 +139,31 @@ export async function openHeld() {
   if (!seeded) throw new Error('Seed first: await standinFlow.seed().');
   keptRefId = seeded.heldRefIds[0]!;
   await driver().goto('editor', { projectId: seeded.projectId, documentId: keptRefId, ask: 'open' });
-  await driver().idle({ timeoutMs: 60_000 }).catch(() => undefined);
+  await driver().idle({ timeoutMs: IDLE_WAIT_MS }).catch(() => undefined);
   return { opened: keptRefId };
 }
 
 function reached(now: PageLook, what: Wait): boolean {
   switch (what) {
+    case 'send-card': return now.sendCard;
     case 'draft': return now.draft;
+    case 'engine-draft': return now.engineDraft;
     case 'offer': return now.offer !== null;
     case 'card': return now.card !== null;
     default: return now.card?.phase === what;
   }
 }
 
-/** Resolves with the page's look once `what` shows; rejects with the last look after `timeoutMs`. */
-export async function until(what: Wait, timeoutMs = 120_000): Promise<PageLook> {
+/**
+ * Waits up to `timeoutMs` (30 s by default, under a browser tool's own limit) for `what`. Always resolves: `ok` says
+ * whether it showed, and `look` is what the page shows at that moment. Call it again to wait longer.
+ */
+export async function until(what: Wait, timeoutMs = DEFAULT_WAIT_MS): Promise<Readonly<{ ok: boolean; what: Wait; look: PageLook }>> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const now = look();
-    if (reached(now, what)) return now;
-    if (Date.now() > deadline) throw new Error(`Waited ${timeoutMs.toString()} ms for ${what}; the page shows ${JSON.stringify(now)}`);
+    if (reached(now, what)) return { ok: true, what, look: now };
+    if (Date.now() > deadline) return { ok: false, what, look: now };
     await new Promise(resolve => setTimeout(resolve, POLL_MS));
   }
 }
@@ -159,6 +176,7 @@ function heads(): Map<string, string> {
 function find(control: Control): HTMLButtonElement | null {
   const card = document.querySelector('[data-group-engine-card]');
   switch (control) {
+    case 'send-with-photo': return document.querySelector('[data-general-image-send-primary="ready"]');
     case 'keep-draft': return document.querySelector('[data-ask-keep="bar"]');
     case 'save': return document.querySelector('[data-ask-project-save-line] button');
     case 'offer': return document.querySelector('[data-ask-project-repeat]');
@@ -194,7 +212,7 @@ export async function press(control: Control) {
   }
   if (before) {
     await new Promise(resolve => setTimeout(resolve, KEEP_ALL_SETTLE_MS));
-    await driver().idle({ timeoutMs: 30_000 }).catch(() => undefined);
+    await driver().idle({ timeoutMs: IDLE_WAIT_MS }).catch(() => undefined);
     const after = heads();
     keepAll = { offered: true, enabled: true, changedRefIds: [...after].filter(([refId, head]) => before.get(refId) !== head).map(([refId]) => refId) };
     return { pressed: true, t, changed: keepAll.changedRefIds.length };
