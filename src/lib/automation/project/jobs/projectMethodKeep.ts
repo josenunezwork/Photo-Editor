@@ -9,7 +9,8 @@ import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleP
 import { createProjectMethodReader, readProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
 import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
-import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import { digestGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import type { AutomationJobsDatabase } from './database';
 import type { MethodJournalWrite } from './projectMethodStorage';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
@@ -115,7 +116,10 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
   readonly reviewRasters?: ProjectMethodReviewRasters;
   /** Optional override for the installed capability runtime digest (defaults to the installed manifest). */
   readonly expectedCapabilityRuntimeDigest?: string;
-  /** Optional reader for the project's latest saved version of a look, used to reject superseded capability proofs. */
+  /**
+   * Optional reader for the project's latest saved version of a look. Keep refuses (`stale-look`) a draft whose version
+   * is older than it with other content (a rename alone excepted), or whose capability proofs it supersedes.
+   */
   readonly currentLookVersion?: (projectId: string, methodId: string) => Promise<GeneralImageMethodVersion | null>;
 }
 export type ProjectMethodKeepRefusal = 'cannot-open' | 'keep-storage' | 'versions-full' | 'keep-check-unavailable';
@@ -194,10 +198,18 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
     } catch { /* Fall back before any publication if the worker cannot be prepared. */ }
   }
   const checkedLooks = new WeakMap<GeneralImageMethodVersion, Promise<void>>();
+  const renameChecks = new Map<string, Promise<boolean>>();
   let pool: import('./projectMethodBatchPool').ProjectMethodBatchPool | undefined;
   const keepPorts: ActiveProjectMethodKeepPorts = {
     ...ports,
     readSavedLooks: preparation?.lookahead ? createProjectMethodReader() : readProjectMethods,
+    onlyRenamed: (earlier, later) => {
+      // A digest names one verified definition, so one comparison serves every photo of this Keep.
+      const key = `${earlier.contentDigest}:${later.contentDigest}`;
+      let checked = renameChecks.get(key);
+      if (!checked) renameChecks.set(key, checked = savedLookOnlyRenamed(earlier, later));
+      return checked;
+    },
     materializeCandidate: ports.materializeCandidate ?? (async (plan, candidate) => {
       if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return materializeProjectMethodCandidate(plan, candidate);
       const { ProjectMethodBatchPool } = await import('./projectMethodBatchPool');
@@ -298,7 +310,23 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
 }
 type ActiveProjectMethodKeepPorts = ProjectMethodKeepPorts & Required<Pick<ProjectMethodKeepPorts, 'materializeCandidate'>> & {
   readonly readSavedLooks: typeof readProjectMethods;
+  readonly onlyRenamed: (earlier: GeneralImageMethodVersion, later: GeneralImageMethodVersion) => Promise<boolean>;
 };
+
+/**
+ * A saved version's digest covers its name, and a hand-built look also copies the name into its recipe's name, so a
+ * rename alone is a newer version with another digest. Neither name reaches a draft's pixels. Digesting the later
+ * definition under the earlier names reuses the one canonical form, so any other difference still reads as changed.
+ */
+async function savedLookOnlyRenamed(earlier: GeneralImageMethodVersion, later: GeneralImageMethodVersion): Promise<boolean> {
+  const before = earlier.definition;
+  const after = later.definition;
+  const definition: GeneralImageMethodDefinition = before.schema === 'general-image-method-v6' && after.schema === 'general-image-method-v6'
+    ? { ...after, name: before.name, artifact: { ...after.artifact, recipe: { ...after.artifact.recipe, name: before.artifact.recipe.name } } }
+    : { ...after, name: before.name };
+  try { return await digestGeneralImageMethodDefinition(definition) === earlier.contentDigest; }
+  catch { return false; }
+}
 
 async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMethodKeepPorts, selection: ProjectMethodKeepSelection,
   loadPlan: typeof readProjectMethodPlan, checkLook: (version: GeneralImageMethodVersion) => Promise<void>,
@@ -343,7 +371,11 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
           }
         }
       }
-      return !methodCapabilityBindingsSuperseded(version, latestVersion);
+      // A newer saved version with other content means the person changed the look after this draft was made.
+      const changedSince = latestVersion !== null && latestVersion.methodId === version.methodId
+        && latestVersion.version > version.version && latestVersion.contentDigest !== version.contentDigest
+        && !await ports.onlyRenamed(version, latestVersion);
+      return !changedSince && !methodCapabilityBindingsSuperseded(version, latestVersion);
     };
     if (!prepared && !await checkSavedLook()) return 'stale-look';
     return await withProjectPhotoWrite<ProjectMethodKeepOutcome>(projectId, target.documentRefId, async () => {

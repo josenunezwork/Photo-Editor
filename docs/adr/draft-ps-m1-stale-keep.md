@@ -1,0 +1,42 @@
+# Keep refuses a draft made before the look was changed
+
+Status: draft (lane ps-m1-stale-keep), 2026-12-17. Decided by the lane under delegated product authority.
+
+## Earlier behaviour
+
+Keep compared a draft's look version with the newest saved version of the same look only when either version had
+added parts (bound capability steps). When neither had any, a draft made before the person changed and saved the
+look was still ready, and Keep published it. Changing a look's background from white to grey and saving left every
+white draft keepable.
+
+## Decision
+
+1. Keep answers `stale-look` for a draft whose look version is older than the newest saved version of the same look
+   in the same project, when that newer version has a different content digest. No publication, journal entry or
+   History command is written for it. The draft is not deleted; using the look again makes a new one.
+2. A rename alone is not a change. A saved version's content digest covers the look's name, and a hand-built look
+   also copies the name into its recipe's name, so a rename is a newer version with another digest. Keep digests
+   the newer definition with the older names put back; if that equals the draft's digest, the draft stays keepable.
+   Any other difference refuses.
+3. The refusal applies on both Keep routes: before publication, and again when a prepared Keep that waited behind
+   another reaches its turn (the saved look may change while it waits).
+4. Keep All from the project page returns how many drafts were refused this way (`earlierLook`, every `stale-look`
+   outcome) next to how many were kept, and accepts an only-these set of ready photos.
+
+## Why
+
+A kept photo could otherwise differ from the look the person now sees under that look's name, with nothing saying so.
+
+## Unchanged
+
+- Photos already kept stay kept, and their Undo works as before.
+- The refusal when an added part changed (`methodCapabilityBindingsSuperseded`) keeps its meaning and callers.
+- A saved look that cannot be read still refuses. A look no longer saved at all is not refused by this rule.
+- A newer version with identical content, or a saved version older than the draft's, is not refused.
+- No result's pixels change; Keep reads the saved looks once per photo as before and adds only a comparison.
+
+## Not decided here
+
+- Review shows the existing per-photo `stale-look` sentence, which speaks of an earlier version of the editor. A
+  sentence for a changed look belongs to the copy owner.
+- The hub's "Look out of date" status follows the saved look's own stale flag, not this rule.
