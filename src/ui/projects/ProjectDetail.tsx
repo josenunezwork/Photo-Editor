@@ -2609,7 +2609,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const rememberedBandLines = [...remembered.active]
     .filter(entry => entry.usedOn > 0 || remembered.applying !== null)
     .sort((a, b) => (a.override === 'keep-size' ? 0 : 1) - (b.override === 'keep-size' ? 0 : 1))
-    .map(entry => <Suspense key={`remembered-${entry.fixId}`} fallback={null}><RememberedBandLine choice={entry.override} photos={entry.usedOn}
+    .map(entry => <Suspense key={`remembered-${entry.fixId}`} fallback={<div className="min-h-7" />}><RememberedBandLine choice={entry.override} photos={entry.usedOn}
       making={remembered.applying ? remembered.applying.total - remembered.applying.done : null}
       changedSince={remembered.secondThoughts.get(entry.fixId) ?? 0}
       showing={showingUsualChoice && usualShownFix === entry.fixId}
@@ -2619,7 +2619,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const bandLines = [
     reshots.length > 0 || reshotOutcome ? <ReshotQuestion key="reshot" project={project} recheck={recheckWatched} onSettled={focusCatalogueBand} /> : null,
     roomShown ? <div key="room">{roomLine}</div> : null,
-    watched && watched.waiting > 0 && modelAsking ? <Suspense key="model" fallback={null}><ObjectModelAsk ask={modelAsk} waiting={watched.waiting} /></Suspense> : null,
+    watched && watched.waiting > 0 && modelAsking ? <Suspense key="model" fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} waiting={watched.waiting} /></Suspense> : null,
     watched && stageModel.stage === 'new-photos' ? <UnattendedTick key="tick" variant="band" folderName={watched.name} {...unattendedTick} /> : null,
     ...rememberedBandLines,
     watched && lastKeep ? <KeptFilesLine key="kept" project={project} folder={watched} keptIds={lastKeep.ids} undoneIds={NO_TARGET_IDS}
@@ -3675,12 +3675,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
       {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} /> : <CatalogueBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
         details={{
-          'this-run': runDetails ? <Suspense fallback={null}><RunSummary input={runDetails} /></Suspense> : null,
-          remembered: remembered.active.length ? <Suspense fallback={null}><RememberedList
+          'this-run': runDetails ? <Suspense fallback={<div className="min-h-7" />}><RunSummary input={runDetails} /></Suspense> : null,
+          remembered: remembered.active.length ? <Suspense fallback={<div className="min-h-7" />}><RememberedList
             rows={remembered.active.map(entry => ({ fixId: entry.fixId, choice: entry.override, usedOn: entry.usedOn }))}
             onShow={fixId => { setUsualShownFix(fixId); photoQuery.change({ lookState: 'usual-choice' }); }}
             onForget={startForget} /></Suspense> : null,
-          'spot-checks': runDetails && firstRow.mode !== 'none' ? <Suspense fallback={null}><SpotCheckCounts counts={spotChecks} /></Suspense> : null,
+          'spot-checks': runDetails && firstRow.mode !== 'none' ? <Suspense fallback={<div className="min-h-7" />}><SpotCheckCounts counts={spotChecks} /></Suspense> : null,
           away: (watched && unattendedTick.on) || roomShown ? <div className="space-y-1 text-[11px] text-secondary" data-project-away-details="true">
             {watched && unattendedTick.on ? <p className="flex flex-wrap items-center gap-2"><span>{UNATTENDED_COPY.detailsOn(watched.name)}</span>
               <button type="button" className={RESULT_FULL_REVIEW_BUTTON} aria-disabled={unattendedTick.busy || undefined}
@@ -3753,7 +3753,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2 text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
           onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>
       </div> : null}
-      {lookProposalShown && !lookFolded && !lookHiddenForSelection && modelAsking ? <Suspense fallback={null}><ObjectModelAsk ask={modelAsk} /></Suspense> : null}
+      {lookProposalShown && !lookFolded && !lookHiddenForSelection && modelAsking ? <div className="px-3"><Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} /></Suspense></div> : null}
       {lookProposalShown ? <div hidden={lookHiddenForSelection || lookFolded} ref={lookProposalRegionRef}><Suspense fallback={null}><CatalogueLookProposal key={project.id} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
         modelReady={modelAsk.ready}
         onAvailability={available => {
@@ -3778,8 +3778,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           All) whatever the stage: after a run the narrowed grid has no results, so the compact count would vanish. */}
       {(lookProposalShown && !lookFolded) || (showingLeftAlone && leftAloneCount > 0)
         ? <Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="under-strip" /></Suspense>
-        : leftAloneCount > 0 ? <div className="mt-1 flex justify-end px-0.5" data-project-left-alone-compact="true">
-          <Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="compact" /></Suspense></div> : null}
+        : leftAloneCount > 0 ? <div className="mt-1 flex flex-col gap-1 pl-3 pr-1" data-project-left-alone-compact="true">
+          <div className="flex justify-end"><Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="compact" /></Suspense></div></div> : null}
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">
         <ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} workflow={rename} />
