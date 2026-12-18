@@ -1,4 +1,5 @@
 import type { RestoreProjectDocumentVersionExpectationV1 } from '@/lib/library/libraryDb';
+import { publishedAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
@@ -2222,8 +2223,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const exportFailureTrail = useRef<ExportFailureTrail>(NO_EXPORT_FAILURES);
   exportFailureTrail.current = exportView ? advanceExportFailures(exportFailureTrail.current, exportView) : NO_EXPORT_FAILURES;
   const exportBatch = catalogueExportBatch(exportView, exportFailureTrail.current);
+  // The live Look run's own counts, so the running band splits ready from need-you instead of reading only its label.
+  const runJobId = waiting?.destination.kind === 'review' && waiting.destination.section === 'progress' ? waiting.destination.jobId : null;
+  const runJob = runJobId ? waitingInputs?.jobs?.find(job => job.id === runJobId) ?? null : null;
+  const runReady = runJob ? [...photoResolvedStates.values()].filter(state => state === 'ready').length : 0;
   const stageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
+    run: runJob ? {
+      ready: runReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel',
+      ...(runJob.batchSummary ? { done: runJob.batchSummary.processed, total: runJob.batchSummary.total } : {}),
+    } : null,
     importing: ingestPhase ? {
       label: ingestPhase === 'stopping' ? PROJECT_INGEST_STOPPING : !ingestProgress ? PROJECT_INGEST_PREPARING
         : ingestProgress.total === null ? projectIngestScanning(ingestProgress.done) : projectIngestAdding(ingestProgress.done, ingestProgress.total),
@@ -3320,6 +3329,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
           onKeepReady: jobId => keepReadyFromBand(jobId, stageModel.primary?.kind === 'keep-ready' ? stageModel.primary.count : 0),
           onStopKeep: () => stopCatalogueKeepAll(project.id),
+          // The same cancel Review's Stop sends. Before the job runner has loaded there is nothing to stop here, so the
+          // run opens in Review as the band's View did.
+          onStopRun: (jobId, opener) => {
+            const coordinator = publishedAutomationJobCoordinator();
+            if (coordinator) void coordinator.requestJobControl(jobId, 'cancel');
+            else if (waiting) openWaitingDestination(waiting.destination, opener);
+          },
           onQuickExport: runQuickExport,
           onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
         }} />}
