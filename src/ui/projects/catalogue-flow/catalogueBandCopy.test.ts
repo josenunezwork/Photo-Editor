@@ -22,6 +22,26 @@ describe('catalogue band copy: drafts still being measured', () => {
   });
 });
 
+describe('catalogue band copy: results the person set aside', () => {
+  it('names them before who needs you, and reads as before with none', () => {
+    expect(COPY.results(155, 8, 1)).toBe('155 ready · 1 set aside · 8 need you');
+    expect(COPY.results(155, 0, 2)).toBe('155 ready · 2 set aside');
+    expect(COPY.results(155, 8, 0)).toBe('155 ready · 8 need you');
+    expect(COPY.measuring(156, 91, 8, 1)).toBe('156 drafts · 91 measured at full size · 1 set aside · 8 need you');
+    expect(COPY.measuring(156, 91, 8, 0)).toBe('156 drafts · 91 measured at full size · 8 need you');
+  });
+
+  it('has the words for a look first and for the two new Details sections', () => {
+    expect(COPY.lookThroughRest).toBe('Look Through the Rest');
+    expect(COPY.spotChecksSection).toBe('Your spot checks');
+    expect(COPY.awaySection).toBe('While you were away');
+  });
+
+  it('no longer has the small-changes divider nothing draws', () => {
+    expect(Object.keys(RESULT_GRID_COPY)).not.toContain('smallChanges');
+  });
+});
+
 describe('catalogue band copy: a Keep that left drafts made before the look changed', () => {
   it('says what was kept, how many were left and the way back', () => {
     expect(COPY.keptWithEarlierLook(6, 4)).toBe('Kept 6. 4 were made with an earlier version of the look. Use the look on them again.');

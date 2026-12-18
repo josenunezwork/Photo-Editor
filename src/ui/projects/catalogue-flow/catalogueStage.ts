@@ -45,10 +45,12 @@ export type CataloguePrimary =
   | { readonly kind: 'export-changed'; readonly label: string; readonly ariaLabel: string; readonly count: number }
   | { readonly kind: 'export'; readonly label: string }
   /** Brings back the look the page suggested after Not Now. */
-  | { readonly kind: 'show-proposal'; readonly label: string };
+  | { readonly kind: 'show-proposal'; readonly label: string }
+  /** Opens the ready results not yet looked at, after a spot check was changed. Keep stays one press away, as the quieter button. */
+  | { readonly kind: 'look-through'; readonly label: string; readonly jobId: string; readonly keep: { readonly label: string; readonly count: number; readonly review: ProjectWaiting } };
 
-/** What Details holds, in this order. `this-run` and `not-looked-after` describe a run's results and lead the list. */
-export type CatalogueDetail = 'this-run' | 'not-looked-after' | 'run' | 'full-review' | 'secondary-waiting' | 'import' | 'export-run' | 'delivery';
+/** What Details holds, in this order. The first four describe a run's results and lead the list. */
+export type CatalogueDetail = 'this-run' | 'spot-checks' | 'not-looked-after' | 'away' | 'run' | 'full-review' | 'secondary-waiting' | 'import' | 'export-run' | 'delivery';
 
 export type CatalogueTone = 'quiet' | 'active' | 'attention';
 
@@ -132,6 +134,14 @@ export interface CatalogueStageInputs {
   readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean; readonly pace?: ExportPace | null } | null;
   /** The page's suggested look: on show under the band, or put away with Not Now. Read only in the no-look stage. */
   readonly proposal?: 'showing' | 'dismissed' | null;
+  /** Results the person set aside in the run on the grid. They are not in `needYou` and not in `run.ready`. */
+  readonly setAside?: number;
+  /** True when a spot check was changed and ready results not yet looked at remain. */
+  readonly lookFirst?: boolean;
+  /** The page's own words for the results line (a run that worked while the window was away); called only where that line is drawn. */
+  readonly resultsHeadline?: (own: { readonly line: string; readonly ready: number; readonly measured: number | null; readonly setAside: number; readonly needYou: number }) => string;
+  /** The page's own label for Keep (a project that saves files on Keep). The count and what Keep does are unchanged. */
+  readonly keepLabel?: (count: number) => string;
 }
 
 function waitingStage(waiting: ProjectWaiting): CatalogueStageName {
@@ -208,7 +218,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     const secondary = noLook && note ? `${noLook} · ${note}` : noLook ?? note;
     return {
       stage, headline, tone,
-      details: inputs.runSummary && RUN_SUMMARY_STAGES.has(stage) ? ['this-run', 'not-looked-after', ...details] : details,
+      details: inputs.runSummary && RUN_SUMMARY_STAGES.has(stage) ? ['this-run', 'spot-checks', 'not-looked-after', 'away', ...details] : details,
       ...(secondary ? { secondary } : {}),
       ...(primary ? { primary } : {}),
       ...(secondaryChecks ? { secondaryChecks } : {}),
@@ -259,13 +269,18 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     const measuring = ready > 0 && run && run.measured !== undefined && run.measured < run.ready
       ? { drafts: run.ready, measured: Math.max(0, run.measured) } : null;
     const keepCount = measuring ? measuring.measured : ready;
-    // With nothing measured yet there is nothing to keep, so the button is absent instead of held.
-    const keepReady: CataloguePrimary | null = results && keepCount > 0 ? { kind: 'keep-ready',
-      label: COPY.keepReady(keepCount), count: keepCount, jobId: destination.jobId, review: waiting } : null;
+    const keepLabel = (inputs.keepLabel ?? COPY.keepReady)(keepCount);
+    // With nothing measured yet there is nothing to keep, so the button is absent instead of held. After a changed spot check, looking through the rest comes first and Keep sits beside it.
+    const keepReady: CataloguePrimary | null = !results || keepCount <= 0 ? null : inputs.lookFirst
+      ? { kind: 'look-through', label: COPY.lookThroughRest, jobId: destination.jobId, keep: { label: keepLabel, count: keepCount, review: waiting } }
+      : { kind: 'keep-ready', label: keepLabel, count: keepCount, jobId: destination.jobId, review: waiting };
     if (ready > 0 && !(exportRun && !exportRun.problem)) {
-      // The grid is the result: one line with both counts, the one Keep, and a muted clause that nothing changed yet.
-      return result('ready', measuring ? COPY.measuring(measuring.drafts, measuring.measured, inputs.needYou ?? 0)
-        : COPY.results(ready, inputs.needYou ?? 0), waitingTone(waiting), keepReady ?? undefined,
+      // The grid is the result: one line with the counts, the one Keep, and a muted clause that nothing changed yet.
+      const needYou = inputs.needYou ?? 0, setAside = inputs.setAside ?? 0;
+      const line = measuring ? COPY.measuring(measuring.drafts, measuring.measured, needYou, setAside) : COPY.results(ready, needYou, setAside);
+      return result('ready', inputs.resultsHeadline
+        ? inputs.resultsHeadline({ line, ready: measuring ? measuring.drafts : ready, measured: measuring ? measuring.measured : null, setAside, needYou })
+        : line, waitingTone(waiting), keepReady ?? undefined,
       run?.checkedWhenKept ? `${COPY.nothingChangedYet} · ${COPY.checkedWhenKept}` : COPY.nothingChangedYet);
     }
     const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'
@@ -342,13 +357,13 @@ export function catalogueBandOffersExport(stage: CatalogueStage): boolean {
 }
 
 /**
- * The band owns the page's one filled primary when its action is an export, Keep All Ready, or Review of photos
+ * The band owns the page's one filled primary when its action is an export, Keep All Ready, Look Through the Rest, or Review of photos
  * that need a check (the only thing left for the person to do); otherwise the header's Looks… keeps it. Stop,
  * Review of ready or live results, Apply and Show suggestion stay tinted, so the two never both fill. The band and the header both read this, so they cannot drift apart.
  */
 export function catalogueBandFillsPrimary(stage: CatalogueStage): boolean {
   return catalogueBandOffersExport(stage)
-    || (catalogueBandShown(stage) && (stage.primary?.kind === 'keep-ready' || (stage.stage === 'checking' && stage.primary?.kind === 'waiting')));
+    || (catalogueBandShown(stage) && (stage.primary?.kind === 'keep-ready' || stage.primary?.kind === 'look-through' || (stage.stage === 'checking' && stage.primary?.kind === 'waiting')));
 }
 
 /** Where the failures of one running export sit among its photos, read from the counts each progress report carries. */
