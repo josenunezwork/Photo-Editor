@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, X } from 'lucide-react';
 import { MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
@@ -391,6 +391,33 @@ export function CatalogueBeforeButton({ before }: Readonly<{ before: CatalogueBe
   </Tooltip>;
 }
 
+/** The band's buttons that a Keep is pressed on; the export that follows a Keep arrives in their seat. */
+const KEEP_SEATS: ReadonlySet<string> = new Set(['keep-ready', 'look-through', 'stop-keep']);
+
+/**
+ * When a Keep ends, Export takes the seat Keep was in. If the pointer is still on the band's buttons then, a second
+ * click meant for Keep would start an export: Export refuses clicks until the pointer has left the buttons once. A
+ * Keep seat seen since the pointer came in arms the hold, so the stages the band passes through on the way (a need-you
+ * line, no band) do not lose it. A keyboard or a pointer elsewhere sees no hold. Layout effect, so no click lands
+ * between the swap and the hold.
+ */
+function useExportHeldUnderPointer(kind: string | undefined) {
+  const inside = useRef(false);
+  const armed = useRef(false);
+  const [held, setHeld] = useState(false);
+  useLayoutEffect(() => {
+    if (kind !== undefined && KEEP_SEATS.has(kind)) { armed.current = true; return; }
+    if (kind !== 'export' && kind !== 'export-changed') return;
+    setHeld(armed.current && inside.current);
+    armed.current = false;
+  }, [kind]);
+  return {
+    held,
+    enter: () => { inside.current = true; },
+    leave: () => { inside.current = false; armed.current = false; setHeld(false); },
+  };
+}
+
 /** The band's one-click export: how many photos one click exports and the remembered settings it uses. */
 export interface CatalogueQuickExport {
   readonly count: number;
@@ -432,6 +459,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   // The sweep after a batch outlives its model, so the tone is kept from the last live render.
   const trackTone = useRef('var(--accent)');
   if (batch && !split) trackTone.current = model.work ? 'var(--ask)' : 'var(--accent)';
+  const exportHeld = useExportHeldUnderPointer(model.primary?.kind);
   if (!catalogueBandShown(model)) return null;
   const { primary } = model;
   const sections = model.details.filter(key => details[key] != null);
@@ -465,7 +493,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     data-catalogue-band-primary={primary.kind}
     data-catalogue-band-quick-export="true"
     disabled={primaryDisabled}
-    onClick={() => handlers.onQuickExport?.()}>{quickLabel}</button></Tooltip>
+    {...busyRefusal(exportHeld.held, () => handlers.onQuickExport?.())}>{quickLabel}</button></Tooltip>
     : primary ? <Tooltip content={heldReason ?? (runView ? PROJECT_CARD_COPY.viewWaiting : primary.label)} side="top"><button type="button" className={fill}
     aria-label={refusedProjectControlName(primary.kind === 'export-changed' ? primary.ariaLabel : runView ? PROJECT_CARD_COPY.viewWaiting : primary.label, heldReason)}
     data-catalogue-band-primary={runView ? 'waiting' : primary.kind}
@@ -474,7 +502,9 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     data-ingest-stop={primary.kind === 'stop-import' ? 'true' : undefined}
     disabled={disabled}
     title={primary.kind === 'stop-import' ? primary.title : undefined}
+    aria-disabled={exportKind && exportHeld.held ? 'true' : undefined}
     onClick={primary.kind === 'waiting' && primary.waiting.reviewBatches ? undefined : event => {
+      if (exportKind && exportHeld.held) { event.preventDefault(); return; }
       switch (primary.kind) {
         case 'waiting': handlers.onOpenWaiting(primary.waiting.destination, event.currentTarget); return;
         case 'stop-import': handlers.onStopImport(); return;
@@ -523,7 +553,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       {/* Outside the announced line: a pace that changes every photo would be read out every photo. */}
       {paceLine ? <span className="hidden min-w-0 shrink truncate text-[12px] tabular-nums text-secondary min-[900px]:inline" data-catalogue-band-pace="true"
         title={paceLine}>{paceLine}</span> : null}
-      <span className="flex shrink-0 items-center gap-1">
+      <span className="flex shrink-0 items-center gap-1" onPointerEnter={exportHeld.enter} onPointerLeave={exportHeld.leave}>
         {isNewPhotos && waitingDestination.kind === 'new-photos' ? <button type="button"
           aria-label={waitingDestination.arrivals ? PROJECT_CARD_COPY.dismissNewPhotos : PROJECT_CARD_COPY.dismissPhotosToTry}
           className="focus-ring grid size-7 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:size-11"
