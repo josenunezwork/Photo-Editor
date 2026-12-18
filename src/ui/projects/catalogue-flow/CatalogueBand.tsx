@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, X } from 'lucide-react';
 import { MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
@@ -16,7 +16,7 @@ import {
   type ProjectExportReceipt,
   type ProjectExportReceiptStatus,
 } from '@/lib/library/projectExportActivity';
-import { withoutSameContent } from '@/lib/library/exportRecord/exportChanged';
+import { withoutSameContent, type LastExport } from '@/lib/library/exportRecord/exportChanged';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useExportRecord } from '@/ui/projects/export-record/useExportRecord';
 
@@ -46,6 +46,8 @@ export interface CatalogueDelivery {
   readonly status: ProjectExportReceiptStatus;
   /** Photos changed or added since their last delivery; null while the ledger is unread. */
   readonly changed: readonly LibraryDocumentRef[] | null;
+  /** The last export's files from this device's record; null while unread or when no export was recorded. */
+  readonly record: LastExport | null;
 }
 
 /**
@@ -65,8 +67,49 @@ export function useCatalogueDelivery(
   const exportRecord = useExportRecord(project);
   const changed = useMemo(() => heads ? withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, lookStates, heads), heads).changedOrNew, exportRecord.sameContent) : null,
     [documents, heads, lookStates, exportRecord.sameContent]);
-  return useMemo(() => receipt ? { receipt, status: projectExportReceiptStatus(receipt), changed } : null, [changed, receipt]);
+  const record = exportRecord.last;
+  return useMemo(() => receipt ? { receipt, status: projectExportReceiptStatus(receipt), changed, record } : null, [changed, receipt, record]);
 }
+
+// In the export review's chunk: it loads when the person asks for the list, never with the band.
+const ExportRecordSheet = lazy(() => import('@/ui/projects/batch-export-review-lazy/export-record/ExportRecordSheet'));
+
+/** What "Show Files" needs: the recorded last export and the project's photos now, which name each file's photo. */
+export interface CatalogueExportFiles {
+  readonly last: LastExport;
+  readonly documents: readonly Pick<LibraryDocumentRef, 'id' | 'title'>[];
+}
+
+/** The sheet's rows: each file with its photo's name now (null once the photo has left), and the photos with no file. */
+export function catalogueExportFileRows({ last, documents }: CatalogueExportFiles): {
+  readonly files: readonly { readonly fileName: string; readonly photoName: string | null }[];
+  readonly notInIt: readonly string[];
+} {
+  const titles = new Map(documents.map(ref => [ref.id, ref.title]));
+  const written = new Set(last.files.map(file => file.photoId));
+  return {
+    files: last.files.map(file => ({ fileName: file.fileName, photoName: titles.get(file.photoId) ?? null })),
+    notInIt: documents.filter(ref => !written.has(ref.id)).map(ref => ref.title),
+  };
+}
+
+/** "Show Files" beside the last-export line, and the list it opens. */
+function ExportFilesButton({ files }: Readonly<{ files: CatalogueExportFiles }>) {
+  const [open, setOpen] = useState(false);
+  const rows = useMemo(() => open ? catalogueExportFileRows(files) : null, [files, open]);
+  const { counts } = files.last;
+  return <>
+    <button type="button" className={`${GHOST} shrink-0 px-1.5 underline underline-offset-4`} data-catalogue-band-export-files="true"
+      aria-haspopup="dialog" onClick={() => setOpen(true)}>{COPY.showFiles}</button>
+    {open && rows ? <Suspense fallback={null}>
+      <ExportRecordSheet open at={files.last.at} destination={counts.destination} outcome={counts.outcome}
+        asked={counts.asked} unhashed={counts.unhashed} files={rows.files} notInIt={rows.notInIt} onClose={() => setOpen(false)} />
+    </Suspense> : null}
+  </>;
+}
+
+/** Stages whose line names the last export, where "Show Files" sits beside it. */
+const LAST_EXPORT_STAGES: ReadonlySet<CatalogueStage['stage']> = new Set(['delivered', 'changed-since-export']);
 
 /** One small status dot per Details row; the waiting row carries its own dot. */
 const DETAIL_DOT: Partial<Record<CatalogueDetail, string>> = { import: 'bg-muted', 'export-run': 'bg-success', delivery: 'bg-muted' };
@@ -349,7 +392,7 @@ export interface CatalogueQuickExport {
  * The one band between a project's toolbar and its photos: a dot, one line saying where the catalogue stands,
  * and its one next step on the right. Everything the old stacked strips carried stays one click away in Details.
  */
-export function CatalogueBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, before = null, below = null, handlers }: {
+export function CatalogueBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, before = null, below = null, exportFiles = null, handlers }: {
   readonly model: CatalogueStage;
   /** The content for each Details section the model names; a section without content is left out. */
   readonly details: Partial<Record<CatalogueDetail, ReactNode>>;
@@ -366,6 +409,8 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   readonly before?: CatalogueBefore | null;
   /** Lines the page mounts under the band's row, inside the same panel (questions and notes from work done away from the window). */
   readonly below?: ReactNode;
+  /** The recorded last export, once read: "Show Files" beside the last-export line opens its list. */
+  readonly exportFiles?: CatalogueExportFiles | null;
   readonly handlers: CatalogueBandHandlers;
 }) {
   const parsed = useMemo(() => catalogueBatchFromModel(model), [model.stage, model.headline]); // eslint-disable-line react-hooks/exhaustive-deps -- the count comes from these two fields only
@@ -395,6 +440,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   // The page holds export and keep while it is busy; say why, in the tooltip and the name.
   const heldReason = !stopKind && disabled ? primaryDisabledReason : null;
   const checks = model.secondaryChecks;
+  const filesShown = exportFiles && LAST_EXPORT_STAGES.has(model.stage) ? exportFiles : null;
   // Beside the suggested look the band has no headline, only a note or a follow-up.
   const line = [model.headline, model.secondary].filter(Boolean).join(' · ');
   const quick = exportKind && quickExport && quickExport.count > 0 && model.stage !== 'export-problem' && handlers.onQuickExport
@@ -447,11 +493,16 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       </span> : <StatusGlyph tone={restTone(model)} stage={model.stage} />}
       {split ? <RunSplitTrack split={split} />
         : track.shown ? <BatchTrack batch={track.shown} sweeping={track.sweeping} tone={trackTone.current} /> : null}
-      <p aria-atomic="true" aria-live="polite" className={`min-w-0 truncate${checks ? '' : ' flex-1'}`} title={line}
+      <p aria-atomic="true" aria-live="polite" className={`min-w-0 truncate${checks || filesShown ? '' : ' flex-1'}`} title={line}
         data-ingest-progress={model.stage === 'importing' ? 'true' : undefined}>
         {model.headline ? <span>{model.headline}</span> : null}
         {model.secondary && !checks ? <span className="text-secondary">{model.headline ? ' · ' : ''}{model.secondary}</span> : null}
       </p>
+      {filesShown ? <>
+        <span aria-hidden="true" className="-mx-1 text-secondary">·</span>
+        <ExportFilesButton files={filesShown} />
+        {checks ? null : <span className="flex-1" />}
+      </> : null}
       {/* Photos needing a check are one click from the line that names them; the strip opens under the band. */}
       {checks ? <>
         {model.headline ? <span aria-hidden="true" className="-mx-1 text-secondary">·</span> : null}

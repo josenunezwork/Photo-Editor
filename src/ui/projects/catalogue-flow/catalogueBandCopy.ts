@@ -55,6 +55,8 @@ export const CATALOGUE_BAND_COPY = {
   exportFinished: 'Export finished',
   changedSince: (count: number) => `${countNoun(count, 'photo')} changed or new since the last export`,
   lastExport: (when: string, summary: string) => `Last export · ${when} · ${summary}`,
+  /** Beside the last-export line: opens the list of files that export wrote, kept on this device. */
+  showFiles: 'Show Files',
   upToDate: 'Every photo is in the last export',
   /** The same words Review's own button uses, so one action has one name. */
   keepAllReady: (count: number) => `Keep All Ready (${count})`,
