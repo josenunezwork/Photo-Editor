@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { PRIMARY, TINTED } from '@/ui/projects/projectButtonStyles';
 import { answerReshot, pendingReshots, replacePort, reshotKey, reshotPort, resetReshotsForTests, type ReshotLibrary } from './reshot';
 import { RESHOT_COPY as COPY } from './reshotCopy';
 import { ReshotQuestion } from './ReshotQuestion';
@@ -61,6 +62,51 @@ it('three questions show the count, a labelled list on request, and Replace All 
   fireEvent.click(screen.getByRole('button', { name: COPY.replaceAll(2) }));
   expect(recheck).toHaveBeenCalledTimes(2);
   expect(pendingReshots(PROJECT)).toHaveLength(0);
+});
+
+// The band above owns the screen's one primary; Replace is the forward action beside it.
+it('never draws a primary: Replace and Replace All are tinted, and still record the same answer', () => {
+  const primaries = (container: HTMLElement) => [...container.querySelectorAll('*')].filter(element => element.getAttribute('class') === PRIMARY);
+  ask(['a']);
+  const recheck = vi.fn();
+  const one = render(<ReshotQuestion project={project} recheck={recheck} />);
+  expect(primaries(one.container)).toEqual([]);
+  const replace = screen.getByRole('button', { name: COPY.replace });
+  expect(replace.className).toBe(TINTED);
+  fireEvent.click(replace);
+  expect(recheck).toHaveBeenCalledTimes(1);
+  expect(pendingReshots(PROJECT)).toHaveLength(0);
+  // The folder's next look at the same file gets the person's answer.
+  expect(reshotPort(PROJECT, () => true)({ path: 'a.jpg', size: 10, modified: 1, documentId: 'a' })).toBe('replace');
+  one.unmount();
+
+  ask(['b', 'c']);
+  const several = render(<ReshotQuestion project={project} recheck={recheck} />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.lookAtThem }));
+  expect(primaries(several.container)).toEqual([]);
+  const replaceAll = screen.getByRole('button', { name: COPY.replaceAll(2) });
+  expect(replaceAll.className).toBe(TINTED);
+  fireEvent.click(replaceAll);
+  expect(recheck).toHaveBeenCalledTimes(2);
+  expect(reshotPort(PROJECT, () => true)({ path: 'b.jpg', size: 10, modified: 1, documentId: 'b' })).toBe('replace');
+  expect(reshotPort(PROJECT, () => true)({ path: 'c.jpg', size: 10, modified: 1, documentId: 'c' })).toBe('replace');
+});
+
+it('Look at Them keeps its words and shows its state with a chevron; the band can show keyboard focus', () => {
+  ask(['a', 'b', 'c']);
+  render(<ReshotQuestion project={project} recheck={vi.fn()} />);
+  const look = screen.getByRole('button', { name: COPY.lookAtThem });
+  const chevron = () => look.querySelector('svg')!.getAttribute('class')!.split(/\s+/u);
+  expect(look.getAttribute('aria-expanded')).toBe('false');
+  expect(chevron()).not.toContain('rotate-180');
+  fireEvent.click(look);
+  expect(look.textContent).toBe(COPY.lookAtThem);
+  expect(look.getAttribute('aria-expanded')).toBe('true');
+  expect(chevron()).toContain('rotate-180');
+  expect(chevron()).toContain('motion-reduce:transition-none');
+  const region = screen.getByRole('region', { name: COPY.region }).className.split(/\s+/u);
+  expect(region).toContain('focus-ring');
+  expect(region).not.toContain('outline-none');
 });
 
 it('a refused replace says why and the question stays', async () => {
