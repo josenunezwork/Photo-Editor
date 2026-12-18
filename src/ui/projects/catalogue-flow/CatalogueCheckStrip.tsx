@@ -24,6 +24,8 @@ import { NeedYouChoices } from '@/ui/projects/remember/NeedYouChoices';
 import { NEED_YOU_CHOICES_COPY } from '@/ui/projects/remember/needYouChoicesCopy';
 import { recordPersonChoices, type PersonChoiceRow } from '@/ui/projects/remember/recordChoice';
 import type { AskAgainOutcome } from '@/ui/projects/remember/rememberCopy';
+import { GroupEngineBoardLine } from '@/ui/projects/group-engine/GroupEngineBoardLine';
+import { useLastGroupSend } from '@/ui/projects/group-engine/useLastGroupSend';
 import { catalogueCheckGroupMembers, useCatalogueCheckQueue, type CatalogueCheckDecision } from './useCatalogueCheckQueue';
 
 const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.get().phase === 'connected';
@@ -426,6 +428,8 @@ export function CatalogueNeedYou({
 }: CatalogueNeedYouProps) {
   const queue = useCatalogueCheckQueue(project, jobId);
   const { entries, lookDefinition } = queue;
+  // What the record says was last sent to the image engine for this run, for the line under the row.
+  const lastSend = useLastGroupSend(project, jobId);
   const [message, setMessage] = useState<{ readonly text: string; readonly alert?: true } | null>(null);
   const [last, setLast] = useState<readonly CatalogueCheckDecision[] | null>(null);
   // Keep Own Size / Smaller Result on "Too small": one at a time; every other decision on the row waits for it.
@@ -509,6 +513,7 @@ export function CatalogueNeedYou({
       onUseOriginals={refs => decide(refs, 'original')} onLeaveOut={refs => decide(refs, 'left-out')} applying={choosing !== null}
       setAside={setAside} onPutBack={onPutBack} onFixSetAsideWithAsk={fixSetAsideWithAsk}
       readyCount={readyCount} renderThumb={renderThumb} renderGroupExtras={extras} />
+    <GroupEngineBoardLine projectId={project.id} jobId={jobId} lastSend={lastSend} />
     {message ? <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2 px-0.5 text-[12px]" data-catalogue-need-you-message="true">
       <p aria-atomic="true" className="min-w-0 text-secondary" role={message.alert ? 'alert' : 'status'}>{message.text}</p>
       {last?.length ? <button type="button" className={GHOST} data-catalogue-need-you-undo="true" onClick={undo}>{COPY.needYouUndo}</button> : null}
