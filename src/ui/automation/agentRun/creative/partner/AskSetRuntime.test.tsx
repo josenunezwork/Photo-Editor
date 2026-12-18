@@ -169,3 +169,19 @@ describe('AskSetRuntime after-Keep repeat', () => {
     expect(hub.opened).toHaveLength(1);
   });
 });
+
+describe('AskSetRuntime: a repeat that starts nothing', () => {
+  it('says again that no set is open, so the host is not left open with a dead Keep', async () => {
+    const onOpenChange = vi.fn();
+    const missing = (id: number) => ({ id, repeat: askProjectRepeatFix({ projectId: 'gone', jobId: 'job', keptRefId: 'x-1', reason: 'overlay-text',
+      held: [{ refId: 'x-2', reason: 'overlay-text' }], kept: { words: 'put every product on white', madeBy: 'device' } })! });
+    const runtime = (request: ReturnType<typeof missing>) => <AskSetRuntime request={request} actions={null} visible engineCost={null} onReply={vi.fn()}
+      bind={vi.fn()} onOpenChange={onOpenChange} onStatusChange={vi.fn()} onScopeLabelChange={vi.fn()} />;
+    const mounted = render(runtime(missing(1)));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    // The runtime stays mounted for the next press; the host has marked the set open again as it asked.
+    onOpenChange.mockClear();
+    mounted.rerender(runtime(missing(2)));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false, false));
+  });
+});
