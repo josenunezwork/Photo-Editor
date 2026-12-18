@@ -14,6 +14,11 @@ export interface AskProjectLookOnPage {
   readonly settings?: HandBuiltMethodSettings;
   /** Number of photos the look will run on, without those left alone; defaults to `band.photoCount` when omitted. */
   readonly photoCount?: number;
+  /**
+   * Every photo the look could run on, those left alone included: the strip's own total, so both buttons say "All" in
+   * the same cases. Defaults to `band.photoCount`, which also counts photos a look cannot run on yet.
+   */
+  readonly photoTotal?: number;
   /** Whether the strip's "Use This Look on …" is ready to start (defaults to true). */
   readonly ready?: boolean;
 }
@@ -200,7 +205,7 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
   if (bandStage.stage === 'no-look') {
     if (lookOnPage) {
       const count = lookOnPage.photoCount ?? band.photoCount;
-      const primaryLabel = CATALOGUE_LOOK_PROPOSAL_COPY.applyTo(count, band.photoCount);
+      const primaryLabel = CATALOGUE_LOOK_PROPOSAL_COPY.applyTo(count, lookOnPage.photoTotal ?? band.photoCount);
       return base(
         COPY.noLookSuggested(count),
         [{ kind: 'apply-look', label: primaryLabel, count, primary: true }],
