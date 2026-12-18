@@ -111,7 +111,7 @@ describe('decodeRecordEvent: who may write what', () => {
   it('autonomy-set: a person only', () => {
     expect(decodes(example('autonomy-set', { actor: 'run' }))).toBe(false);
     expect(decodes(example('autonomy-set', { refId: 'ref-1' }))).toBe(false);
-    expect(decodes(example('autonomy-set', { folderDigest: '/Users/someone/Photos' }))).toBe(false);
+    expect(decodes(example('autonomy-set', { folderDigest: 'photos/new' }))).toBe(false);
     expect(decodes(example('autonomy-set', { folderDigest: null }))).toBe(false);
   });
   it('draft-evicted and draft-rebuilt: about a photo; a rebuild by the run', () => {
