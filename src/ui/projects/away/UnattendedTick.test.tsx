@@ -43,6 +43,28 @@ describe('UnattendedTick', () => {
     expect(screen.getByRole('alert').textContent).toBe('That couldn’t be saved. Try again.');
   });
 
+  it('says a failed save in plain ink: the glyph carries the danger colour, the alert sentence never does', () => {
+    render(<UnattendedTick busy={false} failed folderName="Incoming" on={false} onChange={() => undefined} variant="band" />);
+    const alert = screen.getByRole('alert');
+    const classes = alert.className.split(/\s+/u);
+    expect(classes).toContain('text-primary');
+    expect(classes).not.toContain('text-danger');
+    expect(alert.querySelector('[data-project-line-glyph="alert"]')?.getAttribute('class')).toContain('text-danger');
+  });
+
+  it('shows a ring after the label while a change is saved, without changing the name or the box', () => {
+    const tick = (busy: boolean) => <UnattendedTick busy={busy} folderName="Incoming" on={false} onChange={() => undefined} variant="band" />;
+    const { container, rerender } = render(tick(false));
+    expect(container.querySelector('[data-busy-mark]')).toBeNull();
+    rerender(tick(true));
+    const box = screen.getByRole('checkbox', { name: UNATTENDED_COPY.folderTick('Incoming') });
+    expect(box.getAttribute('aria-busy')).toBe('true');
+    // The ring's seat is out of the flow (absolute, on a zero-size anchor), so the row keeps its size.
+    const mark = container.querySelector('label [data-busy-mark]')!;
+    expect(mark.parentElement!.className.split(/\s+/u)).toContain('absolute');
+    expect(mark.closest('[data-unattended-saving]')!.className.split(/\s+/u)).toEqual(expect.arrayContaining(['h-0', 'w-0']));
+  });
+
   it('keeps never-shown words out of its copy and the watch folder copy', () => {
     const banned = /\b(?:kind|rule|taught|learned|proof|proven|held|brief|delivery|step|tool|computed|generated|free|confidence|per ?cent|shelf|stale)\b|%/iu;
     const texts = (copy: Record<string, unknown>): string[] => Object.values(copy).map(value => {

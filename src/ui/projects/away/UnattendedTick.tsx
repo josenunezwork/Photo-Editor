@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Sha256Hex } from '@/lib/automation/core/digest';
 import type { ProjectKeyV1 } from '@/lib/automation/project/record/recordPrimitives';
 import { Checkbox } from '@/ui/primitives';
+import { BusyMark } from '@/ui/primitives/BusyMark';
+import { ProjectLineGlyph } from '@/ui/projects/projectHoldGlyphs';
 import { readUnattended, setUnattended } from './unattended';
 import { UNATTENDED_COPY as COPY } from './unattendedCopy';
 
@@ -21,17 +23,26 @@ export interface UnattendedTickProps {
   readonly variant: 'band' | 'popover' | 'schedule';
 }
 
+// The saving ring hangs off a zero-size anchor after the label's last word: it takes no room, so the label, the box
+// and the lines under them stay where they are when it comes and goes.
+const SAVING_MARK = <span className="relative inline-block h-0 w-0 align-middle" data-unattended-saving="">
+  <span className="absolute left-1.5 top-0 -translate-y-1/2"><BusyMark size={12} /></span>
+</span>;
+
 export function UnattendedTick({ folderName, on, busy, failed = false, onChange, variant }: UnattendedTickProps) {
+  const label = variant === 'schedule' ? COPY.scheduleTick : COPY.folderTick(folderName);
   return (
     <div className="flex min-w-0 flex-col" data-unattended-tick={variant}>
       <Checkbox
         aria-busy={busy || on === null ? 'true' : undefined}
         checked={on === true}
         description={COPY.promise}
-        label={variant === 'schedule' ? COPY.scheduleTick : COPY.folderTick(folderName)}
+        label={busy ? <>{label}{SAVING_MARK}</> : label}
         onChange={(event) => { if (!busy && on !== null) onChange(event.currentTarget.checked); }}
       />
-      {failed ? <p className="pl-6 text-[11px] leading-4 text-danger" role="alert">{COPY.saveFailed}</p> : null}
+      {failed ? <p role="alert" className="flex items-center gap-1.5 pl-6 text-[11px] leading-4 text-primary">
+        <ProjectLineGlyph kind="alert" className="text-danger" />{COPY.saveFailed}
+      </p> : null}
     </div>
   );
 }
