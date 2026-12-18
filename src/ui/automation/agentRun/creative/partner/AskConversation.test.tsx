@@ -1,5 +1,5 @@
 import { useLibraryStore } from '@/state/libraryStore';
-import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetReviewCopy';
+import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetCopy';
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -7,7 +7,7 @@ import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtur
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskConversation, askSpokenDurationMs } from './AskConversation';
 import { askTurnKey } from './askTurnFate';
-import { ASK_STEP_COPY } from './askStepCopy';
+import { ASK_TURN_ACTIONS_COPY } from './askTurnActionsCopy';
 import { ASK_OPEN_PHOTO_COPY } from './askOpenPhotoCopy';
 import { ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel } from './askCopy';
 
@@ -22,60 +22,100 @@ async function withUnmetClause(overrides: Partial<CreativeAssignmentViewV1> = {}
 }
 
 describe('Ask conversation unmet-clause card', () => {
-  it('lists what the draft has not done before the follow-ups, with no Draft Steps ledger', async () => {
+  it('shows the actual draft stack in order before the steps still to address and their actions', async () => {
     const view = await withUnmetClause();
-    const { container } = render(<AskConversation view={view} followUps={<button type="button">Review</button>} />);
-    const open = screen.getByRole('region', { name: ASK_STEP_COPY.notDone });
-    expect(within(open).getByText('Give it a vintage film look')).not.toBeNull();
-    expect(open.compareDocumentPosition(screen.getByRole('button', { name: 'Review' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // What the draft did do is the stack's Draft rows; it is not listed a second time, and nothing is "Still to Address".
-    expect(container.querySelector('[data-ask-draft-steps]')).toBeNull();
-    expect(container.textContent).not.toContain(ASK_COPY.draftSteps);
-    expect(container.textContent).not.toContain(ASK_COPY.remaining);
+    const draft = view.currentDraft!;
+    const [exposure, warmth, region] = draft.graph.operations;
+    const executable = view.brief!.clauses[0]!;
+    const clauses = [
+      { ...executable, clauseId: 'exposure', wording: 'brighten it', operation: { kind: 'exposure' as const, exposureMilliEv: 250 } },
+      executable,
+      view.brief!.clauses[1]!,
+    ];
+    render(<AskConversation view={{
+      ...view, brief: { ...view.brief!, clauses },
+      currentDraft: { ...draft, graph: { ...draft.graph, operationOrder: 'request', operations: [warmth!, exposure!, region!] } },
+    }} followUps={<button type="button">Review</button>} />);
+    const steps = screen.getByRole('region', { name: ASK_COPY.draftSteps });
+    const remaining = screen.getByRole('region', { name: ASK_COPY.remaining });
+    expect(within(steps).getAllByRole('listitem').map(step => step.textContent)).toEqual([executable.wording, 'brighten it']);
+    expect(steps.compareDocumentPosition(remaining) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(remaining.compareDocumentPosition(screen.getByRole('button', { name: 'Review' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('lists no open parts for a kept graph the photo no longer presents as a draft', async () => {
+  it('leaves out a step that "Undo that" set to zero, since it is no longer on the photo', async () => {
+    const view = await withUnmetClause();
+    const draft = view.currentDraft!;
+    const [exposure, warmth, region] = draft.graph.operations;
+    const executable = view.brief!.clauses[0]!;
+    const clauses = [
+      { ...executable, clauseId: 'exposure', wording: 'brighten it', operation: { kind: 'exposure' as const, exposureMilliEv: 250 } },
+      executable,
+      view.brief!.clauses[1]!,
+    ];
+    const undone = { ...exposure!, exposureMilliEv: 0 } as typeof exposure;
+    render(<AskConversation view={{
+      ...view, brief: { ...view.brief!, clauses },
+      currentDraft: { ...draft, graph: { ...draft.graph, operationOrder: 'request', operations: [warmth!, undone!, region!] } },
+    }} />);
+    const steps = screen.getByRole('region', { name: ASK_COPY.draftSteps });
+    expect(within(steps).getAllByRole('listitem').map(step => step.textContent)).toEqual([executable.wording]);
+  });
+
+  it('lists no draft steps for a kept graph the photo no longer presents as a draft', async () => {
     // After a Keep the graph stays as `currentDraft` while the photo shows the document; a later refused request moves
-    // publication off `committed`, and the kept work must not read as an open draft.
+    // publication off `committed`, and the kept requests must not read as Draft Steps.
     const view = await withUnmetClause();
-    const rendered = render(<AskConversation view={{ ...view, presentation: 'live-document', publication: 'none' }} />);
-    expect(screen.queryByRole('region', { name: ASK_STEP_COPY.notDone })).toBeNull();
-    rendered.rerender(<AskConversation view={view} />);
-    expect(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).not.toBeNull();
+    const draft = view.currentDraft!;
+    const [exposure, warmth, region] = draft.graph.operations;
+    const executable = view.brief!.clauses[0]!;
+    const clauses = [{ ...executable, clauseId: 'exposure', wording: 'brighten it', operation: { kind: 'exposure' as const, exposureMilliEv: 250 } }, executable];
+    const graph = { ...draft.graph, operationOrder: 'request' as const, operations: [warmth!, exposure!, region!] };
+    const rendered = render(<AskConversation view={{ ...view, brief: { ...view.brief!, clauses }, currentDraft: { ...draft, graph },
+      presentation: 'live-document', publication: 'none' }} />);
+    expect(screen.queryByRole('region', { name: ASK_COPY.draftSteps })).toBeNull();
+    expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
+    rendered.rerender(<AskConversation view={{ ...view, brief: { ...view.brief!, clauses }, currentDraft: { ...draft, graph } }} />);
+    expect(screen.getByRole('region', { name: ASK_COPY.draftSteps })).not.toBeNull();
   });
 
-  it('keeps an unmet clause visible, with its support named for screen readers', async () => {
+  it('names what is still to address when the runtime did not report a partial result', async () => {
+    // The R70 shape: a complete checked draft for this request, with one clause carried in from
+    // an earlier submission still listed. The result is not partial, so the card must not say so.
     const view = await withUnmetClause();
     render(<AskConversation view={view} />);
-    const card = screen.getByRole('region', { name: ASK_STEP_COPY.notDone });
-    expect(within(card).getByRole('heading', { name: ASK_STEP_COPY.notDone })).not.toBeNull();
+    const card = screen.getByRole('region', { name: ASK_COPY.remaining });
+    expect(within(card).getByRole('heading', { name: ASK_COPY.remaining })).not.toBeNull();
+    expect(within(card).queryByRole('heading', { name: ASK_COPY.partial })).toBeNull();
+    // The clause itself is untouched: visible, with its unmet support named.
     expect(within(card).getByText('Give it a vintage film look')).not.toBeNull();
     expect(within(card).getByText(ASK_SUPPORT_COPY.unsupported)).not.toBeNull();
   });
 
-  it('heads the open parts the same way when the runtime reported a partial result: no Partial Draft heading', async () => {
+  it('says Partial Draft when the runtime reported the partial disposition for this request', async () => {
     const decision = { decisionId: 'partial-1', kind: 'partial' as const, attempt: creativeAssignmentAttemptFixtureV1(),
       branchIds: ['branch-1'], clauseIds: ['clause-unsupported'], delegatedResolutionAllowed: false };
     const view = await withUnmetClause({ decision });
     render(<AskConversation view={view} />);
-    const card = screen.getByRole('region', { name: ASK_STEP_COPY.notDone });
-    expect(within(card).queryByRole('heading', { name: ASK_COPY.partial })).toBeNull();
+    const card = screen.getByRole('region', { name: ASK_COPY.remaining });
+    expect(within(card).getByRole('heading', { name: ASK_COPY.partial })).not.toBeNull();
+    expect(within(card).queryByRole('heading', { name: ASK_COPY.remaining })).toBeNull();
   });
 
   it('clears the unmet-clause card on Keep and Discard', async () => {
     const draftWithUnmet = await withUnmetClause();
     const rendered = render(<AskConversation view={draftWithUnmet} />);
-    expect(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).not.toBeNull();
+    expect(screen.getByRole('region', { name: ASK_COPY.remaining })).not.toBeNull();
 
     const kept = await withUnmetClause({ publication: 'committed', publicationReview: null, displayedFrame: null,
       presentation: 'live-document', announcement: { id: 'announcement-kept', code: 'committed' } });
     rendered.rerender(<AskConversation view={kept} />);
-    expect(screen.queryByRole('region', { name: ASK_STEP_COPY.notDone })).toBeNull();
+    expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
 
     const discarded = await withUnmetClause({ currentDraft: null, publication: 'none', publicationReview: null, displayedFrame: null,
       presentation: 'live-document' });
     rendered.rerender(<AskConversation view={discarded} />);
-    expect(screen.queryByRole('region', { name: ASK_STEP_COPY.notDone })).toBeNull();
+    expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
   });
 
   it('never lists steering words or served requests in Still to Address', async () => {
@@ -96,7 +136,7 @@ describe('Ask conversation unmet-clause card', () => {
       { id: 'm3', role: 'user', text: 'not that much', replyDrafted: true },
       { id: 'm4', role: 'user', text: 'sharpen the eyes', replyDrafted: true },
     ]} />);
-    expect(screen.queryByRole('region', { name: ASK_STEP_COPY.notDone })).toBeNull();
+    expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
   });
 });
 
@@ -121,7 +161,7 @@ describe('Ask conversation clause withdrawal', () => {
     const attempted = { ...checked.brief!.clauses[0]!, wording: 'Make it warmer', assessment: 'unserved' as const };
     const view: CreativeAssignmentViewV1 = { ...checked, brief: { ...checked.brief!, clauses: [attempted] } };
     render(<AskConversation view={view} onWithdrawClause={vi.fn()} />);
-    expect(within(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).getByText('Make it warmer')).not.toBeNull();
+    expect(within(screen.getByRole('region', { name: ASK_COPY.remaining })).getByText('Make it warmer')).not.toBeNull();
     expect(screen.queryByRole('button', { name: askWithdrawLabel('Make it warmer') })).toBeNull();
   });
 
@@ -156,59 +196,52 @@ describe('Ask conversation first-run body', () => {
 
 
 describe('Ask compact transcript', () => {
-  it('shows the turn in progress whole as a bubble, and an earlier turn as one row that opens to all of its words', () => {
+  it('retains complete accessible words and replies; every request is a bubble and only the latest is shown whole', () => {
     const words = 'A long request '.repeat(30);
-    const { container } = render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[
+    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[
       { id: 'one', role: 'user', text: words, reply: 'First reply' },
       { id: 'two', role: 'user', text: 'Latest request', reply: 'Latest reply' },
     ]} reply="Latest reply" />);
-    // E1-3: the request in progress is a raised bubble, never a bordered box.
+    const requests = screen.getAllByRole('listitem');
+    // E1-3: no request is a bordered box; each is a raised bubble, and older ones are clamped.
+    expect(requests[0]!.className).not.toContain('border');
+    expect(requests[1]!.className).not.toContain('border');
     expect(screen.getByText('Latest request').className).toContain('bg-panel-raised');
-    expect(screen.getByText('Latest request').closest('li')!.className).not.toContain('border');
+    expect(screen.getByText(words.trim()).getAttribute('title')).toBe(words);
+    expect(screen.getByText(words.trim()).className).toContain('line-clamp-2');
+    expect(screen.getByText('First reply.').className).toContain('line-clamp-2');
     expect(screen.getAllByText('Latest reply')).toHaveLength(1);
-    // The earlier turn is one row with no bubble; opening it shows the exact words and the whole reply.
-    const row = container.querySelector<HTMLElement>('[data-ask-row-id="one"]')!;
-    expect(row.querySelector('[data-ask-turn-bubble]')).toBeNull();
-    expect(row.querySelector('[data-ask-step-open]')).toBeNull();
-    fireEvent.click(within(row).getByRole('button'));
-    expect(row.querySelector('[data-ask-step-words]')!.textContent).toBe(`“${words}”`);
-    expect(row.querySelector('[data-ask-step-reply]')!.textContent).toBe('First reply.');
-    expect(container.innerHTML).not.toContain('line-clamp');
   });
 
-  it('names an earlier drafted turn as the bar did, with no closing period, and keeps a hint a sentence once opened', () => {
-    const { container } = render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[
-      { id: 'one', role: 'user', text: 'blur it', reply: 'Blurred, 7.2 px', replyDrafted: true, unkept: true },
+  it('names an earlier drafted turn as the bar did, with no closing period, and keeps a hint a sentence', () => {
+    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[
+      { id: 'one', role: 'user', text: 'blur it', reply: 'Blurred, 7.2 px', replyDrafted: true },
       { id: 'two', role: 'user', text: 'add a balloon', reply: 'Needs the engine', replyDrafted: false },
       { id: 'three', role: 'user', text: 'Latest request', reply: 'Latest reply' },
     ]} reply="Latest reply" />);
-    expect(screen.getByText('Blurred, 7.2 px').getAttribute('data-ask-step-primary')).toBe('true');
+    expect(screen.getByText('Blurred, 7.2 px').getAttribute('title')).toBe('Blurred, 7.2 px');
     expect(screen.queryByText('Blurred, 7.2 px.')).toBeNull();
-    const hint = container.querySelector<HTMLElement>('[data-ask-row-id="two"]')!;
-    expect(hint.querySelector('[data-ask-step-primary]')!.textContent).toBe('add a balloon');
-    expect(hint.querySelector('[data-ask-step-state]')!.textContent).toBe(ASK_STEP_COPY.state['no-change']);
-    fireEvent.click(within(hint).getByRole('button'));
-    expect(within(hint).getByText('Needs the engine.')).toBeTruthy();
+    expect(screen.getByText('Needs the engine.')).toBeTruthy();
   });
 
   it('marks discarded exchanges without claiming their reply still applies', () => {
     render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[
       { id: 'one', role: 'user', text: 'Discard this', reply: 'Old draft', discarded: true },
     ]} reply="Old draft" />);
-    expect(screen.getByText(ASK_STEP_COPY.state['not-kept'])).toBeTruthy();
+    expect(screen.getByText(ASK_COPY.discarded)).toBeTruthy();
     expect(screen.queryByText('Old draft')).toBeNull();
   });
 
   it('does not show an unmet card when no work was drafted', async () => {
     render(<AskConversation view={await withUnmetClause({ currentDraft: null, publication: 'none' })} />);
-    expect(screen.queryByRole('region', { name: ASK_STEP_COPY.notDone })).toBeNull();
+    expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
   });
 });
 
 it('keeps an unserved request card hidden when an older draft changes strength', async () => {
   const view = await withUnmetClause({ reply: { kind: 'draft', text: 'Warmer', parts: [] } });
   render(<AskConversation view={view} messages={[{ id: 'hint', role: 'user', text: 'Add a balloon', reply: 'Needs the engine', replyDrafted: false }]} />);
-  expect(screen.queryByRole('region', { name: ASK_STEP_COPY.notDone })).toBeNull();
+  expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
 });
 
 it('keeps a request reply inside its exchange when button outcomes follow it', () => {
@@ -385,91 +418,27 @@ describe('the mark on each reply', () => {
     return () => useEditorStore.setState({ history: before });
   };
 
-  it('gives each earlier turn one row with the state its own fate says, and heads the stack once a step is kept', async () => {
+  it('marks each earlier turn with its fate, and reads the kept one a step stronger', async () => {
     const restore = await keepInHistory('undoStack', ['Make it warmer'], [askTurnKey({ id: 'kept', text: 'Make it warmer' })]);
     onTestFinished(restore);
     render(<AskConversation view={view} messages={[
       { id: 'kept', role: 'user', text: 'Make it warmer', reply: 'Warmer, +38 %', replyDrafted: true, unkept: false },
       { id: 'draft', role: 'user', text: 'Blur it', reply: 'Blurred, 7.2 px', replyDrafted: true, unkept: true },
       { id: 'gone', role: 'user', text: 'Crop it', reply: 'Cropped', replyDrafted: true, unkept: false, discarded: true },
+      { id: 'hint', role: 'user', text: 'Make it nicer', reply: 'Nothing to change', replyDrafted: false },
       { id: 'saved', role: 'user', text: 'From last week', reply: 'Brighter' },
-      { id: 'hint', role: 'user', text: 'Make it nicer', reply: 'Nothing to change', replyDrafted: false },
       { id: 'latest', role: 'user', text: 'Latest request' },
     ]} reply={null} />);
-    const rows = [...document.querySelectorAll<HTMLElement>('[data-ask-step-stack] [data-ask-step]')];
-    expect(rows.map(row => row.dataset.askStep)).toEqual(['kept', 'draft', 'not-kept', 'earlier', 'no-change']);
-    expect(rows.map(row => row.querySelector('[data-ask-turn-glyph]')!.getAttribute('data-ask-turn-glyph'))).toEqual(['kept', 'draft', 'discarded', 'said', 'said']);
-    expect(rows.map(row => row.querySelector('[data-ask-step-primary]')!.textContent)).toEqual(['Warmer, +38 %', 'Blurred, 7.2 px', 'Crop it', 'From last week', 'Make it nicer']);
-    expect(rows.map(row => row.querySelector('[data-ask-step-state]')?.textContent ?? '')).toEqual(['Kept', 'Draft', 'Not kept', '', 'No change']);
+    const fates = [...document.querySelectorAll<HTMLElement>('[data-ask-turn-fate]')];
+    expect(fates.map(row => row.dataset.askTurnFate)).toEqual(['kept', 'draft', 'discarded', 'said', 'said']);
+    expect(fates.map(row => row.querySelector('[data-ask-turn-glyph]')!.getAttribute('data-ask-turn-glyph'))).toEqual(['kept', 'draft', 'discarded', 'said', 'said']);
     expect(screen.getByText('Warmer, +38 %').className).toContain('text-primary');
-    expect(screen.getByText('Crop it').className).toContain('text-muted');
-    expect(screen.getByRole('heading', { name: ASK_STEP_COPY.heading })).toBeTruthy();
-    // Each row is one 24 px line, and the latest request is not in the stack.
-    for (const row of rows) expect(row.firstElementChild!.className).toContain('h-6');
-    expect(document.querySelector('[data-ask-step-stack] [data-ask-row-id="latest"]')).toBeNull();
-    expect(document.querySelector('[data-ask-now] [data-ask-row-id="latest"] [data-ask-turn-bubble]')).not.toBeNull();
+    for (const text of ['Blurred, 7.2 px', 'Nothing to change.', 'Brighter.']) expect(screen.getByText(text).className).toContain('text-secondary');
+    // Nothing is said by colour alone: the draft mark is named, and Discarded is still written out.
+    expect(within(fates[1]!).getByRole('img', { name: 'Draft, not kept' })).toBeTruthy();
+    expect(within(fates[2]!).getByText(ASK_COPY.discarded)).toBeTruthy();
+    expect(within(fates[3]!).queryByRole('img')).toBeNull();
     expect(document.querySelectorAll('[data-ask-turn-glyph][data-drawn]')).toHaveLength(0);
-  });
-
-  it('keeps a row\'s state when later turns arrive: the mark is the turn\'s own, never its position', async () => {
-    const restore = await keepInHistory('undoStack', ['Make it warmer'], [askTurnKey({ id: 'kept', text: 'Make it warmer' })]);
-    onTestFinished(restore);
-    const kept = { id: 'kept', role: 'user' as const, text: 'Make it warmer', reply: 'Warmer, +38 %', replyDrafted: true, unkept: false };
-    const later = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `later-${index}`, role: 'user' as const, text: `Request ${index}` }));
-    const shown = render(<AskConversation view={view} messages={[kept, ...later(1)]} reply={null} />);
-    const state = () => document.querySelector('[data-ask-row-id="kept"]')!.getAttribute('data-ask-step');
-    expect(state()).toBe('kept');
-    shown.rerender(<AskConversation view={view} messages={[kept, ...later(3)]} reply={null} />);
-    expect(state()).toBe('kept');
-  });
-
-  it('heads the stack only once it holds a kept step', () => {
-    render(<AskConversation view={view} messages={[
-      { id: 'hint', role: 'user', text: 'Make it nicer', reply: 'Nothing to change', replyDrafted: false },
-      { id: 'latest', role: 'user', text: 'Latest request' },
-    ]} reply={null} />);
-    expect(screen.queryByRole('heading', { name: ASK_STEP_COPY.heading })).toBeNull();
-  });
-
-  it('folds neighbouring tries that left nothing into one line that opens in place', () => {
-    render(<AskConversation view={view} messages={[
-      { id: 'a', role: 'user', text: 'Crop it', reply: 'Cropped', replyDrafted: true, discarded: true },
-      { id: 'b', role: 'user', text: 'Crop tighter', reply: 'Cropped', replyDrafted: true, discarded: true },
-      { id: 'c', role: 'user', text: 'Crop wide', reply: 'Cropped', replyDrafted: true, discarded: true },
-      { id: 'latest', role: 'user', text: 'Latest request' },
-    ]} reply={null} />);
-    expect(document.querySelectorAll('[data-ask-step]')).toHaveLength(0);
-    const fold = screen.getByRole('button', { name: ASK_STEP_COPY.foldNotKept(3) });
-    expect(fold.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(fold);
-    expect(fold.getAttribute('aria-expanded')).toBe('true');
-    expect([...document.querySelectorAll('[data-ask-step-fold] [data-ask-step]')].map(row => row.getAttribute('data-ask-row-id'))).toEqual(['a', 'b', 'c']);
-  });
-
-  it('opens one row at a time', () => {
-    render(<AskConversation view={view} messages={[
-      { id: 'one', role: 'user', text: 'Blur it', reply: 'Blurred, 7.2 px', replyDrafted: true, unkept: true },
-      { id: 'two', role: 'user', text: 'Warm it', reply: 'Warmer, +38 %', replyDrafted: true, unkept: true },
-      { id: 'latest', role: 'user', text: 'Latest request' },
-    ]} reply={null} />);
-    const toggles = [...document.querySelectorAll<HTMLElement>('[data-ask-step-toggle]')];
-    fireEvent.click(toggles[0]!);
-    expect(document.querySelectorAll('[data-ask-step-open]')).toHaveLength(1);
-    fireEvent.click(toggles[1]!);
-    expect(document.querySelectorAll('[data-ask-step-open]')).toHaveLength(1);
-    expect(document.querySelector('[data-ask-row-id="two"] [data-ask-step-open]')).not.toBeNull();
-    fireEvent.click(toggles[1]!);
-    expect(document.querySelectorAll('[data-ask-step-open]')).toHaveLength(0);
-  });
-
-  it('mounts a caller\'s action at a row\'s right edge, outside the row\'s own button', () => {
-    render(<AskConversation view={view} rowAction={turn => turn.id === 'one' ? <button type="button">Undo</button> : null} messages={[
-      { id: 'one', role: 'user', text: 'Blur it', reply: 'Blurred, 7.2 px', replyDrafted: true, unkept: true },
-      { id: 'latest', role: 'user', text: 'Latest request' },
-    ]} reply={null} />);
-    const undo = screen.getByRole('button', { name: 'Undo' });
-    expect(undo.closest('[data-ask-row-id]')!.getAttribute('data-ask-row-id')).toBe('one');
-    expect(undo.closest('[data-ask-step-toggle]')).toBeNull();
   });
 
   it('opens History from a kept turn\'s mark without touching History', async () => {
@@ -502,8 +471,7 @@ describe('the mark on each reply', () => {
     // Undone plainly: the Keep waits in Redo, the turn's flags still read kept.
     const restore = await keepInHistory('redoStack', ['Make it warmer'], [askTurnKey({ id: 'kept', text: 'Make it warmer' })]);
     const shown = render(<AskConversation view={view} messages={turns} reply={null} />);
-    expect(document.querySelector<HTMLElement>('[data-ask-row-id="kept"]')!.dataset.askStep).toBe('undone');
-    expect(document.querySelector('[data-ask-row-id="kept"] [data-ask-step-state]')!.textContent).toBe(ASK_STEP_COPY.state.undone);
+    expect(document.querySelector<HTMLElement>('[data-ask-turn-fate]')!.dataset.askTurnFate).toBe('undone');
     expect(screen.getByRole('img', { name: 'Kept, then undone' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Show in History' })).toBeNull();
     expect(screen.getByText('Warmer, +38 %').className).toContain('text-secondary');
@@ -511,19 +479,30 @@ describe('the mark on each reply', () => {
     restore();
     // Redo cleared too: nothing can say the Keep stands, so the turn carries no Kept mark.
     render(<AskConversation view={view} messages={turns} reply={null} />);
-    expect(document.querySelector<HTMLElement>('[data-ask-row-id="kept"]')!.dataset.askStep).toBe('earlier');
-    expect(document.querySelector('[data-ask-row-id="kept"] [data-ask-step-state]')).toBeNull();
+    expect(document.querySelector<HTMLElement>('[data-ask-turn-fate]')!.dataset.askTurnFate).toBe('said');
     expect(document.querySelector('[data-ask-turn-glyph="kept"]')).toBeNull();
   });
 
-  it('draws no Earlier divider when new rows join a reopened thread', () => {
+  it('draws the Earlier divider only once a new row joins a reopened thread, above that row', () => {
     const saved = [{ id: 'old', role: 'user' as const, text: 'Make it warmer', reply: 'Warmer' }];
     const shown = render(<AskConversation view={view} messages={saved} reply="Warmer." />);
-    shown.rerender(<AskConversation view={view} messages={[...saved, { id: 'new', role: 'user', text: 'Blur it' }, { id: 'newer', role: 'user', text: 'More' }]} reply={null} />);
     expect(screen.queryByRole('separator')).toBeNull();
-    expect(document.querySelector('[data-ask-earlier-divider]')).toBeNull();
+    shown.rerender(<AskConversation view={view} messages={[...saved, { id: 'new', role: 'user', text: 'Blur it' }, { id: 'newer', role: 'user', text: 'More' }]} reply={null} />);
+    const dividers = screen.getAllByRole('separator', { name: 'Earlier' });
+    expect(dividers).toHaveLength(1);
+    expect(dividers[0]!.closest('[data-ask-row-id]')!.getAttribute('data-ask-row-id')).toBe('new');
+    expect(dividers[0]!.compareDocumentPosition(screen.getByText('Blur it')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('draws no divider in a thread that began empty, or one whose rows were all replaced', () => {
+    const fresh = render(<AskConversation view={view} messages={[]} />);
+    fresh.rerender(<AskConversation view={view} messages={request} reply={null} />);
+    expect(screen.queryByRole('separator')).toBeNull();
+    fresh.unmount();
+    const swapped = render(<AskConversation view={view} messages={request} reply={null} />);
+    swapped.rerender(<AskConversation view={view} messages={[{ id: 'other-photo', role: 'user', text: 'Crop it' }]} reply={null} />);
+    expect(screen.queryByRole('separator')).toBeNull();
+  });
 });
 
 describe('the outcome row mark', () => {
@@ -558,32 +537,35 @@ describe('the outcome row mark', () => {
   });
 });
 
-describe('Ask conversation: Ask Again in an opened row', () => {
+describe('Ask conversation: Ask this again on a request bubble', () => {
   const requests = [
     { id: 'r1', role: 'user' as const, text: 'Make it warmer' },
     { id: 'a1', role: 'assistant' as const, text: 'Warmer, +38 %.' },
     { id: 'r2', role: 'user' as const, text: 'Brighten the sky' },
   ];
-  const open = (rowId: string) => fireEvent.click(document.querySelector(`[data-ask-row-id="${rowId}"] [data-ask-step-toggle]`)!);
   const again = (rowId: string) => document.querySelector(`[data-ask-row-id="${rowId}"] [data-ask-turn-again]`);
 
-  it('offers the action only once a row is open, and reuses that request through the given path', () => {
+  it('offers the action on an earlier request and reuses that request through the given path', () => {
     const onUseRequestAsDraft = vi.fn();
-    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={requests} onUseRequestAsDraft={onUseRequestAsDraft} />);
-    expect(document.querySelector('[data-ask-turn-again]')).toBeNull();
-    open('r1');
-    expect(again('r1')!.textContent).toBe(ASK_STEP_COPY.askAgain);
+    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={requests} onUseRequestAsDraft={onUseRequestAsDraft}
+      working={{ line: 'Reading…', action: null }} />);
+    expect(again('a1')).toBeNull();
     fireEvent.click(again('r1')!);
     expect(onUseRequestAsDraft).toHaveBeenCalledWith('r1', again('r1'));
-    // A note from Ask has no words of the person's to ask again; the turn in progress has no hover control.
-    open('a1');
-    expect(again('a1')).toBeNull();
+    // The request still running has no words Ask has finished with.
     expect(again('r2')).toBeNull();
+  });
+
+  it('offers it on the latest request once it is no longer running, but never on one only acknowledged', () => {
+    const shown = render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={requests} onUseRequestAsDraft={vi.fn()} />);
+    expect(again('r2')).not.toBeNull();
+    shown.rerender(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={requests} onUseRequestAsDraft={vi.fn()} acknowledged={{ id: 'r3', text: 'Crop it square' }} />);
+    expect(again('r2')).not.toBeNull();
+    expect(again('r3')).toBeNull();
   });
 
   it('is not rendered where no reuse path is bound', () => {
     render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={requests} />);
-    open('r1');
     expect(document.querySelector('[data-ask-turn-again]')).toBeNull();
   });
 
@@ -592,9 +574,8 @@ describe('Ask conversation: Ask Again in an opened row', () => {
     const onReviewRequestReplacement = vi.fn();
     render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={requests} onUseRequestAsDraft={onUseRequestAsDraft}
       onReviewRequestReplacement={onReviewRequestReplacement} />);
-    open('r1');
     const button = again('r1')!;
-    expect(button.getAttribute('aria-label')).toBe(ASK_STEP_COPY.askAgainReview);
+    expect(button.getAttribute('aria-label')).toBe(ASK_TURN_ACTIONS_COPY.againReview);
     fireEvent.click(button);
     expect(onReviewRequestReplacement).toHaveBeenCalledWith('r1', button);
     expect(onUseRequestAsDraft).not.toHaveBeenCalled();

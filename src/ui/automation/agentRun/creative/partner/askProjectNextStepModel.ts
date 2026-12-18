@@ -5,7 +5,6 @@
  */
 import type { ContextHoldReason, ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
 import { ASK_PROJECT_NEXT_STEP_COPY, askProjectHoldPhrase } from './askProjectNextStepCopy';
-import type { AskProjectHeldPhoto } from './askProjectRepeatFix';
 
 export interface AskProjectNextStepInput {
   readonly kept: boolean;
@@ -30,30 +29,6 @@ export interface AskProjectNextStep {
   readonly reason: ContextHoldReason;
 }
 
-/** The run's other held photos the person has not settled, whatever the reason: the one rule for "still held". */
-function stillHeldNotes(notes: readonly ContextNoteV1[], jobId: string, heldOrdinal: number, settledOrdinals: ReadonlySet<number>): ContextNoteV1[] {
-  return notes.filter(note => note.jobId === jobId && note.ordinal !== heldOrdinal && !settledOrdinals.has(note.ordinal));
-}
-
-/**
- * The run's other photos still held, by ref, for the repeat offer. `refIdAt` maps a run ordinal to its photo; an
- * ordinal the run no longer names is left out rather than guessed.
- */
-export function askProjectStillHeld(input: {
-  readonly notes: readonly ContextNoteV1[];
-  readonly jobId: string;
-  readonly heldOrdinal: number;
-  readonly settledOrdinals: ReadonlySet<number>;
-  readonly refIdAt: (ordinal: number) => string | undefined;
-}): AskProjectHeldPhoto[] {
-  const held: AskProjectHeldPhoto[] = [];
-  for (const note of stillHeldNotes(input.notes, input.jobId, input.heldOrdinal, input.settledOrdinals)) {
-    const refId = input.refIdAt(note.ordinal);
-    if (refId !== undefined) held.push({ refId, reason: note.holdReason });
-  }
-  return held;
-}
-
 export function askProjectNextStep(input: AskProjectNextStepInput): AskProjectNextStep | null {
   const { kept, undone, link, jobId, heldOrdinal, notes, settledOrdinals } = input;
   if (!kept || undone || !link || jobId === null || heldOrdinal === null) return null;
@@ -62,7 +37,10 @@ export function askProjectNextStep(input: AskProjectNextStepInput): AskProjectNe
   const reason = own.holdReason;
   if (reason === 'unknown') return { label: ASK_PROJECT_NEXT_STEP_COPY.unknown, jobId, remaining: null, reason };
   const others = new Set<number>();
-  for (const note of stillHeldNotes(notes, jobId, heldOrdinal, settledOrdinals)) if (note.holdReason === reason) others.add(note.ordinal);
+  for (const note of notes) {
+    if (note.jobId !== jobId || note.ordinal === heldOrdinal || note.holdReason !== reason || settledOrdinals.has(note.ordinal)) continue;
+    others.add(note.ordinal);
+  }
   const remaining = others.size;
   const phrase = askProjectHoldPhrase(reason);
   return {

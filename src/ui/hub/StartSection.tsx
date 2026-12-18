@@ -1,12 +1,13 @@
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
 import { Suspense, useState } from 'react';
-import { Code2, FilePlus2, FolderInput, Layers3, Type } from 'lucide-react';
+import { ChevronDown, Code2, FilePlus2, FolderInput, Images, Layers3, Type } from 'lucide-react';
 
 import { DOCUMENT_SIZE_PRESETS, type DocumentSizePreset } from '@/lib/document/documentPresets';
 import { supportsDirectoryPicker } from '@/lib/platform/fsAccess';
 import {
   emptyCanvasPresetMeta,
+  SAMPLE_QUICK_OPEN_LABEL,
   type EmptyCanvasActionMeta,
   type EmptyCanvasSampleTourId,
   type EmptyCanvasSampleTourItem,
@@ -20,6 +21,7 @@ import { Tooltip } from '@/ui/primitives';
 import type { NewDocumentRequest } from '@/ui/canvas/CanvasActionsContext';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { HubPhotoEntry } from './HubPhotoEntry';
+import { HubSamplePhotos } from './HubSamplePhotos';
 
 const MarketplaceBatchDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }), 'Marketplace Batch', 'inline');
 
@@ -103,8 +105,10 @@ const ROW_ICON = 'h-4 w-4 shrink-0 text-secondary';
 /** Buttons that open the editor start loading its chrome on hover, focus or press, as HubPhotoEntry's do. */
 const WARM_EDITOR_ENTRY = { onFocus: warmEditorEntry, onPointerDown: warmEditorEntry, onPointerEnter: warmEditorEntry } as const;
 
-/** The photo entry, with the specialist starting tools inside its remembered More disclosure. */
+/** Photo entry and local samples, with specialist starting tools in a remembered disclosure. */
 export function StartSection({
+
+  sampleMeta,
   sampleTourItems,
   quickCanvasRequest,
   onOpenNewDocumentSetup,
@@ -129,13 +133,27 @@ export function StartSection({
   };
 
   return (
-    // The gutter is kept whether or not the page scrolls, so opening More (which makes it scroll) moves nothing sideways.
-    <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8 [scrollbar-gutter:stable] sm:px-10" data-start-scroll="true">
+    <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8 sm:px-10">
       <div className="mx-auto w-full max-w-[960px]">
         <h2 className="sr-only">{START_SECTION_COPY.heading}</h2>
 
-        <HubPhotoEntry onImportFolderAsProject={canPickDirectory ? onImportFolderAsProject : undefined} onNewProject={onOpenProjects} onSampleProject={onSampleProject} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage}
-          onCreateSample={onCreateSample} moreOpen={moreOpen} onMoreOpenChange={toggleMore} moreExtra={<>
+        <HubPhotoEntry onImportFolderAsProject={canPickDirectory ? onImportFolderAsProject : undefined} onNewProject={onOpenProjects} onSampleProject={onSampleProject} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage} />
+        <HubSamplePhotos />
+        <button aria-label={sampleMeta.ariaLabel} className="focus-ring mt-4 inline-flex min-h-7 items-center gap-2 rounded px-1 text-[12px] text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={onCreateSample} type="button" {...WARM_EDITOR_ENTRY}>
+          <Images aria-hidden="true" className="h-3.5 w-3.5" /><span>{SAMPLE_QUICK_OPEN_LABEL}</span>
+        </button>
+
+        <button
+          aria-controls="empty-start-more-options"
+          aria-expanded={moreOpen}
+          className="focus-ring mt-4 flex min-h-7 max-w-[480px] w-full items-center justify-between rounded px-1 py-1.5 text-left text-[12px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11"
+          onClick={toggleMore}
+          type="button"
+        >
+          <span>{START_SECTION_COPY.moreStartingOptions}</span>
+          <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform duration-150 ease-pro ${moreOpen ? 'rotate-180' : ''}`} />
+        </button>
+        <div className={moreOpen ? 'mt-1' : 'hidden'} id="empty-start-more-options">
           <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
             <Tooltip content={folderMeta.tooltip} side="top">
               <button aria-label={folderMeta.ariaLabel} className={ROW_BUTTON} onClick={onImportFolder} type="button" {...WARM_EDITOR_ENTRY}>
@@ -233,7 +251,7 @@ export function StartSection({
               })}
             </div>
           </div>
-        </>} />
+        </div>
         {imageSizePackOpen ? <ImageSizePackOwner onClose={() => setImageSizePackOpen(false)} /> : null}
         <Suspense fallback={null}>
           {marketplaceOpen ? <MarketplaceBatchDialog onClose={() => setMarketplaceOpen(false)} /> : null}

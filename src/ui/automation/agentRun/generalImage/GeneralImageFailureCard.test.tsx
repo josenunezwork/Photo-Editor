@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskTerminalReason, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import * as exportFiles from '@/lib/export/encode';
 import { GeneralImageFailureCard } from './GeneralImageFailureCard';
-import { ENGINE_FAILURE_COPY } from './engineProblemFixCopy';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as COPY } from './generalImageFailureCardCopy';
 import { generalImageAttentionSentence, generalImageFailureHelp } from './generalImageFailureHelp';
 import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
@@ -37,8 +36,7 @@ function renderStopped(stopped: GeneralImageTaskView, canRetry = true) {
   render(<GeneralImageFailureCard view={stopped} sentence={help?.sentence ?? generalImageAttentionSentence(stopped, null)} help={help} disabled={false}
     retryDisabled={false} retryDisclosure={null} retryHold={null} retryBlockedReason={null}
     onRetry={vi.fn()} onTryOnDevice={vi.fn()} onNewRequest={vi.fn()} />);
-  // An engine failure is the one engine card; every other stop keeps the request panel's own card.
-  return screen.queryByRole('region', { name: COPY.title }) ?? screen.getByRole('region', { name: ENGINE_FAILURE_COPY.title });
+  return screen.getByRole('region', { name: COPY.title });
 }
 
 const MODEL_NAMES = /\b(gpt|gemini|claude|openai|anthropic|hydrogen|nano banana|sol|neon|carbon|opus|sonnet)\b/iu;
@@ -49,14 +47,6 @@ const reasons = Object.keys(GENERAL_IMAGE_FAILURE_CAUSE_COPY) as GeneralImageTas
 describe('a stopped request reads one headline, the reassurance where it is true, and one primary action', () => {
   it.each([...reasons, null] as const)('for the closed reason %s', reason => {
     const region = renderStopped(makeView({ terminalReason: reason }));
-    if (reason === 'expired') {
-      // Ran out of time is an engine failure: its own sentence, the reassurance and Try Again.
-      expect(region.getAttribute('data-engine-failure-card')).toBe('timed-out');
-      expect(region.textContent).toContain(ENGINE_FAILURE_COPY.timedOut);
-      expect(region.textContent).toContain(ENGINE_FAILURE_COPY.unchanged);
-      expect(region.querySelector('[data-engine-failure-primary]')?.textContent).toBe('Try Again');
-      return;
-    }
     const headlines = region.querySelectorAll('[data-general-image-attention="true"]');
     expect(headlines).toHaveLength(1);
     const first = headlines[0]!.textContent ?? '';
@@ -108,19 +98,25 @@ describe('a stopped request reads one headline, the reassurance where it is true
 });
 
 describe('the mark of the kind of stop sits beside the headline', () => {
-  it('draws the engine problem\'s own mark beside the engine card\'s one sentence and its one primary action', () => {
-    const region = renderStopped(makeView({ terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-unavailable', engineProblem: { kind: 'sandbox-down' } }));
+  it('draws the engine problem\'s own mark, and leaves the sentence, the action and the tone as they were', () => {
+    const stopped = makeView({ terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-unavailable', engineProblem: { kind: 'sandbox-down' } });
+    const help = generalImageFailureHelp(stopped, { selected: null, canRetry: true, canRetryExpired: false, canTryOnDevice: true })!;
+    const region = renderStopped(stopped);
     const marks = region.querySelectorAll('[data-engine-state-mark]');
     expect(marks).toHaveLength(1);
     const mark = marks[0]!;
     expect(mark.getAttribute('data-engine-state-mark')).toBe('sandbox');
     expect(mark.getAttribute('aria-hidden')).toBe('true');
     expect(mark.getAttribute('class')).toContain('text-secondary');
+    // The mark is the headline's neighbour in one grid, and adds no words to the status line.
     const headline = within(region).getByRole('status');
-    expect(headline.textContent).toBe(ENGINE_FAILURE_COPY.sandbox);
+    expect(headline.parentElement).toBe(mark.parentElement);
     expect(headline.parentElement!.className).toContain('grid-cols-[20px_1fr]');
-    expect(region.querySelectorAll('[data-engine-failure-primary]')).toHaveLength(1);
-    expect(region.querySelector('[data-engine-failure-primary]')!.textContent).toBe('Fix in Engine…');
+    expect(headline.textContent).toBe(help.sentence);
+    expect(region.getAttribute('data-general-image-failure-help')).toBe(help.action);
+    const action = region.querySelector(`[data-general-image-failure-action="${help.action}"]`)!;
+    expect(action.textContent).toBe(help.actionLabel);
+    expect(action.querySelector('[data-engine-state-mark]')).toBeNull();
   });
 
   it.each([
@@ -133,11 +129,27 @@ describe('the mark of the kind of stop sits beside the headline', () => {
     expect(renderStopped(makeView(overrides)).querySelector('[data-engine-state-mark]')?.getAttribute('data-engine-state-mark')).toBe(kind);
   });
 
-  it('never offers Try Again for a usage limit; with no known reset the engine door is the one way forward', () => {
+  it('holds the retry, drawn quiet, while a usage limit has yet to lift, and makes it primary once it passes', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const region = renderStopped(makeView({ terminalReason: 'provider-unavailable', engineProblem: { kind: 'usage-limit', until: 1_000_000 + 60_000 } }));
+    const retry = () => region.querySelector<HTMLButtonElement>('[data-general-image-failure-action="try-again"]')!;
+    expect(retry().getAttribute('data-general-image-failure-action-look')).toBe('quiet');
+    // Never a ready Try Again beside "Back in 1 min": it waits for the time the sentence names.
+    expect(retry().disabled).toBe(true);
+    // The wait is plain words with the clock, not a pill that looks pressable.
+    const wait = region.querySelector('[data-engine-problem-wait]')!;
+    expect(wait.tagName).toBe('SPAN');
+    expect(wait.className).not.toMatch(/rounded-full|bg-panel|\bborder\b/u);
+    act(() => { vi.advanceTimersByTime(60_001); });
+    expect(retry().getAttribute('data-general-image-failure-action-look')).toBe('primary');
+    expect(retry().disabled).toBe(false);
+    vi.useRealTimers();
+    cleanup();
+    // A limit with no known reset keeps the one primary way forward.
     const unknown = renderStopped(makeView({ terminalReason: 'provider-unavailable', engineProblem: { kind: 'usage-limit' } }));
-    expect(unknown.textContent).toContain(ENGINE_FAILURE_COPY.limitUnknown);
-    expect(within(unknown).queryByRole('button', { name: 'Try Again' })).toBeNull();
-    expect(unknown.querySelector('[data-engine-failure-primary]')!.textContent).toBe('Engine…');
+    expect(unknown.querySelector('[data-general-image-failure-action="try-again"]')!.getAttribute('data-general-image-failure-action-look')).toBe('primary');
+    expect(unknown.querySelector<HTMLButtonElement>('[data-general-image-failure-action="try-again"]')!.disabled).toBe(false);
   });
 
   it('keeps the tone attribute, takes the warning colour only on the warning surface, and is never red', () => {
@@ -192,68 +204,4 @@ it.each([['try-again', 'retry'], ['try-on-device', 'onDevice'], ['new-request', 
   const button = screen.getByRole('button', { name: help.actionLabel });
   expect(button.hasAttribute('data-general-image-failure-action')).toBe(true);
   expect(button.querySelector(`[data-ask-glyph="${glyph}"]`)).not.toBeNull();
-});
-
-describe('an engine failure is one card with one thing to press', () => {
-  function renderEngine(stopped: GeneralImageTaskView, handlers: Partial<Record<'onRetry' | 'onTryOnDevice' | 'onNewRequest' | 'onOpenEngineDoor', () => void>> = {}) {
-    const help = generalImageFailureHelp(stopped, { selected: null, canRetry: true, canRetryExpired: false, canTryOnDevice: true });
-    const part = (which: 'sentence' | 'actions') => <GeneralImageFailureCard part={which} view={stopped} sentence={help?.sentence ?? ''} help={help} disabled={false}
-      retryDisabled={false} retryDisclosure={null} retryHold={null} retryBlockedReason={null} canTryOnDevice
-      onRetry={handlers.onRetry ?? vi.fn()} onTryOnDevice={handlers.onTryOnDevice ?? vi.fn()} onNewRequest={handlers.onNewRequest ?? vi.fn()} onOpenEngineDoor={handlers.onOpenEngineDoor} />;
-    return render(<>{part('sentence')}{part('actions')}</>);
-  }
-  const limited = (until: number) => makeView({ terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-quota', engineProblem: { kind: 'usage-limit', tool: 'claude-cli', until } });
-
-  it('does not call Send Again when the reset time passes, only on a click', () => {
-    vi.useFakeTimers();
-    try {
-      const now = Date.now();
-      const onRetry = vi.fn();
-      renderEngine(limited(now + 47 * 60_000), { onRetry });
-      const send = screen.getByRole('button', { name: 'Send Again' });
-      expect(send.getAttribute('aria-disabled')).toBe('true');
-      expect(screen.getByText('Back in 47 min')).toBeTruthy();
-      expect(screen.queryByRole('button', { name: 'Try Again' })).toBeNull();
-      fireEvent.click(send);
-      expect(onRetry).not.toHaveBeenCalled();
-      // The card wakes on the clock's 30-second marks; each wake schedules the next once React has committed.
-      for (let tick = 0; tick < 100; tick += 1) act(() => { vi.advanceTimersByTime(30_000); });
-      expect(screen.getByText(ENGINE_FAILURE_COPY.back)).toBeTruthy();
-      expect(onRetry).not.toHaveBeenCalled();
-      const ready = screen.getByRole('button', { name: 'Send Again' });
-      expect(ready.getAttribute('aria-disabled')).toBeNull();
-      fireEvent.click(ready);
-      expect(onRetry).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('offers Do it on this device as the quiet second action of a usage limit', () => {
-    const onTryOnDevice = vi.fn();
-    renderEngine(limited(Date.now() + 60 * 60_000), { onTryOnDevice });
-    fireEvent.click(screen.getByRole('button', { name: 'Do it on this device' }));
-    expect(onTryOnDevice).toHaveBeenCalledTimes(1);
-  });
-
-  it('sends a sign-in problem to the engine door and never shows a command', () => {
-    const onOpenEngineDoor = vi.fn();
-    renderEngine(makeView({ terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-auth', engineProblem: { kind: 'cli-signed-out', tool: 'claude-cli' } }), { onOpenEngineDoor });
-    const card = screen.getByRole('region', { name: ENGINE_FAILURE_COPY.title });
-    expect(card.textContent).toContain(ENGINE_FAILURE_COPY.signedOut);
-    expect(card.textContent).toContain(ENGINE_FAILURE_COPY.unchanged);
-    expect(card.textContent).not.toMatch(/terminal|claude/iu);
-    expect(card.querySelectorAll('[data-engine-failure-primary]')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Fix in Engine…' }));
-    expect(onOpenEngineDoor).toHaveBeenCalledTimes(1);
-    expect(card.querySelector('details')?.open).toBe(false);
-  });
-
-  it('asks to reword a request the model declined', () => {
-    const onNewRequest = vi.fn();
-    renderEngine(makeView({ terminalReason: 'provider-unavailable', engineProblem: { kind: 'provider-refused' } }), { onNewRequest });
-    expect(screen.getByText(ENGINE_FAILURE_COPY.refused)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Reword It' }));
-    expect(onNewRequest).toHaveBeenCalledTimes(1);
-  });
 });

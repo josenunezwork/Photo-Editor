@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
+import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
 import { catalogueStage, type CatalogueStageInputs } from './catalogueStage';
 
 const base: CatalogueStageInputs = {
@@ -12,8 +13,7 @@ const ready: ProjectWaiting = { label: '8 ready to keep', destination: { kind: '
 it('keeps a pending suggested look on show after a cull, with the rejects beside it', () => {
   const model = catalogueStage({ ...base, cullWaiting: rejects, proposal: 'showing' });
   expect(model.stage).toBe('no-look');
-  // The suggested look speaks for itself: the band has no headline, only the rejects beside it.
-  expect(model.headline).toBe('');
+  expect(model.headline).toBe(COPY.proposalShowing);
   expect(model.secondaryChecks).toBe(rejects);
 });
 

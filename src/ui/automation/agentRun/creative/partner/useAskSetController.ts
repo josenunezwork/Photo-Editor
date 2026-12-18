@@ -3,7 +3,7 @@ import type { AskSetInspectionRegion } from './askSetInspectionRegions';
 import { regionMaskIsAdmittedV1, type SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { acquireHubAskTransientLease, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { readEffectiveAskProjectScopeId, useEffectiveAskProjectScopeId } from './host/askProjectContext';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import {
@@ -41,7 +41,7 @@ import { readLinkedFile } from '@/lib/library/linkedSource';
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError, STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
-import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
+import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -66,9 +66,7 @@ import { askSetStorageFit } from './askSetStorage';
 import { askSetLinkedFileStamp, askSetLinkedReadUnchanged, askSetStampNeedsDigest } from './askSetSourceRevision';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetToneSummary, canKeepSetTile, canKeepSetTileInBatch, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
-import { ASK_SET_COPY, ASK_SET_GRID_COPY } from './askSetCopy';
-import { ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetReviewCopy';
-import { askSetGridHosted, askSetGridSnapshot, askSetNeedsPanel, publishAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication } from './askSetGridResults';
+import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetCopy';
 import { askCaptureProviderTarget } from '@/lib/automation/generalImage/wholePhotoScale';
 import type { GeneralImageCanvasPort, GeneralImagePublication, GeneralImageSourceBinding, GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
@@ -78,8 +76,6 @@ import {
   askSetProjectLookCandidates, askSetProjectLookSamples, askSetProjectLookSettings, sameAskSetProjectLookSettings,
   type AskSetProjectLookOffer, type AskSetProjectLookSample, type AskSetProjectLookSettings,
 } from './askSetToProjectLook';
-import { resolveAskScope, resolveLiveSetProjectId, type AskActiveScope } from './askSetProjectScope';
-import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Types and Pure Helpers       — Tile/session views, working-pixel decode and tile notes.
@@ -167,15 +163,9 @@ export interface AskSetInspectionView {
 }
 
 export interface AskSetSessionView {
-  /** A set is live. Routing reads this: while it is true, Ask's words are the set's follow-ups, never a new set. */
   readonly open: boolean;
-  /**
-   * The live set paints on the project grid, so only Ask's in-panel review hides; `open` stays true. Absent means false.
-   * Do not fold this back into `open`: a set "closed" for the panel lets follow-up words start a new set over it.
-   */
-  readonly onGrid?: boolean;
   readonly intent: AskSetCompiledIntent | null;
-  readonly scope: AskActiveScope;
+  readonly scope: AskSetResolvedScope;
   readonly projectId: string | null;
   readonly projectName: string | null;
   readonly hasProject: boolean;
@@ -931,15 +921,7 @@ export function useAskSetController(options: {
 
   const [open, setOpen] = useState(false);
   const [intent, setIntent] = useState<AskSetCompiledIntent | null>(null);
-  const [scope, setScope] = useState<AskActiveScope>(() => {
-    const editor = useEditorStore.getState();
-    return resolveAskScope({
-      hasOpenPhoto: editor.document !== null,
-      hubOpen: editor.hubOpen,
-      projectScopeId: readEffectiveAskProjectScopeId(),
-      hubProjectId: useLibraryStore.getState().hubProjectId,
-    });
-  });
+  const [scope, setScope] = useState<AskSetResolvedScope>('project');
   const chosenScopeRef = useRef<{ projectId: string | null; scope: AskSetResolvedScope; hubFocusRequest: number | null } | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [fidelity, setFidelity] = useState<SnapshotFidelity>('editable');
@@ -1011,7 +993,7 @@ export function useAskSetController(options: {
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const reviewRevisionRef = useRef(0);
   /** The project the review was bound to before the pending new set bound it to its own (its first read needs that). */
-  const bindingBeforeNewSetRef = useRef<{ readonly projectId: string | null; readonly startedInProjectScope: boolean } | null>(null);
+  const bindingBeforeNewSetRef = useRef<{ readonly projectId: string | null } | null>(null);
   const prepAbortRef = useRef<AbortController | null>(null);
   /** The last preparation run's shared inputs, for a preparation Retry of one photo. */
   const prepContextRef = useRef<AskSetPrepContext | null>(null);
@@ -1115,8 +1097,7 @@ export function useAskSetController(options: {
   const [engineSpendUnavailable, setEngineSpendUnavailable] = useState(false);
   const pendingReferenceRef = useRef<AskSetCompiledIntent | null>(null);
   const sessionProjectIdRef = useRef<string | null>(null);
-  const sessionStartedInProjectRef = useRef(false);
-  const scopeRef = useRef<AskActiveScope>(scope);
+  const scopeRef = useRef<AskSetResolvedScope>('project');
   const transientLeaseDepthRef = useRef(0);
   const stableLinkedProjectIdRef = useRef<string | null>(null);
   // Keep reads this ref, not render state: a click queued before React re-renders must still be refused
@@ -1186,25 +1167,16 @@ export function useAskSetController(options: {
 
   const currentTargetProjectId = useCallback((): string | null => {
     const projectScopeId = readEffectiveAskProjectScopeId();
+    if (projectScopeId) return projectScopeId;
     const editor = useEditorStore.getState();
-    const transient = transientLeaseDepthRef.current > 0
-      || editor.automationDocumentIsolationActive
-      || useAgentWorkspaceStore.getState().hubAskTransientLeaseCount > 0;
     let linkedProjectId: string | null;
-    if (transient) {
+    if (transientLeaseDepthRef.current > 0 || editor.automationDocumentIsolationActive) {
       linkedProjectId = stableLinkedProjectIdRef.current;
     } else {
       linkedProjectId = editor.document ? getProjectDocumentLink(editor.document.id)?.projectId ?? null : null;
       stableLinkedProjectIdRef.current = linkedProjectId;
     }
-    return resolveLiveSetProjectId({
-      hubOpen: transient ? true : editor.hubOpen,
-      hasOpenPhoto: !transient && editor.document !== null,
-      explicitProjectScopeId: projectScopeId,
-      linkedProjectId,
-      hubProjectId: useLibraryStore.getState().hubProjectId,
-      startedInProjectScope: sessionStartedInProjectRef.current,
-    });
+    return linkedProjectId ?? useLibraryStore.getState().hubProjectId;
   }, []);
 
   const makePngUrl = useCallback((pngBytes: Uint8Array): string => {
@@ -1438,45 +1410,21 @@ export function useAskSetController(options: {
     abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.dispose();
     engineControllersRef.current.clear();
-    engineAssignmentRef.current = null;
-    engineSpendSourceRef.current = null;
-    setEngineRunning(false);
-    setEngineStarted(false);
-    setEngineSpend(null);
-    setEngineSpendUnavailable(false);
-    clearPendingEngineReply();
     prepAbortRef.current?.abort();
     abortPrepRetries();
     keepAbortRef.current?.abort();
-    fixAbortRef.current?.abort();
-    keptRecordsRef.current.clear();
-    reviewRevisionRef.current += 1;
     revokeAllUrls();
     internalMapRef.current.clear();
     prepContextRef.current = null;
-    setJudgementRef.current = null;
-    referenceProfileRef.current = null;
-    frozenToneSamplesRef.current = new Map();
     commitTiles([]);
     pendingReferenceRef.current = null;
     followUpStateRef.current = { lastFocusedOrdinals: [], pendingClarification: null };
     followUpLogRef.current = emptySetFollowUpLog();
     sessionProjectIdRef.current = null;
-    sessionStartedInProjectRef.current = false;
-    chosenScopeRef.current = null;
-    const editor = useEditorStore.getState();
-    const nextScope = resolveAskScope({
-      hasOpenPhoto: editor.document !== null,
-      hubOpen: editor.hubOpen,
-      projectScopeId: readEffectiveAskProjectScopeId(),
-      hubProjectId: useLibraryStore.getState().hubProjectId,
-    });
-    scopeRef.current = nextScope;
-    setScope(nextScope);
     setOpen(false);
     setIntent(null);
     setProjectId(null);
-    markPreparing(false);
+    setPreparing(false);
     setPreparedCount(0);
     setKeepingAll(false);
     setKeepProgress(null);
@@ -1484,7 +1432,7 @@ export function useAskSetController(options: {
     setFirstPreviewMs(null);
     setAllPreviewsMs(null);
     setInspection(null);
-  }, [abortPrepRetries, beginSetLifecycleEvent, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls]);
+  }, [abortPrepRetries, beginSetLifecycleEvent, commitTiles, revokeAllUrls]);
 
   useEffect(() => () => {
     engineValidityEpochRef.current += 1;
@@ -1668,7 +1616,7 @@ export function useAskSetController(options: {
       const { createAskSetEngineCanvas } = await import('./askSetEngineCanvas');
       const { sha256Bytes } = await import('@/lib/automation/core/digest');
       const { createGeneralImagePreview } = await import('@/lib/automation/generalImage/pixels');
-      const { canKeepGeneralImageSelection } = await import('@/ui/automation/agentRun/generalImage/generalImageKeepable');
+      const { canKeepGeneralImageSelection } = await import('@/ui/automation/agentRun/generalImage/GeneralImageActionBar');
       if (!current() || !actionsRef.current?.generalImage) return;
       const worker = createGeneralImageWorkerClient(setup.pairingAddress);
       // Later runs of the same prepared set (Retry, Send to Engine) reuse the set's assignment, so the worker
@@ -2474,17 +2422,12 @@ export function useAskSetController(options: {
       compiled: AskSetCompiledIntent,
       requestedScopeOverride?: AskSetResolvedScope,
       requestReply?: AskSetReplyHandler,
-      prepOptions?: {
-        readonly preserveKept?: boolean;
-        /** Exactly these photos of this project (Ask's after-Keep repeat), whatever is selected or open. */
-        readonly only?: { readonly projectId: string; readonly refIds: readonly string[] };
-      },
+      prepOptions?: { readonly preserveKept?: boolean },
     ) => {
       const actionReply = captureReply();
       const actionId = createId('ask-set');
       const reply: AskSetReplyHandler = requestReply ?? ((text, drafted) => actionReply?.(text, drafted, actionId));
-      const editorState = useEditorStore.getState();
-      const openDoc = editorState.document;
+      const openDoc = useEditorStore.getState().document;
       const library = useLibraryStore.getState();
       const projectScopeId = readEffectiveAskProjectScopeId();
       // A refused reuse request starts nothing: it is answered before the set's lifecycle moment, so the open set,
@@ -2542,22 +2485,14 @@ export function useAskSetController(options: {
       const linkedProjectId = linkedLink?.projectId ?? null;
       const linkedProjectRefId = linkedLink?.refId ?? null;
       const referenceDocument = projectScopeId ? null : openDoc;
-      const only = prepOptions?.only ?? null;
-      const activeProjectId = only ? only.projectId : resolveLiveSetProjectId({
-        hubOpen: editorState.hubOpen,
-        hasOpenPhoto: openDoc !== null,
-        explicitProjectScopeId: projectScopeId,
-        linkedProjectId,
-        hubProjectId: library.hubProjectId,
-        startedInProjectScope: false,
-      });
+      const activeProjectId = projectScopeId ?? linkedProjectId ?? library.hubProjectId;
       const project = activeProjectId
         ? library.projects.find(item => item.id === activeProjectId) ?? null
         : null;
       const workspace = useAgentWorkspaceStore.getState();
       const hubFocusRequest = project && workspace.hubAskProjectId === project.id ? workspace.focusRequest : null;
       const previousChoice = chosenScopeRef.current;
-      const selectedIds = only ? new Set(only.refIds) : project ? new Set(projectPhotoSelection(project.id)) : new Set<string>();
+      const selectedIds = project ? new Set(projectPhotoSelection(project.id)) : new Set<string>();
       const tabsState = useDocumentTabsStore.getState();
       const docTabs = tabsState.tabs.flatMap(tab => {
         const doc = tab.id === tabsState.activeTabId ? openDoc : tab.session?.document;
@@ -2589,15 +2524,8 @@ export function useAskSetController(options: {
       // removed or rescoped during that read still retires it (and the fence after the read holds). Stop during the
       // read puts the old binding back (and retires the old set if it no longer belongs where the person is).
       // A second new set during the first one's read keeps the binding from before the first: that is the set on screen.
-      if (!windowOpen) {
-        bindingBeforeNewSetRef.current = {
-          projectId: sessionProjectIdRef.current,
-          startedInProjectScope: sessionStartedInProjectRef.current,
-        };
-      }
-      const startedInProjectScope = chosenScope !== 'tabs' && Boolean(projectScopeId || editorState.hubOpen || openDoc === null);
+      if (!windowOpen) bindingBeforeNewSetRef.current = { projectId: sessionProjectIdRef.current };
       sessionProjectIdRef.current = chosenScope === 'tabs' ? null : (project?.id ?? null);
-      sessionStartedInProjectRef.current = startedInProjectScope;
       const rawTargets: AskSetPrepTarget[] = [];
 
       if (chosenScope === 'tabs') {
@@ -2656,7 +2584,6 @@ export function useAskSetController(options: {
       }
       scopeRef.current = chosenScope;
       sessionProjectIdRef.current = chosenScope === 'tabs' ? null : (project?.id ?? null);
-      sessionStartedInProjectRef.current = startedInProjectScope;
       stableLinkedProjectIdRef.current = linkedProjectId;
       const engineOnly = isEngineOnlySetIntent(compiled);
       setScope(chosenScope);
@@ -2977,11 +2904,7 @@ export function useAskSetController(options: {
       markPreparing(false);
 
       replyPending = false;
-      // With the project's grid on screen the drafts are painted there, so the panel says one line and points at it.
-      const onGrid = activeCompiled.scope !== 'tabs' && scopeRef.current !== 'tabs' && askSetGridHosted(sessionProjectIdRef.current)
-        && !askSetNeedsPanel({ tiles: settledTiles, inspection: null, engineRunning: false, engineStarted: false });
-      reply?.(onGrid ? ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel)
-        : COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
+      reply?.(COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
     [beginSetLifecycleEvent, captureReply, commitTiles, endNewSetWindow, freezeSetTone, haltSetChanges, isCurrentPrep, isTileFrozen, judgeSetBlur, judgementOf,
       makePngUrl, markDraftNotUpdated, markPreparing, prepareSetTile, readWorkingPixelsForTarget, settleJudgement, stopEngineWork, tearDownReplacedSet],
@@ -4519,11 +4442,7 @@ export function useAskSetController(options: {
           reply?.(COPY.replyOutOfRange(ordinal, tilesRef.current.length), false);
           return;
         }
-        await runPreparation(
-          { ...pendingReference, referenceLook: { ...pendingReference.referenceLook, target: { ordinal } } },
-          scope === 'photo' ? undefined : scope,
-          reply,
-        );
+        await runPreparation({ ...pendingReference, referenceLook: { ...pendingReference.referenceLook, target: { ordinal } } }, scope, reply);
         return;
       }
 
@@ -4841,11 +4760,6 @@ export function useAskSetController(options: {
   );
   /** A new set; runPreparation calls beginSetLifecycleEvent, as every path into it does. */
   const startSetDraft = runPreparation;
-  const [gridHold, setGridHold] = useState(false);
-  const startSetDraftHeld = useCallback((...args: Parameters<typeof runPreparation>) => {
-    setGridHold(true);
-    return startSetDraft(...args);
-  }, [startSetDraft]);
 
   /**
    * A scope change is a set-changing action like Keep or Undo: refused while any change runs (refuseWhileBusy).
@@ -4858,38 +4772,6 @@ export function useAskSetController(options: {
       void runPreparation(intent, nextScope, undefined, { preserveKept: true });
     },
     [intent, refuseWhileBusy, runPreparation],
-  );
-
-  /**
-   * Ask's after-Keep repeat (askProjectRepeatFix): the kept words drafted as a new set on exactly the plan's photos
-   * of its project. Nothing is kept until the person keeps. A device plan drafts on the device and returns to the
-   * project. An engine plan only queues its photos for the engine and stays in Ask: nothing is sent until the person
-   * accepts the set's own sharing choice and spend prompt (startEngine), which counts those photos and their total.
-   * Null when nothing started (busy, no such photos, or words the set cannot read).
-   */
-  const repeatKeptFix = useCallback(
-    async (plan: AskProjectRepeatPlan, requestReply?: AskSetReplyHandler): Promise<{ readonly count: number; readonly needsConsent: boolean } | null> => {
-      if (refuseWhileBusy()) return null;
-      const project = useLibraryStore.getState().projects.find(item => item.id === plan.projectId);
-      const refIds = plan.refIds.filter(id => project?.documents.some(ref => ref.id === id && ref.source.kind !== 'placeholder'));
-      const read = readAskSetRequest(plan.words, { hasOpenDocument: false, availableSetCount: Math.max(2, refIds.length) });
-      if (!project || refIds.length === 0 || !read) return null;
-      // The kept fix was the engine's: the repeat is the engine's too, never a different on-device guess at it.
-      const compiled: AskSetCompiledIntent = plan.needsConsent ? Object.freeze({
-        ...read, engineStepWords: read.engineStepWords ?? plan.words, backgroundFill: null, toneMatch: 'none' as const,
-        referenceLook: null, directAdjustmentWords: null, reusedOperations: undefined, reuseCurrentLook: false,
-      }) : read;
-      // runPreparation can end before it replaces the set (Stop, a newer request), leaving the earlier set's tiles for
-      // these same photos: only a set this call published (its teardown moved the revision) is counted.
-      const revisionBefore = reviewRevisionRef.current;
-      await runPreparation(compiled, 'selection', requestReply, { only: { projectId: plan.projectId, refIds } });
-      if (reviewRevisionRef.current === revisionBefore) return null;
-      const drafted = tilesRef.current.filter(tile => tile.projectId === plan.projectId && tile.projectRefId !== null && refIds.includes(tile.projectRefId));
-      if (drafted.length === 0) return null;
-      if (!plan.needsConsent) openProjectHub({ section: 'projects', projectId: plan.projectId });
-      return { count: drafted.length, needsConsent: plan.needsConsent };
-    },
-    [refuseWhileBusy, runPreparation],
   );
 
   /**
@@ -4910,7 +4792,6 @@ export function useAskSetController(options: {
     haltSetChanges(turnRunning);
     if (pendingBinding) {
       sessionProjectIdRef.current = pendingBinding.projectId;
-      sessionStartedInProjectRef.current = pendingBinding.startedInProjectScope;
       const exists = useLibraryStore.getState().projects.some(item => item.id === pendingBinding.projectId);
       if (pendingBinding.projectId !== null && (currentTargetProjectId() !== pendingBinding.projectId || !exists)) retire();
     }
@@ -5005,45 +4886,24 @@ export function useAskSetController(options: {
 
   const observedScopeId = useEffectiveAskProjectScopeId();
   const observedDocId = useEditorStore(state => state.document?.id ?? null);
-  const observedHubOpen = useEditorStore(state => state.hubOpen);
   const observedIsolated = useEditorStore(state => state.automationDocumentIsolationActive);
-  const observedHubAskTransient = useAgentWorkspaceStore(state => state.hubAskTransientLeaseCount > 0);
   const observedHubProjectId = useLibraryStore(state => state.hubProjectId);
   const observedProjects = useLibraryStore(state => state.projects);
   useLayoutEffect(() => {
-    const transient = transientLeaseDepthRef.current > 0 || observedIsolated || observedHubAskTransient;
-    if (!transient) {
+    if (transientLeaseDepthRef.current === 0 && !observedIsolated) {
       stableLinkedProjectIdRef.current = observedDocId ? getProjectDocumentLink(observedDocId)?.projectId ?? null : null;
     }
     const boundProjectId = sessionProjectIdRef.current;
     if (boundProjectId !== null) {
-      const targetId = resolveLiveSetProjectId({
-        hubOpen: transient ? true : observedHubOpen,
-        hasOpenPhoto: !transient && observedDocId !== null,
-        explicitProjectScopeId: observedScopeId,
-        linkedProjectId: stableLinkedProjectIdRef.current,
-        hubProjectId: observedHubProjectId,
-        startedInProjectScope: sessionStartedInProjectRef.current,
-      });
+      const targetId = observedScopeId ?? stableLinkedProjectIdRef.current ?? observedHubProjectId;
       const exists = observedProjects.some(item => item.id === boundProjectId);
       if (targetId !== boundProjectId || !exists) {
         retire();
       }
     } else if (scopeRef.current === 'tabs' && intent !== null && observedScopeId !== null) {
       retire();
-    } else if (!open && intent === null && !transient) {
-      const idleScope = resolveAskScope({
-        hasOpenPhoto: observedDocId !== null,
-        hubOpen: observedHubOpen,
-        projectScopeId: observedScopeId,
-        hubProjectId: observedHubProjectId,
-      });
-      if (scopeRef.current !== idleScope) {
-        scopeRef.current = idleScope;
-        setScope(idleScope);
-      }
     }
-  }, [intent, observedDocId, observedHubAskTransient, observedHubOpen, observedHubProjectId, observedIsolated, observedProjects, observedScopeId, open, retire]);
+  }, [intent, observedDocId, observedHubProjectId, observedIsolated, observedProjects, observedScopeId, retire]);
 
   const projectObj = useLibraryStore(state =>
     projectId ? state.projects.find(item => item.id === projectId) ?? null : null,
@@ -5084,33 +4944,8 @@ export function useAskSetController(options: {
     }
   }
 
-  // A project set whose grid is on screen paints its drafts there (askSetGridResults) instead of in Ask's review:
-  // `view.onGrid` hides the review, so the panel keeps the thread and the composer in place, while `view.open` stays
-  // true so Ask's words still reach the set. The image engine, a product
-  // to point at and the 100% view still need the review. `gridHold` keeps a new set off the grid for one commit, so
-  // the deferred host, which marked it live and off the grid when the request started, hears the change.
-  const gridBridge = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
-  const onGrid = open && !gridHold && scope !== 'tabs' && intent !== null && askSetGridHosted(projectId, gridBridge)
-    && !askSetNeedsPanel({ tiles, inspection, engineRunning: engineRunning || engineRepliesRunning > 0, engineStarted });
-  useLayoutEffect(() => { if (gridHold && open) setGridHold(false); }, [gridHold, open]);
-  const gridLabel = intent?.summaryLabel ?? '';
-  const publication = useMemo<AskSetGridPublication | null>(() => onGrid && projectId ? {
-    projectId, label: gridLabel, tiles, preparing, preparedCount, keepingAll, keepProgress,
-    onToggle: toggleChecked, onKeepAll: () => { void keepAll(); }, onDiscard: close, onStop: stop,
-  } : null, [onGrid, projectId, gridLabel, tiles, preparing, preparedCount, keepingAll, keepProgress, toggleChecked, keepAll, close, stop]);
-  const publishedRef = useRef<AskSetGridPublication | null>(null);
-  useLayoutEffect(() => {
-    if (publication) publishAskSetGrid(publication);
-    else if (publishedRef.current && askSetGridSnapshot().publication === publishedRef.current) publishAskSetGrid(null);
-    publishedRef.current = publication;
-  }, [publication]);
-  useEffect(() => () => {
-    if (publishedRef.current && askSetGridSnapshot().publication === publishedRef.current) publishAskSetGrid(null);
-  }, []);
-
   const view: AskSetSessionView = {
     open,
-    onGrid,
     intent,
     scope,
     projectId,
@@ -5138,7 +4973,7 @@ export function useAskSetController(options: {
 
   return {
     view,
-    startSetDraft: startSetDraftHeld,
+    startSetDraft,
     startEngine,
     markEnginePreviewPresented: (tileId: string, url: string, candidateId: string) => {
       const internal = internalMapRef.current.get(tileId);
@@ -5168,7 +5003,6 @@ export function useAskSetController(options: {
     fixTileAtPoint,
     closeInspection: () => setInspection(null),
     changeScope,
-    repeatKeptFix,
     setFidelity,
     stop,
     close,

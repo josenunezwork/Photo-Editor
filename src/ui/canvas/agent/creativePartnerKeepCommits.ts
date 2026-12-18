@@ -573,8 +573,7 @@ export async function commitDestructiveKeepV1(input: Readonly<{
       after, input.builtDocument, input.graph, input.globalEffectIds, frameEffectLayerId,
     ) : hasModelAdjustments ? (after: Document): Document => ({ ...after, layers: framedLayersWithLookV1(after, input.builtDocument) })
       : undefined;
-    // True: a kept crop refits the view (as the product-frame Keep does), so the photo is not left in a corner.
-    const witness = await input.commitDocumentGeometry(geomOp, afterTransform, true, creativeAssignmentHistoryLabelV1(input.graph));
+    const witness = await input.commitDocumentGeometry(geomOp, afterTransform, false, creativeAssignmentHistoryLabelV1(input.graph));
     const post = useEditorStore.getState();
     if (!witness || !post.document || post.document === input.anchorDocument) {
       const label = creativeAssignmentHistoryLabelV1(input.graph);

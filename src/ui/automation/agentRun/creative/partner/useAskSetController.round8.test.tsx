@@ -13,7 +13,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import { useAskSetController } from './useAskSetController';
 
 // Round 8 post-check reproductions, updated in round 10 when the follow-up queue was removed. Every set lifecycle

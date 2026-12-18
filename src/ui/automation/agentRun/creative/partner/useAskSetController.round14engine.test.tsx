@@ -14,7 +14,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import { useAskSetController } from './useAskSetController';
 
 // Round 14 (orchestrator post-check r14, finding 1, spending): every un-skip goes through one rule. Words given to a

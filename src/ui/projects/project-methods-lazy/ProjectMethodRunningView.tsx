@@ -1,11 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { readRunNoticePermission, requestRunNoticePermission, type RunNoticePermission } from '@/lib/platform/runFinishNotice';
 import { PROJECT_METHOD_RUNNING_COPY as COPY } from './projectMethodRunningCopy';
 import { ProjectMethodRunningNow } from './ProjectMethodRunningNow';
 import { ProjectMethodRunningReasons, ProjectMethodRunningSplit } from './ProjectMethodRunningTally';
-
-// The pace maths moved beside the band, which now shows it; older importers still find it here.
-export { nextRunPace, RUNNING_PACE_SETTLE, RUNNING_STALL_MS, runPaceLine, runPaceText, type RunPace } from '@/ui/projects/catalogue-flow/catalogueStage';
 
 /** One reason photos went to Need a check, with how many so far. */
 export interface ProjectMethodRunningReason {
@@ -38,6 +35,31 @@ export interface ProjectMethodRunningSummary {
 }
 
 export const RUNNING_REASON_LIMIT = 4;
+/** Settled photos the pace needs before it is shown, so one fast or slow photo does not set it. */
+export const RUNNING_PACE_SETTLE = 3;
+const PACE_SMOOTHING = 0.3;
+/** Quiet time after the first photo before the pace line says the next one is still being worked on. */
+export const RUNNING_STALL_MS = 20_000;
+
+export interface RunPace {
+  readonly at: number;
+  readonly completed: number;
+  /** Photos counted since the first progress tick this view saw; the time before that tick is unknown. */
+  readonly settled: number;
+  readonly msPerPhoto: number | null;
+  readonly primed: boolean;
+}
+
+/** Exponential moving average of time per photo; a count that goes backwards (a new run) starts over. */
+export function nextRunPace(pace: RunPace | null, completed: number, at: number): RunPace {
+  if (!pace || completed < pace.completed) return { at, completed, settled: 0, msPerPhoto: null, primed: false };
+  if (completed === pace.completed) return pace;
+  if (!pace.primed) return { at, completed, settled: 0, msPerPhoto: null, primed: true };
+  const delta = completed - pace.completed;
+  const sample = Math.max(0, at - pace.at) / delta;
+  const msPerPhoto = pace.msPerPhoto === null ? sample : PACE_SMOOTHING * sample + (1 - PACE_SMOOTHING) * pace.msPerPhoto;
+  return { at, completed, settled: pace.settled + delta, msPerPhoto, primed: true };
+}
 
 /** Need-a-check groups as live reasons, largest first. */
 export function runningHoldReasons(groups: readonly { readonly groupKey: string; readonly title: string; readonly rows: readonly unknown[] }[]): ProjectMethodRunningReason[] {
@@ -45,45 +67,60 @@ export function runningHoldReasons(groups: readonly { readonly groupKey: string;
     .sort((left, right) => right.count - left.count);
 }
 
-/**
- * What sits behind the band's Details while a Look run is live: who is being made, why photos need a check so far,
- * the browser-tab advice and the finish notice. The count, the pace, the split and Stop are the band's, and the
- * photos change on the grid itself, so none of that is repeated here.
- */
-export function ProjectMethodRunningDetails({ holdReasons, projectId, jobId, photoOf }: {
-  readonly holdReasons: readonly ProjectMethodRunningReason[];
-  /** The run whose photos being made are named; without it that line is left out. */
-  readonly projectId?: string;
-  readonly jobId?: string;
-  readonly photoOf?: (id: string) => Pick<ProjectMethodRunningRecent, 'title' | 'thumbnail'> | undefined;
-}) {
-  return <div className="grid w-full gap-2" data-project-method-running-details="true">
-    <ProjectMethodRunningNow jobId={jobId} photoOf={photoOf} projectId={projectId} />
-    <ProjectMethodRunningReasons holdReasons={holdReasons} limit={RUNNING_REASON_LIMIT} />
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <p className="text-[11px] text-secondary" data-project-method-running-advice="true">{COPY.walkAway}</p>
-      <RunFinishNoticeOptIn />
-    </div>
-  </div>;
+export function runPaceText(pace: RunPace | null, total: number): string {
+  if (!pace?.msPerPhoto || pace.settled < RUNNING_PACE_SETTLE) return COPY.estimating;
+  const perMinute = Math.max(1, Math.round(60_000 / pace.msPerPhoto));
+  return COPY.pace(perMinute, Math.max(0, total - pace.completed) * pace.msPerPhoto / 1000);
 }
 
 /**
- * The live run inside Review, which is no longer the running screen (the grid and its band are): the split bar with
- * its legend, then the same body the band's Details shows. The large count, the pace line and the strip of small
- * copies are gone from here. `recent` is read by older callers only.
+ * The pace line: a starting note before the first photo, "Almost done." when too few photos remain for a pace to
+ * settle, the pace once it has, and a still-working note after a quiet spell. Settled paces read as before.
  */
-export function ProjectMethodRunningView({ summary, projectId, jobId, photoOf }: {
+export function runPaceLine(pace: RunPace | null, completed: number, total: number, stalled: boolean): string {
+  if (completed === 0) return COPY.starting;
+  const settled = Boolean(pace?.msPerPhoto) && (pace?.settled ?? 0) >= RUNNING_PACE_SETTLE;
+  const base = !settled && total - completed < RUNNING_PACE_SETTLE ? COPY.almostDone : runPaceText(pace, total);
+  return stalled ? `${base} ${COPY.stillOnNext}` : base;
+}
+
+/** "Cancel Run" in the live footer: a ghost in the danger hue, kept away from the forward action. */
+
+/**
+ * The live run as one calm, centred block: the count large enough to read across the room, a thin bar, and the
+ * latest results as photos directly under it. Eight slots are always laid out so the block does not grow as results land.
+ */
+export function ProjectMethodRunningView({ summary, recent, projectId, jobId, photoOf }: {
   readonly summary: ProjectMethodRunningSummary;
-  readonly recent?: readonly ProjectMethodRunningRecent[];
+  readonly recent: readonly ProjectMethodRunningRecent[];
+  /** The run whose photos being made lead the strip; without them the strip shows finished photos only. */
   readonly projectId?: string;
   readonly jobId?: string;
   readonly photoOf?: (id: string) => Pick<ProjectMethodRunningRecent, 'title' | 'thumbnail'> | undefined;
 }) {
   const { completed, total, ready, needsCheck, holdReasons, retried } = summary;
-  return <section className="mx-auto grid w-full max-w-[560px] gap-3 py-4" data-project-method-running="true">
+  const [pace, setPace] = useState<RunPace | null>(null);
+  useEffect(() => { setPace(current => nextRunPace(current, completed, Date.now())); }, [completed]);
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    setStalled(false);
+    if (completed === 0) return undefined;
+    const timer = setTimeout(() => setStalled(true), RUNNING_STALL_MS);
+    return () => clearTimeout(timer);
+  }, [completed]);
+  return <section className="mx-auto grid w-full max-w-[560px] gap-4 py-6" data-project-method-running="true">
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <p className="text-[20px] font-semibold tabular-nums text-primary" data-project-method-running-count="true">{COPY.progressCount(completed, total)}</p>
+      <p className="text-[13px] tabular-nums text-secondary" data-project-method-running-pace="true">{runPaceLine(pace, completed, total, stalled)}</p>
+    </div>
     <ProjectMethodRunningSplit completed={completed} needsCheck={needsCheck} ready={ready} remaining={Math.max(0, total - completed)}
       retried={retried ?? 0} total={total} />
-    <ProjectMethodRunningDetails holdReasons={holdReasons} jobId={jobId} photoOf={photoOf} projectId={projectId} />
+    <ProjectMethodRunningNow jobId={jobId} photoOf={photoOf} projectId={projectId} recent={recent} />
+    <ProjectMethodRunningReasons holdReasons={holdReasons} limit={RUNNING_REASON_LIMIT} />
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <p className="text-[11px] text-secondary">{COPY.walkAway}</p>
+      <RunFinishNoticeOptIn />
+    </div>
   </section>;
 }
 

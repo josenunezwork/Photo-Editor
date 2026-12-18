@@ -19,8 +19,7 @@ import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/pro
 import { AskProjectSave } from './host/AskProjectSave';
 import { ASK_PROJECT_SAVE_COPY as SAVE_COPY } from './host/askProjectSaveCopy';
 import { openAskSetProjectPhoto, planMatchPhotoToOthers } from './askSetProject';
-import { ASK_SET_COPY } from './askSetCopy';
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
+import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
 import { useAskSetController } from './useAskSetController';
 

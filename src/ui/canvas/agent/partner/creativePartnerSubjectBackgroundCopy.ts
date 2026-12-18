@@ -2,7 +2,7 @@ export const SUBJECT_BACKGROUND_REFUSAL_COPY = Object.freeze({
   'no-subject': 'I couldn’t find a clear subject in this photo; use Point or Brush to choose the part to change.',
   'more-than-one-product': 'Needs a check: more than one product was found. Click the product you want on the photo, or use Point or Brush.',
   'too-large': 'This device can’t prepare a subject mask for this photo.',
-  layered: 'Ask can’t separate the subject through this photo’s layers yet.',
+  layered: 'Subject and background drafts need a single photo layer. Flatten the image, then ask again.',
   translucent: 'This layer has no visible subject to separate.',
   unsupported: 'Subject and background drafts aren’t available for this photo.',
   unavailable: 'Subject detection is unavailable. Try again.',
@@ -19,9 +19,4 @@ export const PRODUCT_DRAFT_COPY = Object.freeze({
   backgroundLayer: 'Background',
   whiteLayer: 'White Background',
   shadowLayer: 'Contact Shadow',
-});
-
-/** The reply under a subject or background draft Ask made with the subject it found itself; a click corrects it. */
-export const SUBJECT_BACKGROUND_DRAFT_COPY = Object.freeze({
-  keptSubject: (subject = 'subject') => `Kept the ${subject.trim() || 'subject'}. Wrong object? Click the right one.`,
 });

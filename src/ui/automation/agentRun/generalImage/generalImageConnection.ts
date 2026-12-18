@@ -3,27 +3,16 @@ import type { EngineProbeInput, EngineProbeResult } from './runEngineProbe';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
-/**
- * `interrupted` = a live transport failed (polling confirms recovery); `capacity` = the engine refused a new pairing.
- * `seen` = this browser has been connected to an engine before (kept in local storage); absent reads as never.
- */
-export type EngineConnection = Readonly<{ phase: 'checking' | 'absent' | 'origin-refused' | 'proof-required' | 'found' | 'connected' | 'interrupted' | 'capacity'; worker: GeneralImageWorkerStatus | null; working?: boolean; needsReconnect?: boolean; seen?: boolean }>;
-/** Set on this browser's first `connected`; only its presence lets opening Ask check the engine by itself. */
-export const ENGINE_SEEN_STORAGE_KEY = 'gimpshop.engine.seen.v1';
-let askOpenProbed = false;
-/** True once this browser has been connected to an engine. Unreadable storage reads as never connected. */
-export function engineSeen(): boolean {
-  try { return localStorage.getItem(ENGINE_SEEN_STORAGE_KEY) === '1'; } catch { return false; }
-}
-let current: EngineConnection = { phase: 'checking', worker: null, seen: engineSeen() };
+/** `interrupted` = a live transport failed (polling confirms recovery); `capacity` = the engine refused a new pairing. */
+export type EngineConnection = Readonly<{ phase: 'checking' | 'absent' | 'origin-refused' | 'proof-required' | 'found' | 'connected' | 'interrupted' | 'capacity'; worker: GeneralImageWorkerStatus | null; working?: boolean; needsReconnect?: boolean }>;
+let current: EngineConnection = { phase: 'checking', worker: null };
 let challenge: string | null = null;
 let pairedAddress: string | null = null;
 let pending: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of listeners) listener(); };
 const publish = (value: EngineConnection) => {
-  if (value.phase === 'connected' && !current.seen) { try { localStorage.setItem(ENGINE_SEEN_STORAGE_KEY, '1'); } catch { /* Remembered for this page load only. */ } }
-  current = { ...value, working: value.working ?? current.working, needsReconnect: value.needsReconnect ?? current.needsReconnect, seen: value.phase === 'connected' || current.seen === true };
+  current = { ...value, working: value.working ?? current.working, needsReconnect: value.needsReconnect ?? current.needsReconnect };
   notify();
 };
 const validSecret = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -129,14 +118,3 @@ export const generalImageConnection = {
     } catch { publish({ phase: 'absent', worker: null }); }
   },
 };
-
-/**
- * Ask calls this when it opens. On a browser that has connected before it runs the existing loopback check once per
- * page load, so the chip states a fact instead of a stale guess; a browser that never connected is never probed here.
- * Widening this (probing without the flag, or on every open) turns a quiet header into a network poll.
- */
-export function probeEngineOnAskOpen(): Promise<void> {
-  if (askOpenProbed || (current.seen !== true && !engineSeen())) return Promise.resolve();
-  askOpenProbed = true;
-  return generalImageConnection.discover();
-}

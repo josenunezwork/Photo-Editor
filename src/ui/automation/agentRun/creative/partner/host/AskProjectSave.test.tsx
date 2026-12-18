@@ -42,16 +42,8 @@ it('stays hidden on a clean untouched project photo until edits are kept', () =>
   act(() => useEditorStore.setState({ dirty: true }));
   expect(screen.getByText(COPY.keptDirty(project.name))).toBeTruthy();
   const saveButton = screen.getByRole('button', { name: COPY.saveToProject(project.name) });
-  // A quiet button on the sentence's own row, never a second filled button above Ask's header.
-  expect(saveButton.className).not.toContain('bg-action');
-  expect(saveButton.parentElement).toBe(screen.getByText(COPY.keptDirty(project.name)).parentElement);
-});
-
-it('does not follow the person onto the project page', () => {
-  const { container } = render(<AskProjectSave actions={actions} active />);
-  expect(container.querySelector('[data-ask-project-save]')).not.toBeNull();
-  act(() => useEditorStore.setState({ hubOpen: true }));
-  expect(container.querySelector('[data-ask-project-save]')).toBeNull();
+  expect(saveButton.className).toContain('bg-action');
+  expect(saveButton.className).toContain('text-white');
 });
 
 it('reads the restored editor savepoint while the tab still shows the previously kept edit', () => {

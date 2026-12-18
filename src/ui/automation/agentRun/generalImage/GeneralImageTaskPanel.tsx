@@ -14,7 +14,7 @@ import { generalImageFollowups } from '@/automationRuntime/generalImage/generalI
 import { regionalImageDisclosedHoldMicros, wholePhotoMinimumHoldMicros } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import { followupPassExtraSlots, paidTurnExtraSlots, type GeneralImagePaidTurnRoutes } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
-import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes, GeneralImageTriesStrip, GENERAL_IMAGE_VERSIONS_EMPTY, generalImageVersionsRelease, generalImageVersionsStep, useGeneralImageHeldSelectBack, type GeneralImageTryState } from './GeneralImageCandidateFilmstrip';
+import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes, GeneralImageTriesStrip, type GeneralImageTryState } from './GeneralImageCandidateFilmstrip';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
 import {
   askCaptureProviderTarget,
@@ -23,7 +23,7 @@ import {
 import { GENERAL_IMAGE_CANDIDATE_COPY as CANDIDATE_COPY } from './generalImageCandidateCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GENERAL_IMAGE_COLLECTION_REVISION_COPY as REVISION_COPY } from './generalImageCollectionRevisionCopy';
-import { Children, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Children, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
 import { GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY as INDIVIDUAL_COPY, collectionIndividualRequestGoal } from './generalImageCollectionIndividualCopy';
 import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY } from './generalImageCollectionLearningCopy';
@@ -42,8 +42,7 @@ import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGeneratio
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { GeneralImageRetry } from './GeneralImageRetry';
 import { GeneralImageFailedOptions } from './GeneralImageFailedOptions';
-import { GeneralImageCanvasProgress, GeneralImageCanvasQuickVersion, GeneralImageCanvasResult, GeneralImageCanvasSettled, type GeneralImageCanvasRepair, type GeneralImageCanvasReview, type GeneralImageCanvasVersions, type GeneralImageCanvasView, type GeneralImageDraftComparisonControl } from './GeneralImageCanvasResult';
-import { generalImageResultLineInputFromView } from './generalImageResultLine';
+import { GeneralImageCanvasProgress, GeneralImageCanvasQuickVersion, GeneralImageCanvasResult, type GeneralImageCanvasRepair, type GeneralImageCanvasReview, type GeneralImageCanvasView, type GeneralImageDraftComparisonControl } from './GeneralImageCanvasResult';
 import { IMAGE_ENGINE_QUICK_PREVIEW_LABEL, imageEngineQuickVersionWords } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY, generalImageDeliveryGateNoteCopy } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { AskMark } from '@/ui/primitives/AskMark';
@@ -96,13 +95,12 @@ import {
   GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
   imageServiceSupportsApprovedReferences,
 } from '@/lib/automation/generalImage/approvedReferences';
-import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageEnhancedToggleLabel, generalImageResultLineSpend, generalImageSettledSpendPill, generalImageWorkStep } from './generalImageCanvasResultCopy';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageEnhancedToggleLabel, generalImageSettledSpendPill, generalImageWorkStep } from './generalImageCanvasResultCopy';
 import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpendingStopped, generalImageWholePhotoBlock } from './generalImageFailureHelp';
 import { generalImageDraftSettle } from './generalImageDraftSettle';
 import { generalImagePlainNote, generalImagePlainShortLabel, generalImageWhatToCheck, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 import { GeneralImageFailureCard, type GeneralImageFinishTool } from './GeneralImageFailureCard';
 import { NEUTRAL_SURFACE_CLASS as PRE_START_PROBLEM_SURFACE_CLASS } from './GeneralImageFailureCard';
-import { engineFailureForTask } from './engineFailureView';
 import { EngineStateMark } from './EngineStateMark';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import { useGeneralImageArrivalNotice } from './useGeneralImageArrivalNotice';
@@ -112,8 +110,6 @@ import type { SetupProps } from './generalImageWorkspaceTypes';
 import { GeneralImagePaidHoldDisclosure, pendingPaidActionSummary, type GeneralImagePaidEntryPointId } from './generalImagePaidDisclosure';
 import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageMoney, generalImageProgramFindingCopy, generalImageQuestionTimeLeft, generalImageServiceHoldCopy, generalImageStopNotice, generalImageTerminalHeldCopy, generalImageTerminalSpentCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
-import { GeneralImageThreadContext, type GeneralImageLiveTurn } from './generalImageThreadSeat';
-export { GeneralImageThreadContext, type GeneralImageLiveTurn, type GeneralImageThreadSeat } from './generalImageThreadSeat';
 
 export interface GeneralImageTaskPanelProps {
   readonly initialGoal: string;
@@ -131,8 +127,6 @@ export interface GeneralImageTaskPanelProps {
   readonly onClose: () => void;
   readonly onComplete?: (completion: GeneralImageTaskCompletion) => void;
   readonly onTryOnDevice?: (goal: string) => void;
-  /** Opens the engine door from a failure card's Fix in Engine… or Engine…. */
-  readonly onOpenEngineDoor?: () => void;
   readonly onRepeatInProject?: (projectId: string, goal: string) => void;
   readonly onEditCollection?: (pairingAddress: string, projectId: string | null, goal: string, worker?: GeneralImageWorkerStatus) => void;
   /**
@@ -262,7 +256,7 @@ const NO_PAID_ROUTES: GeneralImagePaidTurnRoutes = Object.freeze({});
 /** A button that is busy stays focusable (aria-disabled) and refuses the press in its handler, so focus never drops to the page. */
 const BUSY_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
-export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDeclined, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onOpenEngineDoor, onRepeatInProject, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion, countRememberedEdits, clearProjectRememberedEdits, paidRoutes = NO_PAID_ROUTES }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDeclined, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onRepeatInProject, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion, countRememberedEdits, clearProjectRememberedEdits, paidRoutes = NO_PAID_ROUTES }: GeneralImageTaskPanelProps) {
   const servedContinueGoal = useRef<number | null>(null);
   const [dismissed, setDismissed] = useState(false);
   // A discard of a settled draft waits GENERAL_IMAGE_DISCARD_UNDO_MS with the request untouched, so Undo brings the draft
@@ -271,12 +265,6 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const discardStop = useRef<(() => void) | null>(null);
   const latestFinishDiscard = useRef<(() => void) | null>(null);
   const refocusAfterUndo = useRef(false);
-  // The bar's seat on the photo after a judgement: "Discarded · Bring back" while the discard waits, "Kept · Undo" after
-  // a Keep made from the photo (a counter, so each Keep mounts a fresh pill). Only a result that was on the photo gets one.
-  const [discardedOnPhoto, setDiscardedOnPhoto] = useState(false);
-  const [keptPill, setKeptPill] = useState(0);
-  // The request box is focused, empty, and Enter there would keep the result on the photo (GeneralImageActionBar).
-  const [enterKeeps, setEnterKeeps] = useState(false);
   // What the person was looking at on the photo (Compare, split, loupe), so Undo of a Discard brings that back too.
   const lastCanvasView = useRef<Readonly<{ taskId: string | null; view: GeneralImageCanvasView }> | null>(null);
   const [restoreCanvasView, setRestoreCanvasView] = useState<GeneralImageCanvasView | null>(null);
@@ -475,13 +463,6 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `pair` is redeclared on render and does not trigger a readiness change.
   }, [connection, state.view?.taskId, state.worker]);
   const selected = selectedCandidate(state.view);
-  // The versions rule (generalImageVersionsStep): a new draft does not take the photo off the tile the person chose.
-  // Reconciled during render, so the frame a draft arrives in already presents the person's tile; the layout effect
-  // below then selects that tile back in the engine, so Keep keeps what is shown.
-  const [versionsState, setVersionsState] = useState(GENERAL_IMAGE_VERSIONS_EMPTY);
-  const versionsNow = generalImageVersionsStep(versionsState, state.view?.taskId ?? null, state.view?.candidates.map(candidate => candidate.id) ?? [], selected?.id ?? null);
-  if (versionsNow !== versionsState) setVersionsState(versionsNow);
-  const heldVersion = versionsNow.held !== null ? state.view?.candidates.find(candidate => candidate.id === versionsNow.versions.selectedId) ?? null : null;
   const isPaidDraftCandidate = (candidate: GeneralImageCandidate | null): boolean =>
     Boolean(candidate && state.controller?.followupCandidateLineage?.(candidate.id)?.isPaidImageCandidate);
   useLayoutEffect(() => {
@@ -524,11 +505,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     && selected?.id === deferredUpgrade.enhancedId
     ? state.view.candidates.find(entry => entry.id === deferredUpgrade.localId) ?? null
     : null;
-  const presentedSelected = deferredLocalCandidate ?? heldVersion ?? selected;
-  const heldVersionId = heldVersion?.id ?? null;
-  // The engine's jump to the new draft was never on screen, so it must not count as the draft Keep was hovered on.
-  useGeneralImageHeldSelectBack(heldVersionId, versionsNow.held, Boolean(state.view?.transitionPending), state.controller ?? null,
-    () => state.controller === currentController.current, () => { prevSelectedCandidateRef.current = null; });
+  const presentedSelected = deferredLocalCandidate ?? selected;
   const restoreTaskId = state.view?.taskId ?? null;
   const restoreSelectedId = selected?.id ?? null;
   useEffect(() => { setRestoreCanvasView(null); }, [restoreTaskId, restoreSelectedId]);
@@ -1307,12 +1284,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       if (mounted.current) setHasRevisionReplacement(revisionHandoff.session.canAddReplacement());
     } else {
       const historyBefore = keptUndo.before();
-      const keptFromPhoto = resultOnPhoto;
       const publication = await state.controller.keep(review);
       // MAGIC1 E4: Undo is offered only for the one command this Keep added, while it is the newest in History.
       if (mounted.current && publication?.status === 'published') {
         const admitted = keptUndo.admit(historyBefore, publication.layerId);
-        if (admitted && keptFromPhoto) setKeptPill(count => count + 1);
         if (admitted && (targetCandidate.upscale || targetCandidate.frame)) {
           const editor = useEditorStore.getState();
           if (editor.viewportFollowsCanvas) editor.fitToWindow();
@@ -1320,11 +1295,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         if (finishWith && admitted && useEditorStore.getState().document?.id === beforeDocumentId) {
           useEditorStore.getState().setActiveTool(finishWith);
         }
-        const keptGoal = state.view?.goal.trim() ?? '';
         if (onComplete && !activeCollectionHandoff) onComplete({
-          outcome: 'kept', before: historyBefore, layerId: publication.layerId, ...(targetCandidate.upscale ? { upscale: true } : keptGoal ? {
-            request: { words: stripAskPointerNoteV1(keptGoal), markedArea: stripAskPointerNoteV1(keptGoal) !== keptGoal || (state.view?.regions?.length ?? 0) > 0 },
-          } : {}),
+          outcome: 'kept', before: historyBefore, layerId: publication.layerId, ...(targetCandidate.upscale ? { upscale: true } : {}),
         });
       }
     }
@@ -1360,18 +1332,12 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
    * Discard hides a settled draft and offers Undo for GENERAL_IMAGE_DISCARD_UNDO_MS before anything stops. A running
    * request stops at once (it would keep working and spending), as do revisions and collection hand-offs.
    */
-  function discardBringsBack(): boolean {
-    const controller = state.controller;
-    const view = state.view;
-    return !discardPending && !revisionHandoff && !activeCollectionHandoff && !!controller && controller === currentController.current
-      && !!view && !!selected && !ACTIVE.has(view.phase) && !view.imageVariantsPending && !view.transitionPending;
-  }
   function discardResult() {
     const controller = state.controller;
     const view = state.view;
-    if (discardBringsBack() && controller && view) {
+    if (!discardPending && !revisionHandoff && !activeCollectionHandoff && controller && controller === currentController.current
+      && view && selected && !ACTIVE.has(view.phase) && !view.imageVariantsPending && !view.transitionPending) {
       discardStop.current = () => stopDiscarded(controller);
-      setDiscardedOnPhoto(resultOnPhoto);
       const shownView = lastCanvasView.current;
       setRestoreCanvasView(shownView && shownView.taskId === view.taskId ? shownView.view : null);
       setDiscardPending(true);
@@ -1490,10 +1456,6 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       void continueAssignment(false, reason);
       return;
     }
-    steerDirection(controller, text, reason === undefined);
-  }
-  /** Steers the run with these words (started, replaced or queued); false when the run refused them. */
-  function steerDirection(controller: GeneralImageTaskController, text: string, typed: boolean): boolean {
     const outcome = controller.steer(text);
     if (outcome === 'started') {
       const live = controller.getSnapshot();
@@ -1501,12 +1463,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     }
     if (outcome === 'refused') {
       setError(selected?.upscale ? UPSCALE_COPY.first : directionRefusal(controller.getSnapshot()));
-      return false;
+    } else {
+      setError(null);
+      if (reason === undefined) setDirection('');
+      setLiveAnnouncement(outcome === 'started' ? COPY.directionStartedNotice : outcome === 'replaced' ? COPY.directionReplacedNotice : COPY.directionQueuedNotice);
     }
-    setError(null);
-    if (typed) setDirection('');
-    setLiveAnnouncement(outcome === 'started' ? COPY.directionStartedNotice : outcome === 'replaced' ? COPY.directionReplacedNotice : COPY.directionQueuedNotice);
-    return true;
   }
   useEffect(() => {
     if (!continueGoal || servedContinueGoal.current === continueGoal.id) return;
@@ -1843,22 +1804,6 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   // looking at it and steering, so the review tools return.
   const liveStage = view?.taskId ? generalImageLiveStage(view) : null;
   const runLive = liveStage !== null && liveStage !== 'paused';
-  // In Ask's thread the box's words reach this run's queue only while it is live; the same steer as the direction field.
-  const threadSeat = useContext(GeneralImageThreadContext);
-  const inThread = threadSeat !== null;
-  const liveTurnRef = useRef<GeneralImageLiveTurn | null>(null);
-  liveTurnRef.current = {
-    queue: text => {
-      const controller = state.controller;
-      return !!controller && !!text.trim() && !state.view?.transitionPending && steerDirection(controller, text.trim(), false);
-    },
-    stop: () => { revisionHandoff?.session.stop(); state.controller?.stop(); },
-  };
-  useEffect(() => {
-    if (!threadSeat || !runLive) return undefined;
-    threadSeat.onLiveTurn({ queue: text => liveTurnRef.current?.queue(text) ?? false, stop: () => liveTurnRef.current?.stop() });
-    return () => threadSeat.onLiveTurn(null);
-  }, [threadSeat, runLive]);
   const latestVerdict = view?.layerProgramVerdict ?? null;
   const tryStates = useMemo(() => generalImageTryStates(view, latestVerdict), [view, latestVerdict]);
   const repairDoubt = runLive && latestVerdict && (latestVerdict.state === 'look' || latestVerdict.state === 'partial')
@@ -2100,33 +2045,6 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       }
     : null;
   const outsidePreservedVerified = selectedScopeSentence?.kind === 'locked';
-  // The spend at the end of the result's one line over the photo; the panel's own pill keeps the long form.
-  const draftLineSpend = view && presentedSelected ? generalImageResultLineSpend(draftSettledMicros, view.imageReceipts?.length ?? 0) : null;
-  const engineResultName = presentedSelected && !presentedSelected.localFallback
-    ? generalImagePlainNote(generalImageResultHeadline('', presentedSelected.summary)) : null;
-  // Every draft of this task is a tile above the bar. Captions only where they tell two apart: the on-device and paid
-  // drafts of one turn, the paid one with the same price words its old toggle carried.
-  const enhancedVersionLabel = draftComparison ? draftComparison.enhancedLabel : null;
-  const engineVersions: GeneralImageCanvasVersions | null = view && presentedSelected && view.candidates.length > 1 ? {
-    original: view.source ? { thumbnail: <GeneralImagePreviewImage pixels={view.source} assetId={`${view.taskId ?? 'task'}-versions-original`} role="source" className="h-full w-full checkerboard" alt="" /> } : {},
-    items: view.candidates.map((candidate, index) => {
-      const label = enhancedVersionLabel === null ? null
-        : candidate.id === enhancedDraftCandidate?.id ? enhancedVersionLabel : candidate.id === localDraftCandidate?.id ? RESULT_COPY.versionOnDevice : null;
-      return {
-        id: candidate.id,
-        ...(label ? { label } : {}),
-        improving: ACTIVE.has(view.phase) && index === view.candidates.length - 1,
-        thumbnail: <GeneralImagePreviewImage pixels={candidate.pixels} assetId={candidate.id} role="candidate" className="h-full w-full checkerboard" alt="" />,
-      };
-    }),
-    selectedId: presentedSelected.id,
-    newIds: versionsNow.versions.newIds,
-    onSelect: candidateId => {
-      setDeferredUpgrade(null);
-      if (candidateId === selected?.id && versionsNow.held === candidateId) setVersionsState(current => generalImageVersionsRelease(current, candidateId));
-      else state.controller?.selectCandidate(candidateId);
-    },
-  } : null;
   const keptScopeStep = view?.phase === 'published'
     ? (view.steps.find(step => step.taskId === view.taskId && step.candidateId === selected?.id) ?? keptStep ?? null)
     : null;
@@ -2358,7 +2276,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     retryHold={<GeneralImagePaidHoldDisclosure entry="failure-retry" summary={failureRetryHoldSummary} />}
     onRetry={() => { if (canRetryExpired) void start(); else retry(); }}
     onTryOnDevice={() => { const draftGoal = view.goal.trim() || goal.trim(); revokeCapture(); state.controller?.stop(); onTryOnDevice?.(draftGoal); }}
-    onNewRequest={requestNewAssignment} canTryOnDevice={Boolean(onTryOnDevice) && !activeCollectionHandoff} onOpenEngineDoor={onOpenEngineDoor}
+    onNewRequest={requestNewAssignment}
     onKeepAndFinish={canKeepAndFinish && selected ? tool => void keepCandidate(isCurrentGeneralImageReview(selected, view) ? undefined : 'human', tool) : undefined}
     checkHistory={view.notice?.kind === 'publication-uncertain' ? COPY.checkHistory : undefined} /> : null;
   const checkLines: ReactNode[] = [];
@@ -2375,10 +2293,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     <span role="status">{COPY.discardedPending}</span>
     <span aria-hidden="true">·</span>
     <button type="button" data-general-image-discard-undo="true" className={`${ASK_CONTROL_CLASS} min-h-11`} autoFocus onClick={undoDiscard}>{COPY.undoDiscard}</button>
-    {discardedOnPhoto ? <GeneralImageCanvasSettled kind="discarded" onBringBack={undoDiscard} /> : null}
   </section>;
   return (
-    <section ref={setPanelElement} className={inThread ? 'flex min-h-0 min-w-0 flex-col rounded border border-border bg-panel' : 'flex h-full min-h-0 flex-col rounded border border-border bg-panel'}
+    <section ref={setPanelElement} className="flex h-full min-h-0 flex-col rounded border border-border bg-panel"
       aria-labelledby={`${id}-title`} data-general-image-task="true"
       data-general-image-phase={view?.phase ?? 'idle'}
       data-general-image-hold={view?.phase === 'held' ? 'held' : view?.holdRequested ? 'requested' : 'none'}
@@ -2389,10 +2306,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       {state.controller && !sourceSeed ? <GeneralImagePhotoWarmup pairingAddress={pairingAddress} controller={state.controller}
         enabled={sharePreviews && !locked && !pairing && !loadingAsset && !starting && !expressActive && !launching && state.worker?.runtime === 'ready'}
         capture={signal => captureCurrentPhoto('ignore', signal)} /> : null}
-      {/* In Ask's thread the turn is already named by the person's words: the title stays for assistive technology only
-          and the row keeps just its way back. */}
-      <header className={inThread ? 'flex shrink-0 items-center justify-end gap-2 px-3 pt-1' : 'flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3'}>
-        <div className={inThread ? 'sr-only' : 'flex min-w-0 flex-1 flex-wrap items-center gap-1.5'}>
+      <header className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           <h3 id={`${id}-title`} className="flex min-w-0 items-center gap-1.5"><AskMark size={16} />
             <span className="shrink-0 text-[15px] font-semibold leading-5 tracking-[-0.01em] text-primary">{COPY.title}</span>
             <span className="min-w-0 truncate text-[12px] font-normal leading-4 text-secondary">{localFrameCapture ? LOCAL_FRAME_COPY.title : autoStartLocalUpscale || localUpscaleGoal || selected?.upscale ? UPSCALE_COPY.start : COPY.subtitle}</span></h3>
@@ -2402,7 +2317,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         <button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS} min-h-11 shrink-0`}
           disabled={!!view?.transitionPending} aria-disabled={starting || undefined} onClick={() => { if (starting) return; revokeCapture(); onClose(); }}>{COPY.backToAsk}</button>
       </header>
-      <div className={inThread ? 'min-w-0 p-3' : 'min-h-0 flex-1 overflow-y-auto p-3'} data-general-image-body="true">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3" data-general-image-body="true">
         <div className="grid min-w-0 grid-cols-1 gap-3 pb-2">
           {expressActive && !view?.taskId ? <p role="status" data-general-image-express="true" className="sr-only">{pairing || !state.controller ? COPY.expressConnecting : loadingAsset || !sourceCapture ? COPY.expressCapturing : COPY.expressStarting}</p> : null}
           {settingUp && expressNotice ? <p role="status" className="text-[12px] leading-5 text-primary">{expressNotice}</p> : null}
@@ -2412,7 +2327,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded border border-border bg-panel-raised p-2"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
           {(launching || expressActive) && !view?.taskId ? <>
             <p role="status" data-general-image-preparing="true" className="sr-only">{GENERAL_IMAGE_STATUS_COPY.planning}</p>
-            {inThread ? null : <GeneralImageRequestQuote goal={stripAskPointerNoteV1(goal)} planned={null} area={null} />}
+            <GeneralImageRequestQuote goal={stripAskPointerNoteV1(goal)} planned={null} area={null} />
             <GeneralImagePendingSteps line={expressActive ? pairing || !state.controller ? COPY.expressConnecting : loadingAsset || !sourceCapture ? COPY.expressCapturing : COPY.expressStarting : undefined} />
           </> : null}
           {settingUp && localUpscaleGoal ? <button type="button" className={`${ASK_PRIMARY_CLASS} ${BUSY_CLASS} min-h-11 w-fit`} disabled={!editorDocument} aria-disabled={loadingAsset || pairing || undefined} onClick={() => { if (loadingAsset || pairing) return; void startLocalUpscale(goal); }}>{UPSCALE_COPY.start}</button> : null}
@@ -2492,7 +2407,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           {view?.taskId ? (
             <>
               {/* While work runs the engine view opens with the request, the pinned step rail with Stop, and the tries. */}
-              {runLive && !inThread ? <GeneralImageRequestQuote goal={stripAskPointerNoteV1(view.goal)} planned={plannedSentence}
+              {runLive ? <GeneralImageRequestQuote goal={stripAskPointerNoteV1(view.goal)} planned={plannedSentence}
                 area={liveAreaOverlayUrl && view.source ? <>
                   <GeneralImagePreviewImage pixels={view.source} assetId={`${view.taskId}-quote-source`} role="source" className="h-full w-full" alt="" />
                   <img src={liveAreaOverlayUrl} alt="" className="absolute inset-0 h-full w-full object-contain" />
@@ -2735,7 +2650,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                   || (presented === 'failed' && (Boolean(retryDisclosure) || Boolean(failureHelp)));
                 const startAgainClass = hasOtherPrimaryAction ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS;
                 // ASKTOUR2: the failure card below offers Try Again (the same request again) with its own hold and reason.
-                const retryInFailureCard = presented === 'failed' && attention && (failureHelp?.action === 'try-again' || (failureHelp !== null && engineFailureForTask(view, false) !== null));
+                const retryInFailureCard = presented === 'failed' && attention && failureHelp?.action === 'try-again';
                 // ENGINEPANEL: after Stop, the box's button continues the same request (empty) or in a typed direction,
                 // with its cost beside it; a Start Again here would be a second way to do the same thing.
                 const continuedFromBox = canContinueStopped && !requiresGeneralImageFreshTask(view);
@@ -2836,8 +2751,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         </div>
       </div>
       {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded border border-border bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS}`} disabled={!hasRevisionReplacement} aria-disabled={addingReplacement || undefined} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
-      {/* On the photo the versions strip above the bar holds these drafts; the panel strip is for when it is not. */}
-      {view?.humanCandidates && selected && !resultOnPhoto ? <div className="lg:hidden"><GeneralImageCandidateFilmstrip candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} /></div> : null}
+      {view?.humanCandidates && selected ? <div className="lg:hidden"><GeneralImageCandidateFilmstrip candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} /></div> : null}
       {quickVersionShown ? <GeneralImageCanvasQuickVersion url={quickVersion.url} documentId={quickVersion.documentId} revision={quickVersion.revision} label={IMAGE_ENGINE_QUICK_PREVIEW_LABEL} /> : null}
       {view && sourceCapture && (ACTIVE.has(view.phase) || (view.phase === 'needs-input' && view.groundingQuestion)) ? <GeneralImageCanvasProgress
         onPresentedChange={setProgressLayerShown}
@@ -2858,17 +2772,18 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         onPickGrounding={view.phase === 'needs-input' && !view.transitionPending ? answerGroundingPick : undefined} /> : null}
       {view && presentedSelected && sourceCapture && CANVAS_RESULT_PHASES.has(view.phase) ? <GeneralImageCanvasResult key={view.taskId}
         reviewRef={canvasReviewRef}
-        versions={engineVersions}
-        resultName={engineResultName}
-        resultLineInput={generalImageResultLineInputFromView(view, presentedSelected, { now: clockNow, ...(runLive ? { criticWarning: null } : {}) })}
-        onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
-        enterKeeps={enterKeeps}
-        {...(localAlternative && !localAlternative.loading && state.controller?.openLocalAlternatives ? { onNewTry: () => {
-          if (!loadingAsset && !pairing) void state.controller?.openLocalAlternatives?.(presentedSelected.id).catch(() => { /* The active draft remains available. */ });
-        } } : {})}
+        options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={presentedSelected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} /> : localOptions.length > 1 ? <GeneralImageCandidateFilmstrip compact local candidates={localOptions}
+          selectedId={presentedSelected.id} busy={loadingAsset || pairing || view.transitionPending || ACTIVE.has(view.phase)}
+          onSelect={id => state.controller?.selectCandidate(id)} /> : localAlternative && state.controller?.openLocalAlternatives ? (
+            <button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS}`} disabled={localAlternative.loading || view.transitionPending} aria-disabled={loadingAsset || pairing || undefined}
+              onClick={() => { if (!loadingAsset && !pairing) void state.controller?.openLocalAlternatives?.(presentedSelected.id).catch(() => { /* The active draft remains available. */ }); }}>
+              {localAlternative.loading ? CANDIDATE_COPY.preparingAlternative : CANDIDATE_COPY.showAlternative}
+            </button>
+          ) : undefined}
         candidateId={presentedSelected.id} framed={presentedSelected.frame !== undefined} pixels={presentedSelected.upscale || presentedSelected.frame ? presentedSelected.pixels : (sourceCapture.areaEdit || sourceCapture.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? presentedSelected.pixels} documentId={sourceCapture.binding.documentId}
         sourceCapture={sourceCapture}
-        settledSpendLabel={draftLineSpend}
+        draftComparison={draftComparison}
+        settledSpendLabel={draftSettledSpendLabel}
         outsidePreservedVerified={outsidePreservedVerified}
         {...(outsidePreservedVerified && selectedScopeSentence ? { outsidePreservedTitle: selectedScopeSentence.text } : {})}
         loupeSource={view.source}
@@ -2888,7 +2803,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         }}
         keepDescriptionId={`${id}-selected-candidate`}
         keepLabel={COPY.keep}
+        keepPrimary={draftSettle?.keepPrimary ?? true}
+        draftNumber={draftSettle?.number ?? null}
         readyCue={view.phase !== 'stopped' && view.terminalReason !== 'stopped'}
+        checkedAlternative={checkedAlternative}
         criticWarning={runLive ? null : criticWarning}
         repair={canvasRepair}
         keepBlockedReason={keepCheckMessage ?? (canKeepGeneralImageSelection({ selected: presentedSelected, view }) ? null : presentedSelected.hardChecks === 'failed' ? presentedSelected.reviewSummary : RESULT_COPY.checkFailed)}
@@ -2898,10 +2816,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         correctionHoldSummary={canvasCorrectionHoldSummary ?? imageHoldCopy}
         correctionBlockedReason={continuationDisabledReason}
         onDiscard={discardResult} /> : null}
-      {keptPill > 0 && view?.phase === 'published' && keptUndo.available ? <GeneralImageCanvasSettled key={keptPill} kind="kept"
-        onUndo={() => { undoKeep(); setKeptPill(0); }} onLeave={() => setKeptPill(0)} /> : null}
       {/* The card's own send buttons are its Start; the bar returns with the form or the request. */}
-      {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={(inThread && runLive) || (retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')) || (wholePhotoStop && view?.phase === 'needs-input')} onRequestRetry={runLive ? undefined : () => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} resultSwapPending={resultSwapPending} stopInProgress={!!view && generalImageProgressStopShown(view)} onDiscard={discardResult} discardBringsBack={discardBringsBack()} view={view} selected={selected} direction={direction}
+      {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={(retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')) || (wholePhotoStop && view?.phase === 'needs-input')} onRequestRetry={runLive ? undefined : () => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} resultSwapPending={resultSwapPending} stopInProgress={!!view && generalImageProgressStopShown(view)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
         criticWarning={runLive ? null : criticWarning} directionInputRef={directionInputRef}
         keepPrimary={draftSettle?.keepPrimary ?? true} checkedAlternative={checkedAlternative}
         canvasReviewRef={canvasReviewRef} onSelectOption={selectOption}
@@ -2915,7 +2831,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         onProceed={() => void state.controller?.proceed()}
         onContinue={remainingOnly => void continueAssignment(remainingOnly)}
         keepDescriptionId={selected && view?.source ? `${id}-selected-candidate` : null}
-        onNewTask={requestNewAssignment} onAnswer={text => void answer(text)} answerDescriptionId={question ? questionId : null} busy={loadingAsset || pairing || starting || launching} onEnterKeepsChange={setEnterKeeps} />}
+        onNewTask={requestNewAssignment} onAnswer={text => void answer(text)} answerDescriptionId={question ? questionId : null} busy={loadingAsset || pairing || starting || launching} />}
       <Dialog open={confirmNew} onOpenChange={setConfirmNew} title={COPY.newAssignmentTitle}
         description={COPY.newAssignmentMeaning} initialFocusRef={confirmationCancel}>
         <div className="mt-4 flex flex-wrap justify-end gap-2">

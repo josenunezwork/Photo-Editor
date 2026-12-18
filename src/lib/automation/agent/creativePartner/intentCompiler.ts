@@ -17,7 +17,7 @@ import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest
 import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
-import { isSizedProductFrameV1, productCropRectV1, readProductCropIntentV1, readProductFramingIntentV1, stepProductFramingV1 } from './productFramingIntent';
+import { isSizedProductFrameV1, readProductFramingIntentV1, stepProductFramingV1 } from './productFramingIntent';
 import { isContactShadowV1, readContactShadowIntentV1, stepContactShadowV1 } from './regions/contactShadowIntent';
 import {
   autoCorrection, estimateWhiteBalance, isStudioLightBackground, linearToSrgbUnit, safeNegativeExposureMilliEv,
@@ -33,7 +33,7 @@ import { describeCreativeAssignmentProgramV1, isAdmittedCreativeAssignmentProgra
 import { creativeAssignmentOperationSupportV1 } from './capabilityRelease';
 import { creativeAssignmentLookV1, type CreativeAssignmentLookV1 } from './treatmentMapping';
 import {
-  applyCropIntentV1, applyDenoiseIntentV1, cropOperationFromRectV1, cropToAreaOperationV1, readCropIntentV1, readCropToAreaIntentV1,
+  applyCropIntentV1, applyDenoiseIntentV1, cropToAreaOperationV1, readCropIntentV1, readCropToAreaIntentV1,
   readDenoiseIntentV1, readStraightenIntentV1, stepStraightenFollowUpV1,
   type CreativeAssignmentStraightenProposalV1, type CreativeAssignmentSubjectBoundsV1,
 } from './geometryAndNoise';
@@ -1800,21 +1800,6 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     const operation = cropToAreaOperationV1(request.attempt.source, request.markedAreaBounds);
     if (!operation) return one({ operation: null, scope: wholeScope, support: 'guided' });
     return one({ operation, scope: wholeScope, support: supportAt(request, operation, wholeScope) });
-  }
-  const productCrop = readProductCropIntentV1(wording);
-  if (productCrop) {
-    // Reframing on the product is a crop draft like any other; with no product bounds it steps in from the centre.
-    const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
-    if (request.attempt.origin !== 'local') return one({ operation: null, scope: wholeScope, support: 'guided' });
-    const rect = productCropRectV1(productCrop, request.attempt.source, request.subjectBounds);
-    const applied = rect
-      ? { operation: cropOperationFromRectV1(request.attempt.source, rect, rect.square ? 1 : 0, rect.square ? 1 : 0), support: 'executable' as const }
-      : applyCropIntentV1(productCrop.shape === 'square' ? { kind: 'aspect', aspectWidth: 1, aspectHeight: 1 } : { kind: 'tighter', scale: 'normal' },
-        request.attempt.source, wholePhotoCrop(request.program), null);
-    if (!applied.operation || applied.support !== 'executable') return one({ operation: null, scope: wholeScope, support: applied.support });
-    const { leftPixels, topPixels, rightPixels, bottomPixels } = applied.operation;
-    if (leftPixels + topPixels + rightPixels + bottomPixels === 0 && !wholePhotoCrop(request.program)) return one({ operation: null, scope: wholeScope, support: 'already-satisfied' });
-    return one({ operation: applied.operation, scope: wholeScope, support: supportAt(request, applied.operation, wholeScope) });
   }
   const cropIntent = readCropIntentV1(wording);
   if (cropIntent) {

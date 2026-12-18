@@ -24,7 +24,7 @@ const current = { when: 'Just now', summary: 'ZIP requested · 8 photos', change
 
 function handlers(): { [K in keyof CatalogueBandHandlers]: ReturnType<typeof vi.fn> } {
   return { onOpenWaiting: vi.fn(), onStopImport: vi.fn(), onStopExport: vi.fn(), onExport: vi.fn(),
-    onExportChanged: vi.fn(), onDismissNewPhotos: vi.fn(), onKeepReady: vi.fn() };
+    onExportChanged: vi.fn(), onDismissNewPhotos: vi.fn() };
 }
 
 describe('CatalogueBand: energy', () => {
@@ -47,22 +47,25 @@ describe('CatalogueBand: energy', () => {
       return className;
     };
     expect(tone({ waiting: ready })).toBe('quiet');
+    expect(tone({ proposal: 'showing' })).toBe('quiet');
     expect(tone({ firstRun: true })).toBe('quiet');
     expect(tone({ importing: { label: 'Adding 3 of 14…', stopping: false } })).toBe('active');
     expect(tone({ waiting: checks })).toBe('attention');
   });
 });
 
-it('shows no band beside the suggested look, which speaks for itself', () => {
+it('says the suggested look is below in one short line', () => {
   render(<CatalogueBand model={catalogueStage({ ...base, proposal: 'showing' })} details={{}} handlers={handlers()} />);
-  expect(document.querySelector('[data-catalogue-band]')).toBeNull();
+  expect(screen.getByText(COPY.proposalShowing)).toBeTruthy();
+  expect(COPY.proposalShowing).toBe('Suggested look below. Nothing changes until you use it.');
+  cleanup();
 });
 
 describe('CatalogueBand: one band, one primary, the old strips’ handlers', () => {
   const cases: [string, Partial<CatalogueStageInputs>, keyof CatalogueBandHandlers][] = [
     ['importing', { importing: { label: 'Adding 3 of 14…', stopping: false, stopTitle: 'Stop adding files' } }, 'onStopImport'],
     ['live run', { waiting: live }, 'onOpenWaiting'],
-    ['ready unkept', { waiting: { ...ready, readyCount: 8 } }, 'onKeepReady'],
+    ['ready unkept', { waiting: ready }, 'onOpenWaiting'],
     ['needs a check', { waiting: checks, withLook: 8 }, 'onOpenWaiting'],
     ['new photos', { waiting: fresh }, 'onOpenWaiting'],
     ['all settled and not exported', { withLook: 11 }, 'onExport'],
@@ -86,14 +89,11 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
     expect(band.matches('[data-project-method-band][tabindex="-1"]')).toBe(true);
   });
 
-  it('leaves Review off the band once results are on the grid: Full Review is in Details', async () => {
+  it('opens the waiting destination the old strip opened', () => {
     const spy = handlers();
-    render(<CatalogueBand model={catalogueStage({ ...base, waiting: { ...ready, readyCount: 8 } })}
-      details={{ 'full-review': <p>Full Review…</p> }} handlers={spy} />);
-    expect(screen.queryByRole('button', { name: 'Review' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: COPY.detailsLabel }));
-    const panel = await screen.findByRole('dialog', { name: COPY.detailsLabel });
-    expect(within(panel).getByText('Full Review…')).toBeTruthy();
+    render(<CatalogueBand model={catalogueStage({ ...base, waiting: ready })} details={{}} handlers={spy} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(spy.onOpenWaiting.mock.calls[0]![0]).toEqual(ready.destination);
   });
 
   it('renders nothing for an empty project with nothing to report', () => {
@@ -172,18 +172,19 @@ describe('CatalogueBand: Keep All Ready and checks on the page', () => {
   const readyRun: ProjectWaiting = { ...ready, readyCount: 8 };
   function keepHandlers() { return { ...handlers(), onKeepReady: vi.fn(), onStopKeep: vi.fn() }; }
 
-  it('keeps the ready results from the one primary; Review and the checks wait in Details', () => {
+  it('keeps all ready from the one primary, with Review and the checks link beside it', () => {
     const spy = keepHandlers();
-    render(<CatalogueBand model={catalogueStage({ ...base, waiting: readyRun, secondaryWaiting: checks, needYou: 3 })}
-      details={{ 'full-review': <p>Full Review…</p>, 'secondary-waiting': <p>{checks.label}</p> }} handlers={spy} />);
+    render(<CatalogueBand model={catalogueStage({ ...base, waiting: readyRun, secondaryWaiting: checks, canKeepReady: true })} details={{}} handlers={spy} />);
     expect(document.querySelectorAll('[data-catalogue-band-primary]')).toHaveLength(1);
-    const keep = screen.getByRole('button', { name: COPY.keepReady(8) });
+    const keep = screen.getByRole('button', { name: COPY.keepAllReady(8) });
     fireEvent.click(keep);
     expect(spy.onKeepReady).toHaveBeenCalledWith('run', keep);
     expect(spy.onOpenWaiting).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Review' })).toBeNull();
-    expect(screen.getByRole('button', { name: COPY.detailsLabel })).toBeTruthy();
-    expect(screen.getByRole('region', { name: `${COPY.region}: ${COPY.results(8, 3)} · ${COPY.nothingChangedYet}` })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(spy.onOpenWaiting.mock.calls[0]![0]).toEqual(ready.destination);
+    fireEvent.click(screen.getByRole('button', { name: COPY.openChecks(checks.label) }));
+    expect(spy.onOpenWaiting.mock.calls[1]![0]).toEqual(checks.destination);
+    expect(screen.getByRole('region', { name: `${COPY.region}: ${ready.label} · ${checks.label}` })).toBeTruthy();
   });
 
   it('shows the running Keep with its Stop, and follows the page’s busy state', () => {
@@ -192,7 +193,7 @@ describe('CatalogueBand: Keep All Ready and checks on the page', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.stopKeep }));
     expect(spy.onStopKeep).toHaveBeenCalledTimes(1);
     view.rerender(<CatalogueBand model={catalogueStage({ ...base, waiting: readyRun, canKeepReady: true })} details={{}} handlers={spy} primaryDisabledReason={BUSY} />);
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: `${COPY.keepReady(8)} — ${BUSY}` }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: `${COPY.keepAllReady(8)} — ${BUSY}` }).disabled).toBe(true);
   });
 });
 
@@ -237,8 +238,7 @@ describe('CatalogueBand: batch track', () => {
       return value;
     };
     expect(fillOf({ importing: { label: 'Adding 3 of 10…', stopping: false } })).toBe('var(--accent)');
-    // A live look run draws its own split bar (CatalogueBand.run.test.tsx); a Keep still takes the Ask hue.
-    expect(fillOf({ waiting: { ...ready, readyCount: 8 }, keeping: { done: 3, total: 8, stopping: false } })).toBe('var(--ask)');
+    expect(fillOf({ waiting: { ...live, label: 'Preparing 3 of 11…', progress: 0.3 } })).toBe('var(--ask)');
   });
 
   it('draws no track without a count, or at rest', () => {

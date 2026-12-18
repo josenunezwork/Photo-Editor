@@ -387,23 +387,3 @@ it('offers one human Keep during model review without a separate pause action', 
   fireEvent.click(keep);
   expect(onKeep).toHaveBeenCalledExactlyOnceWith('human');
 });
-
-it.each([
-  ['paid image result', { imageCostMicros: 40_000 }],
-  ['paid model result', { modelCostMicros: 1 }],
-  ['long-running result', { startedAt: Date.now() - 60_000 }],
-] as const)('one Esc on a settled %s that offers Bring back calls onDiscard once with no second-Esc prompt', (_, overrides) => {
-  const onDiscard = vi.fn();
-  render(
-    <div data-ask-experience="true" data-automation-workspace-host="true">
-      <button type="button">Panel control</button>
-      <GeneralImageActionBar
-        {...props({ selected: candidate, view: view('ready', overrides) })}
-        onDiscard={onDiscard} discardBringsBack
-      />
-    </div>,
-  );
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Panel control' }), { key: 'Escape' });
-  expect(onDiscard).toHaveBeenCalledOnce();
-  expect(document.querySelector('[data-general-image-discard-confirm]')).toBeNull();
-});

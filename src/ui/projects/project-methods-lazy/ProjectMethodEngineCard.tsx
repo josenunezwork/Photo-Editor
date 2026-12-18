@@ -10,7 +10,6 @@ import type { ProjectMethodSourceReader } from './projectMethodFlow';
 import { prepareProjectMethodPreviews, type ProjectMethodPreview } from './projectMethodAuthoringPreviews';
 import { createPairedProjectMethodAuthoringClient, projectMethodRunPending, readLastProjectMethodRun, rememberProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
 import { projectMethodEngineRecipientCopy } from './projectMethodEngineRecipientCopy';
-import { PROJECT_METHOD_NO_ENGINE_COPY as NO_ENGINE } from './projectMethodNoEngineCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { ProjectMethodEngineSteps, ProjectMethodEngineStop, ProjectMethodSampleSkeletons } from './ProjectMethodEngineSteps';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
@@ -40,8 +39,6 @@ export interface ProjectMethodEngineCardProps {
    * request step has a single main button. Without it the primary stays in the card.
    */
   readonly actionHost?: HTMLElement | null;
-  /** Opens the shared engine door. Without it, Turn On Engine connects directly. */
-  readonly onOpenEngineDoor?: () => void;
 }
 
 export function useProjectMethodAuthoringConnection(enabled = true) {
@@ -152,7 +149,7 @@ export function EngineLearningGlyph({ state, previews, count }: Readonly<{ state
 const authoringCap = () => Math.min(PROJECT_METHOD_AUTHORING.capMicros,
   generalImageSessionSetup.get()?.maxModelCostMicros ?? PROJECT_METHOD_AUTHORING.capMicros);
 
-export function ProjectMethodEngineCard({ engine, project, samples, request, readSource, readSourceQuietly, lastRun, canUseAuthoredSettings, onBusy, onRunChange, onUseOnDevice, onAuthored, actionHost, onOpenEngineDoor }: ProjectMethodEngineCardProps) {
+export function ProjectMethodEngineCard({ engine, project, samples, request, readSource, readSourceQuietly, lastRun, canUseAuthoredSettings, onBusy, onRunChange, onUseOnDevice, onAuthored, actionHost }: ProjectMethodEngineCardProps) {
   const { connection, client, checkingAuthoring, capMicros, canReserve, recipient } = engine;
   const recipientCopy = projectMethodEngineRecipientCopy(recipient);
   const [previews, setPreviews] = useState<readonly ProjectMethodPreview[] | null>(null);
@@ -280,7 +277,6 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
     : activity === 'preparing' ? null
       : <button className={PRIMARY} disabled={activity !== null || !validSampleCount} onClick={() => void prepare()} type="button">{COPY.engineReviewShare}</button>;
   const showFallback = !activity && (refusal || client && !canReserve || canUseAuthoredSettings);
-  const engineAbsent = !client && !activity && !checkingAuthoring && connection.phase === 'absent';
   const status = activity === 'preparing' ? COPY.enginePreparing : activity === 'writing' ? COPY.engineWriting(call)
     : activity === 'trial' ? COPY.enginePreparingTrial : refusal;
   return <div className={showTerms ? 'grid content-start gap-2 rounded border border-border bg-panel-raised p-3' : 'grid gap-2 border-t border-border pt-3'}
@@ -292,13 +288,7 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
         state={refusal && !activity ? 'failed' : working || activity === 'preparing' ? 'working' : authoredOk ? 'done' : 'idle'} />
     </div> : null}
     {showTerms || activity ? <ProjectMethodEngineSteps activity={activity} call={call} done={authoredOk} failed={Boolean(refusal) && !activity} ready={previewsMatch} /> : null}
-    {engineAbsent ? <div className="grid gap-2" data-project-method-no-engine="true">
-      <p className="text-[12px] text-primary">{NO_ENGINE.need}</p>
-      <div className="flex flex-wrap gap-2">
-        <button className={`${BUTTON} w-fit`} onClick={() => { if (onOpenEngineDoor) onOpenEngineDoor(); else void generalImageConnection.connect(); }} type="button">{NO_ENGINE.turnOn}</button>
-        <button className={`${BUTTON} w-fit`} onClick={onUseOnDevice} type="button">{NO_ENGINE.onDevice}</button>
-      </div>
-    </div> : !client && !activity ? <ProjectEngineStatusLazy active={false}
+    {!client && !activity ? <ProjectEngineStatusLazy active={false}
       methodStatus={checkingAuthoring ? 'checking' : connection.phase === 'connected' ? 'unavailable' : undefined}
       onUseOnDevice={showFallback ? undefined : onUseOnDevice} /> : null}
     {pending ? <p className="text-[11px] text-primary" role="status">{COPY.engineRunPending}</p> : null}

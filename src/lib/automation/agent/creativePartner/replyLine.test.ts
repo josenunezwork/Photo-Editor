@@ -24,8 +24,8 @@ describe('MAGIC1 L5: the reply line describes the draft from its graph', () => {
   it.each([
     ['Make it warmer', 'Warmer, +48 %'],
     ['Make it cooler', 'Cooler, −48 %'],
-    ['Brighter', 'Brighter, a little'],
-    ['Darker', 'Darker, a little'],
+    ['Brighter', 'Brighter, +0.35 EV'],
+    ['Darker', 'Darker, −0.35 EV'],
     ['More contrast', 'More contrast, +15 %'],
     ['More Vivid', 'More vivid, +30 %'],
     ['Sharper', 'Sharper, +90 %'],
@@ -102,10 +102,10 @@ describe('MAGIC1 L1/L4: a hint says what to ask instead', () => {
     expect(hint(wording, support, conversation)).toMatchObject({ kind: 'hint', reason });
   });
   it('words each hint in one sentence', () => {
-    expect(hint('less', 'unsupported', nothing)?.text).toBe('Nothing changed yet. Try “warmer” or “more contrast”.');
+    expect(hint('less', 'unsupported', nothing)?.text).toBe('Say what to change first, for example “Make it warmer” or “More contrast”.');
     expect(hint('Make it lomo', 'unsupported', null)?.text).toBe('Choose Lomo in Looks; Ask can’t draft that look on the photo yet.');
-    expect(hint('go back', 'unsupported', kept)?.text).toBe('Already kept. Undo it in History.');
-    expect(hint('yes', 'unsupported', null)?.text).toBe('Not possible here yet. Try “Make it warmer” or “More contrast”.');
+    expect(hint('go back', 'unsupported', kept)?.text).toBe('That change is already kept. You can undo it in History.');
+    expect(hint('yes', 'unsupported', null)?.text).toBe('I can’t make that change here yet; try “Make it warmer” or “More contrast”.');
   });
   it('asks which quality when the last change named two', () => {
     const both = graphFor('More contrast and warmer');
@@ -164,9 +164,9 @@ describe('photo-aware correction replies', () => {
       { instanceId: 'colour', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: -100, tintPermille: 0 },
     ] };
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'enhance', before: EMPTY, after })?.text)
-      .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.corrected('brighter a fair amount, cooler −10 %'));
+      .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.corrected('brighter +0.4 EV, cooler −10 %'));
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'enhance', before: EMPTY, after, requestedScope: { kind: 'region', regionId: 'area' } })?.text)
-      .toBe(`${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.corrected('brighter a fair amount, cooler −10 %')}. ${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.wholePhotoCorrection}`);
+      .toBe(`${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.corrected('brighter +0.4 EV, cooler −10 %')}. ${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.wholePhotoCorrection}`);
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'warmer', before: EMPTY, after })?.text)
       .not.toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.corrected(''));
   });
@@ -197,10 +197,10 @@ describe('computed subject and background replies', () => {
     regions: [region], operations: [{ ...operation, instanceId: 'regional', scope: { kind: 'region', regionId: region.regionId } }] });
   it.each([
     ['blur the background', { kind: 'gaussian-blur', stdDevMilliPixels: 3800 }, 'Blurred the background (3.8 px).'],
-    ['darken the background', { kind: 'exposure', exposureMilliEv: -350 }, 'Made the background darker, a little.'],
-    ['brighten the subject', { kind: 'exposure', exposureMilliEv: 350 }, 'Made the subject brighter, a little.'],
-    ['brighten the face', { kind: 'exposure', exposureMilliEv: 350 }, 'Made the face brighter, a little.'],
-    ['brighten just the face', { kind: 'exposure', exposureMilliEv: 350 }, 'Made the face brighter, a little.'],
+    ['darken the background', { kind: 'exposure', exposureMilliEv: -350 }, 'Made the background darker, −0.35 EV.'],
+    ['brighten the subject', { kind: 'exposure', exposureMilliEv: 350 }, 'Made the subject brighter, +0.35 EV.'],
+    ['brighten the face', { kind: 'exposure', exposureMilliEv: 350 }, 'Made the face brighter, +0.35 EV.'],
+    ['brighten just the face', { kind: 'exposure', exposureMilliEv: 350 }, 'Made the face brighter, +0.35 EV.'],
     ['make the background white', { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 }, 'Made the background white.'],
     ['make the background light grey', { kind: 'color-fill', redByte: 226, greenByte: 228, blueByte: 231, opacityPermille: 1000, transparentPermille: 0 }, 'Made the background light grey.'],
     ['make the background light pink', { kind: 'color-fill', redByte: 245, greenByte: 195, blueByte: 216, opacityPermille: 1000, transparentPermille: 0 }, 'Made the background light pink.'],
@@ -266,7 +266,7 @@ describe('computed subject and background replies', () => {
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'colour pop', before: EMPTY,
       after: regional({ kind: 'vibrance', vibrancePermille: 0, saturationPermille: -900 }) })?.text).not.toBe('Made the background black and white.');
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'darken the background', before: EMPTY,
-      after: regional({ kind: 'exposure', exposureMilliEv: -1000 }) })?.text).toBe('Made the background darker, a lot.');
+      after: regional({ kind: 'exposure', exposureMilliEv: -1000 }) })?.text).toBe('Made the background darker, −1 EV.');
     expect(describeCreativeAssignmentDraftReplyV1({
       text: 'blur the background a little',
       before: EMPTY,
@@ -312,7 +312,7 @@ describe('computed subject and background replies', () => {
   it('leaves an ambiguous follow-up unlabelled and keeps whole-photo replies exact', () => {
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: EMPTY,
       after: regional({ kind: 'gaussian-blur', stdDevMilliPixels: 3800 }) })?.text).toBe('Blurred, 3.8 px');
-    expect(draft('Brighter')?.text).toBe('Brighter, a little');
+    expect(draft('Brighter')?.text).toBe('Brighter, +0.35 EV');
     expect(draft('black and white')?.text).toBe(CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label);
   });
   it('describes multi-operation subject and background results instead of listing sliders', () => {
@@ -504,7 +504,7 @@ describe('creativeAssignmentHistoryLabelV1 and multi-operation kept summary', ()
       ],
     };
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'remove the blue cast', before: beforeGraph, after: afterGraph })?.text)
-      .toBe('No strong blue cast; small correction: warmer +5 %');
+      .toBe('I couldn’t measure a strong blue cast; here’s a small correction: warmer +5 %');
   });
 
   it('summarizes regional bright+desaturated studio background whitening as whitened background', () => {
@@ -527,7 +527,7 @@ describe('creativeAssignmentHistoryLabelV1 and multi-operation kept summary', ()
 it('says a short click-to-keep line when automatic subject targeting cannot qualify the matte', () => {
   const reply = describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording: 'make the background white' }]);
   expect(reply).toEqual({ kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject });
-  expect(reply.text).toBe('Click the product you want to keep.');
+  expect(reply.text).toBe('Click the subject to keep · Esc cancels');
 });
 
 it('asks for a click on the subject a correction names, never how to protect it', () => {

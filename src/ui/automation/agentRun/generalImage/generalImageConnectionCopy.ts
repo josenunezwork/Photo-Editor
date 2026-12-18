@@ -119,27 +119,20 @@ export function engineConnectionState(connection: EngineConnection, working: boo
   return working ? 'working' : 'connected';
 }
 
-/**
- * The few words a status label may use, shared with Ask's engine chip: on, working, off, or needs a look. Which
- * problem it is belongs in the state's sentence and its fix, not in the label. `unknown` is the bare name while a
- * check runs.
- */
-export const ENGINE_STATE_WORDS = Object.freeze({ unknown: 'Engine', on: 'Engine on', working: 'Engine working', off: 'Engine off', attention: 'Engine needs a look' });
-
 export const ENGINE_CONNECTION_STATES: Readonly<Record<EngineConnectionState, Readonly<{ label: string; sentence: string; next: EngineNextStep; live: boolean }>>> = Object.freeze({
-  checking: { label: ENGINE_STATE_WORDS.unknown, sentence: ENGINE_CONNECTION_COPY.checking, next: null, live: false },
-  absent: { label: ENGINE_STATE_WORDS.off, sentence: ENGINE_CONNECTION_COPY.absent, next: 'setup', live: false },
-  'origin-refused': { label: ENGINE_STATE_WORDS.attention, sentence: ENGINE_CONNECTION_COPY.originRefused, next: 'setup', live: false },
-  'proof-required': { label: ENGINE_STATE_WORDS.attention, sentence: ENGINE_CONNECTION_COPY.proofRequired, next: null, live: false },
-  found: { label: ENGINE_STATE_WORDS.attention, sentence: ENGINE_CONNECTION_COPY.found, next: 'connect', live: false },
-  'model-missing': { label: ENGINE_STATE_WORDS.attention, sentence: ENGINE_CONNECTION_COPY.modelMissing, next: 'setup', live: false },
-  'provider-limited': { label: ENGINE_STATE_WORDS.attention, sentence: ENGINE_CONNECTION_COPY.providerLimited, next: 'setup', live: false },
-  'runtime-unavailable': { label: ENGINE_STATE_WORDS.attention, sentence: ENGINE_CONNECTION_COPY.runtimeUnavailable, next: 'setup', live: false },
-  connected: { label: ENGINE_STATE_WORDS.on, sentence: ENGINE_CONNECTION_COPY.connected, next: null, live: true },
-  working: { label: ENGINE_STATE_WORDS.working, sentence: ENGINE_CONNECTION_COPY.working, next: null, live: true },
-  interrupted: { label: ENGINE_STATE_WORDS.attention, sentence: ENGINE_CONNECTION_COPY.interrupted, next: 'check', live: false },
-  capacity: { label: ENGINE_STATE_WORDS.attention, sentence: ENGINE_CONNECTION_COPY.capacity, next: 'check', live: false },
-  replay: { label: ENGINE_STATE_WORDS.on, sentence: ENGINE_CONNECTION_COPY.replay, next: null, live: false },
+  checking: { label: ENGINE_CONNECTION_COPY.checking, sentence: ENGINE_CONNECTION_COPY.checking, next: null, live: false },
+  absent: { label: 'Engine Off', sentence: ENGINE_CONNECTION_COPY.absent, next: 'setup', live: false },
+  'origin-refused': { label: 'Engine Blocked', sentence: ENGINE_CONNECTION_COPY.originRefused, next: 'setup', live: false },
+  'proof-required': { label: 'Engine Link Required', sentence: ENGINE_CONNECTION_COPY.proofRequired, next: null, live: false },
+  found: { label: 'Engine Found', sentence: ENGINE_CONNECTION_COPY.found, next: 'connect', live: false },
+  'model-missing': { label: 'Engine Sign-In', sentence: ENGINE_CONNECTION_COPY.modelMissing, next: 'setup', live: false },
+  'provider-limited': { label: 'Model Unavailable', sentence: ENGINE_CONNECTION_COPY.providerLimited, next: 'setup', live: false },
+  'runtime-unavailable': { label: 'Engine Setup', sentence: ENGINE_CONNECTION_COPY.runtimeUnavailable, next: 'setup', live: false },
+  connected: { label: 'Engine Ready', sentence: ENGINE_CONNECTION_COPY.connected, next: null, live: true },
+  working: { label: 'Engine Working…', sentence: ENGINE_CONNECTION_COPY.working, next: null, live: true },
+  interrupted: { label: 'Engine Interrupted', sentence: ENGINE_CONNECTION_COPY.interrupted, next: 'check', live: false },
+  capacity: { label: 'Engine Full', sentence: ENGINE_CONNECTION_COPY.capacity, next: 'check', live: false },
+  replay: { label: 'Engine Replay', sentence: ENGINE_CONNECTION_COPY.replay, next: null, live: false },
 });
 
 /** The one copyable command that fixes each state that isn't ready: start it, restart it, or run the doctor. */

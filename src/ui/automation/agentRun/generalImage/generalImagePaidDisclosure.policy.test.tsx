@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
 import { GENERAL_IMAGE_FOLLOWUP_COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
@@ -40,10 +40,6 @@ import {
   type GeneralImageTaskView,
   type GeneralImageWorkerStatus,
 } from '@/lib/automation/generalImage/types';
-import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
-
-// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
-beforeAll(() => Promise.all([preloadEngineDoorBody()]));
 
 
 beforeEach(() => {

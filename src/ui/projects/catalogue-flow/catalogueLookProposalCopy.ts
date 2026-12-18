@@ -6,12 +6,7 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   title: 'A look for these photos',
   /** The one primary: save the look and start it on every photo it covers. */
   applyToAll: (count: number) => `Use This Look on All ${count}`,
-  /** Opens Ask beside the grid with the look attached: the one place to type a change. */
-  changeWithAsk: 'Change with Ask',
-  /** Under the primary, in small type: the samples are a preview and no photo has been touched. */
-  untilUsed: 'Nothing changes until you use it',
-  /** Opens the one-click changes and the exact numbers as a second row under the strip. */
-  adjust: 'Adjust',
+  change: 'Change…',
   notNow: 'Not Now',
   /** One plain line for the look: background, size, margin, then anything not left at its default. */
   summary: (parts: readonly string[]) => parts.join(' · '),
@@ -20,12 +15,13 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   /** The look keeps the photos' own size: the person reads it as "no resizing", not as a big number. */
   originalSize: (width: number, height: number) => `Original size (${width} × ${height} px)`,
   margin: (percent: number) => `${percent}% margin`,
-  /** The plain-words line names the colour, the shape and the framing in a word each; exact values sit in the Adjust row. */
+  /** The plain-words line names the colour, the shape and the framing in a word each; exact values sit under Details. */
   plainSquare: 'Square',
   plainPortrait: 'Portrait',
   plainLandscape: 'Landscape',
   /** `margin` is the share of each side left empty, so 0.075 leaves the product about 85% of the frame. */
   plainFill: (margin: number) => margin <= 0.1 ? 'Tight framing' : margin <= 0.2 ? 'Medium framing' : 'Roomy framing',
+  details: 'Details',
   /** The After frame while its sample is still being made: the photo shows, dimmed, until the result arrives. */
   afterWorking: (name: string) => `${name} after, being made`,
   /** A sample still waiting: its Before photo shows, dimmed and still. */
@@ -58,9 +54,9 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   keepLogos: 'Keep Logos As They Are',
   keepLogosWhy: 'Some samples have no logo that could be confirmed, so the logo setting stopped them.',
   /** Shown when the automatic tries could not get three passing samples; the look is not hidden, only not offered. */
-  stuck: 'Three samples did not pass with this look. Looks… at the top lets you choose other samples or settings.',
+  stuck: 'Three samples did not pass with this look. Change… lets you choose other samples or settings.',
   /** `found` is how many photos had a product the look could find (fewer than three). */
-  tooFew: (found: number) => `Found a product in ${found === 0 ? 'no photos' : `only ${countNoun(found, 'photo')}`}. Use Looks… at the top to pick samples.`,
+  tooFew: (found: number) => `Found a product in ${found === 0 ? 'no photos' : `only ${countNoun(found, 'photo')}`}. Use Change… to pick samples.`,
   failed: 'The suggested look could not be prepared. Use Looks… to make one by hand.',
   before: (name: string) => `${name} before`,
   after: (name: string) => `${name} after`,
@@ -95,6 +91,12 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   sampleUpdating: 'Updating…',
   /** A change made with the chips left samples failing: the samples say why, and Undo Change goes back. */
   changeLeftChecks: (count: number) => `This change left ${countNoun(count, 'sample')} needing a check. Undo Change goes back.`,
+  /** The quiet field under the panel's buttons: type a change, Enter tries it on the same samples. */
+  wordsLabel: 'Tell it what to change',
+  wordsPlaceholder: 'Tell it what to change…',
+  /** The round button at the field's right: the same as pressing Enter. */
+  wordsSend: 'Try This Change',
+  wordsSuggestionsLabel: 'Things you can change',
   nothingToUndo: 'Nothing to undo yet.',
   changeNotTried: 'The change could not be tried on the samples. Undo Change goes back.',
 } as const;

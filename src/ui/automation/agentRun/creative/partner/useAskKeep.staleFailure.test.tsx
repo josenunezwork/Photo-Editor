@@ -72,9 +72,8 @@ describe('the bar says a Keep failed where it was pressed', () => {
     // A Keep pressed again settles as "Keeping…", not as the old failure.
     rendered.rerender(<AskDraftBar {...props} keep={{ ...control, failure: 'x', pending: true }} />);
     expect(status().dataset.askDraftStatus).toBe('keeping');
-    // At rest the bar names the draft and says nothing else.
     rendered.rerender(<AskDraftBar {...props} keep={control} />);
-    expect(status()).toBeNull();
+    expect(status().dataset.askDraftStatus).toBe('draft');
     vi.unstubAllGlobals();
   });
 });

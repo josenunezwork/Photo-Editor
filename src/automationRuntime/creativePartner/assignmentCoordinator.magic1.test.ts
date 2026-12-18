@@ -119,7 +119,7 @@ describe('MAGIC1 L1: follow-ups through the coordinator', () => {
     const f = fixture();
     f.controller.client.dispatch({ type: 'submit', text: 'a bit less', context: null });
     await until(f.controller, view => view.refusal === 'unsupported');
-    expect(f.view().reply).toEqual({ kind: 'hint', reason: 'no-last-change', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noLastChange });
+    expect(f.view().reply).toEqual({ kind: 'hint', reason: 'no-last-change', text: 'Say what to change first, for example “Make it warmer” or “More contrast”.' });
     expect(f.stages.render).not.toHaveBeenCalled();
   });
   it('never undoes a kept change, and starts a new draft from the kept value for "a bit less"', async () => {
@@ -132,7 +132,7 @@ describe('MAGIC1 L1: follow-ups through the coordinator', () => {
     const renders = f.stages.render.mock.calls.length;
     f.controller.client.dispatch({ type: 'submit', text: 'undo that', context: f.view().inputContext });
     await until(f.controller, view => view.refusal === 'unsupported');
-    expect(f.view().reply).toMatchObject({ kind: 'hint', reason: 'already-kept', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept });
+    expect(f.view().reply).toMatchObject({ kind: 'hint', reason: 'already-kept', text: 'That change is already kept. You can undo it in History.' });
     expect(f.stages.render.mock.calls.length).toBe(renders);
     await f.say('a bit less');
     expect(f.warmth()).toBe(400);

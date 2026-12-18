@@ -80,7 +80,7 @@ describe('provider state', () => {
     expect(engineConnectionState(connected(worker({ providerReady: false, providerState: { kind: 'signed-out', since: 1 } })), false)).toBe('provider-limited');
     expect(engineConnectionState(connected(worker({ providerReady: false })), false)).toBe('model-missing');
     expect(ENGINE_FIX_COMMANDS['provider-limited']).toBe('restart');
-    expect(ENGINE_CONNECTION_STATES['provider-limited']).toMatchObject({ label: 'Engine needs a look', next: 'setup', live: false });
+    expect(ENGINE_CONNECTION_STATES['provider-limited']).toMatchObject({ label: 'Model Unavailable', next: 'setup', live: false });
   });
 
   it('asks for the doctor, not a restart, when an unready engine carries only an advisory quota or rate limit', () => {

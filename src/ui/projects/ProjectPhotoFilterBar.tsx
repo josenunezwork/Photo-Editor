@@ -90,9 +90,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
   const changeTo = (event: FormEvent<HTMLInputElement>) => onChange({ to: event.currentTarget.value, toInvalid: !event.currentTarget.validity.valid });
   return (
     <div className="min-w-0 space-y-2" data-project-photo-query="true">
-      {/* Always free to wrap: the row's width is the pane's, not the window's, so with Ask open beside the page a
-          one-line row ran off the edge ("Select Photos" cut to "Sele") while the title row above still fitted. */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-project-grid-toolbar="true">
+      <div className={`flex items-center gap-x-4 gap-y-2 ${stackGridControls ? 'flex-wrap' : 'flex-nowrap'}`} data-project-grid-toolbar="true">
         <label className="relative w-[240px] min-w-[160px] shrink">
           <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
           <span className="sr-only">{COPY.titleLabel}</span>

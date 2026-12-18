@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -15,14 +15,12 @@ import type { ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/proj
 import { handBuiltSettingsOf, HAND_BUILT_DEFAULTS, HAND_BUILT_SIZES, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { RgbaView, type RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
+import type { HandBuiltLookRevision } from '@/ui/projects/project-methods-lazy/handBuiltLookWords';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
 import { CATALOGUE_LOOK_PREVIEW_COPY as PREVIEW_COPY } from './catalogueLookPreviewCopy';
 import { LOOK_BACKGROUNDS, otherSizeCount, type LookChip, type LookSizeChoice } from './catalogueLookChips';
 import type { CatalogueLookChips } from './useCatalogueLookChips';
-import { provideAskProjectLook } from '@/ui/automation/agentRun/creative/partner/host/askProjectLookPort';
-import { publishAskProjectStandingLook } from '@/ui/projects/askProjectStanding';
-import { lookRequestRoute } from './lookRequestRoute';
-import { LOOK_ACTION_COLUMN_WIDTH, LOOK_FRAME_EDGE_CSS, LOOK_STRIP_MAX_HEIGHT_CSS } from './lookProposalLayout';
+import { LookRequestField } from './LookRequestField';
 import { useCatalogueLookProposal } from './useCatalogueLookProposal';
 import { useObjectModelDownload } from './useObjectModelDownload';
 import type { ProjectLookProposalHandoff } from './useProjectLookAuthoring';
@@ -31,9 +29,10 @@ import type { ProjectLookProposalHandoff } from './useProjectLookAuthoring';
 const PAIR_EDGE = 420;
 /** Pixels on the long side of the larger view, which fits a 1280 x 720 window beside its title bar. */
 const LARGE_EDGE = 960;
-// A pair is two frames of one fixed edge (`--look-frame-edge`, set on the strip from `lookProposalLayout`); in a
-// column too narrow for three pairs the frames shrink together and stay square.
-const PAIR = 'min-w-0 shrink grow-0 basis-[calc(2*var(--look-frame-edge)+4px)]';
+// A frame is half its pair's column, capped by the window height so one full tile row stays visible under the panel
+// at 1280 x 720; the pair never grows past two frames of the cap. Under 760 px of window height the cap is 116 px
+// (the second term is 116 px there and far past the first from 760 px up).
+const FRAME_CAP = 'min(clamp(120px,20vh,210px),max(116px,calc((100vh - 760px) * 999)))';
 /** A sample being tried on this device: unknown progress, so the light travels. */
 const TRYING_ENERGY = energyView('working');
 // Both frames of a pair carry the same hairline and radius, and the picture's own edge gets the hairline too, so a
@@ -51,7 +50,7 @@ function backgroundName(settings: HandBuiltMethodSettings): string {
 
 /**
  * The look as a person would describe it, a word or two each: background, the frame's shape, the framing, then anything
- * not left at its default. Exact pixels, Original Size and the margin percentage stay in `lookSummary`, in the Adjust row.
+ * not left at its default. Exact pixels, Original Size and the margin percentage stay in `lookSummary`, under Details.
  */
 export function plainLookSummary(settings: HandBuiltMethodSettings): string {
   const { width, height } = settings.size ?? HAND_BUILT_DEFAULTS.size;
@@ -221,9 +220,10 @@ function SamplePair({ refId, photo, trial, state, updating = null, motion = null
     </figure>
     </div>
   </>;
-  return <li className={`grid content-start gap-1 ${PAIR}`} data-catalogue-look-proposal-sample={refId} ref={item}
+  return <li className="mx-auto grid w-full min-w-0 content-start gap-1" data-catalogue-look-proposal-sample={refId} ref={item}
     data-catalogue-look-proposal-sample-motion={motion ?? undefined}
-    data-catalogue-look-proposal-sample-state={updating ? 'updating' : trial ? (passed ? 'passed' : 'failed') : state}>
+    data-catalogue-look-proposal-sample-state={updating ? 'updating' : trial ? (passed ? 'passed' : 'failed') : state}
+    style={{ maxWidth: `calc(2 * ${FRAME_CAP} + 4px)` }}>
     {pixels ? <button aria-label={COPY.enlarge(title)} className="focus-ring grid grid-cols-2 gap-1 rounded text-left"
       data-catalogue-look-proposal-enlarge onClick={() => setLarge(true)} type="button">{frames}</button>
       : <div className="grid grid-cols-2 gap-1">{frames}</div>}
@@ -287,6 +287,7 @@ function useSampleSlots(ids: readonly string[]): readonly SampleSlot[] {
   });
 }
 
+const PREVIEW_EDGE = 120;
 const WIPE_MS = 160;
 const WIPE_KEY_STEP = 10;
 
@@ -297,8 +298,12 @@ const wipeClip = (percent: number) => `inset(0 ${100 - percent}% 0 0)`;
  * A small living preview of the look on the first sample that passed: it rests on After with a Before tab; pointer x
  * (or the arrow keys, once focused) wipes Before across it. Nothing moves at rest; the wipe follows the pointer
  * directly and eases back in 160 ms when it leaves. A slider, so the keyboard has the same path as the pointer.
- * The strip shows its three pairs instead; Ask's project row is where this is drawn.
  */
+function LookPreviewFor({ candidate }: { readonly candidate: LocalMethodCandidate }) {
+  const pixels = useMemo(() => prepareMethodComparison(candidate, PREVIEW_EDGE, undefined, false).whole, [candidate]);
+  return <LookPreview pixels={pixels} />;
+}
+
 export function LookPreview({ pixels }: { readonly pixels: { readonly before: RgbaPixels; readonly after: RgbaPixels } }) {
   const host = useRef<HTMLDivElement>(null);
   const before = useRef<HTMLDivElement>(null);
@@ -351,11 +356,32 @@ export function LookPreview({ pixels }: { readonly pixels: { readonly before: Rg
   </div>;
 }
 
+const GLYPH_SVG = { 'aria-hidden': true, className: 'h-4 w-4 shrink-0', fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: 1.5, viewBox: '0 0 16 16' } as const;
+const GLYPH_CHIP = 'inline-flex h-5 items-center gap-1 rounded-full border border-border bg-input px-1.5 text-[11px] tabular-nums text-secondary';
+
+/** The crop glyph: the frame, and the product's box inside it, inset by the look's margin (3 to 6 on the 16 grid). */
+function CropGlyph({ margin }: { readonly margin: number }) {
+  const inset = 3 + (Math.min(0.4, Math.max(0, margin)) / 0.4) * 3;
+  return <svg {...GLYPH_SVG}><rect height="13" rx="2" width="13" x="1.5" y="1.5" />
+    <rect fill="currentColor" fillOpacity="0.25" height={16 - 2 * inset} rx="1" width={16 - 2 * inset} x={inset} y={inset} /></svg>;
+}
+
+/** The look's key adjustments as three small marks (background swatch, crop, shadow), beside the plain words. */
+export function LookGlyphs({ settings }: { readonly settings: HandBuiltMethodSettings }) {
+  const shadow = settings.shadow === 'add' || settings.shadow === 'remove' ? settings.shadow : null;
+  return <span aria-hidden="true" className="inline-flex items-center gap-1" data-catalogue-look-glyphs>
+    <span className={GLYPH_CHIP} data-catalogue-look-glyph="background"><span className="h-3 w-3 rounded-full border border-[var(--border-strong)]"
+      style={{ backgroundColor: settings.background }} /></span>
+    <span className={GLYPH_CHIP} data-catalogue-look-glyph="crop"><CropGlyph margin={settings.margin} />{Math.round(settings.margin * 1000) / 10}%</span>
+    {shadow ? <span className={GLYPH_CHIP} data-catalogue-look-glyph={`shadow-${shadow}`}>
+      <svg {...GLYPH_SVG}><rect height="7" rx="1.5" width="8" x="4" y="2.5" /><ellipse cx="8" cy="13" fill="currentColor" fillOpacity="0.35" rx="5" ry="1.5" stroke="none" />
+        {shadow === 'remove' ? <path d="M2.5 13.5 13.5 2.5" /> : null}</svg></span> : null}
+  </span>;
+}
+
 const SEGMENT = 'focus-ring control-segment inline-flex h-7 items-center justify-center border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-active aria-pressed:text-primary';
-// The ways back from a widened margin: small, rounded and quiet, so the status line stays one line high.
+// A refusal's suggestions: small, rounded and quiet, so the reply line stays one line high.
 const SUGGESTION = 'focus-ring -my-0.5 inline-flex h-5 items-center rounded-full border border-border px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40';
-/** A quiet text button: no fill, no border; the strip's one filled button stays the primary. */
-const QUIET_TEXT = 'focus-ring inline-flex min-h-7 items-center rounded px-1 text-[12px] text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const TRACK = 'control-track inline-flex overflow-hidden rounded border border-control bg-input';
 
 function sizeChipLabel(choice: LookSizeChoice): string {
@@ -426,20 +452,20 @@ function LookChips({ chips, disabled, onChip }: {
   </div>;
 }
 
+// The quiet field under the panel's buttons is `LookRequestField`: beside the chips there is no room at 1280 px, and a
+// row of its own would push the first tile row off a 720 px window.
+
 /**
- * The look the project page proposes on its own, as one strip: three samples before and after on the left; on the
- * right the look in one line and one button that uses it on every photo. It has no text field: Ask is where a
- * change is typed. The one-click changes wait behind Adjust, as a second row.
+ * The look the project page proposes on its own: three samples before and after, the look in one line, and one
+ * button that uses it on every photo. It sits under the status band on the page's own surface, not over the grid.
  */
-export function CatalogueLookProposal({ project, onStarted, onAvailability, onTrying, onChangeWithAsk, onNotNow, suspended = false, adopt = null }: {
+export function CatalogueLookProposal({ project, onStarted, onAvailability, onTrying, onChange, onNotNow, suspended = false, adopt = null }: {
   readonly project: LibraryProject;
   readonly onStarted: (jobId: string) => void;
   readonly onAvailability?: (available: boolean) => void;
   readonly onTrying?: (trying: boolean) => void;
-  /** Opened the Looks dialog from the strip's "Change…"; the strip no longer calls it (the header's "Looks…" opens the dialog). */
-  readonly onChange?: (handoff: ProjectLookProposalHandoff) => void;
-  /** Opens Ask with focus in its box and this look attached. Without it the strip offers no Change button. */
-  readonly onChangeWithAsk?: (handoff: ProjectLookProposalHandoff) => void;
+  /** Opens the full dialog on its settings step with this suggestion's samples, size and settings. */
+  readonly onChange: (handoff: ProjectLookProposalHandoff) => void;
   readonly onNotNow: () => void;
   /** The full dialog is open over the page: the panel stays mounted, out of sight, so its settings and results wait for it. */
   readonly suspended?: boolean;
@@ -454,38 +480,17 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const { authoring, step, availability, ready, committing, starting, chips } = proposal;
   // The first look on a device waits on a one-time model download; say so instead of a sample count that does not move.
   const modelDownload = useObjectModelDownload();
-  const [adjustOpen, setAdjustOpen] = useState(false);
-  const adjustId = useId();
-  // The first tries can widen the margin by themselves. The look is put into words only once they have ended (or
-  // the person changed it), so the line never rewrites itself from "Tight framing" to "Roomy framing".
-  const [settled, setSettled] = useState(false);
-  const settlesNow = availability === 'available' && (chips.adjusted || step.kind === 'ready' || step.kind === 'stuck');
-  useEffect(() => { if (settlesNow) setSettled(true); }, [settlesNow]);
-  // Project Ask reaches the look through this port: look words typed there revise this look, on this device, instead
-  // of becoming a set request. Without it every look word made set drafts and folded the proposal away. The port reads
-  // the newest render through the ref, so it is given once per project and never while no look applies.
-  const askLook = useRef({ proposal, shown: null as HandBuiltMethodSettings | null });
-  useEffect(() => availability !== 'available' ? undefined : provideAskProjectLook({
-    projectId: project.id,
-    route: words => {
-      const { proposal: now } = askLook.current;
-      return now.canAdjust ? lookRequestRoute({ words, look: { settings: now.authoring.settings, photoSize: now.authoring.photoDefaults.size,
-        sampleCount: now.authoring.samples.length } }) : null;
-    },
-    revise: revision => {
-      const { proposal: now } = askLook.current;
-      return Boolean(now.canAdjust && now.chips.revise(revision.settings, revision.followsPhotos));
-    },
-    summary: () => askLook.current.shown ? plainLookSummary(askLook.current.shown) : null,
-  }), [availability, project.id]);
-  // The same look, as project Ask's rest state shows it (one row and the strip's own primary). Published after every
-  // render and compared there, because the settled look is only known below the early return.
-  useEffect(() => {
-    const { proposal: now, shown: look } = askLook.current;
-    publishAskProjectStandingLook(project.id, availability === 'available' && look ? { summary: plainLookSummary(look), settings: look,
-      photoCount: now.runCount, ready: now.ready, apply: () => { void askLook.current.proposal.applyToAll(); } } : null);
-  });
-  useEffect(() => () => publishAskProjectStandingLook(project.id, null), [project.id]);
+  // The reply to the last typed change; any other change (a chip, Undo Change) makes it stale, so it goes.
+  const [reply, setReply] = useState<HandBuiltLookRevision | null>(null);
+  const [words, setWords] = useState('');
+  const wordsRef = useRef<HTMLInputElement>(null);
+  // The words clear once a change is made (typed or a suggestion) and stay for an edit after a refusal.
+  const submitWords = (text: string) => {
+    const result = proposal.reviseByWords(text);
+    if (!result) return;
+    setReply(result);
+    if (result.kind !== 'refusal') setWords('');
+  };
   // Called before the early return below, so the hook order never changes.
   const sampleSlots = useSampleSlots(proposal.authoring.samples.slice(0, 5));
   if (availability !== 'available') return null;
@@ -497,9 +502,6 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const doneCount = samples.filter(id => trialFor(id)).length;
   const nextId = trialProgress !== null ? samples.find(id => !trialFor(id)) : undefined;
   const tried = chips.adjusted ? authoring.settings : version ? handBuiltSettingsOf(version) : null;
-  // The look in words, and the changes to it, once its framing has settled.
-  const shown = settled || settlesNow ? tried : null;
-  askLook.current = { proposal, shown };
   const failedCount = samples.filter(id => { const trial = trialFor(id); return trial && trial.trial?.result.status !== 'checks-passed'; }).length;
   // The batch can be the first use of the model too (samples tried elsewhere): the download line stands in for 0 of N.
   const status = starting ? (modelDownload ? COPY.downloadingModel(modelDownload) : COPY.starting(starting.done, starting.total))
@@ -518,92 +520,103 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const lookSize = tried ? tried.size ?? HAND_BUILT_DEFAULTS.size : null;
   // The Size chip and the summary read the same value: when the chip says the look follows the photos' size, so does the line.
   const ownSize = lookSize !== null && chips.view.size === 'photos';
-  // Nothing could be tried: no empty frames and no Use button that can never turn on; the header's Looks… is the way on.
+  // Nothing could be tried: no empty frames and no Use button that can never turn on; Change… is the way on.
   const nothingToShow = step.kind === 'stuck' && samples.length === 0;
-  // Stuck because Remove could not confirm a logo on some samples: offer keeping logos. Never automatic.
+  // Stuck because Remove could not confirm a logo on some samples: offer keeping logos, beside Change…. Never automatic.
   const logoUncertain = step.kind === 'stuck' && tried?.logos?.policy === 'remove' && samples.some(id => {
     const result = trialFor(id)?.trial?.result;
     return result?.status === 'needs-check' && Boolean(result.receipt.failures?.includes('logo-uncertain'));
   });
   const keepLogos = () => {
     if (!proposal.canAdjust) return;
+    setReply(null);
     chips.revise({ ...authoring.settings, logos: { policy: 'keep' } }, chips.view.size === 'photos');
   };
   const message = [status, proposal.note, proposal.message].filter(Boolean).join(' ');
   const lookKey = tried ? lookSummary(tried, ownSize) : '';
   const downloaded = modelDownload && modelDownload.total > 0 ? Math.min(1, Math.max(0, modelDownload.loaded / modelDownload.total)) : 0;
-  const adjustable = shown !== null && !nothingToShow;
-  return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-1 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2 [container-type:inline-size]`}
+  const slots = sampleSlots;
+  // The living preview shows the first sample whose result is on screen now.
+  const previewCandidate = samples.map(trialFor).map(trial => trial?.trial?.result).map(result => result?.status === 'checks-passed' ? result.candidate : undefined).find(Boolean);
+  return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-1 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2`}
     data-catalogue-look-proposal={ready ? 'ready' : step.kind === 'stuck' ? 'stuck' : committing ? 'starting' : 'preparing'}>
-    {/* One row while the panel itself is wide enough (LOOK_ONE_ROW_MIN_WIDTH), never taller than the layout's limit.
-        Narrower, by the window or by Ask open beside the page, the column wraps under the pairs and nothing is capped. */}
-    <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2 [@container_(min-width:636px)]:max-h-[var(--look-strip-max)] [@container_(min-width:636px)]:overflow-y-auto" data-catalogue-look-proposal-strip
-      style={{ '--look-strip-max': LOOK_STRIP_MAX_HEIGHT_CSS, '--look-frame-edge': LOOK_FRAME_EDGE_CSS } as CSSProperties}>
-    {nothingToShow ? null : <ul aria-label={COPY.pairsLabel} className="flex min-w-0 flex-[1_1_320px] gap-3">
-      {sampleSlots.map(({ id, motion }) => {
+    {nothingToShow ? null : <ul aria-label={COPY.pairsLabel} className="grid min-w-0 grid-cols-3 gap-3">
+      {slots.map(({ id, motion }) => {
         const trial = trialFor(id);
         const previous = !trial && chips.adjusted ? chips.lastShown.get(id) : undefined;
         return <SamplePair key={id} lookKey={lookKey} photo={documentById.get(id)} refId={id} sheen={Boolean(modelDownload)} trial={trial ?? previous} motion={motion}
           state={trial ? 'done' : id === nextId ? 'trying' : 'waiting'}
           updating={previous ? (id === nextId ? 'trying' : 'waiting') : null} />;
       })}
-      {samples.length === 0 ? [0, 1, 2].map(index => <li aria-hidden="true" className={`grid grid-cols-2 gap-1 ${PAIR}`} key={index}>
+      {samples.length === 0 ? [0, 1, 2].map(index => <li aria-hidden="true" className="mx-auto grid w-full grid-cols-2 gap-1" key={index}
+        style={{ maxWidth: `calc(2 * ${FRAME_CAP} + 4px)` }}>
         <span className={FRAME}><SkeletonSheen index={index * 2} /></span><span className={FRAME}><SkeletonSheen index={index * 2 + 1} /></span>
       </li>) : null}
     </ul>}
-    <div className="grid max-w-full shrink-0 content-start gap-1" data-catalogue-look-proposal-actions style={{ width: LOOK_ACTION_COLUMN_WIDTH }}>
-      <h2 className="text-[13px] font-medium text-primary" id="catalogue-look-proposal-title">{COPY.title}</h2>
-      {/* The look's line keeps its height before the look has words, so the photos under the strip do not step down
-          when they arrive. */}
-      {nothingToShow ? null : <div className="flex min-h-[18px] min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5" data-catalogue-look-proposal-summary-line>
-        {shown ? <p className="min-w-0 text-[12px] leading-[18px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(shown)}</p> : null}
-        {/* The one-click changes and the exact numbers, closed until asked for, so the strip stays one row. */}
-        {adjustable ? <button aria-controls={adjustId} aria-expanded={adjustOpen} className="focus-ring inline-flex items-center gap-0.5 rounded text-[11px] text-secondary underline decoration-dotted underline-offset-2 hover:text-primary"
-          data-catalogue-look-adjust onClick={() => setAdjustOpen(open => !open)} type="button">
-          {COPY.adjust}<span aria-hidden="true" className={`inline-block transition-transform duration-150 motion-reduce:transition-none ${adjustOpen ? 'rotate-90' : ''}`}>›</span></button> : null}
-        {chips.canUndo ? <button className={`${QUIET_TEXT} -my-1.5 text-[11px]`} data-catalogue-look-undo disabled={!proposal.canAdjust}
-          onClick={() => proposal.undoChange()} type="button">{COPY.undoChange}</button> : null}
-      </div>}
-      {/* One reserved line under the look: what is happening now, then what the look leaves for a check. */}
-      <div className="flex min-h-4 flex-wrap items-baseline gap-x-3 text-[11px] text-secondary">
-        <p aria-live="polite" className="empty:-mr-3" role="status">{message}</p>
-        {/* After the automatic sizing fix: why the products sit smaller, and the two ways back to a fuller frame. */}
-        {proposal.marginWhy ? <p className="flex flex-wrap items-baseline gap-x-2" data-catalogue-look-proposal-margin-why>
-          <span>{COPY.marginWidened(proposal.marginWhy.percent)}</span>
-          {proposal.marginWhy.fillMore ? <button className={SUGGESTION} data-catalogue-look-proposal-fill-more disabled={!proposal.canAdjust}
-            onClick={() => proposal.marginWhy?.fillMore?.()} type="button">{COPY.fillMore}</button> : null}
-          {proposal.marginWhy.smallerSize ? <button className={SUGGESTION} data-catalogue-look-proposal-smaller-size disabled={!proposal.canAdjust}
-            onClick={() => proposal.marginWhy?.smallerSize?.choose()} type="button">
-            {COPY.smallerSize(sizeChipLabel(proposal.marginWhy.smallerSize.choice))}</button> : null}
-        </p> : null}
-        {otherSizes ? <p>{COPY.otherSizes(otherSizes)}</p> : null}
-        {logoUncertain ? <p data-catalogue-look-proposal-logo-why>{COPY.keepLogosWhy}</p> : null}
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-1">
+      <div className="flex min-w-[240px] flex-1 items-center gap-3">
+      {previewCandidate ? <LookPreviewFor candidate={previewCandidate} /> : null}
+      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <h2 className="text-[13px] font-medium text-primary" id="catalogue-look-proposal-title">{COPY.title}</h2>
+        {tried ? <p className="text-[12px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(tried)}</p> : null}
+        {tried ? <LookGlyphs settings={tried} /> : null}
+        {/* The exact size and margin, for the person who needs the numbers; closed by default so the line stays plain. */}
+        {tried ? <details className="group self-baseline text-[11px] text-secondary" data-catalogue-look-proposal-details>
+          <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-0.5 rounded underline decoration-dotted underline-offset-2 hover:text-primary [&::-webkit-details-marker]:hidden">
+            {COPY.details}<span aria-hidden="true" className="inline-block transition-transform duration-150 group-open:rotate-90">›</span></summary>
+          <span className="numeric" data-catalogue-look-proposal-exact>{lookSummary(tried, ownSize)}</span>
+        </details> : null}
+        {/* Beside the look line it steps back: one quiet button, so the chips' row keeps its one line at 1280 px. */}
+        {chips.canUndo ? <button className={`${GHOST} -my-1 self-center`} data-catalogue-look-undo disabled={!proposal.canAdjust}
+          onClick={() => { setReply(null); proposal.undoChange(); }} type="button">{COPY.undoChange}</button> : null}
+        {/* One reserved line under the look: what is happening now, then what the look leaves for a check. */}
+        <div className="flex min-h-4 basis-full flex-wrap items-baseline gap-x-3 text-[11px] text-secondary">
+          {/* A typed change's reply leads the line; a refusal offers up to three changes that are understood as written. */}
+          {/* An understood change is shown once, under the field that asked for it; here it is only announced. */}
+          <p aria-live="polite" className={reply && reply.kind !== 'refusal' ? 'sr-only' : 'empty:-mr-3 text-primary'} data-catalogue-look-words-reply={reply?.kind ?? ''}>{reply?.reply}</p>
+          {reply?.kind === 'refusal' ? <span aria-label={COPY.wordsSuggestionsLabel} className="flex flex-wrap gap-1" role="group">
+            {reply.suggestions.slice(0, 3).map(words => <button className={SUGGESTION} data-catalogue-look-words-suggestion
+              disabled={!proposal.canAdjust} key={words} onClick={() => { submitWords(words); wordsRef.current?.focus(); }} type="button">{words}</button>)}
+          </span> : null}
+          <p aria-live="polite" className="empty:-mr-3" role="status">{message}</p>
+          {/* After the automatic sizing fix: why the products sit smaller, and the two ways back to a fuller frame. */}
+          {proposal.marginWhy ? <p className="flex flex-wrap items-baseline gap-x-2" data-catalogue-look-proposal-margin-why>
+            <span>{COPY.marginWidened(proposal.marginWhy.percent)}</span>
+            {proposal.marginWhy.fillMore ? <button className={SUGGESTION} data-catalogue-look-proposal-fill-more disabled={!proposal.canAdjust}
+              onClick={() => { setReply(null); proposal.marginWhy?.fillMore?.(); }} type="button">{COPY.fillMore}</button> : null}
+            {proposal.marginWhy.smallerSize ? <button className={SUGGESTION} data-catalogue-look-proposal-smaller-size disabled={!proposal.canAdjust}
+              onClick={() => { setReply(null); proposal.marginWhy?.smallerSize?.choose(); }} type="button">
+              {COPY.smallerSize(sizeChipLabel(proposal.marginWhy.smallerSize.choice))}</button> : null}
+          </p> : null}
+          {otherSizes ? <p>{COPY.otherSizes(otherSizes)}</p> : null}
+          {logoUncertain ? <p data-catalogue-look-proposal-logo-why>{COPY.keepLogosWhy}</p> : null}
+        </div>
+        {/* The download's progress as a hairline under its words; the words are what assistive tech reads. */}
+        {modelDownload ? <span aria-hidden="true" className="relative block h-0.5 basis-full overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
+          <span className="absolute inset-0 origin-left bg-[var(--ask)] transition-transform duration-[240ms] ease-linear motion-reduce:transition-none"
+            data-catalogue-look-model-bar-fill style={{ transform: `scaleX(${downloaded})` }} />
+        </span> : null}
       </div>
-      {/* The download's progress as a hairline under its words; the words are what assistive tech reads. */}
-      {modelDownload ? <span aria-hidden="true" className="relative block h-0.5 overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
-        <span className="absolute inset-0 origin-left bg-[var(--ask)] transition-transform duration-[240ms] ease-linear motion-reduce:transition-none"
-          data-catalogue-look-model-bar-fill style={{ transform: `scaleX(${downloaded})` }} />
-      </span> : null}
-      {nothingToShow ? null : <button className={`${PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready} onClick={() => void proposal.applyToAll()} type="button">
-        {COPY.applyToAll(proposal.runCount)}
-      </button>}
-      {nothingToShow ? null : <p className="text-center text-[11px] leading-4 text-secondary" data-catalogue-look-proposal-until-used>{COPY.untilUsed}</p>}
-      <div className="flex flex-wrap items-center justify-between gap-x-1">
-        {onChangeWithAsk ? <button aria-disabled={committing || undefined} className={`${GHOST} -ml-3`} data-catalogue-look-proposal-change-with-ask
-          onClick={() => { if (!committing) onChangeWithAsk(proposal.handoff); }} type="button">{COPY.changeWithAsk}</button> : null}
+      </div>
+      <div className="grid shrink-0 gap-1">
+        <div className="flex flex-wrap items-center gap-1">
+        {nothingToShow ? null : <button className={PRIMARY} data-catalogue-look-proposal-use disabled={!ready} onClick={() => void proposal.applyToAll()} type="button">
+          {COPY.applyToAll(proposal.runCount)}
+        </button>}
+        <button className={GHOST} data-catalogue-look-proposal-change disabled={committing} onClick={() => onChange(proposal.handoff)} type="button">
+          {COPY.change}
+        </button>
         {logoUncertain ? <button className={GHOST} data-catalogue-look-proposal-keep-logos disabled={!proposal.canAdjust} onClick={keepLogos} type="button">
           {COPY.keepLogos}
         </button> : null}
-        <button className={QUIET_TEXT} data-catalogue-look-proposal-dismiss disabled={committing} onClick={onNotNow} type="button">{COPY.notNow}</button>
+        <button className={GHOST} data-catalogue-look-proposal-dismiss disabled={committing} onClick={onNotNow} type="button">{COPY.notNow}</button>
+        </div>
+        {nothingToShow || !tried ? null : <LookRequestField echo={reply && reply.kind !== 'refusal' ? reply : null} inputRef={wordsRef}
+          onSubmit={submitWords} onWords={setWords} words={words} />}
       </div>
     </div>
-    </div>
-    {adjustable && adjustOpen ? <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border pt-2" data-catalogue-look-adjust-row id={adjustId}>
-      <LookChips chips={chips} disabled={!proposal.canAdjust} onChip={chip => proposal.adjust(chip)} />
-      {/* The exact size and margin, for the person who needs the numbers. Words only: an unlabelled swatch and a second
-          percentage chip used to sit here and read as unfinished controls. */}
-      <span className="numeric text-[11px] text-secondary" data-catalogue-look-proposal-exact>{lookSummary(shown, ownSize)}</span>
-    </div> : null}
+    {nothingToShow || !tried ? null : <LookChips chips={chips} disabled={!proposal.canAdjust}
+      onChip={chip => { setReply(null); proposal.adjust(chip); }} />}
   </section>;
 }
 

@@ -4,7 +4,6 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { ResultSplitCompare } from '@/ui/canvas/overlay/ResultSplitCompare';
 import type { AskBeforeImage, AskPhotoPorts } from './askPresentationTypes';
-import { askReducedMotion, coverAskPhotoForRequest, holdAskCoverPlayer, holdAskDiscardWipePlayer, playAskDiscardWipe } from './askBeforePlayers';
 
 const CANVAS_AREA_ID = 'canvas-workspace';
 
@@ -25,7 +24,31 @@ const DISCARD_SETTLE_MS = 1000;
 const WIPE_EASING = 'cubic-bezier(0.65, 0, 0.35, 1)';
 const UNWIPE_EASING = 'cubic-bezier(0.2, 0, 0, 1)';
 
-export { askReducedMotion, coverAskPhotoForRequest, playAskDiscardWipe };
+export function askReducedMotion(): boolean {
+  try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
+}
+
+/** The one Discard wipe player: the mounted before preview, while it has a picture that fits the photo. */
+let discardWipePlayer: ((done: () => void) => boolean) | null = null;
+
+/**
+ * Discard through the reverse wipe when one can play: the photo slides back over the draft, and `done` (the real
+ * Discard) runs once it covers. Without a picture, or with reduced motion, `done` runs at once.
+ */
+export function playAskDiscardWipe(done: () => void): void {
+  if (!discardWipePlayer?.(done)) done();
+}
+
+/** The one cover: the mounted before preview, which covers the photo with its picture as a request is sent. */
+let coverPlayer: (() => void) | null = null;
+
+/**
+ * A request is being sent: cover the photo with its before picture now, in the same event, so neither the instant
+ * preview nor the draft is ever seen before the arrival wipe. Does nothing while a draft is already on the photo.
+ */
+export function coverAskPhotoForRequest(): void {
+  coverPlayer?.();
+}
 
 /** The picture still sits exactly on the photo as it is shown now (same photo, same pan and zoom). */
 function beforeFitsView(before: AskBeforeImage): boolean {
@@ -226,7 +249,8 @@ export function AskBeforePreview({ capture, quiet, engaged = true, draftKey, hol
       if (draftKeyRef.current !== null || askReducedMotion()) return;
       setEpisode({ mode: 'cover', key: `send-${String(sends.current)}` });
     };
-    return holdAskCoverPlayer(player);
+    coverPlayer = player;
+    return () => { if (coverPlayer === player) coverPlayer = null; };
   }, []);
   // A cover never outlives its request: it leaves when nothing started working, and in any case after COVER_MAX_MS.
   const busy = useRef(false);
@@ -290,7 +314,10 @@ export function AskBeforePreview({ capture, quiet, engaged = true, draftKey, hol
       setEpisode({ mode: 'unwipe', key: `discard-${draftKeyRef.current ?? ''}` });
       return true;
     };
-    return holdAskDiscardWipePlayer(player);
+    discardWipePlayer = player;
+    return () => {
+      if (discardWipePlayer === player) discardWipePlayer = null;
+    };
   }, [canUnwipe]);
   // Keep (its check or commit) or a new request starting while Discard's wipe plays wins: the pending Discard is
   // dropped and the picture leaves, so neither a refused Discard nor a discarded follow-up follows the Keep.
@@ -331,7 +358,7 @@ export function AskBeforePreview({ capture, quiet, engaged = true, draftKey, hol
   const peek = !splitPeekPlayed;
   // The divider keeps its place across view changes and holds, so it stays mounted for as long as a draft is on the photo.
   const compare = draftKey && splitCompare && !marking
-    ? <ResultSplitCompare before={before} paused={holding || episode !== null} peek={peek} onPeek={() => { splitPeekPlayed = true; }} labelsWhenOpen /> : null;
+    ? <ResultSplitCompare before={before} paused={holding || episode !== null} peek={peek} onPeek={() => { splitPeekPlayed = true; }} /> : null;
   if (!before || !fits) return compare;
   if (marking || holding) {
     if (!draftKey || !available) return compare;

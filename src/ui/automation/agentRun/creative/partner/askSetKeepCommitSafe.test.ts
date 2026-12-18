@@ -21,7 +21,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import * as saveProjectEditMod from '@/ui/projects/saveProjectEdit';
-import { ASK_SET_REVIEW_COPY as REVIEW } from './askSetReviewCopy';
+import { ASK_SET_REVIEW_COPY as REVIEW } from './askSetCopy';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
 import type { AskSetProjectRevertReceipt } from './askSetProjectRevert';
 import { useAskSetController } from './useAskSetController';

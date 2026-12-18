@@ -28,7 +28,7 @@ vi.mock('@/lib/automation/agent/creativePartner/intentCompiler', async importOri
 });
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async importOriginal => {
   const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/generalImageConnection')>();
-  return { ...actual, probeEngineOnAskOpen: async () => {}, generalImageConnection: { ...actual.generalImageConnection, discover: async () => {} } };
+  return { ...actual, generalImageConnection: { ...actual.generalImageConnection, discover: async () => {} } };
 });
 const effects = vi.hoisted(() => ({ createSession: vi.fn() }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => {

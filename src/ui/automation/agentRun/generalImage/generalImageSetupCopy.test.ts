@@ -30,7 +30,7 @@ it('keeps developer npm/Terminal text on the web and omits npm/Terminal on deskt
     before: 'Start it with ',
     command: 'npm run engine',
     after: '. The link it prints opens Ask connected.',
-    addressDisclosure: 'Engine Address',
+    addressDisclosure: 'Enter Address',
   });
 
   const supervisedHost = { ...webPlatformHost, engine: {} as PlatformEngineSection };

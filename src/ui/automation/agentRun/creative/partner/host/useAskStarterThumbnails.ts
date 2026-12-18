@@ -6,7 +6,6 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { askStarterAvailableInArea, withAskStarterPlainUrl } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
 import { ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, type AskStarter } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { AskStarterSubjectStatus, AskStarterThumbnailsView } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
-import { askJobThumbnailStarters } from '@/ui/automation/agentRun/creative/partner/askJobRows';
 import { askStarterModelKey } from '@/ui/canvas/agent/partner/askStarterThumbnails';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 
@@ -17,11 +16,6 @@ export interface UseAskStarterThumbnailsInput {
   readonly subjectBackgroundEligible?: boolean;
   readonly measuredEnhance: CreativeAssignmentGraphV1 | null;
   readonly session: CreativePartnerCanvasSessionV1 | null;
-  /**
-   * Render for the job list instead of the starting-points grid: Clean up, one look and the two background jobs, and
-   * the other looks only while the filmstrip is open (`onMoreMoodsOpenChange`). Three renders on arrival, not twelve.
-   */
-  readonly jobRows?: boolean;
 }
 
 interface CachedStarterThumbnails {
@@ -54,7 +48,6 @@ export function useAskStarterThumbnails({
   subjectBackgroundEligible = false,
   measuredEnhance,
   session,
-  jobRows = false,
 }: UseAskStarterThumbnailsInput): Readonly<{
   starterThumbnails: AskStarterThumbnailsView | null;
   onMoreMoodsOpenChange: (open: boolean) => void;
@@ -95,20 +88,15 @@ export function useAskStarterThumbnails({
   );
 
   const enhanceInArea = askStarterAvailableInArea(ASK_STARTERS[0]!, measuredEnhance);
-  const jobThumbnails = useMemo(
-    () => (jobRows ? askJobThumbnailStarters({ area, looksOpen: moreMoodsOpen, cleanUpInArea: enhanceInArea }) : null),
-    [jobRows, area, moreMoodsOpen, enhanceInArea],
-  );
   const wantedStarters = useMemo(() => {
-    if (jobThumbnails) return jobThumbnails.starters;
     const available = (starter: AskStarter) => !area || (starter.id === 'enhance' ? enhanceInArea : askStarterAvailableInArea(starter));
     const visible = ASK_STARTERS.filter(available);
     if (!moreMoodsOpen) return visible;
     return [...visible, ...ASK_MORE_MOODS.filter(available)];
-  }, [area, enhanceInArea, moreMoodsOpen, jobThumbnails]);
+  }, [area, enhanceInArea, moreMoodsOpen]);
   const subjectStarters = useMemo(
-    () => (!area && subjectBackgroundEligible ? jobThumbnails?.subjectStarters ?? ASK_SUBJECT_STARTERS : []),
-    [area, subjectBackgroundEligible, jobThumbnails],
+    () => (!area && subjectBackgroundEligible ? ASK_SUBJECT_STARTERS : []),
+    [area, subjectBackgroundEligible],
   );
 
   useEffect(() => {
@@ -138,7 +126,7 @@ export function useAskStarterThumbnails({
 
     const startersToRender = sameContent
       ? wantedStarters.filter(starter => {
-          if (starter.text === ASK_STARTERS[0]!.text && cached.enhanceSignature !== enhanceSignature) return true;
+          if (starter.id === 'enhance' && cached.enhanceSignature !== enhanceSignature) return true;
           return !(starter.text in cached.looks);
         })
       : wantedStarters;

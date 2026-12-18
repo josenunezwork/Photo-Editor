@@ -3,10 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'r
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { ASK_CORNER_SPARK } from '@/ui/primitives/askSpark';
-import { askKeyTitle } from '@/lib/shell/askKeys';
-import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
 import { ASK_SEND_COPY } from './askSendCopy';
-import { useAskStopOnce } from './AskStopControl';
 import { askSendKind, type AskSendKind } from './askSendKind';
 
 const ASK_LAUNCH_MS = 200;
@@ -24,39 +21,25 @@ function Spark() {
   return <path data-ask-send-spark="true" d={ASK_CORNER_SPARK} fill="currentColor" strokeWidth="0.75" className={SPARK_CLASS} />;
 }
 
-/** What the button shows: one of the four sends, or Stop while an engine turn runs. */
-type AskSendFace = AskSendKind | 'stop';
-
-/** Send becomes Stop (and back) by scale about the button's centre, so the eye reads one mark changing shape, not two glyphs passing. */
-const MORPH_SMALL = 'scale(0.4)';
-
 /**
- * The glyph for one face: 1.5px strokes on the 16-unit family grid, drawn here until the shared glyph module lands
- * (`data-ask-glyph` names the drawing to swap). Stop is a filled rounded square; once pressed it draws in to 0.6 and
- * stays there, still, until the turn ends.
+ * The Send glyph for one kind of send: 1.5px strokes on the 16-unit family grid, drawn here until the shared glyph
+ * module lands (`data-ask-glyph` names the drawing to swap).
  */
-function SendGlyph({ kind, glyphRef, pressed = false, still = false }: { readonly kind: AskSendFace; readonly glyphRef?: Ref<SVGSVGElement>; readonly pressed?: boolean; readonly still?: boolean }) {
+function SendGlyph({ kind, glyphRef }: { readonly kind: AskSendKind; readonly glyphRef?: Ref<SVGSVGElement> }) {
   return <svg ref={glyphRef} data-ask-send-glyph={glyphRef ? 'true' : undefined} data-ask-glyph={`send-${kind}`} width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
     strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-    {kind === 'stop' ? <rect data-ask-send-stop-square={pressed ? 'pressed' : 'ready'} x="4.75" y="4.75" width="6.5" height="6.5" rx="1.75" fill="currentColor" stroke="none" className="[transform-box:fill-box] origin-center"
-      style={{ transform: pressed ? 'scale(0.6)' : 'scale(1)', transition: still ? undefined : `transform ${String(MOTION_MS.swap)}ms ${MOTION_EASE.out}` }} />
-      : kind === 'show' ? <><path d="M6 13.75V6.5" /><path d="M2.5 10 6 6.5 9.5 10" /><Spark /></>
+    {kind === 'show' ? <><path d="M6 13.75V6.5" /><path d="M2.5 10 6 6.5 9.5 10" /><Spark /></>
       : kind === 'engine' ? <><path d={FRAME_OPEN} /><path d="M5.5 10.5 8 8" /><path d="M5.5 8H8V10.5" /><Spark /></>
       : kind === 'steer' ? <><path d="M4 13.5V9.5A3.5 3.5 0 0 1 7.5 6H12" /><path d="M9.5 3.5 12 6 9.5 8.5" /></>
       : <><path d="M13 12.5V10A3.5 3.5 0 0 0 9.5 6.5H3.5" /><path d="M6.5 3.5l-3 3 3 3" /></>}
   </svg>;
 }
 
-/**
- * The glyph being replaced, over the one that takes its place: between two sends it fades and drops 2px; to or from
- * Stop (`morph`) it shrinks into the centre instead. Mounted only while motion is allowed.
- */
-function LeavingGlyph({ kind, morph }: { readonly kind: AskSendFace; readonly morph: boolean }) {
+/** The glyph being replaced: it fades and drops 2px over the one that takes its place. Mounted only while motion is allowed. */
+function LeavingGlyph({ kind }: { readonly kind: AskSendKind }) {
   const ref = useRef<HTMLSpanElement | null>(null);
   useLayoutEffect(() => {
-    play(ref.current, morph ? [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: MORPH_SMALL }] : [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(2px)' }],
-      { duration: morph ? MOTION_MS.exit : MOTION_MS.swap, easing: MOTION_EASE.in, fill: 'forwards' });
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- played once, at mount, for the swap that mounted it
+    play(ref.current, [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(2px)' }], { duration: MOTION_MS.swap, easing: MOTION_EASE.in, fill: 'forwards' });
   }, []);
   return <span ref={ref} data-ask-send-glyph-leaving={kind} className="pointer-events-none absolute inset-0 inline-flex items-center justify-center"><SendGlyph kind={kind} /></span>;
 }
@@ -122,22 +105,13 @@ export interface AskSendButtonProps {
   /** Why sending is not possible now, if it is not. */
   readonly reason: string | null;
   readonly describedBy: string | null;
-  /**
-   * Set for the whole of a running engine turn: the button is then Stop, in Send's place and at Send's size. A click
-   * calls this once and never sends; words typed meanwhile still go with Enter. Escape is advertised, not handled
-   * here: the Ask panel's own key handler already stops a running request, and a second handler would stop twice.
-   */
-  readonly onStop?: (() => void) | null;
 }
 
 /**
  * Ask's Send button. It shows four things and decides none of them: that the words can go (the fill arrives), which
  * send this is (the glyph), that a pressed send is waiting (the ring), and that a press was refused (the nudge).
- * While an engine turn runs (`onStop`) the same button is Stop: the disc stays, quiet, and the glyph becomes a square.
  */
-export function AskSendButton({ label, sendable, composing, primary, empty, held, nudge, glyphRef, tooltip, reason, describedBy, onStop = null }: AskSendButtonProps) {
-  const stopping = onStop !== null;
-  const stop = useAskStopOnce(onStop, stopping);
+export function AskSendButton({ label, sendable, composing, primary, empty, held, nudge, glyphRef, tooltip, reason, describedBy }: AskSendButtonProps) {
   const heldId = useId();
   // The hook follows a change of the setting; the direct read covers the first render, before the hook has looked.
   const watchedReduced = usePrefersReducedMotion();
@@ -182,23 +156,19 @@ export function AskSendButton({ label, sendable, composing, primary, empty, held
 
   // Glyph swap: the old kind fades and drops while the new one rises. Under reduced motion the glyph simply changes.
   const kind = askSendKind(label);
-  const face: AskSendFace = stopping ? 'stop' : kind;
-  const shownKind = useRef(face);
-  const [leaving, setLeaving] = useState<AskSendFace | null>(null);
+  const shownKind = useRef(kind);
+  const [leaving, setLeaving] = useState<AskSendKind | null>(null);
   const swapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useLayoutEffect(() => {
     const previous = shownKind.current;
-    if (previous === face) return;
-    shownKind.current = face;
+    if (previous === kind) return;
+    shownKind.current = kind;
     if (swapTimer.current !== null) { clearTimeout(swapTimer.current); swapTimer.current = null; }
     if (reduced) { setLeaving(null); return; }
     setLeaving(previous);
-    // To or from Stop the new glyph grows out of the centre as the old one shrinks into it; the old one is gone
-    // (exit) before the new one settles (enter), so the two shapes never sit at full size together.
-    if (previous === 'stop' || face === 'stop') play(currentRef.current, [{ opacity: 0, transform: MORPH_SMALL }, { opacity: 1, transform: 'scale(1)' }], { duration: MOTION_MS.enter, easing: MOTION_EASE.settle });
-    else play(currentRef.current, [{ opacity: 0, transform: 'translateY(2px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
+    play(currentRef.current, [{ opacity: 0, transform: 'translateY(2px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
     swapTimer.current = setTimeout(() => { swapTimer.current = null; setLeaving(null); }, MOTION_MS.swap);
-  }, [face, reduced]);
+  }, [kind, reduced]);
 
   // The ring leaves when the hold's time is up, even if nothing else re-renders the composer at that moment.
   const heldSince = held?.sinceMs ?? null;
@@ -209,41 +179,28 @@ export function AskSendButton({ label, sendable, composing, primary, empty, held
     const timer = setTimeout(() => setLapsed(heldSince), Math.max(0, heldSince + heldFor - Date.now()));
     return () => clearTimeout(timer);
   }, [heldSince, heldFor]);
-  const holding = !stopping && held !== null && lapsed !== held.sinceMs;
+  const holding = held !== null && lapsed !== held.sinceMs;
   const heldWords = holding ? (held.forImage ? ASK_SEND_COPY.heldForImage : ASK_SEND_COPY.held) : null;
 
   useEffect(() => () => {
     for (const timer of [readyTimer, nudgeTimer, swapTimer]) if (timer.current !== null) clearTimeout(timer.current);
   }, []);
 
-  // Stop keeps the disc but not the action colour: waiting is calm, and the one filled accent is kept for a result's Keep.
-  const filled = lit || stopping;
-  const tone = stopping ? 'text-primary before:bg-active hover:before:bg-hover [&[aria-disabled=true]]:text-secondary [&[aria-disabled=true]]:hover:before:bg-active'
-    : !lit ? 'text-muted' : primary ? 'text-on-ask-action before:bg-ask-action enabled:hover:before:bg-ask-action-hover' : 'text-primary before:bg-active enabled:hover:before:bg-hover';
+  const tone = !lit ? 'text-muted' : primary ? 'text-on-ask-action before:bg-ask-action enabled:hover:before:bg-ask-action-hover' : 'text-primary before:bg-active enabled:hover:before:bg-hover';
   // The fill is a disc behind the glyph. It grows in only on the readiness edge (armed); otherwise it just fades.
-  const disc = filled ? 'before:scale-100 before:opacity-100 before:transition-[transform,opacity,background-color] before:duration-[var(--mo-swap)] before:ease-pro'
+  const disc = lit ? 'before:scale-100 before:opacity-100 before:transition-[transform,opacity,background-color] before:duration-[var(--mo-swap)] before:ease-pro'
     : `before:opacity-0 before:transition-opacity before:duration-[var(--mo-exit)] before:ease-[var(--ease-in)] ${armed ? 'before:scale-[0.6] motion-reduce:before:scale-100' : 'before:scale-100'}`;
-  const sendClass = `group focus-ring ask-focus-ring relative isolate inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-transparent mo-press disabled:cursor-not-allowed enabled:hover:-translate-y-px motion-reduce:enabled:hover:translate-y-0 [&[aria-disabled=true]]:cursor-default [&[aria-disabled=true]]:hover:translate-y-0 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 before:absolute before:inset-0 before:-z-10 before:rounded-full before:content-[''] motion-reduce:before:transition-none ${disc} ${tone}`;
-  const stopName = stop.locked ? ASK_LIVE_LINE_COPY.stopping : ASK_LIVE_LINE_COPY.stop;
-  const glyphs = <span ref={liftRef} data-ask-send-lift="true" className="relative inline-flex items-center justify-center">
-    <span ref={currentRef} key={face} className="inline-flex"><SendGlyph kind={face} glyphRef={stopping ? undefined : glyphRef} pressed={stop.locked} still={reduced} /></span>
-    {leaving !== null && leaving !== face ? <LeavingGlyph key={`leaving-${leaving}`} kind={leaving} morph={leaving === 'stop' || face === 'stop'} /> : null}
-  </span>;
-  if (stopping) {
-    // Its own test id: a script that means to send must not find this button and stop the turn instead.
-    return <Tooltip content={stop.locked ? ASK_LIVE_LINE_COPY.stopping : askKeyTitle(ASK_LIVE_LINE_COPY.stop, 'Esc')} side="top"><span
-      className="relative inline-flex h-7 w-7 shrink-0 rounded-full [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11">
-      <button ref={buttonRef} className={sendClass} data-testid="drive-ask-stop" data-ask-send-face="stop" data-ask-stop="true" type="button" aria-label={stopName}
-        aria-keyshortcuts="Escape" aria-disabled={stop.locked || undefined} onClick={stop.press}>{glyphs}</button>
-    </span></Tooltip>;
-  }
+  const sendClass = `group focus-ring ask-focus-ring relative isolate inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-transparent mo-press disabled:cursor-not-allowed enabled:hover:-translate-y-px motion-reduce:enabled:hover:translate-y-0 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 before:absolute before:inset-0 before:-z-10 before:rounded-full before:content-[''] motion-reduce:before:transition-none ${disc} ${tone}`;
   return <Tooltip content={heldWords ?? reason ?? tooltip} side="top"><span
     className="focus-ring ask-focus-ring relative inline-flex h-7 w-7 shrink-0 rounded-full [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" tabIndex={reason ? 0 : -1}
     role={reason ? 'group' : undefined} aria-label={reason ?? undefined} aria-describedby={describedBy ?? undefined}
     onPointerDown={() => { if (!sendable && !composing && !empty && !holding) setPressed(count => count + 1); }}>
-    <button ref={buttonRef} className={sendClass} data-testid="drive-ask-send" data-ask-send-kind={kind} data-ask-send-face={face} data-mo-ready={ready ? 'true' : undefined} data-mo-nudge={nudging ?? undefined}
+    <button ref={buttonRef} className={sendClass} data-testid="drive-ask-send" data-ask-send-kind={kind} data-mo-ready={ready ? 'true' : undefined} data-mo-nudge={nudging ?? undefined}
       type="submit" aria-label={heldWords ? `${label}. ${heldWords}` : label} aria-keyshortcuts="Enter Meta+Enter Control+Enter" aria-describedby={describedBy ?? undefined} disabled={!sendable || composing}>
-      {glyphs}
+      <span ref={liftRef} data-ask-send-lift="true" className="relative inline-flex items-center justify-center">
+        <span ref={currentRef} key={kind} className="inline-flex"><SendGlyph kind={kind} glyphRef={glyphRef} /></span>
+        {leaving !== null && leaving !== kind ? <LeavingGlyph key={`leaving-${leaving}`} kind={leaving} /> : null}
+      </span>
     </button>
     {holding ? <HeldRing held={held} still={reduced} /> : null}
     {/* Spoken once when a hold begins; the ring and the tooltip say the same to the eye. A live region without the

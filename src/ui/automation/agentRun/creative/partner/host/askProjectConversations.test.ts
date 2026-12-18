@@ -1,7 +1,7 @@
-import { ASK_SET_REVIEW_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
+import { ASK_SET_REVIEW_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
-import { askProjectConversationKey, askProjectThreadForDisplay, clearAskProjectConversation, isAskProjectKeptFix, projectConversationWords, readAskProjectConversation, withAskProjectKeptFix, writeAskProjectConversation } from './askProjectConversations';
+import { askProjectConversationKey, clearAskProjectConversation, projectConversationWords, readAskProjectConversation, writeAskProjectConversation } from './askProjectConversations';
 
 it('stores requests, answers and affected ids locally, with no native state or draft authority', () => {
   const key = askProjectConversationKey('project', 1);
@@ -39,44 +39,7 @@ it('restores saved-photo navigation references and removes the old transient Und
   expect(reloaded.readAskProjectConversation(key)).toEqual([{ id: 'keep', role: 'assistant', text: COPY.replyKeptSet(1, 1), savedPhotos }]);
 });
 
-it('keeps a kept photo fix through storage with its photo id and capped words, and never counts it as a request', async () => {
-  const key = askProjectConversationKey('kept-fix', 1);
-  const request = { id: 'r', role: 'user' as const, text: 'Make these consistent', reply: 'Done' };
-  const lines = withAskProjectKeptFix([request], { id: 'keep-7', photoId: 'p'.repeat(200), request: `  ${'w'.repeat(9000)}  ` });
-  expect(lines).toHaveLength(2);
-  expect(withAskProjectKeptFix(lines, { id: 'keep-7', photoId: 'other', request: 'again' })).toBe(lines);
-  expect(withAskProjectKeptFix(lines, { id: 'keep-8', photoId: 'photo-2', request: '   ' })).toBe(lines);
-  const words = projectConversationWords(lines);
-  expect(words[1]).toEqual({ id: 'keep-7', role: 'assistant', text: 'w'.repeat(8000), keptPhotoId: 'p'.repeat(160) });
-  expect(words.filter(line => line.role === 'user')).toHaveLength(1);
-  writeAskProjectConversation(key, withAskProjectKeptFix([request], { id: 'keep-1', photoId: 'photo-1', request: 'cleaned the background edge' }));
-  vi.resetModules();
-  const reloaded = await import('./askProjectConversations');
-  const read = reloaded.readAskProjectConversation(key);
-  expect(read).toEqual([request, { id: 'keep-1', role: 'assistant', text: 'cleaned the background edge', keptPhotoId: 'photo-1' }]);
-  expect(read.filter(isAskProjectKeptFix).map(line => line.keptPhotoId)).toEqual(['photo-1']);
-});
-
-it('reads an older conversation unchanged and drops a photo id that is not on a kept-fix line', () => {
-  const old = [{ id: 'a', role: 'user' as const, text: 'Warmer', reply: 'Warmed', photoIds: ['photo-1'] }, { id: 'b', role: 'assistant' as const, text: 'Noted' }];
-  const key = askProjectConversationKey('old', 1);
-  localStorage.setItem(key, JSON.stringify(old));
-  expect(readAskProjectConversation(key)).toEqual(old);
-  expect(projectConversationWords([{ id: 'u', role: 'user', text: 'Hi', keptPhotoId: 'photo-1' }])).toEqual([{ id: 'u', role: 'user', text: 'Hi' }]);
-  const corrupt = askProjectConversationKey('corrupt-fix', 1);
-  localStorage.setItem(corrupt, JSON.stringify([{ id: 'k', role: 'assistant', text: 'x', keptPhotoId: 4 }]));
-  expect(readAskProjectConversation(corrupt)).toEqual([]);
-});
-
 it('preserves the person’s own words when migrating an old Undo sentence', () => {
   const text = 'Please explain this:' + COPY.legacyUndoHint;
   expect(projectConversationWords([{ id: 'words', role: 'user', text }])[0]?.text).toBe(text);
-});
-
-it('draws a kept fix as the photo\'s name, the change and Kept, and leaves the stored words as they were', () => {
-  const lines = withAskProjectKeptFix([{ id: 'one', role: 'user', text: 'Warmer' }], { id: 'fix', photoId: 'jar', request: 'make the background pure white' });
-  const shown = askProjectThreadForDisplay(lines, id => id === 'jar' ? 'Honey jar' : null);
-  expect(shown.map(line => line.text)).toEqual(['Warmer', 'Honey jar: make the background pure white · Kept']);
-  expect(lines[1]!.text).toBe('make the background pure white');
-  expect(askProjectThreadForDisplay(lines, () => null)[1]!.text).toBe('Photo no longer in this project: make the background pure white · Kept');
 });

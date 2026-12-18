@@ -1,5 +1,4 @@
-import { Suspense, lazy, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react';
 import { Check, Copy } from 'lucide-react';
 import type { GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -10,8 +9,7 @@ import { usePrefersReducedMotion } from '@/ui/primitives/compareSplit';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { engineProblemOnDesktop } from './engineProblemCopy';
 import { engineProblemFix, type EngineProblemFixAction } from './engineProblemFix';
-import { ENGINE_FAILURE_COPY, ENGINE_PROBLEM_FIX_COPY as COPY, engineProblemWaitLabel } from './engineProblemFixCopy';
-import { engineFailureView, type EngineFailure, type EngineFailureAction, type EngineFailureActionKind } from './engineFailureView';
+import { ENGINE_PROBLEM_FIX_COPY as COPY, engineProblemWaitLabel } from './engineProblemFixCopy';
 import { generalImageConnection } from './generalImageConnection';
 import { DESKTOP_ENGINE_COPY, desktopEngineStart, useDesktopEngine } from './desktopEngineStart';
 
@@ -198,100 +196,4 @@ function AgainGlyph() {
     <path d="M7.25 4.25A4.75 4.75 0 1 0 11.98 9.41" />
     <path d="M12 1.5Q12.39 3.61 14.5 4Q12.39 4.39 12 6.5Q11.61 4.39 9.5 4Q11.61 3.61 12 1.5Z" fill="currentColor" strokeWidth={0.75} />
   </svg>;
-}
-
-/** The quiet second action and the Details summary: 28 px on fine pointers, the 44 px floor kept on coarse ones. */
-const QUIET_CLASS = 'focus-ring inline-flex min-h-7 w-fit items-center rounded px-0.5 text-[12px] leading-4 text-secondary underline-offset-2 transition-colors duration-150 hover:text-primary hover:underline aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
-
-export type EngineFailureHandlers = Readonly<{
-  onTryAgain?: () => void;
-  /** The ordinary send of the held request, with its consent and spending checks; only ever called from a click. */
-  onSendAgain?: () => void;
-  onReword?: () => void;
-  onOnDevice?: () => void;
-  /** The engine door. Without one, Fix in Engine… opens desktop Accounts, or checks the connection again on the web. */
-  onOpenEngineDoor?: () => void;
-}>;
-
-export interface EngineFailureCardProps extends EngineFailureHandlers {
-  readonly failure: EngineFailure;
-  /** The state mark beside the sentence; the caller picks it so Ask and the request panel keep their own marks. */
-  readonly mark: ReactNode;
-  /** Defaults to "Your photo is unchanged."; null where the state cannot promise it. */
-  readonly reassurance?: string | null;
-  /** The request's words have an on-device way to do them (usage limit only). */
-  readonly onDevice?: boolean;
-  /** A run or a transition is in flight: the primary refuses with aria-disabled. */
-  readonly busy?: boolean;
-  /** What pressing Try Again or Send Again shares, said beside it (consent); never shown for the other actions. */
-  readonly consent?: ReactNode;
-  /** Support material, behind a closed "Details". */
-  readonly details?: ReactNode;
-  readonly className?: string;
-}
-
-/**
- * Every engine failure as one card: the state mark and one sentence, "Your photo is unchanged.", one primary action, at
- * most one quiet second action, and Details closed. Presentation only: no action fires by itself. A usage limit holds
- * Send Again (shown, refused) beside a live "Back in 47 min"; when the reset passes the words change to "The image
- * engine is back." and Send Again waits for a click.
- */
-export function EngineFailureCard({ failure, mark, reassurance = ENGINE_FAILURE_COPY.unchanged, onDevice = false, busy = false, consent, details, className, ...handlers }: EngineFailureCardProps) {
-  const consentId = useId();
-  const [now, setNow] = useState(() => Date.now());
-  const [accountsOpen, setAccountsOpen] = useState(false);
-  const shown = engineFailureView(failure, { now, door: handlers.onOpenEngineDoor !== undefined, onDevice: onDevice && handlers.onOnDevice !== undefined });
-  const changesAt = shown.changesAt;
-  useEffect(() => {
-    if (changesAt === null) return undefined;
-    // Wake on the next 30-second mark or at the reset itself, whichever is first; each wake only re-reads the clock.
-    const at = Date.now();
-    const next = Math.min(changesAt, at + ENGINE_PROBLEM_WAIT_TICK_MS - (at % ENGINE_PROBLEM_WAIT_TICK_MS));
-    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, next - at));
-    return () => window.clearTimeout(timer);
-  }, [changesAt, now]);
-  const openDoor = () => {
-    if (handlers.onOpenEngineDoor) { handlers.onOpenEngineDoor(); return; }
-    if (engineProblemOnDesktop()) { setAccountsOpen(true); return; }
-    void generalImageConnection.discover().catch(() => undefined);
-  };
-  const run = (kind: EngineFailureActionKind) => {
-    switch (kind) {
-      case 'try-again': handlers.onTryAgain?.(); return;
-      case 'send-again': handlers.onSendAgain?.(); return;
-      case 'reword': handlers.onReword?.(); return;
-      case 'on-device': handlers.onOnDevice?.(); return;
-      case 'fix-in-engine':
-      case 'engine': openDoor(); return;
-    }
-  };
-  const sends = shown.primary.kind === 'try-again' || shown.primary.kind === 'send-again';
-  const refuse = (item: EngineFailureAction, primary: boolean) => !item.enabled || (primary && busy);
-  return <section aria-label={ENGINE_FAILURE_COPY.title} data-engine-failure-card={failure.kind} className={`grid gap-2 ${className ?? ''}`}>
-    <div className="grid grid-cols-[20px_1fr] gap-x-2.5 gap-y-1">
-      <span className="inline-flex h-5 w-5 items-center justify-center text-secondary">{mark}</span>
-      <p role="status" data-engine-failure-sentence="true" className="col-start-2 min-w-0 break-words text-[13px] font-medium leading-5 text-primary">{shown.sentence}</p>
-      {reassurance ? <p data-engine-failure-reassurance="true" className="col-start-2 min-w-0 break-words text-[12px] leading-4 text-secondary">{reassurance}</p> : null}
-    </div>
-    {sends && consent ? <div id={consentId} className="grid gap-1 break-words text-[11px] leading-4 text-secondary">{consent}</div> : null}
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <button type="button" data-engine-failure-primary={shown.primary.kind} className={`${ASK_PRIMARY_CLASS} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
-        aria-disabled={refuse(shown.primary, true) || undefined} aria-describedby={sends && consent ? consentId : undefined}
-        onClick={() => { if (!refuse(shown.primary, true)) run(shown.primary.kind); }}>{shown.primary.label}</button>
-      {shown.wait ? <span data-engine-failure-wait="true" className="numeric inline-flex min-h-7 items-center gap-1.5 text-[12px] leading-4 text-secondary"><ClockGlyph /><span>{shown.wait}</span></span> : null}
-      {shown.secondary ? <button type="button" data-engine-failure-secondary={shown.secondary.kind} className={QUIET_CLASS}
-        onClick={() => run(shown.secondary!.kind)}>{shown.secondary.label}</button> : null}
-      {details ? <details data-engine-failure-details="true" className="group ml-auto">
-        <summary className="focus-ring inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 text-[12px] leading-4 text-secondary hover:text-primary [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11">
-          <ChevronRight aria-hidden="true" size={12} strokeWidth={1.5} absoluteStrokeWidth className="transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />{ENGINE_FAILURE_COPY.details}
-        </summary>
-        <div className="pt-1">{details}</div>
-      </details> : null}
-    </div>
-    {accountsOpen ? <Suspense fallback={null}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
-      if (next) return;
-      setAccountsOpen(false);
-      void desktopEngineStart.refreshSetup().then(() => generalImageConnection.discover());
-    }} /></Suspense> : null}
-  </section>;
 }

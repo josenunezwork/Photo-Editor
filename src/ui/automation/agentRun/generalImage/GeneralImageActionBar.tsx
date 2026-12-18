@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { ASK_ARIA_KEYS, askComposerEnterKeeps, askEscapeClosesOverlay, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/lib/shell/askKeys';
+import { ASK_ARIA_KEYS, askEscapeClosesOverlay, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/lib/shell/askKeys';
 import type { KeyboardEvent } from 'react';
 import type { GeneralImageCandidate, GeneralImageTaskPhase, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -11,9 +11,6 @@ import type { GeneralImageActionBarProps } from './generalImageWorkspaceTypes';
 import type { GeneralImageCanvasReview, GeneralImageCheckedAlternative } from './GeneralImageCanvasResult';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GeneralImageQueuedDirection } from './GeneralImageQueuedDirection';
-import { canKeepGeneralImageSelection } from './generalImageKeepable';
-
-export { canKeepGeneralImageSelection };
 
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing']);
 const CONTINUATION_PHASES = new Set<GeneralImageTaskPhase>(['published', 'stopped', 'expired']);
@@ -24,12 +21,25 @@ interface ReviewControls {
   readonly onSelectOption?: (step: 1 | -1) => void;
 }
 
-/** A draft that cost money, or a run longer than this, asks for a second Esc when its discard cannot be brought back. */
+/** Whether the selected result may be kept: the one rule the action bar and the result layer over the photo share. */
+export function canKeepGeneralImageSelection(props: Pick<GeneralImageActionBarProps, 'selected' | 'view'>): boolean {
+  const { selected, view } = props;
+  if (view?.selectedKeepCheck !== undefined) return false;
+  if (!selected || !view || (selected.localVariant && selected.reviewRevision !== view.intentRevision)
+    || view.notice?.kind === 'publication-uncertain' || view.steps.some(step => step.taskId === view.taskId && step.candidateId === selected.id) || view.terminalReason === 'source-changed' || view.imageVariantsPending && !view.humanCandidates || selected.hardChecks !== 'passed' || view.pendingDirection !== null
+    || ((selected.composition !== undefined || selected.nativeAdjustmentStep !== undefined) && !selected.stagedCompositionId)) return false;
+  const changed = selected.measurement.changedPixels;
+  const structuralCutout = selected.composition?.kind === 'source-cutout' && !!selected.stagedCompositionId;
+  // A bounded resize preview can equal the working capture while the native canvas size changes.
+  return changed !== null && (changed > 0 || (changed === 0 && (structuralCutout || selected.resize === true)));
+}
+
+/** A draft that cost money, or a run longer than this, asks for a second Esc before it is discarded. */
 export const GENERAL_IMAGE_DISCARD_CONFIRM_AFTER_MS = 20_000;
 /** How long a first Esc on such a draft waits for the second one. */
 export const GENERAL_IMAGE_DISCARD_CONFIRM_WINDOW_MS = 4_000;
 
-/** Whether this result cost money or its run took over 20 s: Esc then asks twice unless the discard offers Bring back. */
+/** Whether Esc on this result first asks "Press Esc again to discard": it cost money or the run took over 20 s. */
 export function discardNeedsSecondEsc(view: Pick<GeneralImageTaskView, 'imageCostMicros' | 'modelCostMicros' | 'startedAt'> | null, now: number): boolean {
   if (!view) return false;
   return view.imageCostMicros > 0 || view.modelCostMicros > 0 || (view.startedAt !== null && now - view.startedAt > GENERAL_IMAGE_DISCARD_CONFIRM_AFTER_MS);
@@ -41,12 +51,9 @@ export function firstDraftWithDirection(known: ReadonlySet<string>, candidates: 
 }
 
 /** Persistent, phase-aware controls for the locally bounded General Image task. */
-export function GeneralImageActionBar(props: GeneralImageActionBarProps & ReviewControls & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly resultSwapPending?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void; readonly criticWarning?: string | null; readonly keepPrimary?: boolean; readonly checkedAlternative?: GeneralImageCheckedAlternative | null; readonly directionInputRef?: RefObject<HTMLInputElement>; readonly withDirection?: boolean; readonly onEnterKeepsChange?: (keeps: boolean) => void;
-  /** The panel's Discard hides the draft and offers Bring back (a settled result). Absent or false, it stops the run for good. */
-  readonly discardBringsBack?: boolean }) {
+export function GeneralImageActionBar(props: GeneralImageActionBarProps & ReviewControls & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly resultSwapPending?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void; readonly criticWarning?: string | null; readonly keepPrimary?: boolean; readonly checkedAlternative?: GeneralImageCheckedAlternative | null; readonly directionInputRef?: RefObject<HTMLInputElement>; readonly withDirection?: boolean }) {
   const [composing, setComposing] = useState(false);
-  const [directionFocused, setDirectionFocused] = useState(false);
-  // A first Esc on a costly or long result that Discard would end for good asks for a second one within the window.
+  // A first Esc on a costly or long result asks for a second one; the press time it waits until, or null.
   const [discardArmed, setDiscardArmed] = useState(false);
   const discardArmedUntil = useRef(0);
   const view = props.view;
@@ -103,26 +110,9 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       releaseBefore?.();
       releaseBefore = undefined;
     };
-    // The result bar's buttons carry tooltips, and an open tooltip spends Escape on closing itself (it marks the key
-    // handled). Escape is Discard's own key, so an Escape that only closed a tooltip still reaches the review keys.
-    // Noted before any document listener runs (window capture), while the tooltip is still open. Only a tooltip whose
-    // trigger is in this review counts: with a menu or popover open elsewhere, the Escape that layer spends is not ours.
-    const tooltipEscapes = new WeakSet<Event>();
-    const ownsTooltip = (tooltip: Element): boolean => {
-      const section = sectionRef.current;
-      if (!section || !tooltip.id) return false;
-      const panel = section.closest('[data-ask-experience]') ?? section.closest('[data-automation-workspace-host]') ?? section;
-      const canvas = review.current.props.canvasReviewRef?.current?.element ?? null;
-      return [...document.querySelectorAll('[aria-describedby]')].some(trigger =>
-        (trigger.getAttribute('aria-describedby') ?? '').split(/\s+/u).includes(tooltip.id) && (panel.contains(trigger) || canvas?.contains(trigger) === true));
-    };
-    const noteTooltipEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if ([...document.querySelectorAll('[role="tooltip"]')].some(ownsTooltip)) tooltipEscapes.add(event);
-    };
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       const section = sectionRef.current;
-      if ((event.defaultPrevented && !tooltipEscapes.has(event)) || !section || !(event.target instanceof Element)) return;
+      if (event.defaultPrevented || !section || !(event.target instanceof Element)) return;
       const panel = section.closest('[data-ask-experience]') ?? section.closest('[data-automation-workspace-host]') ?? section;
       const current = review.current;
       const canvas = current.props.canvasReviewRef?.current;
@@ -143,22 +133,15 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       } else if (action === 'discard') {
         if ((!canvas && !current.result) || !current.props.onDiscard) return;
         if (current.fenced || event.repeat) return;
-        if (!current.props.discardBringsBack) {
-          // No Bring back: an Escape that only closed a tooltip never throws the draft away, and a costly or long one
-          // asks for a second Esc. Dropping this guard lets one stray Esc stop a paid run with no way back.
-          if (tooltipEscapes.has(event)) return;
-          const now = Date.now();
-          if (discardNeedsSecondEsc(current.props.view, now) && discardArmedUntil.current <= now) {
-            discardArmedUntil.current = now + GENERAL_IMAGE_DISCARD_CONFIRM_WINDOW_MS;
-            setDiscardArmed(true);
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-          }
+        const now = Date.now();
+        if (discardNeedsSecondEsc(current.props.view, now) && discardArmedUntil.current <= now) {
+          discardArmedUntil.current = now + GENERAL_IMAGE_DISCARD_CONFIRM_WINDOW_MS;
+          setDiscardArmed(true);
+        } else {
+          discardArmedUntil.current = 0;
+          setDiscardArmed(false);
+          current.props.onDiscard();
         }
-        discardArmedUntil.current = 0;
-        setDiscardArmed(false);
-        current.props.onDiscard();
       } else if (action === 'before') {
         if (canvas && !event.repeat) {
           canvas.holdBefore(true);
@@ -181,12 +164,10 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       event.preventDefault();
       event.stopPropagation();
     };
-    window.addEventListener('keydown', noteTooltipEscape, true);
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('keyup', onKeyUp, true);
     window.addEventListener('blur', endBefore);
     return () => {
-      window.removeEventListener('keydown', noteTooltipEscape, true);
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('blur', endBefore);
@@ -202,36 +183,6 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
 
   const preventCompositionSubmit = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter' && composing) event.preventDefault();
-  };
-  // Enter in the empty box keeps the result on the photo: the person's own Keep, the same call as K and the bar's Keep.
-  // Only for a result or a draft still improving (held and stopped runs give Enter to Resume and Continue), and never
-  // where askComposerEnterKeeps refuses: words in the box, composition, a repeat, a check running, Before shown, or a
-  // draft younger than its guard.
-  const enterKeepable = !!props.resultOnPhoto && canKeep && (result || active) && !fenced && !answering;
-  const keepableSince = useRef<Readonly<{ id: string; at: number }> | null>(null);
-  const keepableId = enterKeepable ? props.selected?.id ?? null : null;
-  useLayoutEffect(() => {
-    if (keepableId === null) keepableSince.current = null;
-    else if (keepableSince.current?.id !== keepableId) keepableSince.current = { id: keepableId, at: Date.now() };
-  }, [keepableId]);
-  // Words just sent leave the box empty while the same draft stays in view; the guard runs from the send too, so the
-  // second press of a double Enter never keeps the draft the words were meant to change.
-  const lastSentAt = useRef<number | null>(null);
-  const enterKeepsNow = directionFocused && direction.length === 0 && enterKeepable;
-  const reportEnterKeeps = useRef(props.onEnterKeepsChange);
-  reportEnterKeeps.current = props.onEnterKeepsChange;
-  useEffect(() => { reportEnterKeeps.current?.(enterKeepsNow); }, [enterKeepsNow]);
-  useEffect(() => () => { reportEnterKeeps.current?.(false); }, []);
-  const directionKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    preventCompositionSubmit(event);
-    if (event.defaultPrevented || !enterKeepable) return;
-    const native = event.nativeEvent;
-    if (askComposerEnterKeeps({ key: event.key, shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey,
-      repeat: event.repeat, isComposing: native.isComposing || composing, keyCode: native.keyCode, target: event.target },
-    { text: props.direction, draftArrivedAt: keepableSince.current ? Math.max(keepableSince.current.at, lastSentAt.current ?? 0) : null, checking: view?.selectedKeepCheck === 'pending',
-      before: props.canvasReviewRef?.current?.before ?? false, now: Date.now() }) !== 'keep') return;
-    event.preventDefault();
-    props.onKeep(modelAccepted ? undefined : 'human');
   };
 
   return <section ref={sectionRef} tabIndex={-1} aria-label={ACTION_COPY.taskActions} data-general-image-action-bar="true" className="grid shrink-0 gap-1 border-t border-border bg-panel px-2 py-0.5">
@@ -282,7 +233,6 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     {inputVisible && !props.suppressDirection && !answering && !(continuation && !props.refiningResult) && (!followupResult || direction) ? <GeneralImagePaidHoldDisclosure entry="send" summary={followupResult && sendHold ? COPY.possibleFollowupHold(sendHold) : sendHold} /> : null}
     {inputVisible && !props.suppressDirection ? <form className="flex flex-wrap gap-1" onSubmit={event => {
         event.preventDefault();
-        if (direction.length > 0) lastSentAt.current = Date.now();
         if (answering) { if (canSendDirection) props.onAnswer(direction); return; }
         if (held) { if (!fenced && !composing) props.onResume(direction || null); return; }
         if (continuesRequest) { if (canContinueNow && !composing) props.onContinue(false); return; }
@@ -291,8 +241,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
         <label className="sr-only" htmlFor="general-image-direction">{answering ? COPY.answer : continuation && !props.refiningResult ? COPY.continuationDirection : ACTION_COPY.direction}</label>
         <input ref={props.directionInputRef} id="general-image-direction" aria-describedby={answering ? props.answerDescriptionId ?? undefined : undefined} className="focus-ring min-h-11 min-w-36 basis-36 flex-1 rounded border border-control bg-input px-2 text-[12px] text-primary" value={props.direction} maxLength={4000}
           placeholder={answering ? COPY.answer : continuation && !props.refiningResult ? COPY.continuationDirection : ACTION_COPY.directionPlaceholder}
-          onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} onKeyDown={directionKeyDown}
-          onFocus={() => setDirectionFocused(true)} onBlur={() => setDirectionFocused(false)}
+          onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} onKeyDown={preventCompositionSubmit}
           onChange={event => props.onDirectionChange(event.target.value)} />
         <button type={held ? 'button' : 'submit'} className={`${directionActionClass} shrink-0`} disabled={directionDisabled}
           onClick={held ? () => { if (!composing) props.onResume(direction || null); } : undefined}>{held ? direction ? COPY.resumeWithDirection : COPY.resume : answering ? COPY.answer : continuesRequest ? direction ? ACTION_COPY.continueWithDirection : COPY.continueAssignment : directionLabel}</button>

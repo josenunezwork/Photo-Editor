@@ -82,11 +82,11 @@ describe('repairAskSpellingV1', () => {
 
   it('compiles repaired phrasings and shows the corrected word in Ask’s reply', () => {
     const brigtenReply = draftReply('brigten it a bit');
-    expect(brigtenReply).toBe('Brighter, a little (“brighten”)');
+    expect(brigtenReply).toBe('Brighter, +0.12 EV (“brighten”)');
     expect(brigtenReply?.toLowerCase()).toContain('brighten');
 
     const brigherReply = draftReply('make it brigher');
-    expect(brigherReply).toBe('Brighter, a little');
+    expect(brigherReply).toBe('Brighter, +0.35 EV');
     expect(brigherReply?.toLowerCase()).toContain('brighter');
 
     const punchierReply = draftReply('make it puncier');

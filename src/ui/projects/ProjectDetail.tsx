@@ -1,26 +1,18 @@
 import type { RestoreProjectDocumentVersionExpectationV1 } from '@/lib/library/libraryDb';
-import { publishedAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
-import { CatalogueBand, CatalogueBeforeButton, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/CatalogueBand';
-import { askSetBarLine, askSetGridFor, askSetGridKeep, askSetGridOrder, askSetGridResultsFor, askSetGridSnapshot, hostAskSetGrid, subscribeAskSetGrid,
-  type AskSetGridPublication, type AskSetGridResults } from './askSetGridBridge';
-import { ASK_SET_GRID_COPY } from './askSetGridCopy';
-import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
+import { CatalogueBand, useCatalogueDelivery } from './catalogue-flow/CatalogueBand';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
-import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
-import { useProvideAskProjectStanding } from './askProjectStanding';
+import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
 import { lookProposalDismissed, setLookProposalDismissed, subscribeLookProposalDismissals } from './catalogue-flow/catalogueLookProposalMemory';
 import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun';
-import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogue-flow/catalogueBandCopy';
-import { resultBeforeKey, resultGridOrder, resultGridShown } from './catalogue-flow/resultGridOrder';
-import { SECONDARY as RESULT_FULL_REVIEW_BUTTON } from './projectButtonStyles';
-import { projectResultRun, useProjectResultRunOrdinal } from './catalogue-flow/useProjectRunTileState';
+import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
+import { readCatalogueCheckSession, rememberCatalogueCheckReturn, rememberCatalogueCheckSession, takeCatalogueCheckReturn, type CatalogueCheckSession } from './catalogue-flow/catalogueCheckSession';
 import { beginCatalogueKeepAll, catalogueKeepAllEndToast, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
@@ -185,6 +177,7 @@ import { useProjectDocumentSelection, type ProjectSelectionExport } from './useP
 import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsMenu';
 import { useProjectTitleRow } from './useProjectTitleRow';
+import { ProjectEngineStatusLazy } from './ProjectEngineStatusLazy';
 import { HotFolderPanel } from './HotFolderPanel';
 import { ScheduleRunDialog } from './ScheduleRunDialog';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
@@ -271,8 +264,8 @@ const ProjectDocumentSelectionResults = retryableSurface(() => import('@/ui/proj
 const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
 // Saved recorded automations: the picker and its routing load on first use.
 const ProjectRunAutomationPicker = retryableSurface(async () => ({ default: (await import('@/ui/projects/recorded-lazy/ProjectRunAutomationPicker')).ProjectRunAutomationPicker }), PROJECT_RUN_AUTOMATION_MENU_COPY.label);
-// Photos that need the person, grouped by reason with their decisions; it shares Review's chunk, so it loads on first use.
-const CatalogueNeedYou = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueNeedYou }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
+// Photos needing a check, settled on the page; it shares Review's chunk, so it loads on first use.
+const CatalogueCheckStrip = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueCheckStrip }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
 // The suggested look is loaded only on a project with photos and no look; it shares the authoring code with the dialog.
 const CatalogueLookProposal = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueLookProposal')).CatalogueLookProposal }), CATALOGUE_LOOK_PROPOSAL_COPY.region, 'inline');
 const CatalogueCheckDialog = retryableSurface(() => import('@/ui/projects/catalogue-check-lazy/CatalogueCheckDialog'), PROJECT_DETAIL_COPY.catalogueCheck);
@@ -437,48 +430,6 @@ function backTipWanted(button: HTMLElement | null): boolean {
  */
 // ── 3. Project Detail Workspace Closure ───────────────────────────────────────
 
-const NO_DOCUMENTS: readonly LibraryDocumentRef[] = [];
-
-/**
- * The photos that need the person, pinned as the grid's first row under a small heading. `pinned` is the row's
- * content (tiles today); it is one boundary so grouped headers per reason can take its place.
- */
-function ProjectResultPinnedRow({ count, columns, pinned }: { count: number; columns: string; pinned: ReactNode }) {
-  return <section aria-label={RESULT_GRID_COPY.needYouRegion} className="mt-2" data-project-result-pinned="true">
-    <h3 className="mb-1 px-0.5 text-[12px] font-medium text-secondary" data-project-result-pinned-heading="true">{RESULT_GRID_COPY.needYou(count)}</h3>
-    <div className="grid items-start gap-2" style={{ gridTemplateColumns: columns }}>{pinned}</div>
-  </section>;
-}
-
-/**
- * A project Ask result's one bar, in the band's seat across the top of the grid: what was made, Keep All (the ticked
- * drafts) and Discard, both the set's own handlers. Busy buttons refuse with aria-disabled, as the band's do.
- */
-function AskSetGridBar({ set, results, before }: { set: AskSetGridPublication; results: AskSetGridResults; before: CatalogueBefore | null }) {
-  const keeping = set.keepingAll;
-  const line = set.preparing ? ASK_SET_GRID_COPY.preparing(set.preparedCount, set.tiles.length)
-    : keeping && set.keepProgress ? ASK_SET_GRID_COPY.keeping(set.keepProgress.done, set.keepProgress.total) : askSetBarLine(results, set.label);
-  // Nothing ticked: Keep All ticks every draft and keeps them. Some ticked: it keeps those and reads "Keep N".
-  const keep = askSetGridKeep(results);
-  const keepRefused = keeping || set.preparing || keep.count === 0;
-  return <section aria-label={`${ASK_SET_GRID_COPY.region}: ${line}`} tabIndex={-1}
-    className="focus-ring mt-1 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
-    data-ask-set-grid-bar="true">
-    <p aria-atomic="true" aria-live="polite" className="min-w-0 flex-1 truncate" title={line}>{line}</p>
-    <span className="flex shrink-0 items-center gap-1">
-      {before && results.drafts > 0 ? <CatalogueBeforeButton before={before} /> : null}
-      {set.preparing ? <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-stop="true" onClick={set.onStop}>{ASK_SET_GRID_COPY.stop}</button> : null}
-      {results.drafts > 0 || set.preparing ? <>
-        <button type="button" className={ASK_GRID_GHOST} aria-disabled={keeping || undefined} title={ASK_SET_GRID_COPY.discardMeaning}
-          data-ask-set-grid-discard="true" onClick={() => { if (!keeping) set.onDiscard(); }}>{ASK_SET_GRID_COPY.discard}</button>
-        <button type="button" className={`${ASK_GRID_PRIMARY} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={keepRefused || undefined}
-          title={keep.meaning} data-ask-set-grid-keep-all={keep.count}
-          onClick={() => { if (keepRefused) return; for (const id of keep.tickFirst) set.onToggle(id, true); set.onKeepAll(); }}>{keep.label}</button>
-      </> : <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-done="true" onClick={set.onDiscard}>{ASK_SET_GRID_COPY.done}</button>}
-    </span>
-  </section>;
-}
-
 export function ProjectDetail({ project, cardIngest, focusAfterCreation, importResults, importNotice, importStatus, initialCullQuery, onBack, onDeleted, onDialogOpenChange, waitingInputs, onLooksChanged }: ProjectDetailProps) {
   const setProjectNotes = useLibraryStore((state) => state.setProjectNotes);
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
@@ -515,15 +466,50 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const [catalogueProjectId, setCatalogueProjectId] = useState<string | null>(null);
   const catalogueOpen = catalogueProjectId === project.id;
   const catalogueTriggerRef = useRef<HTMLButtonElement>(null);
+  // Review opened from the strip by the person reopens the strip at its photo on close, once; a strip so reopened
+  // that finds nothing left closes to the band instead of reopening Review, until it shows a photo.
+  const stripReturn = useRef<CatalogueCheckSession | null>(null);
+  const returnedStrip = useRef<string | null>(null);
   const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
     methodsFlowRevision.current++;
     rememberProjectMethodsFlow(project.id, value);
     if (value) setReviewReturn(null);
+    stripReturn.current = null;
+    rememberCatalogueCheckReturn(project.id, null);
     setMethodsOpenState(value);
   }, [project.id]);
+  // The check strip under the status band. Its place survives a remount of this page (Keep, Ask) for the session.
+  const [checkStrip, setCheckStripState] = useState<CatalogueCheckSession | null>(() => readCatalogueCheckSession(project.id));
+  const setCheckStrip = useCallback((value: CatalogueCheckSession | null) => {
+    rememberCatalogueCheckSession(project.id, value);
+    setCheckStripState(value);
+  }, [project.id]);
+  const checkStripJobId = checkStrip?.jobId;
+  const rememberCheckStripPhoto = useCallback((refId: string | null) => {
+    returnedStrip.current = null;
+    if (checkStripJobId) rememberCatalogueCheckSession(project.id, { jobId: checkStripJobId, refId });
+  }, [checkStripJobId, project.id]);
   const focusCatalogueBand = useCallback(() => {
     window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band]')?.focus({ preventScroll: true }));
   }, []);
+  const openFullCheckReview = useCallback((jobId: string, returnToStrip = false) => {
+    rememberDialogOpener(document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band-primary]'));
+    // The strip's current photo lives in the session (onPosition), not in the state it opened with.
+    const shown = readCatalogueCheckSession(project.id);
+    setCheckStrip(null);
+    setMethodsOpen({ reviewJobId: jobId, reviewSection: 'checks', ...(shown?.jobId === jobId && shown.refId ? { reviewPhotoId: shown.refId } : {}) });
+    if (returnToStrip) {
+      stripReturn.current = { jobId, refId: shown?.jobId === jobId ? shown.refId : null };
+      rememberCatalogueCheckReturn(project.id, stripReturn.current);
+    }
+  }, [project.id, setCheckStrip, setMethodsOpen]);
+  const closeCheckStrip = useCallback((reason: 'settled' | 'closed' | 'nothing-here') => {
+    const returned = returnedStrip.current === checkStripJobId;
+    returnedStrip.current = null;
+    if (reason === 'nothing-here' && checkStripJobId && !returned) { openFullCheckReview(checkStripJobId); return; }
+    setCheckStrip(null);
+    focusCatalogueBand();
+  }, [checkStripJobId, focusCatalogueBand, openFullCheckReview, setCheckStrip]);
   const keepingReady = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(project.id));
   // The suggested look: put away per project with Not Now; whether this project can have one is learned when it mounts.
   const lookProposalPutAway = useSyncExternalStore(subscribeLookProposalDismissals, () => lookProposalDismissed(project.id));
@@ -717,49 +703,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     for (const photo of photoQuery.visibleDocuments) if (!shownById.has(photo.id)) shownById.set(photo.id, photo);
     return triageResult.photos.flatMap(pick => { const ref = shownById.get(pick.id); return ref ? [ref] : []; });
   }, [triageResult, photoQuery.visibleDocuments]);
-  // After a Look run the grid is the result: photos that need the person pinned first, then the ready ones, then the
-  // rest. A triage pick list keeps its own order. `gridDocuments` is the order the page shows (and ranges select over).
-  const resultRunOrdinal = useProjectResultRunOrdinal(project.id);
-  const resultRunId = useAutomationJobsStore(state => projectResultRun(state.jobs, project.id)?.id ?? null);
-  // A project Ask set paints its drafts on this grid while the page is on screen (askSetGridBridge); it takes the
-  // grid's result seat ahead of a finished look run, which comes back once the set is kept or discarded.
-  useEffect(() => triageResult ? undefined : hostAskSetGrid(project.id), [project.id, triageResult]);
-  const askGridBridge = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
-  const askSet = triageResult ? null : askSetGridFor(project.id, askGridBridge);
-  const askResults = triageResult ? null : askSetGridResultsFor(project.id, askGridBridge);
-  // The project whose look proposal is folded: Ask drafts on the grid fold it, until Show or until the drafts are
-  // gone (kept or discarded), when it opens again by itself. It used to stay folded for good after a Discard.
-  const [lookFoldedFor, setLookFoldedFor] = useState<string | null>(null);
-  const askedHere = askSet !== null;
-  useEffect(() => { setLookFoldedFor(askedHere ? project.id : null); }, [askedHere, project.id]);
-  const lookFolded = lookFoldedFor === project.id;
-  const resultGrid = useMemo(() => {
-    if (triageResult) return null;
-    if (askSet && askResults) {
-      const askOrder = askSetGridOrder(visibleDocuments, ref => ref.id, askSet.tiles, askResults);
-      if (resultGridShown(askOrder)) return askOrder;
-    }
-    const order = resultGridOrder({ photos: visibleDocuments, idOf: ref => ref.id, states: photoResolvedStates, runOrdinal: resultRunOrdinal });
-    return resultGridShown(order) ? order : null;
-  }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askResults]);
-  const gridDocuments = resultGrid?.order ?? visibleDocuments;
-  const resultPinned = resultGrid?.pinned ?? NO_DOCUMENTS;
-  // The windowed grid holds everything below the pinned row.
-  const windowedDocuments = useMemo(() => resultGrid ? [...resultGrid.ready, ...resultGrid.rest] : visibleDocuments, [resultGrid, visibleDocuments]);
-  const [showOriginals, setShowOriginals] = useState(false);
-  const holdingOriginals = showOriginals && resultGrid !== null;
-  // Holding B flips the whole grid to its originals while results are on it, like the band's Before.
-  const resultsOnGrid = resultGrid !== null;
-  useEffect(() => {
-    if (!resultsOnGrid) return undefined;
-    const down = (event: KeyboardEvent) => { if (resultBeforeKey(event)) setShowOriginals(true); };
-    const up = (event: KeyboardEvent) => { if (event.key === 'b' || event.key === 'B') setShowOriginals(false); };
-    const release = () => setShowOriginals(false);
-    window.addEventListener('keydown', down);
-    window.addEventListener('keyup', up);
-    window.addEventListener('blur', release);
-    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', release); setShowOriginals(false); };
-  }, [resultsOnGrid]);
   const batchExport = useProjectBatchExportWorkflow('detail', project.id);
   const batchExportReview = useProjectBatchExportReview(project.id, project.name);
   const familyUndoPort = useRef<ProductFamilyUndoPort>(null);
@@ -864,7 +807,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
     || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || catalogueOpen || productList.open;
   const tileCull = useProjectTileCullWorkflow({
-    projectId: project.id, shown: gridDocuments, query: photoQuery.query, sort: docSort, reset: photoQuery.resetVersion,
+    projectId: project.id, shown: visibleDocuments, query: photoQuery.query, sort: docSort, reset: photoQuery.resetVersion,
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
   });
@@ -872,7 +815,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveTurn);
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
   const grid = useProjectGridInteraction({
-    projectId: project.id, documents: project.documents, shown: windowedDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
+    projectId: project.id, documents: project.documents, shown: visibleDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
     reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef, selectionBarVisible,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     savingMarks: () => selection.savingMarks() && !(versionInspectionBlocked || restoreTarget !== null || photoRename.open),
@@ -2169,10 +2112,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       return;
     }
     if (destination.kind === 'new-photos' && (ingestOwnerRef.current || cardIngest?.hasRequest(project.id))) return;
-    // Photos needing a check are settled on the grid, by group: the first group's first button takes focus.
+    // Photos needing a check are settled on the page; the strip offers the full Review from there.
     if (destination.kind === 'review' && destination.section === 'checks') {
-      const first = document.querySelector<HTMLElement>('[data-project-detail] [data-need-you-row] [data-need-you-action]');
-      if (first) { first.scrollIntoView?.({ block: 'nearest' }); first.focus({ preventScroll: true }); return; }
+      if (checkStrip?.jobId === destination.jobId) {
+        document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-check-strip]')?.focus({ preventScroll: true });
+      } else setCheckStrip({ jobId: destination.jobId, refId: null });
+      return;
     }
     rememberDialogOpener(opener);
     setMethodsOpen(projectWaitingMethodsFlow(destination));
@@ -2223,16 +2168,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const exportFailureTrail = useRef<ExportFailureTrail>(NO_EXPORT_FAILURES);
   exportFailureTrail.current = exportView ? advanceExportFailures(exportFailureTrail.current, exportView) : NO_EXPORT_FAILURES;
   const exportBatch = catalogueExportBatch(exportView, exportFailureTrail.current);
-  // The live Look run's own counts, so the running band splits ready from need-you instead of reading only its label.
-  const runJobId = waiting?.destination.kind === 'review' && waiting.destination.section === 'progress' ? waiting.destination.jobId : null;
-  const runJob = runJobId ? waitingInputs?.jobs?.find(job => job.id === runJobId) ?? null : null;
-  const runReady = runJob ? [...photoResolvedStates.values()].filter(state => state === 'ready').length : 0;
-  const stageInputs: CatalogueStageInputs = {
+  const stageModel = catalogueStage({
     photoCount: project.documents.length,
-    run: runJob ? {
-      ready: runReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel',
-      ...(runJob.batchSummary ? { done: runJob.batchSummary.processed, total: runJob.batchSummary.total } : {}),
-    } : null,
     importing: ingestPhase ? {
       label: ingestPhase === 'stopping' ? PROJECT_INGEST_STOPPING : !ingestProgress ? PROJECT_INGEST_PREPARING
         : ingestProgress.total === null ? projectIngestScanning(ingestProgress.done) : projectIngestAdding(ingestProgress.done, ingestProgress.total),
@@ -2262,30 +2199,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     canChooseLook: methodsRefusal === null,
     firstRun: shouldShowFirstRunHint(project.documents.length),
     canKeepReady: Boolean(actions),
-    needYou: resultPinned.length,
     keeping: keepingReady,
     proposal: lookProposalPutAway ? 'dismissed' : lookProposalAvailable && !methodsOpen ? 'showing' : null,
-  };
-  const stageModel = catalogueStage(stageInputs);
-  // Project Ask opens on where the project stands: it reads this band and runs these same steps (askProjectStanding).
-  useProvideAskProjectStanding(project.id, stageInputs, stageModel, {
-    onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
-    onKeepReady: jobId => keepReadyFromBand(jobId, stageModel.primary?.kind === 'keep-ready' ? stageModel.primary.count : 0),
-    onShowHeld: () => {
-      const first = document.querySelector<HTMLElement>('[data-project-detail] [data-need-you-row] [data-need-you-action]');
-      if (first) { first.scrollIntoView?.({ block: 'nearest' }); first.focus({ preventScroll: true }); } else focusCatalogueBand();
-    },
-    onChangeLook: () => { rememberDialogOpener(methodsTriggerRef.current); setMethodsOpen({ reviewJobId: null }); },
-    onExport: () => beginProjectExportReview(),
-    onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
-    onOpenWaiting: target => { if (methodsTriggerRef.current) openWaitingDestination(target.destination, methodsTriggerRef.current); },
-    onStopImport: stopIngest,
-    onStopExport: batchExport.stop,
-    onStopKeep: () => stopCatalogueKeepAll(project.id),
   });
   // Proposed without being asked only where nothing else is going on: photos, no look, no dialog, strip or busy work.
   const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway
-    && lookProposalAvailable !== false && !working;
+    && lookProposalAvailable !== false && !checkStrip && !working;
   // The floating selection bar would sit on the look's controls, so while it shows the look stays mounted but hidden
   // behind one line; Show Look reveals it for the rest of this selection.
   const [lookRevealedForSelection, setLookRevealedForSelection] = useState(false);
@@ -2496,7 +2415,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     gridTileHost.current = {
       activate: (ref, event) => {
         if (working) return;
-        if (event.shiftKey) selection.selectRange(ref.id, gridDocuments, event.ctrlKey || event.metaKey || selection.enabled);
+        if (event.shiftKey) selection.selectRange(ref.id, visibleDocuments, event.ctrlKey || event.metaKey || selection.enabled);
         else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
         else selection.selectOnly(ref.id);
       },
@@ -2505,11 +2424,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       focus: grid.focus,
       blur: grid.blur,
       check: (ref, extendRange) => {
-        // While Ask's drafts are on the grid a draft's tick includes it in Keep All. A draft busy being kept or redrafted
-        // takes no tick: sending it would post Ask's "a change is in progress" into a thread that may be closed.
-        const askResult = askResults?.byRef.get(ref.id);
-        if (askSet && askResult?.state === 'ready') { if (askResult.includable) askSet.onToggle(askResult.tileId, !askResult.included); return; }
-        if (extendRange) selection.selectRange(ref.id, gridDocuments, true);
+        if (extendRange) selection.selectRange(ref.id, visibleDocuments, true);
         else selection.toggle(ref.id);
       },
       renameFromMenu: ref => grid.beginRename(ref, selection.ids.has(ref.id) ? captureSelectedDocuments() : [ref]),
@@ -2569,344 +2484,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onLoadClose={() => { selection.closeRemoval(); selection.dismiss(); batchExport.dismiss(); }}
         notice={selection.markNotice} onUndoFocusLost={selection.focusPhotos}
         onUndo={selection.undoable ? () => void selection.undoMarks(selection.undoable!) : undefined} /></Suspense> : null;
-  // One tile, shared by the pinned row and the windowed grid.
-  // A pinned tile sits outside the grid's roving focus, so each one is its own Tab stop.
-  const renderGridTile = (ref: LibraryDocumentRef, pinned = false) => {
-    const session = editSession(ref);
-    const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
-    const edited = projectDocumentHasEdits(ref, session);
-    const askResult = askResults?.byRef.get(ref.id);
-    const askDraft = askResult?.state === 'ready' ? askResult : null;
-    // An Ask draft shows as the tile's preview; held Before drops it, so the tile shows its original.
-    const lookState = askResult && askResult.state !== 'none' ? (askDraft && holdingOriginals ? 'none' : askResult.state) : photoResolvedStates.get(ref.id) ?? 'none';
-    const tileThumbnail = askDraft ? (holdingOriginals ? null : askDraft.afterUrl) : projectUnsavedSessionPreview(ref, session);
-    const isPlaceholder = ref.source.kind === 'placeholder';
-    // Revision counts belong only to the exact project/ref captured by this live document.
-    const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;
-    const matchesActive = activeLink?.projectId === project.id && activeLink.refId === ref.id;
-    const edits = editsSinceAdded(ref, matchesActive ? activeDocument?.revision : undefined);
-    const detailsOpen = photoDetailsRefId === ref.id;
-    const productLabel = detailsOpen ? projectPhotoProductLabel(ref) : null;
-    const rating = documentRating(ref);
-    const flag = documentFlag(ref);
-    // EXIF capture facts, read locally at ingest; null for non-photos and
-    // every record written before the parser existed.
-    const captured = detailsOpen ? captureLine(ref) : null;
-    // Versions require a snapshot-backed head (handle/placeholder refs have
-    // no tile to copy). Sorted newest-first only for the open details panel.
-    const isSnapshot = ref.source.kind === 'snapshot';
-    const versions = detailsOpen ? [...(ref.versions ?? [])].sort((a, b) => b.savedAt - a.savedAt) : [];
-    const reviewSourceCount = earlierVersionCount(ref);
-    const versionsOpen = versionsPopover?.projectId === project.id && versionsPopover.refId === ref.id;
-    const photoSessions = openSession.sessions.get(ref.id) ?? [];
-    const hasSessionAbove = photoSessions.length > 0;
-
-    return (
-      <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} projectId={project.id} pane={tileCull.paneRef}
-        selected={askDraft ? askDraft.included : selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={pinned || grid.tabStopId === ref.id}
-        working={working} selectionMode={askDraft !== null || selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
-        triageReason={triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
-        edits={edits} lookState={lookState} detailsOpen={detailsOpen}
-        showProductSlot={hasProductMatches} showOriginal={holdingOriginals}
-        details={detailsOpen ? (
-            <div className="flex min-w-0 flex-col gap-1">
-              <span className="break-words text-[12px] font-medium text-primary">{ref.title}</span>
-              {shouldShowSourceBadge(ref) ? <span className="text-[11px] text-muted">{documentSourceBadge(ref)}</span> : null}
-              <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_GRID_COPY.renameOne} side="top">
-                <button type="button" aria-disabled={working || undefined} aria-label={refusedProjectControlName(PROJECT_GRID_COPY.renameOne, working ? PROJECT_BUSY_REFUSAL : null)}
-                  className="focus-ring mb-1 rounded bg-control-fill px-2 py-1 hover:bg-control-fill-hover text-[12px] text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                  onClick={() => { if (!working) grid.beginRename(ref, [ref]); }}>{PROJECT_GRID_COPY.renameOne}</button>
-              </Tooltip>
-              {productLabel ? (
-                <span className="break-words text-[11px] font-medium text-primary" data-project-doc-detail-sku={ref.id}>
-                  SKU {productLabel}
-                </span>
-              ) : null}
-              {ref.product?.title ? (
-                <span className="break-words text-[11px] text-secondary" data-project-doc-detail-product-title={ref.id}>
-                  {ref.product.title}
-                </span>
-              ) : null}
-          <span className="numeric text-[11px] text-muted">
-            {dimensionText(Math.round(ref.width), Math.round(ref.height))} ·{' '}
-            {countNoun(ref.layerCount, 'layer')}
-          </span>
-          {captured ? (
-            <span className="numeric truncate text-[11px] text-muted" data-project-doc-captured={ref.id}>
-              Captured {captured.value}
-            </span>
-          ) : null}
-          {captured?.camera ? (
-            <span className="truncate text-[11px] text-muted" data-project-doc-camera={ref.id}>
-              {captured.camera}
-            </span>
-          ) : null}
-          {typeof ref.lastOpenedAt === 'number' ? (
-            <span className="text-[11px] text-muted">{PROJECT_DETAIL_COPY.opened(formatRecentRelativeTime(ref.lastOpenedAt))}</span>
-          ) : null}
-          {edits !== null && edits > 0 ? (
-            <span className="text-[11px] text-muted" data-project-doc-edits={ref.id}>
-              {`${countNoun(edits, 'edit')} since added`}
-            </span>
-          ) : null}
-          <div
-            aria-label={`Rate ${ref.title}`}
-            className="mt-1.5 flex items-center gap-0.5"
-            data-project-doc-cull-controls={ref.id}
-            role="group"
-          >
-            {[1, 2, 3, 4, 5].map((star) => {
-              const filled = rating !== null && star <= rating;
-              return (
-                <Tooltip content={working ? PROJECT_BUSY_REFUSAL : star === 1 ? '1 star' : `${star.toString()} stars`} key={star} side="top">
-                <button
-                  aria-label={refusedProjectControlName(`Rate ${ref.title} ${star === 1 ? '1 star' : `${star.toString()} stars`}`, working ? PROJECT_BUSY_REFUSAL : null)}
-                  aria-pressed={filled}
-                  className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
-                  data-project-doc-rating-star={star.toString()}
-                  aria-disabled={working || undefined}
-                  onClick={event => { if (!working) tileCull.rate(ref.id, star, event); }}
-                  type="button"
-                >
-                  <Star
-                    aria-hidden="true"
-                    className={'h-3.5 w-3.5 ' + (filled ? 'fill-warn text-warn' : '')}
-                  />
-                </button>
-                </Tooltip>
-              );
-            })}
-            <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Flag as pick, reject, or none'} side="top">
-              <button
-                aria-label={refusedProjectControlName(`Flag ${ref.title}: ${flag ?? 'none'}`, working ? PROJECT_BUSY_REFUSAL : null)}
-                className={
-                  'focus-ring ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 ' +
-                  (flag === 'pick'
-                    ? 'text-accent hover:text-accent-hover'
-                    : flag === 'reject'
-                      ? 'text-danger hover:brightness-110'
-                      : 'text-muted hover:text-primary')
-                }
-                data-project-doc-flag-toggle={ref.id}
-                aria-disabled={working || undefined}
-                onClick={event => { if (!working) tileCull.flag(ref.id, event); }}
-                type="button"
-              >
-                <Flag
-                  aria-hidden="true"
-                  className={'h-3.5 w-3.5 ' + (flag ? 'fill-current' : '')}
-                />
-              </button>
-            </Tooltip>
-          </div>
-          <ProjectOpenSessionActions refId={ref.id} title={ref.title} sessions={photoSessions}
-            blocked={openSessionBlocked || actions === null} workflow={openSession} />
-          <div className="mt-1.5 flex flex-wrap items-center gap-1">
-            <Tooltip content={ref.source.kind === 'placeholder' ? (ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudCopy : PROJECT_SOURCE_RECOVERY_COPY.remoteHandle) : hasSessionAbove ? PROJECT_OPEN_SESSION_COPY.savedVersionTooltip : PROJECT_OPEN_SESSION_COPY.savedSourceTooltip} side="top">
-              <button
-                aria-label={refusedProjectControlName(hasSessionAbove ? PROJECT_OPEN_SESSION_COPY.savedVersionLabel(ref.title) : PROJECT_OPEN_SESSION_COPY.savedSourceLabel(ref.title), working ? PROJECT_BUSY_REFUSAL : (isPlaceholder ? PROJECT_PLACEHOLDER_REFUSAL : null))}
-                className="focus-ring inline-flex min-h-6 items-center justify-center gap-1 rounded px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                data-project-doc-open={ref.id}
-                aria-disabled={working || isPlaceholder || undefined}
-                onClick={() => { if (!working && !isPlaceholder) void handleOpenDocument(ref); }}
-                type="button"
-              >
-                <ExternalLink aria-hidden="true" className="h-3 w-3" />
-                <span>{hasSessionAbove ? PROJECT_OPEN_SESSION_COPY.savedVersion : PROJECT_OPEN_SESSION_COPY.savedSource}</span>
-              </button>
-            </Tooltip>
-            {ref.source.kind === 'placeholder' ? (
-              <PlaceholderDownloadButton documentId={ref.id} projectId={project.id} title={ref.title}
-                source={ref.source} busy={working || versionInspectionBlocked || restoreTarget !== null}
-                onRecover={(opener, documentId) => sourceRecovery.begin(sourceRecoveryTriggerRef.current ?? opener, documentId)} />
-            ) : null}
-            {!isPlaceholder ? (
-              <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Export this document'} side="top">
-                <button
-                  aria-label={refusedProjectControlName(`Export ${ref.title}`, working ? PROJECT_BUSY_REFUSAL : null)}
-                  aria-disabled={working || undefined}
-                  className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                  data-project-doc-export={ref.id}
-                  onClick={() => { if (!working) void handleExportDocument(ref); }}
-                  type="button"
-                >
-                  <Download aria-hidden="true" className="h-3 w-3" />
-                </button>
-              </Tooltip>
-            ) : null}
-            {session && unsavedEdit ? <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_LINKED_COPY.save} side="top">
-              <button type="button" className="focus-ring rounded bg-control-fill px-2 py-1 text-[11px] hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40" aria-disabled={working || undefined}
-                aria-label={refusedProjectControlName(PROJECT_LINKED_COPY.save, working ? PROJECT_BUSY_REFUSAL : null)}
-                onClick={() => { if (!working) setSaveEditRefId(ref.id); }}>{PROJECT_LINKED_COPY.save}</button></Tooltip> : null}
-            {isSnapshot ? (
-              <Popover.Root open={versionsOpen}
-                onOpenChange={open => {
-                  if (open) {
-                    if (!documentWorkRef.current && selection.isCurrentView()) setVersionsPopover({ projectId: project.id, refId: ref.id });
-                  } else setVersionsPopover(current => current?.projectId === project.id && current.refId === ref.id ? null : current);
-                }}>
-                <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Version history'} side="top">
-                  <Popover.Trigger asChild>
-                    <button
-                      aria-disabled={working}
-                      aria-label={refusedProjectControlName(`Versions of ${ref.title} (${reviewSourceCount.toString()})`, working ? PROJECT_BUSY_REFUSAL : null)}
-                      className="focus-ring inline-flex h-6 items-center gap-1 rounded px-1.5 text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                      data-doc-versions={ref.id}
-                      onClick={event => { versionsTriggerRef.current = event.currentTarget; }}
-                      ref={element => {
-                        if (versionsOpen) versionsTriggerRef.current = element;
-                      }}
-                      type="button"
-                    >
-                      <History aria-hidden="true" className="h-3 w-3" />
-                      <span className="numeric text-[11px] font-medium">{reviewSourceCount.toString()}</span>
-                    </button>
-                  </Popover.Trigger>
-                </Tooltip>
-                <Popover.Portal>
-                  <Popover.Content
-                    align="end"
-                    aria-label={versionHistoryLabel(ref.title)}
-                    className="z-50 max-h-[70vh] w-[248px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
-                    data-doc-versions-popover={ref.id}
-                    onCloseAutoFocus={event => { if (restoreVisitRef.current?.active || versionReview.view !== null) event.preventDefault(); }}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    ref={element => {
-                      if (element) settlePendingVersionOpen(ref.id);
-                    }}
-                    sideOffset={6}
-                  >
-                    <div className="mb-1.5 flex items-center gap-1.5 px-0.5 text-[11px] font-semibold text-secondary">
-                      <History aria-hidden="true" className="h-3.5 w-3.5" />
-                      Versions
-                    </div>
-                    {reviewSourceCount > 0 ? <button
-                      className="focus-ring mb-2 min-h-8 [@media(pointer:coarse)]:min-h-11 w-full rounded bg-control-fill px-2 text-left text-[12px] text-primary hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                      data-doc-versions-review={ref.id} aria-disabled={working || versionInspectionBlocked || restoreTarget !== null || undefined}
-                      onClick={() => {
-                        if (working || versionInspectionBlocked || restoreTarget !== null || !selection.isCurrentView()) return;
-                        if (versionReview.begin(ref.id, versionsTriggerRef.current)) setVersionsPopover(null);
-                      }} type="button">{PROJECT_VERSION_REVIEW_COPY.launch}</button> : null}
-                    {reviewSourceCount === 0 ? (
-                      <p
-                        className="rounded bg-input px-2 py-2.5 text-[11px] leading-4 text-muted"
-                        data-doc-versions-empty={ref.id}
-                      >
-                        {PROJECT_DETAIL_COPY.noEarlierVersions}
-                      </p>
-                    ) : (
-                      <ul className="flex flex-col gap-1">
-                        {hasLinkedOriginal(ref) ? <li className="rounded bg-input px-2 py-1.5" data-doc-version-original={ref.id}>
-                          <span className="block text-[11px] text-primary">{PROJECT_VERSION_REVIEW_COPY.original}</span>
-                          <span className="text-[11px] text-muted">{PROJECT_VERSION_REVIEW_COPY.originalMeaning}</span>
-                        </li> : null}
-                        {versions.map((version, index) => {
-                          const description = projectVersionDescription(version, index + 1, versions.length);
-                          return (
-                            <li
-                              className="flex items-center gap-2 rounded bg-input px-2 py-1.5"
-                              data-doc-version={version.id}
-                              key={version.id}
-                            >
-                              <span className="flex min-w-0 flex-1 flex-col">
-                                <span className="break-words text-[11px] leading-4 text-primary">
-                                  {description}
-                                </span>
-                                <span className="numeric text-[11px] text-muted">
-                                  {formatProjectBytes(version.estimatedBytes)}
-                                </span>
-                                <span className="text-[11px] text-muted" data-doc-version-fidelity={version.fidelity ?? 'legacy'} data-doc-version-pinned={version.pinned ? 'true' : undefined}>
-                                  {version.fidelity === 'editable' ? 'Editable' : version.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
-                                  {version.pinned ? ` · ${PROJECT_DETAIL_COPY.versionPinnedBadge}` : ''}
-                                </span>
-                              </span>
-                              <Tooltip
-                                content={working
-                                  ? PROJECT_BUSY_REFUSAL
-                                  : version.pinned
-                                    ? PROJECT_DETAIL_COPY.unpinVersionTooltip
-                                    : PROJECT_DETAIL_COPY.pinVersionTooltip}
-                                side="top"
-                              >
-                                <button
-                                  aria-label={refusedProjectControlName(
-                                    version.pinned
-                                      ? PROJECT_DETAIL_COPY.unpinVersion(description)
-                                      : PROJECT_DETAIL_COPY.pinVersion(description),
-                                    working ? PROJECT_BUSY_REFUSAL : null,
-                                  )}
-                                  aria-pressed={Boolean(version.pinned)}
-                                  className={`focus-ring inline-flex h-6 w-6 items-center justify-center rounded transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-40 ${
-                                    version.pinned
-                                      ? 'bg-accent-surface text-primary hover:bg-accent-surface-strong'
-                                      : 'text-secondary hover:bg-control-fill-hover hover:text-primary'
-                                  }`}
-                                  aria-disabled={working || undefined}
-                                  data-doc-version-pin={version.id}
-                                  onClick={() => {
-                                    if (working) return;
-                                    void setDocumentVersionPinned(project.id, ref.id, version.id, !version.pinned).catch(() => {
-                                      actions?.showToast(PROJECT_DETAIL_COPY.pinVersionFailed, 'error');
-                                    });
-                                  }}
-                                  type="button"
-                                >
-                                  <Pin aria-hidden="true" className="h-3 w-3" />
-                                </button>
-                              </Tooltip>
-                              <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Open a copy in a new tab'} side="top">
-                                <button
-                                  aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.openVersionCopy(description), working ? PROJECT_BUSY_REFUSAL : null)}
-                                  aria-disabled={working || undefined}
-                                  className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                                  data-doc-version-open={version.id}
-                                  onClick={() => { if (!working) void handleOpenVersionCopy(ref, version, description); }}
-                                  type="button"
-                                >
-                                  <Copy aria-hidden="true" className="h-3 w-3" />
-                                </button>
-                              </Tooltip>
-                              <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Restore this version'} side="top">
-                                <button
-                                  aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.restoreVersion(description), working ? PROJECT_BUSY_REFUSAL : null)}
-                                  className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                                  data-doc-version-restore={version.id}
-                                  aria-disabled={working || undefined}
-                                  onClick={() => { if (!working) beginRestoreVersion(ref, version, description); }}
-                                  type="button"
-                                >
-                                  <RotateCcw aria-hidden="true" className="h-3 w-3" />
-                                </button>
-                              </Tooltip>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                    <p className="mt-1.5 px-0.5 text-[11px] leading-4 text-muted" data-doc-versions-footer={ref.id}>
-                      Versions are stored on this device only.
-                    </p>
-                  </Popover.Content>
-                </Popover.Portal>
-              </Popover.Root>
-            ) : null}
-            <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Remove from project'} side="top">
-              <button
-                aria-label={refusedProjectControlName(`Remove ${ref.title} from project`, working ? PROJECT_BUSY_REFUSAL : null)}
-                className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                data-project-doc-remove={ref.id}
-                aria-disabled={working || undefined}
-                onClick={() => { if (!working) beginRemoveOne(ref); }}
-                type="button"
-              >
-                <X aria-hidden="true" className="h-3 w-3" />
-              </button>
-            </Tooltip>
-          </div>
-            </div>
-        ) : null} />
-    );
-  };
   return (
     <div
       className="relative min-h-0 flex-1 overflow-y-auto p-4"
@@ -2969,7 +2546,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         methodsHintAfterClose.current = true;
+        const back = stripReturn.current ?? takeCatalogueCheckReturn(project.id, methodsOpen.reviewJobId);
         setMethodsOpen(null);
+        if (back && active?.id !== back.jobId) { returnedStrip.current = back.jobId; setCheckStrip(back); }
       }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} recipeAutomationId={methodsOpen.recipeAutomationId} reviewSection={methodsOpen.reviewSection} reviewPhotoId={methodsOpen.reviewPhotoId} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
         onLookSettings={settings => setLookProposalAdopt(current => ({ id: (current?.id ?? 0) + 1, settings }))}
         onLooksChanged={onLooksChanged}
@@ -3228,6 +2807,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               }}
               triggerRef={archiveExportTriggerRef}
             />
+            {__AGENTIC_PROVIDERS__ ? <span className="inline-flex shrink-0 whitespace-nowrap">
+              <ProjectEngineStatusLazy header />
+            </span> : null}
           </div>
         </div>
 
@@ -3297,12 +2879,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </div>
 
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
-      {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} /> : <CatalogueBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
+      <CatalogueBand model={stageModel} batch={exportBatch} primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
         details={{
-          // Review is no longer the band's destination; it stays one click into Details.
-          'full-review': waiting?.destination.kind === 'review' ? <button type="button" className={RESULT_FULL_REVIEW_BUTTON}
-            data-catalogue-band-full-review="true" data-project-method-review-open="true"
-            onClick={event => openWaitingDestination(waiting.destination, event.currentTarget)}>{CATALOGUE_BAND_COPY.fullReview}</button> : null,
           'secondary-waiting': waiting && secondaryWaiting ? <ProjectWaitingNotice waiting={secondaryWaiting}
             onOpen={openWaitingDestination} onDismissNewPhotos={dismissWaitingNewPhotos} /> : null,
           import: importNotice ? <section aria-label={CATALOGUE_BAND_COPY.importSection}>{importNotice}</section> : null,
@@ -3329,16 +2907,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
           onKeepReady: jobId => keepReadyFromBand(jobId, stageModel.primary?.kind === 'keep-ready' ? stageModel.primary.count : 0),
           onStopKeep: () => stopCatalogueKeepAll(project.id),
-          // The same cancel Review's Stop sends. Before the job runner has loaded there is nothing to stop here, so the
-          // run opens in Review as the band's View did.
-          onStopRun: (jobId, opener) => {
-            const coordinator = publishedAutomationJobCoordinator();
-            if (coordinator) void coordinator.requestJobControl(jobId, 'cancel');
-            else if (waiting) openWaitingDestination(waiting.destination, opener);
-          },
           onQuickExport: runQuickExport,
           onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
-        }} />}
+        }} />
 
       {savedResults.length > 0 ? <section aria-label={PROJECT_DETAIL_COPY.savedRegion} className="mt-1.5 space-y-1 text-[11px]" data-project-saved-result="true">
         {savedResults.map(result => <div key={result.key} className="flex flex-wrap items-center gap-2">
@@ -3354,13 +2925,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2 text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
           onClick={() => { focusLookOnReveal.current = true; setLookRevealedForSelection(true); }} ref={showLookRef} type="button">{PROJECT_DETAIL_COPY.showLook}</button>
       </div> : null}
-      {/* Once the person asks Ask for something the proposal folds to its title row; it stays mounted, so Show brings it back as it was. */}
-      {lookProposalShown && lookFolded ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
-        <p className="min-w-0 truncate">{CATALOGUE_LOOK_PROPOSAL_COPY.title}</p>
-        <button className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2 text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
-          onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>
-      </div> : null}
-      {lookProposalShown ? <div hidden={lookHiddenForSelection || lookFolded} ref={lookProposalRegionRef}><Suspense fallback={null}><CatalogueLookProposal key={project.id} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
+      {lookProposalShown ? <div hidden={lookHiddenForSelection} ref={lookProposalRegionRef}><Suspense fallback={null}><CatalogueLookProposal key={project.id} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
         onAvailability={available => {
           setLookProposalFound({ projectId: project.id, available });
           // The suggestion replaces the first-run nudge; asked for from the band where none applies, the dialog opens.
@@ -3370,13 +2935,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         }}
         onStarted={focusCatalogueBand}
         onChange={lookProposal => { rememberDialogOpener(methodsTriggerRef.current); setMethodsOpen({ reviewJobId: null, lookProposal }); }}
-        onChangeWithAsk={lookProposal => {
-          // Ask beside the project, composer first; where this build has no Ask, the Looks dialog takes the look as before.
-          if (__AGENTIC_PROVIDERS__ && __AGENT_RUNS__ && openHubAskEntry(__AGENT_RUNS__, project.id)) return;
-          rememberDialogOpener(methodsTriggerRef.current);
-          setMethodsOpen({ reviewJobId: null, lookProposal });
-        }}
         onNotNow={() => { setLookProposalDismissed(project.id, true); focusCatalogueBand(); }} /></Suspense></div> : null}
+
+      {/* Photos needing a check, one at a time, under the band that named them. Review stays one button away. */}
+      {checkStrip && !methodsOpen ? <Suspense fallback={null}><CatalogueCheckStrip key={checkStrip.jobId} project={project} jobId={checkStrip.jobId}
+        initialRefId={checkStrip.refId} onPosition={rememberCheckStripPhoto} onClose={closeCheckStrip}
+        onOpenFullReview={() => openFullCheckReview(checkStrip.jobId, true)}
+        onOpenInAsk={openPhotoInAsk} /></Suspense> : null}
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">
         <ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} workflow={rename} />
@@ -3576,15 +3141,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             working={working}
           />
         </Suspense>
-      ) : (<>
-        {resultPinned.length > 0 ? (() => {
-          const plainRow = <ProjectResultPinnedRow count={resultPinned.length} columns={`repeat(auto-fill,minmax(${grid.size.width}px,1fr))`}
-            pinned={resultPinned.map(ref => renderGridTile(ref, true))} />;
-          // Grouped by reason with each group's decisions once its chunk is in; the plain row holds the place until then.
-          return resultRunId ? <Suspense fallback={plainRow}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned}
-            runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
-            renderTile={ref => <div style={{ width: grid.size.width }}>{renderGridTile(ref, true)}</div>} /></Suspense> : plainRow;
-        })() : null}
+      ) : (
         <div
           className="mt-1.5 grid items-start gap-2"
           ref={grid.gridRef}
@@ -3592,9 +3149,341 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           data-project-doc-grid="true"
         >
           {/* Only the rows near the viewport are mounted; padding stands in for the rest, and overflow-anchor: none stops browser scroll anchoring from jumping scrollTop when rows swap. */}
-          {grid.window.items.map(ref => renderGridTile(ref))}
+          {grid.window.items.map((ref) => {
+            const session = editSession(ref);
+            const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
+            const edited = projectDocumentHasEdits(ref, session);
+            const lookState = photoResolvedStates.get(ref.id) ?? 'none';
+            const tileThumbnail = projectUnsavedSessionPreview(ref, session);
+            const isPlaceholder = ref.source.kind === 'placeholder';
+            // Revision counts belong only to the exact project/ref captured by this live document.
+            const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;
+            const matchesActive = activeLink?.projectId === project.id && activeLink.refId === ref.id;
+            const edits = editsSinceAdded(ref, matchesActive ? activeDocument?.revision : undefined);
+            const detailsOpen = photoDetailsRefId === ref.id;
+            const productLabel = detailsOpen ? projectPhotoProductLabel(ref) : null;
+            const rating = documentRating(ref);
+            const flag = documentFlag(ref);
+            // EXIF capture facts, read locally at ingest; null for non-photos and
+            // every record written before the parser existed.
+            const captured = detailsOpen ? captureLine(ref) : null;
+            // Versions require a snapshot-backed head (handle/placeholder refs have
+            // no tile to copy). Sorted newest-first only for the open details panel.
+            const isSnapshot = ref.source.kind === 'snapshot';
+            const versions = detailsOpen ? [...(ref.versions ?? [])].sort((a, b) => b.savedAt - a.savedAt) : [];
+            const reviewSourceCount = earlierVersionCount(ref);
+            const versionsOpen = versionsPopover?.projectId === project.id && versionsPopover.refId === ref.id;
+            const photoSessions = openSession.sessions.get(ref.id) ?? [];
+            const hasSessionAbove = photoSessions.length > 0;
+
+            return (
+              <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} projectId={project.id} pane={tileCull.paneRef}
+                selected={selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={grid.tabStopId === ref.id}
+                working={working} selectionMode={selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
+                triageReason={triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
+                edits={edits} lookState={lookState} detailsOpen={detailsOpen}
+                showProductSlot={hasProductMatches}
+                details={detailsOpen ? (
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <span className="break-words text-[12px] font-medium text-primary">{ref.title}</span>
+                      {shouldShowSourceBadge(ref) ? <span className="text-[11px] text-muted">{documentSourceBadge(ref)}</span> : null}
+                      <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_GRID_COPY.renameOne} side="top">
+                        <button type="button" aria-disabled={working || undefined} aria-label={refusedProjectControlName(PROJECT_GRID_COPY.renameOne, working ? PROJECT_BUSY_REFUSAL : null)}
+                          className="focus-ring mb-1 rounded bg-control-fill px-2 py-1 hover:bg-control-fill-hover text-[12px] text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                          onClick={() => { if (!working) grid.beginRename(ref, [ref]); }}>{PROJECT_GRID_COPY.renameOne}</button>
+                      </Tooltip>
+                      {productLabel ? (
+                        <span className="break-words text-[11px] font-medium text-primary" data-project-doc-detail-sku={ref.id}>
+                          SKU {productLabel}
+                        </span>
+                      ) : null}
+                      {ref.product?.title ? (
+                        <span className="break-words text-[11px] text-secondary" data-project-doc-detail-product-title={ref.id}>
+                          {ref.product.title}
+                        </span>
+                      ) : null}
+                  <span className="numeric text-[11px] text-muted">
+                    {dimensionText(Math.round(ref.width), Math.round(ref.height))} ·{' '}
+                    {countNoun(ref.layerCount, 'layer')}
+                  </span>
+                  {captured ? (
+                    <span className="numeric truncate text-[11px] text-muted" data-project-doc-captured={ref.id}>
+                      Captured {captured.value}
+                    </span>
+                  ) : null}
+                  {captured?.camera ? (
+                    <span className="truncate text-[11px] text-muted" data-project-doc-camera={ref.id}>
+                      {captured.camera}
+                    </span>
+                  ) : null}
+                  {typeof ref.lastOpenedAt === 'number' ? (
+                    <span className="text-[11px] text-muted">{PROJECT_DETAIL_COPY.opened(formatRecentRelativeTime(ref.lastOpenedAt))}</span>
+                  ) : null}
+                  {edits !== null && edits > 0 ? (
+                    <span className="text-[11px] text-muted" data-project-doc-edits={ref.id}>
+                      {`${countNoun(edits, 'edit')} since added`}
+                    </span>
+                  ) : null}
+                  <div
+                    aria-label={`Rate ${ref.title}`}
+                    className="mt-1.5 flex items-center gap-0.5"
+                    data-project-doc-cull-controls={ref.id}
+                    role="group"
+                  >
+                    {[1, 2, 3, 4, 5].map((star) => {
+                      const filled = rating !== null && star <= rating;
+                      return (
+                        <Tooltip content={working ? PROJECT_BUSY_REFUSAL : star === 1 ? '1 star' : `${star.toString()} stars`} key={star} side="top">
+                        <button
+                          aria-label={refusedProjectControlName(`Rate ${ref.title} ${star === 1 ? '1 star' : `${star.toString()} stars`}`, working ? PROJECT_BUSY_REFUSAL : null)}
+                          aria-pressed={filled}
+                          className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                          data-project-doc-rating-star={star.toString()}
+                          aria-disabled={working || undefined}
+                          onClick={event => { if (!working) tileCull.rate(ref.id, star, event); }}
+                          type="button"
+                        >
+                          <Star
+                            aria-hidden="true"
+                            className={'h-3.5 w-3.5 ' + (filled ? 'fill-warn text-warn' : '')}
+                          />
+                        </button>
+                        </Tooltip>
+                      );
+                    })}
+                    <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Flag as pick, reject, or none'} side="top">
+                      <button
+                        aria-label={refusedProjectControlName(`Flag ${ref.title}: ${flag ?? 'none'}`, working ? PROJECT_BUSY_REFUSAL : null)}
+                        className={
+                          'focus-ring ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 ' +
+                          (flag === 'pick'
+                            ? 'text-accent hover:text-accent-hover'
+                            : flag === 'reject'
+                              ? 'text-danger hover:brightness-110'
+                              : 'text-muted hover:text-primary')
+                        }
+                        data-project-doc-flag-toggle={ref.id}
+                        aria-disabled={working || undefined}
+                        onClick={event => { if (!working) tileCull.flag(ref.id, event); }}
+                        type="button"
+                      >
+                        <Flag
+                          aria-hidden="true"
+                          className={'h-3.5 w-3.5 ' + (flag ? 'fill-current' : '')}
+                        />
+                      </button>
+                    </Tooltip>
+                  </div>
+                  <ProjectOpenSessionActions refId={ref.id} title={ref.title} sessions={photoSessions}
+                    blocked={openSessionBlocked || actions === null} workflow={openSession} />
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                    <Tooltip content={ref.source.kind === 'placeholder' ? (ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudCopy : PROJECT_SOURCE_RECOVERY_COPY.remoteHandle) : hasSessionAbove ? PROJECT_OPEN_SESSION_COPY.savedVersionTooltip : PROJECT_OPEN_SESSION_COPY.savedSourceTooltip} side="top">
+                      <button
+                        aria-label={refusedProjectControlName(hasSessionAbove ? PROJECT_OPEN_SESSION_COPY.savedVersionLabel(ref.title) : PROJECT_OPEN_SESSION_COPY.savedSourceLabel(ref.title), working ? PROJECT_BUSY_REFUSAL : (isPlaceholder ? PROJECT_PLACEHOLDER_REFUSAL : null))}
+                        className="focus-ring inline-flex min-h-6 items-center justify-center gap-1 rounded px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                        data-project-doc-open={ref.id}
+                        aria-disabled={working || isPlaceholder || undefined}
+                        onClick={() => { if (!working && !isPlaceholder) void handleOpenDocument(ref); }}
+                        type="button"
+                      >
+                        <ExternalLink aria-hidden="true" className="h-3 w-3" />
+                        <span>{hasSessionAbove ? PROJECT_OPEN_SESSION_COPY.savedVersion : PROJECT_OPEN_SESSION_COPY.savedSource}</span>
+                      </button>
+                    </Tooltip>
+                    {ref.source.kind === 'placeholder' ? (
+                      <PlaceholderDownloadButton documentId={ref.id} projectId={project.id} title={ref.title}
+                        source={ref.source} busy={working || versionInspectionBlocked || restoreTarget !== null}
+                        onRecover={(opener, documentId) => sourceRecovery.begin(sourceRecoveryTriggerRef.current ?? opener, documentId)} />
+                    ) : null}
+                    {!isPlaceholder ? (
+                      <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Export this document'} side="top">
+                        <button
+                          aria-label={refusedProjectControlName(`Export ${ref.title}`, working ? PROJECT_BUSY_REFUSAL : null)}
+                          aria-disabled={working || undefined}
+                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                          data-project-doc-export={ref.id}
+                          onClick={() => { if (!working) void handleExportDocument(ref); }}
+                          type="button"
+                        >
+                          <Download aria-hidden="true" className="h-3 w-3" />
+                        </button>
+                      </Tooltip>
+                    ) : null}
+                    {session && unsavedEdit ? <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_LINKED_COPY.save} side="top">
+                      <button type="button" className="focus-ring rounded bg-control-fill px-2 py-1 text-[11px] hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40" aria-disabled={working || undefined}
+                        aria-label={refusedProjectControlName(PROJECT_LINKED_COPY.save, working ? PROJECT_BUSY_REFUSAL : null)}
+                        onClick={() => { if (!working) setSaveEditRefId(ref.id); }}>{PROJECT_LINKED_COPY.save}</button></Tooltip> : null}
+                    {isSnapshot ? (
+                      <Popover.Root open={versionsOpen}
+                        onOpenChange={open => {
+                          if (open) {
+                            if (!documentWorkRef.current && selection.isCurrentView()) setVersionsPopover({ projectId: project.id, refId: ref.id });
+                          } else setVersionsPopover(current => current?.projectId === project.id && current.refId === ref.id ? null : current);
+                        }}>
+                        <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Version history'} side="top">
+                          <Popover.Trigger asChild>
+                            <button
+                              aria-disabled={working}
+                              aria-label={refusedProjectControlName(`Versions of ${ref.title} (${reviewSourceCount.toString()})`, working ? PROJECT_BUSY_REFUSAL : null)}
+                              className="focus-ring inline-flex h-6 items-center gap-1 rounded px-1.5 text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                              data-doc-versions={ref.id}
+                              onClick={event => { versionsTriggerRef.current = event.currentTarget; }}
+                              ref={element => {
+                                if (versionsOpen) versionsTriggerRef.current = element;
+                              }}
+                              type="button"
+                            >
+                              <History aria-hidden="true" className="h-3 w-3" />
+                              <span className="numeric text-[11px] font-medium">{reviewSourceCount.toString()}</span>
+                            </button>
+                          </Popover.Trigger>
+                        </Tooltip>
+                        <Popover.Portal>
+                          <Popover.Content
+                            align="end"
+                            aria-label={versionHistoryLabel(ref.title)}
+                            className="z-50 max-h-[70vh] w-[248px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+                            data-doc-versions-popover={ref.id}
+                            onCloseAutoFocus={event => { if (restoreVisitRef.current?.active || versionReview.view !== null) event.preventDefault(); }}
+                            onPointerDown={(event) => event.stopPropagation()}
+                            ref={element => {
+                              if (element) settlePendingVersionOpen(ref.id);
+                            }}
+                            sideOffset={6}
+                          >
+                            <div className="mb-1.5 flex items-center gap-1.5 px-0.5 text-[11px] font-semibold text-secondary">
+                              <History aria-hidden="true" className="h-3.5 w-3.5" />
+                              Versions
+                            </div>
+                            {reviewSourceCount > 0 ? <button
+                              className="focus-ring mb-2 min-h-8 [@media(pointer:coarse)]:min-h-11 w-full rounded bg-control-fill px-2 text-left text-[12px] text-primary hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                              data-doc-versions-review={ref.id} aria-disabled={working || versionInspectionBlocked || restoreTarget !== null || undefined}
+                              onClick={() => {
+                                if (working || versionInspectionBlocked || restoreTarget !== null || !selection.isCurrentView()) return;
+                                if (versionReview.begin(ref.id, versionsTriggerRef.current)) setVersionsPopover(null);
+                              }} type="button">{PROJECT_VERSION_REVIEW_COPY.launch}</button> : null}
+                            {reviewSourceCount === 0 ? (
+                              <p
+                                className="rounded bg-input px-2 py-2.5 text-[11px] leading-4 text-muted"
+                                data-doc-versions-empty={ref.id}
+                              >
+                                {PROJECT_DETAIL_COPY.noEarlierVersions}
+                              </p>
+                            ) : (
+                              <ul className="flex flex-col gap-1">
+                                {hasLinkedOriginal(ref) ? <li className="rounded bg-input px-2 py-1.5" data-doc-version-original={ref.id}>
+                                  <span className="block text-[11px] text-primary">{PROJECT_VERSION_REVIEW_COPY.original}</span>
+                                  <span className="text-[11px] text-muted">{PROJECT_VERSION_REVIEW_COPY.originalMeaning}</span>
+                                </li> : null}
+                                {versions.map((version, index) => {
+                                  const description = projectVersionDescription(version, index + 1, versions.length);
+                                  return (
+                                    <li
+                                      className="flex items-center gap-2 rounded bg-input px-2 py-1.5"
+                                      data-doc-version={version.id}
+                                      key={version.id}
+                                    >
+                                      <span className="flex min-w-0 flex-1 flex-col">
+                                        <span className="break-words text-[11px] leading-4 text-primary">
+                                          {description}
+                                        </span>
+                                        <span className="numeric text-[11px] text-muted">
+                                          {formatProjectBytes(version.estimatedBytes)}
+                                        </span>
+                                        <span className="text-[11px] text-muted" data-doc-version-fidelity={version.fidelity ?? 'legacy'} data-doc-version-pinned={version.pinned ? 'true' : undefined}>
+                                          {version.fidelity === 'editable' ? 'Editable' : version.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
+                                          {version.pinned ? ` · ${PROJECT_DETAIL_COPY.versionPinnedBadge}` : ''}
+                                        </span>
+                                      </span>
+                                      <Tooltip
+                                        content={working
+                                          ? PROJECT_BUSY_REFUSAL
+                                          : version.pinned
+                                            ? PROJECT_DETAIL_COPY.unpinVersionTooltip
+                                            : PROJECT_DETAIL_COPY.pinVersionTooltip}
+                                        side="top"
+                                      >
+                                        <button
+                                          aria-label={refusedProjectControlName(
+                                            version.pinned
+                                              ? PROJECT_DETAIL_COPY.unpinVersion(description)
+                                              : PROJECT_DETAIL_COPY.pinVersion(description),
+                                            working ? PROJECT_BUSY_REFUSAL : null,
+                                          )}
+                                          aria-pressed={Boolean(version.pinned)}
+                                          className={`focus-ring inline-flex h-6 w-6 items-center justify-center rounded transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-40 ${
+                                            version.pinned
+                                              ? 'bg-accent-surface text-primary hover:bg-accent-surface-strong'
+                                              : 'text-secondary hover:bg-control-fill-hover hover:text-primary'
+                                          }`}
+                                          aria-disabled={working || undefined}
+                                          data-doc-version-pin={version.id}
+                                          onClick={() => {
+                                            if (working) return;
+                                            void setDocumentVersionPinned(project.id, ref.id, version.id, !version.pinned).catch(() => {
+                                              actions?.showToast(PROJECT_DETAIL_COPY.pinVersionFailed, 'error');
+                                            });
+                                          }}
+                                          type="button"
+                                        >
+                                          <Pin aria-hidden="true" className="h-3 w-3" />
+                                        </button>
+                                      </Tooltip>
+                                      <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Open a copy in a new tab'} side="top">
+                                        <button
+                                          aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.openVersionCopy(description), working ? PROJECT_BUSY_REFUSAL : null)}
+                                          aria-disabled={working || undefined}
+                                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                                          data-doc-version-open={version.id}
+                                          onClick={() => { if (!working) void handleOpenVersionCopy(ref, version, description); }}
+                                          type="button"
+                                        >
+                                          <Copy aria-hidden="true" className="h-3 w-3" />
+                                        </button>
+                                      </Tooltip>
+                                      <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Restore this version'} side="top">
+                                        <button
+                                          aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.restoreVersion(description), working ? PROJECT_BUSY_REFUSAL : null)}
+                                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                                          data-doc-version-restore={version.id}
+                                          aria-disabled={working || undefined}
+                                          onClick={() => { if (!working) beginRestoreVersion(ref, version, description); }}
+                                          type="button"
+                                        >
+                                          <RotateCcw aria-hidden="true" className="h-3 w-3" />
+                                        </button>
+                                      </Tooltip>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            )}
+                            <p className="mt-1.5 px-0.5 text-[11px] leading-4 text-muted" data-doc-versions-footer={ref.id}>
+                              Versions are stored on this device only.
+                            </p>
+                          </Popover.Content>
+                        </Popover.Portal>
+                      </Popover.Root>
+                    ) : null}
+                    <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Remove from project'} side="top">
+                      <button
+                        aria-label={refusedProjectControlName(`Remove ${ref.title} from project`, working ? PROJECT_BUSY_REFUSAL : null)}
+                        className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                        data-project-doc-remove={ref.id}
+                        aria-disabled={working || undefined}
+                        onClick={() => { if (!working) beginRemoveOne(ref); }}
+                        type="button"
+                      >
+                        <X aria-hidden="true" className="h-3 w-3" />
+                      </button>
+                    </Tooltip>
+                  </div>
+                    </div>
+                ) : null} />
+            );
+          })}
         </div>
-      </>)}
+      )}
 
       <ProjectDocumentSelectionToolbar
         onAddToProject={opener => {

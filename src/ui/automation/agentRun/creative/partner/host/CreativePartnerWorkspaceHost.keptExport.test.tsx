@@ -19,7 +19,7 @@ const effects = vi.hoisted(() => ({ createSession: vi.fn(), entry: null as null 
 
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async importOriginal => {
   const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/generalImageConnection')>();
-  return { ...actual, probeEngineOnAskOpen: async () => {}, generalImageConnection: { ...actual.generalImageConnection, discover: vi.fn(async () => {}) } };
+  return { ...actual, generalImageConnection: { ...actual.generalImageConnection, discover: vi.fn(async () => {}) } };
 });
 vi.mock('@/ui/canvas/CanvasActionsContext', () => {
   const actions = { createCreativePartnerSession: effects.createSession, sampleMergedPixels: () => null, generalImage: { capture: vi.fn(async () => null) } };

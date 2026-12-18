@@ -5,7 +5,6 @@ import { act, cleanup, createEvent, fireEvent, render as renderUnwrapped, screen
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ASK_HELD_SEND_MS, ASK_OPEN_FOCUS_MS, AskComposer, resetAskComposerOpenFocus, type AskComposerProps } from './AskComposer';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askComposerLabel, askSendTooltip } from './askCopy';
-import { ASK_COMPOSER_COPY } from './askComposerCopy';
 import { ASK_REFERENCE_ATTACHMENT_COPY, ASK_REFERENCE_UNUSED_AFTER_MS, peekAskReference, resetAskReferenceAttachmentState, takeAskReference } from './askReferenceAttachmentState';
 import { getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
@@ -33,29 +32,29 @@ describe('AskComposer input and composition', () => {
     expect(reason.classList.contains('ask-focus-ring')).toBe(true);
   });
 
-  it('keeps one fixed placeholder through focus and blur without changing words or submitting', () => {
+  it('keeps one readable example through focus and blur without changing words or submitting', () => {
     const input = props();
     render(<AskComposer {...input} />);
     const field = screen.getByRole('textbox') as HTMLTextAreaElement;
     for (let pass = 0; pass < 3; pass += 1) {
-      expect(field.placeholder).toBe(ASK_COMPOSER_COPY.placeholder);
+      expect(field.placeholder).toBe(askComposerLabel(false));
       fireEvent.focus(field);
-      expect(field.placeholder).toBe(ASK_COMPOSER_COPY.placeholder);
+      expect(field.placeholder).toBe(askComposerLabel(false));
       fireEvent.blur(field);
     }
     expect(input.onChange).not.toHaveBeenCalled();
     expect(input.onSubmit).not.toHaveBeenCalled();
   });
 
-  it('keeps the placeholder still while composing', () => {
+  it('keeps the example still while composing', () => {
     render(<AskComposer {...props()} />);
     const field = screen.getByRole('textbox') as HTMLTextAreaElement;
     fireEvent.compositionStart(field);
     fireEvent.blur(field);
-    expect(field.placeholder).toBe(ASK_COMPOSER_COPY.placeholder);
+    expect(field.placeholder).toBe(askComposerLabel(false));
     fireEvent.compositionEnd(field);
     fireEvent.blur(field);
-    expect(field.placeholder).toBe(ASK_COMPOSER_COPY.placeholder);
+    expect(field.placeholder).toBe(askComposerLabel(false));
   });
 
   it('keeps its textarea, caret and focus while submission becomes unavailable', () => {
@@ -143,7 +142,7 @@ describe('AskComposer input and composition', () => {
     } finally { now.mockRestore(); }
   });
 
-  it('recalls only from an empty box; Escape clears words first and leaves the box only once it is empty', () => {
+  it('recalls only from an empty box and preserves edited and recalled words on Escape', () => {
     const bubble = vi.fn();
     const submit = vi.fn();
     function Harness() {
@@ -173,17 +172,13 @@ describe('AskComposer input and composition', () => {
     fireEvent.keyDown(field, { key: 'ArrowDown' });
     expect(field.value).toBe('warmer');
     fireEvent.keyDown(field, { key: 'Escape' });
-    expect(field.value).toBe('');
-    expect(bubble).not.toHaveBeenCalled();
-    fireEvent.keyDown(field, { key: 'Escape' });
-    expect(bubble).toHaveBeenCalledOnce();
-    fireEvent.keyDown(field, { key: 'ArrowUp' });
     expect(field.value).toBe('warmer');
-    fireEvent.keyDown(field, { key: 'Escape' });
-    expect(field.value).toBe('');
     expect(bubble).toHaveBeenCalledOnce();
+    fireEvent.change(field, { target: { value: '' } });
     fireEvent.keyDown(field, { key: 'ArrowUp' });
+    fireEvent.keyDown(field, { key: 'Escape' });
     expect(field.value).toBe('warmer');
+    expect(bubble).toHaveBeenCalledTimes(2);
     fireEvent.keyDown(field, { key: 'ArrowDown' });
     expect(field.value).toBe('');
     expect(submit).toHaveBeenCalledOnce();
@@ -464,7 +459,7 @@ describe('AskComposer reference image attachment', () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     render(<AskComposer {...props({ documentId: 'doc-1' })} />);
-    const button = screen.getByRole('button', { name: ASK_COMPOSER_COPY.addImage });
+    const button = screen.getByRole('button', { name: ASK_REFERENCE_ATTACHMENT_COPY.attach });
     expect(button.tabIndex).toBeGreaterThanOrEqual(0);
     button.focus();
     expect(document.activeElement).toBe(button);
@@ -662,19 +657,26 @@ describe('AskComposer reference thumbnail and drop light', () => {
     expect(document.querySelector('[data-ask-composer-drop-label]')).toBeNull();
   });
 
-  it('shows no key caps in or beside the box, empty or with words', () => {
-    const view = render(<AskComposer {...props({ documentId: 'doc-1', requestHistory: ['warmer'] })} />);
-    const caps = () => document.querySelectorAll('[data-ask-composer-surface] kbd').length;
-    expect(caps()).toBe(0);
-    view.rerender(<AskComposer {...props({ documentId: 'doc-1', requestHistory: ['warmer'], text: 'make the mug warmer' })} />);
-    expect(caps()).toBe(0);
+  it("shows the '/' key chip only while the field is empty", () => {
+    const view = render(<AskComposer {...props({ documentId: 'doc-1' })} />);
+    const chip = () => document.querySelector('[data-ask-composer-slash-hint]');
+    expect(chip()?.textContent).toBe('/');
+    expect(chip()?.getAttribute('aria-hidden')).toBe('true');
+    // Focus fades it out through the field's peer-focus state, so it never sits beside the caret.
+    expect(chip()?.className).toContain('peer-focus:invisible');
+    expect((chip() as HTMLElement).style.visibility).toBe('');
+    // Kept mounted so nothing reflows; with words in the box it is faded out and hidden.
+    view.rerender(<AskComposer {...props({ documentId: 'doc-1', text: 'make the mug warmer' })} />);
+    expect((chip() as HTMLElement).style.visibility).toBe('hidden');
   });
 });
 
 describe('AskComposer keys', () => {
   const field = () => document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer]')!;
-  // As Ask mounts them: Brush is the one mode button; there is no Point button to arm.
-  const tools = <div data-ask-area-tools="true"><button type="button" data-ask-area-tool="brush">Brush</button></div>;
+  const tools = <>
+    <button type="button" data-ask-area-tool="point">Point</button>
+    <button type="button" data-ask-area-tool="brush">Brush</button>
+  </>;
 
   // The test DOM lays nothing out; the composer only acts on a field that is on screen.
   beforeEach(() => {
@@ -730,24 +732,22 @@ describe('AskComposer keys', () => {
     expect(document.activeElement).toBe(field());
   });
 
-  it('toggles the hover outlines and Brush by chord from inside the field without touching the words', () => {
+  it('toggles Point and Brush by chord from inside the field without touching the words', () => {
     const input = props({ text: 'make it warmer', areaTools: tools });
     render(<AskComposer {...input} />);
     field().focus();
-    expect(getAskAreaRawState().liveHoverOutlines).toBe(true);
-    // The Point chord shows or hides the outline under the pointer (the shortcuts sheet's promise); it arms no mode.
     expect(fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true })).toBe(false);
-    expect(getAskAreaRawState()).toMatchObject({ liveHoverOutlines: false, toolMode: 'idle' });
+    expect(getAskAreaRawState().toolMode).toBe('point');
     fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true });
-    expect(getAskAreaRawState().liveHoverOutlines).toBe(true);
+    expect(getAskAreaRawState().toolMode).toBe('idle');
     fireEvent.keyDown(field(), { key: 'B', code: 'KeyB', ctrlKey: true, shiftKey: true });
     expect(getAskAreaRawState().toolMode).toBe('brush');
     fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', ctrlKey: true, shiftKey: true });
-    expect(getAskAreaRawState()).toMatchObject({ liveHoverOutlines: false, toolMode: 'brush' });
+    expect(getAskAreaRawState().toolMode).toBe('point');
     // The Project Hub chord and Alt chords are not the area tools.
     fireEvent.keyDown(field(), { key: 'P', code: 'KeyP', metaKey: true, shiftKey: true });
     fireEvent.keyDown(field(), { key: 'B', code: 'KeyB', metaKey: true, shiftKey: true, altKey: true });
-    expect(getAskAreaRawState().toolMode).toBe('brush');
+    expect(getAskAreaRawState().toolMode).toBe('point');
     expect(input.onChange).not.toHaveBeenCalled();
     expect(input.onSubmit).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(field());
@@ -763,19 +763,16 @@ describe('AskComposer keys', () => {
     document.body.appendChild(outside);
     fireEvent.keyDown(outside, { key: 'B', code: 'KeyB', metaKey: true, shiftKey: true });
     expect(getAskAreaRawState().toolMode).toBe('brush');
-    fireEvent.keyDown(chip, { key: 'B', code: 'KeyB', metaKey: true, shiftKey: true });
-    expect(getAskAreaRawState().toolMode).toBe('idle');
-    mounted.rerender(<section data-ask-experience="true"><AskComposer {...props({ areaTools: <button type="button" data-ask-area-tool="brush" disabled>Brush</button> })} /></section>);
-    fireEvent.keyDown(field(), { key: 'B', code: 'KeyB', metaKey: true, shiftKey: true });
-    expect(getAskAreaRawState().toolMode).toBe('idle');
+    mounted.rerender(<section data-ask-experience="true"><AskComposer {...props({ areaTools: <button type="button" data-ask-area-tool="point" disabled>Point</button> })} /></section>);
+    fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true });
+    expect(getAskAreaRawState().toolMode).toBe('brush');
     // The real tools are aria-disabled (so their tooltip can say why), never native disabled.
-    mounted.rerender(<section data-ask-experience="true"><AskComposer {...props({ areaTools: <button type="button" data-ask-area-tool="brush" aria-disabled="true">Brush</button> })} /></section>);
-    fireEvent.keyDown(field(), { key: 'B', code: 'KeyB', metaKey: true, shiftKey: true });
-    expect(getAskAreaRawState().toolMode).toBe('idle');
-    // With no photo (no area tools) the outlines chord does nothing either.
+    mounted.rerender(<section data-ask-experience="true"><AskComposer {...props({ areaTools: <button type="button" data-ask-area-tool="point" aria-disabled="true">Point</button> })} /></section>);
+    fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true });
+    expect(getAskAreaRawState().toolMode).toBe('brush');
     mounted.rerender(<section data-ask-experience="true"><AskComposer {...props()} /></section>);
     fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true });
-    expect(getAskAreaRawState().liveHoverOutlines).toBe(true);
+    expect(getAskAreaRawState().toolMode).toBe('brush');
   });
 
   it('puts the caret in the field once when a photo opens from nothing', async () => {
@@ -846,7 +843,7 @@ describe('AskComposer surface', () => {
       cleanup();
       render(<AskComposer {...props({ continuation })} />);
       const name = askComposerLabel(continuation);
-      expect((screen.getByRole('textbox') as HTMLTextAreaElement).placeholder).toBe(ASK_COMPOSER_COPY.placeholder);
+      expect((screen.getByRole('textbox') as HTMLTextAreaElement).placeholder).toBe(name);
       expect(screen.getByText(name).className).toContain('sr-only');
     }
   });
@@ -946,137 +943,5 @@ describe('AskComposer alive controls', () => {
     expect(edge.getAttribute('data-energy')).toBe('working');
     expect(edge.getAttribute('data-energy-shape')).toBe('frame');
     expect(edge.getAttribute('data-energy-size')).toBe('small');
-  });
-});
-
-describe('AskComposer quiet box', () => {
-  beforeEach(() => {
-    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue({ length: 1 } as unknown as DOMRectList);
-    act(() => useEditorStore.setState({ hubOpen: false }));
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-    resetAskComposerOpenFocus();
-    publishCanvasDraftPresence(false);
-    act(() => useEditorStore.setState({ document: null, hubOpen: false }));
-    document.body.innerHTML = '';
-  });
-
-  function Harness(overrides: Partial<AskComposerProps> & { readonly initial?: string } = {}) {
-    const [text, setText] = useState(overrides.initial ?? '');
-    return <div data-ask-experience="true"><AskComposer {...props({ canSubmit: true, ...overrides, text, onChange: value => { overrides.onChange?.(value); setText(value); } })} /></div>;
-  }
-  const field = () => document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer]')!;
-
-  it('puts a letter typed on the photo into the box, caret after it, and keeps it from the editor tool keys', () => {
-    const toolKeys = vi.fn();
-    window.addEventListener('keydown', toolKeys);
-    try {
-      render(<><div id="canvas-workspace" tabIndex={0} /><div id="layers"><button type="button">Layer</button></div><Harness /></>);
-      const photo = document.getElementById('canvas-workspace')!;
-      photo.focus();
-      fireEvent.keyDown(photo, { key: 'w' });
-      expect(field().value).toBe('w');
-      expect(document.activeElement).toBe(field());
-      expect(field().selectionStart).toBe(1);
-      expect(toolKeys).not.toHaveBeenCalled();
-      // Elsewhere in the editor a letter keeps its own meaning.
-      fireEvent.keyDown(screen.getByRole('button', { name: 'Layer' }), { key: 'b' });
-      expect(field().value).toBe('w');
-      expect(toolKeys).toHaveBeenCalledOnce();
-    } finally { window.removeEventListener('keydown', toolKeys); }
-  });
-
-  it('leaves the review keys to the draft while one is showing', () => {
-    render(<><div id="canvas-workspace" tabIndex={0} /><Harness /></>);
-    const photo = document.getElementById('canvas-workspace')!;
-    act(() => publishCanvasDraftPresence(true));
-    fireEvent.keyDown(photo, { key: 'k' });
-    fireEvent.keyDown(photo, { key: ']' });
-    expect(field().value).toBe('');
-    fireEvent.keyDown(photo, { key: 'a' });
-    expect(field().value).toBe('a');
-  });
-
-  it('keeps the draft on Enter in the empty box, and never sends an empty request', () => {
-    const onKeepDraft = vi.fn(), onSubmit = vi.fn();
-    render(<Harness onKeepDraft={onKeepDraft} onSubmit={onSubmit} draftArrivedAt={Date.now() - 1000} />);
-    fireEvent.keyDown(field(), { key: 'Enter' });
-    expect(onKeepDraft).toHaveBeenCalledOnce();
-    expect(onSubmit).not.toHaveBeenCalled();
-  });
-
-  it('refuses Enter-keeps with words, while composing, on repeat, while checking, with Before shown, and inside the arrival guard', () => {
-    const cases: ReadonlyArray<readonly [string, Partial<AskComposerProps> & { readonly initial?: string }, Record<string, unknown>?]> = [
-      ['words', { initial: 'warmer' }],
-      ['repeat', {}, { repeat: true }],
-      ['checking', { keepChecking: true }],
-      ['before', { beforeShown: true }],
-      ['guard', { draftArrivedAt: Date.now() }],
-      ['composing keyCode', {}, { keyCode: 229 }],
-    ];
-    for (const [name, overrides, init] of cases) {
-      cleanup();
-      const onKeepDraft = vi.fn(), onSubmit = vi.fn();
-      render(<Harness onKeepDraft={onKeepDraft} onSubmit={onSubmit} draftArrivedAt={Date.now() - 1000} {...overrides} />);
-      fireEvent.keyDown(field(), { key: 'Enter', ...init });
-      expect(onKeepDraft, name).not.toHaveBeenCalled();
-      expect(onSubmit, name).toHaveBeenCalledTimes(name === 'words' ? 1 : 0);
-    }
-    cleanup();
-    const onKeepDraft = vi.fn();
-    render(<Harness onKeepDraft={onKeepDraft} draftArrivedAt={Date.now() - 1000} />);
-    fireEvent.compositionStart(field());
-    fireEvent.keyDown(field(), { key: 'Enter' });
-    expect(onKeepDraft, 'composing').not.toHaveBeenCalled();
-  });
-
-  it('takes back a Keep that Enter just made with Cmd/Ctrl+Z in the still-empty box, once', () => {
-    const onUndoKeep = vi.fn(), onKeepDraft = vi.fn();
-    const view = render(<Harness onKeepDraft={onKeepDraft} onUndoKeep={onUndoKeep} draftArrivedAt={Date.now() - 1000} />);
-    fireEvent.keyDown(field(), { key: 'z', metaKey: true });
-    expect(onUndoKeep).not.toHaveBeenCalled();
-    fireEvent.keyDown(field(), { key: 'Enter' });
-    view.rerender(<Harness onKeepDraft={onKeepDraft} onUndoKeep={onUndoKeep} draftArrivedAt={null} />);
-    fireEvent.keyDown(field(), { key: 'z', ctrlKey: true });
-    expect(onUndoKeep).toHaveBeenCalledOnce();
-    fireEvent.keyDown(field(), { key: 'z', ctrlKey: true });
-    expect(onUndoKeep).toHaveBeenCalledOnce();
-  });
-
-  it('opens the list on Down Arrow in the empty box and closes it on the first Escape', () => {
-    const onListKey = vi.fn(), bubble = vi.fn();
-    const view = render(<div onKeyDown={bubble}><Harness onListKey={onListKey} /></div>);
-    fireEvent.keyDown(field(), { key: 'ArrowDown' });
-    expect(onListKey).toHaveBeenCalledWith('down');
-    view.rerender(<div onKeyDown={bubble}><Harness onListKey={onListKey} listOpen initial="whi" /></div>);
-    fireEvent.keyDown(field(), { key: 'Escape' });
-    expect(onListKey).toHaveBeenLastCalledWith('escape');
-    expect(bubble).not.toHaveBeenCalled();
-  });
-
-  it('says Enter keeps only while it would, and reports the same to the Keep button once the arrival guard ends', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    const onEnterKeepsChange = vi.fn();
-    const view = render(<Harness onKeepDraft={vi.fn()} draftArrivedAt={Date.now()} onEnterKeepsChange={onEnterKeepsChange} />);
-    expect(field().placeholder).toBe(ASK_COMPOSER_COPY.placeholderKeepable);
-    fireEvent.focus(field());
-    expect(onEnterKeepsChange).not.toHaveBeenCalled();
-    act(() => { vi.advanceTimersByTime(400); });
-    expect(onEnterKeepsChange).toHaveBeenLastCalledWith(true);
-    view.rerender(<Harness onKeepDraft={vi.fn()} draftArrivedAt={Date.now() - 1000} keepChecking onEnterKeepsChange={onEnterKeepsChange} />);
-    expect(field().placeholder).toBe(ASK_COMPOSER_COPY.placeholderDraft);
-    expect(onEnterKeepsChange).toHaveBeenLastCalledWith(false);
-  });
-
-  it('puts Ideas first in the tool row and calls it', () => {
-    const onIdeas = vi.fn();
-    render(<Harness onIdeas={onIdeas} documentId="doc-1" areaTools={<button type="button">Brush</button>} />);
-    const row = document.querySelector('[data-ask-composer-tools]')!;
-    expect([...row.querySelectorAll('button')].map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual([ASK_COMPOSER_COPY.ideas, ASK_COMPOSER_COPY.addImage, 'Brush', ASK_COPY.submit]);
-    fireEvent.click(screen.getByRole('button', { name: ASK_COMPOSER_COPY.ideas }));
-    expect(onIdeas).toHaveBeenCalledOnce();
   });
 });

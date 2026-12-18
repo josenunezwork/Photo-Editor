@@ -46,8 +46,8 @@ it('keeps editor shortcuts off the focused Before/After split slider', async () 
 
   try {
     render(<Harness />);
-    // The divider is always there, resting on the photo's left edge: there is no Compare to open first.
-    const slider = await screen.findByRole('slider', { name: COPY.slider });
+    fireEvent.click(await screen.findByRole('button', { name: COPY.compare }));
+    const slider = screen.getByRole('slider', { name: COPY.slider });
     slider.focus();
     const before = useEditorStore.getState();
     const undoCount = before.history.undoStack.length;

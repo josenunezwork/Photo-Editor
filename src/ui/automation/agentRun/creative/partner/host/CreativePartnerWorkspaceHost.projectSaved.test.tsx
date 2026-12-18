@@ -25,7 +25,7 @@ const actions = vi.hoisted(() => ({
 const absentConn = vi.hoisted(() => ({ phase: 'absent' as const, worker: null }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => actions }));
 vi.mock('./afterNextPaint', () => ({ afterNextPaint: (work: () => void) => work() }));
-vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ probeEngineOnAskOpen: async () => {},
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
   generalImageConnection: {
     get: () => absentConn,
     probing: () => false,

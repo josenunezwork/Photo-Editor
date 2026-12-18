@@ -4,8 +4,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { leaveGhost, MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { AskTip } from './AskTip';
-import { ASK_REFERENCE_ATTACHMENT_COPY, ASK_REFERENCE_USES, askReferenceRouteLine, type AskReferenceRoute, type AskReferenceUse } from './askReferenceAttachmentState';
-import { ASK_REFERENCE_DROP_COPY } from './askReferenceDropCopy';
+import { ASK_REFERENCE_ATTACHMENT_COPY } from './askReferenceAttachmentState';
 
 /** No motion in a hidden tab or under reduced motion. */
 function stillMotion(): boolean {
@@ -23,15 +22,6 @@ export interface AskReferencePillProps {
   readonly unused: boolean;
   readonly disabled: boolean;
   readonly onRemove: () => void;
-  /**
-   * Where Send would take the box's words, read by the host from the same values as its route line. Known, it replaces
-   * the size as the second line ("Sent with this request" / "Stays on this device"); left out or null, nothing is said.
-   */
-  readonly route?: AskReferenceRoute;
-  /** Offers the three uses beside the pill; each tap reports its use and the composer writes the sentence. */
-  readonly onUse?: (use: AskReferenceUse) => void;
-  /** The use last chosen, shown pressed. */
-  readonly use?: AskReferenceUse | null;
 }
 
 const TILE = 'relative block h-9 w-9 shrink-0 overflow-hidden rounded-[8px] bg-input after:pointer-events-none after:absolute after:inset-0 after:rounded-[8px] after:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.1)] after:content-[\'\']';
@@ -41,7 +31,7 @@ const TILE = 'relative block h-9 w-9 shrink-0 overflow-hidden rounded-[8px] bg-i
  * tile with the file's name while the size is read, then the thumbnail, name and size. Keeping one instance across
  * that change is what stops the pill from arriving twice; the composer must render it in one place for both states.
  */
-export function AskReferencePill({ state, name, previewUrl, width, height, unused, disabled, onRemove, route, onUse, use = null }: AskReferencePillProps) {
+export function AskReferencePill({ state, name, previewUrl, width, height, unused, disabled, onRemove }: AskReferencePillProps) {
   const rowRef = useRef<HTMLDivElement | null>(null);
   const pillRef = useRef<HTMLSpanElement | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
@@ -94,11 +84,9 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
   }, [unused]);
 
   const ready = state === 'ready';
-  const routeLine = ready ? askReferenceRouteLine(route) : null;
-  const showSize = ready && routeLine === null && width > 0 && height > 0;
-  const showUses = ready && onUse !== undefined;
+  const showSize = ready && width > 0 && height > 0;
   return <>
-    <div ref={rowRef} className={showUses ? 'flex min-w-0 flex-wrap items-center gap-1.5 px-3 pt-2' : 'flex min-w-0 px-3 pt-2'} data-ask-reference-pill-row="true">
+    <div ref={rowRef} className="flex min-w-0 px-3 pt-2" data-ask-reference-pill-row="true">
       {/* Only the attached pill carries data-ask-reference-pill; a file still being read is not attached yet. */}
       <span ref={pillRef} data-ask-reference-pill={ready ? 'true' : undefined} data-ask-reference-reading={ready ? undefined : 'true'}
         className="inline-flex min-w-0 items-center gap-1.5 rounded-[10px] border border-border bg-panel p-0.5 pr-1">
@@ -112,19 +100,11 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
         <span className="flex min-w-0 flex-col text-[11px] leading-4">
           <span aria-hidden={ready || undefined} title={name} className="block max-w-[132px] truncate text-secondary">{name}</span>
           {showSize ? <span className="numeric text-muted">{dimensionText(width, height, '')}</span> : null}
-          {routeLine !== null ? <span data-ask-reference-route={route ?? undefined} className="block max-w-[132px] truncate text-muted">{routeLine}</span> : null}
         </span>
         <AskTip content={ASK_REFERENCE_ATTACHMENT_COPY.remove(name)}><button type="button" data-ask-reference-remove="true" aria-label={ASK_REFERENCE_ATTACHMENT_COPY.remove(name)}
           disabled={disabled} onClick={onRemove}
           className="focus-ring ask-focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"><X size={12} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
       </span>
-      {/* A tap only writes words into the box; while the box is busy the uses refuse the tap but stay in place. */}
-      {showUses ? <span role="group" aria-label={ASK_REFERENCE_DROP_COPY.usesLabel} data-ask-reference-uses="true" className="inline-flex min-w-0 flex-wrap items-center gap-1">
-        {ASK_REFERENCE_USES.map(option => <button key={option} type="button" data-ask-reference-use={option} aria-pressed={use === option}
-          aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onUse?.(option); }}
-          className="focus-ring ask-focus-ring inline-flex h-6 shrink-0 items-center rounded-full border border-border px-2 text-[11px] leading-4 text-secondary hover:bg-hover hover:text-primary aria-pressed:border-ask aria-pressed:text-primary aria-disabled:opacity-50 aria-disabled:hover:bg-transparent">
-          {ASK_REFERENCE_DROP_COPY.uses[option].label}</button>)}
-      </span> : null}
     </div>
     {/* The line slides open (rows 0fr to 1fr) so the field below moves once instead of jumping. */}
     {ready && unused ? <div data-ask-reference-unused-row="true" className="grid min-w-0 transition-[grid-template-rows] duration-[var(--mo-swap)] ease-[var(--ease-out)] motion-reduce:transition-none"

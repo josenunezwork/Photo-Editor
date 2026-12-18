@@ -2,7 +2,7 @@
 import { createRef } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { copySpotHealRegion } from '@/lib/automation/generalImage/markedSpotHeal';
 import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
@@ -14,13 +14,7 @@ import { makeSpotFixture, SPOT_FIXTURE_POINTS } from '@/test/markedSpotHealFixtu
 import { markAskSpot } from '@/ui/canvas/agent/askSpotPointPort';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskEditorTools } from './AskEditorTools';
-import { ASK_STEP_COPY } from './askStepCopy';
 import { ASK_COPY } from './askCopy';
-import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
-import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
-
-// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
-beforeAll(() => Promise.all([preloadAskOpenSurfaces(), preloadEngineDoorBody()]));
 
 const store = () => useEditorStore.getState();
 afterEach(() => { cleanup(); store().setDocument(null); vi.restoreAllMocks(); });
@@ -91,8 +85,7 @@ describe('Ask tool handoff', () => {
     const tool = command();
     render(experience([tool], { view }));
     expect(screen.getByRole('button', { name: tool.title })).toBeTruthy();
-    // The thread's step stack names what the draft has not done (one-thread); it was headed Still to Address.
-    expect(within(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).getByText(clause.wording)).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: ASK_COPY.remaining })).getByText(clause.wording)).toBeTruthy();
     expect(tool.run).not.toHaveBeenCalled();
     expect(document.querySelector('[data-ask-keep]')).toBeTruthy();
   });
