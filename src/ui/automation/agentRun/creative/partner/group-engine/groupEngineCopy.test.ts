@@ -46,7 +46,8 @@ const CARD_SAMPLES: { readonly [K in keyof typeof GROUP_ENGINE_COPY]: readonly s
   didNotComeBack: COUNTS.map(GROUP_ENGINE_COPY.didNotComeBack),
   spent: [GROUP_ENGINE_COPY.spent(MONEY)],
   openFirst: [GROUP_ENGINE_COPY.openFirst],
-  stopped: CAUSES.flatMap(cause => VOIDS.flatMap(why => COUNTS.map(count => GROUP_ENGINE_COPY.stopped(cause, why, count)))),
+  stopped: CAUSES.flatMap(cause => VOIDS.flatMap(why => COUNTS.flatMap(notSent =>
+    COUNTS.map(stoppedWithEngine => GROUP_ENGINE_COPY.stopped(cause, why, notSent, stoppedWithEngine))))),
   cameBack: COUNTS.map(GROUP_ENGINE_COPY.cameBack),
 };
 
@@ -113,6 +114,10 @@ describe('the group engine’s words', () => {
     expect(GROUP_ENGINE_COPY.approve(1)).toBe('Try It');
     expect(GROUP_ENGINE_COPY.stopped('person', undefined, 1)).toBe('Stopped. 1 photo was not sent.');
     expect(GROUP_ENGINE_COPY.stopped('person', undefined, 0)).toBe('Stopped.');
+    expect(GROUP_ENGINE_COPY.stopped('not-right', undefined, 1, 2))
+      .toBe('Stopped. 2 photos were stopped while with the image engine. 1 photo was not sent.');
+    expect(GROUP_ENGINE_COPY.stopped('person', undefined, 0, 1))
+      .toBe('Stopped. 1 photo was stopped while with the image engine.');
     expect(GROUP_ENGINE_COPY.tooMany).toBe('More than 256 photos. Leave some out first.');
   });
 });

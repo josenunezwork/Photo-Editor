@@ -429,7 +429,55 @@ describe('useGroupEngineRun', () => {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
     expect(made.startCount()).toBe(2);
     expect(made.stops).toBe(1);
-    expect(hook.result.current.card).toMatchObject({ phase: 'stopped', stop: { cause: 'not-right' }, notSent: 9 });
+    expect(hook.result.current.card).toMatchObject({ phase: 'stopped', stop: { cause: 'not-right' }, cameBack: 1, failed: 0, stoppedWithEngine: 2, notSent: 9 });
+  });
+
+  it('stop during rest with 2 in flight and 1 queued accounts for all 4 photos, and updates if a stopped photo comes back or fails', async () => {
+    const made = new MadeSet(refs(4));
+    const hook = mount(made, consentPlan(refs(4)));
+    await approveAndShowFirst(made, hook);
+    act(() => { hook.result.current.release(); });
+    await waitFor(() => expect(made.startCount()).toBe(2));
+    const inFlight = made.starts[1]!.sent;
+    expect(inFlight).toHaveLength(2);
+    act(() => { hook.result.current.stopHere('not-right'); });
+    await waitFor(() => expect(hook.result.current.card?.phase).toBe('stopped'));
+    expect(hook.result.current.card).toMatchObject({ cameBack: 1, failed: 0, stoppedWithEngine: 2, notSent: 1 });
+    // A late result on one of the stopped photos moves it out of stoppedWithEngine into cameBack.
+    await act(async () => { made.patch(inFlight[0]!, { engineDraft: true, afterUrl: `blob:late-${inFlight[0]!}` }); made.emit(); });
+    expect(hook.result.current.card).toMatchObject({ cameBack: 2, failed: 0, stoppedWithEngine: 1, notSent: 1 });
+    // A late error on the other moves it into failed, keeping every photo accounted for.
+    await act(async () => { made.patch(inFlight[1]!, { status: 'error', engineRetry: true }); made.emit(); });
+    expect(hook.result.current.card).toMatchObject({ cameBack: 2, failed: 1, stoppedWithEngine: 0, notSent: 1 });
+  });
+
+  it('stop during first-sending counts the dispatched first photo as stopped with the image engine, not unsent', async () => {
+    const made = new MadeSet(refs(4));
+    const hook = mount(made, consentPlan(refs(4)));
+    act(() => { hook.result.current.approve(); });
+    await waitFor(() => expect(made.startCount()).toBe(1));
+    act(() => { hook.result.current.stopHere('person'); });
+    await waitFor(() => expect(hook.result.current.card?.phase).toBe('stopped'));
+    expect(hook.result.current.card).toMatchObject({ cameBack: 0, failed: 0, stoppedWithEngine: 1, notSent: 3 });
+  });
+
+  it('card spentMicros matches settled spend without unconfirmed holds', async () => {
+    const made = new MadeSet(refs(4));
+    const hook = mount(made, consentPlan(refs(4)));
+    await approveAndShowFirst(made, hook);
+    made.engineSpend = { assignmentId: 'a', allowanceMicros: 3_500_000, settledMicros: 0, heldMicros: 0,
+      unconfirmedMicros: 1_000, unmatchedMicros: 0, remainingMicros: 3_499_000, calls: [] };
+    act(() => { made.emit(); });
+    act(() => { hook.result.current.release(); });
+    await waitFor(() => expect(made.startCount()).toBe(2));
+    act(() => { hook.result.current.stopHere('not-right'); });
+    await waitFor(() => expect(hook.result.current.card?.phase).toBe('stopped'));
+    expect(hook.result.current.card?.spentMicros).toBe(0);
+    // Settled and unmatched receipts do count, matching the set's spend line.
+    made.engineSpend = { assignmentId: 'a', allowanceMicros: 3_500_000, settledMicros: 12_000, heldMicros: 0,
+      unconfirmedMicros: 1_000, unmatchedMicros: 3_000, remainingMicros: 3_484_000, calls: [] };
+    act(() => { made.emit(); });
+    expect(hook.result.current.card?.spentMicros).toBe(15_000);
   });
 
   it('the sink gets one sent per member sent and one spent at the end', async () => {
@@ -500,7 +548,8 @@ describe('useGroupEngineRun', () => {
     act(() => { made.engineSpend = ledger(100_000, 0, 5_000); made.emit(); });
     await waitFor(() => expect(spent).toHaveLength(1));
     expect(spent[0]).toMatchObject({ settledMicros: 75_000, ended: 'stopped', photos: 3 });
-    expect(hook.result.current.card?.spentMicros).toBe(75_000);
+    // Card shows confirmed + unmatched spend only (matching the spend strip below it), excluding unconfirmed holds.
+    expect(hook.result.current.card?.spentMicros).toBe(70_000);
     // A late settlement raises it: a corrected row. A lower reading writes nothing.
     act(() => { made.engineSpend = ledger(110_000, 0); made.emit(); });
     await waitFor(() => expect(spent).toHaveLength(2));
