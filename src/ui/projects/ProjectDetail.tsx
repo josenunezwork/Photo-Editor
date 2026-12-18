@@ -3494,8 +3494,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onNotNow={() => { setLookProposalDismissed(project.id, true); focusCatalogueBand(); }}
         leftAloneIds={leftAloneIds} onLookUsed={id => { void lookScope.commitPending(id); }} leftAloneCount={leftAloneCount} /></Suspense></div> : null}
       {/* Outside the strip's region, which hides while a selection exists: that is when "36 selected." must show. */}
-      {lookProposalShown && !lookFolded ? <Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="under-strip" /></Suspense>
-        : resultsOnGrid && (leftAloneCount > 0 || showingLeftAlone) ? <div className="mt-1 flex justify-end px-0.5" data-project-left-alone-compact="true">
+      {/* While the grid shows the left-alone photos, the full line holds the way back (Use the Look on These Too, Show
+          All) whatever the stage: after a run the narrowed grid has no results, so the compact count would vanish. */}
+      {(lookProposalShown && !lookFolded) || (showingLeftAlone && leftAloneCount > 0)
+        ? <Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="under-strip" /></Suspense>
+        : resultsOnGrid && leftAloneCount > 0 ? <div className="mt-1 flex justify-end px-0.5" data-project-left-alone-compact="true">
           <Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="compact" /></Suspense></div> : null}
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">

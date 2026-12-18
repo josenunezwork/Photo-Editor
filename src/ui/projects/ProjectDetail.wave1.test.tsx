@@ -441,6 +441,33 @@ describe('ProjectDetail: left alone counts only photos still in the project with
   });
 });
 
+describe('ProjectDetail: the way back for a photo left alone after a run', () => {
+  it('Show keeps a line with Use the Look on This Too and Show All, and the way back clears the count', async () => {
+    const runIds = ids(3, 'r');
+    project = projectOf([...runIds, 'a0']);
+    mocks.states = new Map([['r0', 'ready'], ['r1', 'ready'], ['r2', 'ready']]);
+    mocks.waiting = readyWaiting(3);
+    useAutomationJobsStore.setState({ jobs: [finishedRun(runIds)] });
+    const record = await import('@/lib/automation/project/record/index');
+    const { writeLeftAlone } = await import('@/lib/automation/project/record/lookScope');
+    await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', ['a0'], 'leave');
+    await mount(project);
+    const show = await waitFor(() => {
+      const found = document.querySelector<HTMLButtonElement>('[data-left-alone-line="compact"] [data-left-alone-control="show"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    fireEvent.click(show);
+    await waitFor(() => expect(shownTiles()).toBe(1));
+    await waitFor(() => expect(line()?.textContent).toContain('Showing the 1 left alone.'));
+    const back = [...line()!.querySelectorAll('button')].find(button => button.textContent === 'Use the Look on This Too')!;
+    expect([...line()!.querySelectorAll('button')].some(button => button.textContent === 'Show All')).toBe(true);
+    fireEvent.click(back);
+    await waitFor(() => expect(shownTiles()).toBe(4));
+    expect(document.querySelector('[data-left-alone-line]')).toBeNull();
+  });
+});
+
 describe('ProjectDetail: the record never reaches the person', () => {
   it('renders a run, keeps, and shows no error with every record call throwing', async () => {
     mocks.recordThrows = true;
