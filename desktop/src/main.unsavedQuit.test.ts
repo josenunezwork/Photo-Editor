@@ -386,6 +386,21 @@ describe('the app stays alive while a run works', () => {
     expect(app.log).not.toContain('hide');
   });
 
+  it('Cmd+Q with a live hold and unsaved edits asks about the edits before anything quits', () => {
+    // The page refuses unload for the run and for the edits alike; Quit Anyway on the work sheet lets that
+    // refusal through, so the one sheet shown must name the edits.
+    const quits = aliveApp({ answer: true, pageRefuses: true });
+    quits.hold();
+    expect(quits.quit()).toBe(true);
+    expect(quits.sheets).toHaveLength(1);
+    expect(quits.sheets[0]!.detail).toMatch(/unsaved edits are lost/u);
+    const cancels = aliveApp({ answer: false, pageRefuses: true });
+    cancels.hold();
+    expect(cancels.quit()).toBe(false);
+    expect(cancels.sheets.map(sheet => sheet.detail)).toEqual([expect.stringMatching(/unsaved edits are lost/u)]);
+    expect(cancels.log).toEqual(['quit-cancelled']);
+  });
+
   it('with unsaved edits and no work on, the quit sheet is the unsaved-changes sheet', () => {
     const app = aliveApp({ answer: false, pageRefuses: true });
     expect(app.quit()).toBe(false);

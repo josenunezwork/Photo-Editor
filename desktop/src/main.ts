@@ -188,7 +188,8 @@ export { unsavedChangesMessage, type UnloadKind } from './stayAlive';
  * `beforeQuit` runs first on every quit. With work on (`reason()` is `work`) it shows the work sheet
  * itself, so a hold the page does not also refuse unload for is asked about too: Cancel prevents the
  * quit and leaves nothing marked; Quit Anyway lets the page's later refusal through without a second
- * sheet. `windowClose` records a close; `willPreventUnload` shows one sheet and lets the unload go
+ * sheet, so the work sheet itself says unsaved edits are lost (main cannot tell whether the page refuses
+ * for a run or for edits). `windowClose` records a close; `willPreventUnload` shows one sheet and lets the unload go
  * ahead only on "… Anyway". A Cancel clears every mark, so a later close is asked about as a close
  * and is hidden again while work is on.
  */
