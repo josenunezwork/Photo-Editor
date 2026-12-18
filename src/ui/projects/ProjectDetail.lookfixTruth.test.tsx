@@ -355,4 +355,38 @@ describe('no half-settled line after a Keep (re-look medium 4)', () => {
     await waitFor(() => expect(band()).toContain('3 photos kept, not exported yet'));
     expect(askProjectRestState({ band: askProjectStanding(project.id)!.band! }).sentence).toBe('3 photos have this look');
   });
+
+  it('keyboard focus through Keep, the settled line and Export: the seat stays focusable while Stop is held', async () => {
+    await mountBoard(3, 0, new Set([0, 1, 2]));
+    await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
+    mocks.keepResult = { requested: 3, kept: 3, earlierLook: 0, editorUpdated: 0 };
+    const seat = bandButton(/^Keep 3$/)!;
+    seat.focus();
+    // Enter on a focused button is a click on it.
+    fireEvent.click(seat);
+    await waitFor(() => expect(mocks.keepCalls).toHaveLength(1));
+    await waitFor(() => expect(catalogueKeepAllProgress(project.id)).toBeNull());
+    // The page hands focus to the band when the Keep ends.
+    await waitFor(() => expect(document.activeElement).toBe(bandEl()));
+    // Settling: the seat says Stop, refused but not natively disabled, so Tab still reaches it and keeps it.
+    const settling = bandEl()!.querySelector<HTMLButtonElement>('[data-catalogue-band-primary="stop-keep"]')!;
+    expect(settling).toBe(seat);
+    expect(settling.disabled).toBe(false);
+    expect(settling.getAttribute('aria-disabled')).toBe('true');
+    settling.focus();
+    expect(document.activeElement).toBe(settling);
+    fireEvent.click(settling);
+    expect(band()).toContain('Keeping');
+    act(() => {
+      mocks.states = new Map([...mocks.states].map(([id]) => [id, 'kept'] as const));
+      mocks.waiting = null;
+      useAutomationJobsStore.setState({ jobs: [{ ...finishedRun([...mocks.states.keys()]), updatedAt: 9 }] });
+    });
+    await waitFor(() => expect(band()).toContain('3 photos kept, not exported yet'));
+    // Export arrives in the same seat, and focus is still on it.
+    const exportSeat = bandEl()!.querySelector<HTMLButtonElement>('[data-catalogue-band-primary="export"]')!;
+    expect(exportSeat).toBe(seat);
+    expect(document.activeElement).toBe(exportSeat);
+    expect(exportSeat.disabled).toBe(false);
+  });
 });

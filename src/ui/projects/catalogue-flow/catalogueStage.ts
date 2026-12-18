@@ -40,7 +40,12 @@ export type CataloguePrimary =
    * `view` is the run's waiting item, for a page that has no stop wired yet.
    */
   | { readonly kind: 'stop'; readonly label: string; readonly disabled: boolean; readonly jobId: string; readonly view: ProjectWaiting }
-  | { readonly kind: 'stop-keep'; readonly label: string; readonly disabled: boolean }
+  /**
+   * `settling`: the Keep has ended and the line waits for its sources (`useKeepSettle`). Stop is held then, but the band
+   * refuses it with `aria-disabled` instead of native `disabled`, so the focus a keyboard Keep left on the seat stays
+   * there until Export arrives in it.
+   */
+  | { readonly kind: 'stop-keep'; readonly label: string; readonly disabled: boolean; readonly settling?: true }
   | { readonly kind: 'stop-import'; readonly label: string; readonly disabled: boolean; readonly title?: string }
   | { readonly kind: 'stop-export'; readonly label: string; readonly disabled: boolean }
   | { readonly kind: 'export-changed'; readonly label: string; readonly ariaLabel: string; readonly count: number }
@@ -251,7 +256,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   if (inputs.keeping) {
     const { done, total, stopping, pace, settling = false } = inputs.keeping;
     return { ...result('keeping', stopping ? COPY.stoppingKeep : COPY.keeping(done, total, pace ?? null), 'active',
-      { kind: 'stop-keep', label: COPY.stopKeep, disabled: stopping || settling }), work: { progress: done / Math.max(1, total) } };
+      { kind: 'stop-keep', label: COPY.stopKeep, disabled: stopping || settling, ...(settling ? { settling: true as const } : {}) }), work: { progress: done / Math.max(1, total) } };
   }
   if (waiting) {
     const left = waiting.leftToProcess ? PROJECT_CARD_COPY.leftToProcess(waiting.leftToProcess) : undefined;

@@ -445,9 +445,11 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     : primary?.kind === 'keep-ready' ? primary.review.destination : primary?.kind === 'look-through' ? primary.keep.review.destination : primary?.kind === 'stop' ? primary.view.destination : null;
   const isNewPhotos = waitingDestination?.kind === 'new-photos';
   const exportKind = primary?.kind === 'export' || primary?.kind === 'export-changed';
+  // A settling Keep's Stop is refused but stays focusable: Export arrives in the seat a keyboard Keep left focus on.
+  const refused = (exportKind && exportHeld.held) || (primary?.kind === 'stop-keep' && primary.settling === true);
   const disabled = primary?.kind === 'stop' ? primary.disabled && !runView
-    : primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep'
-    ? primary.disabled : (exportKind || primary?.kind === 'keep-ready' || primary?.kind === 'look-through') && primaryDisabledReason !== null;
+    : primary?.kind === 'stop-import' || primary?.kind === 'stop-export' ? primary.disabled
+    : primary?.kind === 'stop-keep' ? primary.disabled && !primary.settling : (exportKind || primary?.kind === 'keep-ready' || primary?.kind === 'look-through') && primaryDisabledReason !== null;
   const primaryDisabled = primaryDisabledReason !== null;
   const stopKind = primary?.kind === 'stop' || primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep';
   // The page holds export and keep while it is busy; say why, in the tooltip and the name.
@@ -481,9 +483,9 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     data-ingest-stop={primary.kind === 'stop-import' ? 'true' : undefined}
     disabled={disabled}
     title={primary.kind === 'stop-import' ? primary.title : undefined}
-    aria-disabled={exportKind && exportHeld.held ? 'true' : undefined}
+    aria-disabled={refused ? 'true' : undefined}
     onClick={primary.kind === 'waiting' && primary.waiting.reviewBatches ? undefined : event => {
-      if (exportKind && exportHeld.held) { event.preventDefault(); return; }
+      if (refused) { event.preventDefault(); return; }
       switch (primary.kind) {
         case 'waiting': handlers.onOpenWaiting(primary.waiting.destination, event.currentTarget); return;
         case 'stop-import': handlers.onStopImport(); return;
