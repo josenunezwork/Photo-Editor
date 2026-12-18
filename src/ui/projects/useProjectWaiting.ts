@@ -9,6 +9,7 @@ import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import { photoReplacementEpoch, readPhotoReplacement } from '@/lib/library/projectPhotoHead';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { readLeftAloneByLook, subscribeLeftAlone, withoutLeftAlone } from './catalogue-flow/lookScopeCoverage';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { loadHolds, subscribeHolds } from './projectMethodReviewHolds';
@@ -92,6 +93,8 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
   }>();
   const [dismissed, setDismissed] = useState<{ projectId: string; signature: string }>();
   const fixedPhotoIds = useProjectFixedPhotoIds(project);
+  const [leftAloneRevision, setLeftAloneRevision] = useState(0);
+  useEffect(() => subscribeLeftAlone(id => { if (id === project.id) setLeftAloneRevision(value => value + 1); }), [project.id]);
   useEffect(() => {
     if (!jobs.length) return;
     let current = true;
@@ -144,7 +147,9 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
     if (!canOfferNewPhotos || !looks?.length) return;
     let current = true;
     void (async () => {
-      const coverage = withoutFixedPhotos(await readProjectMethodCoverage(
+      const leftAlone = readLeftAloneByLook(project);
+      // Photos the person left alone under a look are not new for it, and never offered to it, until they bring them back.
+      const coverage = withoutLeftAlone(withoutFixedPhotos(await readProjectMethodCoverage(
         project,
         looks.map(look => ({
           methodId: look.methodId,
@@ -157,7 +162,7 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
             return cached ? Promise.resolve(cached) : automationJobsDatabase.listItems(id);
           },
         },
-      ), fixedPhotoIds);
+      ), fixedPhotoIds), await leftAlone);
       const { look, photoIds: rawPhotoIds } = projectNewLookPhotos(looks, coverage);
       const refsById = new Map(project.documents.map(ref => [ref.id, ref] as const));
       const arrivals = projectMethodArrivalPhotoIds(project.documents, jobs, look?.methodId);
@@ -181,7 +186,7 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
     })().catch(() => { if (current) setNewPhotos(undefined); });
     return () => { current = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by jobsKey so inline [job] arrays do not re-trigger coverage reads.
-  }, [canOfferNewPhotos, fixedPhotoIds, jobsKey, looks, project, replacedOnlyMode, review, reviewReady]);
+  }, [canOfferNewPhotos, fixedPhotoIds, jobsKey, leftAloneRevision, looks, project, replacedOnlyMode, review, reviewReady]);
 
   const newWaiting = canOfferNewPhotos && newPhotos?.project === project && newPhotos.looks === looks
     && newPhotos.replacedOnly === replacedOnlyMode ? newPhotos.waiting : null;
