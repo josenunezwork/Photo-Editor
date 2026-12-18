@@ -20,7 +20,7 @@ import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProp
 import { proposalRunIds } from './catalogue-flow/useCatalogueLookProposal';
 import { resetLookScopeForTests } from './catalogue-flow/useLookScope';
 import type { ProjectWaiting } from './projectWaitingModel';
-import { ProjectDetail } from './ProjectDetail';
+import { ProjectDetail, REMEMBER_FORGET_WAIT } from './ProjectDetail';
 import { FORGET_COPY } from './remember/forgetCopy';
 import { REMEMBER_COPY } from './remember/rememberCopy';
 
@@ -52,7 +52,7 @@ const mocks = vi.hoisted(() => ({
   model: 'on-device' as string,
   awayStamp: null as null | { since: number; back: number },
   modelReadyProps: [] as (boolean | undefined)[],
-  remembered: null as null | { touches: { fixId: string; refId: string }[] },
+  remembered: null as null | { touches: { fixId: string; refId: string }[]; applying?: { total: number; done: number } },
   forgetRuns: [] as boolean[],
   refreshes: 0,
 }));
@@ -61,7 +61,7 @@ vi.mock('./useRememberedChoices', async (original) => ({
   useRememberedChoices: () => {
     const touches = mocks.remembered?.touches ?? [];
     return {
-      offers: [], askAgain: [], applying: null, secondThoughts: new Map(), touches,
+      offers: [], askAgain: [], applying: mocks.remembered?.applying ?? null, secondThoughts: new Map(), touches,
       active: mocks.remembered ? [{ fixId: 'fix-1', reason: 'source-enlargement-required', override: 'keep-size', usedOn: touches.length }] : [],
       touchedRefIds: new Set(touches.map(touch => touch.refId)),
       turnOn: async () => true,
@@ -332,5 +332,15 @@ describe('ProjectDetail: a remembered choice under the band', () => {
     await waitFor(() => expect(mocks.forgetRuns).toEqual([false]));
     await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith(FORGET_COPY.forgottenNow, 'info'));
     expect(mocks.refreshes).toBeGreaterThan(0);
+  });
+
+  it('refuses Forget while remembered drafts are still being made, and says why', async () => {
+    // The last draft is back but the applier has not settled: Forget shows, and still refuses.
+    mocks.remembered = { touches: [{ fixId: 'fix-1', refId: 'r0' }], applying: { total: 1, done: 1 } };
+    await mountRun(2, null);
+    await waitFor(() => expect(lineButton('forget')).toBeTruthy());
+    fireEvent.click(lineButton('forget')!);
+    await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith(REMEMBER_FORGET_WAIT, 'info'));
+    expect(mocks.forgetRuns).toEqual([]);
   });
 });

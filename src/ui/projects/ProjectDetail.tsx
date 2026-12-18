@@ -495,6 +495,8 @@ const NO_DOCUMENTS: readonly LibraryDocumentRef[] = [];
 const NO_ORDINALS: readonly number[] = [];
 /** Forget could not start (the plan or its code did not load); nothing changed. */
 const REMEMBER_FORGET_FAILED = 'This choice could not be forgotten. Press Forget again.';
+/** Every Forget refuses while remembered drafts are being made, so its count names every photo the choice touched. */
+export const REMEMBER_FORGET_WAIT = 'Drafts with your remembered choices are still being made. Press Forget when they finish.';
 const NO_TARGET_IDS: readonly string[] = [];
 const NO_LOOKED: ReadonlySet<string> = new Set();
 /** The first row's tiles are this wide whatever the grid's View size, so the row and its policy never depend on the window. */
@@ -762,6 +764,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const startForget = useCallback((fixId: string) => {
     const choice = remembered.active.find(entry => entry.fixId === fixId)?.override ?? null;
     if (!actions || !choice || forgetBusy.current) return;
+    if (remembered.applying) { actions.showToast(REMEMBER_FORGET_WAIT, 'info'); return; }
     forgetBusy.current = true;
     void (async () => {
       const [runtime, touches] = await Promise.all([import('@/ui/projects/remember/forgetRuntime'), remembered.touchesOfFix(fixId)]);
