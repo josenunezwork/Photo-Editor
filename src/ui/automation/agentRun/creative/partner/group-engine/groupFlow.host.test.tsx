@@ -6,7 +6,7 @@
 // worker's own call log (a photo is sent when the engine's first planning turn for it arrives), never a card sentence.
 // A browser still decides what jsdom cannot (a picture really loading, real storage); this file holds the counts.
 import { StrictMode } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
