@@ -1651,6 +1651,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageStageTiming.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageThreadSeat.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageStatus.worker.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageTaskCompletion.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageWorkspaceTypes.ts': ['agent-image-task', 'agent-run'],

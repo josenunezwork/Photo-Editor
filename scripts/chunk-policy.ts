@@ -451,6 +451,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/ui/automation/agentRun/generalImage/generalImageMoney.ts',
   'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts',
   'src/ui/automation/agentRun/generalImage/generalImageStageTiming.ts',
+  'src/ui/automation/agentRun/generalImage/generalImageThreadSeat.ts',
   'src/ui/canvas/agent/layerFromAreaRefusal.ts',
   'src/ui/canvas/agent/partner/askPreparationWorkerClient.ts',
   'src/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy.ts',
