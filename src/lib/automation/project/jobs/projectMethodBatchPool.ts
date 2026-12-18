@@ -106,12 +106,15 @@ function isAbortError(error: unknown): boolean {
  * One consumer owns the commit boundary. Reserved bytes cover running and completed work alike; running
  * bytes cover only work still in a worker, and an ordinal that exceeds either allowance runs alone.
  * With `isolate`, a preparation that rejects for a reason other than an abort runs once more, and a second
- * rejection becomes that ordinal's own outcome instead of ending the window.
+ * rejection becomes that ordinal's own outcome instead of ending the window. `lookAhead` (default `workers`) is how
+ * many ordinals may start beyond `workers` while earlier ones wait for their commit; 0 with one worker means ordinal
+ * N+1 does not start before N's commit has returned.
  */
 export async function runOrderedProjectMethodWindow<T>(input: {
   readonly from: number;
   readonly end: number;
   readonly workers: number;
+  readonly lookAhead?: number;
   readonly byteLimit: number;
   readonly estimateBytes: (ordinal: number) => number;
   readonly prepare: (ordinal: number) => Promise<T>;
@@ -121,7 +124,7 @@ export async function runOrderedProjectMethodWindow<T>(input: {
   readonly isolate?: (ordinal: number, error: unknown) => T;
   readonly signal?: AbortSignal;
 }): Promise<void> {
-  const { from, end, workers, byteLimit, estimateBytes, prepare, commit, signal,
+  const { from, end, workers, lookAhead = workers, byteLimit, estimateBytes, prepare, commit, signal,
     runningByteLimit = Infinity, estimateRunningBytes, isolate } = input;
   const window = new Map<number, { bytes: number; result?: Settled<T> }>();
   let next = from;
@@ -132,7 +135,7 @@ export async function runOrderedProjectMethodWindow<T>(input: {
   let stopped = false;
   const changed = () => { wake?.(); wake = undefined; };
   const fill = () => {
-    while (!stopped && !signal?.aborted && next < end && active < workers && window.size < 2 * workers) {
+    while (!stopped && !signal?.aborted && next < end && active < workers && window.size < workers + lookAhead) {
       const bytes = estimateBytes(next);
       // A single ordinary full-size target must be able to run even when it exceeds the queue allowance.
       if (window.size && reserved + bytes > byteLimit) return;
