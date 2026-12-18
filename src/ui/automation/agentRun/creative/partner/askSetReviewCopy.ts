@@ -144,6 +144,8 @@ export const ASK_SET_REVIEW_COPY = {
   noteEngineSourceUnreadable: 'This photo changed or couldn’t be read, so the engine didn’t start on it.',
   noteEngineStartFailed: 'The engine couldn’t start on this photo.',
   noteWaitingForEngine: 'Waiting for the image engine. Run it above to send this photo.',
+  waitingTurnBadge: 'Waiting',
+  noteWaitingTurn: 'Waiting its turn for the image engine.',
   retryOne: 'Retry',
   retryLabel: (ordinal: number, name: string) => `Retry #${ordinal} ${name} with the image engine`,
   retryPrepLabel: (ordinal: number, name: string) => `Retry #${ordinal} ${name}`,

@@ -118,6 +118,7 @@ export function AskSetRuntime(props: {
     onAnswerEngineQuestion={(id, question, answer) => { void controller.answerEngineQuestion(id, question, answer); }}
     onEnginePreviewPresented={controller.markEnginePreviewPresented}
     // While the group governs, the set's own engine prompt stays hidden, even after Not Now closes the card.
+    waitingTurnTileIds={group.waitingTileIds}
     groupCard={group.governing ? (group.card ? <GroupEngineCard view={group.card} onApprove={group.approve} onRelease={group.release}
       onFirstShown={group.firstShown} onStop={group.stopHere} onNotNow={group.notNow} onOpenFirst={group.openFirst}
       onOpenEngine={() => { if (group.card) props.engineCost?.onOpenEngine(group.card.words); }} /> : <></>) : undefined} />;

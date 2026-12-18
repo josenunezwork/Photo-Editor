@@ -1,8 +1,9 @@
 /**
  * Drives one group through Ask's set to the image engine (ADR 0305): the first photo alone, then,
- * only after the person releases them, the rest two at a time. It adds no sender: it only skips and un-skips the
- * set's queued tiles and calls the set's own `startEngine` with the approved consent key, so the set's one
- * assignment, spending limit and per-call holds cover the whole group.
+ * only after the person releases them, the rest two at a time. It adds no sender: it calls the set's own
+ * `startEngine` with the approved consent key and `onlyTileIds` for the current batch (leaving other queued photos
+ * un-skipped instead of marked Skipped), so the set's one assignment, spending limit and per-call holds cover the
+ * whole group.
  *
  * `approve` and `release` are the only ways in; effects only carry on a run the person approved. The approval and
  * the run live in this hook's state: unmounting or a new plan object drops them, and nothing is stored.
@@ -34,6 +35,8 @@ export interface GroupEngineRun {
   readonly governing: boolean;
   /** True from approval until done or stopped: the set's own skip toggles must not act. */
   readonly locked: boolean;
+  /** Queued tile ids in this run that have not yet been sent and are waiting their turn (never person-skipped tiles). */
+  readonly waitingTileIds: ReadonlySet<string>;
   readonly card: GroupEngineCardView | null;
   readonly board: GroupEngineBoardView | null;
   /**
@@ -113,9 +116,9 @@ function boxReducer(box: Box, event: BoxEvent): Box {
 }
 
 /**
- * Where a batch is. `arming`: the skips that leave exactly the batch queued were asked for, and the next render
- * checks they took. `sending`: `startEngine` was called once for the batch; the next batch waits until that call
- * returned, the set is idle and every member of the batch has an outcome.
+ * Where a batch is. `arming`: the batch is waiting one render to verify every member is still queued and un-skipped.
+ * `sending`: `startEngine` was called once for the batch; the next batch waits until that call returned, the set is
+ * idle and every member of the batch has an outcome.
  */
 type Step =
   | { readonly kind: 'idle' }
@@ -124,6 +127,7 @@ type Step =
   | { readonly kind: 'sending'; readonly batch: readonly string[]; ended: boolean };
 
 const IDLE: Step = { kind: 'idle' };
+const EMPTY_WAITING_TILE_IDS: ReadonlySet<string> = new Set();
 
 /** A tile still waiting in the set's engine queue with no task open: what `startEngine` would send. */
 function queued(tile: AskSetTileView): boolean {
@@ -277,7 +281,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
         if (!approved.ok) { dispatch({ type: 'refused', refusal: approved.refusal }); return; }
         const first = await pickFirstMember(facts.jobId, facts.members.map(member => member.refId));
         if (first === null || !stillOffered(asked)) return;
-        // The send itself is the effect below: it skips all but `first`, checks that took, then calls startEngine.
+        // The send itself is the effect below: it checks the batch and calls startEngine with `onlyTileIds`.
         dispatch({ type: 'spend-base', spend: latest.current.input.set.view.engineSpend ?? null });
         dispatch({ type: 'run', event: { type: 'approved', approval: approved.approval, first } });
       } finally {
@@ -391,12 +395,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
       dispatch({ type: 'run', event: { type: 'stop', cause: 'approval-void', why } });
     };
     const arm = () => {
-      // Exactly the batch stays queued: every other queued photo is skipped, a later arrival included.
-      for (const tile of latest.current.input.set.view.tiles) {
-        if (!queued(tile)) continue;
-        const inBatch = tile.projectId === projectId && tile.projectRefId !== null && batch.includes(tile.projectRefId);
-        if (inBatch === tile.skipped) latest.current.input.set.toggleSkipTile(tile.id);
-      }
+      // Other queued photos (and later arrivals) stay un-skipped; `startEngine` receives only this batch's tile ids.
       const armedAt = latest.current.tick + 1;
       step.current = { kind: 'arming', batch, tick: armedAt };
       setTick(armedAt);
@@ -425,10 +424,12 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     if (step.current.kind !== 'arming' || tick < step.current.tick) return;
     const armed = step.current.batch;
     if (armed.length !== batch.length || armed.some((refId, index) => batch[index] !== refId)) { stop('members-changed'); return; }
-    // The skips took: the set's queue is exactly this batch, one tile per member, or nothing is sent.
-    const waiting = tiles.filter(tile => queued(tile) && !tile.skipped);
+    // Every member of this batch is still queued and un-skipped, one tile per member, or nothing is sent.
+    const batchSet = new Set(batch);
+    const waiting = tiles.filter(tile => queued(tile) && !tile.skipped
+      && tile.projectId === projectId && tile.projectRefId !== null && batchSet.has(tile.projectRefId));
     const exact = waiting.length === batch.length
-      && batch.every(refId => waiting.filter(tile => tile.projectId === projectId && tile.projectRefId === refId).length === 1);
+      && batch.every(refId => waiting.filter(tile => tile.projectRefId === refId).length === 1);
     if (!exact) { stop('members-changed'); return; }
     const sending: Step = { kind: 'sending', batch, ended: false };
     step.current = sending;
@@ -521,5 +522,17 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const board = useMemo<GroupEngineBoardView | null>(() => boardProject === null || boardJob === null || count === 0 ? null
     : { projectId: boardProject, jobId: boardJob, phase: run.phase, count, sent, cameBack }, [boardProject, boardJob, run.phase, count, sent, cameBack]);
   const locked = governing && (run.phase === 'first-sending' || run.phase === 'first-shown' || run.phase === 'rest-sending');
-  return { governing, locked, card, board, approve, release, firstShown, stopHere, notNow, openFirst };
+  const waitingTileIds = useMemo<ReadonlySet<string>>(() => {
+    if (!locked || !approval) return EMPTY_WAITING_TILE_IDS;
+    const projectId = approval.facts.projectId;
+    const sent = sentSoFar(run);
+    const ids = new Set<string>();
+    for (const refId of run.order) {
+      if (sent.has(refId)) continue;
+      const tile = tileOf(tiles, projectId, refId);
+      if (tile && queued(tile) && !tile.skipped) ids.add(tile.id);
+    }
+    return ids.size > 0 ? ids : EMPTY_WAITING_TILE_IDS;
+  }, [locked, approval, run, tiles]);
+  return { governing, locked, waitingTileIds, card, board, approve, release, firstShown, stopHere, notNow, openFirst };
 }
