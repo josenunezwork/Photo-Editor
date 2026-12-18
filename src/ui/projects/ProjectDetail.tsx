@@ -2496,9 +2496,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       focus: grid.focus,
       blur: grid.blur,
       check: (ref, extendRange) => {
-        // While Ask's drafts are on the grid a draft's tick includes it in Keep All.
+        // While Ask's drafts are on the grid a draft's tick includes it in Keep All. A draft busy being kept or redrafted
+        // takes no tick: sending it would post Ask's "a change is in progress" into a thread that may be closed.
         const askResult = askResults?.byRef.get(ref.id);
-        if (askSet && askResult?.state === 'ready') { askSet.onToggle(askResult.tileId, !askResult.included); return; }
+        if (askSet && askResult?.state === 'ready') { if (askResult.includable) askSet.onToggle(askResult.tileId, !askResult.included); return; }
         if (extendRange) selection.selectRange(ref.id, gridDocuments, true);
         else selection.toggle(ref.id);
       },
