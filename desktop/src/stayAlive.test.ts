@@ -37,7 +37,7 @@ describe('quitSheet', () => {
     expect(quitSheet({ reason: 'work', kind: 'quit' })).toEqual({
       type: 'warning',
       message: 'Photos are still being worked on',
-      detail: 'If you quit now, the run pauses and waits for you, and any unsaved edits are lost. What the run has made so far stays on this device.',
+      detail: 'If you quit now, the run pauses and waits for you. What the run has made so far stays on this device.',
       buttons: ['Quit Anyway', 'Cancel'],
       defaultId: 1,
       cancelId: 1,
