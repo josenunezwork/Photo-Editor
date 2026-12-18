@@ -70,7 +70,7 @@ class FakeFolder {
   };
 }
 
-function harness(folder = new FakeFolder(), opts: { run?: () => HotFolderRunResult; add?: (file: File) => HotFolderAddResult } = {}) {
+function harness(folder = new FakeFolder(), opts: { run?: () => HotFolderRunResult; add?: (file: File) => HotFolderAddResult; extra?: Partial<HotFolderDeps> } = {}) {
   const timers: (() => void)[] = [];
   const added: string[] = [];
   const runs: string[][] = [];
@@ -91,6 +91,7 @@ function harness(folder = new FakeFolder(), opts: { run?: () => HotFolderRunResu
     exportPhoto: async (id) => new File([`result-${id}`], 'out.png'),
     now: () => 1000,
     schedule: (run) => { timers.push(run); return () => { const i = timers.indexOf(run); if (i >= 0) timers.splice(i, 1); }; },
+    ...opts.extra,
   };
   const hot = createHotFolder(CONFIG, deps);
   /** Fires every scheduled pass once, as if the debounce elapsed. */
@@ -332,6 +333,168 @@ describe('hot folder', () => {
   });
 });
 
+const text = (folder: FakeFolder, path: string) => new TextDecoder().decode(folder.files.get(path)!.bytes);
+const ledgerOf = (folder: FakeFolder) => parseHotFolderLedger(folder.files.get(LEDGER)!.bytes);
+
+/** a.jpg added, run, kept and written as `${OUT}/a.png`; then a.jpg comes back with new bytes. */
+async function keptThenReshot(extra: Partial<HotFolderDeps>) {
+  const h = harness(new FakeFolder(), { extra });
+  h.folder.put('a.jpg', 'aaa');
+  await h.hot.start();
+  await h.tick();
+  h.heads.set('doc1', 'kept');
+  await h.hot.collectKept();
+  expect(text(h.folder, `${OUT}/a.png`)).toBe('result-doc1');
+  h.folder.reads.length = 0;
+  h.folder.put('a.jpg', 'bbbb', 7);
+  h.folder.emit(['a.jpg']);
+  await h.tick();
+  await h.tick();
+  return h;
+}
+
+describe('hot folder: a look not allowed to start by itself', () => {
+  it('leaves the photos queued and unsubmitted, schedules no retry, and a later start submits them', async () => {
+    let result: HotFolderRunResult = 'not-turned-on';
+    const h = harness(new FakeFolder(), { run: () => result });
+    h.folder.put('a.jpg', 'aaa');
+    h.folder.put('b.jpg', 'bbb');
+    await h.hot.start();
+    await h.tick();
+    expect(h.runs).toEqual([['doc1', 'doc2']]);
+    expect(h.timers).toHaveLength(0);
+    expect(h.hot.status()).toMatchObject({ kind: 'watching', queued: 2, waiting: 2, failed: 0 });
+    expect(ledgerOf(h.folder).entries['a.jpg']).toMatchObject({ state: 'queued', documentId: 'doc1' });
+    expect(ledgerOf(h.folder).entries['a.jpg']!.submitted).toBeUndefined();
+    expect(h.hot.pendingKeptIds()).toEqual(new Set());
+    result = 'started';
+    h.hot.recheck();
+    await h.tick();
+    expect(h.runs).toEqual([['doc1', 'doc2'], ['doc1', 'doc2']]);
+    expect(h.hot.status()).toMatchObject({ waiting: 0, queued: 2 });
+    expect(h.hot.pendingKeptIds()).toEqual(new Set(['doc1', 'doc2']));
+    expect(h.added).toEqual(['a.jpg', 'b.jpg']);
+  });
+});
+
+describe('hot folder: a file that comes back with new contents', () => {
+  it('ask: nothing is read or added, it counts as asking, and a second pass asks again', async () => {
+    const asked: string[] = [];
+    const h = await keptThenReshot({ reshot: (file) => { asked.push(`${file.path}:${file.documentId}`); return 'ask'; } });
+    expect(asked).toEqual(['a.jpg:doc1']);
+    expect(h.folder.reads).toEqual([]);
+    expect(h.added).toEqual(['a.jpg']);
+    expect(h.hot.status()).toMatchObject({ asking: 1, done: 1 });
+    expect(h.timers).toHaveLength(0);
+    h.hot.recheck();
+    await h.tick();
+    expect(asked).toEqual(['a.jpg:doc1', 'a.jpg:doc1']);
+    expect(h.folder.reads).toEqual([]);
+    expect(h.added).toEqual(['a.jpg']);
+    expect(h.hot.status()).toMatchObject({ asking: 1 });
+    expect(ledgerOf(h.folder).entries['a.jpg']).toMatchObject({ size: 3, modified: 1, state: 'done' });
+  });
+
+  it('an ask made on the first pass is still counted after the next one', async () => {
+    const folder = new FakeFolder();
+    folder.put('a.jpg', 'aaa');
+    const first = harness(folder);
+    await first.hot.start();
+    await first.tick();
+    await first.hot.pause();
+    folder.put('a.jpg', 'bbbb', 7);
+    const second = harness(folder, { extra: { reshot: () => 'ask' } });
+    await second.hot.start();
+    await second.tick();
+    expect(second.hot.status()).toMatchObject({ asking: 1 });
+    second.hot.recheck();
+    await second.tick();
+    expect(second.hot.status()).toMatchObject({ asking: 1 });
+    folder.files.delete('a.jpg');
+    second.hot.recheck();
+    await second.tick();
+    expect(second.hot.status()).toMatchObject({ asking: 0 });
+  });
+
+  it('replace: the earlier photo takes the bytes, keeps its output name, and runs again', async () => {
+    const replaced: string[] = [];
+    const h = await keptThenReshot({
+      reshot: () => 'replace',
+      // The photo's head is still 'kept' from the first Keep; replacing returns that as the new base.
+      replacePhoto: async (documentId, file) => { replaced.push(`${documentId}:${file.name}`); return { kind: 'added', documentId, head: 'kept' }; },
+    });
+    expect(replaced).toEqual(['doc1:a.jpg']);
+    expect(h.added).toEqual(['a.jpg']);
+    expect(h.runs).toEqual([['doc1'], ['doc1']]);
+    expect(ledgerOf(h.folder).entries['a.jpg']).toMatchObject({ state: 'queued', documentId: 'doc1', head: 'kept', output: `${OUT}/a.png`, submitted: true });
+    h.heads.set('doc1', 'kept again');
+    await h.hot.collectKept();
+    expect(h.folder.writes.filter(w => w.path === `${OUT}/a.png`)).toEqual([{ path: `${OUT}/a.png`, replace: false }, { path: `${OUT}/a.png`, replace: true }]);
+    expect(h.folder.files.has(`${OUT}/a (2).png`)).toBe(false);
+    expect(h.hot.status()).toMatchObject({ asking: 0, done: 1 });
+  });
+
+  it('replace without a replace port is not read, as if asked', async () => {
+    const h = await keptThenReshot({ reshot: () => 'replace' });
+    expect(h.folder.reads).toEqual([]);
+    expect(h.hot.status()).toMatchObject({ asking: 1 });
+  });
+
+  it('add: a second photo whose result gets its own file, and the first file is never written over', async () => {
+    const h = await keptThenReshot({ reshot: () => 'add' });
+    expect(h.added).toEqual(['a.jpg', 'a.jpg']);
+    expect(ledgerOf(h.folder).entries['a.jpg']!.output).toBeUndefined();
+    h.heads.set('doc2', 'kept');
+    await h.hot.collectKept();
+    expect(text(h.folder, `${OUT}/a.png`)).toBe('result-doc1');
+    expect(text(h.folder, `${OUT}/a (2).png`)).toBe('result-doc2');
+    expect(h.folder.writes.filter(w => w.path === `${OUT}/a.png`)).toEqual([{ path: `${OUT}/a.png`, replace: false }]);
+  });
+});
+
+describe('hot folder: written files', () => {
+  it('reports each written file once, and a throwing listener does not stop the pass', async () => {
+    const written: unknown[] = [];
+    const h = harness(new FakeFolder(), { extra: { onWritten: (w) => { written.push(w); throw new Error('listener'); } } });
+    h.folder.put('a.jpg', 'aaa');
+    h.folder.put('b.jpg', 'bbb');
+    await h.hot.start();
+    await h.tick();
+    h.heads.set('doc1', 'kept');
+    h.heads.set('doc2', 'kept');
+    await h.hot.collectKept();
+    await h.hot.collectKept();
+    expect(written).toEqual([
+      { path: 'a.jpg', documentId: 'doc1', output: `${OUT}/a.png` },
+      { path: 'b.jpg', documentId: 'doc2', output: `${OUT}/b.png` },
+    ]);
+    expect(h.hot.status()).toMatchObject({ kind: 'watching', done: 2 });
+  });
+
+  it('a collect asked for while another is running runs after it instead of being dropped', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const h = harness(new FakeFolder(), { extra: {
+      exportPhoto: async (id) => { if (id === 'doc2') await gate; return new File([`result-${id}`], 'out.png'); },
+    } });
+    h.folder.put('a.jpg', 'aaa');
+    h.folder.put('b.jpg', 'bbb');
+    await h.hot.start();
+    await h.tick();
+    h.heads.set('doc2', 'kept');
+    const first = h.hot.collectKept();
+    await Promise.resolve();
+    // a.jpg was looked at before its result was kept; b.jpg's export is still running.
+    h.heads.set('doc1', 'kept');
+    await h.hot.collectKept();
+    release();
+    await first;
+    await h.hot.idle();
+    expect(text(h.folder, `${OUT}/a.png`)).toBe('result-doc1');
+    expect(text(h.folder, `${OUT}/b.png`)).toBe('result-doc2');
+  });
+});
+
 describe('hot folder settings', () => {
   it('keeps a single safe output folder name', () => {
     expect(hotFolderOutputName('  GIMPshop output ')).toBe('GIMPshop output');
@@ -350,14 +513,15 @@ describe('hot folder settings', () => {
 });
 
 describe('who can switch a hot folder on', () => {
-  it('only the project page panel imports the hot folder module (no automation, Ask or MCP path)', () => {
+  it('only the project page panel and the watch runtime import the hot folder module (no automation, Ask or MCP path)', () => {
     const root = join(process.cwd(), 'src');
     const importers: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
         const full = join(dir, name);
         if (statSync(full).isDirectory()) { walk(full); continue; }
-        if (!/\.(ts|tsx)$/u.test(name)) continue;
+        // Tests never ship; they may drive the module directly.
+        if (!/\.(ts|tsx)$/u.test(name) || /\.test\.tsx?$/u.test(name)) continue;
         const source = readFileSync(full, 'utf8');
         // A type-only import cannot call anything; any value import or dynamic import counts.
         const valueImport = /^import\s+(?!type\s)[^;]*?from\s+['"][^'"]*hotFolder\/hotFolder['"]|import\(\s*['"][^'"]*hotFolder\/hotFolder['"]/mu;
@@ -365,7 +529,7 @@ describe('who can switch a hot folder on', () => {
       }
     };
     walk(root);
-    expect(importers.sort()).toEqual(['ui/projects/HotFolderPanel.tsx']);
+    expect(importers.sort()).toEqual(['ui/projects/HotFolderPanel.tsx', 'ui/projects/away/watchRuntime.ts']);
   });
 });
 
