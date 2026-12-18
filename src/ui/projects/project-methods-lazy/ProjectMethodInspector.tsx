@@ -50,6 +50,15 @@ interface InspectorProps {
   readonly readDraft?: ProjectMethodInspectorDraftReader;
   /** The result pinned as Reference in Review; the Reference side is offered on every other photo. */
   readonly reference?: { readonly ordinal: number; readonly title: string } | null;
+  /** Words for the hold control and the key help, for a caller that is not the Looks dialog. */
+  readonly labels?: { readonly hold: string; readonly held: string; readonly help: string };
+  /** Drawn after the title, e.g. "Spot check 4 of 13". */
+  readonly position?: string;
+  /**
+   * Called when this ordinal's pixels are on screen, and again if they change from draft to full size. A Look whose
+   * results were never drafts draws its full-size result through the draft reader, so that reports 'full-size'.
+   */
+  readonly onShown?: (ordinal: number, view: 'full-size' | 'draft') => void;
 }
 
 /** The pinned result as the inspector holds it: undefined while loading, null when it has no full-size result. */
@@ -75,7 +84,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
     jobId, plan, ordinal, title, rasters, refresh, ready, previous, next,
     held = false, holdDisabled = false, onHold, keepDisabled = false, keeping = false, onKeep,
     onClose, returnFocus, guides = null, autoAdvance = false, onAutoAdvance, nextOrdinal, previousOrdinal, prefetch, onOpenInEditor, readDraft,
-    reference = null,
+    reference = null, labels, position, onShown,
   } = props;
   const editorButton = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -212,10 +221,11 @@ export function ProjectMethodInspector(props: InspectorProps) {
               </button>
             </Tooltip>
             <Dialog.Title className="min-w-0 truncate text-[13px] font-semibold">{COPY.title(title)}</Dialog.Title>
+            {position ? <span className="shrink-0 truncate text-[12px] text-secondary" data-inspector-position>{position}</span> : null}
           </div>
           <div className="flex justify-center" ref={setControlsSlot} />
           <div className="flex min-w-0 items-center justify-end gap-1">
-            {onHold ? <button aria-pressed={held} className={PROJECT_TOOLBAR_GHOST} disabled={holdDisabled} onClick={hold} type="button">{held ? COPY.held : COPY.hold}</button> : null}
+            {onHold ? <button aria-pressed={held} className={PROJECT_TOOLBAR_GHOST} disabled={holdDisabled} onClick={hold} type="button">{held ? labels?.held ?? COPY.held : labels?.hold ?? COPY.hold}</button> : null}
             {onHold && onAutoAdvance ? <button aria-pressed={autoAdvance} className={PROJECT_TOOLBAR_GHOST} onClick={() => onAutoAdvance(!autoAdvance)} type="button">{COPY.autoAdvance}</button> : null}
             {guides ? <button aria-pressed={showGuides} className={PROJECT_TOOLBAR_GHOST} onClick={() => setShowGuides(current => !current)} type="button">{COPY.guides}</button> : null}
             {onOpenInEditor ? <button className={PROJECT_TOOLBAR_GHOST} onClick={event => onOpenInEditor(event.currentTarget)} ref={editorButton} type="button">{COPY.openInEditor}</button> : null}
@@ -224,16 +234,17 @@ export function ProjectMethodInspector(props: InspectorProps) {
             {onKeep ? <button className={PROJECT_HEADER_PRIMARY} disabled={keepDisabled} onClick={() => onKeep(ordinal)} type="button">{COPY.keep}</button> : null}
           </div>
         </div>
-        <Dialog.Description className="sr-only" id="method-inspector-help">{COPY.help}</Dialog.Description>
+        <Dialog.Description className="sr-only" id="method-inspector-help">{labels?.help ?? COPY.help}</Dialog.Description>
         <InspectorPixels key={identity.sequence} jobId={jobId} ordinal={ordinal} rasters={valid ? rasters : null}
           keeping={keeping} mode={mode} side={shownSide} reference={referenceView} controlsSlot={controlsSlot} onMode={setMode} onSide={setSide} guides={showGuides ? guides : null}
-          nextOrdinal={nextOrdinal} previousOrdinal={previousOrdinal} prefetch={prefetch} readDraft={readDraft} />
+          nextOrdinal={nextOrdinal} previousOrdinal={previousOrdinal} prefetch={prefetch} readDraft={readDraft} onShown={onShown} />
+        {labels ? <p className="shrink-0 border-t border-border px-3 py-1.5 text-center text-[12px] text-secondary" aria-hidden="true" data-inspector-key-help>{labels.help}</p> : null}
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;
 }
 
-function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, reference, controlsSlot, onMode, onSide, guides, nextOrdinal, previousOrdinal, prefetch, readDraft }: Pick<InspectorProps, 'jobId' | 'ordinal' | 'rasters' | 'nextOrdinal' | 'previousOrdinal' | 'prefetch' | 'readDraft'> & {
+function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, reference, controlsSlot, onMode, onSide, guides, nextOrdinal, previousOrdinal, prefetch, readDraft, onShown }: Pick<InspectorProps, 'jobId' | 'ordinal' | 'rasters' | 'nextOrdinal' | 'previousOrdinal' | 'prefetch' | 'readDraft' | 'onShown'> & {
   readonly guides: ProjectMethodGuides | null;
   readonly reference: ReferenceView | null;
   readonly keeping: boolean;
@@ -264,7 +275,20 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
     const neighbours = [nextOrdinal, previousOrdinal].filter((value): value is number => value !== undefined);
     if (loaded && neighbours.length) prefetchRef.current?.(neighbours);
   }, [loaded, nextOrdinal, previousOrdinal]);
-  if ((!rasters && !(keeping && result)) || load === null) return <ProjectMethodInspectorDraft ordinal={ordinal} read={readDraft} mode={mode} side={side === 'reference' ? 'after' : side}
+  const shownRef = useRef(onShown);
+  shownRef.current = onShown;
+  const drawsDraft = (!rasters && !(keeping && result)) || load === null;
+  const full = !drawsDraft && result?.kind === 'full';
+  useEffect(() => {
+    if (full) shownRef.current?.(ordinal, 'full-size');
+  }, [ordinal, full]);
+  // The draft view reads its own pixels; only a caller that asked is told what they were.
+  const read: ProjectMethodInspectorDraftReader | undefined = onShown && readDraft ? async at => {
+    const value = await readDraft(at);
+    if (value) shownRef.current?.(at, value.deferredRaster ? 'draft' : 'full-size');
+    return value;
+  } : readDraft;
+  if (drawsDraft) return <ProjectMethodInspectorDraft ordinal={ordinal} read={read} mode={mode} side={side === 'reference' ? 'after' : side}
     controlsSlot={controlsSlot} onMode={onMode} onSide={onSide} guides={guides} reference={reference ? { disabledReason: COPY.referenceDraft } : null} />;
   if (!result) return <p className="p-4 text-[13px]" role="status">{COPY.loading}</p>;
   if (result.kind === 'needs-check') return <p className="p-4 text-[13px]" role="status">{COPY.failed(result.receipt.failures)}</p>;
