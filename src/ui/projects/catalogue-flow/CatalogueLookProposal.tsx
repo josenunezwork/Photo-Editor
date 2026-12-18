@@ -601,7 +601,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         {COPY.applyTo(proposal.runCount, proposal.runCount + leftAloneCount)}
       </button>}
       {nothingToShow ? null : inStripLine && leftAloneLineShows(inStripLine) ? <LeftAloneLine {...inStripLine} variant="in-strip" />
-        : nothingToRun ? null : <p className="text-center text-[11px] leading-4 text-secondary" data-catalogue-look-proposal-until-kept>{COPY.untilKept}</p>}
+        : nothingToRun ? null : <p className="text-[11px] leading-4 text-secondary" data-catalogue-look-proposal-until-kept>{COPY.untilKept}</p>}
       <div className="flex flex-wrap items-center justify-between gap-x-1">
         {onChangeWithAsk ? <button aria-disabled={committing || undefined} className={`${GHOST} -ml-3`} data-catalogue-look-proposal-change-with-ask
           onClick={() => { if (!committing) onChangeWithAsk(proposal.handoff); }} type="button">{COPY.changeWithAsk}</button> : null}
