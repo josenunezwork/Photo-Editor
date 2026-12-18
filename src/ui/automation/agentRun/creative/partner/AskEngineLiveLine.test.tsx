@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
@@ -88,7 +88,7 @@ describe('AskEngineLiveLine', () => {
 });
 
 describe('AskEngineTaskLiveLine', () => {
-  it('reads the step and the start from the task, and opens to today’s rail and Pause without a second Stop', () => {
+  it('reads the step and the start from the task, and opens to today’s rail and Pause without a second Stop', async () => {
     const onHold = vi.fn();
     render(<AskEngineTaskLiveLine view={view()} worker={null} now={() => 43_000} onHold={onHold} parts={<p data-parts="true">parts</p>} />);
     // The planner's first call, before the request has any parts, is still Reading: the rail's own reading of it.
@@ -98,7 +98,8 @@ describe('AskEngineTaskLiveLine', () => {
     expect(time()).toBe('· 0:42 of about 5 min');
     expect(document.querySelector('[data-general-image-rail]')).toBeNull();
     fireEvent.click(document.querySelector('[data-ask-live-dots]')!);
-    expect(document.querySelector('[data-general-image-rail]')).toBeTruthy();
+    // The rail is the image task's own; it loads on demand when the line opens.
+    await waitFor(() => expect(document.querySelector('[data-general-image-rail]')).toBeTruthy());
     expect(document.querySelector('[data-general-image-progress]')!.getAttribute('data-general-image-progress-variant')).toBe('body');
     expect(document.querySelector('[data-general-image-progress]')!.className).not.toContain('sticky');
     expect(document.querySelector('[data-parts]')).toBeTruthy();

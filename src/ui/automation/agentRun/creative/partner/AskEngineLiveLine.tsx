@@ -1,14 +1,19 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { engineEstimateRoute, generalImageUsualMs } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
-import { GeneralImageProgress } from '@/ui/automation/agentRun/generalImage/GeneralImageProgress';
 import { generalImageLiveStage, generalImageRailStep } from '@/ui/automation/agentRun/generalImage/generalImageStageTiming';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 
 import { askEnergyForPanelStage } from './askEnergy';
 import { ASK_LIVE_LINE_COPY as COPY, ASK_LIVE_PHASES, askLiveLine, type AskLivePhase } from './askLiveLineCopy';
+
+/**
+ * The opened body is the image task's own rail, which lives in agent-image-task; a running task has already loaded
+ * that chunk, so this resolves at once, and Ask's chunk never statically imports the image task.
+ */
+const GeneralImageProgress = lazy(() => import('@/ui/automation/agentRun/generalImage/GeneralImageProgress').then(module => ({ default: module.GeneralImageProgress })));
 
 const wallClock = () => Date.now();
 
@@ -140,7 +145,9 @@ export function AskEngineTaskLiveLine({ view, worker, imageServiceAllowed = fals
   const phase: AskLivePhase | 'done' = stage === 'saving' ? 'done' : step ?? 'reading';
   return <AskEngineLiveLine phase={phase} doing={doing} startedAt={view.startedAt} usualMs={generalImageUsualMs(worker, engineEstimateRoute(view.goal, imageServiceAllowed))}
     now={now} paused={stage === 'paused'} standIn={standIn} defaultOpen={defaultOpen}>
-    <GeneralImageProgress variant="body" view={view} worker={worker} now={now} onHold={onHold} onCancelHold={onCancelHold} />
+    <Suspense fallback={null}>
+      <GeneralImageProgress variant="body" view={view} worker={worker} now={now} onHold={onHold} onCancelHold={onCancelHold} />
+    </Suspense>
     {parts}
   </AskEngineLiveLine>;
 }

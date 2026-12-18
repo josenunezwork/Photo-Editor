@@ -1562,6 +1562,15 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/automation/agentRun/generalImage/desktopEngineStart.ts',
     // Ask reads the engine fail-fast pause and its line before any image task exists.
     'src/ui/automation/agentRun/generalImage/engineFailFastGuard.ts',
+    // The engine door is drawn by the connection status and the reconnect control (agent-run), and Ask's paused line
+    // reads the failure card's words; on the generalImage/ prefix they put the whole image task in Ask's static closure.
+    'src/ui/automation/agentRun/generalImage/EngineDoor.tsx',
+    'src/ui/automation/agentRun/generalImage/engineDoorCopy.ts',
+    'src/ui/automation/agentRun/generalImage/engineDoorView.ts',
+    'src/ui/automation/agentRun/generalImage/engineProblemFixCopy.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageDisplayNames.ts',
+    // Ask's engine live line reads the task's stage from it.
+    'src/ui/automation/agentRun/generalImage/generalImageStageTiming.ts',
     'src/ui/automation/agentRun/generalImage/generalImageCandidateCopy.ts',
     'src/ui/automation/agentRun/generalImage/generalImageConnectionCopy.ts',
     'src/ui/automation/agentRun/generalImage/generalImageEstimate.ts',
