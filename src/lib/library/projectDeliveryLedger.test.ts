@@ -8,7 +8,9 @@ import {
   photoDeliveryHeadWitness,
   readProjectDeliveryHeads,
   recordProjectDeliveryHeads,
+  recordWatchedFolderDelivery,
   subscribeProjectDeliveryLedger,
+  WATCHED_FOLDER_DELIVERY_ID,
 } from './projectDeliveryLedger';
 import type { LibraryDocumentRef } from './types';
 
@@ -144,6 +146,36 @@ describe('project delivery ledger', () => {
     unsubscribe();
     record([photo(2)], 'receipt-2');
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('recordWatchedFolderDelivery', () => {
+  const read = () => readProjectDeliveryHeads(project.projectId, project.projectCreatedAt);
+
+  it('takes a written photo off the changed list, and a later edit puts it back', () => {
+    const refs = [photo(1), photo(2)];
+    record(refs);
+    const kept = [photo(1, { source: { kind: 'snapshot', tileDocumentId: 'tile-kept', fidelity: 'editable' } }), photo(2)];
+    expect(diffProjectDeliveryState(kept, read()).changedOrNew.map(ref => ref.id)).toEqual(['photo-1']);
+    expect(recordWatchedFolderDelivery({ ...project, refs: [kept[0]!], at: 1_800_000_000_500 })).toBe(true);
+    expect(diffProjectDeliveryState(kept, read()).changedOrNew).toEqual([]);
+    expect(read()?.receiptId).toBe('receipt-1');
+    const edited = [{ ...kept[0]!, revisionAtAdd: 9 }, kept[1]!];
+    expect(diffProjectDeliveryState(edited, read()).changedOrNew.map(ref => ref.id)).toEqual(['photo-1']);
+  });
+
+  it('records a project never exported here under a token that names no receipt, and stores no name or path', () => {
+    const refs = Array.from({ length: 20 }, (_, index) => photo(index, { title: `mug-${index}.jpg` }));
+    for (const ref of refs) recordWatchedFolderDelivery({ ...project, refs: [ref], at: 1_800_000_000_000 });
+    expect(Object.keys(read()!.heads)).toHaveLength(20);
+    expect(read()!.receiptId).toBe(WATCHED_FOLDER_DELIVERY_ID);
+    const raw = localStorage.getItem(PROJECT_DELIVERY_LEDGER_KEY)!;
+    expect(raw).not.toMatch(/mug-|\.jpg|output|\//u);
+  });
+
+  it('stores nothing for no photos', () => {
+    expect(recordWatchedFolderDelivery({ ...project, refs: [], at: 1 })).toBe(false);
+    expect(localStorage.getItem(PROJECT_DELIVERY_LEDGER_KEY)).toBeNull();
   });
 });
 
