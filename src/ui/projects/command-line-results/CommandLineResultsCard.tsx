@@ -16,6 +16,8 @@ export interface CommandLineResultsCardProps {
   readonly writeClipboard?: (text: string) => Promise<void>;
 }
 
+const OPEN_FILE_REASON_ID = 'command-line-results-open-file-reason';
+
 const defaultWriteClipboard = (text: string): Promise<void> => navigator.clipboard.writeText(text);
 
 export function CommandLineResultsCard({
@@ -84,7 +86,7 @@ export function CommandLineResultsCard({
         <p className="text-secondary">{COPY.intro}</p>
         <p>{COPY.packLine}</p>
         <code
-          className="block select-text whitespace-normal break-words rounded-floating bg-inset px-3 py-2 font-mono text-[12px] leading-5"
+          className="block select-all whitespace-pre-wrap break-words rounded-floating bg-inset px-3 py-2 font-mono text-[12px] leading-5"
           data-project-command-line-results-command="true"
           ref={commandRef}
         >
@@ -102,7 +104,12 @@ export function CommandLineResultsCard({
             ) : (
               <Copy aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
             )}
-            {copyState === 'copied' ? COPY.copied : COPY.copy}
+            <span
+              className="inline-grid after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]"
+              data-reserve={COPY.copy}
+            >
+              {copyState === 'copied' ? COPY.copied : COPY.copy}
+            </span>
           </button>
           {copyState === 'failed' ? (
             <span className="text-[12px] text-warn" role="status">{COPY.copyFailed}</span>
@@ -111,15 +118,16 @@ export function CommandLineResultsCard({
         <p>{COPY.openLine}</p>
         <div className="flex items-center gap-2">
           <button
-            className={`${DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`}
+            className={`${DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
             data-project-command-line-results-open-file="true"
-            disabled={!onOpenFile}
+            aria-describedby={!onOpenFile ? OPEN_FILE_REASON_ID : undefined}
+            aria-disabled={!onOpenFile || undefined}
             onClick={handleOpenFile}
             type="button"
           >
             {COPY.openFile}
           </button>
-          {!onOpenFile ? <span className="text-[12px] text-secondary">{COPY.openFileNotReady}</span> : null}
+          {!onOpenFile ? <span className="text-[12px] text-secondary" id={OPEN_FILE_REASON_ID}>{COPY.openFileNotReady}</span> : null}
         </div>
         <p className="text-[12px] leading-5 text-secondary">{COPY.why}</p>
       </div>
