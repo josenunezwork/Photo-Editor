@@ -70,6 +70,36 @@ export function loadHolds(project: ProjectIdentity, jobId: string, storage?: Hol
   }
 }
 
+/**
+ * The results set aside with "Not This One", by run: a companion list beside the Holds (same scope, its own key), so
+ * the Holds list never pushes out or prunes a set-aside. Only ordinals still held count. Unreadable reads as null.
+ */
+const ASIDE_KEY_PREFIX = 'gimpshop.projectMethodReview.asides.v1:';
+type AsidesByJob = Map<string, Set<number>>;
+
+function readAsides(storage: HoldStorage, project: ProjectIdentity): AsidesByJob | null {
+  try {
+    const saved = storage.getItem(`${ASIDE_KEY_PREFIX}${project.id}:${project.createdAt}`);
+    const out: AsidesByJob = new Map();
+    if (saved === null) return out;
+    const value: unknown = JSON.parse(saved);
+    if (!isRecord(value) || value.v !== 1 || !isRecord(value.jobs)) return null;
+    for (const [jobId, ordinals] of Object.entries(value.jobs)) {
+      if (!isId(jobId) || !Array.isArray(ordinals) || !ordinals.every(isOrdinal)) return null;
+      out.set(jobId, new Set(ordinals as number[]));
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function writeAsides(storage: HoldStorage, project: ProjectIdentity, asides: AsidesByJob): void {
+  storage.setItem(`${ASIDE_KEY_PREFIX}${project.id}:${project.createdAt}`, JSON.stringify({
+    v: 1, jobs: Object.fromEntries([...asides].filter(([, ordinals]) => ordinals.size > 0).map(([id, ordinals]) => [id, [...ordinals]])),
+  }));
+}
+
 function updateHolds(project: ProjectIdentity, jobId: string, storage: HoldStorage | undefined,
   update: (holds: Map<number, string>) => boolean, evict = true): boolean {
   try {
@@ -83,10 +113,14 @@ function updateHolds(project: ProjectIdentity, jobId: string, storage: HoldStora
 
     jobs.delete(jobId);
     if (holds.size) {
-      // Move the changed job to the end so the cap keeps the jobs most recently changed.
+      // Move the changed job to the end so the cap keeps the jobs most recently changed. The run pushed out is the
+      // oldest one holding no set-aside result; when every run holds one, or the set-asides cannot be read, refuse.
       if (jobs.size === MAX_JOBS) {
-        const oldest = jobs.keys().next();
-        if (!oldest.done) jobs.delete(oldest.value);
+        const asides = readAsides(store, project);
+        if (!asides) return false;
+        const oldest = [...jobs].find(([id, held]) => ![...asides.get(id) ?? []].some(ordinal => held.has(ordinal)));
+        if (!oldest) return false;
+        jobs.delete(oldest[0]);
       }
       jobs.set(jobId, holds);
     }
@@ -137,10 +171,45 @@ export function holdsHaveRoomFor(project: ProjectIdentity, jobId: string, storag
   }
 }
 
+/** Drops this run's Holds outside `keepOrdinals`, except results set aside with "Not This One" (or when those cannot be read). */
 export function pruneHolds(project: ProjectIdentity, jobId: string, keepOrdinals: ReadonlySet<number>, storage?: HoldStorage): boolean {
+  let asides: ReadonlySet<number> | null = null;
+  try { asides = readAsides(storage ?? window.localStorage, project)?.get(jobId) ?? new Set(); } catch { asides = null; }
+  if (!asides) return false;
+  const kept = asides;
   return updateHolds(project, jobId, storage, holds => {
     const size = holds.size;
-    for (const ordinal of holds.keys()) if (!keepOrdinals.has(ordinal)) holds.delete(ordinal);
+    for (const ordinal of holds.keys()) if (!keepOrdinals.has(ordinal) && !kept.has(ordinal)) holds.delete(ordinal);
     return holds.size !== size;
   });
+}
+
+/**
+ * "Not This One" and Put Back. On: marks the result as set aside, then holds it without pushing out another run's
+ * Holds (false, and no mark left, when the list is full of other runs or nothing could be saved). Off: clears the
+ * Hold, then the mark. A set-aside is then never pushed out or pruned by the Holds list's own upkeep.
+ */
+export function setAsideHold(project: ProjectIdentity, jobId: string, ordinal: number, documentRefId: string, on: boolean, storage?: HoldStorage): boolean {
+  if (!isOrdinal(ordinal) || !isId(documentRefId) || typeof on !== 'boolean') return false;
+  try {
+    const store = storage ?? window.localStorage;
+    storageKey(project, jobId);
+    const asides = readAsides(store, project);
+    if (!asides) return false;
+    const marks = asides.get(jobId) ?? new Set<number>();
+    if (on) {
+      const had = marks.has(ordinal);
+      marks.add(ordinal);
+      asides.set(jobId, marks);
+      writeAsides(store, project, asides);
+      if (addHoldKeepingOthers(project, jobId, ordinal, documentRefId, storage)) return true;
+      if (!had) { marks.delete(ordinal); writeAsides(store, project, asides); }
+      return false;
+    }
+    if (!setHold(project, jobId, ordinal, documentRefId, false, storage)) return false;
+    if (marks.delete(ordinal)) writeAsides(store, project, asides);
+    return true;
+  } catch {
+    return false;
+  }
 }

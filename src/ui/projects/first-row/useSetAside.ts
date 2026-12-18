@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { NewRecordEvent } from '@/lib/automation/project/record/recordEvents';
 import type { ResultEvidenceV1 } from '@/lib/automation/project/record/resultEvidence';
-import { loadHolds, setHold, subscribeHolds } from '@/ui/projects/projectMethodReviewHolds';
+import { loadHolds, setAsideHold, subscribeHolds } from '@/ui/projects/projectMethodReviewHolds';
 import { putResultBack, setAsideIds, setResultAside, type ProjectRecordHolder, type SetAsidePorts } from './setAside';
 
 export interface SetAsideView<T> {
@@ -31,7 +31,8 @@ async function appendToRecord(event: NewRecordEvent): Promise<boolean> {
   }
 }
 
-const RECORD_PORTS: SetAsidePorts = { setHold, record: appendToRecord };
+/** The page's ports: a set-aside never pushes another run's Holds out, and the Holds list's upkeep never drops it. */
+export const SET_ASIDE_RECORD_PORTS: SetAsidePorts = { setHold: setAsideHold, record: appendToRecord };
 const NO_HOLDS: ReadonlyMap<number, string> = new Map();
 
 /**
@@ -50,7 +51,7 @@ export function useSetAside<T extends { readonly id: string }>(input: {
   readonly ports?: SetAsidePorts;
 }): SetAsideView<T> {
   const { project, jobId, targetIds, photoOf, states, ownStates, evidence } = input;
-  const ports = input.ports ?? RECORD_PORTS;
+  const ports = input.ports ?? SET_ASIDE_RECORD_PORTS;
   const projectKey = useMemo(() => ({ id: project.id, createdAt: project.createdAt }), [project.id, project.createdAt]);
   const [revision, setRevision] = useState(0);
   useEffect(() => subscribeHolds(() => setRevision(value => value + 1)), []);
