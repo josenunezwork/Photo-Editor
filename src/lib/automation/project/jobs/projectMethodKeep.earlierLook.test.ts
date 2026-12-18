@@ -70,6 +70,20 @@ it('refuses Keep Again of a photo kept and undone once the look changed after it
   expect(s.project.documents[1]!.source).toEqual({ kind: 'snapshot', tileDocumentId: 'head-1', fidelity: 'editable' });
 });
 
+it('keeps drafts whose own look version was deleted while an older version is still saved', async () => {
+  const s = await tenPhotoProject();
+  const v1 = await sampleTestVersion();
+  await s.save(v1);
+  const v2 = await lookWithBackground(v1, '#808080');
+  await s.save(v2);
+  const ordinals = await s.run('run', v2, [0, 1]);
+  const { deleteProjectMethodVersion, readSavedProjectMethods } = await import('@/ui/projects/project-methods-lazy/projectMethodFlow');
+  expect(await deleteProjectMethodVersion(s.project.id, v2)).toBe(true);
+  expect((await readSavedProjectMethods(s.project.id))!.methods[0]!.versions.map(entry => entry.version.version)).toEqual([1]);
+  // Nothing newer than the drafts' version is saved, so this rule has nothing to refuse them for.
+  expect(await keepProjectMethodResults('run', ordinals, s.ports, undefined, 'ready-only')).toEqual(['kept', 'kept']);
+});
+
 it('keeps all 10 when the saved look is the version the drafts were made with', async () => {
   const s = await tenPhotoProject();
   const v1 = await sampleTestVersion();

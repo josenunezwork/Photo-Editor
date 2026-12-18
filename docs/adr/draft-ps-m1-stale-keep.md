@@ -35,6 +35,10 @@ white draft keepable.
    those drafts are counted as `editorUpdated`, never as made before the person changed the look. Exempting re-proof
    normalisation from the content comparison was rejected: it would change nothing for those drafts, and normalising
    parameter defaults would also hide a margin the person changed.
+6. A draft whose own look version was deleted while an older version of the look is still saved is kept. Refusing
+   needs a newer saved version with other content, and here nothing newer exists: the person deleted a version rather
+   than saving a different look, and the draft still shows what Keep would write. Refusing would leave drafts no
+   action except a new run could make keepable, for a change the person never made to the look.
 
 ## Why
 
@@ -57,3 +61,8 @@ A kept photo could otherwise differ from the look the person now sees under that
   Keep already names the cause (`onStaleLook`), so the caller can choose that sentence when the cause is
   `look-changed` and keep today's sentence for `editor-updated`.
 - The hub's "Look out of date" status follows the saved look's own stale flag, not this rule.
+- A draft made by deliberately running an older saved version (Run again on an earlier version in the look's list)
+  is refused whenever a newer version with other content is saved, even one saved before the run. The rule cannot
+  tell "changed after the run" from "chosen older on purpose": a saved look version carries no save time, and a run
+  does not record which version was newest when it started. The same was already true of the added-part rule. A fix
+  needs one of those two facts stored, which is a stored-format change for the look library's owner.
