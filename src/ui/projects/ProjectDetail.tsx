@@ -3302,7 +3302,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   };
   return (
     <div
-      className="relative min-h-0 flex-1 overflow-y-auto p-4"
+      // The scrollbar's lane is kept on a short page too, so the header and the band sit at one right edge in every project.
+      className="relative min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-gutter:stable]"
       style={{
         scrollPaddingTop: 'var(--project-sticky-h, 0px)',
         scrollPaddingBottom: selectionBarVisible ? 'var(--project-floating-inset, 0px)' : undefined,
