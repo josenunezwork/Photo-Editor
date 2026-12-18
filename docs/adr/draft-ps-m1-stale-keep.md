@@ -39,6 +39,9 @@ white draft keepable.
    needs a newer saved version with other content, and here nothing newer exists: the person deleted a version rather
    than saving a different look, and the draft still shows what Keep would write. Refusing would leave drafts no
    action except a new run could make keepable, for a change the person never made to the look.
+7. The same rule is readable for a whole run without keeping anything (`projectMethodRunLookRefusal`), so the page
+   can leave out of its ready count, and out of the full-size pass, drafts Keep would refuse. It reads the saved looks
+   once per run and writes nothing; Keep still checks each photo itself.
 
 ## Why
 

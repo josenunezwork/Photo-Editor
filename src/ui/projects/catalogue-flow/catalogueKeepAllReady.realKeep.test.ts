@@ -2,7 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
-import type { ProjectMethodKeepPorts } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { projectMethodRunLookRefusal, type ProjectMethodKeepPorts } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { lookWithBackground, tenPhotoKeepProject } from '@/lib/automation/project/jobs/projectMethodKeepTestFixtures';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { readSavedProjectMethods, saveProvenProjectMethod } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
@@ -99,6 +99,7 @@ it('does not count drafts as made before a look change when an editor update and
   page.ready = ordinals;
 
   expect(await keepAllReadyOnPage(actions, s.project, 'run')).toEqual({ requested: 10, kept: 0, earlierLook: 0, editorUpdated: 10 });
+  expect(await projectMethodRunLookRefusal(page.jobs[0]!.plan)).toBe('editor-updated');
   expect(s.publication.publish).not.toHaveBeenCalled();
   // The drafts stay; using the look again makes keepable ones.
   expect((await s.database.listItems('run')).items.every(item => item.status === 'succeeded' && item.methodResult)).toBe(true);

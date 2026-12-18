@@ -2,5 +2,5 @@
   "lane": "ps-m1-stale-keep",
   "files": ["src/lib/automation/project/jobs/projectMethodKeep.ts"],
   "kind": "equivalent",
-  "reason": "Keep only gains a refusal: a draft made with a look version older than the newest saved version of that look, with other content (a rename alone excepted), now answers stale-look instead of being published. No look runs differently, no draft or proof is recomputed, and no saved look's output, holds or recorded proof can change; Keep still writes the same pixels for every draft it publishes."
+  "reason": "Keep only gains a refusal: a draft made with a look version older than the newest saved version of that look, with other content (a rename alone excepted), now answers stale-look instead of being published, and Keep tells its caller which check refused. A new read-only function answers the same rule for a whole run without keeping anything. No look runs differently, no draft or proof is recomputed, and no saved look's output, holds or recorded proof can change; Keep still writes the same pixels for every draft it publishes."
 }

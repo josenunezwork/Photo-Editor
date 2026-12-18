@@ -2,7 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
-import { keepProjectMethodResults, undoProjectMethodResult, type PreparedProjectMethodKeep, type ProjectMethodKeepPorts,
+import { keepProjectMethodResults, projectMethodRunLookRefusal, undoProjectMethodResult, type PreparedProjectMethodKeep, type ProjectMethodKeepPorts,
   type ProjectMethodStaleLookReason } from './projectMethodKeep';
 import { lookWithBackground, tenPhotoKeepProject } from './projectMethodKeepTestFixtures';
 
@@ -81,6 +81,23 @@ it('keeps drafts whose own look version was deleted while an older version is st
   expect((await readSavedProjectMethods(s.project.id))!.methods[0]!.versions.map(entry => entry.version.version)).toEqual([1]);
   // Nothing newer than the drafts' version is saved, so this rule has nothing to refuse them for.
   expect(await keepProjectMethodResults('run', ordinals, s.ports, undefined, 'ready-only')).toEqual(['kept', 'kept']);
+});
+
+it('answers for a whole run what Keep would answer for its drafts: keepable, renamed only, or made before the look changed', async () => {
+  const s = await tenPhotoProject();
+  const v1 = await sampleTestVersion();
+  await s.save(v1);
+  await s.run('run', v1, [0, 1]);
+  const { plan } = (await s.database.load('run')).job!;
+  expect(await projectMethodRunLookRefusal(plan)).toBeNull();
+  if (v1.definition.schema !== 'general-image-method-v6') throw new Error('Expected a v6 look');
+  const renamed = (await editMethodVersion(v1, [v1], { definition: { ...v1.definition, name: 'Studio grey' } }))!;
+  await s.save(renamed);
+  expect(await projectMethodRunLookRefusal(plan)).toBeNull();
+  await s.save(await lookWithBackground(renamed, '#808080'));
+  expect(await projectMethodRunLookRefusal(plan)).toBe('look-changed');
+  expect(await keepProjectMethodResults('run', [0, 1], s.ports, undefined, 'ready-only')).toEqual(['stale-look', 'stale-look']);
+  expect(await projectMethodRunLookRefusal({ ...plan, projectMethod: undefined })).toBe('unavailable');
 });
 
 it('keeps all 10 when the saved look is the version the drafts were made with', async () => {
