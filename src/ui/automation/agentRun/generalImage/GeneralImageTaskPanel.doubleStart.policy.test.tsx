@@ -55,8 +55,10 @@ function panel(props: Partial<GeneralImageTaskPanelProps> & Pick<GeneralImageTas
     captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} {...props} /></TooltipProvider>);
 }
 
+// The address field lives in the engine door's body, a lazy chunk: wait for it rather than relying on an earlier file
+// in the same worker having loaded it.
 async function pair() {
-  fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+  fireEvent.change(await screen.findByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
   fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
 }
 
