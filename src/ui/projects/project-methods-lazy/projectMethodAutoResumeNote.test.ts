@@ -22,11 +22,21 @@ it('reads the newest refusal, and nothing once a later note says the run continu
   expect(latestAutoResumeRefusal([info(1, autoResumeRefusalMessage('no-progress')), info(2, AUTO_RESUME_CONTINUED_MESSAGE)], reader)).toBeNull();
 });
 
+const REFUSALS = ['uncertain-ledger', 'attempt-limit', 'no-progress', 'sources-need-access', 'control-pending', 'stopped-by-quit'] as const;
+// Words the person never reads on these screens; "check" only inside "Spot check".
+const NEVER_ON_SCREEN = /\b(kind|rule|taught|learned|proof|proven|held|brief|delivery|step|tool|computed|generated|free|confidence|shelf|stale|per ?cent)\b|%|(?<!Spot )\bcheck\b/i;
+
 it('words every refusal the coordinator can record', () => {
-  for (const refusal of ['uncertain-ledger', 'attempt-limit', 'no-progress', 'sources-need-access', 'control-pending'] as const) {
+  for (const refusal of REFUSALS) {
     expect(autoResumeRefusalFromMessage(autoResumeRefusalMessage(refusal))).toBe(refusal);
     expect(COPY[refusal]).toMatch(/^It didn’t continue on its own because /);
+    expect(COPY[refusal]).not.toMatch(NEVER_ON_SCREEN);
   }
+  expect(Object.keys(COPY).sort()).toEqual([...REFUSALS].sort());
+});
+
+it('says a run cut by Quit waits because the app was quit', () => {
+  expect(COPY['stopped-by-quit']).toBe('It didn’t continue on its own because the app was quit while it was working.');
 });
 
 it('reads events only while the run shows as Stopped', async () => {
