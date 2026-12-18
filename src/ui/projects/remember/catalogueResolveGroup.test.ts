@@ -5,7 +5,7 @@ import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodT
 import type { LibraryProject } from '@/lib/library/types';
 import { projectMethodResultRows, type ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { resolveNeedCheckGroupInReview } from '@/ui/projects/project-methods-lazy/projectMethodReviewResolve';
-import { pageChoiceOrdinals, resolveGroupOnPage, type PageResolvePorts } from './catalogueResolveGroup';
+import { pageChoiceOrdinals, resolveAndRecordChoice, resolveGroupOnPage, type PageResolvePorts } from './catalogueResolveGroup';
 
 const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: [] } as LibraryProject;
 const row = (ordinal: number, extra: Partial<ProjectMethodResultRow> = {}): ProjectMethodResultRow =>
@@ -93,6 +93,33 @@ async function smallSource(identity: string, productHeight: number): Promise<Loc
   return { width: w, height: h, rgba, identity, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
     originalByteDigest: digest, originalByteLength: rgba.byteLength };
 }
+
+describe('resolveAndRecordChoice', () => {
+  it('records the choice, as the person\'s, only for photos this press gave a draft', async () => {
+    const ports = fakePorts(
+      [{ ordinal: 3, status: 'succeeded', methodResult: {} }, { ordinal: 4, status: 'skipped' }, { ordinal: 5, status: 'skipped' }],
+      [{ ordinal: 3, status: 'succeeded', methodResult: {} }, { ordinal: 4, status: 'succeeded', methodResult: {} }, { ordinal: 5, status: 'skipped' }],
+    );
+    const record = vi.fn(async () => 1);
+    const outcome = await resolveAndRecordChoice({ project, jobId: 'job-1', choice: 'smaller-result', ordinals: [3, 4, 5],
+      rows: [row(3), row(4), row(5)] }, ports, record);
+    expect(outcome).toEqual({ requested: 3, promoted: [4], stillNeedYou: 2 });
+    expect(record).toHaveBeenCalledOnce();
+    expect(record).toHaveBeenCalledWith(project, 'job-1',
+      [{ ordinal: 4, refId: 'd4', reason: 'source-enlargement-required', outcome: 'smaller-result' }]);
+  });
+
+  it('writes nothing when no draft was made, and a failed write does not reach the caller', async () => {
+    const none = vi.fn(async () => 0);
+    await resolveAndRecordChoice({ project, jobId: 'job-1', choice: 'keep-size', ordinals: [1], rows: [row(1)] },
+      fakePorts([], [], vi.fn(async () => { throw new Error('gone'); })), none);
+    expect(none).not.toHaveBeenCalled();
+    const failing = vi.fn(async () => { throw new Error('refused'); });
+    await expect(resolveAndRecordChoice({ project, jobId: 'job-1', choice: 'keep-size', ordinals: [1], rows: [row(1)] },
+      fakePorts([], [{ ordinal: 1, status: 'succeeded', methodResult: {} }]), failing)).resolves.toMatchObject({ promoted: [1] });
+    expect(failing).toHaveBeenCalledOnce();
+  });
+});
 
 describe('Review closed', () => {
   it('stages a keep-size draft through Review\'s own entry with no Review mounted', async () => {

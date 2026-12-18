@@ -87,6 +87,7 @@ import { ProjectMethodReviewShortcuts } from './ProjectMethodReviewShortcuts';
 import { ProjectMethodReviewMoreMenu, REVIEW_SEGMENT, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { contextPreselectMoreItem, ProjectMethodContextSuggestions, useContextPreselect } from './ProjectMethodContextSuggestions';
+import { resolveAndRecordChoice } from '@/ui/projects/remember/catalogueResolveGroup';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Module Constants and Props — Constants, digests, and the props contract shared by the review surface.
@@ -1174,17 +1175,30 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     groupResolveAbort.current = controller;
     setGroupResolveNotice(null);
     setActivity({ kind: 'group-resolve', override, done: 0, total: ordinals.length });
+    const readSource = (proj: LibraryProject, id: string) => readProjectMethodSource(proj, id, { ensureReadPermission });
+    const onProgress = (done: number, total: number) => setActivity({ kind: 'group-resolve', override, done, total });
     try {
+      if (override === 'keep-size' || override === 'smaller-result') {
+        // A plain choice is the person's: it reaches the project record for the photos it made a draft for.
+        const outcome = await resolveAndRecordChoice({ project, jobId, choice: override, ordinals, rows, signal: controller.signal, onProgress }, {
+          resolve: resolveNeedCheckGroupInReview, database: automationJobsDatabase, readSource, subjectEvidence: browserProjectMethodSubjectEvidence,
+          listItems: id => automationJobsDatabase.listItems(id), refresh: () => Promise.resolve(),
+        });
+        if (!controller.signal.aborted) {
+          setGroupResolveNotice({ override, promoted: outcome.promoted.length, total: outcome.requested, saveState: 'idle' });
+        }
+        return;
+      }
       const outcome = await resolveNeedCheckGroupInReview({
         jobId,
         ordinals,
         override,
         project,
         database: automationJobsDatabase,
-        readSource: (proj, id) => readProjectMethodSource(proj, id, { ensureReadPermission }),
+        readSource,
         subjectEvidence: browserProjectMethodSubjectEvidence,
         signal: controller.signal,
-        onProgress: (done, total) => setActivity({ kind: 'group-resolve', override, done, total }),
+        onProgress,
       });
       if (!controller.signal.aborted) {
         setGroupResolveNotice({ override, promoted: outcome.promoted, total: outcome.total, saveState: 'idle' });

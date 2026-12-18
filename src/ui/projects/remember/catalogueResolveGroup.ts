@@ -2,6 +2,7 @@ import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLo
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
+import { recordPersonChoices } from './recordChoice';
 
 export type PageChoice = 'keep-size' | 'smaller-result';
 
@@ -102,4 +103,23 @@ export async function resolveGroupOnPage(input: {
     await refresh();
     return nothing;
   }
+}
+
+/**
+ * Runs the choice through `resolveGroupOnPage` and records it, as the person's, for the photos it promoted only (a
+ * photo the choice left needing the person, or that already held a result, is not recorded). Never throws; the
+ * record write is not awaited, so it never delays the person's result. Review and the page both call this.
+ */
+export async function resolveAndRecordChoice(input: Parameters<typeof resolveGroupOnPage>[0] & {
+  readonly rows: readonly Pick<ProjectMethodResultRow, 'ordinal' | 'documentRefId'>[];
+}, ports?: PageResolvePorts, record: typeof recordPersonChoices = recordPersonChoices): Promise<PageResolveOutcome> {
+  const { rows, ...resolveInput } = input;
+  const outcome = await resolveGroupOnPage(resolveInput, ports);
+  const refs = new Map(rows.map(row => [row.ordinal, row.documentRefId]));
+  const made = outcome.promoted.flatMap(ordinal => {
+    const refId = refs.get(ordinal);
+    return refId ? [{ ordinal, refId, reason: 'source-enlargement-required' as const, outcome: input.choice }] : [];
+  });
+  if (made.length) void record(input.project, input.jobId, made).catch(() => 0);
+  return outcome;
 }
