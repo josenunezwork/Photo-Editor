@@ -1443,6 +1443,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/askCanvasExtension.ts': ['canvas-extension', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askCopy.ts': ['agent-leaf', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetCompare.ts': ['ask-set-compare', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/askSetGridResults.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetProgress.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetProjectLookCopy.ts': ['agent-run-contracts', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts': ['agent-ask-set', 'agent-run'],

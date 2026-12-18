@@ -102,7 +102,7 @@ describe('AskSetStartingPoints', () => {
     expect(view.container.querySelector('[data-ask-set-strip]')).toBeNull();
   });
 
-  it('no-look stage renders the look row with 48 px LookPreview, plain summary, primary button, and look-change chips', () => {
+  it('no-look stage renders the look row with 48 px LookPreview, plain summary, primary button, and look-change chips', async () => {
     useLibraryStore.setState({ projects: [project(6)] });
     const actions: AskProjectRestActions = {
       onApplyLook: vi.fn(),
@@ -124,8 +124,12 @@ describe('AskSetStartingPoints', () => {
         actions={actions}
       />,
     );
-    const preview = view.container.querySelector('[data-catalogue-look-preview]');
-    expect(preview).not.toBeNull();
+    // The wipe loads on demand (it lives with the project screens' methods chunk); its photo placeholder holds the seat.
+    const preview = await waitFor(() => {
+      const found = view.container.querySelector('[data-catalogue-look-preview]');
+      expect(found).not.toBeNull();
+      return found;
+    });
     expect(preview?.classList.contains('h-12')).toBe(true);
     expect(preview?.classList.contains('w-12')).toBe(true);
     expect(view.container.querySelector('[data-ask-project-look-summary]')?.textContent).toBe('White · Square · Roomy framing');

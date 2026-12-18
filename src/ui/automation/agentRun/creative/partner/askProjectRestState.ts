@@ -1,6 +1,7 @@
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
 import { catalogueStage, type CatalogueStage, type CatalogueStageInputs } from '@/ui/projects/catalogue-flow/catalogueStage';
-import { HAND_BUILT_MAX_MARGIN, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import { HAND_BUILT_MAX_MARGIN } from '@/lib/automation/generalImage/methodHandBuiltLimits';
+import type { HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { ASK_PROJECT_REST_COPY as COPY } from './askSetCopy';
 

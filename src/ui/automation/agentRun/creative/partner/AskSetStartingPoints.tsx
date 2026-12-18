@@ -1,11 +1,10 @@
-import { useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { lazy, Suspense, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { projectAskFixNoteFor, projectAskFixNoteRevision, subscribeProjectAskFixNote } from '@/lib/library/projectAskFixNote';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { LookPreview } from '@/ui/projects/catalogue-flow/CatalogueLookProposal';
 import type { CatalogueStageInputs } from '@/ui/projects/catalogue-flow/catalogueStage';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
@@ -27,6 +26,11 @@ import { askHeldPhotoAnswer, askHeldPhotoReason, type AskHeldPhotoAnswer } from 
 import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
 
 const STRIP_LIMIT = 8;
+/**
+ * The look's before/after wipe lives with the project screens' methods chunk; loaded on demand so Ask's own chunk never
+ * statically imports that chunk (the cycle and closure the bundle guard forbids). The photo placeholder holds its seat.
+ */
+const LookPreview = lazy(() => import('@/ui/projects/catalogue-flow/CatalogueLookProposal').then(module => ({ default: module.LookPreview })));
 
 const LOOK_CHANGE_BUTTON_CLASS =
   'focus-ring ask-focus-ring inline-flex min-h-7 items-center rounded border border-border bg-panel px-2.5 text-[12px] text-primary transition-colors duration-150 hover:border-ask hover:bg-ask-muted focus:border-ask focus:bg-ask-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
@@ -207,6 +211,10 @@ export function AskSetStartingPoints({
 
   const canChooseLookChange = Boolean(actions?.onReviseLook) || sendable;
 
+  const lookPlaceholder = <span aria-hidden="true" data-ask-project-look-placeholder="true"
+    className="h-12 w-12 shrink-0 overflow-hidden rounded border border-border bg-inset">
+    {photos[0] ? <LibraryThumbnailImage value={photos[0].thumbnail} fallback={null} alt="" decoding="async" className="h-full w-full object-cover" /> : null}
+  </span>;
   return <div data-ask-set-start="true" data-ask-project-rest-stage={rest.group} className="grid gap-2 pt-2">
     {strip.length > 0 ? <ul aria-label={COPY.photos} data-ask-set-strip="true" className="flex min-w-0 gap-1 overflow-hidden">
       {strip.map(photo => <li key={photo.id} className="h-11 w-11 shrink-0 overflow-hidden rounded border border-border bg-inset">
@@ -230,11 +238,8 @@ export function AskSetStartingPoints({
 
     {rest.lookRow ? <div role="group" aria-label={REST_COPY.lookRowLabel} data-ask-project-look-row="true"
       className="flex min-w-0 items-center gap-2.5 rounded border border-border bg-panel p-2">
-      {lookOnPage?.previewPixels ? <LookPreview pixels={lookOnPage.previewPixels} />
-        : <span aria-hidden="true" data-ask-project-look-placeholder="true"
-          className="h-12 w-12 shrink-0 overflow-hidden rounded border border-border bg-inset">
-          {photos[0] ? <LibraryThumbnailImage value={photos[0].thumbnail} fallback={null} alt="" decoding="async" className="h-full w-full object-cover" /> : null}
-        </span>}
+      {lookOnPage?.previewPixels ? <Suspense fallback={lookPlaceholder}><LookPreview pixels={lookOnPage.previewPixels} /></Suspense>
+        : lookPlaceholder}
       <div className="grid min-w-0 flex-1 gap-1.5">
         <p data-ask-project-look-summary="true" className="min-w-0 text-[12px] leading-4 text-primary">{rest.lookRow.summary}</p>
         <button type="button" data-ask-project-rest-step="apply-look"
