@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { REDUCED_MOTION_QUERY } from '@/ui/hooks/usePrefersReducedMotion';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { ASK_CHIP_CLASS } from './askConversationStyle';
@@ -37,8 +37,6 @@ export type AskNextWordsProps = Readonly<{
   exportDisabled?: boolean;
   /** True when the kept result is a transparent cutout whose Export opens on PNG. */
   exportsPng?: boolean;
-  /** Backward-compatible trailing slot for unmigrated callers; superseded by `onSameOnOtherPhotos` and `onExport`. */
-  trailing?: ReactNode;
 }>;
 
 /**
@@ -60,7 +58,6 @@ export function AskNextWords({
   onExport,
   exportDisabled = false,
   exportsPng = false,
-  trailing = null,
 }: AskNextWordsProps) {
   const kept = moment === 'kept';
   const discarded = moment === 'discarded';
@@ -80,7 +77,7 @@ export function AskNextWords({
   const showSameOnOtherPhotos = kept && Boolean(onSameOnOtherPhotos);
   const showExport = kept && Boolean(onExport);
   const hasKeptItems = chips.length > 0 || showSameOnOtherPhotos || showExport;
-  const hasContent = moment !== 'draft' && (hasKeptItems || trailing !== null);
+  const hasContent = moment !== 'draft' && hasKeptItems;
 
   const row = useRef<HTMLDivElement | null>(null);
   const playedFor = useRef<string | null>(null);
@@ -125,6 +122,5 @@ export function AskNextWords({
       onClick={() => { if (!exportDisabled) onExport?.(); }}>
       {exportsPng ? ASK_NEXT_WORDS_COPY.exportPng : ASK_NEXT_WORDS_COPY.exportPhoto}
     </button> : null}
-    {trailing}
   </div>;
 }

@@ -137,16 +137,4 @@ describe('AskNextWords', () => {
     const { container } = render(<AskNextWords {...props({ graph: null })} />);
     expect(container.childElementCount).toBe(0);
   });
-
-  it('preserves the backward-compatible trailing slot when provided', () => {
-    const trailing = <button type="button">Apply</button>;
-    const kept = render(<AskNextWords {...props({ moment: 'kept', trailing })} />);
-    const row = kept.container.querySelector('[data-ask-next-words="kept"]')!;
-    expect(row.lastElementChild?.textContent).toBe('Apply');
-    expect(row.querySelectorAll('[data-ask-next-word]')).toHaveLength(2);
-    kept.unmount();
-    const alone = render(<AskNextWords {...props({ moment: 'kept', graph: null, trailing })} />);
-    const only = alone.container.querySelector('[data-ask-next-words="kept"]')!;
-    expect(only.textContent).toBe('Apply');
-  });
 });
