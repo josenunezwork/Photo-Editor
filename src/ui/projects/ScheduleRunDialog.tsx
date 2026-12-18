@@ -13,6 +13,7 @@ import {
   type ScheduledRunStartResult,
   type ScheduledRunState,
 } from '@/lib/automation/project/schedule/runSchedule';
+import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { createScheduledRunNotifier, scheduledRunNoticeEnvironment } from '@/lib/platform/scheduledRunNotice';
@@ -38,10 +39,15 @@ import {
 } from '@/ui/primitives/dialogParts';
 import { GHOST } from './projectButtonStyles';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
+import { bindUnattendedRun, scheduleIdentity, unattendedStart, type UnattendedRefusal } from './away/unattended';
+import { UNATTENDED_COPY } from './away/unattendedCopy';
+import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
 
 // The project page's "Schedule a run" (desktop app only). A person picks a saved Look and a time; the app starts
-// the run then, with the same device-only policy as a watched folder. The scheduler outlives this page, so it keeps
-// its timer when the person goes elsewhere in the app. Nothing renders without the shell's background section.
+// the run then, with the same device-only policy as a watched folder. A scheduled run is one nobody started: it needs
+// the person's tick for this project's schedule and takes only photos without the look. The scheduler outlives this
+// page, so it keeps its timer when the person goes elsewhere in the app. Nothing renders without the shell's background
+// section.
 
 export type SchedulePreset = 'tonight' | 'tomorrow' | 'custom';
 
@@ -56,9 +62,32 @@ const currentProject = (projectId: string): LibraryProject | null => useLibraryS
 type Submit = ReturnType<typeof useAutomationJobCoordinator>['submitProjectMethod'];
 /** The newest coordinator's submit, so the scheduler (made once) never calls a stale one. */
 let latestSubmit = null as Submit | null;
+/** Why a schedule entry did not start, for its row. In memory only: after a relaunch the row says what the state says. */
+const refusals = new Map<string, UnattendedRefusal>();
+const projectKey = (project: LibraryProject) => ({ projectId: project.id, projectCreatedAt: project.createdAt });
 
-/** The existing Look run entry on every photo in the project, loaded on first use. */
-async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledRunStartResult> {
+/** A run nobody started never starts the look model's download: a look that needs it runs only once it is here. */
+async function lookModelReady(definition: GeneralImageMethodDefinition): Promise<boolean> {
+  const { lookNeedsObjectModel, objectModelOnDevice } = await import('./away/objectModelAsk');
+  return !(await lookNeedsObjectModel(definition)) || await objectModelOnDevice();
+}
+
+/** Photos of the project with no result for this look version, or null when that cannot be read (nothing starts). */
+async function photosWithoutLook(project: LibraryProject, methodId: string, contentDigest: string): Promise<ReadonlySet<string> | null> {
+  try {
+    const [{ readProjectMethodCoverage }, { automationJobsDatabase }] = await Promise.all([
+      import('@/lib/automation/project/jobs/projectMethodCoverage'),
+      import('@/lib/automation/project/jobs/database'),
+    ]);
+    const coverage = await readProjectMethodCoverage(project, [{ methodId, contentDigest }], automationJobsDatabase);
+    return new Set(coverage.get(methodId)?.newPhotoIds ?? []);
+  } catch {
+    return null;
+  }
+}
+
+/** The existing Look run entry on the project's photos without the look, after the unattended gate; loaded on first use. */
+export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledRunStartResult> {
   const submit = latestSubmit;
   if (!submit) return 'failed';
   const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
@@ -71,8 +100,15 @@ async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledRunStart
   const saved = await readSavedProjectMethods(entry.projectId);
   const latest = saved?.methods.find(method => method.methodId === entry.methodId)?.versions.at(-1);
   if (!project || !latest || latest.stale) return 'failed';
-  const ids = project.documents.map(ref => ref.id);
-  if (!ids.length) return 'failed';
+  const newIds = await photosWithoutLook(project, entry.methodId, latest.version.contentDigest);
+  if (!newIds) return 'failed';
+  const gate = await unattendedStart({
+    project: projectKey(project), startedBy: 'schedule', identity: await scheduleIdentity(projectKey(project)),
+    targets: project.documents.map(ref => ref.id), newTargets: newIds, modelOnDevice: await lookModelReady(latest.version.definition),
+  });
+  if (!gate.ok) { refusals.set(entry.id, gate.why); return 'failed'; }
+  refusals.delete(entry.id);
+  const ids = gate.targets;
   // Device only: a schedule approves nothing, so a Look that would need a paid or cloud step is not started.
   const outcome = await startProjectMethodRun(entry.projectId, ids.length, async (progress, signal) => {
     const { submission, unreadable } = await projectMethodRunSubmission(project, latest.version, latest.proof, ids, readSource, progress, {
@@ -86,7 +122,20 @@ async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledRunStart
     if (result.status === 'conflict') throw new Error('conflict');
     return { jobId: result.job.id, unreadable };
   });
+  if (outcome?.state === 'submitted') {
+    await bindUnattendedRun({
+      project: projectKey(project), jobId: outcome.jobId, lookMethodId: entry.methodId, lookContentDigest: latest.version.contentDigest,
+      limits: gate.limits, targetCount: ids.length,
+    });
+  }
   return outcome === null ? 'busy' : outcome.state === 'submitted' ? 'started' : 'failed';
+}
+
+/** The row's line for an entry that did not start because of the gate; null otherwise. */
+function refusalLine(entry: ScheduledRun, look: string): string | null {
+  if (entry.state !== 'not-started') return null;
+  const why = refusals.get(entry.id);
+  return why === 'not-turned-on' ? UNATTENDED_COPY.scheduleNotTurnedOn(look) : why === 'nothing-new' ? UNATTENDED_COPY.scheduleNothingNew(look) : null;
 }
 
 function realScheduler(): RunScheduler | null {
@@ -207,6 +256,8 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
   const titleId = useId();
   const subtitleId = useId();
   const reasonId = useId();
+  const scheduleKeyOf = useCallback(() => scheduleIdentity(projectKey(project)), [project]);
+  const tick = useUnattendedTick(projectKey(project), open ? 'schedule' : null, scheduleKeyOf);
 
   useEffect(() => {
     live.current = true;
@@ -313,7 +364,7 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
   const waiting = entries.filter(entry => entry.state === 'waiting').length;
   const canSchedule = looks !== null && looks.length > 0;
   // Why Schedule Run cannot go yet; shown under the field and tied via aria-describedby so the button stays focusable.
-  const blocked = !methodId ? COPY.chooseLook : at === null ? COPY.timeInvalid : null;
+  const blocked = !methodId ? COPY.chooseLook : at === null ? COPY.timeInvalid : tick.on !== true ? UNATTENDED_COPY.scheduleTickFirst : null;
 
   const submit = () => {
     if (!canSchedule || blocked || at === null) return;
@@ -338,11 +389,11 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
     findEnabledLooksLauncher()?.click();
   };
 
+  // No "every photo" fact: a scheduled run takes only photos without the look, as the tick's own line says.
   const detailFacts: readonly DialogFact[] = useMemo(() => [
     { label: COPY.detailLocalLabel, value: COPY.detailLocalValue, tone: 'success' },
     { label: COPY.detailOpenLabel, value: COPY.detailOpenValue, tone: 'muted', glyph: Clock },
-    { label: COPY.detailScopeLabel, value: COPY.detailScopeValue(project.documents.length), tone: 'muted' },
-  ], [project.documents.length]);
+  ], []);
 
   const scheduledSection = (
     <section aria-label={COPY.scheduledHeading} className="space-y-2 border-t border-hairline pt-3">
@@ -364,6 +415,9 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
                       {COPY.state(entry.state)}
                     </span>
                   </div>
+                  {refusalLine(entry, resolvedName) ? (
+                    <p className="mt-0.5 text-[11px] leading-4 text-secondary">{refusalLine(entry, resolvedName)}</p>
+                  ) : null}
                 </div>
                 {entry.state === 'waiting' ? (
                   <button
@@ -493,6 +547,14 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
                 ) : null}
 
                 <div className="flex flex-col gap-1.5">
+                  <UnattendedTick
+                    busy={tick.busy}
+                    failed={tick.failed ?? false}
+                    folderName=""
+                    on={tick.on}
+                    onChange={tick.onChange}
+                    variant="schedule"
+                  />
                   <Checkbox
                     checked={catchUp}
                     label={COPY.catchUp}
