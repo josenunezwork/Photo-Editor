@@ -46,7 +46,8 @@ vi.mock('./askSetProgress', async importOriginal => ({ ...await importOriginal<t
 vi.mock('@/ui/projects/catalogue-flow/useObjectModelDownload', () => ({ useObjectModelDownload: () => null }));
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus', () => ({ GeneralImageConnectionStatus: () => null }));
 vi.mock('./group-engine/GroupEngineCard', () => ({
-  GroupEngineCard: (props: { readonly onApprove: () => void }) => <button type="button" onClick={props.onApprove}>Approve</button>,
+  // The real card passes the photos it drew; this one passes none, so the press is never read as a click event's members.
+  GroupEngineCard: (props: { readonly onApprove: () => void }) => <button type="button" onClick={() => { props.onApprove(); }}>Approve</button>,
 }));
 
 const { AskSetRuntime } = await import('./AskSetRuntime');
