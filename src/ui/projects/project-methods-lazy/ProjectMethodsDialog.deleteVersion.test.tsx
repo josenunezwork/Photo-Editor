@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
@@ -78,4 +78,12 @@ it('still offers Delete, and says so, when the runs could not be read', async ()
   const { dialog, confirm } = await openDelete(Promise.resolve(null));
   await waitFor(() => expect(dialog.textContent).toContain(lookVersionDeleteText(version.definition.name, version.version, null, LOOK_VERSION_FACTS).text));
   expect((confirm as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('shows no What It Has Learned list under the saved looks (the Remembered list on the page replaced it)', async () => {
+  await openDelete(Promise.resolve(null));
+  // The old list loaded lazily: give a lazy import time to land before looking for it.
+  for (let tick = 0; tick < 20; tick++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+  expect(document.querySelector('[data-project-context-learned]')).toBeNull();
+  expect(screen.queryByText('What It Has Learned')).toBeNull();
 });
