@@ -1,0 +1,8 @@
+{
+  "name": "default",
+  "about": "Send 1 (the single Ask fix) and send 2 (the group's first) are fine; send 3 needs a look; send 4 waits 20 seconds; later sends are fine.",
+  "turnCostMicros": 11000,
+  "imageCostMicros": 37000,
+  "sends": ["fine", "fine", "needs-look", { "kind": "slow", "ms": 20000 }],
+  "otherwise": "fine"
+}

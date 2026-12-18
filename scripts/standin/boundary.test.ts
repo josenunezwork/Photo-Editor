@@ -1,0 +1,177 @@
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { createServer } from 'node:net';
+import { dirname, join, relative } from 'node:path';
+import ts from 'typescript';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
+import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { StandinPortBusyError, startStandinEngine, type StandinEngine } from './backend';
+import { loadStandinScenario } from './scenario';
+
+const ROOT = join(import.meta.dirname ?? __dirname, '..', '..');
+const STANDIN = join(ROOT, 'scripts', 'standin');
+const ENTRIES = readdirSync(STANDIN).filter(name => name.endsWith('.ts') && !name.endsWith('.test.ts')).map(name => join(STANDIN, name));
+
+/** Modules that read credentials, launch the keyed engine, or call a model or image provider: never loaded. */
+const FORBIDDEN_FILES: readonly RegExp[] = [
+  /^scripts\/general-image-worker\.ts$/,
+  /^scripts\/engine-launch\.mjs$/,
+  /^scripts\/generalImageWorker\/launcher[A-Za-z]*\.ts$/,
+  /^scripts\/generalImageWorker\/(?:agy|claude|codex)CliProvider\.ts$/,
+  /^scripts\/generalImageWorker\/(?:gemini|openAI|openai)[A-Za-z]*Provider\.ts$/,
+  /^scripts\/generalImageWorker\/codexAppServer[A-Za-z]*\.ts$/,
+  /^scripts\/generalImageWorker\/[A-Za-z]*ImageService\.ts$/,
+  /credential/i,
+  /ai-keys/,
+];
+/**
+ * CLI process and protocol helpers the shipped service itself loads (for constants and request shapes) without
+ * calling them unless it is given a model or authoring transport, which the stand-in never passes. Allowed only when
+ * the service's own graph already holds them, so the stand-in adds none.
+ */
+const SERVICE_CARRIED: readonly RegExp[] = [
+  /^scripts\/generalImageWorker\/(?:agy|claude|codex)Cli[A-Za-z]*\.ts$/,
+  /^scripts\/generalImageWorker\/[A-Za-z]*Provider\.ts$/,
+];
+const FORBIDDEN_PACKAGES: readonly RegExp[] = [/^openai(?:\/|$)/, /^@google\/(?:genai|generative-ai)/, /^@anthropic-ai\//];
+
+function resolveImport(from: string, specifier: string): string | null {
+  const bare = specifier.split('?')[0]!;
+  const base = bare.startsWith('@/') ? join(ROOT, 'src', bare.slice(2))
+    : bare.startsWith('/src/') ? join(ROOT, bare.slice(1))
+    : bare.startsWith('.') ? join(dirname(from), bare) : null;
+  if (base === null) return null;
+  const candidates = [base, base.replace(/\.js$/, '.ts'), `${base}.ts`, `${base}.tsx`, `${base}.mjs`, join(base, 'index.ts'), join(base, 'index.tsx')];
+  return candidates.find(candidate => /\.(?:ts|tsx|mjs|js|json)$/.test(candidate) && existsSync(candidate)) ?? null;
+}
+
+/** The specifiers a module loads at run time: value imports, re-exports, `import()` and `require()`; `import type` is erased. */
+function runtimeSpecifiers(file: string): string[] {
+  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, false, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly && ts.isStringLiteral(node.moduleSpecifier)) found.push(node.moduleSpecifier.text);
+    else if (ts.isExportDeclaration(node) && !node.isTypeOnly && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) found.push(node.moduleSpecifier.text);
+    else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
+      && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0])) found.push(node.arguments[0].text);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+/**
+ * Every module the stand-in can load at run time, and every package it names. An import whose bindings are all
+ * `type` is still followed, so the walk can only over-count.
+ */
+function moduleGraph(entries: readonly string[]): { files: Set<string>; packages: Set<string>; unresolved: string[] } {
+  const files = new Set<string>();
+  const packages = new Set<string>();
+  const unresolved: string[] = [];
+  const queue = [...entries];
+  while (queue.length) {
+    const file = queue.pop()!;
+    if (files.has(file)) continue;
+    files.add(file);
+    if (!/\.(?:ts|tsx|mjs|js)$/.test(file)) continue;
+    for (const specifier of runtimeSpecifiers(file)) {
+      const target = resolveImport(file, specifier);
+      if (target) queue.push(target);
+      else if (specifier.startsWith('.') || specifier.startsWith('@/') || specifier.startsWith('/src/')) unresolved.push(`${relative(ROOT, file)} -> ${specifier}`);
+      else packages.add(specifier);
+    }
+  }
+  return { files, packages, unresolved };
+}
+
+describe('the stand-in engine boundary', () => {
+  it('imports no launcher, credential or provider module, directly or through the service', () => {
+    const graph = moduleGraph(ENTRIES);
+    const files = [...graph.files].map(file => relative(ROOT, file));
+    // The walk reached the real service; a walk that stopped early would pass vacuously.
+    expect(files).toContain('scripts/generalImageWorker/service.ts');
+    expect(files.length).toBeGreaterThan(200);
+    expect(graph.unresolved).toEqual([]);
+    expect(files.filter(file => FORBIDDEN_FILES.some(pattern => pattern.test(file)))).toEqual([]);
+    expect([...graph.packages].filter(name => FORBIDDEN_PACKAGES.some(pattern => pattern.test(name)))).toEqual([]);
+    const carriedByService = new Set([...moduleGraph([join(ROOT, 'scripts', 'generalImageWorker', 'service.ts')]).files].map(file => relative(ROOT, file)));
+    expect(files.filter(file => SERVICE_CARRIED.some(pattern => pattern.test(file)) && !carriedByService.has(file))).toEqual([]);
+  });
+
+  it('would catch the real launcher (the walk is not blind to it)', () => {
+    const relativeFiles = [...moduleGraph([join(ROOT, 'scripts', 'general-image-worker.ts')]).files].map(file => relative(ROOT, file));
+    expect(relativeFiles.filter(file => FORBIDDEN_FILES.some(pattern => pattern.test(file))).length).toBeGreaterThan(3);
+  });
+
+  it('names no outbound request API in its own files', () => {
+    for (const file of ENTRIES) {
+      const text = readFileSync(file, 'utf8');
+      expect(text, relative(ROOT, file)).not.toMatch(/\bfetch\s*\(|node:https|from 'node:http'|XMLHttpRequest|WebSocket|process\.env/);
+    }
+  });
+});
+
+function planTurn(taskId: string) {
+  const size = { width: 32, height: 32 };
+  return {
+    version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, role: 'planner', goal: 'Make it warmer.',
+    assignmentId: `asg-${taskId}`, assignmentAllowanceMicros: 0, assignmentModelAllowanceMicros: 400_000, assignmentTotalAllowanceMicros: 400_000,
+    routingPolicyId: GENERAL_IMAGE_TEST_POLICY.policyId, routing: { route: 'routine', reason: 'routine' },
+    shareEvidence: true, planAllowed: false, imageServicesAllowed: false, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+    previousProgram: null, feedback: '', userDirections: [], journal: [], observations: [], step: 1,
+    requirements: [{ id: 'req-1', text: 'Make it warmer.', status: 'open' }], remainingInspections: 0, remainingExperiments: 8,
+    assets: [{ id: 'source', role: 'source', name: 'Picture', ...size }],
+    layerProgram: { mode: 'plan', refusedRungs: [], scene: {
+      native: size, working: size, backdrop: 'plain', subject: { x: 8, y: 8, width: 16, height: 16 }, tilt: null, corners: [],
+      logoReference: false, upscale: false, generativeEditAvailable: true,
+      parts: [{ pick: 1, id: 'backdrop', kind: 'backdrop', label: 'Backdrop', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, reliable: true }],
+    } },
+    previews: [renderGeneralImagePreviewFromBytes(size.width, size.height, new Uint8Array(size.width * size.height * 4).fill(200), 'source', 'source', GENERAL_IMAGE_OPERATION_PREVIEW_EDGE)],
+  };
+}
+
+describe('the stand-in engine at run time', () => {
+  let engine: StandinEngine | null = null;
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await engine?.close();
+    engine = null;
+  });
+
+  it('never calls fetch while it starts, answers status, plans and fails', async () => {
+    const fetchSpy = vi.fn(() => { throw new Error('The stand-in must not make an outbound request.'); });
+    vi.stubGlobal('fetch', fetchSpy);
+    const origin = 'http://127.0.0.1:5199';
+    for (let attempt = 0; engine === null; attempt += 1) {
+      const port = await new Promise<number>(resolve => {
+        const server = createServer();
+        server.listen(0, '127.0.0.1', () => { const address = server.address(); server.close(() => resolve(typeof address === 'object' && address ? address.port : 0)); });
+      });
+      try {
+        engine = await startStandinEngine({ scenario: loadStandinScenario('two-failures'), origin, port, journalPath: null });
+      } catch (error) {
+        if (!(error instanceof StandinPortBusyError) || attempt > 8) throw error;
+      }
+    }
+    const running = engine;
+    const call = (path: string, body?: unknown) => new Promise<number>((resolve, reject) => {
+      const text = body === undefined ? undefined : JSON.stringify(body);
+      const req = httpRequest({ host: '127.0.0.1', port: running.port, path, method: text ? 'POST' : 'GET',
+        headers: { origin, authorization: `Bearer ${running.service.token}`, ...(text ? { 'content-type': 'application/json' } : {}) } }, response => {
+        response.resume().on('end', () => resolve(response.statusCode ?? 0));
+      });
+      req.on('error', reject);
+      req.end(text);
+    });
+    expect(await call('/v1/status')).toBe(200);
+    expect(await call('/v1/delivery-gate/status')).toBe(200);
+    // Sends 1 and 2 plan, 3 and 4 fail (two-failures); a fifth is planned again. Each reaches the scripted backend.
+    expect(await Promise.all(['a', 'b', 'c', 'd', 'e'].map(id => call('/v1/turn', planTurn(id))))).toEqual([200, 200, 502, 502, 200]);
+    expect(await call('/v1/spend/ledger?assignmentId=asg-a')).toBe(200);
+    expect(running.journal.entries().filter(entry => entry.sent)).toHaveLength(5);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
