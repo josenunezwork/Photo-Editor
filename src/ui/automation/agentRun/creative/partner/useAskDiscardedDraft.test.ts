@@ -114,6 +114,20 @@ describe('useAskDiscardedDraft', () => {
     expect(image.close).toHaveBeenCalledOnce();
   });
 
+  it('releases the slot when another photo opens, even when both photos have no edits (same empty revision key)', () => {
+    const image = mockBitmap();
+    const draft = makeDraft('draft-photo-a', { frame: { image, width: 100, height: 80 }, bitmaps: [] });
+    const { result, rerender } = renderHook(
+      (props: UseAskDiscardedDraftOptions) => useAskDiscardedDraft(props),
+      { initialProps: { active: true, sourceKey: null, documentKey: 'photo-a', requestKey: 1 } as UseAskDiscardedDraftOptions },
+    );
+    act(() => { result.current.discard(draft); });
+    rerender({ active: true, sourceKey: null, documentKey: 'photo-b', requestKey: 1 });
+    expect(result.current.discarded).toBeNull();
+    expect(result.current.bringBack()).toBeNull();
+    expect(image.close).toHaveBeenCalledOnce();
+  });
+
   it('releases the slot and closes its bitmaps when Ask ends (active false or unmount)', () => {
     const firstFrame = mockBitmap();
     const firstOnRelease = vi.fn();

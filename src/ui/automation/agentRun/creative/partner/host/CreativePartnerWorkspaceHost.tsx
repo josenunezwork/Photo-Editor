@@ -1270,7 +1270,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const pickedInput = useRef<Readonly<{ text: string; meta: AskInputMeta }> | null>(null);
   // One discarded draft waits in memory for Bring back until the next request, an edit to the photo, or End Ask.
   const [requestSeq, setRequestSeq] = useState(0);
-  const discardedDraft = useAskDiscardedDraft<AskDiscardedDeviceDraft>({ active, requestKey: requestSeq, sourceKey: undoHistory.undoStack.at(-1) ?? null });
+  const discardedDraft = useAskDiscardedDraft<AskDiscardedDeviceDraft>({ active, requestKey: requestSeq, sourceKey: undoHistory.undoStack.at(-1) ?? null,
+    documentKey: currentDocumentId });
   const recordMessage = (text: string, requestId?: string) => {
     const picked = pickedInput.current && pickedInput.current.text.trim() === text.trim() ? pickedInput.current.meta : null;
     if (picked) pickedInput.current = null;

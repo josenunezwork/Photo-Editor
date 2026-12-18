@@ -30,8 +30,13 @@ export interface AskDiscardedDraft<
 export interface UseAskDiscardedDraftOptions {
   /** Releases the slot when Ask ends (`false`). Defaults to `true`. */
   readonly active?: boolean;
-  /** Releases the slot whenever the open photo identity or revision changes. */
+  /** Releases the slot whenever the open photo's revision changes. */
   readonly sourceKey?: unknown;
+  /**
+   * Releases the slot whenever another photo opens. Kept apart from `sourceKey`: two photos with no edits share an empty
+   * revision key, and without this a draft discarded on one would be brought back onto the other.
+   */
+  readonly documentKey?: unknown;
   /** Releases the slot whenever a new request is sent. */
   readonly requestKey?: unknown;
 }
@@ -84,15 +89,17 @@ export function useAskDiscardedDraft<
   const active = options?.active ?? true;
   const sourceKey = options?.sourceKey;
   const requestKey = options?.requestKey;
+  const documentKey = options?.documentKey;
 
   const [discarded, setDiscarded] = useState<TDraft | null>(null);
   const heldRef = useRef<TDraft | null>(null);
   const mountedRef = useRef(true);
   const activeRef = useRef(active);
   activeRef.current = active;
-  const prevKeysRef = useRef<Readonly<{ sourceKey: unknown; requestKey: unknown }>>({
+  const prevKeysRef = useRef<Readonly<{ sourceKey: unknown; requestKey: unknown; documentKey: unknown }>>({
     sourceKey,
     requestKey,
+    documentKey,
   });
 
   const release = useCallback(() => {
@@ -129,11 +136,12 @@ export function useAskDiscardedDraft<
     const previous = prevKeysRef.current;
     const sourceChanged = !Object.is(previous.sourceKey, sourceKey);
     const requestChanged = !Object.is(previous.requestKey, requestKey);
-    prevKeysRef.current = { sourceKey, requestKey };
-    if (!active || sourceChanged || requestChanged) {
+    const documentChanged = !Object.is(previous.documentKey, documentKey);
+    prevKeysRef.current = { sourceKey, requestKey, documentKey };
+    if (!active || sourceChanged || requestChanged || documentChanged) {
       release();
     }
-  }, [active, sourceKey, requestKey, release]);
+  }, [active, sourceKey, requestKey, documentKey, release]);
 
   useEffect(() => {
     mountedRef.current = true;
