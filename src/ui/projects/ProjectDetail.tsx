@@ -2403,7 +2403,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // behind one line; Show Look reveals it for the rest of this selection.
   const [lookRevealedForSelection, setLookRevealedForSelection] = useState(false);
   useEffect(() => { if (!selectionBarVisible) setLookRevealedForSelection(false); }, [selectionBarVisible]);
-  const lookHiddenForSelection = lookProposalShown && selectionBarVisible && !lookRevealedForSelection;
+  // Only while something is selected: with Select Photos on and nothing chosen (as right after Leave Alone), the strip
+  // shows, so the person sees its count drop at once.
+  const lookHiddenForSelection = lookProposalShown && selection.ids.size > 0 && !lookRevealedForSelection;
   const lookProposalRegionRef = useRef<HTMLDivElement | null>(null);
   const showLookRef = useRef<HTMLButtonElement | null>(null);
   const focusLookOnReveal = useRef(false);

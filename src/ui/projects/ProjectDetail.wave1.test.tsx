@@ -507,6 +507,21 @@ describe('ProjectDetail: photos left out of the look', () => {
     expect(mocks.runIds).toEqual(all.slice(36));
   });
 
+  it('shows the strip again right after Leave Alone, with Select Photos still on and nothing selected', async () => {
+    const all = ids(6);
+    await mount(projectOf(all));
+    await waitFor(() => expect(strip()?.textContent).toBe('Use This Look on All 6'));
+    const user = userEvent.setup();
+    await user.click([...document.querySelectorAll<HTMLButtonElement>('[data-project-detail] button')].find(button => button.textContent === 'Select Photos')!);
+    act(() => selectProjectReviewPhotos(project.id, all.slice(0, 2)));
+    await waitFor(() => expect(line()?.textContent).toContain('2 selected.'));
+    expect(strip()!.closest('[hidden]')).not.toBeNull();
+    fireEvent.click([...line()!.querySelectorAll('button')].find(button => /^Leave Alone/.test(button.textContent ?? ''))!);
+    await waitFor(() => expect(strip()?.textContent).toBe('Use This Look on 4'));
+    await waitFor(() => expect(strip()!.closest('[hidden]')).toBeNull());
+    expect(document.querySelector('[data-project-look-hidden]')).toBeNull();
+  });
+
   it('keeps the choice made before the first run across a reload, until the look is used', async () => {
     const all = ids(6);
     await mount(projectOf(all));
