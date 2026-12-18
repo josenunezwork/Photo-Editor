@@ -321,7 +321,10 @@ export async function readRememberedState(input: {
   const ledgerInput: LedgerInput = { lookMethodId, events: choices, lookOfJob, fixes, now: deps.now() };
   const shownBinding = bindings.get(job.id);
   const resultOf = await readResultOf(deps, project, [job.id], choices);
-  const touches = port.rememberedTouches({ events: choices, bindings: new Map(shownBinding ? [[job.id, shownBinding]] : []), resultOf });
+  // Only active choices: a forgotten one's drafts (put back, or left by Forget Only) no longer carry "Your usual choice".
+  const activeIds = new Set(fixes.filter(fix => fix.state === 'active').map(fix => fix.id));
+  const touches = port.rememberedTouches({ events: choices, bindings: new Map(shownBinding ? [[job.id, shownBinding]] : []), resultOf })
+    .filter(touch => activeIds.has(touch.fixId));
   const active = fixes.flatMap(fix => fix.state === 'active' && fix.scope.kind === 'hold-reason' && fix.scope.lookMethodId === lookMethodId
     && fix.action.kind === 'override' && isOverride(fix.action.override)
     ? [{ fixId: fix.id, reason: fix.scope.reason, override: fix.action.override, usedOn: touches.filter(touch => touch.fixId === fix.id).length }]

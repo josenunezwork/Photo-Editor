@@ -102,6 +102,17 @@ describe('the view', () => {
     expect(state).toEqual(EMPTY_REMEMBERED_STATE);
   });
 
+  it('a forgotten choice\'s drafts carry no remembered mark', async () => {
+    const job = lookRun();
+    const { deps } = await boundWorld(job);
+    const touch = (fixId: string) => ({
+      fixId, jobId: 'job-1', ordinal: 0, refId: 'ref-0', reason: 'source-enlargement-required' as const, override: 'keep-size' as const, seq: 1, now: 'draft' as const,
+    });
+    const ledger = { ...NO_LEDGER, rememberedTouches: () => [touch('fix-a'), touch('fix-gone')] };
+    const state = await readRememberedState({ project, job, jobs: [job] }, deps, ledger);
+    expect(state.touches.map(row => row.fixId)).toEqual(['fix-a']);
+  });
+
   it('is empty for no run', async () => {
     const { deps } = fakeDeps(lookRun());
     expect(await readRememberedState({ project, job: null, jobs: [] }, deps, NO_LEDGER)).toBe(EMPTY_REMEMBERED_STATE);
