@@ -26,6 +26,8 @@ function world(touches: readonly Touch[], options: {
   readonly holdFails?: ReadonlySet<string>;
   readonly moveRefused?: boolean;
   readonly undoThrows?: ReadonlySet<string>;
+  /** Runs whose Holds cannot be saved without pushing out another run's. */
+  readonly noRoom?: ReadonlySet<string>;
 } = {}) {
   const calls: string[] = [];
   const heads = new Map<string, string>();
@@ -74,9 +76,13 @@ function world(touches: readonly Touch[], options: {
     hold(jobId, ordinal, refId) {
       calls.push(`hold:${jobId}:${ordinal}`);
       expect(refOf(jobId, ordinal)).toBe(refId);
-      if (options.holdFails?.has(refId)) return false;
+      if (options.holdFails?.has(refId) || options.noRoom?.has(jobId)) return false;
       holds.set(refId, (holds.get(refId) ?? 0) + 1);
       return true;
+    },
+    holdRoom(jobId) {
+      calls.push(`room:${jobId}`);
+      return !options.noRoom?.has(jobId);
     },
   };
   return { ports, calls, heads, startHeads, beforeKeep, events, undone, holds };
@@ -132,6 +138,20 @@ describe('Forget and Put Back', () => {
     expect(w.heads.get('photo-1')).toBe('kept:photo-1');
     expect(w.events.some(e => e.refId === 'photo-1')).toBe(false);
     expect(w.calls.at(-1)).toBe('move:forgotten:18');
+  });
+
+  it('never undoes a kept photo whose Hold could not be saved without pushing out another run, and counts it as not put back', async () => {
+    const touches = twentyTouches();
+    const w = world(touches, { noRoom: new Set(['run-b']) });
+    const outcome = await forgetRememberedFix({ project: PROJECT, plan: plan(touches), putBack: true }, w.ports);
+    // run-a: 4 kept and 6 drafts go back; run-b: 4 kept stay kept, 6 drafts stay drafts.
+    expect(outcome.putBack).toBe(10);
+    expect(outcome.notPutBack.filter(row => row.now === 'kept').map(row => row.refId)).toEqual(['photo-10', 'photo-11', 'photo-15', 'photo-16']);
+    expect(outcome.notPutBack.filter(row => row.now === 'draft')).toHaveLength(6);
+    expect(outcome.notPutBack.every(row => row.why === 'not-saved')).toBe(true);
+    expect(w.calls.filter(call => call.startsWith('undo:'))).toEqual(['undo:run-a:0,1,5,6']);
+    for (const refId of ['photo-10', 'photo-11', 'photo-15', 'photo-16']) expect(w.heads.get(refId)).toBe(`kept:${refId}`);
+    expect(w.calls.at(-1)).toBe('move:forgotten:10');
   });
 
   it('lists a photo whose Hold could not be saved as not saved and does not count it', async () => {
@@ -261,7 +281,7 @@ describe('Forget on a real record store', () => {
   }
   const touches: Touch[] = [{ fixId: 'fix-1', jobId: 'run-a', ordinal: 0, refId: 'photo-0', now: 'kept' }];
   const ports = (db: ForgetPorts['db']): ForgetPorts => ({
-    db, hold: () => true,
+    db, hold: () => true, holdRoom: () => true,
     undoKept: async (_jobId, ordinals) => ordinals.map(ordinal => ({ ordinal, undone: true, refusal: null, operationId: 'op:photo-0' })),
   });
   const source: LookRunSource = {

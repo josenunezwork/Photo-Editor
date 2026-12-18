@@ -15,7 +15,7 @@ import { photoDeliveryHeadWitness, readProjectDeliveryHeads } from '@/lib/librar
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { withBulkProjectMethodKeepPorts } from '@/ui/projects/project-methods-lazy/projectMethodKeepHost';
-import { setHold } from '@/ui/projects/projectMethodReviewHolds';
+import { addHoldKeepingOthers, holdsHaveRoomFor } from '@/ui/projects/projectMethodReviewHolds';
 
 /**
  * Why a kept photo did not go back, in the three words the screen has; null means it went back. Exhaustive on
@@ -64,7 +64,8 @@ export function forgetPorts(project: LibraryProject, actions: CanvasActions): Fo
         return { ordinal, undone: refusal === null, refusal, operationId: operationIds.get(ordinal) ?? null };
       });
     },
-    hold: (jobId, ordinal, refId) => setHold({ id: project.id, createdAt: project.createdAt }, jobId, ordinal, refId, true),
+    hold: (jobId, ordinal, refId) => addHoldKeepingOthers({ id: project.id, createdAt: project.createdAt }, jobId, ordinal, refId),
+    holdRoom: jobId => holdsHaveRoomFor({ id: project.id, createdAt: project.createdAt }, jobId),
   };
 }
 
