@@ -1,29 +1,40 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { ASK_REFINE_ROW_COPY as REFINE } from '@/ui/automation/agentRun/creative/partner/askRefineRowCopy';
 import { GeneralImageRetry } from './GeneralImageRetry';
-import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
 afterEach(cleanup);
-it('focuses the first chip and sends each exact correction only on a click', () => {
+
+it('is the refine row: every sending chip goes through the one correction, and Try again sends its own words', () => {
   const onCorrection = vi.fn();
   render(<GeneralImageRetry busy={false} onCorrection={onCorrection} />);
-  expect(screen.getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label })).toBe(document.activeElement);
+  const row = screen.getByRole('group', { name: REFINE.group });
+  expect(within(row).getAllByRole('button').map(button => button.textContent)).toEqual([REFINE.reasons.edges.label, REFINE.reasons.colour.label, REFINE.less, REFINE.more, REFINE.tryAgain]);
   expect(onCorrection).not.toHaveBeenCalled();
-  for (const reason of GENERAL_IMAGE_TRY_AGAIN_REASONS) { fireEvent.click(screen.getByRole('button', { name: reason.label })); expect(onCorrection).toHaveBeenLastCalledWith(reason.text); }
+  fireEvent.click(within(row).getByRole('button', { name: REFINE.reasons.edges.label }));
+  expect(onCorrection).toHaveBeenLastCalledWith(REFINE.reasons.edges.text);
+  fireEvent.click(within(row).getByRole('button', { name: REFINE.less }));
+  expect(onCorrection).toHaveBeenLastCalledWith(REFINE.lessText);
+  fireEvent.click(within(row).getByRole('button', { name: REFINE.tryAgain }));
+  expect(onCorrection).toHaveBeenLastCalledWith(COPY.tryAgainWords);
+  expect(onCorrection).toHaveBeenCalledTimes(3);
 });
-it('requires nonempty text and completed composition; busy blocks text and chip submission', () => {
+
+it('shows the canvas-correction hold line and the paid tag when a correction may spend, and none otherwise', () => {
   const onCorrection = vi.fn();
-  const rendered = render(<GeneralImageRetry busy={false} onCorrection={onCorrection} />);
-  const input = screen.getByRole('textbox', { name: COPY.correction });
-  const submit = screen.getByRole('button', { name: COPY.sendCorrection });
-  expect(submit).toHaveProperty('disabled', true);
-  fireEvent.change(input, { target: { value: '  Keep the texture.  ' } });
-  fireEvent.compositionStart(input); fireEvent.submit(input.closest('form')!);
+  const view = render(<GeneralImageRetry busy={false} onCorrection={onCorrection} imageHoldNotice="Holds up to $0.13" />);
+  expect(document.querySelector('[data-general-image-paid-hold="canvas-correction"]')?.textContent).toBe('Holds up to $0.13');
+  expect(document.querySelectorAll('[data-ask-refine-paid="true"]').length).toBeGreaterThan(0);
+  view.rerender(<GeneralImageRetry busy={false} onCorrection={onCorrection} />);
+  expect(document.querySelector('[data-general-image-paid-hold]')).toBeNull();
+  expect(document.querySelector('[data-ask-refine-paid="true"]')).toBeNull();
+});
+
+it('a blocked reason refuses every chip and is said above the row', () => {
+  const onCorrection = vi.fn();
+  render(<GeneralImageRetry busy={false} onCorrection={onCorrection} blockedReason="Spending is paused." />);
+  expect(screen.getByText('Spending is paused.')).toBeTruthy();
+  for (const chip of within(screen.getByRole('group', { name: REFINE.group })).getAllByRole('button')) fireEvent.click(chip);
   expect(onCorrection).not.toHaveBeenCalled();
-  fireEvent.compositionEnd(input); fireEvent.click(submit);
-  expect(onCorrection).toHaveBeenCalledExactlyOnceWith('Keep the texture.');
-  rendered.rerender(<GeneralImageRetry busy onCorrection={onCorrection} />);
-  expect(input).toHaveProperty('readOnly', true);
-  fireEvent.submit(input.closest('form')!); fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label }));
-  expect(onCorrection).toHaveBeenCalledTimes(1);
 });

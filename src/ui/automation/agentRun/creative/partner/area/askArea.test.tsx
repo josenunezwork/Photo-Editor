@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createRef } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -21,6 +21,10 @@ import {
   setAskMarkedArea,
   subscribeAskAreaPendingRequestComplete,
 } from './askAreaState';
+import { preloadAskMarkMenu } from '@/ui/automation/agentRun/creative/partner/area/AskAreaComposerBar';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadAskMarkMenu()]));
 
 let workspace: HTMLElement;
 
@@ -251,8 +255,9 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(resolveActiveAskArea(useEditorStore.getState().document).ignoredDocumentSelection).toBe(true);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
-    // Point at Object gesture marks the hat on one click without writing History
-    fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.pointToolLabel }));
+    // Point (armed by its chord; the composer has no Point button any more) marks the hat on one click without
+    // writing History
+    act(() => setAskAreaToolMode('point'));
     const pointSurface = workspace.querySelector<HTMLElement>('[data-ask-area-surface="point"]')!;
     expect(pointSurface).not.toBeNull();
     fireEvent(pointSurface, new MouseEvent('pointerdown', { button: 0, clientX: 80, clientY: 32, bubbles: true }));
@@ -465,7 +470,8 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     unsubscribe();
   });
 
-  it.each([ASK_AREA_COPY.pointToolLabel, ASK_AREA_COPY.brushToolLabel])('Escape from %s cancels manual marking and returns focus to the canvas', (name) => {
+  // Point is no longer a composer button (the photo answers clicks without arming it); Brush is the one tool left.
+  it.each([ASK_AREA_COPY.brushToolLabel])('Escape from %s cancels manual marking and returns focus to the canvas', (name) => {
     workspace.tabIndex = -1;
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
     const composerRef = createRef<HTMLTextAreaElement>();
@@ -486,7 +492,6 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
   });
 
   it.each([
-    [ASK_AREA_COPY.pointToolLabel, 'Meta+Shift+O Control+Shift+O'],
     [ASK_AREA_COPY.brushToolLabel, 'Meta+Shift+B Control+Shift+B'],
   ])('%s names its chord and takes the Ask hue when on', async (name, keys) => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
@@ -507,7 +512,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     fireEvent.click(control);
   });
 
-  it.each([ASK_AREA_COPY.pointToolLabel, ASK_AREA_COPY.brushToolLabel])(
+  it.each([ASK_AREA_COPY.brushToolLabel])(
     '%s says why it is unavailable while typing, by tooltip and by name, and does not toggle',
     async (label) => {
       useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
@@ -534,11 +539,11 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     fireEvent.click(brush);
     expect(getAskAreaRawState().toolMode).toBe('point');
     fireEvent.blur(brush);
-    // Point is on: no tooltip layer may open on it, or it would take the Escape that cancels marking.
-    const point = screen.getByRole('button', { name: `${ASK_AREA_COPY.pointToolLabel}. ${ASK_AREA_COPY.toolsWaitForFinder}` });
+    // Brush on: no tooltip layer may open on it, or it would take the Escape that cancels marking.
+    act(() => setAskAreaToolMode('brush'));
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
-    fireEvent.focus(point);
-    fireEvent.pointerEnter(point);
+    fireEvent.focus(brush);
+    fireEvent.pointerEnter(brush);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByRole('tooltip')).toBeNull();
   });

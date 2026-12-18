@@ -32,19 +32,16 @@ export const ASK_COPY = Object.freeze({
   starterMayUsePaid: 'May use paid image generation',
   /** Chip title for starters that always use the image service. */
   starterUsesPaid: 'Uses paid image generation',
-  photoEditsOnly: 'I can help with photo edits.',
-  requestNotApplied: (reason: string) => `I didn’t apply that. ${reason} The draft you see is still ready to keep; try another request to change it.`,
-  previousDraftStillReady: 'I couldn’t show the latest change. Your earlier draft is still on the photo and ready to keep.',
+  photoEditsOnly: 'I only edit photos. Try “brighter” or “white background”.',
+  requestNotApplied: (reason: string) => `Not applied: ${reason} Your draft is unchanged.`,
+  previousDraftStillReady: 'Couldn’t show that change. Your earlier draft is still on the photo.',
   discarded: 'Discarded',
   engineDisconnected: 'Connect the optional image engine to try this change.',
   enginePromptForRequest: (request: string) => {
+    // One whole sentence about what Ask cannot do here, then the engine's offer; the request is never quoted back.
     const fallback = describeImageEngineFallback(request);
-    const words = formatEngineRequest(request);
-    const next = 'The image engine will take a few minutes, and nothing is sent until you choose.';
-    if (fallback) return `${words ? `“${words}”. ` : ''}${fallback} ${next}`;
-    return words
-      ? `The optional image engine can try “${words}”. ${next}`
-      : `The optional image engine can try this change. ${next}`;
+    const next = 'The image engine can try it in a few minutes, and nothing is sent until you choose.';
+    return fallback ? `${fallback} ${next}` : `Ask can’t make this change on this device. ${next}`;
   },
   engineOneLineLink: (request: string) => {
     const words = formatEngineRequest(request);
@@ -52,10 +49,11 @@ export const ASK_COPY = Object.freeze({
       ? `Try “${words}” with the image engine…`
       : 'Try this with the image engine…';
   },
-  connectEngine: 'Set Up Image Engine… (needs Docker)',
+  /** The one way to turn the engine on from a reply; the engine door says what it needs (Docker). */
+  connectEngine: 'Turn On Image Engine…',
   onDeviceVersion: (draft: string | null) => draft ? `On-device version: ${draft.charAt(0).toLowerCase()}${draft.slice(1)}` : 'This is the on-device version.',
-  onDeviceVersionUnavailable: 'I couldn’t make an on-device version of this photo, so nothing changed. The image engine can make this change.',
-  onDeviceVersionUnavailableNoEngine: 'I couldn’t make an on-device version of this photo, so nothing changed.',
+  onDeviceVersionUnavailable: 'Couldn’t do that on this photo. Nothing changed.',
+  onDeviceVersionUnavailableNoEngine: 'Couldn’t do that on this photo. Nothing changed.',
   extended: 'Extended on this device: the new space is filled from the photo’s own edges. Undo takes it back.',
   extendUnavailable: 'Ask could not extend this photo here. Canvas Size can enlarge it by hand.',
   clickSpot: 'Click each spot you want to heal, then choose Keep.',
@@ -221,7 +219,9 @@ export const ASK_COPY = Object.freeze({
   draftBar: 'Draft on your photo', before: 'Before', holdBefore: 'Hold to See Before', discard: 'Discard', checking: 'Checking…',
   keys: 'Keys',
   beforeHeld: 'Showing the photo before this draft. Release to keep it.', beforeShown: 'The photo before this draft',
-  replyUndone: 'Undone. The photo is back to how it was.',
+  replyUndone: 'Undone.',
+  /** Shown once, on the first Keep of a session (wave 2 wires it). */
+  keptInThisTab: 'Kept in this tab. Export to save a file.',
   // MAGIC1 A2: strength on the bar, and the likely next words after a draft.
   strength: 'Strength', strengthDown: 'Less Strength', strengthUp: 'More Strength',
   strengthOf: (look: string) => `Strength: ${look}`,

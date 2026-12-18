@@ -10,6 +10,8 @@ import type { CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentBriefV1, CreativeAssignmentClauseV1, CreativeAssignmentGraphV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, applyCreativeAssignmentOperationValuesV1, canDraftCreativeAssignmentInRegionV1, creativeAssignmentSubmittedClauseIdsV1, interpretCreativeAssignmentLocallyV1, interpretCreativeAssignmentForModelV1, readCreativeAssignmentTargetPartV1 } from './intentCompiler';
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from './capabilityRelease';
+import { interpretSubjectBackgroundRequestV1, readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
+import { issueSubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
 
 function request(text: string): CreativeAssignmentStageRequestV1 & { text: string } {
   return { attempt: creativeAssignmentAttemptFixtureV1(), brief: { ...creativeAssignmentBriefFixtureV1(), originalText: text, clauses: [] },
@@ -463,4 +465,49 @@ describe('part-targeted regional phrasings and follow-ups', () => {
     expect(canDraftCreativeAssignmentInRegionV1('keep the skin unchanged')).toBe(false);
     expect(canDraftCreativeAssignmentInRegionV1('her dress bluer')).toBe(false);
   });
+});
+
+// say-yes: the walk's ordinary requests each reach a draft with nothing for the person to confirm first.
+describe('ordinary shop requests draft at once', () => {
+  const sized = (text: string, subjectBounds: { x: number; y: number; width: number; height: number } | null) => {
+    const input = request(text);
+    return { ...input, attempt: { ...input.attempt, source: { ...input.attempt.source, width: 1200, height: 900 } }, subjectBounds };
+  };
+  it.each(['crop to the product', 'tighten on the product', 'square crop around the product'])(
+    '%s compiles to one executable crop on the product', text => {
+      const result = interpret(sized(text, { x: 400, y: 200, width: 300, height: 400 }));
+      expect(result.graph.operations.map(op => op.kind)).toEqual(['crop']);
+      expect(result.brief.clauses.map(clause => clause.support)).toEqual(['executable']);
+      const crop = result.graph.operations[0]!;
+      if (crop.kind !== 'crop') throw new Error('crop');
+      // The product stays whole inside the kept frame.
+      expect(crop.leftPixels).toBeLessThanOrEqual(400);
+      expect(1200 - crop.rightPixels).toBeGreaterThanOrEqual(700);
+      expect(crop.topPixels).toBeLessThanOrEqual(200);
+      expect(900 - crop.bottomPixels).toBeGreaterThanOrEqual(600);
+    },
+  );
+  it('centre the product is the project look\'s product framing, read for the subject matte with no question', () => {
+    expect(readSubjectBackgroundRequest('centre the product', 'local')).toEqual([
+      { target: 'subject', operations: [{ kind: 'frame-subject', marginPermille: 75, square: 0 }] },
+    ]);
+  });
+  it('crops in from the centre when the product could not be measured, still as a draft', () => {
+    const result = interpret(sized('crop to the product', null));
+    expect(result.graph.operations.map(op => op.kind)).toEqual(['crop']);
+    expect(result.brief.clauses.map(clause => clause.support)).toEqual(['executable']);
+  });
+  it.each(['remove the background', 'make the background white', 'blur the background'])(
+    '%s compiles to an executable background draft with no area question left', text => {
+      const attempt = creativeAssignmentAttemptFixtureV1(), region = creativeAssignmentRegionFixtureV1();
+      const result = interpretSubjectBackgroundRequestV1({ attempt, brief: { ...creativeAssignmentBriefFixtureV1(), clauses: [] },
+        graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null },
+        currentDraft: null, scope: { kind: 'whole-photo' }, text,
+        subjectBackgroundCapability: issueSubjectBackgroundCapabilityV1(attempt, [region])! }, [{ target: 'background', region }]);
+      expect(result.code).toBe('interpreted');
+      if (result.code !== 'interpreted') return;
+      expect(result.graph.operations).toHaveLength(1);
+      expect(result.brief.clauses.map(clause => clause.support)).toEqual(['executable']);
+    },
+  );
 });

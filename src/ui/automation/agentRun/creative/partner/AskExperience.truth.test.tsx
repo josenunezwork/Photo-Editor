@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
-import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetReviewCopy';
 import { ASK_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY } from './askCopy';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { clearAskMarkedArea, resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
+import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadAskOpenSurfaces(), preloadEngineDoorBody()]));
 
 const request = { id: 'first', role: 'user' as const, text: 'make the background white' };
 const photo = { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn() };
@@ -17,6 +22,16 @@ function input(view: AskExperienceProps['view']): AskExperienceProps {
 }
 afterEach(() => { cleanup(); document.getElementById('canvas-workspace')?.remove(); });
 
+
+/**
+ * The checked fixture with its draft trimmed to one operation: a draft of two or more is named by its parts on the bar
+ * (askDraftParts), so the naming these tests are about (description, request words) shows on a one-operation draft.
+ */
+async function singleOperationDraftFixture(): Promise<Awaited<ReturnType<typeof creativeAssignmentCheckedViewFixtureV1>>> {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const draft = checked.currentDraft!;
+  return { ...checked, currentDraft: { ...draft, graph: { ...draft.graph, operations: draft.graph.operations.slice(0, 1) } } };
+}
 it('hands keyboard focus back to the composer when Keep or Undo replaces its button', async () => {
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
   const checked = await creativeAssignmentCheckedViewFixtureV1();
@@ -33,7 +48,7 @@ it('hands keyboard focus back to the composer when Keep or Undo replaces its but
     decision: null, presentation: 'live-document' as const, publication: 'committed' as const };
   const onUndo = vi.fn();
   mounted.rerender(<AskExperience {...props} view={kept} keptUndo={{ available: true, undone: false, onUndo }} />);
-  const undo = screen.getByRole('button', { name: ASK_COPY.undoKeep });
+  const undo = screen.getAllByRole('button', { name: ASK_COPY.undoKeep }).find(button => button.dataset['askKeptUndo'] === 'true')!;
   undo.focus();
   fireEvent.click(undo, { detail: 0 });
   expect(document.activeElement).toBe(composer);
@@ -42,7 +57,7 @@ it('hands keyboard focus back to the composer when Keep or Undo replaces its but
 
 it.each(['capacity', 'unsupported'] as const)('keeps the successful draft description after %s and gives the new request its own retained reply', async refusal => {
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
-  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const checked = await singleOperationDraftFixture();
   const description = 'The successful draft';
   const view = { ...checked, reply: { kind: 'draft' as const, text: description, parts: [] } };
   const onReply = vi.fn();
@@ -87,7 +102,7 @@ it.each([
 ] as const)('hands off “%s” without taking ownership of the previous draft', async (text, target, refusal, describeFailure) => {
   const offerEngine = true;
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
-  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const checked = await singleOperationDraftFixture();
   const description = 'Sharper, +90 %';
   const initial = { ...checked, reply: { kind: 'draft' as const, text: description, parts: [] } };
   const priorRequest = { ...request, text: 'make it sharper', replyDrafted: true, reply: description };
@@ -134,7 +149,7 @@ it.each([
     decision: null, presentation: 'live-document' as const, publication: 'committed' as const };
   mounted.rerender(<AskExperience {...props} view={kept} messages={[priorRequest, failedRequest]}
     keptUndo={{ available: true, undone: false, onUndo }} />);
-  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
+  fireEvent.click(screen.getAllByRole('button', { name: ASK_COPY.undoKeep }).find(button => button.dataset['askKeptUndo'] === 'true')!);
   expect(onUndo).toHaveBeenCalledOnce();
 
   mounted.rerender(<AskExperience {...props} view={{ ...initial, brief: failure.brief, viewRevision: failure.viewRevision + 1 }}
@@ -170,7 +185,7 @@ it.each([
 
 it('names a draft Ask has not described yet with the words that asked for it, never with a later failed request', async () => {
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
-  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const checked = await singleOperationDraftFixture();
   const name = () => document.querySelector('[data-ask-full-draft-name]')?.textContent;
   const mounted = render(<AskExperience {...input({ ...checked, reply: null })} />);
   expect(name()).toBe(request.text);
@@ -187,7 +202,7 @@ it('names a draft Ask has not described yet with the words that asked for it, ne
 
 it('says a hint about the draft in view verbatim and keeps the not-applied line for a refusal with no hint', async () => {
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
-  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const checked = await singleOperationDraftFixture();
   const description = 'The successful draft';
   const view = { ...checked, reply: { kind: 'draft' as const, text: description, parts: [] } };
   const mounted = render(<AskExperience {...input(view)} />);

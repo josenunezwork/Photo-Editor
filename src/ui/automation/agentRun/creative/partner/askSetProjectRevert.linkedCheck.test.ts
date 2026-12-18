@@ -17,7 +17,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import * as saveProjectEditMod from '@/ui/projects/saveProjectEdit';
-import { ASK_SET_REVIEW_COPY as REVIEW } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as REVIEW } from './askSetReviewCopy';
 import {
   ASK_SET_REVERT_LINK_CHANGED_NOTE,
   askSetLinkedRevertCheckCount,

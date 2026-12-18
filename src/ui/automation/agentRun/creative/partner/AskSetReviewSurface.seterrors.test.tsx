@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it, vi } from 'vitest';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
-import { ASK_SET_REVIEW_COPY as COPY, askSetEngineWords } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as COPY, askSetEngineWords } from './askSetReviewCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
 
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus', () => ({

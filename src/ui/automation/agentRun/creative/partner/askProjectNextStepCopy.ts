@@ -12,6 +12,16 @@ export function askProjectHoldPhrase(reason: ContextHoldReason): string | null {
 
 export const ASK_PROJECT_NEXT_STEP_COPY = {
   backToReview: 'Back to Review',
+  /** Quiet way back to the project's grid under a kept photo; the run's results are on the grid, not in Review. */
+  backToProject: 'Back to project',
+  /**
+   * The offer's own button: the kept request, drafted on the `count` other photos held for the same reason. An
+   * engine repeat sends each photo and may cost money, so its label says the image engine will do it.
+   */
+  repeat(count: number, phrase: string | null, engine: boolean): string {
+    const photos = count === 1 ? 'the other photo' : `the other ${count}`;
+    return `Try the same on ${photos} held for ${phrase ?? 'the same reason'}${engine ? ' with the image engine' : ''}`;
+  },
   /** Beside Back to Review when a held photo arrives from Review's Fix > Ask; `reason` is `askHeldPhotoAnswer`'s phrase. */
   heldInReview(reason: string): string {
     return `Held in Review: ${reason}`;

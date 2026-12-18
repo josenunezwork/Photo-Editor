@@ -2,7 +2,7 @@
 import { TooltipProvider } from '@/ui/primitives';
 import { act, cleanup, fireEvent, render as renderUnwrapped, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Size = { width: number; height: number } | null;
 const reads = vi.hoisted(() => ({ pending: [] as Array<(size: { width: number; height: number } | null) => void>, calls: 0 }));
@@ -21,6 +21,10 @@ vi.mock('./askReferenceAttachmentState', async importOriginal => {
 import { ASK_HELD_SEND_MS, AskComposer, type AskComposerProps } from './AskComposer';
 import { ASK_COPY } from './askCopy';
 import { ASK_REFERENCE_ATTACHMENT_COPY, peekAskReference, resetAskReferenceAttachmentState } from './askReferenceAttachmentState';
+import { preloadAskReferenceSurfaces } from '@/ui/automation/agentRun/creative/partner/AskComposer';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadAskReferenceSurfaces()]));
 
 function render(element: ReactElement) { return renderUnwrapped(element, { wrapper: TooltipProvider }); }
 

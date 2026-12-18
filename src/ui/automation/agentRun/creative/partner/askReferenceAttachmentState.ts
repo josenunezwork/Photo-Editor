@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { useEditorStore } from '@/state/editorStore';
+import { ASK_REFERENCE_DROP_COPY } from './askReferenceDropCopy';
 
 /**
  * One local logo or reference image attached in Ask's composer for the open photo.
@@ -39,10 +40,30 @@ export const ASK_REFERENCE_UNUSED_AFTER_MS = 2500;
 /** The engine refuses larger reference files, so the composer refuses them before showing them as attached. */
 export const ASK_REFERENCE_ATTACHMENT_MAX_BYTES = 32 * 1024 * 1024;
 
+/** What the person said the attached image is for, by one tap beside the pill. */
+export type AskReferenceUse = keyof typeof ASK_REFERENCE_DROP_COPY.uses;
+export const ASK_REFERENCE_USES: readonly AskReferenceUse[] = Object.freeze(['match-look', 'background', 'insert']);
+
+/**
+ * Where Send would take the words in the box right now, as the host reads it for its route line: `engine` when the
+ * image engine would answer (and so take the attached image), `device` when Ask answers here, null when not known.
+ */
+export type AskReferenceRoute = 'engine' | 'device' | null;
+
+/**
+ * The pill's second line. It is said only for a route the host has read; an unknown route says nothing rather than
+ * promise the image stays here, because the engine may still take it after the person's own Start.
+ */
+export function askReferenceRouteLine(route: AskReferenceRoute | undefined): string | null {
+  if (route === 'engine') return ASK_REFERENCE_DROP_COPY.sent;
+  if (route === 'device') return ASK_REFERENCE_DROP_COPY.stays;
+  return null;
+}
+
 type Slot<T> = Readonly<{ documentId: string } & T> | null;
 
 interface AskReferenceAttachmentRawState {
-  readonly staged: Slot<{ attachment: AskReferenceAttachment; unused?: boolean }>;
+  readonly staged: Slot<{ attachment: AskReferenceAttachment; unused?: boolean; use?: AskReferenceUse }>;
   readonly submitted: Slot<{ attachment: AskReferenceAttachment; words: string }>;
 }
 
@@ -52,6 +73,8 @@ const listeners = new Set<() => void>();
 let unsubscribeDocument: (() => void) | null = null;
 let watchedDocumentId: string | null = null;
 let unusedTimer: ReturnType<typeof setTimeout> | null = null;
+// Bumped by every stage or removal, so a file still being read for a drop never lands over a newer choice.
+let attachSequence = 0;
 
 function stopUnusedTimer(): void {
   if (unusedTimer !== null) clearTimeout(unusedTimer);
@@ -99,12 +122,14 @@ function getState(): AskReferenceAttachmentRawState {
 /** Attaches one image for this document; a second one replaces the first, and an unsent earlier hand-off is dropped. */
 export function stageAskReference(documentId: string, attachment: AskReferenceAttachment): void {
   if (!documentId) return;
+  attachSequence += 1;
   watchDocument();
   write({ staged: Object.freeze({ documentId, attachment: Object.freeze({ ...attachment }) }), submitted: null });
 }
 
 /** Removes the attachment for one document, or every attachment when no document is named. */
 export function clearAskReference(documentId?: string | null): void {
+  attachSequence += 1;
   if (documentId === undefined) { write(EMPTY); return; }
   write({
     staged: state.staged?.documentId === documentId ? null : state.staged,
@@ -123,7 +148,7 @@ export function handoffAskReferenceOnSubmit(documentId: string | null, words: st
   const staged = documentId !== null && state.staged?.documentId === documentId ? state.staged : null;
   if (!staged) { write({ staged: state.staged, submitted: null }); return; }
   const submitted = Object.freeze({ documentId: staged.documentId, attachment: staged.attachment, words });
-  write({ staged: staged.unused ? Object.freeze({ documentId: staged.documentId, attachment: staged.attachment }) : staged, submitted });
+  write({ staged: staged.unused ? Object.freeze({ documentId: staged.documentId, attachment: staged.attachment, use: staged.use }) : staged, submitted });
   unusedTimer = setTimeout(() => {
     unusedTimer = null;
     const current = state.staged;
@@ -161,6 +186,66 @@ export function useStagedAskReference(documentId: string | null): AskReferenceAt
 export function useAskReferenceUnused(documentId: string | null): boolean {
   const raw = useSyncExternalStore(subscribe, getState, getState);
   return documentId !== null && raw.staged?.documentId === documentId && raw.staged.unused === true;
+}
+
+/** The use last chosen for the attached image of this document, or null. */
+export function useAskReferenceUse(documentId: string | null): AskReferenceUse | null {
+  const raw = useSyncExternalStore(subscribe, getState, getState);
+  return documentId !== null && raw.staged?.documentId === documentId ? raw.staged.use ?? null : null;
+}
+
+const USE_SENTENCES: readonly string[] = ASK_REFERENCE_USES.map(use => ASK_REFERENCE_DROP_COPY.uses[use].sentence);
+
+/**
+ * The box's words after choosing a use. An empty box, or one holding only another use's sentence, becomes this use's
+ * sentence; words the person wrote themselves are kept and the sentence follows them.
+ */
+export function askReferenceUseText(use: AskReferenceUse, current: string): string {
+  const sentence = ASK_REFERENCE_DROP_COPY.uses[use].sentence;
+  const own = current.trim();
+  if (own.length === 0 || USE_SENTENCES.includes(own)) return sentence;
+  return `${own}${/[.!?]$/.test(own) ? '' : '.'} ${sentence}`;
+}
+
+/**
+ * One tap on a use: remembers it on the attached image and writes its sentence into the box through `setText`, then
+ * puts the caret at the end of `field` once the box has re-rendered. It never sends and never hands the image over:
+ * the person's own Send does that. Returns false, writing nothing, when no image is attached for this document.
+ */
+export function chooseAskReferenceUse(documentId: string | null, use: AskReferenceUse, current: string, setText: (text: string) => void,
+  field?: HTMLTextAreaElement | null): boolean {
+  const staged = state.staged;
+  if (documentId === null || staged?.documentId !== documentId) return false;
+  if (staged.use !== use) write({ staged: Object.freeze({ ...staged, use }), submitted: state.submitted });
+  const text = askReferenceUseText(use, current);
+  setText(text);
+  if (field) {
+    const place = () => {
+      if (!field.isConnected) return;
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(field.value.length, field.value.length);
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(place); else place();
+  }
+  return true;
+}
+
+export type AskReferenceAttachOutcome = 'staged' | 'unreadable' | 'too-large' | 'superseded';
+
+/**
+ * Attaches a file handed over outside the composer (a drop on Ask's panel or on "Show Ask" over the photo). The size
+ * is read on the device first; a stage, a removal or another open photo in the meantime wins, and the file is dropped.
+ */
+export async function attachAskReferenceFile(documentId: string, file: File): Promise<AskReferenceAttachOutcome> {
+  const sequence = ++attachSequence;
+  if (file.size > ASK_REFERENCE_ATTACHMENT_MAX_BYTES) return 'too-large';
+  const size = await readAskReferenceImageDimensions(file).catch(() => null);
+  const open = useEditorStore.getState().document?.id ?? null;
+  if (sequence !== attachSequence || (open !== null && open !== documentId)) return 'superseded';
+  if (!size) return 'unreadable';
+  const name = file.name || 'image';
+  stageAskReference(documentId, { file, name, width: size.width, height: size.height });
+  return 'staged';
 }
 
 /** Test cleanup: forgets every attachment and stops watching the open document. */

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { askKeyTitle } from '@/lib/shell/askKeys';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
@@ -18,6 +18,28 @@ export type AskStopControlProps = Readonly<{
 }>;
 
 /**
+ * The once-only press behind every Stop: the first press calls `onStop` and locks; later presses do nothing. The
+ * lock holds until the owner unmounts, or until `live` goes false (a Stop that shares its button with another
+ * action, as the composer's send button does, is released that way for the next turn).
+ */
+export function useAskStopOnce(onStop: (() => void) | null, live = true): { readonly locked: boolean; readonly press: () => void } {
+  const [locked, setLocked] = useState(false);
+  const firedRef = useRef(false);
+  useEffect(() => {
+    if (live) return;
+    firedRef.current = false;
+    setLocked(false);
+  }, [live]);
+  const press = () => {
+    if (!onStop || firedRef.current) return;
+    firedRef.current = true;
+    onStop();
+    setLocked(true);
+  };
+  return { locked: live && locked, press };
+}
+
+/**
  * One Stop for the rail, the strip and (later) the thread. The press calls `onStop` once, then the
  * control stays locked and says it is stopping until its parent unmounts it: a second press must
  * never send a second stop, and a parent that keeps it mounted has not stopped yet. It uses
@@ -25,14 +47,7 @@ export type AskStopControlProps = Readonly<{
  */
 export function AskStopControl({ onStop, label, stoppingLabel, compact = false, keyHint = false }: AskStopControlProps) {
   const reduced = usePrefersReducedMotion();
-  const [locked, setLocked] = useState(false);
-  const firedRef = useRef(false);
-  const press = () => {
-    if (firedRef.current) return;
-    firedRef.current = true;
-    onStop();
-    setLocked(true);
-  };
+  const { locked, press } = useAskStopOnce(onStop);
   const animate = locked && !reduced;
   const ease = { transitionTimingFunction: 'var(--ease-out)' } as const;
   return <button type="button" data-ask-stop="true" aria-disabled={locked || undefined} onClick={press}

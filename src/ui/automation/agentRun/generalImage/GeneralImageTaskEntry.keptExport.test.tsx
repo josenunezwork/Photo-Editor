@@ -7,7 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { GeneralImageTaskEntry } from './GeneralImageTaskEntry';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
-import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
+import { ENGINE_DOOR_COPY } from './engineDoorCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 
 const connection = vi.hoisted(() => ({ phase: 'checking', worker: null }));
@@ -42,7 +42,7 @@ type ExportProps = Partial<Pick<Parameters<typeof GeneralImageTaskEntry>[0], 'on
 async function finish(outcome: 'keep' | 'discard', props: ExportProps) {
   useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') });
   render(<section data-creative-partner-host="true"><div data-ask-conversation-scroll="true" /><div data-ask-engine-receipt="true" /><textarea data-ask-composer="true" aria-label="Ask" /><GeneralImageTaskEntry {...base} {...props} /></section>);
-  if (!props.openRequest) fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.enterAddress }));
+  if (!props.openRequest) fireEvent.click(screen.getByRole('button', { name: ENGINE_DOOR_COPY.entry }));
   fireEvent.click(await screen.findByRole('button', { name: outcome }));
   await waitFor(() => expect(document.querySelector('[data-general-image-completion]')).not.toBeNull());
   return document.querySelector<HTMLElement>('[data-general-image-completion]')!;

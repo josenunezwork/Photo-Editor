@@ -130,12 +130,10 @@ describe('the status word and the key hint', () => {
     expect(animate.mock.calls.some(call => (call[1] as KeyframeAnimationOptions).duration === 160)).toBe(true);
   });
 
-  it('keeps the key hint out of hit-testing and the accessibility tree at rest', () => {
+  it('has no floating key line: each control names its key in its own shortcut', () => {
     render(<AskDraftBar {...props()} />);
-    const hint = host.querySelector<HTMLElement>('[data-ask-draft-keys="true"]')!;
-    expect(hint.getAttribute('aria-hidden')).toBe('true');
-    expect(hint.className).toContain('invisible');
-    expect(hint.className).toContain('pointer-events-none');
-    expect(hint.className).toContain('group-focus-within/askbar:visible');
+    expect(host.querySelector('[data-ask-draft-keys]')).toBeNull();
+    const keys = [...host.querySelectorAll('[data-ask-draft-bar] button')].map(button => button.getAttribute('aria-keyshortcuts'));
+    expect(keys).toEqual(['H', 'Escape', 'K']);
   });
 });

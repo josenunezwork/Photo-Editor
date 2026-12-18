@@ -16,6 +16,10 @@ export interface StoredAskPhotoMessage {
   readonly text: string;
   readonly reply?: string;
   readonly savedPhotos?: readonly StoredAskSavedPhoto[];
+  /** Display only: a request the person picked from a chip rather than typed. Absent (every older thread) reads as typed. */
+  readonly via?: 'typed' | 'picked';
+  /** Display only: the picked chip's label. */
+  readonly label?: string;
 }
 
 // The project thread also uses localStorage. This separate key bounds photo words without evicting any other data.
@@ -30,6 +34,7 @@ function words(messages: readonly StoredAskPhotoMessage[]): readonly StoredAskPh
     id: message.id.slice(0, 160), role: message.role, text: message.text.slice(0, 8000),
     ...(message.savedPhotos ? { savedPhotos: storedAskSavedPhotos(message.savedPhotos) } : {}),
     ...(message.reply === undefined ? {} : { reply: message.reply.slice(0, 8000) }),
+    ...(message.via === 'picked' ? { via: 'picked' as const, ...(typeof message.label === 'string' ? { label: message.label.slice(0, 160) } : {}) } : {}),
   }));
 }
 function readTranscripts(): PhotoTranscript[] {
@@ -41,7 +46,9 @@ function readTranscripts(): PhotoTranscript[] {
     if (!isRecord(entry) || typeof entry.key !== 'string' || !Array.isArray(entry.messages)
       || entry.messages.length > ASK_PHOTO_MESSAGE_LIMIT || !entry.messages.every(message => isRecord(message)
         && typeof message.id === 'string' && (message.role === 'user' || message.role === 'assistant')
-        && typeof message.text === 'string' && (message.savedPhotos === undefined || isStoredAskSavedPhotos(message.savedPhotos)) && (message.reply === undefined || typeof message.reply === 'string'))) return [];
+        && typeof message.text === 'string' && (message.savedPhotos === undefined || isStoredAskSavedPhotos(message.savedPhotos)) && (message.reply === undefined || typeof message.reply === 'string')
+        && (message.via === undefined || message.via === 'typed' || message.via === 'picked')
+        && (message.label === undefined || typeof message.label === 'string'))) return [];
     return [{ key: entry.key, messages: words(entry.messages as readonly StoredAskPhotoMessage[]) }];
   });
 }

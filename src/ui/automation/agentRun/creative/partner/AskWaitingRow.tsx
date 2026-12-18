@@ -1,0 +1,27 @@
+import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
+import { ASK_STEP_COPY } from './askStepCopy';
+
+/** A pointer arrow on the 16-unit family grid, 1.25 screen px at 14 px. */
+const POINTER = 'M4.25 2.75V12.5L6.9 10.1L8.7 13.75L10.3 12.95L8.55 9.4H12Z';
+
+export interface AskWaitingRowProps {
+  /** What the person is asked to do on the photo, as a plain sentence; the cursor tag on the photo says the same. */
+  readonly sentence: string;
+  /** The same action as Esc. */
+  readonly onCancel: () => void;
+}
+
+/**
+ * The live turn while a request waits for the person to point at the photo: a prompt in the reply's seat, not
+ * something Ask said. It is never recorded as the turn's reply and nothing is offered under it.
+ */
+export function AskWaitingRow({ sentence, onCancel }: AskWaitingRowProps) {
+  return <div data-ask-waiting="true" data-ask-thread-row="waiting" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1">
+    <p className="flex min-w-0 items-start gap-1.5 text-[13px] leading-5 text-primary">
+      <svg data-ask-waiting-mark="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 14}
+        strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="mt-[3px] shrink-0 text-ask"><path d={POINTER} /></svg>
+      <span className="min-w-0 break-words">{sentence}</span>
+    </p>
+    <button type="button" data-ask-waiting-cancel="true" aria-keyshortcuts="Escape" className={ASK_QUIET_ACTION_CLASS} onClick={onCancel}>{ASK_STEP_COPY.cancel}</button>
+  </div>;
+}

@@ -25,7 +25,7 @@ export const ASK_AREA_COPY = Object.freeze({
   cancelPendingDrag: 'Cancel',
   findingObject: 'Finding object…',
   /** The object selector's one-time download (about 97 MB); the canvas draws the same percentage round the click. */
-  selectorDownload: (percent: number) => `Preparing Point (once) · ${percent}%`,
+  selectorDownload: (percent: number) => `Finding what you clicked (first time only) · ${percent}%`,
   selectorDownloadLabel: 'Object finder download',
   selectorCancelTooltip: 'Stop the download and use the quick pick',
   /** Said on the marking surface while it has keyboard focus, and as its accessible name. */
@@ -40,4 +40,20 @@ export const ASK_AREA_COPY = Object.freeze({
   pickUnclear: 'I couldn’t find a clear subject. Click it again or use Brush.',
   /** A one-click subject confirmation that found no clean edge never applies the rough disc. */
   subjectNotSeparated: 'I couldn’t separate that subject cleanly; try marking it with Brush',
+  /** The mark's menu on the photo (askAreaMenu.ts). */
+  menuLabel: 'Change this area',
+  menuRemove: 'Remove',
+  menuRecolor: 'Recolor…',
+  menuBrighter: 'Brighter',
+  menuMore: 'More',
+  menuMoreLabel: 'More changes for this area',
+  menuMarkLess: 'Mark less',
+  menuMarkLessTooltip: 'This covers most of the photo. Brush away what should stay as it is.',
+  menuPickLayer: 'Pick Layer…',
+  menuPaid: 'Paid',
+  menuPaidTooltip: 'May use paid image generation',
+  menuBrushAdd: 'Brush to add to the mark',
+  menuBrushTakeAway: 'Brush to take away from the mark',
+  /** The one line inside the tag while its brush is on. */
+  menuBrushHint: '[ ] size · Esc done',
 });

@@ -23,7 +23,8 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import * as saveProjectEditMod from '@/ui/projects/saveProjectEdit';
-import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as REVIEW } from './askSetCopy';
+import { ASK_SET_COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as REVIEW } from './askSetReviewCopy';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
 import { useAskSetController } from './useAskSetController';
 

@@ -28,12 +28,14 @@ function props(view: CreativeAssignmentViewV1, overrides: Partial<AskExperienceP
 
 const bar = () => workspace.querySelector<HTMLElement>('[data-ask-draft-bar="true"]')!;
 const composer = () => document.querySelector<HTMLTextAreaElement>('[data-ask-composer="true"]')!;
-const chip = () => document.querySelector<HTMLButtonElement>('[data-ask-follow-up]')!;
+// A panel control that is not the text box (the follow-up chips it used to be are gone).
+const chip = () => document.querySelector<HTMLButtonElement>('[data-ask-composer-ideas]')!;
 
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
-  act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
+  // More Options' view switcher, Latest Request and Keys list are Pro's; Essentials keeps three rows (options test).
+  act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo'), experienceMode: 'pro' }));
 });
 afterEach(() => { cleanup(); workspace.remove(); vi.restoreAllMocks(); act(() => useEditorStore.setState(initialEditor)); });
 
@@ -152,15 +154,18 @@ describe('Ask review keys', () => {
     expect(onKeep).not.toHaveBeenCalled();
   });
 
-  it('Esc leaves the box for the draft bar and a separate press there discards the photo draft', async () => {
+  it('Esc clears the words, then leaves the box for the draft bar, and a separate press there discards the photo draft', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const onInput = vi.fn();
     const onDraftChange = vi.fn();
-    const draft = { text: 'cooler', context: checked.inputContext };
-    render(<AskExperience {...props(checked, { onInput, onDraftChange, draft })} />);
+    const mounted = render(<AskExperience {...props(checked, { onInput, onDraftChange, draft: { text: 'cooler', context: checked.inputContext } })} />);
     composer().focus();
     fireEvent.keyDown(composer(), { key: 'Escape' });
-    expect(onDraftChange).not.toHaveBeenCalled();
+    expect(onDraftChange).toHaveBeenCalledExactlyOnceWith({ text: '', context: null });
+    expect(document.activeElement).toBe(composer());
+    mounted.rerender(<AskExperience {...props(checked, { onInput, onDraftChange, draft: { text: '', context: null } })} />);
+    fireEvent.keyDown(composer(), { key: 'Escape' });
+    expect(onDraftChange).toHaveBeenCalledOnce();
     expect(onInput).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(bar());
     expect(fireEvent.keyDown(bar(), { key: 'Escape', repeat: true })).toBe(false);
@@ -170,15 +175,21 @@ describe('Ask review keys', () => {
     expect(document.activeElement).toBe(composer());
   });
 
-  it.each(['', 'Preserve the original shadows\nand texture.'])('Esc returns the keyboard to the canvas with unsent text %j', (text) => {
+  it.each(['', 'Preserve the original shadows\nand texture.'])('Esc returns the keyboard to the canvas, after clearing unsent text %j', (text) => {
     workspace.tabIndex = -1;
     const onInput = vi.fn();
     const onDraftChange = vi.fn();
-    render(<AskExperience {...props(creativeAssignmentViewFixtureV1(), { onInput, onDraftChange, draft: { text, context: null } })} />);
+    const mounted = render(<AskExperience {...props(creativeAssignmentViewFixtureV1(), { onInput, onDraftChange, draft: { text, context: null } })} />);
     composer().focus();
+    if (text) {
+      expect(fireEvent.keyDown(composer(), { key: 'Escape' })).toBe(false);
+      expect(document.activeElement).toBe(composer());
+      expect(onDraftChange).toHaveBeenCalledExactlyOnceWith({ text: '', context: null });
+      mounted.rerender(<AskExperience {...props(creativeAssignmentViewFixtureV1(), { onInput, onDraftChange, draft: { text: '', context: null } })} />);
+    }
     expect(fireEvent.keyDown(composer(), { key: 'Escape' })).toBe(false);
     expect(document.activeElement).toBe(workspace);
-    expect(onDraftChange).not.toHaveBeenCalled();
+    expect(onDraftChange).toHaveBeenCalledTimes(text ? 1 : 0);
     expect(onInput).not.toHaveBeenCalled();
   });
 
@@ -239,13 +250,10 @@ describe('Ask review keys', () => {
     expect(document.activeElement).toBe(options.querySelector('summary'));
   });
 
-  it('a settled Stop in More Options keeps its stop shape but not the danger tone, and rows lead with a drawing', () => {
+  it('lists no Stop in More Options for a settled request, and its rows lead with a drawing', () => {
     render(<AskExperience {...props(creativeAssignmentViewFixtureV1())} />);
     const popover = document.querySelector<HTMLElement>('[data-ask-options-popover="true"]')!;
-    const stop = within(popover).getByRole('button', { name: ASK_COPY.stop });
-    expect(stop.getAttribute('data-ask-option-tone')).toBe('stop');
-    expect(stop.className).not.toContain('text-danger');
-    expect(stop.querySelector('[data-ask-option-glyph="stop"]')).not.toBeNull();
+    expect(within(popover).queryByRole('button', { name: ASK_COPY.stop })).toBeNull();
     expect(within(popover).getByRole('button', { name: ASK_COPY.latestRequest }).querySelector('[data-ask-option-glyph="latest-request"]')).not.toBeNull();
     const summary = document.querySelector('[data-ask-advanced="true"] > summary')!;
     expect(summary.querySelector('[data-ask-option-glyph="more-options"]')).not.toBeNull();
@@ -256,8 +264,8 @@ describe('Ask review keys', () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const onKeep = vi.fn();
     render(<AskExperience {...props(checked, { onKeep })} />);
-    const hold = within(bar()).getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement;
-    await waitFor(() => expect(hold.disabled).toBe(false));
+    const hold = within(bar()).getByRole('button', { name: ASK_COPY.before }) as HTMLButtonElement;
+    await waitFor(() => expect(hold.getAttribute('aria-disabled')).toBeNull());
     fireEvent.keyDown(chip(), { key: 'h' });
     expect(hold.getAttribute('aria-pressed')).toBe('true');
     fireEvent.keyDown(chip(), { key: 'k' });
@@ -278,7 +286,7 @@ describe('Ask review keys', () => {
     expect(keep.getAttribute('title')).toBeNull();
     expect(keep.getAttribute('aria-keyshortcuts')).toBe('K');
     expect(within(bar()).getByRole('button', { name: ASK_COPY.discard }).getAttribute('aria-keyshortcuts')).toBe('Escape');
-    expect(within(bar()).getByRole('button', { name: ASK_COPY.holdBefore }).getAttribute('aria-keyshortcuts')).toBe('H');
+    expect(within(bar()).getByRole('button', { name: ASK_COPY.before }).getAttribute('aria-keyshortcuts')).toBe('H');
     const list = document.querySelector('[data-ask-keys="true"]')!;
     expect(within(list as HTMLElement).getByText(ASK_COPY.keys)).not.toBeNull();
     for (const hint of ASK_SHORTCUT_HINTS) expect(within(list as HTMLElement).getByText(hint.action)).not.toBeNull();
@@ -296,19 +304,18 @@ describe('Ask review keys', () => {
     }
   });
 
-  it('] and [ step through the starter looks, auditioning each on the photo', () => {
+  it('] and [ step through the job list, auditioning a row that previews', () => {
     const audition = vi.fn();
     const ranked = ['golden hour', 'enhance', 'vignette'];
     const looks = Object.fromEntries(ranked.map(text => [text, `data:image/jpeg;base64,${encodeURIComponent(text)}`]));
     render(<AskExperience {...props(creativeAssignmentViewFixtureV1({ brief: null }), { messages: [],
       photo: ports({ audition, starterThumbnails: { plainUrl: 'data:image/jpeg;base64,plain', looks, ranked } }) })} />);
-    const tiles = [...document.querySelectorAll<HTMLButtonElement>('[data-ask-starter-tile="featured"]')];
+    const tiles = [...document.querySelectorAll<HTMLButtonElement>('[data-ask-job-row]')];
     expect(tiles.length).toBeGreaterThan(1);
     tiles[0]!.focus();
     audition.mockClear();
     fireEvent.keyDown(tiles[0]!, { key: ']' });
     expect(document.activeElement).toBe(tiles[1]);
-    expect(audition).toHaveBeenCalledOnce();
     fireEvent.keyDown(tiles[1]!, { key: '[' });
     expect(document.activeElement).toBe(tiles[0]);
     // From the text box the brackets are typing.

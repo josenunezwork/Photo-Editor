@@ -127,7 +127,7 @@ describe('MAGIC1 L2 item 2: a request Ask cannot do never costs the draft', () =
     expect(f.view().actions.keep.enabled).toBe(true);
     const shown = f.view().currentDraft;
     const after = await sayNothing(f, 'make it look like a painting');
-    expect(after.reply).toEqual({ kind: 'hint', reason: 'not-understood', text: 'I can’t make that change here yet; try “Make it warmer” or “More contrast”.' });
+    expect(after.reply).toEqual({ kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood });
     expect(after.refusal).toBe('unsupported');
     expect(after.currentDraft).toBe(shown);
     // The draft stays keepable: the review the host already holds for this exact frame is given back.

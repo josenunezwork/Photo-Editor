@@ -20,7 +20,7 @@ import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPrepara
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { useAskSetController } from './useAskSetController';
 
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({

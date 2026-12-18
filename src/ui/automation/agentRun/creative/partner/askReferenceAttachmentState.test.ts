@@ -4,7 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import {
+  ASK_REFERENCE_ATTACHMENT_MAX_BYTES,
   ASK_REFERENCE_UNUSED_AFTER_MS,
+  askReferenceRouteLine,
+  attachAskReferenceFile,
+  chooseAskReferenceUse,
   clearAskReference,
   handoffAskReferenceOnSubmit,
   peekAskReference,
@@ -13,9 +17,11 @@ import {
   stageAskReference,
   takeAskReference,
   useAskReferenceUnused,
+  useAskReferenceUse,
   useStagedAskReference,
   type AskReferenceAttachment,
 } from './askReferenceAttachmentState';
+import { ASK_REFERENCE_DROP_COPY } from './askReferenceDropCopy';
 
 function attachment(name: string, width = 256, height = 128): AskReferenceAttachment {
   return { file: new File(['x'], name, { type: 'image/png' }), name, width, height };
@@ -116,5 +122,74 @@ describe('Ask reference attachment state', () => {
     expect(await readAskReferenceImageDimensions(new File([pngHeader(640, 320) as BlobPart], 'badge.png', { type: 'image/png' }))).toEqual({ width: 640, height: 320 });
     expect(await readAskReferenceImageDimensions(new File(['hello'], 'notes.txt', { type: 'text/plain' }))).toBeNull();
     expect(await readAskReferenceImageDimensions(new File([], 'empty.png', { type: 'image/png' }))).toBeNull();
+  });
+
+  it('choosing a use sets the box text to that use\'s sentence, remembers it, and never sends', () => {
+    vi.useFakeTimers();
+    try {
+      const use = renderHook(() => useAskReferenceUse('doc-1'));
+      const setText = vi.fn();
+      // No image attached: a use writes nothing.
+      expect(chooseAskReferenceUse('doc-1', 'match-look', '', setText)).toBe(false);
+      expect(setText).not.toHaveBeenCalled();
+      act(() => stageAskReference('doc-1', attachment('look.jpg')));
+      act(() => { expect(chooseAskReferenceUse('doc-1', 'match-look', '', setText)).toBe(true); });
+      expect(setText).toHaveBeenLastCalledWith(ASK_REFERENCE_DROP_COPY.uses['match-look'].sentence);
+      expect(use.result.current).toBe('match-look');
+      // Another use replaces the first use's sentence; the person's own words stay and the sentence follows them.
+      act(() => { chooseAskReferenceUse('doc-1', 'background', ASK_REFERENCE_DROP_COPY.uses['match-look'].sentence, setText); });
+      expect(setText).toHaveBeenLastCalledWith(ASK_REFERENCE_DROP_COPY.uses.background.sentence);
+      act(() => { chooseAskReferenceUse('doc-1', 'insert', 'make it warmer', setText); });
+      expect(setText).toHaveBeenLastCalledWith(`make it warmer. ${ASK_REFERENCE_DROP_COPY.uses.insert.sentence}`);
+      // Nothing was handed over: no words take the image, and no unused line follows later.
+      act(() => { vi.advanceTimersByTime(ASK_REFERENCE_UNUSED_AFTER_MS * 2); });
+      for (const words of Object.values(ASK_REFERENCE_DROP_COPY.uses).map(option => option.sentence)) expect(peekAskReference('doc-1', words)).toBeNull();
+      const unused = renderHook(() => useAskReferenceUnused('doc-1'));
+      expect(unused.result.current).toBe(false);
+      expect(chooseAskReferenceUse('doc-2', 'insert', '', setText)).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('puts the caret at the end of the box after a use writes its sentence', () => {
+    const field = document.createElement('textarea');
+    document.body.append(field);
+    try {
+      act(() => stageAskReference('doc-1', attachment('look.jpg')));
+      const frames: FrameRequestCallback[] = [];
+      vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.push(callback); return frames.length; });
+      chooseAskReferenceUse('doc-1', 'background', '', text => { field.value = text; }, field);
+      field.setSelectionRange(0, 0);
+      frames.forEach(frame => frame(0));
+      expect(document.activeElement).toBe(field);
+      expect(field.selectionStart).toBe(field.value.length);
+      expect(field.selectionEnd).toBe(field.value.length);
+    } finally { vi.unstubAllGlobals(); field.remove(); }
+  });
+
+  it('attaches a dropped file after reading its size on the device, and a removal meanwhile wins', async () => {
+    const staged = renderHook(() => useStagedAskReference('doc-1'));
+    const png = () => new File([pngHeader(640, 320) as BlobPart], 'look.png', { type: 'image/png' });
+    let outcome: string | undefined;
+    await act(async () => { outcome = await attachAskReferenceFile('doc-1', png()); });
+    expect(outcome).toBe('staged');
+    expect(staged.result.current).toMatchObject({ name: 'look.png', width: 640, height: 320 });
+    act(() => clearAskReference('doc-1'));
+    const pending = attachAskReferenceFile('doc-1', png());
+    act(() => clearAskReference('doc-1'));
+    await act(async () => { outcome = await pending; });
+    expect(outcome).toBe('superseded');
+    expect(staged.result.current).toBeNull();
+    const big = png();
+    Object.defineProperty(big, 'size', { value: ASK_REFERENCE_ATTACHMENT_MAX_BYTES + 1 });
+    expect(await attachAskReferenceFile('doc-1', big)).toBe('too-large');
+    expect(await attachAskReferenceFile('doc-1', new File([], 'empty.png', { type: 'image/png' }))).toBe('unreadable');
+    expect(staged.result.current).toBeNull();
+  });
+
+  it('says where the image goes only for a route the host has read', () => {
+    expect(askReferenceRouteLine('engine')).toBe(ASK_REFERENCE_DROP_COPY.sent);
+    expect(askReferenceRouteLine('device')).toBe(ASK_REFERENCE_DROP_COPY.stays);
+    expect(askReferenceRouteLine(null)).toBeNull();
+    expect(askReferenceRouteLine(undefined)).toBeNull();
   });
 });

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
-import { GENERAL_IMAGE_DISCARD_CONFIRM_WINDOW_MS, GeneralImageActionBar, discardNeedsSecondEsc, firstDraftWithDirection } from './GeneralImageActionBar';
+import { GeneralImageActionBar, firstDraftWithDirection } from './GeneralImageActionBar';
 import type { GeneralImageCanvasReview } from './GeneralImageCanvasResult';
 import type { GeneralImageActionBarProps } from './generalImageWorkspaceTypes';
 
@@ -18,7 +18,7 @@ function props(overrides: Partial<GeneralImageActionBarProps> = {}): GeneralImag
 }
 
 /** The panel Ask hosts the engine in, and the result layer over the photo with its option strip. */
-function mount(input: GeneralImageActionBarProps, extra: { resultSwapPending?: boolean; onDiscard?: () => void; onSelectOption?: (step: 1 | -1) => void } = {}) {
+function mount(input: GeneralImageActionBarProps, extra: { resultSwapPending?: boolean; onDiscard?: () => void; onSelectOption?: (step: 1 | -1) => void; discardBringsBack?: boolean } = {}) {
   const layer = document.createElement('section');
   layer.setAttribute('data-general-image-canvas-result', 'candidate-1');
   layer.innerHTML = '<div data-general-image-canvas-result-bar="true"><button type="button" aria-pressed="false" id="before">Before</button>'
@@ -199,37 +199,15 @@ describe('engine result review keys', () => {
     ['cost money', { imageCostMicros: 40_000 }],
     ['used a paid model', { modelCostMicros: 1 }],
     ['took more than 20 s', { startedAt: Date.now() - 20_001 }],
-  ] as const)('asks for a second Esc before discarding a result that %s', (_, overrides) => {
+  ] as const)('discards on the first Esc, when Discard offers Bring back, even for a result that %s', (_, overrides) => {
     const onDiscard = vi.fn();
-    const { panelControl } = mount(props({ view: view('ready', overrides) }), { onDiscard });
-    fireEvent.keyDown(panelControl, { key: 'Escape' });
-    expect(onDiscard).not.toHaveBeenCalled();
-    expect(screen.getByRole('status').textContent).toBe(COPY.pressEscAgainToDiscard);
+    const { panelControl } = mount(props({ view: view('ready', overrides) }), { onDiscard, discardBringsBack: true });
     fireEvent.keyDown(panelControl, { key: 'Escape' });
     expect(onDiscard).toHaveBeenCalledOnce();
     expect(document.querySelector('[data-general-image-discard-confirm]')).toBeNull();
   });
 
-  it('lets the second-Esc prompt lapse, so a late Esc asks again', () => {
-    vi.useFakeTimers();
-    try {
-      const onDiscard = vi.fn();
-      const { panelControl } = mount(props({ view: view('ready', { imageCostMicros: 40_000 }) }), { onDiscard });
-      fireEvent.keyDown(panelControl, { key: 'Escape' });
-      act(() => { vi.advanceTimersByTime(GENERAL_IMAGE_DISCARD_CONFIRM_WINDOW_MS + 1); });
-      expect(document.querySelector('[data-general-image-discard-confirm]')).toBeNull();
-      fireEvent.keyDown(panelControl, { key: 'Escape' });
-      expect(onDiscard).not.toHaveBeenCalled();
-      expect(document.querySelector('[data-general-image-discard-confirm]')?.textContent).toBe(COPY.pressEscAgainToDiscard);
-    } finally { vi.useRealTimers(); }
-  });
-
-  it('decides the second Esc and the directed draft from the view alone', () => {
-    const now = 1_000_000;
-    expect(discardNeedsSecondEsc(null, now)).toBe(false);
-    expect(discardNeedsSecondEsc({ imageCostMicros: 0, modelCostMicros: 0, startedAt: null }, now)).toBe(false);
-    expect(discardNeedsSecondEsc({ imageCostMicros: 0, modelCostMicros: 0, startedAt: now - 20_000 }, now)).toBe(false);
-    expect(discardNeedsSecondEsc({ imageCostMicros: 0, modelCostMicros: 0, startedAt: now - 20_001 }, now)).toBe(true);
+  it('picks the first directed draft from the view alone', () => {
     expect(firstDraftWithDirection(new Set(['a']), [{ id: 'a' }, { id: 'b' }, { id: 'c' }])).toBe('b');
     expect(firstDraftWithDirection(new Set(['a']), [{ id: 'a' }])).toBeNull();
   });

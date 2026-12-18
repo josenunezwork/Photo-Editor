@@ -1,0 +1,512 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { createBlankDocument } from '@/model/Document';
+import { commandPublishedForWitness, useEditorStore } from '@/state/editorStore';
+import type { Command } from '@/state/history';
+import { createRasterLayer } from '@/model/Layer';
+import { askKeepReceipt } from './askDocumentConversations';
+import type { AskExperienceHostProps, AskExperienceProps } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
+import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
+import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { ENGINE_SEEN_STORAGE_KEY } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
+import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
+import { AskProjectSave } from './AskProjectSave';
+import { provideAskProjectLook } from './askProjectLookPort';
+import { askProjectConversationKey, clearAskProjectConversation, isAskProjectKeptFix, readAskProjectConversation } from './askProjectConversations';
+import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { lookRequestRoute } from '@/ui/projects/catalogue-flow/lookRequestRoute';
+import type { HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import { useLibraryStore } from '@/state/libraryStore';
+import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+
+const effects = vi.hoisted(() => ({ createSession: vi.fn(), props: null as null | AskExperienceProps, renders: [] as AskExperienceProps[] }));
+
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/generalImageConnection')>();
+  return { ...actual, generalImageConnection: { ...actual.generalImageConnection, discover: vi.fn(async () => {}) } };
+});
+// The engine's loopback check itself: what opening Ask may or may not start.
+const engineProbe = vi.hoisted(() => ({ check: vi.fn(async () => null) }));
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnectionProbe', () => ({ probeEngineConnection: engineProbe.check }));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => {
+  const actions = { createCreativePartnerSession: effects.createSession, sampleMergedPixels: () => null, generalImage: { capture: vi.fn(async () => null) } };
+  return { useCanvasActions: () => actions };
+});
+// What the host hands Ask is what this file checks; Ask's own drawing has its own tests.
+vi.mock('@/ui/automation/agentRun/creative/partner/AskExperience', () => ({
+  AskExperience: (props: AskExperienceProps) => { effects.props = props; effects.renders.push(props); return null; },
+}));
+vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', () => ({ GeneralImageTaskEntry: () => null }));
+// A set painting on the project grid, live for routing while the panel stays the thread: what the host gates read.
+const gridSet = vi.hoisted(() => ({ live: false }));
+vi.mock('@/ui/automation/agentRun/creative/partner/useDeferredAskSet', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/ui/automation/agentRun/creative/partner/useDeferredAskSet')>();
+  return { ...actual, useDeferredAskSet: (options: Parameters<typeof actual.useDeferredAskSet>[0]) => {
+    const real = actual.useDeferredAskSet(options);
+    return gridSet.live ? { ...real, askSet: { ...real.askSet, view: { open: true, onGrid: true } } } : real;
+  } };
+});
+vi.mock('@/lib/automation/generalImage/pixelPreparationClient', () => ({ canPreparePixelsInWorker: () => false }));
+
+type Stub = { session: CreativePartnerCanvasSessionV1; dispatch: ReturnType<typeof vi.fn>; setView: (view: CreativeAssignmentViewV1) => void };
+
+function stubSession(initial: CreativeAssignmentViewV1, overrides: Partial<CreativePartnerCanvasSessionV1> = {}): Stub {
+  let view = initial;
+  const listeners = new Set<() => void>();
+  const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
+  const client = {
+    getView: () => view,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    getReviewedRegions: () => null,
+    dispatch,
+  };
+  const recovery = { retirement: null, busy: false, failure: null, notice: null };
+  const provider = { route: 'local', provider: 'openai', model: 'test', available: false, status: 'idle', failure: null, review: null } as const;
+  const protection = { held: null, pending: null, canProtect: false, canUpdate: false, unavailable: 'no-area', failure: null, working: false } as const;
+  const session: CreativePartnerCanvasSessionV1 = {
+    client,
+    getTasteReview: () => null,
+    reviewedAreas: { getSnapshot: () => null, isCurrent: () => false, inspect: () => ({ code: 'unavailable' }), releasePreview: vi.fn() },
+    context: {
+      admission: { begin: () => null },
+      recovery: { getView: () => recovery, subscribe: () => () => undefined, startFresh: async () => false },
+      getConsumed: () => null, install: () => false, invalidate: vi.fn(), canCaptureDirection: () => false, captureDirection: async () => null,
+    },
+    demonstration: createCreativePartnerDemonstrationAdapterV1({
+      native: () => null, readEnvironment: () => null, subscribeInvalidation: () => () => undefined, reconciled: () => false,
+      assignment: { client, host: { notify: vi.fn(), dispose: vi.fn() } },
+    }),
+    provider: {
+      getView: () => provider,
+      subscribe: () => () => undefined, setRoute: vi.fn(), setProvider: vi.fn(), approve: () => false, cancel: vi.fn(),
+    },
+    protection: {
+      getView: () => protection,
+      subscribe: () => () => undefined, protect: async () => false, proposeUpdate: async () => false,
+      acceptUpdate: async () => false, cancelUpdate: vi.fn(), release: () => false,
+    },
+    admitSource: async () => ({ code: 'admitted' }),
+    keep: async review => ({ code: 'refused', reviewId: review.reviewId, reason: 'publication-refused' }),
+    createRegionReview: () => null, markRegion: async () => false, cancelRegionReview: vi.fn(), cancelRegionMark: () => false,
+    dispose: vi.fn(),
+    ...overrides,
+  };
+  effects.createSession.mockResolvedValue(session);
+  return { session, dispatch, setView: next => { view = next; for (const listener of [...listeners]) listener(); } };
+}
+
+beforeEach(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+});
+afterEach(() => {
+  cleanup();
+  useEditorStore.setState({ document: null });
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+  effects.props = null;
+  effects.renders.length = 0;
+});
+
+async function mount(keepOpenPhoto = false) {
+  if (!keepOpenPhoto) useEditorStore.setState({ document: createBlankDocument(20, 10, 'Product') });
+  const result = render(<EditorCommandRegistryProvider><TooltipProvider>
+    <CreativePartnerWorkspaceHost active presentation="column" />
+  </TooltipProvider></EditorCommandRegistryProvider>);
+  await waitFor(() => expect(effects.props?.view?.assignmentId).toBeTruthy());
+  return result;
+}
+
+const draftedView = () => creativeAssignmentViewFixtureV1();
+const messages = () => effects.props?.messages ?? [];
+
+/** Every element type in a slot's tree, so a test can say where a piece is mounted. */
+function elementTypes(node: React.ReactNode): unknown[] {
+  if (node === null || typeof node !== 'object') return [];
+  if (Array.isArray(node)) return node.flatMap(elementTypes);
+  const element = node as React.ReactElement<{ children?: React.ReactNode }>;
+  return [element.type, ...elementTypes(element.props?.children)];
+}
+
+describe('the project save line', () => {
+  it('is mounted in the thread\'s note under the turn, not above Ask\'s header', async () => {
+    stubSession(draftedView());
+    await mount();
+    expect(elementTypes(effects.props!.slots?.conversationNote)).toContain(AskProjectSave);
+  });
+});
+
+describe('a picked request is recorded as picked', () => {
+  it('records a picked submit with via: picked and the chip label; a typed one carries no mark', async () => {
+    const stub = stubSession(draftedView());
+    await mount();
+    const context = stub.session.client.getView().inputContext;
+    act(() => { effects.props!.onInputMeta?.({ via: 'picked', label: 'White Background' }); effects.props!.onInput({ type: 'submit', text: 'Make the background white', context }); });
+    await waitFor(() => expect(messages().filter(message => message.role === 'user')).toHaveLength(1));
+    expect(messages().at(-1)).toMatchObject({ text: 'Make the background white', via: 'picked', label: 'White Background' });
+    act(() => { effects.props!.onInputMeta?.(null); effects.props!.onInput({ type: 'submit', text: 'warmer', context }); });
+    await waitFor(() => expect(messages().filter(message => message.role === 'user')).toHaveLength(2));
+    expect(messages().at(-1)!.via).toBeUndefined();
+  });
+
+  it('sends an offer\'s then-steer but records no row for it', async () => {
+    const stub = stubSession(draftedView());
+    await mount();
+    const context = stub.session.client.getView().inputContext;
+    act(() => { effects.props!.onInputMeta?.({ via: 'picked', label: 'Light from the Left' }); effects.props!.onInput({ type: 'submit', text: 'Light from the left', context }); });
+    await waitFor(() => expect(messages()).toHaveLength(1));
+    act(() => { effects.props!.onInputMeta?.({ via: 'picked', label: 'Light from the Left', then: true }); effects.props!.onInput({ type: 'steer', text: 'Only the left side', context: context! }); });
+    expect(stub.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'steer', text: 'Only the left side' }));
+    expect(messages()).toHaveLength(1);
+  });
+});
+
+/** The canvas's Keep: one native History command, as the real canvas publishes it. */
+function commitKeepCommand() {
+  const state = useEditorStore.getState();
+  const before = state.document!;
+  const layer = createRasterLayer({ name: 'Ask edit', width: before.width, height: before.height });
+  const command = commandPublishedForWitness(state.commitDocumentChange('Ask edit', before, { ...before, layers: [...before.layers, layer], activeLayerId: layer.id }));
+  if (!command) throw new Error('Test Keep did not publish.');
+  return command;
+}
+
+async function draftedTurn(keepOpenPhoto = false) {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  let release: (() => void) | null = null;
+  const held = { hold: false, command: null as Command | null };
+  const stub = stubSession(checked, {
+    keep: vi.fn(async review => {
+      const historyCommand = commitKeepCommand();
+      held.command = historyCommand;
+      stub.setView({ ...checked, viewRevision: checked.viewRevision + 2, publication: 'committed', publicationReview: null, displayedFrame: null,
+        presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } });
+      if (held.hold) await new Promise<void>(resolve => { release = resolve; });
+      return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
+    }),
+  });
+  const view = await mount(keepOpenPhoto);
+  act(() => { effects.props!.onInput({ type: 'submit', text: 'warmer', context: checked.inputContext }); });
+  act(() => { effects.props!.onReply?.('Warmer.', true); });
+  await waitFor(() => expect(messages().at(-1)?.unkept).toBe(true));
+  return { checked, stub, held, view, release: () => release?.() };
+}
+
+describe('a Keep\'s receipt is written in the tick the Keep returns', () => {
+  it('after Keep the receipt is present on the very next render', async () => {
+    const { checked, held } = await draftedTurn();
+    effects.renders.length = 0;
+    const seen: Array<{ settled: boolean; receipt: boolean }> = [];
+    await act(async () => { await effects.props!.onKeep(checked.publicationReview!); });
+    for (const props of effects.renders) {
+      const turn = (props.messages ?? []).at(-1)!;
+      seen.push({ settled: !turn.unkept, receipt: (askKeepReceipt(held.command)?.turns?.length ?? 0) === 1 });
+    }
+    expect(seen.some(entry => entry.settled)).toBe(true);
+    // No render shows the turn settled while History holds a Keep without the receipt naming it.
+    expect(seen.filter(entry => entry.settled && !entry.receipt)).toEqual([]);
+    expect(askKeepReceipt(held.command)?.turns).toHaveLength(1);
+  });
+
+  it('writes the receipt even when Ask closes while the Keep is publishing, so Cmd+Z can still restore it', async () => {
+    const { checked, held, view, release } = await draftedTurn();
+    held.hold = true;
+    const keeping = effects.props!.onKeep(checked.publicationReview!);
+    await waitFor(() => expect(held.command).not.toBeNull());
+    view.unmount();
+    release();
+    await keeping;
+    expect(askKeepReceipt(held.command)).toMatchObject({ requests: ['warmer'] });
+    expect(askKeepReceipt(held.command)?.turns).toHaveLength(1);
+  });
+});
+
+describe('Undo of a Keep has its Redo twin, Keep again', () => {
+  type Binding = { available: boolean; undone?: boolean; onUndo: () => void; onRedo?: () => void };
+  const binding = () => effects.props!.keptUndo as Binding | null | undefined;
+
+  async function kept() {
+    const turn = await draftedTurn();
+    await act(async () => { await effects.props!.onKeep(turn.checked.publicationReview!); });
+    await waitFor(() => expect(binding()?.available).toBe(true));
+    return turn;
+  }
+
+  it('Undo then Redo restores the same History step', async () => {
+    const { held } = await kept();
+    const keep = held.command!;
+    const layers = useEditorStore.getState().document!.layers.length;
+    act(() => binding()!.onUndo());
+    expect(useEditorStore.getState().history.redoStack.at(-1)).toBe(keep);
+    expect(useEditorStore.getState().document!.layers.length).toBe(layers - 1);
+    await waitFor(() => expect(binding()?.onRedo).toBeTypeOf('function'));
+    act(() => binding()!.onRedo!());
+    const { history, document } = useEditorStore.getState();
+    expect(history.undoStack.at(-1)).toBe(keep);
+    expect(history.redoStack).toHaveLength(0);
+    expect(document!.layers.length).toBe(layers);
+    await waitFor(() => expect(messages().at(-1)!.unkept).toBeFalsy());
+    expect(binding()?.undone ?? false).toBe(false);
+  });
+
+  it('Undo refuses unless the Keep is the top command', async () => {
+    const { held } = await kept();
+    // The Undo the person can still press: a stale row or pill whose Keep has since been covered by a later edit.
+    const undo = binding()!.onUndo;
+    const later = commitKeepCommand();
+    const layers = useEditorStore.getState().document!.layers.length;
+    act(() => undo());
+    const { history, document } = useEditorStore.getState();
+    expect(history.undoStack.slice(-2)).toEqual([held.command, later]);
+    expect(document!.layers.length).toBe(layers);
+  });
+
+  it('Keep again stays offered past the next request while that Keep waits in Redo', async () => {
+    const { held, checked } = await kept();
+    act(() => binding()!.onUndo());
+    await waitFor(() => expect(binding()?.undone).toBe(true));
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'brighter', context: checked.inputContext }); });
+    await waitFor(() => expect(messages().at(-1)?.text).toBe('brighter'));
+    expect(binding()?.undone ?? false).toBe(false);
+    expect(binding()?.onRedo).toBeTypeOf('function');
+    act(() => binding()!.onRedo!());
+    expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(held.command);
+  });
+
+  it('after the newest Keep is undone, the step rows offer Undo of the Ask Keep now on top of History', async () => {
+    const { held, checked } = await kept();
+    const first = held.command!;
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'brighter', context: checked.inputContext }); });
+    act(() => { effects.props!.onReply?.('Brighter.', true); });
+    await waitFor(() => expect(messages().at(-1)?.unkept).toBe(true));
+    await act(async () => { await effects.props!.onKeep(checked.publicationReview!); });
+    const second = held.command!;
+    expect(second).not.toBe(first);
+    await waitFor(() => expect(binding()?.available).toBe(true));
+    act(() => binding()!.onUndo());
+    expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(first);
+    const step = () => effects.props!.keptUndo as (Binding & { stepUndoAvailable?: boolean; onStepUndo?: () => void }) | null | undefined;
+    await waitFor(() => expect(step()?.stepUndoAvailable).toBe(true));
+    // The kept line's own Undo is not offered for it: only the step row's.
+    expect(step()?.available).toBe(false);
+    act(() => step()!.onStepUndo!());
+    const { history } = useEditorStore.getState();
+    expect(history.undoStack).not.toContain(first);
+    expect(history.redoStack.slice(-2)).toEqual([second, first]);
+  });
+
+  it('Keep again refuses once anything else has replaced Redo', async () => {
+    const { held } = await kept();
+    act(() => binding()!.onUndo());
+    await waitFor(() => expect(binding()?.onRedo).toBeTypeOf('function'));
+    const redo = binding()!.onRedo!;
+    const other = commitKeepCommand();
+    act(() => redo());
+    const { history } = useEditorStore.getState();
+    expect(history.undoStack.at(-1)).toBe(other);
+    expect(history.undoStack).not.toContain(held.command);
+  });
+});
+
+describe('while a set paints on the project grid', () => {
+  afterEach(() => { gridSet.live = false; });
+
+  /** The set goes live on the grid: the next render's gates read it. */
+  function goLive(view: ReturnType<typeof render>) {
+    gridSet.live = true;
+    view.rerender(<EditorCommandRegistryProvider><TooltipProvider>
+      <CreativePartnerWorkspaceHost active presentation="column" />
+    </TooltipProvider></EditorCommandRegistryProvider>);
+  }
+
+  it('a photo draft still keeps: only the set\'s own review in the panel holds Keep', async () => {
+    const turn = await draftedTurn();
+    goLive(turn.view);
+    await act(async () => { await effects.props!.onKeep(turn.checked.publicationReview!); });
+    expect(turn.held.command).not.toBeNull();
+    expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(turn.held.command);
+  });
+
+  it('"the same on the other photos" answers that the set already has its drafts, and starts nothing', async () => {
+    const turn = await draftedTurn();
+    goLive(turn.view);
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'do the same on the other photos', context: turn.checked.inputContext }); });
+    await waitFor(() => expect(messages().at(-1)?.reply).toBe(ASK_SET_REVIEW_COPY.replyRepeatSet));
+  });
+});
+
+describe('a kept fix reaches the repeat offer under a kept project photo', () => {
+  it('after a device Keep, the conversation note carries the kept words and a repeat that goes to the set', async () => {
+    const turn = await draftedTurn();
+    await act(async () => { await effects.props!.onKeep(turn.checked.publicationReview!); });
+    await waitFor(() => expect((effects.props!.keptUndo as { available: boolean } | null | undefined)?.available).toBe(true));
+    // The note is a fragment: [saved note, AskProjectNextStep]. Its props are what the offer is drawn from.
+    const note = effects.props!.slots?.conversationNote as React.ReactElement<{ children: React.ReactNode[] }>;
+    const step = note.props.children[1] as React.ReactElement<{ keptRequest?: unknown; onRepeat?: unknown }>;
+    expect(step.props.keptRequest).toEqual({ words: expect.stringMatching(/\S/u), madeBy: 'device', markedArea: expect.any(Boolean) });
+    expect(step.props.onRepeat).toBeTypeOf('function');
+  });
+
+  it('the repeat carries every request the Keep settled, not only the first', async () => {
+    const turn = await draftedTurn();
+    act(() => { effects.props!.onInput({ type: 'steer', text: 'a bit warmer', context: turn.checked.inputContext! }); });
+    act(() => { effects.props!.onReply?.('Warmer still.', true); });
+    await waitFor(() => expect(messages().at(-1)?.text).toBe('a bit warmer'));
+    await act(async () => { await effects.props!.onKeep(turn.checked.publicationReview!); });
+    await waitFor(() => expect((effects.props!.keptUndo as { available: boolean } | null | undefined)?.available).toBe(true));
+    const note = effects.props!.slots?.conversationNote as React.ReactElement<{ children: React.ReactNode[] }>;
+    const step = note.props.children[1] as React.ReactElement<{ keptRequest?: { words: string } }>;
+    expect(step.props.keptRequest?.words).toBe('warmer, a bit warmer');
+  });
+});
+
+describe('a discarded draft can come back', () => {
+  const hooks = () => ({ onBringBack: (effects.props as AskExperienceHostProps | null)?.discardedDraft?.onBringBack as (() => string | null) | undefined });
+
+  it('Discard then Bring back restores the same draft id and writes nothing to History', async () => {
+    const { checked, stub } = await draftedTurn();
+    const draftId = checked.currentDraft!.branchId;
+    const { undoStack, redoStack } = useEditorStore.getState().history;
+    act(() => { effects.props!.onInput({ type: 'dismiss-preview' }); });
+    stub.setView({ ...checked, viewRevision: checked.viewRevision + 1, currentDraft: null, displayedFrame: null, publicationReview: null });
+    await waitFor(() => expect(hooks().onBringBack).toBeTypeOf('function'));
+    expect(messages().at(-1)).toMatchObject({ discarded: true });
+    stub.dispatch.mockClear();
+    let restored: string | null = null;
+    act(() => { restored = hooks().onBringBack!(); });
+    expect(restored).toBe(draftId);
+    expect(messages().at(-1)).toMatchObject({ unkept: true });
+    expect(messages().at(-1)!.discarded).toBeUndefined();
+    await waitFor(() => expect(stub.dispatch).toHaveBeenCalledWith(expect.objectContaining({ text: 'warmer' })));
+    expect(useEditorStore.getState().history.undoStack).toEqual(undoStack);
+    expect(useEditorStore.getState().history.redoStack).toEqual(redoStack);
+    // The slot is spent: a second Bring back has nothing to restore.
+    await waitFor(() => expect(hooks().onBringBack).toBeUndefined());
+  });
+
+  it('a new request releases the discarded draft', async () => {
+    const { checked, stub } = await draftedTurn();
+    act(() => { effects.props!.onInput({ type: 'dismiss-preview' }); });
+    stub.setView({ ...checked, viewRevision: checked.viewRevision + 1, currentDraft: null, displayedFrame: null, publicationReview: null });
+    await waitFor(() => expect(hooks().onBringBack).toBeTypeOf('function'));
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'cooler', context: checked.inputContext }); });
+    await waitFor(() => expect(hooks().onBringBack).toBeUndefined());
+  });
+});
+
+describe('project Ask routes look words to the look on the page first', () => {
+  const look: HandBuiltMethodSettings = { name: '', request: '', margin: 0.25, background: '#ffffff', shadow: 'keep', size: { width: 1600, height: 1600 } };
+  let withdraw: (() => void) | null = null;
+  afterEach(() => {
+    withdraw?.(); withdraw = null;
+    useLibraryStore.setState({ projects: [], hubProjectId: null });
+    useEditorStore.setState({ hubOpen: false });
+  });
+
+  async function projectAsk(id: string) {
+    const project = { id, name: 'Sample products', createdAt: 1, updatedAt: 1, documents: [1, 2, 3].map(n => ({
+      id: `${id}-photo-${n}`, title: `Photo ${n}`, width: 400, height: 300, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `tile-${id}-${n}` } })) };
+    clearAskProjectConversation(askProjectConversationKey(project.id, project.createdAt));
+    useLibraryStore.setState({ projects: [project] as never, hubProjectId: project.id });
+    const base = creativeAssignmentViewFixtureV1({ brief: null, source: null, sourceStatus: 'unavailable', inputContext: null });
+    const stub = stubSession(base);
+    render(<EditorCommandRegistryProvider><TooltipProvider>
+      <CreativePartnerWorkspaceHost active presentation="column" />
+    </TooltipProvider></EditorCommandRegistryProvider>);
+    act(() => useEditorStore.setState({ document: null, hubOpen: true }));
+    await waitFor(() => expect(effects.props).not.toBeNull());
+    return { project, stub };
+  }
+
+  it('a project "light grey" submit revises the look and records one turn', async () => {
+    const revise = vi.fn(() => true);
+    const { stub } = await projectAsk('look-route');
+    withdraw = provideAskProjectLook({ projectId: 'look-route', route: words => lookRequestRoute({ words, look: { settings: look } }), revise });
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'Light grey background', context: null }); });
+    expect(revise).toHaveBeenCalledTimes(1);
+    expect(revise).toHaveBeenCalledWith(expect.objectContaining({ kind: 'revise', settings: expect.objectContaining({ background: '#f2f2f2' }) }));
+    await waitFor(() => expect(messages()).toHaveLength(1));
+    expect(messages()[0]).toMatchObject({ role: 'user', text: 'Light grey background', reply: expect.stringContaining('Trying it on the 3 samples.') });
+    expect(stub.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('words the look cannot take go on to project Ask, and the look is untouched', async () => {
+    const revise = vi.fn(() => true);
+    await projectAsk('look-hand');
+    withdraw = provideAskProjectLook({ projectId: 'look-hand', route: words => lookRequestRoute({ words, look: { settings: look } }), revise });
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'remove the price sticker', context: null }); });
+    expect(revise).not.toHaveBeenCalled();
+    expect(messages().some(message => message.reply?.includes('samples'))).toBe(false);
+  });
+});
+
+describe('a project photo keeps the project in view', () => {
+  afterEach(() => { useLibraryStore.setState({ projects: [], hubProjectId: null }); });
+
+  async function projectPhoto() {
+    const project = { id: 'pinned', name: 'Sample products', createdAt: 2, updatedAt: 2, documents: [{
+      id: 'honey', title: 'Honey jar', width: 20, height: 10, layerCount: 1, thumbnail: null, addedAt: 2,
+      source: { kind: 'snapshot' as const, tileDocumentId: 'tile-honey' } }] };
+    const key = askProjectConversationKey(project.id, project.createdAt);
+    clearAskProjectConversation(key);
+    useLibraryStore.setState({ projects: [project] as never, hubProjectId: project.id });
+    const photo = createBlankDocument(20, 10, 'Honey jar');
+    useEditorStore.setState({ document: photo, hubOpen: false });
+    rememberProjectDocumentLink(photo.id, { projectId: project.id, refId: 'honey' });
+    return { project, key };
+  }
+
+  it('pins the project row above the photo\'s turns, and its click goes back to the project', async () => {
+    const { project } = await projectPhoto();
+    stubSession(draftedView());
+    render(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
+    await waitFor(() => expect(effects.props?.slots?.project).toBeTruthy());
+    const slot = render(<>{effects.props!.slots!.project}</>);
+    const row = slot.container.querySelector(`[data-ask-project-pinned="${project.id}"]`);
+    expect(row?.textContent).toContain('Sample products');
+    act(() => { (row as HTMLButtonElement).click(); });
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+    expect(useLibraryStore.getState().hubProjectId).toBe(project.id);
+  });
+
+  it('a Keep on a project photo writes one kept-fix line into the project thread', async () => {
+    const { key } = await projectPhoto();
+    const { checked } = await draftedTurn(true);
+    await act(async () => { await effects.props!.onKeep(checked.publicationReview!); });
+    const lines = readAskProjectConversation(key).filter(isAskProjectKeptFix);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ keptPhotoId: 'honey' });
+    // Named as the step row and the bar name the change, not by the internal request words.
+    expect(lines[0]!.text).toBe('Warmer');
+  });
+});
+
+// Order matters: the check runs at most once per page load, so the never-connected case goes first.
+describe('opening Ask checks the engine only on a browser that has connected before', () => {
+  afterEach(() => { localStorage.removeItem(ENGINE_SEEN_STORAGE_KEY); });
+
+  it('starts no probe without the seen flag', async () => {
+    stubSession(draftedView());
+    await mount();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(engineProbe.check).not.toHaveBeenCalled();
+  });
+
+  it('probes once when Ask opens with the seen flag, and not again on the next open', async () => {
+    localStorage.setItem(ENGINE_SEEN_STORAGE_KEY, '1');
+    stubSession(draftedView());
+    const first = await mount();
+    await waitFor(() => expect(engineProbe.check).toHaveBeenCalled());
+    const calls = engineProbe.check.mock.calls.length;
+    first.unmount();
+    stubSession(draftedView());
+    await mount();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(engineProbe.check.mock.calls.length).toBe(calls);
+  });
+});

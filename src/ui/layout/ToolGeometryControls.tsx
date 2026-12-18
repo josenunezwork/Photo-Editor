@@ -33,7 +33,7 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
       ) : null}
       <div className="flex items-center gap-2">
         <span className="text-[11px] text-secondary">{toolGeometryDraftCopy.position}</span>
-        <div className="w-[72px]">
+        <div data-geometry-position-field="true" className="w-[88px]">
           <NumberInput
             {...workflow.field('x', shownGeometry(position?.x ?? 0))}
             aria-label={xMeta.ariaLabel}
@@ -44,7 +44,7 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
             tooltip={xMeta.tooltip}
           />
         </div>
-        <div className="w-[72px]">
+        <div data-geometry-position-field="true" className="w-[88px]">
           <NumberInput
             {...workflow.field('y', shownGeometry(position?.y ?? 0))}
             aria-label={yMeta.ariaLabel}

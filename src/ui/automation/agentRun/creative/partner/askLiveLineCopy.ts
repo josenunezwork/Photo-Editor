@@ -1,0 +1,74 @@
+/** The four steps of an engine turn, in the order the dots show them. */
+export type AskLivePhase = 'reading' | 'planning' | 'painting' | 'checking';
+export const ASK_LIVE_PHASES: readonly AskLivePhase[] = Object.freeze(['reading', 'planning', 'painting', 'checking']);
+
+/** Words for the one live line of an engine turn, its dots and the Stop that takes Send's place. */
+export const ASK_LIVE_LINE_COPY = Object.freeze({
+  doing: Object.freeze({ reading: 'Reading your photo', planning: 'Planning the edit', painting: 'Drafting the change', checking: 'Checking the draft' }),
+  still: Object.freeze({ reading: 'Still reading', planning: 'Still planning', painting: 'Still drafting', checking: 'Still checking' }),
+  step: Object.freeze({ reading: 'Reading', planning: 'Planning', painting: 'Drafting', checking: 'Checking' }),
+  paused: 'Paused',
+  finishing: 'Finishing',
+  longer: 'longer than usual',
+  keepWorking: 'You can keep working on the photo; the result will wait for you.',
+  standIn: 'Quick preview · engine result coming',
+  stepOf: (step: string, index: number, count: number) => `${step}, step ${String(index)} of ${String(count)}`,
+  showSteps: 'Show steps',
+  hideSteps: 'Hide steps',
+  steps: 'Steps',
+  stop: 'Stop',
+  stopping: 'Stopping…',
+});
+
+const NBSP = ' ';
+
+/** Elapsed time as `m:ss`: '0:07', '2:40', '12:05'. */
+export function askLiveClock(elapsedMs: number): string {
+  const seconds = Number.isFinite(elapsedMs) ? Math.max(0, Math.floor(elapsedMs / 1000)) : 0;
+  return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+/** The usual time rounded the way it is said: to five seconds under 50 s, else to whole minutes. Null when unknown. */
+export function askLiveUsualRoundedMs(usualMs: number | null): number | null {
+  if (usualMs === null || !Number.isFinite(usualMs) || usualMs <= 0) return null;
+  const seconds = usualMs / 1000;
+  return seconds < 50 ? Math.max(5, Math.round(seconds / 5) * 5) * 1000 : Math.max(1, Math.round(seconds / 60)) * 60_000;
+}
+
+/** 'about 40 s' or 'about 2 min', with no breaking space anywhere in it. */
+function usualWords(roundedMs: number): string {
+  return roundedMs < 60_000 ? `about${NBSP}${String(roundedMs / 1000)}${NBSP}s` : `about${NBSP}${String(roundedMs / 60_000)}${NBSP}min`;
+}
+
+export type AskLiveLineStage = 'elapsed' | 'timing' | 'past' | 'twice';
+
+export interface AskLiveLine {
+  /** Which wording this is: no usual time known, within it, past it, or at twice it. */
+  readonly stage: AskLiveLineStage;
+  /** What the engine is doing. This part may truncate. */
+  readonly words: string;
+  /** The clock and the usual time. Every space in it is non-breaking, so it never wraps or loses its unit. */
+  readonly time: string;
+  /** `words · time`, for a title or a test. */
+  readonly text: string;
+  /** The one extra sentence at twice the usual time; null before that. */
+  readonly keepWorking: string | null;
+}
+
+/**
+ * The live line's words from the phase, the elapsed time and the usual time. "Past" is judged against the usual
+ * time as it is said (rounded), not the raw figure: a line that read "of about 2 min" must not call 1:50 late.
+ * `doing` replaces the phase's own words while the request is within its usual time ("Drafting the new background").
+ */
+export function askLiveLine(input: Readonly<{ phase: AskLivePhase; elapsedMs: number; usualMs: number | null; doing?: string | null }>): AskLiveLine {
+  const clock = askLiveClock(input.elapsedMs);
+  const usual = askLiveUsualRoundedMs(input.usualMs);
+  const doing = input.doing?.trim() || ASK_LIVE_LINE_COPY.doing[input.phase];
+  const line = (stage: AskLiveLineStage, words: string, time: string): AskLiveLine =>
+    ({ stage, words, time, text: `${words} ·${NBSP}${time}`, keepWorking: stage === 'twice' ? ASK_LIVE_LINE_COPY.keepWorking : null });
+  if (usual === null) return line('elapsed', doing, clock);
+  const elapsed = Number.isFinite(input.elapsedMs) ? Math.max(0, input.elapsedMs) : 0;
+  if (elapsed <= usual) return line('timing', doing, `${clock}${NBSP}of${NBSP}${usualWords(usual)}`);
+  const late = `${clock},${NBSP}${ASK_LIVE_LINE_COPY.longer.replaceAll(' ', NBSP)}`;
+  return line(elapsed >= usual * 2 ? 'twice' : 'past', ASK_LIVE_LINE_COPY.still[input.phase], late);
+}

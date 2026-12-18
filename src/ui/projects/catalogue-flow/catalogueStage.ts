@@ -2,6 +2,7 @@ import type { ExportPace } from '@/ui/projects/projectBatchExportPace';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedgerCopy';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
+import { RUN_PACE_COPY as RUN_COPY } from './runPaceCopy';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
 
 /**
@@ -28,8 +29,16 @@ export type CatalogueStageName =
 export type CataloguePrimary =
   /** Opens what the old waiting strip opened: Review, Apply to N, Try again, or a cull filter. */
   | { readonly kind: 'waiting'; readonly label: string; readonly waiting: ProjectWaiting }
-  /** Keeps every ready result of one finished run, the way Review's Keep All Ready does; Review stays beside it. */
+  /**
+   * Keeps every ready result of one finished run, the way Review's Keep All Ready does. The results are on the grid,
+   * so Review is no longer beside it: `review` opens it from Details as Full Review….
+   */
   | { readonly kind: 'keep-ready'; readonly label: string; readonly count: number; readonly jobId: string; readonly review: ProjectWaiting }
+  /**
+   * Stops the live Look run from the band, which is the whole running screen: the photos change on the grid under it.
+   * `view` is the run's waiting item, for a page that has no stop wired yet.
+   */
+  | { readonly kind: 'stop'; readonly label: string; readonly disabled: boolean; readonly jobId: string; readonly view: ProjectWaiting }
   | { readonly kind: 'stop-keep'; readonly label: string; readonly disabled: boolean }
   | { readonly kind: 'stop-import'; readonly label: string; readonly disabled: boolean; readonly title?: string }
   | { readonly kind: 'stop-export'; readonly label: string; readonly disabled: boolean }
@@ -39,7 +48,7 @@ export type CataloguePrimary =
   | { readonly kind: 'show-proposal'; readonly label: string };
 
 /** What Details holds, in this order. */
-export type CatalogueDetail = 'secondary-waiting' | 'import' | 'export-run' | 'delivery';
+export type CatalogueDetail = 'run' | 'full-review' | 'secondary-waiting' | 'import' | 'export-run' | 'delivery';
 
 export type CatalogueTone = 'quiet' | 'active' | 'attention';
 
@@ -60,6 +69,16 @@ export interface CatalogueStage {
    * filling with this measured share, or travelling while it is null. Absent at rest, so nothing is lit then.
    */
   readonly work?: { readonly progress: number | null };
+  /** Set only in the `running` stage: the band's split bar and the counts beside it. */
+  readonly split?: CatalogueRunSplit;
+}
+
+/** A live run's photos so far: how many are ready, how many wait on the person, of how many finished and in all. */
+export interface CatalogueRunSplit {
+  readonly ready: number;
+  readonly held: number;
+  readonly done: number;
+  readonly total: number;
 }
 
 export interface CatalogueStageInputs {
@@ -88,8 +107,18 @@ export interface CatalogueStageInputs {
   readonly canChooseLook: boolean;
   /** The device's one first-run nudge is still armed; the band carries it in the no-look stage. */
   readonly firstRun?: boolean;
-  /** The page can keep results (it has canvas actions), so a finished run's ready photos get Keep All Ready here. */
+  /**
+   * Read by older callers only: a finished run's ready photos always get Keep in the band now, and the band holds it
+   * with the page's own refusal while the page cannot keep.
+   */
   readonly canKeepReady?: boolean;
+  /** Photos on the grid that need the person (a check or a held draft): the pinned row's count, named in the band. */
+  readonly needYou?: number;
+  /**
+   * The live Look run's counts and whether a stop was asked for. Without it the band reads the finished count from
+   * the waiting label and takes `needYou` as the held photos.
+   */
+  readonly run?: { readonly ready: number; readonly held: number; readonly stopping: boolean; readonly done?: number; readonly total?: number } | null;
   /** A Keep All Ready started from the band, while it runs. */
   readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean; readonly pace?: ExportPace | null } | null;
   /** The page's suggested look: on show under the band, or put away with Not Now. Read only in the no-look stage. */
@@ -124,6 +153,21 @@ function waitingTone(waiting: ProjectWaiting): CatalogueTone {
   return destination.section === 'checks' || destination.section === 'stopped' ? 'attention' : 'active';
 }
 
+const COUNT_IN_LABEL = /(\d+)\s+of\s+(\d+)/;
+
+/**
+ * The split a live run shows: the page's own counts, else the label's count with the pinned photos as held and no
+ * ready share claimed (a finished photo may be unchanged, so the count alone does not say it is ready).
+ */
+function runSplit(waiting: ProjectWaiting, inputs: CatalogueStageInputs): CatalogueRunSplit {
+  const match = COUNT_IN_LABEL.exec(waiting.label);
+  const total = Math.max(0, inputs.run?.total ?? (match ? Number(match[2]) : 0));
+  const done = Math.min(total, Math.max(0, inputs.run?.done ?? (match ? Number(match[1]) : 0)));
+  const held = Math.min(done, Math.max(0, inputs.run?.held ?? inputs.needYou ?? 0));
+  const ready = Math.min(done - held, Math.max(0, inputs.run?.ready ?? 0));
+  return { ready, held, done, total };
+}
+
 function deliveryNote(delivery: CatalogueStageInputs['delivery']): string | undefined {
   if (!delivery || delivery.changed === null) return undefined;
   return delivery.changed > 0 ? COPY.changedSince(delivery.changed) : undefined;
@@ -132,8 +176,15 @@ function deliveryNote(delivery: CatalogueStageInputs['delivery']): string | unde
 export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   const { photoCount, importing, importResult, exportRun, waiting, secondaryWaiting, cullWaiting, withLook, delivery } = inputs;
   const details: CatalogueDetail[] = [];
+  // Results waiting on the grid: Review is no longer the band's destination, so it is offered from Details.
+  if (waiting?.destination.kind === 'review' && waiting.destination.section === 'ready') details.push('full-review');
+  // A live run's tally, tab advice and finish notice sit behind Details; the band itself is the running screen.
+  if (waiting?.destination.kind === 'review' && waiting.destination.section === 'progress') details.push('run');
   if (waiting && secondaryWaiting) details.push('secondary-waiting');
-  if (importResult) details.push('import');
+  // An import's plain receipt ("6 photos added…") is news until a look has run; after that it is a leftover beside
+  // Full Review. One with something to look at, or an import still landing (its Stop lives here), always stays.
+  const lookHasRun = waiting?.destination.kind === 'review' || withLook > 0;
+  if (importResult && (importResult.needsLook || importing !== null || !lookHasRun)) details.push('import');
   if (exportRun && !exportRun.pending) details.push('export-run');
   if (delivery) details.push('delivery');
   const importNote = importResult?.needsLook ? COPY.importNeedsLook : undefined;
@@ -161,21 +212,37 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   if (waiting) {
     const left = waiting.leftToProcess ? PROJECT_CARD_COPY.leftToProcess(waiting.leftToProcess) : undefined;
     const { destination } = waiting;
+    if (destination.kind === 'review' && destination.section === 'progress') {
+      // The grid under the band is the run: the band counts, splits ready from need-you, and stops it.
+      const split = runSplit(waiting, inputs);
+      const stopping = inputs.run?.stopping === true;
+      const counted = split.total > 0;
+      const stop: CataloguePrimary = { kind: 'stop', label: COPY.stopRun, disabled: stopping, jobId: destination.jobId, view: waiting };
+      // A clean export that finished meanwhile is the news until it is dismissed; the run follows as the second line.
+      const stage = exportRun && !exportRun.problem ? result('running', exportRun.label || COPY.exportFinished, 'active', stop, waiting.label)
+        : result('running', stopping ? COPY.stoppingRun : counted ? COPY.runCount(split.done, split.total) : waiting.label, 'active', stop,
+          counted ? COPY.runSplit(split.ready, split.held) : undefined);
+      return { ...stage, work: { progress: waiting.progress ?? null }, split };
+    }
     // Only a finished, unpaused run carries a ready count, so this never offers Keep over a run Review can resume.
-    const keepReady: CataloguePrimary | null = inputs.canKeepReady && destination.kind === 'review' && destination.section === 'ready'
-      && waiting.readyCount ? { kind: 'keep-ready', label: COPY.keepAllReady(waiting.readyCount), count: waiting.readyCount,
-        jobId: destination.jobId, review: waiting } : null;
+    const results = destination.kind === 'review' && destination.section === 'ready';
+    const keepReady: CataloguePrimary | null = results && waiting.readyCount ? { kind: 'keep-ready',
+      label: COPY.keepReady(waiting.readyCount), count: waiting.readyCount, jobId: destination.jobId, review: waiting } : null;
+    if (keepReady && !(exportRun && !exportRun.problem)) {
+      // The grid is the result: one line with both counts, the one Keep, and a muted clause that nothing changed yet.
+      return result('ready', COPY.results(keepReady.count, inputs.needYou ?? 0), waitingTone(waiting), keepReady, COPY.nothingChangedYet);
+    }
     const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'
       ? secondaryWaiting : undefined;
-    const primary = keepReady ?? { kind: 'waiting', label: catalogueWaitingAction(waiting), waiting };
+    // Held drafts alone: they are pinned on the grid, and Full Review sits in Details, so the band has no button.
+    const primary = keepReady ?? (results ? undefined : { kind: 'waiting', label: catalogueWaitingAction(waiting), waiting });
     // A finished, clean export is the news until it is dismissed: its line leads, and the waiting item (its action
     // unchanged) follows as the secondary line, so the person sees the export landed and what is still left.
     const exported = exportRun && !exportRun.problem;
-    const stage = exported
+    return exported
       ? result(waitingStage(waiting), exportRun.label || COPY.exportFinished, waitingTone(waiting), primary, waiting.label)
       : result(waitingStage(waiting), waiting.label, waitingTone(waiting), primary,
         secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);
-    return stage.stage === 'running' ? { ...stage, work: { progress: waiting.progress ?? null } } : stage;
   }
   if (exportRun?.problem) {
     return result('export-problem', COPY.exportProblem, 'attention', { kind: 'export', label: COPY.exportPhotos },
@@ -186,7 +253,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     && (inputs.proposal === 'showing' || inputs.proposal === 'dismissed');
   if (cullWaiting && suggesting) {
     return inputs.proposal === 'showing'
-      ? result('no-look', COPY.proposalShowing, 'active', undefined, importNote, cullWaiting)
+      ? result('no-look', '', 'active', undefined, importNote, cullWaiting)
       : result('no-look', COPY.noLook(photoCount), 'quiet', { kind: 'show-proposal', label: COPY.showProposal }, importNote, cullWaiting);
   }
   if (cullWaiting) {
@@ -209,9 +276,10 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     return result('settled', COPY.settled(photoCount), 'quiet', { kind: 'export', label: COPY.exportPhotos }, importNote);
   }
   if (photoCount > 0) {
-    // The header's Looks… is the one way in, so the band points at it instead of repeating it.
+    // The header's Looks… is the one way in, so the band points at it instead of repeating it. The suggested look
+    // under the band speaks for itself, so the band has no headline of its own while it shows.
     if (inputs.canChooseLook && inputs.proposal === 'showing') {
-      return result('no-look', COPY.proposalShowing, 'active', undefined, importNote);
+      return result('no-look', '', 'active', undefined, importNote);
     }
     if (inputs.canChooseLook && inputs.proposal === 'dismissed') {
       return result('no-look', COPY.noLook(photoCount), 'quiet', { kind: 'show-proposal', label: COPY.showProposal }, importNote);
@@ -224,9 +292,12 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   return result('empty', importNote ?? '', importNote ? 'attention' : 'quiet');
 }
 
-/** The band shows for every stage except an empty project with nothing to report. */
+/**
+ * The band shows whenever it has something to say: a headline, or (beside the suggested look, which has no headline)
+ * a note or a follow-up. An empty project with nothing to report has none.
+ */
 export function catalogueBandShown(stage: CatalogueStage): boolean {
-  return stage.headline.length > 0;
+  return stage.headline.length > 0 || Boolean(stage.secondary) || stage.secondaryChecks !== undefined;
 }
 
 /** The band's action is an export: the header's own Export Photos… would be a second way in. */
@@ -275,4 +346,50 @@ export function catalogueExportBatch(view: { readonly phase: string; readonly pr
   const done = Math.max(0, Math.min(view.processed, view.total));
   const failedAt = trail.failedAt.filter(at => at < done);
   return failedAt.length > 0 ? { done, total: view.total, failedAt } : { done, total: view.total };
+}
+
+/** Settled photos the pace needs before it is shown, so one fast or slow photo does not set it. */
+export const RUNNING_PACE_SETTLE = 3;
+const PACE_SMOOTHING = 0.3;
+/** Quiet time after the first photo before the pace line says the next one is still being worked on. */
+export const RUNNING_STALL_MS = 20_000;
+
+export interface RunPace {
+  readonly at: number;
+  readonly completed: number;
+  /** Photos counted since the first progress tick this view saw; the time before that tick is unknown. */
+  readonly settled: number;
+  readonly msPerPhoto: number | null;
+  readonly primed: boolean;
+}
+
+/** Exponential moving average of time per photo; a count that goes backwards (a new run) starts over. */
+export function nextRunPace(pace: RunPace | null, completed: number, at: number): RunPace {
+  if (!pace || completed < pace.completed) return { at, completed, settled: 0, msPerPhoto: null, primed: false };
+  if (completed === pace.completed) return pace;
+  if (!pace.primed) return { at, completed, settled: 0, msPerPhoto: null, primed: true };
+  const delta = completed - pace.completed;
+  const sample = Math.max(0, at - pace.at) / delta;
+  const msPerPhoto = pace.msPerPhoto === null ? sample : PACE_SMOOTHING * sample + (1 - PACE_SMOOTHING) * pace.msPerPhoto;
+  return { at, completed, settled: pace.settled + delta, msPerPhoto, primed: true };
+}
+
+const paceSettled = (pace: RunPace | null): pace is RunPace & { msPerPhoto: number } =>
+  Boolean(pace?.msPerPhoto) && (pace?.settled ?? 0) >= RUNNING_PACE_SETTLE;
+
+export function runPaceText(pace: RunPace | null, total: number): string {
+  if (!paceSettled(pace)) return RUN_COPY.estimating;
+  const perMinute = Math.max(1, Math.round(60_000 / pace.msPerPhoto));
+  return RUN_COPY.pace(perMinute, Math.max(0, total - pace.completed) * pace.msPerPhoto / 1000);
+}
+
+/**
+ * The pace beside a live run's count: a starting note before the first photo, "Almost done." when too few photos
+ * remain for a pace to settle, the pace once it has, and a still-working note after a quiet spell. Until there is a
+ * number it is empty: the slot shows nothing instead of a sentence about working one out.
+ */
+export function runPaceLine(pace: RunPace | null, completed: number, total: number, stalled: boolean): string {
+  if (completed === 0) return RUN_COPY.starting;
+  const base = paceSettled(pace) ? runPaceText(pace, total) : total - completed < RUNNING_PACE_SETTLE ? RUN_COPY.almostDone : '';
+  return stalled ? [base, RUN_COPY.stillOnNext].filter(Boolean).join(' ') : base;
 }

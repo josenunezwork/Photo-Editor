@@ -76,8 +76,8 @@ let now = 0;
 
 async function startKeep() {
   mount();
-  await waitFor(() => expect(button(/Keep All Ready/)).toBeTruthy());
-  fireEvent.click(button(/Keep All Ready/)!);
+  await waitFor(() => expect(button(/^Keep (All Ready|\d+)/)).toBeTruthy());
+  fireEvent.click(button(/^Keep (All Ready|\d+)/)!);
   await waitFor(() => expect(mocks.keep).not.toBeNull());
   return mocks.keep!;
 }

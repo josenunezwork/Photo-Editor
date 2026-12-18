@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 const status = vi.hoisted(() => vi.fn(async (_signal: AbortSignal) => ({ provider: 'fixture' })));
 vi.mock('./generalImageConnectionProbe', async () => ({ probeEngineConnection: (await import('./runEngineProbe')).runEngineProbe }));
 vi.mock('@/lib/automation/generalImage/statusDiscovery', () => ({ readGeneralImageWorkerStatus: async (session: { close: () => void }, signal: AbortSignal) => { try { return await status(signal); } finally { session.close(); } } }));
-afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); sessionStorage.clear(); status.mockClear(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); sessionStorage.clear(); localStorage.clear(); status.mockClear(); });
 it('discovers without obtaining a credential and exchanges it only through Connect, without sending a task', async () => {
   const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/discover')
     ? { version: 'engine-connect-v1', challenge: 'b'.repeat(64) } : { version: 'engine-connect-v1', token: 'c'.repeat(64) })));
@@ -170,4 +170,48 @@ it('says a check is in flight, whoever started it, and tells subscribers when it
   expect(heard.at(-1)).toBe(false);
   expect(connection.get().phase).toBe('found');
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('never probes when Ask opens on a browser that has not connected before', async () => {
+  const fetcher = vi.fn(async () => { throw Error('offline'); });
+  vi.stubGlobal('fetch', fetcher);
+  const { generalImageConnection: connection, probeEngineOnAskOpen } = await import('./generalImageConnection');
+  await probeEngineOnAskOpen();
+  await probeEngineOnAskOpen();
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(status).not.toHaveBeenCalled();
+  expect(connection.get().phase).toBe('checking');
+});
+
+it('probes exactly once when Ask opens on a browser that has connected before', async () => {
+  const fetcher = vi.fn(async () => { throw Error('offline'); });
+  vi.stubGlobal('fetch', fetcher);
+  const { ENGINE_SEEN_STORAGE_KEY, generalImageConnection: connection, probeEngineOnAskOpen } = await import('./generalImageConnection');
+  localStorage.setItem(ENGINE_SEEN_STORAGE_KEY, '1');
+  await probeEngineOnAskOpen();
+  await probeEngineOnAskOpen();
+  expect(fetcher).toHaveBeenCalledOnce();
+  expect(fetcher.mock.calls[0]).toEqual([expect.stringContaining('/v1/discover'), expect.objectContaining({ method: 'GET' })]);
+  expect(connection.get().phase).toBe('absent');
+});
+
+it('remembers the first connection on this browser, and nothing short of connected sets it', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ version: 'engine-connect-v1', challenge: 'b'.repeat(64) })));
+  const { ENGINE_SEEN_STORAGE_KEY, engineSeen, generalImageConnection: connection } = await import('./generalImageConnection');
+  await connection.discover();
+  expect(connection.get().phase).toBe('found');
+  expect(engineSeen()).toBe(false);
+  expect(connection.get().seen).toBe(false);
+  connection.paired({ provider: 'fixture' } as never);
+  expect(engineSeen()).toBe(true);
+  expect(connection.get().seen).toBe(true);
+  expect(localStorage.getItem(ENGINE_SEEN_STORAGE_KEY)).toBe('1');
+  connection.transportFailed();
+  expect(connection.get()).toMatchObject({ phase: 'interrupted', seen: true });
+});
+
+it('starts as seen on a browser that connected in an earlier visit', async () => {
+  localStorage.setItem('gimpshop.engine.seen.v1', '1');
+  const { generalImageConnection: connection } = await import('./generalImageConnection');
+  expect(connection.get()).toMatchObject({ phase: 'checking', seen: true });
 });

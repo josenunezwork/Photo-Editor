@@ -59,3 +59,21 @@ export function useProjectRunTileState(projectId: string, photoId: string): Proj
   const read = useCallback(() => projectRunTileState(useAutomationJobsStore.getState().jobs, projectId, photoId), [projectId, photoId]);
   return useSyncExternalStore(subscribeRunTiles, read, read);
 }
+
+/** The newest Look run on this project, live or finished: the run whose results the grid shows. */
+export function projectResultRun(jobs: readonly AutomationJobRecord[], projectId: string): AutomationJobRecord | null {
+  let newest = null as AutomationJobRecord | null;
+  for (const job of jobs) {
+    if (job.plan.kind !== 'project-method-v1' || job.plan.target.kind !== 'project' || job.plan.target.projectId !== projectId) continue;
+    if (!newest || job.createdAt > newest.createdAt) newest = job;
+  }
+  return newest;
+}
+
+/** Each photo's place in the newest run's target list, for the result grid's run order; re-reads only when that run changes. */
+export function useProjectResultRunOrdinal(projectId: string): (photoId: string) => number | undefined {
+  const job = useSyncExternalStore(useAutomationJobsStore.subscribe,
+    () => projectResultRun(useAutomationJobsStore.getState().jobs, projectId),
+    () => projectResultRun(useAutomationJobsStore.getState().jobs, projectId));
+  return useCallback((photoId: string) => job ? projectRunOrdinal(job, photoId) : undefined, [job]);
+}

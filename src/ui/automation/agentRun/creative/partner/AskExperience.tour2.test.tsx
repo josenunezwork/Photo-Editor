@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { useEditorStore } from '@/state/editorStore';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { ASK_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, askStageCopy } from './askCopy';
 import { ASK_REFUSAL_STARTER_COUNT, askRankedStarters } from './AskStartingPoints';
@@ -76,7 +77,10 @@ describe('Ask tour 2: a request that ends without a draft', () => {
 });
 
 describe('Ask tour 2: More Options names how Ask runs in plain words', () => {
-  it('labels the device-or-model group by what it decides, keeping its data attribute', () => {
+  it('labels the device-or-model group by what it decides in Pro, keeping its data attribute', () => {
+    const initialMode = useEditorStore.getState().experienceMode;
+    useEditorStore.setState({ experienceMode: 'pro' });
+    onTestFinished(() => { useEditorStore.setState({ experienceMode: initialMode }); });
     render(<AskExperience {...props({ slots: { advanced: <p>Device or model</p> } })} />);
     const popover = document.querySelector('[data-ask-options-popover="true"]') as HTMLElement;
     const group = within(popover).getByRole('group', { name: 'How Ask runs' });

@@ -5,6 +5,18 @@ import type { Selection } from '@/model/Selection';
 
 export type AskAreaToolMode = 'idle' | 'point' | 'brush';
 
+/**
+ * The photo's marking mode: explicit `point` or `brush` when armed, `live` while Ask is open on Move
+ * (hover outlines and click-to-mark without arming a mode), or `idle` otherwise.
+ */
+export type AskAreaLiveMode = AskAreaToolMode | 'live';
+
+export interface AskAreaLiveContext {
+  readonly askOpen: boolean;
+  readonly activeTool: string;
+  readonly suppressed?: boolean;
+}
+
 export interface AskMarkedAreaBinding {
   readonly documentId: string;
   readonly revision: number;
@@ -37,6 +49,7 @@ export interface AskAreaSnapshot extends ActiveAskArea {
   readonly toolMode: AskAreaToolMode;
   readonly finding: boolean;
   readonly pendingRequest: AskPendingAreaRequest | null;
+  readonly liveHoverOutlines: boolean;
 }
 
 interface InternalAskAreaState {
@@ -49,6 +62,7 @@ interface InternalAskAreaState {
   readonly toolMode: AskAreaToolMode;
   readonly finding: boolean;
   readonly pendingRequest: AskPendingAreaRequest | null;
+  readonly liveHoverOutlines: boolean;
 }
 
 let state: InternalAskAreaState = {
@@ -57,6 +71,7 @@ let state: InternalAskAreaState = {
   toolMode: 'idle',
   finding: false,
   pendingRequest: null,
+  liveHoverOutlines: true,
 };
 
 const listeners = new Set<() => void>();
@@ -149,6 +164,7 @@ export function clearAskMarkedArea(
     return;
   }
   state = {
+    ...state,
     entry: null,
     ignoredSelection: nextIgnored,
     toolMode: 'idle',
@@ -228,6 +244,32 @@ export function setAskAreaToolMode(toolMode: AskAreaToolMode): void {
 
 export function toggleAskAreaToolMode(toolMode: Exclude<AskAreaToolMode, 'idle'>): void {
   setAskAreaToolMode(state.toolMode === toolMode ? 'idle' : toolMode);
+}
+
+/** Resolves the photo's active marking mode: explicit `point`/`brush`, `live` while Ask is open on Move, or `idle`. */
+export function resolveAskAreaMode(toolMode: AskAreaToolMode, context: AskAreaLiveContext): AskAreaLiveMode {
+  if (toolMode !== 'idle') return toolMode;
+  if (context.askOpen && context.suppressed !== true && context.activeTool === 'move') return 'live';
+  return 'idle';
+}
+
+export function setAskAreaLiveHoverOutlines(enabled: boolean): void {
+  if (state.liveHoverOutlines === enabled) return;
+  state = { ...state, liveHoverOutlines: enabled };
+  emit();
+}
+
+/** Turns live hover outlines off or on without affecting clicks on the photo. */
+export function toggleAskAreaLiveHoverOutlines(): void {
+  setAskAreaLiveHoverOutlines(!state.liveHoverOutlines);
+}
+
+export function useAskAreaLiveHoverOutlines(): boolean {
+  return useSyncExternalStore(
+    subscribeAskAreaState,
+    () => state.liveHoverOutlines,
+    () => true,
+  );
 }
 
 /** Arms a one-gesture live click or drag on the canvas for a targeted request without switching editor tools. */
@@ -335,6 +377,7 @@ export function resetAskAreaState(): void {
     toolMode: 'idle',
     finding: false,
     pendingRequest: null,
+    liveHoverOutlines: true,
   };
   emit();
 }
@@ -516,7 +559,12 @@ export function useActiveAskArea(
   const resolved = resolveActiveAskArea(document, raw);
   // Copies descriptors rather than spreading, so a selection's lazy `featheredMask` stays unread.
   return Object.defineProperties(
-    { toolMode: raw.toolMode, finding: raw.finding, pendingRequest: raw.pendingRequest },
+    {
+      toolMode: raw.toolMode,
+      finding: raw.finding,
+      pendingRequest: raw.pendingRequest,
+      liveHoverOutlines: raw.liveHoverOutlines,
+    },
     Object.getOwnPropertyDescriptors(resolved),
   ) as AskAreaSnapshot;
 }

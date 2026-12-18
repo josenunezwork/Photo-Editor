@@ -15,6 +15,43 @@ export function askTurnKey(message: Pick<AskMessage, 'id' | 'text'>): string {
 export interface AskKeepStanding {
   readonly standing: ReadonlySet<string>;
   readonly undone: ReadonlySet<string>;
+  /** The turns the Keep at the top of Undo settled: the only Keep a row's Undo may take back. */
+  readonly top?: ReadonlySet<string>;
+  /** The turns the Keep at the top of Redo settled: the only Keep a row's Redo may put back. */
+  readonly redoTop?: ReadonlySet<string>;
+  /** Turns whose Keep was last seen waiting in Redo and has since left History (Redo cleared): none of it is on the photo. */
+  readonly dropped?: ReadonlySet<string>;
+  /** Which Keep settled each turn (its place in History), so two turns can be told apart as one Keep or two. */
+  readonly keepOf?: ReadonlyMap<string, number>;
+}
+
+/** Where each turn's Keep was last seen, so a Keep that leaves Redo reads as gone rather than unknown. */
+export type AskKeepSightings = Map<string, 'standing' | 'undone'>;
+
+/**
+ * Reads the turns each Ask Keep in History settled, from the receipt each Keep command carries
+ * (`AskKeptUndoReceipt.turns`, a list of `askTurnKey`). `sightings` carries what was seen on earlier reads: a turn
+ * last seen in Redo and now in neither stack had its Redo cleared, so it is `dropped`. A turn last seen standing that
+ * left History was trimmed off the oldest end and may still be on the photo, so it is in no set.
+ */
+export function readAskKeepStanding<C>(undoStack: readonly C[], redoStack: readonly C[], turnsOf: (command: C) => readonly string[] | undefined,
+  sightings: AskKeepSightings = new Map()): AskKeepStanding {
+  const words = (stack: readonly C[]) => new Set(stack.flatMap(command => turnsOf(command) ?? []));
+  const at = (command: C | undefined) => new Set(command === undefined ? [] : turnsOf(command) ?? []);
+  const standing = words(undoStack), undone = words(redoStack);
+  const dropped = new Set<string>();
+  for (const key of standing) sightings.set(key, 'standing');
+  for (const key of undone) sightings.set(key, 'undone');
+  for (const [key, seen] of sightings) if (seen === 'undone' && !standing.has(key) && !undone.has(key)) dropped.add(key);
+  const keepOf = new Map<string, number>();
+  undoStack.forEach((command, index) => { for (const key of turnsOf(command) ?? []) keepOf.set(key, index); });
+  redoStack.forEach((command, index) => { for (const key of turnsOf(command) ?? []) keepOf.set(key, -1 - index); });
+  return { standing, undone, top: at(undoStack.at(-1)), redoTop: at(redoStack.at(-1)), dropped, keepOf };
+}
+
+/** True when this turn's Keep was undone and its Redo then cleared: the row claims no change. */
+export function askKeepDropped(message: Pick<AskMessage, 'id' | 'text'>, keeps: AskKeepStanding): boolean {
+  return keeps.dropped?.has(askTurnKey(message)) === true;
 }
 
 /**

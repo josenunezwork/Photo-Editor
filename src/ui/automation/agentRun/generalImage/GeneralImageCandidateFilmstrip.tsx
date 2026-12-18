@@ -1,10 +1,64 @@
-import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useGlidingMark, GLIDE_TARGET_ATTRIBUTE } from '@/ui/primitives/useGlidingMark';
 import { MOTION_EASE, MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
+import { ASK_VERSIONS_EMPTY, askVersionsReducer, type AskVersionsSelection } from '@/ui/automation/agentRun/creative/partner/askVersionsSelection';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
 import { GeneralImagePreviewImage } from './GeneralImagePreviewImage';
 import { GENERAL_IMAGE_CANDIDATE_COPY as COPY } from './generalImageCandidateCopy';
+
+/**
+ * Which version of an engine result the photo shows. `versions` is the strip's own selection; `held` is the engine's
+ * selection while the photo stays on the person's tile instead (the panel then selects that tile back).
+ */
+export type GeneralImageVersionsState = Readonly<{ taskId: string | null; versions: AskVersionsSelection; held: string | null }>;
+
+export const GENERAL_IMAGE_VERSIONS_EMPTY: GeneralImageVersionsState = Object.freeze({ taskId: null, versions: ASK_VERSIONS_EMPTY, held: null });
+
+/**
+ * One render's step of the versions rule for an engine task. A version arriving while the person is on the newest tile
+ * is followed (the engine's own selection of it stands); arriving while they are on an older tile leaves the photo there
+ * and holds the engine's selection, so the panel can select the person's tile back. Any other change of the engine's
+ * selection (a tile, a key, a fix) is the new choice and is followed. Do not follow every engine selection: that is the
+ * swap under the person this rule exists to stop.
+ */
+export function generalImageVersionsStep(state: GeneralImageVersionsState, taskId: string | null, ids: readonly string[], engineSelectedId: string | null): GeneralImageVersionsState {
+  const start = state.taskId === taskId ? state : { ...GENERAL_IMAGE_VERSIONS_EMPTY, taskId };
+  const previousIds = start.versions.ids;
+  const versions = askVersionsReducer(start.versions, { type: 'sync', ids });
+  const settle = (next: AskVersionsSelection, held: string | null): GeneralImageVersionsState =>
+    next === state.versions && held === state.held && taskId === state.taskId ? state : { taskId, versions: next, held };
+  if (engineSelectedId === null || !ids.includes(engineSelectedId)) return settle(versions, null);
+  const chosen = versions.selectedId;
+  if (chosen === engineSelectedId) return settle(versions, null);
+  const arrivedNow = previousIds.length > 0 && !previousIds.includes(engineSelectedId);
+  if (chosen !== null && ids.includes(chosen) && (arrivedNow || start.held === engineSelectedId)) return settle(versions, engineSelectedId);
+  return settle(askVersionsReducer(versions, { type: 'select', id: engineSelectedId }), null);
+}
+
+/**
+ * A click on the tile the engine already has selected, while the photo is held on another: the person chose the
+ * engine's version, so the hold ends there. Without it the engine sees no change and the photo never moves.
+ */
+export function generalImageVersionsRelease(state: GeneralImageVersionsState, engineSelectedId: string): GeneralImageVersionsState {
+  if (state.held !== engineSelectedId) return state;
+  return { ...state, versions: askVersionsReducer(state.versions, { type: 'select', id: engineSelectedId }), held: null };
+}
+
+/**
+ * Selects the person's tile back in the engine while a version is held. The engine refuses a selection while its
+ * transition is pending, so the attempt runs again when that clears: do not drop `transitionPending` from the
+ * dependencies, or Keep stays bound to a version the photo is not showing and refuses every press.
+ */
+export function useGeneralImageHeldSelectBack(heldVersionId: string | null, held: string | null, transitionPending: boolean,
+  controller: Readonly<{ selectCandidate: (id: string) => unknown }> | null, isCurrent: () => boolean, onSelectBack: () => void): void {
+  useLayoutEffect(() => {
+    if (heldVersionId === null || held === null || !controller || !isCurrent() || transitionPending) return;
+    onSelectBack();
+    controller.selectCandidate(heldVersionId);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- isCurrent and onSelectBack are read at that moment.
+  }, [heldVersionId, held, transitionPending, controller]);
+}
 
 /** A thumbnail's arrival: scale 0.92 -> 1 and opacity 0.6 -> 1 over the swap token; returns the animation so a caller can cancel it. */
 function playArrival(node: HTMLElement | null): Animation | null {
