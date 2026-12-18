@@ -1494,29 +1494,30 @@ export function useAskSetController(options: {
     setInspection(null);
   }, [abortPrepRetries, beginSetLifecycleEvent, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls]);
 
-  // The teardown waits one microtask and runs only if nothing mounted again. StrictMode's effect rehearsal and a
-  // hot reload clean up and set up again in the same commit. Tearing down there aborted the set the runtime had
-  // just started (its start effect runs once per request), and that left it pending for good: nothing showed, and
-  // every later press heard "The new set is being prepared".
-  const mountGenerationRef = useRef(0);
-  const tearDownIfUnmounted = useCallback((generation: number) => {
-    if (mountGenerationRef.current !== generation) return;
+  useEffect(() => () => {
     engineValidityEpochRef.current += 1;
     enginePollFenceRef.current += 1;
     abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.dispose();
     engineControllersRef.current.clear();
-    prepAbortRef.current?.abort();
     abortPrepRetries();
     keepAbortRef.current?.abort();
     fixAbortRef.current?.abort();
     keptRecordsRef.current.clear();
     revokeAllUrls();
   }, [abortPrepRetries, revokeAllUrls]);
+  // The running preparation is aborted one microtask after unmount, and only if nothing mounted again. StrictMode's
+  // effect rehearsal and a hot reload clean up and set up again in the same commit. Aborting there killed the set the
+  // runtime had just started (its start effect runs once per request) without ending its new-set window: nothing
+  // showed, and every later press heard "The new set is being prepared".
+  const mountGenerationRef = useRef(0);
+  const abortPrepIfUnmounted = useCallback((generation: number) => {
+    if (mountGenerationRef.current === generation) prepAbortRef.current?.abort();
+  }, []);
   useEffect(() => {
     const generation = ++mountGenerationRef.current;
-    return () => { queueMicrotask(() => tearDownIfUnmounted(generation)); };
-  }, [tearDownIfUnmounted]);
+    return () => { queueMicrotask(() => abortPrepIfUnmounted(generation)); };
+  }, [abortPrepIfUnmounted]);
 
   const resolveLiveTileSource = useCallback(
     async (
