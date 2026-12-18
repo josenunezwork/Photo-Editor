@@ -51,6 +51,7 @@ function source(items: LookRunItemLike[], count = items.length): LookRunSource &
     async listItems() { return this.items; },
     async readItem(_jobId, ordinal) { return this.items.find(item => item.ordinal === ordinal) ?? null; },
     replacementEpochOf: () => 0,
+    resultIsCurrent: () => true,
   };
 }
 
@@ -128,6 +129,19 @@ describe('look run recorder', () => {
     expect(await catchUpLookRunItem(db, run, PROJECT, 'job-1', 7)).toEqual({ wrote: 0, skipped: 0, failed: 0 });
   });
 
+  it('writes no draft row for a result made before its photo was replaced, but still its kept event', async () => {
+    const run = source([
+      { ordinal: 0, documentRefId: 'ref-0', methodResult: { executionJson: draftJson }, methodKeep: { operationId: 'op-1', state: 'kept' } },
+      { ordinal: 1, documentRefId: 'ref-1', methodResult: { executionJson: draftJson } },
+    ]);
+    run.resultIsCurrent = item => item.documentRefId !== 'ref-0';
+    expect(await catchUpLookRun(db, run, PROJECT, 'job-1')).toEqual({ wrote: 2, skipped: 1, failed: 0 });
+    expect((await db.readResultEvidenceOfJob('job-1')).rows.map(r => r.refId)).toEqual(['ref-1']);
+    expect((await db.readEventsOfPhoto(PROJECT, 'ref-0')).rows.map(e => e.type)).toEqual(['result-kept']);
+    expect(await catchUpLookRunItem(db, run, PROJECT, 'job-1', 0, { receipt: fullReceipt })).toMatchObject({ wrote: 0 });
+    expect((await db.readResultEvidenceOfJob('job-1')).rows.map(r => r.refId)).toEqual(['ref-1']);
+  });
+
   it('writes the missing kept event before the undone one when only the undo was seen', async () => {
     const run = source([{ ordinal: 0, documentRefId: 'ref-0', methodResult: { executionJson: draftJson }, methodKeep: { operationId: 'op-9', state: 'undone' } }]);
     await catchUpLookRun(db, run, PROJECT, 'job-1');
@@ -176,7 +190,7 @@ describe('look run recorder', () => {
     const run = source([{ ordinal: 0, documentRefId: 'ref-0', methodResult: { executionJson: draftJson }, methodKeep: { operationId: 'op-1', state: 'kept' } }]);
     await expect(catchUpLookRun(throwing, run, PROJECT, 'job-1')).resolves.toMatchObject({ wrote: 0 });
     await expect(recordFullSizeResult(throwing, { project: PROJECT, refId: 'ref-0', jobId: 'job-1', ordinal: 0, receipt: fullReceipt, checks, replacementEpoch: 0 })).resolves.toBeUndefined();
-    const broken: LookRunSource = { readRun: () => Promise.reject(new Error('jobs gone')), listItems: async () => [], readItem: async () => null, replacementEpochOf: () => 0 };
+    const broken: LookRunSource = { readRun: () => Promise.reject(new Error('jobs gone')), listItems: async () => [], readItem: async () => null, replacementEpochOf: () => 0, resultIsCurrent: () => true };
     await expect(catchUpLookRun(db, broken, PROJECT, 'job-1')).resolves.toMatchObject({ wrote: 0, failed: 1 });
   });
 

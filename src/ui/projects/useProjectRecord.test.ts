@@ -31,7 +31,7 @@ const fullReceipt = {
   checks: [{ metric: 'subject-fill' as const, required: true, status: 'pass' as const, value: 0.01, reason: null }],
 } as unknown as ProjectMethodFullSizeResult['receipt'];
 const target = (i: number) => ({
-  documentRefId: `ref-${i}`, headTileDocumentId: `tile-${i}`, revisionAtAdd: 1, versionCount: 1,
+  documentRefId: `ref-${i}`, headTileDocumentId: `tile-${i}`, revisionAtAdd: 1, versionCount: 0,
   sourceJson: JSON.stringify({ revision: 'snapshot:1', originalByteDigest: H('2'), pixelDigest: H('1'), width: 1200, height: 800, decoder: 'library-snapshot-composite-v1' }),
 });
 
@@ -70,6 +70,15 @@ describe('useProjectRecord', () => {
     await waitFor(() => expect(result.current.evidence).toHaveLength(2));
     expect(result.current.evidence.map(row => [row.refId, readinessOf(row.verifiers)])).toEqual([['ref-0', 'draft'], ['ref-1', 'draft']]);
     expect(result.current.unreadable).toBe(0);
+  });
+
+  it('writes no draft row for a photo replaced since its result was made', async () => {
+    const replaced = { ...project, documents: project.documents.map(ref => (ref.id === 'ref-1'
+      ? { ...ref, source: { kind: 'snapshot' as const, tileDocumentId: 'tile-replacement' } } : ref)) } as LibraryProject;
+    const { result } = renderHook(() => useProjectRecord(replaced, jobId));
+    await waitFor(() => expect(result.current.evidence).toHaveLength(1));
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(result.current.evidence.map(row => row.refId)).toEqual(['ref-0']);
   });
 
   it('does nothing without a look run', async () => {

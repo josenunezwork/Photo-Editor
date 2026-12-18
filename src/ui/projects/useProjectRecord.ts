@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectRecordDb } from '@/lib/automation/project/record/projectRecordDb';
+import type { LookRunItemLike } from '@/lib/automation/project/record/recorder';
 import type { ResultEvidenceV1 } from '@/lib/automation/project/record/resultEvidence';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -21,13 +22,14 @@ const EMPTY: ProjectRecordView = { evidence: [], unreadable: 0 };
 export const PROJECT_RECORD_MIN_GAP_MS = 1_500;
 
 async function loadPieces() {
-  const [record, jobs, catalog, head] = await Promise.all([
+  const [record, jobs, catalog, head, plan] = await Promise.all([
     import('@/lib/automation/project/record/index'),
     import('@/lib/automation/project/jobs/database'),
     import('@/lib/automation/generalImage/methodLocalCatalog'),
     import('@/lib/library/projectPhotoHead'),
+    import('@/lib/automation/project/jobs/projectMethodPlan'),
   ]);
-  return { record, jobs, catalog, head };
+  return { record, jobs, catalog, head, plan };
 }
 type Pieces = Awaited<ReturnType<typeof loadPieces>>;
 
@@ -77,6 +79,12 @@ export function startProjectRecordSession(getProject: () => LibraryProject, jobI
       replacementEpochOf: (refId: string): number | null => {
         const ref = getProject().documents.find(row => row.id === refId);
         return ref ? p.head.photoReplacementEpoch(ref) : null;
+      },
+      resultIsCurrent: (item: LookRunItemLike): boolean => {
+        const target = scope.targets[item.ordinal];
+        if (!target || target.documentRefId !== item.documentRefId) return false;
+        const head = item.methodResult?.sourceHead ?? item.methodFailureSourceHead ?? p.plan.projectMethodTargetHead(target);
+        return p.plan.projectMethodHeadCurrent(getProject(), scope.projectCreatedAt, item.documentRefId, head);
       },
     };
     return { db, key, source, live: isLive(job.status) };

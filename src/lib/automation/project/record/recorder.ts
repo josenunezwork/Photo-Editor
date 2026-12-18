@@ -5,6 +5,7 @@
  * Undo or a run. Catching up twice writes nothing new.
  */
 import type { ProjectAdjustmentOutcome } from '@/lib/automation/project/context/projectInference';
+import type { ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { sourceWitnessKeyFromTarget } from './photoIdentity';
 import type { ProjectRecordDb } from './projectRecordDb';
 import type { RecordEventV1 } from './recordEvents';
@@ -19,8 +20,9 @@ import {
 export interface LookRunItemLike {
   readonly ordinal: number;
   readonly documentRefId: string;
-  readonly methodResult?: { readonly executionJson: string };
+  readonly methodResult?: { readonly executionJson: string; readonly sourceHead?: ProjectMethodSourceHead };
   readonly methodFailureJson?: string;
+  readonly methodFailureSourceHead?: ProjectMethodSourceHead;
   readonly methodKeep?: { readonly operationId: string; readonly state: string };
 }
 
@@ -50,6 +52,11 @@ export interface LookRunSource {
   readItem(jobId: string, ordinal: number): Promise<LookRunItemLike | null>;
   /** The photo's current replacement epoch, or null when the photo is no longer in the project. */
   replacementEpochOf(refId: string): number | null;
+  /**
+   * Whether the item's stored result was made from the photo as it is now. A draft row carries the photo's current
+   * epoch, so a result made before the photo was replaced or edited gets no draft row.
+   */
+  resultIsCurrent(item: LookRunItemLike): boolean;
 }
 
 export interface CatchUpCounts { readonly wrote: number; readonly skipped: number; readonly failed: number }
@@ -130,12 +137,12 @@ function hasEvent(events: readonly RecordEventV1[], type: 'result-kept' | 'resul
 }
 
 async function catchUpItem(db: ProjectRecordDb, project: ProjectKeyV1, jobId: string, facts: LookRunFactsV1, item: LookRunItemLike,
-  epoch: number, written: ReadonlySet<string>, counts: { wrote: number; skipped: number; failed: number },
+  epoch: number, current: boolean, written: ReadonlySet<string>, counts: { wrote: number; skipped: number; failed: number },
   beforeEvents?: () => Promise<void>): Promise<void> {
   const resultId = lookResultId(jobId, item.ordinal);
   const refId = item.documentRefId;
   const receipt = parseReceipt(item.methodResult?.executionJson) ?? parseReceipt(item.methodFailureJson);
-  if (receipt && !written.has(`${item.ordinal}:draft`)) {
+  if (receipt && !written.has(`${item.ordinal}:draft`) && current) {
     const target = facts.targets[item.ordinal];
     const source = target ? sourceWitnessKeyFromTarget(target) : null;
     if (!source) counts.failed += 1;
@@ -197,7 +204,7 @@ async function catchUpInTurn(db: ProjectRecordDb, source: LookRunSource, project
         try {
           const epoch = source.replacementEpochOf(item.documentRefId);
           if (epoch === null) { counts.skipped += 1; continue; }
-          await catchUpItem(db, project, jobId, facts, item, epoch, written, counts);
+          await catchUpItem(db, project, jobId, facts, item, epoch, source.resultIsCurrent(item), written, counts);
         } catch { counts.failed += 1; }
       }
     }
@@ -226,7 +233,7 @@ export function catchUpLookRunItem(db: ProjectRecordDb, source: LookRunSource, p
       if (epoch === null) { counts.skipped += 1; return counts; }
       const existing = await db.readResultEvidence(project, item.documentRefId, lookResultId(jobId, ordinal));
       const written = new Set([existing.draft, existing.fullSize].flatMap(row => (row ? [`${row.ordinal}:${row.stage}`] : [])));
-      await catchUpItem(db, project, jobId, facts, item, epoch, written, counts, fullSize && (() => fullSizeInTurn(db, {
+      await catchUpItem(db, project, jobId, facts, item, epoch, source.resultIsCurrent(item), written, counts, fullSize && (() => fullSizeInTurn(db, {
         project, refId: item.documentRefId, jobId, ordinal, receipt: fullSize.receipt, checks: facts.checks, parameters: facts.parameters,
         replacementEpoch: epoch, ...(fullSize.override !== undefined ? { override: fullSize.override } : {}),
       })));
