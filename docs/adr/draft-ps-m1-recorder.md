@@ -48,6 +48,21 @@ each measurement said and against which limit, and the record needs to know whic
    (`gimpshop.recordRemovalPending.v1`), and the next record handle retries it. Local erase already deletes the whole
    runs database and every `gimpshop.` local storage key.
 
+## Ordering and timing of record writes
+
+- Every write in `recorder.ts` waits its turn in one queue per record handle. "Once" for an event is a read followed
+  by an append in a separate transaction, so writers that overlap would each add it.
+- The page session keeps one queue too. A full-size result catches up only its own photo, never the whole run. The
+  whole run is read only when the queue has been quiet for the minimum gap and the run is not live; the run's end
+  refreshes the jobs list, which asks again.
+- Keep hands its full-size measurement over before it decides. The session writes that row only once the photo's
+  keep journal says kept, so a result Keep refused gets no full-size row. The page's full-size pass, which never
+  keeps, records through the same queue (`recordMeasured`) without that wait.
+- A result made before its photo was replaced or edited gets no draft row: the row would carry the photo's current
+  epoch. Its kept and undone events still go in; they carry no epoch.
+- If the record code cannot load at a permanent delete, the project goes on the pending list. Any later removal that
+  works drains that list, as does the first record handle a page makes.
+
 ## Amendments to ADR 0294
 
 - Its decision 1 says only `projectRecordDb.ts` reads and writes these stores. `deleteProjectRecord.ts` is now the one
