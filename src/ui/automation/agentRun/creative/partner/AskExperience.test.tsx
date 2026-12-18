@@ -1131,7 +1131,7 @@ it.each(['Export my shop customer list as a spreadsheet', 'Draft an email to my 
 
 it('keeps all of a preservation clause in the engine fallback', () => {
   const text = 'Recolor the blue locker forest green, keeping the long brushed steel handles silver';
-  expect(ASK_COPY.enginePromptForRequest(text)).toContain(text);
+  expect(ASK_COPY.enginePromptForRequest(text)).not.toContain(text);
   expect(ASK_COPY.engineOneLineLink(text)).toContain(text);
 });
 
@@ -1787,9 +1787,9 @@ describe('starting point honesty', () => {
 
 });
 
-it('says what the engine does next and Docker before setup, as a secondary button', () => {
-  expect(ASK_COPY.connectEngine).toContain('Docker');
-  expect(ASK_COPY.enginePromptForRequest('Add a red balloon')).toMatch(/“Add a red balloon”.*few minutes/u);
+it('says what the engine does next before setup, as a secondary button', () => {
+  expect(ASK_COPY.connectEngine).toBe('Turn On Image Engine…');
+  expect(ASK_COPY.enginePromptForRequest('Add a red balloon')).toMatch(/^Ask can’t make this change on this device\..*few minutes/u);
   render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: 'x' } }),
     messages: [{ id: 'one', role: 'user', text: 'Add a red balloon' }], onConnectEngine: vi.fn() })} />);
   const button = screen.getByRole('button', { name: ASK_COPY.connectEngine });
