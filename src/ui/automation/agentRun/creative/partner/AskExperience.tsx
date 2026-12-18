@@ -837,13 +837,22 @@ export function AskExperience(props: AskExperienceProps) {
       ? (revived ?? graphSummary ?? lastSuccessfulDescription ?? null)
       : view.reply.text;
   }
+  // A request after a Keep builds on the kept graph: while that Keep stands on top of History (and is not a draft brought
+  // back by its Undo), the bar leaves its operations out of the name and the count.
+  const keptOperations = lastKept.current && keptUndo?.available === true && keptUndo.undone !== true && view.currentDraft
+    && keptEdits(view.currentDraft.graph) !== lastKept.current.edits ? new Set(lastKept.current.edits.split(' ')) : null;
   if (view.currentDraft !== null) {
+    // The kept line and History leave them out too: a slider's name read from the whole graph named the earlier Keep's
+    // change ("Kept. Warmer +23%" for a contrast request), since the kept warming was still the graph's largest value.
+    const ownGraph = keptOperations ? { ...view.currentDraft.graph, operations: view.currentDraft.graph.operations.filter(op => !keptOperations.has(op.instanceId)) }
+      : view.currentDraft.graph;
     // Only the requests that made this draft count: an earlier, already kept turn must not turn this Keep's line into
     // the bare graph summary ("Pixelated") while the bar and the reply said "Pixelated, 96 px blocks".
     // The bar, the kept line and History give one Keep one name: the bar's (askKeepHistoryName adds History's prefix).
+    const ownSummary = keptOperations ? describeCreativeAssignmentGraphSummaryV1(ownGraph, { maxItems: 4, capitalise: true }) : graphSummary;
     keptSummary.current = draftName.current && !/^undid\b/iu.test(draftName.current)
-      ? stripDraftBarTrailingPeriod(draftName.current) : graphSummary ?? draftName.current;
-    keepName.current = keptSummary.current = keptSummary.current && askDraftBarName(keptSummary.current, view.currentDraft.graph);
+      ? stripDraftBarTrailingPeriod(draftName.current) : ownSummary ?? draftName.current;
+    keepName.current = keptSummary.current = keptSummary.current && askDraftBarName(keptSummary.current, ownGraph);
     // A new layer from the area leaves the photo looking the same: the kept line says where it went.
     const newLayer = view.currentDraft.graph.operations.length === 1 ? view.currentDraft.graph.operations[0] : undefined;
     if (newLayer?.kind === 'layer-from-area') keptSummary.current = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptOnNewLayer(newLayer.cut === 1);
@@ -857,10 +866,6 @@ export function AskExperience(props: AskExperienceProps) {
   const draftRequestWords = [...messages].reverse().find(message => message.role === 'user' && message.replyDrafted !== false
     && (currentRequestDrafted || message !== latestMessage))?.text.trim()
     || (currentRequestDrafted ? view.brief?.originalText.trim() : undefined);
-  // A request after a Keep builds on the kept graph: while that Keep stands on top of History (and is not a draft brought
-  // back by its Undo), the bar leaves its operations out of the name and the count.
-  const keptOperations = lastKept.current && keptUndo?.available === true && keptUndo.undone !== true && view.currentDraft
-    && keptEdits(view.currentDraft.graph) !== lastKept.current.edits ? new Set(lastKept.current.edits.split(' ')) : null;
   const barName = showProgressive ? latestRequestWords : draftName.current ?? lastSuccessfulDescription ?? (draftRequestWords || ASK_COPY.draftBar);
   // After Keep, the thread says it: "Kept." with Undo beside it (MAGIC1 A2 item 6); after that Undo, "Undone.".
   // Never under a turn that is still a draft (one a step row's Undo or Redo holds while its words draft again).
