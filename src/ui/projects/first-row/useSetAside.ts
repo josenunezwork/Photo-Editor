@@ -72,11 +72,16 @@ export function useSetAside<T extends { readonly id: string }>(input: {
 
   const setAside = useCallback((photo: T) => {
     if (!jobId || !offered(photo.id)) return false;
-    const ordinal = targetIds.indexOf(photo.id);
-    // The tile shows the draft, so its row names the picture set aside; the full-size row stands in when no draft row exists.
-    const rows = evidence.filter(row => row.jobId === jobId && row.ordinal === ordinal && row.refId === photo.id);
-    const outputDigest = (rows.find(row => row.stage === 'draft') ?? rows.find(row => row.stage === 'full-size'))?.outputDigest ?? null;
-    return setResultAside(ports, { project: projectKey, jobId, ordinal, documentRefId: photo.id, outputDigest });
+    // Every ordinal of the photo in this run: its state is the photo's, so a photo listed twice leaves Keep as a whole.
+    let saved = true;
+    targetIds.forEach((id, ordinal) => {
+      if (id !== photo.id) return;
+      // The tile shows the draft, so its row names the picture set aside; the full-size row stands in when no draft row exists.
+      const rows = evidence.filter(row => row.jobId === jobId && row.ordinal === ordinal && row.refId === photo.id);
+      const outputDigest = (rows.find(row => row.stage === 'draft') ?? rows.find(row => row.stage === 'full-size'))?.outputDigest ?? null;
+      if (!setResultAside(ports, { project: projectKey, jobId, ordinal, documentRefId: photo.id, outputDigest })) saved = false;
+    });
+    return saved;
   }, [jobId, offered, targetIds, evidence, ports, projectKey]);
 
   const putBack = useCallback((photos: readonly T[]) => {
