@@ -236,7 +236,7 @@ export function ExportWidthSetReview({ context, expected, getCurrent, onApply, o
           <p className="text-[11px] leading-4 text-muted">{COPY.queueOnly}</p>
         </>}
 
-        <p className={notice ? 'text-[11px] leading-4 ' + (plan?.error || retired ? 'text-primary' : 'text-secondary') : 'sr-only'} role="status">
+        <p className={notice ? 'text-[11px] leading-4 ' + (plan?.error || retired ? 'text-danger' : 'text-secondary') : 'sr-only'} role="status">
           {notice}
         </p>
         {review?.phase === 'applied' && context.queue !== review.replacement ? (

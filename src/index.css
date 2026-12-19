@@ -943,6 +943,12 @@
   }
 
   @media (prefers-contrast: more) {
+    /* A quiet filled field (bg-control-fill, no border of its own) gets its outline back under increased contrast. The
+       inset ring yields to the keyboard ring and to the invalid and warning edges. */
+    :root :is(input, textarea, select, .control-field, .focus-ring-within).bg-control-fill:not(:focus-visible, :focus-within, [aria-invalid='true'], .border-danger) {
+      box-shadow: inset 0 0 0 1px var(--border-control);
+    }
+
     :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track):is(.bg-input, .bg-panel, .border-control):not(:is(.bg-action, .bg-danger-action, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])),
     :root:not([data-theme='light']) .control-track .control-segment[data-state='on'] {
       border-color: var(--border-control);

@@ -186,12 +186,12 @@ function AskSeamLoupe({ spotlight, holding, handleRef }: { spotlight: AskSpotlig
       }}>
       {result ? <>
         <div className="flex items-center justify-between gap-2">
-          <div role="group" aria-label={ASK_COPY.seamLoupeRegion} className="inline-flex items-center gap-0.5 rounded bg-panel p-0.5">
+          <div role="group" aria-label={ASK_COPY.seamLoupeRegion} className="inline-flex items-center gap-0.5 rounded bg-control-fill p-0.5">
             <button type="button" data-ask-seam-loupe-mode="before" aria-pressed={showBefore}
-              className={`focus-ring rounded-[6px] px-2 h-6 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro ${showBefore ? 'bg-panel-raised text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2)]' : 'text-secondary hover:bg-button-fill hover:text-primary'}`}
+              className={`focus-ring rounded-[6px] px-2 h-6 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro ${showBefore ? 'bg-elevated text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]' : 'text-secondary hover:bg-button-fill hover:text-primary'}`}
               onClick={() => setView('before')}>{ASK_COPY.seamLoupeBeforeTab}</button>
             <button type="button" data-ask-seam-loupe-mode="after" aria-pressed={!showBefore}
-              className={`focus-ring rounded-[6px] px-2 h-6 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro ${!showBefore ? 'bg-panel-raised text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2)]' : 'text-secondary hover:bg-button-fill hover:text-primary'}`}
+              className={`focus-ring rounded-[6px] px-2 h-6 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro ${!showBefore ? 'bg-elevated text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]' : 'text-secondary hover:bg-button-fill hover:text-primary'}`}
               onClick={() => setView('after')}>{ASK_COPY.seamLoupeAfterTab}</button>
           </div>
           <button type="button" aria-label={ASK_COPY.seamLoupeClose}

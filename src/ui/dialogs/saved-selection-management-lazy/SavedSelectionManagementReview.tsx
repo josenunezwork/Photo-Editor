@@ -113,7 +113,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
         <div className="break-words pl-[104px] text-[11px] leading-4 text-muted" id="saved-selection-management-name-review">
           {selected && view.name.trim() && normalizeSavedSelectionName(view.name) !== selected.name
             ? <p className="text-secondary">{managementRenamePreview(selected.slot, selected.name, normalizeSavedSelectionName(view.name))}</p> : null}
-          {problem ? <p className="text-primary">{managementRefusal(problem)}</p> : <p className="sr-only">{COPY.renamePreservation}</p>}
+          {problem ? <p className="text-danger">{managementRefusal(problem)}</p> : <p className="sr-only">{COPY.renamePreservation}</p>}
         </div>
         <div className="flex flex-wrap justify-end gap-2">
           <button className={DIALOG_CANCEL_BUTTON_CLASS + ' mr-auto hover:text-danger'} disabled={!view.ready || view.composing || !selected} type="button"

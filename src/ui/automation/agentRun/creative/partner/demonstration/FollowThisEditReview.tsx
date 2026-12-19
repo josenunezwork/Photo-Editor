@@ -36,7 +36,7 @@ export function FollowThisEditReview({ view, onExplain, onPropose, onCancel, onS
     </dl> : null}
     <label htmlFor={`${id}-explanation`} className="text-[12px] text-primary">{COPY.explanation}</label>
     <textarea id={`${id}-explanation`} value={view.explanation} maxLength={2000} readOnly={!editable} placeholder={COPY.placeholder}
-      className="control-field focus-ring min-h-20 w-full resize-y rounded-[6px] border border-transparent bg-input p-2.5 text-[13px] leading-5 text-primary placeholder:text-muted transition-colors duration-150 ease-pro [@media(prefers-contrast:more)]:border-control"
+      className="control-field focus-ring min-h-20 w-full resize-y rounded-[6px] border border-transparent bg-control-fill p-2.5 text-[13px] leading-5 text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(prefers-contrast:more)]:border-control"
       onChange={event => { if (editable && view.reviewId) onExplain(view.reviewId, event.target.value); }} />
     <p className="text-[12px] leading-5 text-secondary">{COPY.noReplay}</p>
     {view.phase === 'review' && !adoptionAvailable ? <p id={`${id}-availability`} className="text-[12px] leading-5 text-secondary">{RANGE_COPY.directionUnavailable}</p> : null}

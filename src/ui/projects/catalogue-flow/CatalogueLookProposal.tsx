@@ -353,7 +353,7 @@ export function LookPreview({ pixels }: { readonly pixels: { readonly before: Rg
   </div>;
 }
 
-const SEGMENT = 'focus-ring control-segment inline-flex h-6 items-center justify-center rounded-[6px] px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent aria-pressed:bg-accent-surface aria-pressed:text-primary';
+const SEGMENT = 'focus-ring control-segment inline-flex h-6 items-center justify-center rounded-[6px] px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent aria-pressed:bg-elevated aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]';
 // The ways back from a widened margin: small, rounded and quiet, so the status line stays one line high.
 const SUGGESTION = 'focus-ring inline-flex h-6 items-center rounded-full bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)]';
 /** A quiet text button: no fill, no border; the strip's one filled button stays the primary. */

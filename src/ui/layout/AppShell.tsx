@@ -2420,7 +2420,7 @@ function PanelDockRestoreButton({ onClick }: { onClick: () => void }) {
     <div className={STAGE_FLOATING_BUTTON_CLASS}>
       <Tooltip content={panelDockRestoreTooltip(experienceMode)} side="left">
         <IconButton
-          className="border-transparent bg-panel shadow-xl shadow-black/20 backdrop-blur-sm"
+          className="border-border bg-panel shadow-xl shadow-black/20 backdrop-blur-sm"
           label={panelDockRestoreLabel()}
           onClick={onClick}
           size="sm"
@@ -2452,7 +2452,7 @@ function ZenModeChrome({ onExit }: { onExit: () => void }) {
       <div className="ml-auto">
         <Tooltip content="Exit zen mode (F or Esc)" side="left">
           <IconButton
-            className="border-transparent bg-panel opacity-50 shadow-lg shadow-black/20 backdrop-blur-sm transition-opacity duration-150 ease-pro hover:opacity-100 focus-visible:opacity-100"
+            className="border-border bg-panel opacity-50 shadow-lg shadow-black/20 backdrop-blur-sm transition-opacity duration-150 ease-pro hover:opacity-100 focus-visible:opacity-100"
             label="Exit zen mode"
             onClick={onExit}
             size="sm"

@@ -46,7 +46,7 @@ export const RegionRectangleDraft = forwardRef<RegionRectangleDraftHandle, {
       {COPY[LABELS[key]]}
       <input type="number" min={key === 'x' || key === 'y' ? 0 : 1} step="1" value={rect[key]}
         max={key === 'x' || key === 'w' ? view.width : view.height}
-        className="control-field focus-ring numeric h-7 [@media(pointer:coarse)]:h-11 min-w-0 rounded border border-transparent bg-input px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro [@media(prefers-contrast:more)]:border-control"
+        className="control-field focus-ring numeric h-7 [@media(pointer:coarse)]:h-11 min-w-0 rounded border border-transparent bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(prefers-contrast:more)]:border-control"
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => { composing.current = false; }}
         onChange={event => {

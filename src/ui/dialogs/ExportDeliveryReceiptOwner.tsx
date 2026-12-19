@@ -159,7 +159,7 @@ export function ExportDeliveryReceiptOwner({ receipt, open, visit, busy, onClear
     </> : null}
     <p
       aria-atomic="true"
-      className={statusText ? (load.phase === 'failed' ? 'text-[12px] leading-4 text-primary' : 'text-[12px] leading-4 text-secondary') : 'sr-only'}
+      className={statusText ? (load.phase === 'failed' ? 'text-[12px] leading-4 text-danger' : 'text-[12px] leading-4 text-secondary') : 'sr-only'}
       role="status"
     >
       {statusText}

@@ -856,7 +856,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 type="button"
                 aria-pressed={mode === option}
                 onClick={() => setMode(option)}
-                className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ${mode === option ? 'bg-elevated text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2)]' : 'text-secondary hover:bg-control-fill-hover hover:text-primary'}`}
+                className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ${mode === option ? 'bg-elevated text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]' : 'text-secondary hover:bg-control-fill-hover hover:text-primary'}`}
               >
                 {ASK_SET_COMPARE_COPY[option]}
               </button>

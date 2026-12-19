@@ -233,7 +233,7 @@ const chooseProjectValue = (ids: readonly string[]) => {
   return value;
 };
 
-const RENAME_FIELD_CLASS = 'control-field focus-ring h-7 [@media(pointer:coarse)]:h-11 w-full rounded border border-transparent bg-input px-3 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro [@media(prefers-contrast:more)]:border-control';
+const RENAME_FIELD_CLASS = 'control-field focus-ring h-7 [@media(pointer:coarse)]:h-11 w-full rounded border border-transparent bg-control-fill px-3 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(prefers-contrast:more)]:border-control';
 
 /** Unsaved editor documents have no implicit project; choosing one is an explicit context action. */
 export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMountProps) {
