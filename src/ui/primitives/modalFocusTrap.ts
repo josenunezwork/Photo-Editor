@@ -42,7 +42,12 @@ function isHiddenFromTabOrder(element: HTMLElement, root: HTMLElement): boolean 
     if (isInertNode(current)) return true;
     if (current.getAttribute('aria-hidden') === 'true') return true;
     if (getStyle && getStyle(current).display === 'none') return true;
-    current = current.parentElement;
+    const parent: HTMLElement | null = current.parentElement;
+    if (parent?.tagName === 'DETAILS' && !(parent as HTMLDetailsElement).open) {
+      const firstSummary = Array.from(parent.children).find((child) => child.tagName === 'SUMMARY');
+      if (current !== firstSummary) return true;
+    }
+    current = parent;
   }
   return false;
 }

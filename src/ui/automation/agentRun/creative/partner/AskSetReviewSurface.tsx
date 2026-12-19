@@ -1133,18 +1133,23 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const inspectionOpen = shown && Boolean(view.inspection);
   const checkEngine = shown && Boolean(engineWords) && engineState === 'checking';
 
+  // Capture the opener synchronously before InspectionOverlay's child useEffect focuses the viewport.
   useLayoutEffect(() => {
-    if (inspectionOpen && !wasInspectionOpenRef.current) {
-      if (!inspectionOpenerRef.current?.isConnected) {
-        const active = document.activeElement;
-        inspectionOpenerRef.current = active instanceof HTMLElement
-          && active !== document.body
-          && active !== document.documentElement
-          && !active.closest('[data-ask-set-inspection="true"]')
-          ? active
-          : null;
-      }
-    } else if (!inspectionOpen && wasInspectionOpenRef.current) {
+    if (inspectionOpen && !wasInspectionOpenRef.current && !inspectionOpenerRef.current?.isConnected) {
+      const active = document.activeElement;
+      inspectionOpenerRef.current = active instanceof HTMLElement
+        && active !== document.body
+        && active !== document.documentElement
+        && !active.closest('[data-ask-set-inspection="true"]')
+        ? active
+        : null;
+    }
+  }, [inspectionOpen]);
+
+  // Restore in useEffect so AskSetTileGrid's layout scroll-and-focus pass finishes first when a
+  // virtualized row mounts on close; otherwise focus falls back to the captured opener or surface.
+  useEffect(() => {
+    if (!inspectionOpen && wasInspectionOpenRef.current) {
       const opener = inspectionOpenerRef.current;
       inspectionOpenerRef.current = null;
       const active = document.activeElement;

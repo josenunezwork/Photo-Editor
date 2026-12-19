@@ -55,6 +55,10 @@ describe('tabbableElementsIn', () => {
         <button id="inside-vis-hidden">Vis hidden</button>
         <button id="vis-override" style="visibility: visible">Vis override</button>
       </div>
+      <details>
+        <summary id="closed-summary">Details</summary>
+        <a id="inside-closed-details" href="#details">Hidden detail link</a>
+      </details>
       <button id="visible-last">Last</button>
     `;
     document.body.append(root);
@@ -62,6 +66,7 @@ describe('tabbableElementsIn', () => {
     expect(tabbableElementsIn(root).map((el) => el.id)).toEqual([
       'visible-first',
       'vis-override',
+      'closed-summary',
       'visible-last',
     ]);
   });

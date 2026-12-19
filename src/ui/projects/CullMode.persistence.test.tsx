@@ -963,9 +963,9 @@ describe('CullMode persistence', () => {
     const extraContainer = document.createElement('div');
     extraContainer.innerHTML = `
       <a id="cull-trap-link" href="#help">Help</a>
+      <input id="cull-trap-input" type="text" />
       <div hidden><button id="cull-trap-hidden" type="button">Hidden</button></div>
       <div inert><input id="cull-trap-inert" type="text" /></div>
-      <input id="cull-trap-input" type="text" />
     `;
     root.append(extraContainer);
 

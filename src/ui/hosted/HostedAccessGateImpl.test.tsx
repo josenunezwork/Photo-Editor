@@ -827,7 +827,9 @@ describe('HostedAccessGateImpl account action wiring', () => {
     expect(dialog.contains(emailInput)).toBe(true);
     expect(dialog.contains(supportLink)).toBe(true);
 
-    expect(document.activeElement).toBe(emailInput);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(emailInput);
+    });
 
     const shiftTab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true });
     emailInput.dispatchEvent(shiftTab);
