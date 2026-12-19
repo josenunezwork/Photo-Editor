@@ -5,6 +5,7 @@ import type { ResourceManager } from '@/engine/ResourceManager';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { embedPngPixelDensity } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { SRGB_PROFILE, TIFF_PROFILE_NOT_APPLIED, UNMANAGED_PROFILE } from './colorProfile';
 import { imageResizeWarning } from './imageOpenCopy';
 import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, imageColorProfileWarning, probePlacedImageSourceSize, releaseWarmedImageOpen, warmImageOpen } from './open';
 
@@ -327,10 +328,16 @@ describe('colour-profile notice on open', () => {
     expect(imageColorProfileWarning({ source: 'embedded', name: 'sRGB IEC61966-2.1' })).toBeNull();
     expect(imageColorProfileWarning({ source: 'embedded', name: 'sRGB built-in' })).toBeNull();
     expect(imageColorProfileWarning({ source: 'assumed', name: 'Display P3' })).toBeNull();
+    expect(imageColorProfileWarning(SRGB_PROFILE)).toBeNull();
+    expect(imageColorProfileWarning(UNMANAGED_PROFILE)).toBeNull();
   });
   it('says in one plain sentence that a wider-gamut photo was converted', () => {
     expect(imageColorProfileWarning({ source: 'embedded', name: 'Display P3' })).toBe('This photo’s colors (Display P3) were converted to sRGB for editing.');
     expect(imageColorProfileWarning({ source: 'embedded', name: 'Adobe RGB (1998)' })).toContain('Adobe RGB (1998)');
+  });
+  it('warns in one plain sentence when a TIFF embedded profile could not be applied', () => {
+    expect(imageColorProfileWarning({ source: 'unmanaged', name: TIFF_PROFILE_NOT_APPLIED }))
+      .toBe('This photo’s embedded color profile could not be applied; its colors are shown as sRGB.');
   });
 });
 
