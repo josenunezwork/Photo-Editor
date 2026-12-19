@@ -301,6 +301,44 @@ describe('AskSetReviewSurface virtualization and SetTileCard memoization', () =>
     }
   });
 
+  it('presents unmounted engine drafts, announces each tile\'s place in the set, and keeps focus when a focused tile scrolls away', async () => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    const restoreGeometry = installGridGeometry(1336, 720);
+    try {
+      const tiles = Array.from({ length: 300 }, (_, i) => (i === 249
+        ? makeTile(i, { status: 'needs-engine', engineDraft: true, checked: false, enginePreviewCandidateId: 'cand-250' })
+        : makeTile(i)));
+      const onEnginePreviewPresented = vi.fn();
+      render(<AskSetReviewSurface {...makeProps(makeView(tiles), { onEnginePreviewPresented })} />);
+      const grid = document.querySelector<HTMLElement>('[data-ask-set-grid]')!;
+
+      // The engine draft on tile #250 is not mounted, but its preview still loads so it can become keepable.
+      expect(grid.querySelector('[data-ask-set-tile="250"]')).toBeNull();
+      const presenter = document.querySelector<HTMLImageElement>('[data-ask-set-preview-presenters] img');
+      expect(presenter?.getAttribute('src')).toBe('blob:after-250');
+      fireEvent.load(presenter!);
+      expect(onEnginePreviewPresented).toHaveBeenCalledExactlyOnceWith('t-250', 'blob:after-250', 'cand-250');
+
+      const tile1 = grid.querySelector<HTMLElement>('[data-ask-set-tile="1"]')!;
+      expect(tile1.getAttribute('aria-posinset')).toBe('1');
+      expect(tile1.getAttribute('aria-setsize')).toBe('300');
+
+      // Scrolling the focused tile out of the window moves focus to a visible tile, not <body>.
+      document.querySelector<HTMLButtonElement>('[data-ask-set-keep="3"]')!.focus();
+      grid.scrollTop = 10_000;
+      fireEvent.scroll(grid);
+      await waitFor(() => expect(grid.querySelector('[data-ask-set-tile="3"]')).toBeNull());
+      await waitFor(() => expect(Number(document.activeElement?.closest('[data-ask-set-tile]')?.getAttribute('aria-posinset'))).toBeGreaterThan(150));
+      expect(grid.scrollTop).toBe(10_000);
+    } finally {
+      restoreGeometry();
+    }
+  });
+
   it('keeps K shortcut, 100% InspectionOverlay navigation across unmounted tiles, and scroll position on return', async () => {
     vi.stubGlobal('ResizeObserver', class {
       observe() {}
@@ -369,6 +407,8 @@ describe('AskSetReviewSurface virtualization and SetTileCard memoization', () =>
       );
       expect(grid.scrollTop).toBeGreaterThan(10_000);
       await waitFor(() => expect(grid.querySelector('[data-ask-set-tile="250"]')).not.toBeNull());
+      // Focus returns to the photo the 100% view ended on, not to <body>.
+      await waitFor(() => expect(document.activeElement?.closest('[data-ask-set-tile]')?.getAttribute('data-ask-set-tile')).toBe('250'));
 
       // Switching to Compare and back to Results restores scrollTop.
       const savedScroll = grid.scrollTop;

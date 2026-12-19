@@ -370,6 +370,20 @@ describe('ProjectMethodReview batching, shared ResizeObserver, and 500-photo win
         expect(document.activeElement).toBe(first);
       });
       expect(scrollHost.scrollTop).toBeLessThanOrEqual(48);
+      // Mounted cards still announce their place in the whole section.
+      expect(document.activeElement?.getAttribute('aria-posinset')).toBe('1');
+      expect(document.activeElement?.getAttribute('aria-setsize')).toBe('500');
+
+      // Wheel-scrolling the focused card out of the window hands focus to a visible card instead of <body>.
+      scrollHost.scrollTop = 20_000;
+      fireEvent.scroll(scrollHost);
+      await waitFor(() => expect(grid.querySelector('[data-project-method-result="p0"]')).toBeNull());
+      await waitFor(() => {
+        const focused = document.activeElement as HTMLElement | null;
+        expect(focused?.parentElement).toBe(grid);
+        expect(Number(focused?.getAttribute('aria-posinset'))).toBeGreaterThan(100);
+      });
+      expect(scrollHost.scrollTop).toBe(20_000);
     } finally {
       HTMLElement.prototype.getBoundingClientRect = protoRect;
       if (protoClientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', protoClientWidth);

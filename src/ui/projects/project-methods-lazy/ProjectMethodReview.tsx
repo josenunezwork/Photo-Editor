@@ -332,6 +332,8 @@ interface PreparedResultCardProps {
   readonly fixRecordable: boolean;
   readonly fixUnreadable: boolean;
   readonly operationPinned: boolean;
+  /** Set only while the section is windowed, so a screen reader still hears "photo 212 of 500". */
+  readonly position?: { readonly posInSet: number; readonly setSize: number };
   readonly onVisible: (ordinal: number, visible: boolean) => void;
   readonly observeSeen?: (ordinal: number, element: HTMLElement) => (() => void) | void;
   readonly onSeen?: (ordinal: number) => void;
@@ -380,6 +382,7 @@ const PreparedResultCard = memo(function PreparedResultCard({
   connected,
   fixes,
   operationPinned,
+  position,
   onVisible,
   observeSeen,
   onSeen,
@@ -474,6 +477,7 @@ const PreparedResultCard = memo(function PreparedResultCard({
     ordinal={row.ordinal} onVisible={onVisible} observeSeen={observeSeen}
     onSeen={onSeen} onHeightMeasured={onHeightMeasured} pinned={pinned} tabIndex={tabIndex} bodyReady={bodyReady} title={title}
     data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined}
+    aria-posinset={position?.posInSet} aria-setsize={position?.setSize}
     renderBody={renderBody} />;
 });
 
@@ -498,13 +502,19 @@ function WindowedPreparedList({
   readonly onKeyDown?: (event: KeyboardEvent<HTMLUListElement>, reveal: (refId: string, focus: boolean) => boolean) => void;
   readonly reviewHeaderRef: RefObject<HTMLDivElement>;
   readonly registerReveal: (state: ProjectMethodResultRow['state'], reveal: ((refId: string, focus: boolean) => boolean) | null) => void;
-  readonly renderRow: (row: ProjectMethodResultRow, tabIndex: 0 | -1, onHeightMeasured: (ordinal: number, height: number) => void) => ReactNode;
+  readonly renderRow: (
+    row: ProjectMethodResultRow,
+    tabIndex: 0 | -1,
+    onHeightMeasured: (ordinal: number, height: number) => void,
+    position: { readonly posInSet: number; readonly setSize: number } | undefined,
+  ) => ReactNode;
 }) {
   const ulRef = useRef<HTMLUListElement>(null);
   const [viewport, setViewport] = useState<ReviewWindowViewport | null>(null);
   const measuredHeights = useRef(new Map<number, number>());
   const [heightRevision, setHeightRevision] = useState(0);
   const pendingFocusRef = useRef<string | null>(null);
+  const focusedRefId = useRef<string | null>(null);
   const prevStorefront = useRef(storefront);
   if (prevStorefront.current !== storefront) {
     prevStorefront.current = storefront;
@@ -682,13 +692,34 @@ function WindowedPreparedList({
     ? { paddingTop: range.paddingTop || undefined, paddingBottom: range.paddingBottom || undefined }
     : undefined;
 
+  // A focused card that scrolls out of the window unmounts and drops focus to <body>, where J/K and Tab no longer
+  // reach the section. Hand focus to the first visible card instead, without scrolling back.
+  useLayoutEffect(() => {
+    const lost = focusedRefId.current;
+    const ul = ulRef.current;
+    if (!lost || !ul || pendingFocusRef.current || !visibleFallbackId) return;
+    const active = ul.ownerDocument.activeElement;
+    if (active && active !== ul.ownerDocument.body) return;
+    if (mountedRows.some(row => row.documentRefId === lost)) return;
+    Array.from(ul.querySelectorAll<HTMLElement>(':scope > [data-project-method-result]'))
+      .find(element => element.dataset.projectMethodResult === visibleFallbackId)?.focus({ preventScroll: true });
+  });
+
   return <ul ref={ulRef} data-testid="drive-review-grid" style={listStyle}
     className={storefront ? 'grid items-start gap-2 grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'grid items-start gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,520px),1fr))]'}
-    onFocus={onFocus}
+    onFocus={event => {
+      focusedRefId.current = event.target.closest<HTMLElement>('[data-project-method-result]')?.dataset.projectMethodResult ?? null;
+      onFocus(event);
+    }}
+    onBlur={event => {
+      // A card removed while focused is disconnected by the time this runs; only a real move away clears the memory.
+      const left = event.target;
+      queueMicrotask(() => { if (left.isConnected && !ulRef.current?.contains(left.ownerDocument.activeElement)) focusedRefId.current = null; });
+    }}
     onKeyDown={onKeyDown ? event => onKeyDown(event, revealCard) : undefined}>
-    {mountedRows.map(row => {
+    {mountedRows.map((row, offset) => {
       const tab: 0 | -1 = activeMounted ? rovingTabIndex(row.documentRefId) : (row.documentRefId === visibleFallbackId ? 0 : -1);
-      return renderRow(row, tab, handleHeightMeasured);
+      return renderRow(row, tab, handleHeightMeasured, range ? { posInSet: range.startIndex + offset + 1, setSize: sectionRows.length } : undefined);
     })}
   </ul>;
 }
@@ -2432,7 +2463,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           sectionRows,
           reveal,
         ) : undefined}
-        renderRow={(row, tab, onHeightMeasured) => {
+        renderRow={(row, tab, onHeightMeasured, position) => {
           const photo = refs.get(row.documentRefId);
           const title = photo?.title ?? row.documentRefId;
           const refusal = refusals.get(row.ordinal);
@@ -2484,6 +2515,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
             observeSeen={section.state === 'changed' ? observeReadySeen : undefined}
             onSeen={section.state === 'changed' ? markReadySeen : undefined}
             onHeightMeasured={onHeightMeasured}
+            position={position}
             onInspect={inspect}
             onToggleHold={handleToggleHoldCard}
             onTogglePin={handleTogglePinCard}

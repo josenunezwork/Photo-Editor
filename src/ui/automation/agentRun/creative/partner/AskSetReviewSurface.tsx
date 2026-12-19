@@ -455,6 +455,9 @@ interface SetTileCardProps {
   readonly onAnswerEngineQuestion?: (tileId: string, question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) => void;
   readonly onEnginePreviewPresented?: (tileId: string, url: string, candidateId: string) => void;
   readonly onHeightMeasured?: (tileId: string, height: number) => void;
+  /** Set only while the grid is windowed, so a screen reader still hears "212 of 500". */
+  readonly posInSet?: number;
+  readonly setSize?: number;
 }
 
 const SetTileCard = memo(function SetTileCard({
@@ -485,6 +488,8 @@ const SetTileCard = memo(function SetTileCard({
   onAnswerEngineQuestion,
   onEnginePreviewPresented,
   onHeightMeasured,
+  posInSet,
+  setSize,
 }: SetTileCardProps) {
   const articleRef = useRef<HTMLElement>(null);
   const beforeImageRef = useRef<HTMLImageElement>(null);
@@ -556,6 +561,8 @@ const SetTileCard = memo(function SetTileCard({
   return (
     <article
       ref={articleRef}
+      aria-posinset={posInSet}
+      aria-setsize={setSize}
       data-ask-set-tile={tile.ordinal}
       data-ask-set-tile-status={tile.status}
       data-ask-set-needs-check={reviewLabel ? 'true' : undefined}
@@ -800,7 +807,7 @@ function AskSetTileGrid({
   onAuthorizeEngineWholePhoto,
   onAnswerEngineQuestion,
   onEnginePreviewPresented,
-}: Omit<SetTileCardProps, 'tile' | 'waitingTurn' | 'stoppedWithEngine' | 'notSent' | 'onHeightMeasured'> & {
+}: Omit<SetTileCardProps, 'tile' | 'waitingTurn' | 'stoppedWithEngine' | 'notSent' | 'onHeightMeasured' | 'posInSet' | 'setSize'> & {
   readonly scrollContainerRef: RefObject<HTMLDivElement>;
   readonly tiles: readonly AskSetTileView[];
   readonly inline: boolean;
@@ -897,10 +904,14 @@ function AskSetTileGrid({
   // When 100% inspection closes after stepping to a tile outside the current window, bring that tile's row into view
   // without altering scrollTop if it is already visible.
   const prevInspectedId = useRef<string | null>(inspectedTileId);
+  const pendingFocusTileId = useRef<string | null>(null);
+  const focusedTileId = useRef<string | null>(null);
   useLayoutEffect(() => {
     const previous = prevInspectedId.current;
     prevInspectedId.current = inspectedTileId;
     if (!previous || inspectedTileId !== null) return;
+    const doc = gridRef.current?.ownerDocument;
+    if (doc && (!doc.activeElement || doc.activeElement === doc.body)) pendingFocusTileId.current = previous;
     const pane = resolveScrollPane();
     const grid = gridRef.current;
     const { layout: currentLayout, tiles: currentTiles } = latest.current;
@@ -951,17 +962,55 @@ function AskSetTileGrid({
   }, [scrollContainerRef]);
 
   const mountedTiles = range ? tiles.slice(range.startIndex, range.endIndex) : tiles;
+  const mountedIds = new Set(mountedTiles.map(tile => tile.id));
+  const firstVisibleId = range && layout ? tiles[Math.min(tiles.length - 1, range.firstVisibleRow * layout.columns)]?.id ?? null : null;
+  // Focus lands on a tile's own controls: after the 100% view closes (on the photo it ended on), or when the focused
+  // tile scrolls out of the window and unmounts (on the first visible tile), so the keyboard never drops to <body>.
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const doc = grid.ownerDocument;
+    if (doc.activeElement && doc.activeElement !== doc.body) {
+      pendingFocusTileId.current = null;
+      return;
+    }
+    const lost = focusedTileId.current !== null && !mountedIds.has(focusedTileId.current) ? firstVisibleId : null;
+    const targetId = pendingFocusTileId.current ?? lost;
+    if (!targetId) return;
+    const ordinal = tiles.find(tile => tile.id === targetId)?.ordinal;
+    const article = Array.from(grid.querySelectorAll<HTMLElement>(':scope > [data-ask-set-tile]'))
+      .find(element => element.dataset.askSetTile === String(ordinal));
+    if (!article) return;
+    pendingFocusTileId.current = null;
+    const control = article.querySelector<HTMLElement>('[data-ask-set-inspect]:not(:disabled)')
+      ?? article.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)');
+    control?.focus({ preventScroll: true });
+  });
+  // An engine draft becomes keepable only once its preview has loaded on the page (Keep stores the candidate that was
+  // presented). Unmounted engine tiles still load theirs here, exactly as every tile did before the grid was windowed.
+  const presenters = range && canReportEnginePreview
+    ? tiles.filter(tile => !mountedIds.has(tile.id) && tile.status === 'needs-engine' && tile.afterUrl && tile.enginePreviewCandidateId)
+    : [];
   const gridStyle = range && (range.paddingTop > 0 || range.paddingBottom > 0)
     ? { paddingTop: range.paddingTop || undefined, paddingBottom: range.paddingBottom || undefined }
     : undefined;
 
-  return (
+  return (<>
     <div
       ref={gridRef}
       style={gridStyle}
       className={inline ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3'}
+      onFocus={event => {
+        const ordinal = event.target.closest<HTMLElement>('[data-ask-set-tile]')?.dataset.askSetTile;
+        focusedTileId.current = latest.current.tiles.find(tile => String(tile.ordinal) === ordinal)?.id ?? null;
+      }}
+      onBlur={event => {
+        // A tile removed while focused is disconnected by the time this runs; only a real move away clears the memory.
+        const left = event.target;
+        queueMicrotask(() => { if (left.isConnected && !gridRef.current?.contains(left.ownerDocument.activeElement)) focusedTileId.current = null; });
+      }}
     >
-      {mountedTiles.map(tile => (
+      {mountedTiles.map((tile, offset) => (
         <SetTileCard
           key={tile.id}
           tile={tile}
@@ -991,10 +1040,16 @@ function AskSetTileGrid({
           onAnswerEngineQuestion={onAnswerEngineQuestion}
           onEnginePreviewPresented={onEnginePreviewPresented}
           onHeightMeasured={windowed ? handleHeightMeasured : undefined}
+          posInSet={range ? range.startIndex + offset + 1 : undefined}
+          setSize={range ? tiles.length : undefined}
         />
       ))}
     </div>
-  );
+    {presenters.length > 0 ? <div hidden aria-hidden="true" data-ask-set-preview-presenters="true">
+      {presenters.map(tile => <img key={`${tile.id}:${tile.enginePreviewCandidateId}`} src={tile.afterUrl!} alt="" decoding="async"
+        onLoad={() => onEnginePreviewPresented?.(tile.id, tile.afterUrl!, tile.enginePreviewCandidateId!)} />)}
+    </div> : null}
+  </>);
 }
 
 export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
