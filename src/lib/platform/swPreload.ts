@@ -26,12 +26,30 @@ export async function requireCachedPreload(urls: readonly string[]): Promise<voi
   }
 }
 
+const JS_MIME = /^(?:application|text)\/(?:x-)?(?:java|ecma)script$/u;
+
+/** Rejects SPA HTML fallbacks or captive portals before native `import()` can poison the module map. */
+function hasExpectedPreloadMime(url: string, contentType: string | null): boolean {
+  let pathname: string;
+  try {
+    pathname = new URL(url, 'https://localhost').pathname.toLowerCase();
+  } catch {
+    pathname = url.split(/[?#]/, 1)[0].toLowerCase();
+  }
+  const mime = (contentType ?? '').split(';', 1)[0].trim().toLowerCase();
+  if (pathname.endsWith('.js') || pathname.endsWith('.mjs')) return JS_MIME.test(mime);
+  if (pathname.endsWith('.css')) return mime === 'text/css';
+  return true;
+}
+
 /** Fetch bytes before native module loading can retain a failed dependency record. */
 async function fetchPreloadClosure(urls: readonly string[]): Promise<void> {
   await Promise.all(urls.map(async (url) => {
     try {
       const response = await fetch(url, { cache: 'force-cache', mode: 'cors', credentials: 'same-origin' });
-      if (!response.ok) throw new Error('Unavailable preload');
+      if (!response.ok || !hasExpectedPreloadMime(url, response.headers?.get?.('content-type') ?? null)) {
+        throw new Error('Unavailable preload');
+      }
       // A successful header is insufficient: a disconnected body must not start an import.
       await response.arrayBuffer();
     } catch {

@@ -13,6 +13,7 @@ interface WarmConnection {
 /** The parts of the browser this needs; tests pass their own. */
 export interface OfflineWarmEnvironment {
   readonly connection: () => WarmConnection | undefined;
+  readonly online: () => boolean;
   /** Runs `task` once the page has been idle a while. */
   readonly whenIdle: (task: () => void) => void;
   readonly onOnline: (task: () => void) => void;
@@ -34,6 +35,7 @@ const SETTLE_MS = 10_000;
 function browserEnvironment(): OfflineWarmEnvironment {
   return {
     connection: () => (navigator as Navigator & { connection?: WarmConnection }).connection,
+    online: () => typeof navigator === 'undefined' || navigator.onLine !== false,
     whenIdle: (task) => {
       setTimeout(() => {
         if (typeof requestIdleCallback === 'function') requestIdleCallback(task, { timeout: 30_000 });
@@ -48,11 +50,11 @@ function browserEnvironment(): OfflineWarmEnvironment {
 export function scheduleOfflineWarm(registration: WarmableRegistration, environment: OfflineWarmEnvironment = browserEnvironment()): void {
   let waiting = false;
   const ask = () => {
-    if (waiting) return;
+    if (waiting || !environment.online()) return;
     waiting = true;
     environment.whenIdle(() => {
       waiting = false;
-      if (!mayStoreInBackground(environment.connection())) return;
+      if (!environment.online() || !mayStoreInBackground(environment.connection())) return;
       try {
         registration.active?.postMessage({ type: 'GIMPSHOP_WARM' });
       } catch {
