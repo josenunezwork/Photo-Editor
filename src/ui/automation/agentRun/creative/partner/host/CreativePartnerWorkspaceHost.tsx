@@ -2272,13 +2272,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           return { code: 'accepted' as const };
         }
         void askSet.handleFollowUp(input.text, () => recordSetSubmission(input.text)).then(handled => {
-          if (handled) return;
+          if (handled || !mounted.current) return;
           const fallbackCompiled = explicitCompiled ?? readAskSetRequest(input.text, {
             hasOpenDocument: false,
             availableSetCount: Math.max(1, effectiveSetCount),
           });
           if (fallbackCompiled) {
             void askSet.startSetDraft(fallbackCompiled, recordSetSubmission(input.text));
+          } else {
+            recordSetSubmission(input.text)(ASK_SET_REVIEW_COPY.replySetNotUnderstood, false);
           }
         });
         return { code: 'accepted' as const };

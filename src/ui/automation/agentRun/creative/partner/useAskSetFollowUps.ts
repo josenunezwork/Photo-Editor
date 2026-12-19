@@ -13,6 +13,8 @@ import type {
   SetFollowUpConversationState,
   SetFollowUpLog,
 } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { canKeepSetTile, canKeepSetTileInBatch } from './askSetProgress';
@@ -25,6 +27,10 @@ import type { MutableRefObject } from 'react';
 
 /** A message that is only a photo number: the answer to "which photo is the reference?". */
 const REFERENCE_ORDINAL_REPLY = /^(?:(?:photo|tile|number)\s*)?#?(\d{1,2})[.!]?$/iu;
+/** Set-level Keep All confirmations (`keep all`, `keep them`, `keep the drafts`), alongside single-draft `keep it`. */
+const SET_KEEP_ALL_REPLY = /^keep (?:all|them(?: all)?|these(?: all)?|the (?:set|drafts))$/u;
+const isSetKeepConfirmation = (text: string) =>
+  isAskKeepConfirmation(text) || SET_KEEP_ALL_REPLY.test(stripConversationalEdgesV1(text));
 
 interface AskSetFollowUpsNeeds {
   readonly tilesRef: MutableRefObject<readonly AskSetTileView[]>;
@@ -61,6 +67,11 @@ interface AskSetFollowUpsNeeds {
 
 export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
   const { tilesRef, internalMapRef, engineRunActiveRef, unskipTiles, recordSkipToggle, isTileFrozen, commitTiles, skipTogglesRef, reviewRevisionRef, preparingRef, pendingReferenceRef, followUpStateRef, followUpLogRef, undoSingleTileInternal, syncTileWords, setWordsReach, scope, runPreparation, open, keepAllNow, isAwaitingRetry, intent, engineStarted, engineHeld, draftNote, followUpTurnRef, followUpSeqRef, setBusy, refuseWhileBusy, captureReply } = needs;
+  const isEngineLockedTile = useCallback(
+    (tile: AskSetTileView) =>
+      tile.status === 'needs-engine' && (engineRunActiveRef.current || Boolean(internalMapRef.current.get(tile.id)?.engineController)),
+    [engineRunActiveRef, internalMapRef],
+  );
   /**
    * Skips or includes photos. Both only change whether a photo is in the set, never the log. A skip click made
    * while a typed message runs is newer than it: that message reads each photo's skip state as it was when it was
@@ -71,9 +82,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       const ordSet = new Set(ordinals);
       const matchedTiles = tilesRef.current.filter(t => ordSet.has(t.ordinal));
       // Same rule as toggleSkipTile: a queued photo cannot leave or rejoin the queue while a run dispatches or its task is open.
-      const engineLocked = (tile: AskSetTileView) =>
-        tile.status === 'needs-engine' && (engineRunActiveRef.current || Boolean(internalMapRef.current.get(tile.id)?.engineController));
-      const canToggle = (tile: AskSetTileView) => !isTileFrozen(tile.id) && !engineLocked(tile);
+      const canToggle = (tile: AskSetTileView) => !isTileFrozen(tile.id) && !isEngineLockedTile(tile);
       const mutable = matchedTiles.filter(canToggle).map(tile => tile.ordinal);
       const held = matchedTiles.filter(tile => !canToggle(tile)).map(tile => tile.ordinal);
       for (const tile of matchedTiles) if (canToggle(tile)) recordSkipToggle(tile.id, tile.skipped, seq);
@@ -120,7 +129,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       ];
       reply?.(parts.join(' '), mutable.length > 0);
     },
-    [commitTiles, isTileFrozen, recordSkipToggle, unskipTiles, engineRunActiveRef, internalMapRef, tilesRef],
+    [commitTiles, isEngineLockedTile, isTileFrozen, recordSkipToggle, unskipTiles, internalMapRef, tilesRef],
   );
 
   /** The skip state a message saw when it was sent: a toggle sent after it does not change what it reads. */
@@ -149,8 +158,8 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
    */
   const runFollowUp = useCallback(
     async (text: string, reply: AskSetReplyHandler | undefined, seq: number, signal: AbortSignal): Promise<void> => {
-      if (!open || !intent || isEngineOnlySetIntent(intent) || tilesRef.current.length === 0) return;
-      if (isAskKeepConfirmation(text)) {
+      if (!open || !intent || tilesRef.current.length === 0) return;
+      if (isSetKeepConfirmation(text)) {
         if (preparingRef.current || engineStarted || tilesRef.current.some(tile => tile.engineDraft) || !tilesRef.current.some(canKeepSetTileInBatch)) {
           reply?.(COPY.replyKeepUnavailable, false);
         } else await keepAllNow();
@@ -269,6 +278,10 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
 
       if (resolved.kind === 'whole-set-adjust') {
         followUpStateRef.current = { ...followUpStateRef.current, pendingClarification: null };
+        if (isEngineOnlySetIntent(intent)) {
+          reply?.(COPY.replyEngineSetAdjustUnavailable, false);
+          return;
+        }
         // The words go on the log before the first render, so a Retry landing while the siblings render drafts
         // with them. Kept photos never take them. A logged entry stays in effect until Undo marks it: what the
         // renders showed never withdraws it, so a failed photo takes the words when its Retry lands.
@@ -311,6 +324,10 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       }
 
       if (action.type === 'adjust') {
+        if (isEngineOnlySetIntent(intent)) {
+          reply?.(COPY.replyEngineSetAdjustUnavailable, false);
+          return;
+        }
         const { words } = action;
         const heldOrdinals = matchedTiles.filter(tile => isTileFrozen(tile.id)).map(tile => tile.ordinal);
         // A skipped photo that belongs to the image engine (engineHeld) never takes words: they would put it back in the paid queue
@@ -375,11 +392,13 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
         const wordsBefore = new Map(tilesRef.current.map(tile => [tile.id, wordsFor(tile.ordinal, log)]));
         const unmarked: AskSetTileView[] = [];
         if (action.last) {
-          if (!matchedTiles.some(tile => tile.status === 'kept') && !undoNewestSetFollowUp(log, tilesRef.current.length)) unmarked.push(...matchedTiles);
+          if (!matchedTiles.some(tile => tile.status === 'kept') && !undoNewestSetFollowUp(log, tilesRef.current.length)) {
+            unmarked.push(...matchedTiles.filter(tile => !isEngineLockedTile(tile)));
+          }
         } else {
           for (const tile of matchedTiles) {
             const live = tilesRef.current.find(item => item.id === tile.id) ?? tile;
-            if (live.status === 'kept' || isTileFrozen(tile.id) || live.busyAction !== null) continue;
+            if (live.status === 'kept' || isTileFrozen(tile.id) || live.busyAction !== null || isEngineLockedTile(live)) continue;
             if (!undoNewestSetFollowUpFor(log, tile.ordinal, tilesRef.current.length)) unmarked.push(live);
           }
         }
@@ -404,7 +423,8 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
           if (reviewRevisionRef.current !== activeReviewRevision || signal.aborted) return;
           const live = tilesRef.current.find(item => item.id === tile.id);
           const internal = internalMapRef.current.get(tile.id);
-          if (!live || !internal || live.status === 'kept' || isTileFrozen(tile.id) || live.busyAction !== null || toggledSince(tile.id, seq)) continue;
+          if (!live || !internal || live.status === 'kept' || isTileFrozen(tile.id) || live.busyAction !== null || isEngineLockedTile(live) || toggledSince(tile.id, seq)) continue;
+          if (!live.skipped && live.status === 'needs-engine') internal.queuedNote = live.note;
           internal.revision += 1;
           undoneOrdinals.push(live.ordinal);
           commitTiles(current => current.map(item =>
@@ -428,12 +448,14 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
           replyWith(refusedNote, false);
         } else if (undoneOrdinals.length > 0 || notUpdated.length > 0) {
           replyWith(undoneOrdinals.length > 0 ? COPY.replyUndoneTiles([...new Set(undoneOrdinals)].sort((a, b) => a - b)) : '', undoneOrdinals.length > 0);
+        } else if (isEngineOnlySetIntent(intent)) {
+          reply?.(COPY.replyNothingToUndo, false);
         }
         return;
       }
 
     },
-    [applySkipInclude, commitTiles, describeTiles, draftNote, engineHeld, engineStarted, intent, isAwaitingRetry, isTileFrozen, keepAllNow, open, runPreparation, scope, setWordsReach, skippedAsSent,
+    [applySkipInclude, commitTiles, describeTiles, draftNote, engineHeld, engineStarted, intent, isAwaitingRetry, isEngineLockedTile, isTileFrozen, keepAllNow, open, runPreparation, scope, setWordsReach, skippedAsSent,
       syncTileWords, toggledSince, undoSingleTileInternal, unskipTiles, followUpLogRef, followUpStateRef, internalMapRef, pendingReferenceRef, preparingRef, reviewRevisionRef, tilesRef],
   );
   /**
@@ -442,10 +464,15 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
    */
   const classifyFollowUp = useCallback(
     (text: string): 'unhandled' | 'silent' | 'run' => {
-      if (!open || !intent || isEngineOnlySetIntent(intent) || tilesRef.current.length === 0) return 'unhandled';
-      if (isAskKeepConfirmation(text)) return 'run';
+      if (!open || !intent || tilesRef.current.length === 0) return 'unhandled';
+      if (isSetKeepConfirmation(text)) return 'run';
       if (pendingReferenceRef.current?.referenceLook) return REFERENCE_ORDINAL_REPLY.test(text.trim()) ? 'run' : 'silent';
-      return resolveSetFollowUp(text, describeTiles(Number.POSITIVE_INFINITY), followUpStateRef.current) ? 'run' : 'unhandled';
+      const resolved = resolveSetFollowUp(text, describeTiles(Number.POSITIVE_INFINITY), followUpStateRef.current);
+      if (!resolved) return 'unhandled';
+      // On an engine-only set, a standalone whole-set request ("make these brighter") still starts a new on-device set,
+      // while relative steering ("a bit less") and per-tile changes stay inside the set with a plain refusal.
+      if (isEngineOnlySetIntent(intent) && resolved.kind === 'whole-set-adjust' && creativeAssignmentFollowUpV1(text) === null) return 'unhandled';
+      return 'run';
     },
     [describeTiles, intent, open, followUpStateRef, pendingReferenceRef, tilesRef],
   );

@@ -3878,3 +3878,23 @@ describe('Stop, with the real coordinator behind Ask', () => {
     expect(getAskAreaRawState().pendingRequest).toBeNull();
   });
 });
+
+it('replies plainly and clears the composer when an uncompiled fragment is sent while a set is open', async () => {
+  sessionFixture();
+  const project = { id: 'set-fragment-project', name: 'Products', createdAt: 1, updatedAt: 1,
+    documents: [1, 2].map(n => ({ id: `frag-${n}`, title: `Product ${n}`, width: 4000, height: 3000,
+      layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `tile-frag-${n}` } })) };
+  useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const box = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: 'remove the price tag' } });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  await screen.findByTestId('set-draft');
+  const beforeDraft = screen.getByTestId('set-draft').textContent;
+
+  fireEvent.change(box, { target: { value: 'make it' } });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  await waitFor(() => expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe(ASK_SET_REVIEW_COPY.replySetNotUnderstood));
+  expect(box.value).toBe('');
+  expect(screen.getByTestId('set-draft').textContent).toBe(beforeDraft);
+});
