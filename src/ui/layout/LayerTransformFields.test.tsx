@@ -234,9 +234,12 @@ it('names a non-pixel layer kind in the options bar tooltip without an inline no
 });
 it('keeps the old width below the minimum and says why', () => {
   fields();
-  expectRefused(copy.width, '0', copy.belowMin(copy.widthName, 1, 'px'));
-  expect(status()).toBe('Width must be at least 1 px.');
+  // Linked on 100×80: keeping H >= 1 px requires W >= 1.25 px (shown as 1.3 px).
+  expectRefused(copy.width, '0', copy.belowMin(copy.widthName, 1.3, 'px'));
+  expect(status()).toBe('Width must be at least 1.3 px.');
   expectRefused(copy.height, '0.5', 'Height must be at least 1 px.');
+  fireEvent.click(screen.getByRole('button', { name: copy.linked }));
+  expectRefused(copy.width, '0', 'Width must be at least 1 px.');
 });
 it('keeps the old value while another edit is open and says why', () => {
   fields();
@@ -263,7 +266,7 @@ it('marks a refused size field invalid, points it at the reason, and puts the re
   fields(true);
   const width = screen.getByRole('spinbutton', { name: copy.width }) as HTMLInputElement;
   expect(width.getAttribute('aria-invalid')).toBeNull();
-  expectRefused(copy.width, '0', 'Width must be at least 1 px.');
+  expectRefused(copy.width, '0', 'Width must be at least 1.3 px.');
   const refused = screen.getByRole('spinbutton', { name: copy.width });
   expect(refused.getAttribute('aria-invalid')).toBe('true');
   expect(refused.getAttribute('aria-describedby')).toBe(screen.getByRole('status').id);
@@ -281,7 +284,7 @@ it('re-syncs the size fields and clears the reason after undo and redo', () => {
   const width = () => (screen.getByRole('spinbutton', { name: copy.width }) as HTMLInputElement).value;
   const scale = () => (screen.getByRole('spinbutton', { name: copy.scalePercent }) as HTMLInputElement).value;
   expect(width()).toBe('200');
-  expectRefused(copy.width, '0', 'Width must be at least 1 px.');
+  expectRefused(copy.width, '0', 'Width must be at least 1.3 px.');
   act(() => useEditorStore.getState().undo());
   expect(width()).toBe('100');
   expect(scale()).toBe('100');
@@ -305,4 +308,53 @@ it('accepts an Inspector angle modulo 360 and shows the normalised value', () =>
 it('normalises degrees into (-180, 180]', async () => {
   const { normalizedDegrees } = await import('./LayerTransformFields');
   expect([400, 360, 180, 181, -180, -30, 720.5, Number.NaN].map(normalizedDegrees)).toEqual([40, 0, 180, -179, 180, -30, 0.5, 0]);
+});
+
+it('refuses a linked dimension whose companion would drop below 1 px and allows exact boundary values', () => {
+  useEditorStore.getState().setDocument(createBlankDocument(2000, 1000, 'Wide'));
+  fields();
+  expectRefused(copy.width, '1', 'Width must be at least 2 px.');
+  const width = screen.getByRole('spinbutton', { name: copy.width });
+  expect(width.getAttribute('aria-invalid')).toBe('true');
+  expect(width.getAttribute('aria-describedby')).toBe(screen.getByRole('status').id);
+  expect(activeLayerOf(useEditorStore.getState().document)?.size).toEqual({ w: 2000, h: 1000 });
+
+  // Unlinking drops the companion constraint back to 1 px.
+  fireEvent.click(screen.getByRole('button', { name: copy.linked }));
+  enter(copy.width, '1');
+  expect(activeLayerOf(useEditorStore.getState().document)?.size).toEqual({ w: 1, h: 1000 });
+  expect(status()).toBe('');
+
+  // Portrait linked height enforces the companion minimum too.
+  cleanup();
+  useEditorStore.getState().setDocument(createBlankDocument(1000, 2000, 'Tall'));
+  fields();
+  expectRefused(copy.height, '1', 'Height must be at least 2 px.');
+  expect(screen.getByRole('spinbutton', { name: copy.height }).getAttribute('aria-invalid')).toBe('true');
+
+  // Exact IEEE-754 boundary (29×10 -> W = 2.9 gives H = 1) must not silently drop.
+  cleanup();
+  useEditorStore.getState().setDocument(createBlankDocument(29, 10, 'Edge'));
+  fields();
+  enter(copy.width, '2.9');
+  expect(activeLayerOf(useEditorStore.getState().document)?.size).toEqual({ w: 2.9, h: 1 });
+});
+
+it('refuses a self-intersecting or degenerate corner edit with aria-invalid and a status reason', () => {
+  useEditorStore.setState((state) => ({ toolOptions: { ...state.toolOptions, transformMode: 'distort' } }));
+  fields();
+  fireEvent.click(screen.getByText(copy.cornerDisclosure));
+
+  const topLeftXName = copy.corners[0] + ' X';
+  expectRefused(topLeftXName, '150', copy.invalidCorner);
+  const topLeftX = screen.getByRole('spinbutton', { name: topLeftXName });
+  expect(topLeftX.getAttribute('aria-invalid')).toBe('true');
+  expect(topLeftX.getAttribute('aria-describedby')).toBe(screen.getByRole('status').id);
+  expect(status()).toBe('Corners must form a valid four-sided shape.');
+
+  // A subsequent valid corner edit clears the invalid state and commits.
+  enter(topLeftXName, '10');
+  expect(activeLayerOf(useEditorStore.getState().document)?.quad?.corners[0].x).toBe(10);
+  expect(screen.getByRole('spinbutton', { name: topLeftXName }).getAttribute('aria-invalid')).toBeNull();
+  expect(status()).toBe('');
 });
