@@ -1,5 +1,5 @@
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
-import { isMarkOrOverlayNoun } from './markSegmentGrounding';
+import { isMarkOrOverlayNoun, isOverlayNoun } from './markSegmentGrounding';
 import { isRemovalRequest } from './removalRequest';
 import { isStructuralRemovalFill } from './structuralRemovalFill';
 import type { MatteExpr, MatteGrid, PartAtlas, PartAtlasPartMeta, PartRef, PixelRect, ResolvedMatte, Source } from './layerProgramTypes';
@@ -103,6 +103,16 @@ export function intentRemovesMark(intent: string | undefined): boolean {
   if (!intent) return false;
   const head = removalTargetHead(intent);
   return head.length > 0 && isMarkOrOverlayNoun(head);
+}
+
+/**
+ * Whether a layer's own intent removes lettering or a logo-style overlay (text, a caption, a watermark, a logo, a badge):
+ * its head noun. Narrower than `intentRemovesMark`: dust, a scuff, a stain, a scratch, a dent or a label is not lettering.
+ */
+export function intentRemovesLettering(intent: string | undefined): boolean {
+  if (!intent) return false;
+  const head = removalTargetHead(intent);
+  return head.length > 0 && (isOverlayNoun(head) || LOGO_NOUN.test(head));
 }
 
 /** The refs `where` selects as its subject: alone, in a union, or the first term of a minus. */
