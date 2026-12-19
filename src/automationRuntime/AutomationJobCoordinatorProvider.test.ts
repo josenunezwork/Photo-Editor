@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { LibraryProject } from '@/lib/library/types';
 import type { AiTreatmentCanaryResult } from '@/lib/automation/project/aiTreatmentCanary';
@@ -13,6 +13,7 @@ import { captureSourceFileContentWitness } from '@/lib/automation/core/sourceFil
 import { createProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
 
 import {
+  createCoordinatorHeartbeatTimer,
   preflightProjectBatchSources,
   queryOnlyReadPermission,
   runReviewedProjectAiTreatmentCanary,
@@ -912,5 +913,81 @@ describe('createRunPresence and a desktop quit with work on', () => {
     // The strings the desktop app dispatches (desktop/ may not import src/).
     expect([DESKTOP_QUIT_ANSWERED_EVENT, DESKTOP_QUIT_WITHDRAWN_EVENT]).toEqual(['gimpshop-desktop-quit-answered', 'gimpshop-desktop-quit-withdrawn']);
     presence.dispose();
+  });
+});
+
+describe('createCoordinatorHeartbeatTimer', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('returns a worker-backed heartbeatTimer when Worker is defined and terminates the worker on clear', () => {
+    const created: Array<{
+      started: Map<number, number>;
+      terminated: boolean;
+      onmessage: ((event: MessageEvent<{ id: number }>) => void) | null;
+      tickAll(): void;
+    }> = [];
+    class FakeWorker {
+      readonly started = new Map<number, number>();
+      terminated = false;
+      onmessage: ((event: MessageEvent<{ id: number }>) => void) | null = null;
+      constructor() {
+        created.push(this);
+      }
+      postMessage(message: { type: 'start'; id: number; ms: number } | { type: 'stop'; id: number }) {
+        if (message.type === 'start') this.started.set(message.id, message.ms);
+        else this.started.delete(message.id);
+      }
+      terminate() {
+        this.terminated = true;
+        this.started.clear();
+      }
+      addEventListener() { /* noop */ }
+      tickAll() {
+        for (const id of this.started.keys()) this.onmessage?.({ data: { id } } as MessageEvent<{ id: number }>);
+      }
+    }
+    vi.stubGlobal('Worker', FakeWorker);
+
+    const timer = createCoordinatorHeartbeatTimer();
+    expect(timer).toBeDefined();
+    expect(created).toHaveLength(0);
+
+    const tick = vi.fn();
+    const handle = timer!.set(tick, 3_000);
+    expect(created).toHaveLength(1);
+    expect([...created[0]!.started.values()]).toEqual([3_000]);
+    created[0]!.tickAll();
+    expect(tick).toHaveBeenCalledTimes(1);
+
+    timer!.clear(handle);
+    expect(created[0]!.terminated).toBe(true);
+  });
+
+  it('returns undefined when Worker is absent so the coordinator keeps its page-timer default', () => {
+    vi.stubGlobal('Worker', undefined);
+    expect(createCoordinatorHeartbeatTimer()).toBeUndefined();
+  });
+
+  it('falls back cleanly to setInterval when Worker construction throws', () => {
+    vi.useFakeTimers();
+    class ThrowingWorker {
+      constructor() {
+        throw new Error('worker blocked');
+      }
+    }
+    vi.stubGlobal('Worker', ThrowingWorker);
+
+    const timer = createCoordinatorHeartbeatTimer();
+    expect(timer).toBeDefined();
+    const tick = vi.fn();
+    const handle = timer!.set(tick, 3_000);
+    vi.advanceTimersByTime(6_000);
+    expect(tick).toHaveBeenCalledTimes(2);
+    timer!.clear(handle);
+    vi.advanceTimersByTime(6_000);
+    expect(tick).toHaveBeenCalledTimes(2);
   });
 });
