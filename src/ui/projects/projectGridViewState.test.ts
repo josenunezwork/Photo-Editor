@@ -56,6 +56,15 @@ describe('project grid view preferences', () => {
     expect(readProjectGridView('a')).toMatchObject({ size: 1, sort: 'added', scrollTop: 0, selected: ['ok'], query: { rating: 'any', source: 'any', size: 'any', shape: 'any', lookState: 'any' } });
     expect(readProjectGridView('a').query.title).toHaveLength(512);
   });
+  it('preserves lookState held and fixed across partial scroll/selection writes and reload', () => {
+    writeProjectGridView('held-proj', { query: { ...EMPTY_PROJECT_PHOTO_QUERY, lookState: 'held' } });
+    writeProjectGridView('held-proj', { scrollTop: 320, selected: ['p1'] });
+    expect(readProjectGridView('held-proj')).toMatchObject({ query: { lookState: 'held' }, scrollTop: 320, selected: ['p1'] });
+
+    writeProjectGridView('fixed-proj', { query: { ...EMPTY_PROJECT_PHOTO_QUERY, lookState: 'fixed' } });
+    writeProjectGridView('fixed-proj', { scrollTop: 640 });
+    expect(readProjectGridView('fixed-proj')).toMatchObject({ query: { lookState: 'fixed' }, scrollTop: 640 });
+  });
   it('moves by actual columns and stops at project boundaries', () => {
     expect(gridArrowIndex(4, 'ArrowDown', 6, 20)).toBe(10);
     expect(gridArrowIndex(4, 'ArrowUp', 6, 20)).toBe(0);

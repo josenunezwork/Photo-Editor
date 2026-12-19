@@ -4,7 +4,7 @@ import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedge
 import { resolveProjectWaitingPair, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
 import {
-  catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueBandShown, catalogueStage, nextRunPace, runPaceLine, type CatalogueStageInputs,
+  catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueBandShown, catalogueStage, catalogueStageHidesCleanImport, nextRunPace, runPaceLine, type CatalogueStageInputs,
 } from './catalogueStage';
 import { PROJECT_METHOD_RUNNING_COPY as RUN_COPY } from '@/ui/projects/project-methods-lazy/projectMethodRunningCopy';
 
@@ -125,6 +125,10 @@ describe('catalogueStage: priority', () => {
     // Skipped files or other diagnostics stay reachable, and so does an import still landing (its Stop is there).
     expect(catalogueStage({ ...base, importResult: { needsLook: true }, waiting: ready }).details).toEqual(['full-review', 'import']);
     expect(catalogueStage({ ...base, importResult: plain, withLook: 8, importing: { label: 'Adding 2 of 5…', stopping: false } }).details).toEqual(['import']);
+    expect(catalogueStageHidesCleanImport(catalogueStage({ ...base, importResult: plain, proposal: 'showing' }))).toBe(true);
+    expect(catalogueStageHidesCleanImport(catalogueStage({ ...base, importResult: plain, withLook: 8 }))).toBe(true);
+    expect(catalogueStageHidesCleanImport(catalogueStage({ ...base, importResult: plain, waiting: ready }))).toBe(true);
+    expect(catalogueStageHidesCleanImport(catalogueStage({ ...base, importResult: plain }))).toBe(false);
   });
 
   it('keeps import refusals and the export receipt reachable from Details', () => {

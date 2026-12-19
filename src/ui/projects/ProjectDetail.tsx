@@ -11,7 +11,7 @@ import { ASK_SET_GRID_COPY } from './askSetGridCopy';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
-import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
+import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, catalogueStageHidesCleanImport, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
 import { useProvideAskProjectStanding } from './askProjectStanding';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
@@ -1143,7 +1143,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveTurn);
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
   const grid = useProjectGridInteraction({
-    projectId: project.id, documents: project.documents, shown: windowedDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
+    projectId: project.id, documents: project.documents, shown: windowedDocuments, allShown: gridDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
     reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef, selectionBarVisible,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     savingMarks: () => selection.savingMarks() && !(versionInspectionBlocked || restoreTarget !== null || photoRename.open),
@@ -2177,6 +2177,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   // Every entry point hands its reserved owner here after resolving sources.
   // The heavy ingest module remains lazy and Stop retains file-boundary writes.
+  const postImportStageInputsRef = useRef<{ inputs: CatalogueStageInputs; proposalPutAway: boolean } | null>(null);
   const runIngest = useCallback(async (owner: DetailIngestOwner, sources: IngestSource[]) => {
     if (!isCurrentIngest(owner) || owner.controller.signal.aborted || sources.length === 0) {
       releaseIngest(owner);
@@ -2212,8 +2213,29 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           kind: 'returned', summary, sources, scanLimitReached: owner.scanLimitReached,
           ...(written.length > 0 ? { written } : {}),
         }) ?? false;
+        const cleanImport = !summary.stopped
+          && !owner.scanLimitReached
+          && summary.skipped.length === 0
+          && (summary.alreadyInProject ?? 0) === 0
+          && summary.added > 0;
         if (!published) {
           projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'info'));
+        } else if (cleanImport && postImportStageInputsRef.current) {
+          const { inputs, proposalPutAway } = postImportStageInputsRef.current;
+          const nextPhotoCount = Math.max(inputs.photoCount, summary.added);
+          const willShowProposal = inputs.proposal === 'showing'
+            || (inputs.photoCount === 0 && nextPhotoCount >= 3 && !inputs.waiting && inputs.withLook === 0 && !proposalPutAway);
+          const postStage = catalogueStage({
+            ...inputs,
+            photoCount: nextPhotoCount,
+            canChooseLook: inputs.canChooseLook || nextPhotoCount >= 3,
+            proposal: willShowProposal ? 'showing' : inputs.proposal,
+            importing: null,
+            importResult: { needsLook: false },
+          });
+          if (catalogueStageHidesCleanImport(postStage)) {
+            projectImportFeedback(() => actions?.showToast(`Added ${countNoun(summary.added, 'photo')}.`, 'success'));
+          }
         }
       }
     } catch {
@@ -2716,6 +2738,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     keeping: keepingReady,
     proposal: lookProposalPutAway ? 'dismissed' : lookProposalAvailable && !methodsOpen ? 'showing' : null,
   };
+  postImportStageInputsRef.current = { inputs: liveStageInputs, proposalPutAway: lookProposalPutAway };
   // After a Keep the band and Ask hold its last line until the photo states and the waiting items agree (no flash of a
   // state that was never true); a photo this page's Keep took that still reads ready means they do not yet.
   const stageInputs = useKeepSettle(liveStageInputs, lastKeep?.ids.some(id => photoResolvedStates.get(id) === 'ready') ?? false);
@@ -4040,7 +4063,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {productList.dialog}
       {photoRename.notice}
       {photoRename.dialog}
-      {grid.quickLook ? <ProjectQuickLook count={visibleDocuments.length} index={grid.quickLookIndex} onClose={grid.closeQuickLook} onNavigate={grid.stepQuickLook} photo={grid.quickLook} /> : null}
+      {grid.quickLook ? <ProjectQuickLook count={gridDocuments.length} index={grid.quickLookIndex} onClose={grid.closeQuickLook} onNavigate={grid.stepQuickLook} photo={grid.quickLook} /> : null}
       <ProjectDocumentOpenStatus
         busy={working}
         onDismiss={documentOpenWorkflow.dismiss}
@@ -4074,7 +4097,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       ) : grid.scope.groupByProduct ? (
         <Suspense fallback={null}>
           <ProjectProductFamiliesGrid
-            lookStates={photoLookStates}
+            lookStates={photoResolvedStates}
             methodsRefusal={methodsRefusal}
             onActivatePhoto={(ref, event, ordered) => {
               if (working) return;

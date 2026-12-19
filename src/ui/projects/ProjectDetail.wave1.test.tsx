@@ -610,4 +610,28 @@ describe('ProjectDetail: photos left out of the look', () => {
     await waitFor(() => expect(shownTiles()).toBe(40));
     expect(line()).toBeNull();
   });
+
+  it('opens Quick Look via Space on a pinned Needs-You tile and steps all the way to N of N across pinned and grid tiles', async () => {
+    const all = ids(6);
+    mocks.states = new Map([
+      [all[0]!, 'held'],
+      [all[1]!, 'held'],
+      [all[2]!, 'ready'],
+      [all[3]!, 'ready'],
+      [all[4]!, 'ready'],
+      [all[5]!, 'ready'],
+    ]);
+    await mount(projectOf(all));
+    await waitFor(() => expect(document.querySelector('[data-project-photo-target="p0"]')).not.toBeNull());
+    const pinnedTarget = document.querySelector<HTMLButtonElement>('[data-project-photo-target="p0"]')!;
+    fireEvent.keyDown(pinnedTarget, { key: ' ' });
+
+    await waitFor(() => expect(document.querySelector('[data-quick-look-counter]')).not.toBeNull());
+    const counter = () => document.querySelector('[data-quick-look-counter]')!.textContent ?? '';
+    expect(counter()).toBe('1 of 6');
+    for (let step = 2; step <= 6; step += 1) {
+      fireEvent.keyDown(window, { key: 'ArrowRight' });
+      await waitFor(() => expect(counter()).toBe(`${step} of 6`));
+    }
+  });
 });

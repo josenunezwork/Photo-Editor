@@ -45,6 +45,23 @@ const FIELD_CLASS = 'control-field focus-ring h-7 min-w-0 w-full rounded bg-cont
 /** The search field in the grid toolbar: the same quiet filled well as SearchInput, lined up with Back and the photos. */
 const SEARCH_CLASS = 'control-field focus-ring h-7 w-full min-w-0 rounded bg-control-fill pl-8 pr-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
 
+/** Number of active non-title filters (including those inside More Filters) for the collapsed Filters badge. */
+export function activeNonTitleFilterCount(query: ProjectPhotoQuery): number {
+  let count = 0;
+  if (query.size !== 'any') count += 1;
+  if (query.shape !== 'any') count += 1;
+  if (query.lookState !== 'any') count += 1;
+  if (query.flag !== 'any') count += 1;
+  if (query.rating !== 'any') count += 1;
+  if (query.camera !== 'any') count += 1;
+  if (query.capture !== 'any') count += 1;
+  if (query.from !== '' || query.fromInvalid || query.to !== '' || query.toInvalid) count += 1;
+  if (query.source !== 'any') count += 1;
+  if (query.structure !== 'any') count += 1;
+  if (query.versions !== 'any') count += 1;
+  return count;
+}
+
 interface ProjectPhotoFilterBarProps {
   query: ProjectPhotoQuery;
   active: boolean;
@@ -75,6 +92,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
   const dateErrorId = useId();
   const summary = projectPhotoFilterSummary(query);
   const count = projectPhotoShownCount(shown, total);
+  const activeFilterCount = activeNonTitleFilterCount(query);
   const showSourceFields = sourceInventory.linkedFiles + sourceInventory.cloudPlaceholders + sourceInventory.otherDeviceFiles > 0
     || query.source !== 'any' || query.structure !== 'any' || query.versions !== 'any';
   useEffect(() => {
@@ -109,6 +127,14 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
           <button aria-controls={disclosureId} aria-expanded={expanded} className={PROJECT_TOOLBAR_GHOST}
             data-project-photo-disclosure="true" onClick={() => onExpandedChange(!expanded)} ref={disclosureRef} type="button">
             <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />{COPY.filters}
+            {!expanded && activeFilterCount > 0 ? (
+              <span
+                className="numeric inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-surface px-1 text-[10px] font-semibold leading-none text-primary"
+                data-project-photo-filter-count="true"
+              >
+                {activeFilterCount}
+              </span>
+            ) : null}
             {expanded ? <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-muted" />}
           </button>
           {/* With nothing shown, the empty message below carries the one Clear Filters button. */}
