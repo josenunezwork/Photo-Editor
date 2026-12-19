@@ -4503,18 +4503,20 @@ export function MenuBar() {
       });
       controls.onDelivery(index, delivery);
       if (delivery.status !== 'download-requested') return;
-      const { quickExportSizeForTarget, saveLastExportPreset } = await import('@/lib/export/quickPresets');
-      const repeatLongEdge = scope === 'document' ? target.repeatLongEdge
-        : target.scale === 1 ? undefined : Math.max(target.width, target.height);
-      saveLastExportPreset({ id: 'last-used', name: 'Last used', format: target.format,
-        quality: target.quality ?? submission.quality, background: target.background, metadataPolicy: target.metadataPolicy ?? 'strip-location',
-        fileName: target.fileName, sourceName: useEditorStore.getState().document?.name, maxBytes: target.maxBytes,
-        scope, bitDepth: target.bitDepth,
-        ...(scope !== 'document' ? { scopedScale: target.scale } : {}),
-        size: quickExportSizeForTarget({ ...target, repeatLongEdge }) },
-      documentId !== undefined && target.metadata ? {
-        documentId, replacementEpoch: sourceExpectation.replacementEpoch, values: target.metadata,
-      } : undefined);
+      if (completed === 0) {
+        const { quickExportSizeForTarget, saveLastExportPreset } = await import('@/lib/export/quickPresets');
+        const repeatLongEdge = scope === 'document' ? target.repeatLongEdge
+          : target.scale === 1 ? undefined : Math.max(target.width, target.height);
+        saveLastExportPreset({ id: 'last-used', name: 'Last used', format: target.format,
+          quality: target.quality ?? submission.quality, background: target.background, metadataPolicy: target.metadataPolicy ?? 'strip-location',
+          fileName: target.fileName, sourceName: useEditorStore.getState().document?.name, maxBytes: target.maxBytes,
+          scope, bitDepth: target.bitDepth,
+          ...(scope !== 'document' ? { scopedScale: target.scale } : {}),
+          size: quickExportSizeForTarget({ ...target, repeatLongEdge }) },
+        documentId !== undefined && target.metadata ? {
+          documentId, replacementEpoch: sourceExpectation.replacementEpoch, values: target.metadata,
+        } : undefined);
+      }
       completed += 1;
       controls.onProgress(completed, targets.length, null);
     }

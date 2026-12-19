@@ -1,6 +1,7 @@
 import { loadLastExportMetadata, loadLastExportPreset, quickExportScale } from '@/lib/export/quickPresets';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
+import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { QUICK_EXPORT_COPY } from './quickExportCopy';
@@ -13,6 +14,11 @@ export async function runQuickExport(actions: CanvasActions, openSettings: () =>
   if (!preset) { openSettings(); return; }
   const { document, documentReplacementEpoch } = useEditorStore.getState();
   if (!document) return;
+  if (preset.scope === 'selection' && !document.selection?.bounds) { openSettings(); return; }
+  if (preset.scope === 'active-layer') {
+    const layer = activeLayerOf(document);
+    if (!layer || layer.type === 'adjustment') { openSettings(); return; }
+  }
   active = true;
   const controller = new AbortController();
   const timer = window.setTimeout(() => actions.showToast(QUICK_EXPORT_COPY.preparing, 'info', {
