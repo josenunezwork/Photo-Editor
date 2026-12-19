@@ -209,6 +209,7 @@ export interface HubKeymapEvent {
  * - `Cmd/Ctrl+K` — command palette;
  * - `Cmd/Ctrl+N` (no Shift) — new document (Shift+N is New Layer, which needs a
  *   live document and stays gated out);
+ * - `Cmd/Ctrl+O` (no Shift/Alt) — open a photo or project file;
  * - `Cmd/Ctrl+S` — save guidance or file copy for the resident project photo;
  * - `Cmd/Ctrl+Shift+P` — toggle the Project Hub;
  * - `?` or `F1` (no command/Alt) — keyboard-shortcuts cheat-sheet.
@@ -222,6 +223,10 @@ export function editorKeymapAllowedInHub(event: HubKeymapEvent, canSaveProjectPh
   }
 
   if (command && !event.shiftKey && key === 'n') {
+    return true;
+  }
+
+  if (command && !event.shiftKey && !event.altKey && key === 'o') {
     return true;
   }
 

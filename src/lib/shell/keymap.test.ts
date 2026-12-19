@@ -426,10 +426,14 @@ describe('editorKeymapAllowedInHub', () => {
   const base: HubKeymapEvent = { key: '', metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
   const evt = (over: Partial<HubKeymapEvent>): HubKeymapEvent => ({ ...base, ...over });
 
-  it('allows the palette, new document, hub toggle, and shortcuts help', () => {
+  it('allows the palette, new document, open file, hub toggle, and shortcuts help', () => {
     expect(editorKeymapAllowedInHub(evt({ key: 'k', metaKey: true }))).toBe(true);
     expect(editorKeymapAllowedInHub(evt({ key: 'k', ctrlKey: true }))).toBe(true);
     expect(editorKeymapAllowedInHub(evt({ key: 'n', metaKey: true }))).toBe(true);
+    expect(editorKeymapAllowedInHub(evt({ key: 'o', metaKey: true }))).toBe(true);
+    expect(editorKeymapAllowedInHub(evt({ key: 'o', ctrlKey: true }))).toBe(true);
+    expect(editorKeymapAllowedInHub(evt({ key: 'o', metaKey: true, shiftKey: true }))).toBe(false);
+    expect(editorKeymapAllowedInHub(evt({ key: 'o', metaKey: true, altKey: true }))).toBe(false);
     expect(editorKeymapAllowedInHub(evt({ key: 'p', metaKey: true, shiftKey: true }))).toBe(true);
     expect(editorKeymapAllowedInHub(evt({ key: '?' }))).toBe(true);
     expect(editorKeymapAllowedInHub(evt({ key: 'F1' }))).toBe(true);

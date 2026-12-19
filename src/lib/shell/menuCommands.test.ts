@@ -37,6 +37,11 @@ describe('isHubMenuCommandTitle', () => {
     expect(HUB_FILE_MENU_COMMAND_TITLES).toEqual(['New', 'Open', 'Open Recent', 'Open Folder', 'Prepare Image Sizes', 'Make Marketplace-Ready Images']);
   });
 
+  it('keeps Appearance in View on the Hub and rejects document-scoped View items', () => {
+    expect(isHubMenuCommandTitle('View', 'Appearance')).toBe(true);
+    expect(isHubMenuCommandTitle('View', 'Zoom In')).toBe(false);
+  });
+
   it('rejects every document-scoped File command', () => {
     for (const title of [
       'Close Document',
@@ -65,12 +70,22 @@ describe('hubPaletteCommandAvailability', () => {
   it('keeps visible Hub actions and the idempotent Hub route available', () => {
     expect(hubPaletteCommandAvailability({ enabled: true, group: 'File', title: 'Open' }, true)).toEqual({ enabled: true });
     expect(hubPaletteCommandAvailability({ enabled: true, group: 'Help', title: 'Keyboard Shortcuts' }, true)).toEqual({ enabled: true });
+    for (const title of ['Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Handoff']) {
+      expect(hubPaletteCommandAvailability({ enabled: true, group: 'File', title }, true, false)).toEqual({ enabled: true });
+      expect(hubPaletteCommandAvailability({ enabled: true, group: 'File', title }, true, true)).toEqual({ enabled: true });
+    }
+    expect(hubPaletteCommandAvailability({ enabled: true, group: 'Edit', title: 'Paste Photo' }, true, false)).toEqual({ enabled: true });
+    expect(hubPaletteCommandAvailability({ enabled: true, group: 'Edit', title: 'Paste Photo' }, true, true)).toEqual({ enabled: true });
     for (const title of HUB_VIEW_MENU_COMMAND_TITLES) {
       expect(hubPaletteCommandAvailability({ enabled: true, group: 'View', title }, true)).toEqual({ enabled: true });
+    }
+    for (const title of ['Switch to Dark Theme', 'Switch to Light Theme', 'System', 'Light', 'Dark']) {
+      expect(hubPaletteCommandAvailability({ enabled: true, group: 'View', title }, true, false)).toEqual({ enabled: true });
     }
     for (const title of HUB_WINDOW_MENU_COMMAND_TITLES) {
       expect(hubPaletteCommandAvailability({ enabled: true, group: 'Window', title }, true)).toEqual({ enabled: true });
     }
+    expect(hubPaletteCommandAvailability({ enabled: true, group: 'Window', title: 'Ask' }, true, false)).toEqual({ enabled: true });
   });
 
   it('preserves a normal precondition reason for an otherwise Hub-safe action', () => {

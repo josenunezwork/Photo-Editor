@@ -8246,6 +8246,31 @@
       {
         "items": [
           {
+            "label": "Appearance",
+            "children": [
+              {
+                "label": "System",
+                "checked": true,
+                "humanOnly": true
+              },
+              {
+                "label": "Light",
+                "checked": false,
+                "humanOnly": true
+              },
+              {
+                "label": "Dark",
+                "checked": false,
+                "humanOnly": true
+              }
+            ]
+          }
+        ],
+        "label": "View"
+      },
+      {
+        "items": [
+          {
             "label": "Keyboard Shortcuts",
             "shortcut": "?",
             "opensDialog": true
