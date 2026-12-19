@@ -47,10 +47,10 @@ type ReadSession = (id: string) => DocumentTabSession['session'];
 async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { masks, onLostMasks, onTabSaved: _onTabSaved, ...pixels }: Pixels) {
   const session = tab.session;
   // Project Keep can expose a tentative document while its Library write is pending.
-  if (useEditorStore.getState().automationDocumentIsolationActive) return { tab, saved: false, committed: false, current: () => false };
+  if (useEditorStore.getState().automationDocumentIsolationActive) return { tab, saved: false, current: () => false };
   if (!session?.document || !session.dirty) {
     void clearRecoverySession(tab.id);
-    return { tab, saved: false, committed: false, current: () => !readSession(tab.id)?.dirty };
+    return { tab, saved: false, current: () => !readSession(tab.id)?.dirty };
   }
   const document = session.document;
   const selections = () => useEditorStore.getState().savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS;
@@ -72,9 +72,9 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
       projectLink: recoveryProjectLinkCopy(link), ...pixels,
     });
     if (result.status === 'superseded' && !readSession(tab.id)?.dirty) void clearRecoverySession(tab.id);
-    return { tab, saved: result.status === 'saved' || result.status === 'unchanged', committed: result.status === 'saved', current };
+    return { tab, saved: result.status === 'saved' || result.status === 'unchanged', current };
   } catch {
-    return { tab, saved: false, committed: false, current };
+    return { tab, saved: false, current };
   } finally {
     try { await pixels.releaseDocument?.(document); } catch { /* A failed resource release remains charged to the next visit. */ }
   }
@@ -90,7 +90,8 @@ export async function writeRecoveryCheckpointTabs(readTabs: () => readonly Docum
     const result = results.find((entry) => entry.tab.id === tab.id);
     if (result?.saved && result.current()) {
       saved += 1;
-      if (result.committed) pixels.onTabSaved?.(tab.id);
+      // 'unchanged' also confirms the tab is held: its own stored copy matches, or a save covers it.
+      pixels.onTabSaved?.(tab.id);
     } else failed.push(tab.title);
   }
   return { ok: failed.length === 0, saved, failed };

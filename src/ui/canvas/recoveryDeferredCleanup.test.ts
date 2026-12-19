@@ -96,6 +96,24 @@ describe('createRecoveryDeferredCleanup', () => {
       expect(coordinator.pendingCount()).toBe(0);
       await expect(loadRecoverySession('old-tab')).resolves.toBeNull();
       await expect(loadRecoverySession('restored-tab')).resolves.not.toBeNull();
+
+      // A later write that finds the tab's own copy already stored ('unchanged') still confirms it,
+      // so a witness queued after a first write that could not drain is not stranded.
+      coordinator.enqueue('restored-tab', { tabId: 'old-tab', witness: cleanupWitness! });
+      const again: string[] = [];
+      await expect(writeRecoveryCheckpointTabs(
+        () => tabs,
+        (id) => tabs.find((tab) => tab.id === id)?.session ?? null,
+        {
+          readLayerPixels: () => ({ width: 4, height: 4, data: pixels }),
+          readMaskPixels: () => null,
+          onLostMasks: () => {},
+          onTabSaved: (tabId) => { again.push(tabId); },
+          masks: { maskIsGone: () => false, reinstallMask: () => {}, maskGeometryToken: () => '0' },
+        },
+      )).resolves.toEqual({ ok: true, saved: 1, failed: [] });
+      expect(again).toEqual(['restored-tab']);
+      expect(coordinator.drainTabs(again, () => {})).toBe(1);
     } finally {
       vi.restoreAllMocks();
       vi.unstubAllGlobals();
