@@ -89,8 +89,7 @@ describe('folder delivery conflict policy', () => {
     });
     expect(await writer.write(photo('fresh'), 'fresh.jpg', () => true)).toBe(true);
     expect(await writer.finish!(() => true)).toBe(true);
-    expect(files.get('fresh.jpg')).toBe('fresh');
-    expect(files.get('export-list.csv')).toBe('existing-csv');
+    expect([...files]).toEqual([['export-list.csv', 'existing-csv'], ['fresh.jpg', 'fresh']]);
   });
 
   it('applies skip, replace, and keep-both independently inside each subfolder template directory', async () => {
