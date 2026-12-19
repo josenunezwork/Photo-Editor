@@ -68,6 +68,7 @@ export function ColorRangeDialogHost() {
   const submitAbortRef = useRef<AbortController | null>(null);
   // Mirrors submitAbortRef for rendering: Select Colors is refused while a submit computes.
   const [submitting, setSubmitting] = useState(false);
+  const [showOverlay, setShowOverlay] = useState(true);
   const hostActiveRef = useRef(false);
 
   const abortSubmit = useCallback(() => {
@@ -106,6 +107,7 @@ export function ColorRangeDialogHost() {
     pixelsRef.current = null;
     latestPreviewRef.current = null;
     setPreviewState({ ready: false, selection: null });
+    setShowOverlay(true);
     cancelPendingPreview();
     abortSubmit();
   }, [abortSubmit, cancelPendingPreview, open, session]);
@@ -134,14 +136,12 @@ export function ColorRangeDialogHost() {
       cancelPendingPreview();
       latestPreviewRef.current = null;
       setPreviewState({ ready: false, selection: null });
-      previewSelectionOverlay?.(null);
       return;
     }
 
     if (!computeAsync) {
       const timer = window.setTimeout(() => {
         const selection = computeSelection(settings);
-        previewSelectionOverlay?.(selection);
         setPreviewBounds(selection?.bounds ?? null);
         setPreviewState({ ready: selection !== null, selection });
       }, COLOR_RANGE_PREVIEW_DEBOUNCE_MS);
@@ -178,7 +178,6 @@ export function ColorRangeDialogHost() {
             session,
           };
         }
-        previewSelectionOverlay?.(selection);
         setPreviewBounds(selection?.bounds ?? null);
         setPreviewState({ ready: selection !== null, selection });
       }).catch(() => {
@@ -197,7 +196,13 @@ export function ColorRangeDialogHost() {
       }
       controller.abort();
     };
-  }, [computeAsync, previewSelectionOverlay, cancelPendingPreview, computeSelection, liveDocument, open, session, setPreviewBounds, settings]);
+  }, [computeAsync, cancelPendingPreview, computeSelection, liveDocument, open, session, setPreviewBounds, settings]);
+
+  // Keep the live canvas marching-ants overlay in sync with both the resolved preview and the eye toggle
+  // so hiding/restoring the overlay never re-runs the worker or flashes ants back on after a slider edit.
+  useEffect(() => {
+    previewSelectionOverlay?.(open && liveDocument && showOverlay ? previewState.selection : null);
+  }, [liveDocument, open, previewSelectionOverlay, previewState.selection, showOverlay]);
 
   useEffect(() => {
     // Development StrictMode probes effects with setup → cleanup → setup.
@@ -322,12 +327,14 @@ export function ColorRangeDialogHost() {
       documentWidth={documentWidth}
       onOpenChange={handleOpenChange}
       onSettingsChange={handleSettingsChange}
+      onShowOverlayChange={setShowOverlay}
       onSubmit={submit}
       open={open}
       previewBounds={previewBounds}
       previewReady={open && previewState.ready}
       previewSelection={open ? previewState.selection : null}
       settings={settings}
+      showOverlay={showOverlay}
       submitting={open && submitting}
       submitError={open && submitError?.session === session ? submitError.message : null}
     />

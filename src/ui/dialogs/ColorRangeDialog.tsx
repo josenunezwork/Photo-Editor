@@ -346,12 +346,14 @@ export function ColorRangeDialog({
   documentWidth,
   onOpenChange,
   onSettingsChange,
+  onShowOverlayChange,
   onSubmit,
   open,
   previewBounds,
   previewReady = false,
   previewSelection = null,
   settings,
+  showOverlay,
   submitError = null,
   submitting = false,
 }: {
@@ -360,12 +362,14 @@ export function ColorRangeDialog({
   documentWidth: number | null;
   onOpenChange: (open: boolean) => void;
   onSettingsChange: (patch: Partial<ColorRangeSettings>) => void;
+  onShowOverlayChange?: (show: boolean) => void;
   onSubmit: () => void;
   open: boolean;
   previewBounds: SelectionBounds | null;
   previewReady?: boolean;
   previewSelection?: Selection | null;
   settings: ColorRangeSettings;
+  showOverlay?: boolean;
   submitError?: string | null;
   /** A submit is computing; the action refuses presses until it settles. */
   submitting?: boolean;
@@ -373,7 +377,15 @@ export function ColorRangeDialog({
   const formId = useId();
   const reasonId = useId();
   const thresholdInputRef = useRef<HTMLInputElement>(null);
-  const [showOverlay, setShowOverlay] = useState(true);
+  const [uncontrolledShowOverlay, setUncontrolledShowOverlay] = useState(true);
+  const effectiveShowOverlay = showOverlay ?? uncontrolledShowOverlay;
+  const toggleShowOverlay = () => {
+    const next = !effectiveShowOverlay;
+    if (showOverlay === undefined) {
+      setUncontrolledShowOverlay(next);
+    }
+    onShowOverlayChange?.(next);
+  };
   const noDocument = documentWidth === null;
   const effectiveBounds = previewSelection?.bounds ?? previewBounds;
 
@@ -512,7 +524,7 @@ export function ColorRangeDialog({
             canvasHeight={canvasH}
             canvasWidth={canvasW}
             dataUrl={previewDataUrl}
-            overlay={showOverlay}
+            overlay={effectiveShowOverlay}
           />
           <div className="min-w-0 flex-1 space-y-0.5">
             <p className="break-words text-[13px] font-medium leading-4 tabular-nums text-primary">{previewHeadline}</p>
@@ -521,16 +533,16 @@ export function ColorRangeDialog({
               <p className="break-words text-[11px] leading-4 tabular-nums text-muted">{previewOrigin}</p>
             ) : null}
           </div>
-          <Tooltip content={showOverlay ? 'Hide the selection overlay' : 'Show the selection overlay'} side="top">
+          <Tooltip content={effectiveShowOverlay ? 'Hide the selection overlay' : 'Show the selection overlay'} side="top">
             <button
               aria-label="Selection overlay"
-              aria-pressed={showOverlay}
+              aria-pressed={effectiveShowOverlay}
               className={OVERLAY_TOGGLE_CLASS}
               data-color-range-overlay-toggle=""
-              onClick={() => setShowOverlay((on) => !on)}
+              onClick={toggleShowOverlay}
               type="button"
             >
-              {showOverlay ? <Eye aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} /> : <EyeOff aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />}
+              {effectiveShowOverlay ? <Eye aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} /> : <EyeOff aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />}
             </button>
           </Tooltip>
         </section>
