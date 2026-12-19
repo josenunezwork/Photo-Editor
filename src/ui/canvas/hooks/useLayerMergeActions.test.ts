@@ -8,7 +8,9 @@ import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/cre
 import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
 import { askAdjustmentPrint, recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import { createBlankDocument, type Document as EditorDocument } from '@/model/Document';
+import { createBlankDocument, createDocument, type Document as EditorDocument } from '@/model/Document';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { buildLayerSequence, clippingBaseForLayer } from '@/model/LayerClipping';
 import type { RectShape } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -271,5 +273,286 @@ describe('useLayerMergeActions', () => {
 
     expect(deferHeavyWork).not.toHaveBeenCalled();
     expect(showToast).not.toHaveBeenCalled();
+  });
+
+  describe('mergeDown', () => {
+    function runMergeDown(document: EditorDocument) {
+      let capturedPreview = null as EditorDocument | null;
+      const compositor = {
+        invalidate: vi.fn(),
+        readCompositePixelsSrgb: vi.fn((target: EditorDocument) => {
+          capturedPreview = target;
+          return { width: target.width, height: target.height, data: new Uint8Array(target.width * target.height * 4) };
+        }),
+        uploadPixelsToLayer: vi.fn(),
+      } as unknown as Compositor;
+      useEditorStore.getState().setDocument(document);
+      const { result } = renderHook(() => useLayerMergeActions(ports({
+        compositorRef: { current: compositor },
+        commitCompletedDocumentResourceCommand: useEditorStore.getState().commitCompletedDocumentResourceCommand,
+      })));
+      result.current.mergeDown();
+      return { capturedPreview, compositor };
+    }
+
+    it('re-roots grouped siblings during readback and keeps the merged layer in the group with single-step Undo', () => {
+      const group = createGroupLayer({ id: 'group-1', name: 'Product', width: 16, height: 8 });
+      const lower = createRasterLayer({ id: 'cutout', name: 'Cutout', width: 16, height: 8, parentId: group.id });
+      const active = createRasterLayer({ id: 'retouch', name: 'Retouch', width: 16, height: 8, parentId: group.id });
+      const document = createDocument({
+        name: 'Grouped',
+        width: 16,
+        height: 8,
+        layers: [group, lower, active],
+        activeLayerId: active.id,
+      });
+
+      const { capturedPreview } = runMergeDown(document);
+
+      expect(capturedPreview).not.toBeNull();
+      // Compositor filters `parentId === null` roots first; non-null parentIds would yield an empty frame.
+      expect(capturedPreview!.layers.map((layer) => ({
+        id: layer.id,
+        parentId: layer.parentId,
+        clipToBelow: layer.clipToBelow,
+      }))).toEqual([
+        { id: lower.id, parentId: null, clipToBelow: false },
+        { id: active.id, parentId: null, clipToBelow: false },
+      ]);
+
+      const state = useEditorStore.getState();
+      expect(state.history.undoStack.map((command) => command.label)).toEqual(['Merge down']);
+      const merged = state.document?.layers.find((layer) => layer.name === 'Cutout merged');
+      expect(merged).toMatchObject({ parentId: group.id, clipToBelow: false });
+      expect(state.document?.layers.map((layer) => layer.id)).toEqual([group.id, merged!.id]);
+
+      state.undo();
+      expect(useEditorStore.getState().document?.layers.map((layer) => ({
+        id: layer.id,
+        parentId: layer.parentId,
+      }))).toEqual([
+        { id: group.id, parentId: null },
+        { id: lower.id, parentId: group.id },
+        { id: active.id, parentId: group.id },
+      ]);
+    });
+
+    it('remaps a grouped adjustment layer scope from group to backdrop in the isolated preview document', () => {
+      const group = createGroupLayer({ id: 'group-1', name: 'Product', width: 16, height: 8 });
+      const lower = createRasterLayer({ id: 'cutout', name: 'Cutout', width: 16, height: 8, parentId: group.id });
+      const adjustment = createAdjustmentLayer({
+        id: 'grade',
+        name: 'Grade',
+        width: 16,
+        height: 8,
+        parentId: group.id,
+        adjustmentScope: 'group',
+        effects: [{ id: 'exp-1', type: 'exposure', enabled: true, params: { exposure: 0.5 } }],
+      });
+      const document = createDocument({
+        name: 'Grouped adjustment',
+        width: 16,
+        height: 8,
+        layers: [group, lower, adjustment],
+        activeLayerId: adjustment.id,
+      });
+
+      const { capturedPreview } = runMergeDown(document);
+
+      expect(capturedPreview).not.toBeNull();
+      expect(capturedPreview!.layers[0]).toMatchObject({ id: lower.id, parentId: null, clipToBelow: false });
+      expect(capturedPreview!.layers[1]).toMatchObject({
+        id: adjustment.id,
+        parentId: null,
+        clipToBelow: false,
+        adjustmentScope: 'backdrop',
+      });
+      const merged = useEditorStore.getState().document?.layers.find((layer) => layer.name === 'Cutout merged');
+      expect(merged).toMatchObject({ parentId: group.id, clipToBelow: false });
+    });
+
+    it('keeps active clipped to lower during preview when merging a clipped layer directly into its base inside a group', () => {
+      const group = createGroupLayer({ id: 'group-1', name: 'Product', width: 16, height: 8 });
+      const base = createRasterLayer({ id: 'base', name: 'Base', width: 16, height: 8, parentId: group.id });
+      const clippedAdj = createAdjustmentLayer({
+        id: 'tone',
+        name: 'Tone',
+        width: 16,
+        height: 8,
+        parentId: group.id,
+        clipToBelow: true,
+        adjustmentScope: 'clipping-base',
+        effects: [{ id: 'exp-1', type: 'exposure', enabled: true, params: { exposure: 0.3 } }],
+      });
+      const aboveClipped = createRasterLayer({
+        id: 'shine',
+        name: 'Shine',
+        width: 16,
+        height: 8,
+        parentId: group.id,
+        clipToBelow: true,
+      });
+      const document = createDocument({
+        name: 'Clipped into base',
+        width: 16,
+        height: 8,
+        layers: [group, base, clippedAdj, aboveClipped],
+        activeLayerId: clippedAdj.id,
+      });
+
+      const { capturedPreview } = runMergeDown(document);
+
+      expect(capturedPreview).not.toBeNull();
+      expect(capturedPreview!.layers[0]).toMatchObject({ id: base.id, parentId: null, clipToBelow: false });
+      expect(capturedPreview!.layers[1]).toMatchObject({
+        id: clippedAdj.id,
+        parentId: null,
+        clipToBelow: true,
+        adjustmentScope: 'clipping-base',
+      });
+      expect(buildLayerSequence(capturedPreview!.layers)).toEqual([
+        { kind: 'clipping-run', base: capturedPreview!.layers[0], clipped: [capturedPreview!.layers[1]] },
+      ]);
+
+      const after = useEditorStore.getState().document!;
+      const merged = after.layers.find((layer) => layer.name === 'Base merged');
+      expect(merged).toMatchObject({ parentId: group.id, clipToBelow: false });
+      expect(clippingBaseForLayer(after.layers, aboveClipped.id)?.id).toBe(merged!.id);
+    });
+
+    it('preserves clipToBelow on mergedLayer and does not clip active to lower when merging two clipped siblings', () => {
+      const group = createGroupLayer({ id: 'group-1', name: 'Product', width: 16, height: 8 });
+      const base = createRasterLayer({ id: 'base', name: 'Base', width: 16, height: 8, parentId: group.id });
+      const lower = createRasterLayer({
+        id: 'shadow',
+        name: 'Shadow',
+        width: 16,
+        height: 8,
+        parentId: group.id,
+        clipToBelow: true,
+      });
+      const active = createRasterLayer({
+        id: 'highlight',
+        name: 'Highlight',
+        width: 16,
+        height: 8,
+        parentId: group.id,
+        clipToBelow: true,
+      });
+      const above = createRasterLayer({
+        id: 'tint',
+        name: 'Tint',
+        width: 16,
+        height: 8,
+        parentId: group.id,
+        clipToBelow: true,
+      });
+      const document = createDocument({
+        name: 'Clipped pair',
+        width: 16,
+        height: 8,
+        layers: [group, base, lower, active, above],
+        activeLayerId: active.id,
+      });
+
+      const { capturedPreview } = runMergeDown(document);
+
+      expect(capturedPreview).not.toBeNull();
+      // Neither layer is the clipping base of the other (both clip to `base` below them),
+      // so the preview must composite them as two ordinary layers without masking `active` to `lower`'s alpha.
+      expect(capturedPreview!.layers.map((layer) => ({
+        id: layer.id,
+        parentId: layer.parentId,
+        clipToBelow: layer.clipToBelow,
+      }))).toEqual([
+        { id: lower.id, parentId: null, clipToBelow: false },
+        { id: active.id, parentId: null, clipToBelow: false },
+      ]);
+      expect(buildLayerSequence(capturedPreview!.layers)).toEqual([
+        { kind: 'layer', layer: capturedPreview!.layers[0] },
+        { kind: 'layer', layer: capturedPreview!.layers[1] },
+      ]);
+
+      const state = useEditorStore.getState();
+      const after = state.document!;
+      const merged = after.layers.find((layer) => layer.name === 'Shadow merged');
+      expect(merged).toMatchObject({ parentId: group.id, clipToBelow: true });
+      expect(clippingBaseForLayer(after.layers, merged!.id)?.id).toBe(base.id);
+      expect(clippingBaseForLayer(after.layers, above.id)?.id).toBe(base.id);
+
+      state.undo();
+      const restored = useEditorStore.getState().document!;
+      expect(restored.layers.map((layer) => ({
+        id: layer.id,
+        parentId: layer.parentId,
+        clipToBelow: layer.clipToBelow,
+      }))).toEqual([
+        { id: group.id, parentId: null, clipToBelow: false },
+        { id: base.id, parentId: group.id, clipToBelow: false },
+        { id: lower.id, parentId: group.id, clipToBelow: true },
+        { id: active.id, parentId: group.id, clipToBelow: true },
+        { id: above.id, parentId: group.id, clipToBelow: true },
+      ]);
+    });
+
+    it('remaps adjustmentScope to backdrop when merging a clipped adjustment down into a clipped raster sibling', () => {
+      const base = createRasterLayer({ id: 'base', name: 'Base', width: 16, height: 8 });
+      const lower = createRasterLayer({ id: 'shadow', name: 'Shadow', width: 16, height: 8, clipToBelow: true });
+      const active = createAdjustmentLayer({
+        id: 'grade',
+        name: 'Grade',
+        width: 16,
+        height: 8,
+        clipToBelow: true,
+        adjustmentScope: 'clipping-base',
+        effects: [{ id: 'exp-1', type: 'exposure', enabled: true, params: { exposure: 0.25 } }],
+      });
+      const document = createDocument({
+        name: 'Clipped adjustment into clipped raster',
+        width: 16,
+        height: 8,
+        layers: [base, lower, active],
+        activeLayerId: active.id,
+      });
+
+      const { capturedPreview } = runMergeDown(document);
+
+      expect(capturedPreview).not.toBeNull();
+      expect(capturedPreview!.layers[0]).toMatchObject({ id: lower.id, parentId: null, clipToBelow: false });
+      expect(capturedPreview!.layers[1]).toMatchObject({
+        id: active.id,
+        parentId: null,
+        clipToBelow: false,
+        adjustmentScope: 'backdrop',
+      });
+      const after = useEditorStore.getState().document!;
+      const merged = after.layers.find((layer) => layer.name === 'Shadow merged');
+      expect(merged).toMatchObject({ parentId: null, clipToBelow: true });
+      expect(clippingBaseForLayer(after.layers, merged!.id)?.id).toBe(base.id);
+    });
+
+    it('keeps ordinary ungrouped unclipped mergeDown behavior unchanged', () => {
+      const lower = createRasterLayer({ id: 'bg', name: 'Background', width: 16, height: 8 });
+      const active = createRasterLayer({ id: 'fg', name: 'Foreground', width: 16, height: 8 });
+      const document = createDocument({
+        name: 'Plain',
+        width: 16,
+        height: 8,
+        layers: [lower, active],
+        activeLayerId: active.id,
+      });
+
+      const { capturedPreview } = runMergeDown(document);
+
+      expect(capturedPreview).not.toBeNull();
+      expect(capturedPreview!.layers).toEqual([lower, active]);
+      const after = useEditorStore.getState().document!;
+      expect(after.layers).toHaveLength(1);
+      expect(after.layers[0]).toMatchObject({
+        name: 'Background merged',
+        parentId: null,
+        clipToBelow: false,
+      });
+    });
   });
 });

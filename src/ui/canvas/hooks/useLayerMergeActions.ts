@@ -29,6 +29,7 @@ import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { stampVisibleSummary } from '@/lib/stampVisible';
 import { replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import { createRasterLayer, findLayerById } from '@/model/Layer';
+import { layerCanBeClippingBase } from '@/model/LayerClipping';
 import type { RectShape } from '@/model/Selection';
 import { commandPublishedForDocument, commandPublishedForWitness, normalizeLayerOperationIds, useEditorStore, type CompletedDocumentResourceCommandOptions, type DocumentCommitWitness } from '@/state/editorStore';
 import type { ShowNotification } from '@/lib/platform/notifications';
@@ -531,9 +532,29 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     }
 
     compositor.invalidate();
+    // Compositor traverses `parentId === null` roots first, so grouped siblings
+    // must be re-rooted for isolated readback. Only keep `active` clipped to
+    // `lower` when `lower` is actually `active`'s clipping base; two siblings
+    // clipped to a base below both must composite freely before the merged
+    // layer re-attaches to that base via `clipToBelow: lower.clipToBelow`.
+    const activeClipsToLower = active.clipToBelow && !lower.clipToBelow && layerCanBeClippingBase(lower);
+    const previewLower = {
+      ...lower,
+      parentId: null,
+      clipToBelow: false,
+      adjustmentScope: lower.type === 'adjustment' ? ('backdrop' as const) : lower.adjustmentScope,
+    };
+    const previewActive = {
+      ...active,
+      parentId: null,
+      clipToBelow: activeClipsToLower,
+      adjustmentScope: active.type === 'adjustment'
+        ? (activeClipsToLower ? ('clipping-base' as const) : ('backdrop' as const))
+        : active.adjustmentScope,
+    };
     const previewDocument = {
       ...currentDocument,
-      layers: [lower, active],
+      layers: [previewLower, previewActive],
       activeLayerId: active.id,
       selection: null,
       revision: currentDocument.revision + 1000003,
@@ -548,6 +569,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       width: currentDocument.width,
       height: currentDocument.height,
       parentId: lower.parentId,
+      clipToBelow: lower.clipToBelow,
     });
     compositor.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data);
 
