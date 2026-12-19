@@ -448,4 +448,80 @@ describe('hub search popover closes on navigation', () => {
     expect(clearSelection).toHaveBeenCalledOnce();
     unregister();
   });
+
+  it('closes the listbox on outside pointerdown without losing the query and reopens when clicking the input', async () => {
+    const user = userEvent.setup();
+    const { container } = renderHub(sunsets(3));
+    const search = typeQuery('sunset') as HTMLInputElement;
+    expect(screen.getByRole('listbox')).toBeTruthy();
+
+    fireEvent.pointerDown(container.querySelector('#project-hub')!);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(search.value).toBe('sunset');
+    expect(search.getAttribute('aria-expanded')).toBe('false');
+
+    await user.click(search);
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    expect(search.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+  });
+
+  it('keeps the selected kind filter across typing and backspacing and returns focus so Enter activates the first hit', async () => {
+    const user = userEvent.setup();
+    const projects: LibraryProject[] = [
+      {
+        id: 'proj-alpha',
+        name: 'Alpha Studio',
+        createdAt: 1_000,
+        updatedAt: 3_000,
+        documents: [{
+          id: 'doc-alpha',
+          title: 'Alpha shot',
+          width: 1,
+          height: 1,
+          layerCount: 1,
+          thumbnail: null,
+          source: { kind: 'snapshot', tileDocumentId: 'tile-alpha' },
+          addedAt: 0,
+        }],
+      },
+      {
+        id: 'proj-almond',
+        name: 'Almond Lookbook',
+        createdAt: 1_000,
+        updatedAt: 2_000,
+        documents: [{
+          id: 'doc-almond',
+          title: 'Almond banner',
+          width: 1,
+          height: 1,
+          layerCount: 1,
+          thumbnail: null,
+          source: { kind: 'snapshot', tileDocumentId: 'tile-almond' },
+          addedAt: 0,
+        }],
+      },
+    ];
+    renderHub(projects);
+    const search = screen.getByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel }) as HTMLInputElement;
+    await user.type(search, 'al');
+    expect(screen.getAllByRole('option')).toHaveLength(4);
+
+    await user.click(screen.getByRole('button', { name: /Projects 2/ }));
+    expect(document.activeElement).toBe(search);
+    expect(screen.getByRole('button', { name: /Projects 2/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+
+    await user.type(search, 'm');
+    expect(screen.getByRole('button', { name: /Projects 1/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(screen.getByRole('option').textContent).toContain('Almond Lookbook');
+
+    await user.keyboard('{Backspace}');
+    expect(screen.getByRole('button', { name: /Projects 2/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+
+    await user.keyboard('{Enter}');
+    expect(useLibraryStore.getState().hubProjectId).toBe('proj-alpha');
+  });
 });
