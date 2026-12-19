@@ -5,12 +5,11 @@
  * set binds to (`bindAskSet`), and whether a live set stays (`judgeAskSet`). `askActiveScope` is what Ask says it is
  * about while no set is live.
  *
- * The rule is moving, one region of facts at a time, from what the code decided with two watchers (the controller's
- * scope effect and the runtime's `targetMatches`; a set closed when either would retire it) to the place rule: a set
- * belongs to one project, or to the open tabs; it binds from what is on screen and closes only when the person is
- * plainly in another project. One old decision is left: a set started in the hub closes when any photo is shown in
- * the editor. The test file holds the old watchers as an oracle for that region and the place rule, written out
- * separately, for the rest.
+ * The place rule: a set belongs to one project, or to the open tabs. It binds from what is on screen, never from
+ * Ask's remembered scope, and stays while the person is in its project or Ask's own work holds the editor. It closes
+ * only for another project's page or photo, a photo of no project, or a deleted project, and never for the facts it
+ * was opened under. How it was started does not matter. The test file's state table is the specification, cell by
+ * cell; the place rule is also written out there on its own and checked on every combination of facts.
  *
  * `askScopeFacts` gathers the facts from the stores; `useAskSetScope` holds the set's one binding and its one watcher.
  * This module must import nothing: the Ask host will read it, so it may not pull the set chunk onto Ask's opening path.
@@ -25,7 +24,7 @@ export interface AskScopeFacts {
   readonly hubOpen: boolean;
   /** The hub's project page on screen; null on Start or any other section. */
   readonly hubPageProjectId: string | null;
-  /** The hub's remembered project, whatever section shows. The `as-shipped` rules read this, not the page. */
+  /** The hub's remembered project, whatever section shows. Read only to bind a set with nothing on screen. */
   readonly hubRememberedProjectId: string | null;
   readonly shown: AskShownPhoto;
   /** Ask's effective project scope (`readEffectiveAskProjectScopeId`). */
@@ -33,14 +32,11 @@ export interface AskScopeFacts {
   /** The controller's "Ask's own work holds the editor": its own lease depth, any store lease, or isolation. */
   readonly transient: boolean;
   /**
-   * `AskSetRuntime`'s separate definition of the same moment: a Keep All, a 100% view loading or a busy tile on the
-   * set's view, any store lease, or isolation. Only the `as-shipped` rules read it; absent means equal to `transient`.
+   * The review's busy work (Keep All, a 100% view loading, a busy tile). No rule reads it: busy tiles are not Ask's
+   * own work holding the editor. `useAskSetScope` still fills it.
    */
   readonly runtimeTransient?: boolean;
-  /**
-   * The last facts seen while not transient. While transient, the controller reads the shown photo's project from
-   * here (its frozen linked project); null means none was recorded.
-   */
+  /** The last place seen while not transient, as `useAskSetScope` records it. No rule reads it. */
   readonly settled: Omit<AskScopeFacts, 'transient' | 'runtimeTransient' | 'settled' | 'liveProjectIds'> | null;
   /** Projects that exist and are not deleted. */
   readonly liveProjectIds: ReadonlySet<string>;
@@ -62,10 +58,8 @@ export type AskSetBinding =
   | {
     readonly kind: 'project';
     readonly projectId: string;
-    /** `hub`: the controller's "started in project scope". A photo then shown in the editor closes the set. */
+    /** Where the set was started, beside a photo in the editor or not. Recorded for words only; no verdict reads it. */
     readonly origin: AskSetOrigin;
-    /** The photo the set was started beside; a photo of another project or of none shown instead closes it. */
-    readonly besideDocumentId: string | null;
     /** Recorded for words only; no verdict reads it. */
     readonly via: AskSetVia;
   };
@@ -84,23 +78,17 @@ export type AskSetCloseReason =
   | 'photo-of-other-project'
   | 'photo-of-no-project'
   | 'other-project-page'
-  | 'seated-on-project'
-  | 'photo-opened-over-hub-set'
-  /** Ask's seated scope names another project and outranks what is on screen. */
-  | 'seated-on-other-project'
-  /** No fact names any project: no seat, no photo of a project, no remembered hub project. */
-  | 'nothing-names-project';
+  /** A tabs set: Ask is seated on a project other than the one it was seated on when the set started. */
+  | 'seated-on-project';
 export type AskSetVerdict =
   | { readonly action: 'keep'; readonly reason: AskSetKeepReason }
   | { readonly action: 'close'; readonly reason: AskSetCloseReason };
 
-export type AskScopeRules = 'as-shipped';
 export type AskActiveScope = 'photo' | 'tabs' | 'project' | 'selection';
 /**
- * Who asks, under `as-shipped`, where the shipped readers asked different questions. `live`: a set whose review has
- * shown (open, or holding its words), judged by both watchers. `unshown`: a set still in its first read; only the
- * controller's watcher judged it. `action`: the controller's check at a Keep, a Keep All or the project-look offer,
- * which never asked whether the project still exists. A tabs set is judged the same by all three.
+ * Who asks. `live` and `unshown` (a set still in its first read) get the same answer. `action` is the check at a
+ * Keep, a Keep All or the project-look offer, which does not ask whether the project still exists: deleting it
+ * already closes the set through the watcher, and the save path guards the write itself.
  */
 export type AskSetReader = 'live' | 'unshown' | 'action';
 
@@ -124,7 +112,7 @@ function shownProjectId(facts: AskScopeFacts): string | null {
   return facts.shown.kind === 'photo' ? facts.shown.projectId : null;
 }
 
-/** A photo in the editor with the hub closed: the one state where the set's origin and its beside photo matter. */
+/** A photo in the editor with the hub closed: a photo behind the open hub is not where the person is looking. */
 function photoInEditor(facts: AskScopeFacts): boolean {
   return facts.shown.kind === 'photo' && !facts.hubOpen;
 }
@@ -147,22 +135,11 @@ function boundProjectFor(facts: AskScopeFacts, request: AskSetRequest): string |
   return projectId !== null && facts.liveProjectIds.has(projectId) ? projectId : null;
 }
 
-export function bindAskSet(facts: AskScopeFacts, request: AskSetRequest, rules: AskScopeRules = 'as-shipped'): AskSetBinding {
-  void rules;
+export function bindAskSet(facts: AskScopeFacts, request: AskSetRequest): AskSetBinding {
   const projectId = boundProjectFor(facts, request);
   if (projectId === null) return { kind: 'tabs', seatedProjectId: facts.seatedProjectId };
-  // An offer is always beside the photo it sits under; a typed request is beside a photo of the project it binds.
-  // Such a set is never a hub set, even under a stale seat: counted as one, the photo on screen closed it as it showed.
-  const beside = photoInEditor(facts) && (request.offerProjectId !== undefined || shownProjectId(facts) === projectId);
-  const origin: AskSetOrigin = (facts.seatedProjectId !== null && !beside) || facts.hubOpen || facts.shown.kind === 'none'
-    ? 'hub' : 'beside-photo';
-  return {
-    kind: 'project',
-    projectId,
-    origin,
-    besideDocumentId: beside && facts.shown.kind === 'photo' ? facts.shown.documentId : null,
-    via: request.via,
-  };
+  const origin: AskSetOrigin = photoInEditor(facts) ? 'beside-photo' : 'hub';
+  return { kind: 'project', projectId, origin, via: request.via };
 }
 
 const KEEP_TABS: AskSetVerdict = { action: 'keep', reason: 'tabs' };
@@ -194,10 +171,13 @@ function judgeDuringOwnWork(projectId: string, facts: AskScopeFacts): AskSetVerd
 }
 
 /** Whether a live set stays where the facts put the person now. */
+export function judgeAskSet(binding: AskSetBinding, facts: AskScopeFacts, reader?: AskSetReader): AskSetVerdict;
+/** The call `useAskSetScope` still makes: its third argument named a rule set that no longer exists, and is ignored. */
+export function judgeAskSet(binding: AskSetBinding, facts: AskScopeFacts, rules: 'as-shipped', reader?: AskSetReader): AskSetVerdict;
 export function judgeAskSet(
-  binding: AskSetBinding, facts: AskScopeFacts, rules: AskScopeRules = 'as-shipped', reader: AskSetReader = 'live',
+  binding: AskSetBinding, facts: AskScopeFacts, readerOrRules?: AskSetReader | 'as-shipped', lastReader?: AskSetReader,
 ): AskSetVerdict {
-  void rules;
+  const reader = (readerOrRules === 'as-shipped' ? lastReader : readerOrRules) ?? 'live';
   if (binding.kind === 'tabs') return judgeTabs(binding, facts);
   if (reader !== 'action' && !facts.liveProjectIds.has(binding.projectId)) return { action: 'close', reason: 'project-gone' };
   if (facts.transient) return judgeDuringOwnWork(binding.projectId, facts);

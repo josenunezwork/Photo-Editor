@@ -43,6 +43,11 @@ The person saw sets bind a project they had left, vanish as they appeared, or st
   photo of that project is opened from Review; before, it closed at once, stopping any engine run on it without a
   word, while a set started beside a photo survived the same step.
 
+The old rules, and the copy of them the tests compared against, are gone: the state table in
+`scope/askSetScope.test.ts` is the specification, and the place rule is also written out there on its own and checked
+on every combination of facts. `useAskSetScope.ts` still passes a third argument naming the old rules; the module
+accepts and ignores it until that file next changes.
+
 ## What still may not happen
 
 - A set may not stay live on another project's photo while its engine sends go on to its own project's photos unseen.
