@@ -156,5 +156,36 @@ describe('catalogueQuickExport', () => {
       const lookFolder: BatchExportPreset = { id: 'lf', name: 'Look Folder', settings: foldered('{look}') };
       expect(catalogueQuickExport({ ...request, presets: [threePresets[0]!, lookFolder] })).toBeNull();
     });
+
+    it('keeps catalogue sequence numbers on Export Changed for both single-preset and multi-preset runs', () => {
+      const catalogue = Array.from({ length: 1000 }, (_, index) => photo(`p${index + 1}`, `Photo ${index + 1}`));
+      const twoChanged = [catalogue[41]!, catalogue[316]!];
+      const seqSettings: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'project-seq' };
+
+      const single = catalogueQuickExport({
+        ...request,
+        documents: twoChanged,
+        namingUniverse: catalogue,
+        projectName: 'Summer',
+        scope: 'Changed or new since last export',
+        settings: seqSettings,
+      });
+      expect(single?.names.map(entry => entry.fileName)).toEqual(['Summer_0042.jpg', 'Summer_0317.jpg']);
+
+      const seqPresets: BatchExportPreset[] = [
+        { id: 'large', name: 'Large', settings: seqSettings },
+        { id: 'thumb', name: 'Thumb', settings: { ...seqSettings, format: 'webp' } },
+      ];
+      const multi = catalogueQuickExport({
+        ...request,
+        documents: twoChanged,
+        namingUniverse: catalogue,
+        projectName: 'Summer',
+        scope: 'Changed or new since last export',
+        presets: seqPresets,
+      });
+      expect(multi?.presetRuns?.[0]?.names.map(entry => entry.fileName)).toEqual(['Summer_0042.jpg', 'Summer_0317.jpg']);
+      expect(multi?.presetRuns?.[1]?.names.map(entry => entry.fileName)).toEqual(['Summer_0042.webp', 'Summer_0317.webp']);
+    });
   });
 });

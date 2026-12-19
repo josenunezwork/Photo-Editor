@@ -20,6 +20,7 @@ import {
 } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { CATALOGUE_BAND_COPY as COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
+import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { plannedBatchExportOutput } from './batchExportDimensions';
 import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exportPresetBatch';
 import type { ConfirmedBatchExportReview } from './ProjectBatchExportReviewDialog';
@@ -76,6 +77,7 @@ export interface CatalogueQuickExportRequest {
   readonly fixKinds?: ReadonlyMap<string, ProjectMethodFixKind>;
   readonly settings?: BatchExportSettings;
   readonly presets?: readonly BatchExportPreset[];
+  readonly preserveCatalogueSequence?: boolean;
   readonly now?: number;
 }
 
@@ -101,6 +103,7 @@ function planSingleQuickExportNames(
   namingUniverse: readonly LibraryDocumentRef[],
   projectName: string,
   settings: BatchExportSettings,
+  preserveCatalogueSequence: boolean,
 ) {
   // One click must not make a photo smaller than the band says; the dialog shows the size the format allows.
   if (exportable.some(({ width, height }) => plannedBatchExportOutput(width, height, settings).formatLimited)) return null;
@@ -119,9 +122,8 @@ function planSingleQuickExportNames(
     const parsedAlt = parseAltTextTemplate(settings.altTextTemplate ?? '');
     if (!parsedAlt.ok || altTextTemplateNeedsLook(parsedAlt.parts, undefined)) return null;
   }
-  return tokenValues
-    ? planConfiguredBatchExportNames(exportable, projectName, settings, undefined, namingUniverse, tokenValues)
-    : planConfiguredBatchExportNames(exportable, projectName, settings, undefined, namingUniverse);
+  const planOptions = preserveCatalogueSequence ? { preserveCatalogueSequence: true } as const : undefined;
+  return planConfiguredBatchExportNames(exportable, projectName, settings, undefined, namingUniverse, tokenValues, planOptions);
 }
 
 /**
@@ -133,6 +135,7 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
   const { documents, namingUniverse, projectName, scope, lookStates, fixKinds } = request;
   const exportable = documents.filter(ref => ref.source.kind !== 'placeholder');
   if (exportable.length === 0) return null;
+  const preserveCatalogueSequence = request.preserveCatalogueSequence ?? scope === PROJECT_BATCH_EXPORT_COPY.photoScopes.changed;
   const makeAuditContext = () => ({
     universe: namingUniverse.map(({ id, title, product }) => ({ id, title, product: product && { ...product } })),
     selectedIds: new Set(exportable.map(photo => photo.id)),
@@ -148,7 +151,7 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
     const presetRuns: PresetExportRun[] = [];
     for (const [index, preset] of activePresets.entries()) {
       const presetSettings = catalogueExportSettings(preset.settings);
-      const presetNames = planSingleQuickExportNames(exportable, namingUniverse, projectName, presetSettings);
+      const presetNames = planSingleQuickExportNames(exportable, namingUniverse, projectName, presetSettings, preserveCatalogueSequence);
       if (!presetNames) return null;
       presetRuns.push({
         presetId: preset.id,
@@ -172,7 +175,7 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
     };
   }
   const settings = request.settings ?? catalogueExportSettings();
-  const names = planSingleQuickExportNames(exportable, namingUniverse, projectName, settings);
+  const names = planSingleQuickExportNames(exportable, namingUniverse, projectName, settings, preserveCatalogueSequence);
   if (!names) return null;
   const auditContext = settings.includeExportAuditCsv === true ? makeAuditContext() : undefined;
   return {

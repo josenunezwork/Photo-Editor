@@ -282,6 +282,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     replace: 'Replace it',
   } satisfies Record<BatchExportConflictPolicy, string>,
   conflictReplaceWarning: 'Replace overwrites files with the same name in the folder you pick. This choice is not remembered.',
+  conflictChangedHint: 'Exporting to the same folder? Choose Replace it to update the older files instead of creating numbered copies.',
   couldNotDecode: 'This photo could not be read. Open it in the editor to check the file.',
   linkedCompositeMissing: 'The linked file has no saved flattened image.',
   zipWriteFailed: 'The ZIP could not be finished. Try again.',

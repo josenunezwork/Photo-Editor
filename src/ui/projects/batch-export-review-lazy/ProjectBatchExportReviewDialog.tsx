@@ -759,6 +759,12 @@ export function ProjectBatchExportReviewDialog({
   useEffect(() => {
     if (!showSingleSettings) setFileSizeInvalid(false);
   }, [showSingleSettings]);
+  const preserveCatalogueSequence = activeScope?.id === 'changed';
+  const effectiveNamingUniverse = namingUniverse ?? (preserveCatalogueSequence ? scopeOptions?.find(option => option.id === 'all')?.documents : undefined);
+  const namePlanOptions = useMemo(
+    () => preserveCatalogueSequence ? { preserveCatalogueSequence: true } as const : undefined,
+    [preserveCatalogueSequence],
+  );
   // Each ticked preset is planned as if it were chosen in the preset row: its settings over the draft, the draft's
   // clash choice kept. A preset whose names cannot be made stops the export with the preset's name and the reason.
   const severalPlan = useMemo(() => {
@@ -778,7 +784,7 @@ export function ProjectBatchExportReviewDialog({
       const savedAppearance = !canChooseSource || applied.sourceChoice === 'edited';
       const template = applied.namingPattern === 'template';
       const parsed = template ? parseNameTemplate(applied.nameTemplate ?? '') : null;
-      const values = template || applied.folderTemplate !== undefined ? nameTokenValuesFor(applied, savedAppearance, activeDocuments, namingUniverse, lookName) : undefined;
+      const values = template || applied.folderTemplate !== undefined ? nameTokenValuesFor(applied, savedAppearance, activeDocuments, effectiveNamingUniverse, lookName) : undefined;
       const gap = parsed?.ok ? batchExportTemplateValueGap(activeDocuments, applied, values) : null;
       const altText = applied.includeExportListCsv === true && (applied.altTextTemplate ?? '').trim().length > 0
         ? parseAltTextTemplate(applied.altTextTemplate ?? '') : null;
@@ -796,14 +802,14 @@ export function ProjectBatchExportReviewDialog({
         presetName: preset.name,
         folderName: folders[index]!,
         settings: canChooseSource ? applied : { ...applied, sourceChoice: 'edited' },
-        names: values
-          ? planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, namingUniverse, values)
-          : planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, namingUniverse),
+        names: planConfiguredBatchExportNames(
+          activeDocuments, projectName, applied, previous, effectiveNamingUniverse, values, namePlanOptions,
+        ),
       });
     }
     return runs.length >= MIN_PRESET_BATCH ? { runs, problem: null } : null;
     // presetsRevision is not read: it stands for the presets in storage, which an Update changes under the same ids.
-  }, [activeDocuments, canChooseSource, draft, lookName, namingUniverse, projectName, resume, savedPresets, severalActive, severalIds]);
+  }, [activeDocuments, canChooseSource, draft, effectiveNamingUniverse, lookName, namePlanOptions, projectName, resume, savedPresets, severalActive, severalIds]);
   const exportProblem = severalActive
     ? (severalPlan?.problem ?? null)
     : (templateProblem ?? folderTemplateProblem ?? altTextProblem ?? (fileSizeInvalid ? COPY.fileSize.invalid : null));
@@ -832,10 +838,10 @@ export function ProjectBatchExportReviewDialog({
   const previewNames = useMemo(
     // Look and size values go to the planner only for a template (name or subfolder), so the fixed patterns call it
     // exactly as before.
-    () => nameTokenValues
-      ? planConfiguredBatchExportNames(activeDocuments, projectName, namingSettings, resume, namingUniverse, nameTokenValues)
-      : planConfiguredBatchExportNames(activeDocuments, projectName, namingSettings, resume, namingUniverse),
-    [activeDocuments, namingSettings, projectName, resume, namingUniverse, nameTokenValues],
+    () => planConfiguredBatchExportNames(
+      activeDocuments, projectName, namingSettings, resume, effectiveNamingUniverse, nameTokenValues, namePlanOptions,
+    ),
+    [activeDocuments, effectiveNamingUniverse, namePlanOptions, nameTokenValues, namingSettings, projectName, resume],
   );
   const [alsoWriteOpen, setAlsoWriteOpen] = useState(false);
   const usesSkuNaming = draft.namingPattern === 'sku';
@@ -1027,6 +1033,35 @@ export function ProjectBatchExportReviewDialog({
     value: format, label: COPY.formats[format], hint: EXPORT_LAYOUT_COPY.formatHints[format], icon: FORMAT_ICONS[format],
   }));
 
+  const showConflictOutside = canPickFolder && where === 'folder';
+  const conflictControl = canPickFolder ? (
+    <>
+      <div className="grid gap-1" data-batch-export-conflict="true" data-batch-export-conflict-surfaced={showConflictOutside ? 'true' : undefined}>
+        <span className={FIELD_LABEL_CLASS}>{COPY.conflictLabel}</span>
+        <Select
+          className={SELECT_CLASS}
+          label={COPY.conflictLabel}
+          onChange={value => setDraft(current => {
+            const { conflictPolicy: _previous, ...rest } = current;
+            return value === 'keep-both' ? rest : { ...rest, conflictPolicy: value as BatchExportConflictPolicy };
+          })}
+          options={conflictSelectOptions}
+          value={conflictPolicy}
+        />
+      </div>
+      {conflictPolicy === 'replace' ? (
+        <p className={`-mt-1 ${META_CLASS}`} data-batch-export-replace-warning="true" role="status">
+          {COPY.conflictReplaceWarning}
+        </p>
+      ) : null}
+      {showConflictOutside && preserveCatalogueSequence ? (
+        <p className={`-mt-1 ${META_CLASS}`} data-batch-export-conflict-changed-hint="true">
+          {COPY.conflictChangedHint}
+        </p>
+      ) : null}
+    </>
+  ) : null;
+
   // The label when nothing unfinished goes out; the button reserves its width so ticking photos does not move the footer.
   const primaryLabel = severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
     : where === 'folder' ? COPY.saveToFolder(count) : where === 'zip' ? COPY.zip(count) : COPY.confirm(count);
@@ -1182,6 +1217,12 @@ export function ProjectBatchExportReviewDialog({
           </div>
         )}
         </div>
+
+        {showConflictOutside ? (
+          <div className={GROUP_CLASS}>
+            {conflictControl}
+          </div>
+        ) : null}
 
         {severalActive ? (
           <div className="grid gap-1.5 rounded-floating bg-control-fill px-3 py-2" data-batch-export-several-summary="true">
@@ -1478,7 +1519,11 @@ export function ProjectBatchExportReviewDialog({
           <span aria-hidden="true" className={`text-[11px] text-secondary transition-transform ${alsoWriteOpen ? 'rotate-90' : ''}`}>▸</span>
           <span className={GROUP_LABEL_CLASS}>{COPY.groups.moreOptions}</span>
           <span className={META_CLASS} data-batch-export-also-write-summary="true">
-            {COPY.moreOptionsSummary(canPickFolder ? COPY.conflictPolicies[conflictPolicy].split(' (')[0]! : null, draft.includeExportListCsv === true, draft.includeExportAuditCsv === true)}
+            {COPY.moreOptionsSummary(
+              canPickFolder && !showConflictOutside ? COPY.conflictPolicies[conflictPolicy].split(' (')[0]! : null,
+              draft.includeExportListCsv === true,
+              draft.includeExportAuditCsv === true,
+            )}
           </span>
         </button>
         <div className={`${GROUP_CLASS} mt-2.5${alsoWriteOpen ? '' : ' hidden'}`} id={`${formId}-also-body`}>
@@ -1505,26 +1550,7 @@ export function ProjectBatchExportReviewDialog({
           problem={folderTemplateProblem}
           value={draft.folderTemplate ?? ''}
         />
-        {canPickFolder ? (
-          <div className="grid gap-1" data-batch-export-conflict="true">
-            <span className={FIELD_LABEL_CLASS}>{COPY.conflictLabel}</span>
-            <Select
-              className={SELECT_CLASS}
-              label={COPY.conflictLabel}
-              onChange={value => setDraft(current => {
-                const { conflictPolicy: _previous, ...rest } = current;
-                return value === 'keep-both' ? rest : { ...rest, conflictPolicy: value as BatchExportConflictPolicy };
-              })}
-              options={conflictSelectOptions}
-              value={conflictPolicy}
-            />
-          </div>
-        ) : null}
-        {canPickFolder && conflictPolicy === 'replace' ? (
-          <p className={`-mt-1 ${META_CLASS}`} data-batch-export-replace-warning="true" role="status">
-            {COPY.conflictReplaceWarning}
-          </p>
-        ) : null}
+        {!showConflictOutside ? conflictControl : null}
 
         <Checkbox
             checked={Boolean(draft.includeExportListCsv)}
