@@ -180,6 +180,19 @@ describe('OpenRaster archive safety', () => {
     const valid = archiveFromXml('<image version="0.0.6" w="100" h="80"><stack /></image>');
     expect(() => parseOpenRasterArchive(valid.subarray(0, valid.byteLength - 22))).toThrow('Unable to read OpenRaster ZIP archive');
   });
+
+  it('refuses deeply nested stacks and excessive XML elements while opening valid nested stacks', () => {
+    const nestedXml = (depth: number) => `<image version="0.0.6" w="100" h="80"><stack>${'<stack>'.repeat(depth)}${'</stack>'.repeat(depth)}</stack></image>`;
+
+    const validParsed = parseOpenRasterArchive(archiveFromXml(nestedXml(10)));
+    expect(validParsed.document.layers.length).toBe(10);
+
+    expect(() => parseOpenRasterArchive(archiveFromXml(nestedXml(65)))).toThrow(/maximum depth of 64/);
+    expect(() => parseOpenRasterArchive(archiveFromXml(nestedXml(100)))).toThrow(/maximum depth of 64/);
+
+    const tooManyElements = `<image version="0.0.6" w="100" h="80"><stack>${'<note />'.repeat(16_384)}</stack></image>`;
+    expect(() => parseOpenRasterArchive(archiveFromXml(tooManyElements))).toThrow(/maximum of 16384 XML elements/);
+  });
 });
 
 describe('OpenRaster export', () => {
