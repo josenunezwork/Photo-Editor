@@ -36,7 +36,7 @@ const SEGMENT_BTN_ACTIVE =
   'bg-elevated font-medium text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]';
 const SEGMENT_BTN_IDLE = 'text-secondary hover:text-primary';
 const SECONDARY_ACTION_CLASS =
-  `btn btn-quiet focus-ring mo-press inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
+  `focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
 
 function VersionLayer({
   label,

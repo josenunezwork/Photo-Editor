@@ -1241,7 +1241,7 @@ export function ProjectsSection() {
   const hasNothing = projects.length === 0 && remoteProjects.length === 0 && !landingInFlight;
   const importFolderButton = (
     <Tooltip content={canImportFolder ? PROJECTS_SECTION_COPY.importFolderHint(PROJECT_FOLDER_SCAN_MAX_FILES) : PROJECTS_SECTION_COPY.importFolderUnavailable} side="bottom"><button aria-busy={importingFolder || undefined} aria-disabled={!canImportFolder || importingFolder || undefined}
-      className="btn btn-solid focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-action px-3 text-[12px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:h-11"
+      className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 [@media(pointer:coarse)]:h-11"
       data-project-import-folder="true"
       onClick={() => void importFolder()}
       type="button">

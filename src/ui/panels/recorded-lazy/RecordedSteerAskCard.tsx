@@ -33,9 +33,9 @@ import { isDesktopAccountsHost, OPEN_SETTINGS_EVENT } from '@/ui/dialogs/account
 import { AskMark } from '@/ui/primitives/AskMark';
 import { Select } from '@/ui/primitives/Select';
 
-const SMALL_BUTTON = 'btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-button-fill-hover';
+const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
 /** Send is an Ask card's one action: filled in the Ask hue, with its glyph. */
-export const ASK_SEND_BUTTON_CLASS_V1 = 'btn btn-solid ask-focus-ring mo-press inline-flex shrink-0 items-center gap-1 rounded bg-ask-action px-2.5 py-1 text-[11px] font-medium text-on-ask-action hover:bg-ask-action-hover';
+export const ASK_SEND_BUTTON_CLASS_V1 = 'focus-ring inline-flex shrink-0 items-center gap-1 rounded bg-ask-action px-2.5 py-1 text-[11px] font-medium text-on-ask-action hover:bg-ask-action-hover disabled:opacity-50';
 
 /**
  * What a Send carries, as one compact line ("Sends: step names · choices · guide text · no photo"). The full sentence

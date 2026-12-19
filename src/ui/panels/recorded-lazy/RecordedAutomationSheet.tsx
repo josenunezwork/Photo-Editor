@@ -77,7 +77,7 @@ export const RECORDED_SHEET_OVERLAY_CLASS_V1 = '!bg-black/15';
 // The try loads the compiler and pixel code only when the sheet shows it.
 const RecordedTryOnPhotos = lazy(async () => ({ default: (await import('./RecordedTryOnPhotos')).RecordedTryOnPhotos }));
 
-const SMALL_BUTTON = 'btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-button-fill-hover';
+const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary';
 /** A quiet icon-only button: no frame until hovered or focused. */
 const GHOST_ICON = 'focus-ring inline-grid h-6 w-6 shrink-0 place-items-center rounded text-muted hover:bg-hover hover:text-primary disabled:opacity-40';
 /** A quiet text-and-icon action, used to open an optional model ask. */

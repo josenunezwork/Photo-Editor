@@ -93,7 +93,7 @@ export function ProjectOpenSessionStatus({ status, onDismiss }: {
       data-project-open-session-status={status.pending ? 'pending' : 'refused'} role="status">
       <p className="min-w-0 flex-1 break-words">{status.pending ? COPY.pending(status.title) : status.reason}</p>
       {!status.pending ? (
-        <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-2 font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+        <button className="focus-ring min-h-8 rounded border border-control bg-input px-2 text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
           onClick={event => onDismiss(event.currentTarget)} onKeyDown={preserveComposition} type="button">{COPY.dismiss}</button>
       ) : null}
     </div>

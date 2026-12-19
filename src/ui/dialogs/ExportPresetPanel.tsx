@@ -46,7 +46,7 @@ export function ExportPresetPanel({ picker, candidate, selectedPreset, retainedR
     <section className="space-y-2.5 rounded-floating bg-control-fill p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.presetTitle}</div>
-        <button className="btn btn-ghost focus-ring mo-press min-h-7 rounded px-2 text-[12px] font-medium text-secondary hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11"
+        <button className="focus-ring min-h-7 rounded px-2 text-[12px] font-medium text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
           onClick={actions.refresh} type="button">{inventory.kind === 'readable' ? INVENTORY_COPY.refresh : INVENTORY_COPY.retry}</button>
       </div>
       {notice ? <p className="rounded-floating bg-warn-surface p-2.5 text-[12px] leading-4 text-primary">{notice}</p> : null}
@@ -91,8 +91,8 @@ export function ExportPresetPanel({ picker, candidate, selectedPreset, retainedR
         <p className="text-[11px] font-medium">{COPY.replacementDelivery}</p>
         <ExportPresetDeliverySummary preset={replacement.candidate} />
         <div className="flex flex-wrap gap-2">
-          <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={(event) => finishDecision(event.currentTarget, actions.replace)} type="button">{COPY.replace}</button>
-          <button className="btn btn-ghost focus-ring mo-press min-h-8 rounded px-2.5 text-[12px] font-medium text-secondary hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={(event) => finishDecision(event.currentTarget, actions.cancel)} type="button">{COPY.cancel}</button>
+          <button className="focus-ring min-h-8 rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={(event) => finishDecision(event.currentTarget, actions.replace)} type="button">{COPY.replace}</button>
+          <button className="focus-ring min-h-8 rounded px-2.5 text-[12px] font-medium text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={(event) => finishDecision(event.currentTarget, actions.cancel)} type="button">{COPY.cancel}</button>
         </div>
       </div> : null}
       <div aria-atomic="true" aria-live="polite" className="min-h-4 text-[11px] text-muted">{status}</div>

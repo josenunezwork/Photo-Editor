@@ -53,7 +53,7 @@ const rowTotalText = (values: readonly number[]): string =>
 const MATRIX_RANGE = { min: -2, max: 2, step: 0.01 } as const;
 
 const QUIET_ROW_BUTTON =
-  'btn btn-ghost focus-ring mo-press rounded px-2 py-1 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
+  'focus-ring rounded px-2 py-1 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100 [@media(pointer:coarse)]:min-h-11';
 
 /** Uncontrolled, always-mounted weight fields retain native text Undo through mode and summary changes. */
 export function ChannelMixerReview({ owner, original, available, message, onClose, onPresent, opener, dispatch }: ChannelMixerReviewProps) {

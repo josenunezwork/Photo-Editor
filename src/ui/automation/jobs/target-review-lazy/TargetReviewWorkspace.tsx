@@ -35,7 +35,7 @@ interface TargetReviewWorkspaceProps {
   readonly onDownloadMatching: (snapshot: AutomationJobTargetResultsSnapshot, criteria: TargetReviewCriteria) => Promise<void>;
 }
 
-const CONTROL_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center justify-center gap-2 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
+const CONTROL_CLASS = 'focus-ring inline-flex min-h-8 items-center justify-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 /** Investigation retains one snapshot witness and scalar criteria, never a second target collection. */
 export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, previews, fallbackBeforeUrls, targetSources, loading, onCloseReview, onDownloadMatching }: TargetReviewWorkspaceProps) {

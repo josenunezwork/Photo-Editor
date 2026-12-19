@@ -923,7 +923,7 @@ function ProjectMethodTeachStepBody({
             aria-controls={replacing ? replacementPickerId : undefined}
             aria-expanded={replacing}
             aria-label={COPY.replacePhotoLabel(example.title)}
-            className="btn btn-ghost focus-ring mo-press -ml-1.5 inline-flex h-6 shrink-0 items-center rounded px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+            className="focus-ring -ml-1.5 inline-flex h-6 shrink-0 items-center rounded px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
             disabled={editingLocked || replacementPhotos.length === 0}
             onClick={() => {
               if (replacing) closeReplacement(example.documentRefId);
@@ -946,7 +946,7 @@ function ProjectMethodTeachStepBody({
             {COPY.replacePhoto}
           </button>
           <button
-            className="btn btn-ghost focus-ring mo-press -mr-1.5 inline-flex h-6 shrink-0 items-center rounded px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+            className="focus-ring -mr-1.5 inline-flex h-6 shrink-0 items-center rounded px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
             disabled={editingLocked || replacing}
             onClick={() => {
               resetExampleSharing();

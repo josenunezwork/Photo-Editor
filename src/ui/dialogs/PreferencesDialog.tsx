@@ -5,7 +5,6 @@ import { clsx } from 'clsx';
 
 import {
   ACCENT_PRESETS,
-  accentVarsFor,
   type AppearanceState,
   type ThemeMode,
 } from '@/lib/platform/appearance';
@@ -204,8 +203,6 @@ export function PreferencesDialog({
               <div className="grid w-fit grid-cols-8 gap-1.5 [@media(pointer:coarse)]:grid-cols-4">
                 {ACCENT_PRESETS.map((preset) => {
                   const active = appearance.accent.toLowerCase() === preset.value.toLowerCase();
-                  // Graphite is a per-theme ink, not a hex, so every swatch paints the fill and check it resolves to.
-                  const swatch = accentVarsFor(preset.value, appearance.theme);
 
                   return (
                     <Tooltip content={preset.name} key={preset.id} side="top">
@@ -219,18 +216,18 @@ export function PreferencesDialog({
                             : '[&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--hairline)]',
                         )}
                         onClick={() => onAccentChange(preset.value)}
-                        style={{ backgroundColor: swatch.accent, color: swatch.onAccent }}
+                        style={{ backgroundColor: preset.value }}
                         type="button"
                       >
-                        {active ? <Check aria-hidden="true" className="h-3.5 w-3.5 drop-shadow" strokeWidth={2.5} /> : null}
+                        {active ? <Check aria-hidden="true" className="h-3.5 w-3.5 text-white drop-shadow" strokeWidth={2.5} /> : null}
                       </button>
                     </Tooltip>
                   );
                 })}
               </div>
               <div className="inline-flex w-fit max-w-full items-center gap-2 rounded-floating bg-control-fill py-0.5 pl-1.5 pr-2.5">
-                <ColorSwatch hideLabel label={COPY.customAccent} onChange={onAccentChange} value={accentVarsFor(appearance.accent, appearance.theme).accent} />
-                <span className="min-w-0 truncate font-mono text-[11px] tabular-nums text-secondary">{accentVarsFor(appearance.accent, appearance.theme).accent}</span>
+                <ColorSwatch hideLabel label={COPY.customAccent} onChange={onAccentChange} value={appearance.accent} />
+                <span className="min-w-0 truncate font-mono text-[11px] tabular-nums text-secondary">{appearance.accent}</span>
               </div>
             </div>
           </div>

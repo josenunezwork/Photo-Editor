@@ -347,7 +347,7 @@ export function PhotoActionPreviewHost({
           className={
             'focus-ring absolute bottom-2 right-2 inline-flex h-6 select-none items-center gap-1 rounded-full px-2.5 text-[11px] font-medium backdrop-blur-sm transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] ' +
             (comparingOriginal
-              ? 'bg-action text-on-action shadow-sm'
+              ? 'bg-action text-white shadow-sm'
               : 'bg-[color-mix(in_srgb,var(--bg-elevated)_88%,transparent)] text-primary shadow-sm ring-1 ring-inset ring-hairline hover:bg-elevated')
           }
           data-photo-action-preview-compare={comparingOriginal ? 'original' : 'filtered'}

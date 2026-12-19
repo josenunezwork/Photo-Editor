@@ -62,7 +62,7 @@ const CHECKERBOARD_STYLE: CSSProperties = {
 };
 
 const CONTROL_BUTTON =
-  'btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center justify-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
+  'focus-ring inline-flex min-h-8 items-center justify-center gap-1.5 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
 const SEGMENT_BUTTON =
   'focus-ring inline-flex min-h-7 items-center justify-center gap-1 rounded px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
 
@@ -647,7 +647,7 @@ export function BatchTargetSplitCompareDialog({
             </div>
             <button
               autoFocus
-              className="btn btn-ghost focus-ring mo-press inline-flex h-11 items-center justify-center rounded px-4 text-[13px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+              className="focus-ring inline-flex h-11 items-center justify-center rounded px-4 text-[13px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]"
               onClick={onClose}
               type="button"
             >

@@ -32,7 +32,7 @@ interface InteractiveRunCheckpointReviewProps {
   readonly onConfirmDelete: () => void;
 }
 
-const CONTROL_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center justify-center gap-2 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
+const CONTROL_CLASS = 'focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 
 /** Presents bounded checkpoint evidence and explicit deletion. */
 export function InteractiveRunCheckpointReview({

@@ -13,14 +13,14 @@ const CONFIRM_PRESS_CLASS =
 
 /** Quiet Cancel: no border, no fill until hovered. */
 export const CONFIRM_CANCEL_BUTTON_CLASS =
-  `btn btn-ghost focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded px-3 text-[12px] font-medium text-secondary ${CONFIRM_PRESS_CLASS} hover:bg-control-fill-hover hover:text-primary`;
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded px-3 text-[12px] font-medium text-secondary ${CONFIRM_PRESS_CLASS} hover:bg-control-fill-hover hover:text-primary`;
 
 /** A destructive primary is a plain filled danger button: no border, no inset ring. */
 export const CONFIRM_DANGER_BUTTON_CLASS =
-  `btn btn-solid btn-danger focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-danger-action px-3 text-[12px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} ${CONFIRM_PRESS_CLASS} hover:bg-danger-action-hover`;
+  `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-danger-action px-3 text-[12px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} ${CONFIRM_PRESS_CLASS} hover:bg-danger-action-hover`;
 
 export const CONFIRM_ACTION_BUTTON_CLASS =
-  `btn btn-solid focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action ${DIALOG_PRIMARY_LIFT_CLASS} ${CONFIRM_PRESS_CLASS} hover:bg-action-hover`;
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} ${CONFIRM_PRESS_CLASS} hover:bg-action-hover`;
 
 interface ConfirmDialogProps {
   /** The consequence sentence. With `facts` it is no longer shown, but stays the dialog's description for screen readers. */

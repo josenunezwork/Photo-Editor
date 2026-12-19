@@ -77,19 +77,3 @@ labels and shapes carry meaning, never colour alone. One exception to the signat
 photo while a draft shows is a neutral 1px hairline (`--graph-neutral`). Colour touching the photo's edge skews how
 the photo's own colour is judged, which is the reason the chrome is neutral in the first place. The draft badge, the
 draft bar and Keep carry the signature instead.
-
-### Amendment: one colour accent, and selection is graphite (2026-12-18)
-
-Decided by the planning session under the owner's delegation, after the owner said the blue buttons looked
-untasteful. Blue fought coral as a second accent. Coral (`--ask`, `--ask-action`) is now the only colour accent, kept
-for Ask and Ask's own solid action; it does not spread to checkboxes or selection. Selection, checked and pressed states, the active tool, focus and
-ordinary confirm buttons use a graphite ink instead of blue: `--accent` and `--action` are near-black (`#2c2c2e`)
-with white content in light appearance, and light grey (`#d1d1d6`) with near-black content in dark appearance.
-Content on those fills reads `--on-accent` and `--on-action`, never a fixed white. The focus ring is the ink's hover
-step (`#e5e5ea` dark, `#48484a` light): it clears 3:1 on every chrome surface, and it is stronger than the blue
-ring it replaces on each of them. On a solid ink fill, where any ink ring would vanish, focus is a `--bg-input`
-keyline inside the fill. The default accent is now the value `graphite`, which resolves to the theme's own ink. A
-saved `#0a84ff`, the old default stored by any appearance change, loads as graphite. Other saved accents stay
-personal choices. Blue remains only where it is data or a mark on the photograph: `--graph-blue`, channel colours,
-guides, selection handles and the new `--canvas-ink` (transform handles, region boxes, the navigator's view).
-This supersedes "Blue marks focus and selection; a separate darker blue carries white action labels" above.

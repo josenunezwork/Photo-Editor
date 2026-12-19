@@ -13,7 +13,7 @@ describe('ExportEncodingComparisonOwner launcher', () => {
       restoreSettings={() => false} exporting={false} backdropStyle={{}} ownerRef={createRef<ExportComparisonOwner>() as never}
       visit={{ active: true } as never}><span>kids</span></ExportEncodingComparisonOwner>);
     const button = screen.getByRole('button', { name: COPY.launch });
-    expect(button.className).toContain('bg-button-fill');
+    expect(button.className).toContain('bg-control-fill');
     expect(button.className).toContain('focus-ring');
     expect(button.className).not.toMatch(/\bborder\b/);
     expect(button.getAttribute('type')).toBe('button');

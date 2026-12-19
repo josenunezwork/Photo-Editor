@@ -330,7 +330,7 @@
     border-radius: 4px;
     background-color: var(--field-fill);
     box-shadow: inset 0 0 0 1.5px var(--control-track);
-    color: var(--on-accent);
+    color: #fff;
     cursor: pointer;
     vertical-align: middle;
     transition: background-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
@@ -425,11 +425,6 @@
 
   :where(input[type='checkbox'][role='switch']:checked) {
     background-color: var(--accent);
-  }
-
-  /* A white knob vanishes on the dark theme's light graphite track; the on-accent ink reads on both themes' fill. */
-  :where(input[type='checkbox'][role='switch']:checked)::before {
-    background-color: var(--on-accent);
   }
 
   :where(input[type='checkbox'][role='switch']:checked)::before {
@@ -947,27 +942,6 @@
     :root:not([data-theme='light']) .control-track .control-segment[data-state='on'] {
       border-color: var(--border-control);
     }
-
-    /*
-     * The light theme's plain buttons get their outline back too. Their fill rules come later in this file, so the
-     * selector repeats `:root` to outrank them.
-     */
-    :root:root:root[data-theme='light'] button:is(.bg-input, .border-control):not(:is(.btn, .control-segment, .bg-action, .bg-danger-action, .bg-ask-action, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])) {
-      border-color: var(--border-control);
-    }
-
-    /*
-     * The button system draws its outline as an inset line, so it shows whether or not the call site has a border
-     * width. The keyboard ring owns the box shadow while it shows. The repeated class outranks the state rules below.
-     */
-    :root .btn.btn-quiet:not(:focus-visible),
-    :root .btn.btn.btn:is(:disabled, [aria-disabled='true']):not(.btn-ghost):not(:focus-visible) {
-      box-shadow: inset 0 0 0 1px var(--border-control);
-    }
-
-    :root .btn.btn.btn-danger:not(:is(:disabled, [aria-disabled='true'])):not(:focus-visible) {
-      box-shadow: inset 0 0 0 1px var(--danger);
-    }
   }
 }
 
@@ -1230,17 +1204,8 @@
     --tw-shadow-color: var(--shadow-modal);
   }
 
-  /* An ink ring disappears into an ink fill. The field colour separates focus from the fill. */
+  /* A blue inset disappears into a blue action. White separates focus from the fill. */
   :root[data-theme='light'] .focus-ring.bg-action:focus-visible {
-    --focus-ring-color: var(--bg-input);
-    box-shadow:
-      inset 0 0 0 2px var(--bg-input),
-      0 0 0 3px var(--action-border);
-  }
-
-  /* The same keyline on the dark theme's light fill, and on any solid accent fill (a switch, a pressed swatch). */
-  :root:not([data-theme='light']) .focus-ring.bg-action:focus-visible,
-  .focus-ring.bg-accent:focus-visible {
     --focus-ring-color: var(--bg-input);
     box-shadow:
       inset 0 0 0 2px var(--bg-input),
@@ -1256,76 +1221,5 @@
       linear-gradient(transparent, var(--bg-panel) 70%) center bottom / 100% 32px no-repeat local,
       radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.38), transparent) center top / 100% 14px no-repeat scroll,
       radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.38), transparent) center bottom / 100% 14px no-repeat scroll;
-  }
-}
-
-/*
- * Buttons (docs/DESIGN_SYSTEM.md, Buttons; recipes in src/ui/primitives/buttonStyles.ts). `.btn` owns the states, so
- * no recipe spells them and no call site can drift: pressed darkens the whole button (the dip is `mo-press`), a refused
- * button goes flat and grey whatever its variant, a busy one keeps its fill. `:root .btn.btn` outranks every hover,
- * disabled and aria-disabled utility a call site may still carry.
- */
-:root .btn.btn:active:not(:disabled, [aria-disabled='true']) {
-  filter: brightness(0.94);
-}
-
-/* The one solid action is lit from above; the keyboard ring owns the box shadow while it shows. */
-:root .btn.btn-solid:not(:focus-visible) {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px var(--shadow-raised);
-}
-
-:root .btn.btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
-  background-color: var(--button-disabled-fill);
-  border-color: transparent;
-  box-shadow: none;
-  color: var(--button-disabled-text);
-  cursor: default;
-  filter: none;
-  opacity: 1;
-  transform: none;
-}
-
-/* A ghost has no fill to flatten: only its words go grey. */
-:root .btn.btn-ghost:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
-  background-color: transparent;
-}
-
-:root .btn.btn[aria-busy='true'] {
-  cursor: progress;
-  opacity: 1;
-}
-
-@media (forced-colors: active) {
-  :root .btn.btn:is(:disabled, [aria-disabled='true']) {
-    color: GrayText;
-  }
-}
-
-/*
- * Light follows dark (ADR 0112, second pass): a plain button written the older way (`border-control`, `bg-input`)
- * separates by the button fill instead of an outline on every side. Fields keep their outline, because a field has no
- * label inside it to say what it is. Increased contrast restores the outline.
- */
-@layer utilities {
-  :root[data-theme='light'] button:is(.bg-input, .border-control):not(:is(.btn, .control-segment, .bg-action, .bg-danger-action, .bg-ask-action, .bg-active, .bg-accent-muted, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'], [aria-pressed='true'][class~='aria-pressed:border-accent'])) {
-    border-color: transparent;
-  }
-
-  :root[data-theme='light'] button:is(.bg-input, .border-control):not(:is(.btn, .control-segment, .bg-action, .bg-danger-action, .bg-ask-action, .bg-active, .bg-accent-muted, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])):not(:is([aria-pressed='true'][class~='aria-pressed:bg-active'], [aria-pressed='true'][class~='aria-pressed:bg-accent-surface'], [aria-selected='true'][class~='aria-selected:bg-active'], [data-state='open'][class~='data-[state=open]:bg-active'], [data-state='on'][class~='data-[state=on]:bg-active'])) {
-    background-color: var(--button-fill);
-  }
-
-  :root[data-theme='light'] button:is(.bg-input, .border-control):not(:is(.btn, .control-segment, .bg-action, .bg-danger-action, .bg-ask-action, .bg-active, .bg-accent-muted, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])):not(:is([aria-pressed='true'][class~='aria-pressed:bg-active'], [aria-pressed='true'][class~='aria-pressed:bg-accent-surface'], [aria-selected='true'][class~='aria-selected:bg-active'], [data-state='open'][class~='data-[state=open]:bg-active'], [data-state='on'][class~='data-[state=on]:bg-active'])):hover:not(:disabled):not([aria-disabled='true']) {
-    background-color: var(--button-fill-hover);
-  }
-
-  /* Quiet words brighten on the hover fill, where secondary measures 4.38:1 on the app surface. */
-  :root[data-theme='light'] button:is(.bg-input, .border-control):is(.text-secondary, .text-muted):not(:is(.btn, .control-segment, .bg-action, .bg-danger-action, .bg-ask-action, .bg-active, .bg-accent-muted)):hover:not(:disabled):not([aria-disabled='true']) {
-    color: var(--text-primary);
-  }
-
-  /* Muted words on the grey fill measure 3.97:1 on the app surface; secondary measures 4.94:1. */
-  :root[data-theme='light'] button:is(.bg-input, .border-control).text-muted:not(:is(.btn, .control-segment, .bg-action, .bg-danger-action, .bg-ask-action, .bg-active, .bg-accent-muted)) {
-    color: var(--text-secondary);
   }
 }

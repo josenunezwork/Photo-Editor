@@ -31,7 +31,7 @@ const endpointValue = (index: number | null) => index === null ? NO_ENDPOINT : S
 
 const FIELD_CLASS =
   'focus-ring w-full rounded bg-control-fill px-2.5 text-[13px] text-primary placeholder:text-muted ' +
-  'selection:bg-action selection:text-on-action transition-colors duration-150 ease-pro hover:bg-control-fill-hover';
+  'selection:bg-action selection:text-white transition-colors duration-150 ease-pro hover:bg-control-fill-hover';
 
 const ENDPOINT_SELECT_CLASS =
   'w-full min-w-0 overflow-hidden [&>span:first-child]:block [&>span:first-child]:min-w-0 ' +

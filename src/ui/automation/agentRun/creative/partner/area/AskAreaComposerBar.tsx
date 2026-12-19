@@ -246,7 +246,7 @@ export function AskAreaComposerBar({
               type="button"
               data-ask-area-selector-cancel="true"
               title={ASK_AREA_COPY.selectorCancelTooltip}
-              className="btn btn-ghost focus-ring ask-focus-ring mo-press inline-flex min-h-5 items-center rounded px-1.5 py-0.5 text-[11px] font-medium leading-4 text-secondary hover:bg-button-fill hover:text-primary"
+              className="focus-ring ask-focus-ring inline-flex min-h-5 items-center rounded px-1.5 py-0.5 text-[11px] leading-4 text-secondary hover:bg-hover hover:text-primary"
               onClick={() => download.cancel()}
             >
               {ASK_AREA_COPY.cancelPendingDrag}
@@ -255,7 +255,7 @@ export function AskAreaComposerBar({
             <button
               type="button"
               data-ask-area-cancel="true"
-              className="btn btn-ghost focus-ring ask-focus-ring mo-press inline-flex min-h-5 items-center rounded px-1.5 py-0.5 text-[11px] font-medium leading-4 text-secondary hover:bg-button-fill hover:text-primary"
+              className="focus-ring ask-focus-ring inline-flex min-h-5 items-center rounded px-1.5 py-0.5 text-[11px] leading-4 text-secondary hover:bg-hover hover:text-primary"
               onClick={() => cancelAskAreaPendingRequest()}
             >
               {ASK_AREA_COPY.cancelPendingDrag}

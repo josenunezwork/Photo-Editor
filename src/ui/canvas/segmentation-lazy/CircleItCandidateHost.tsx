@@ -164,9 +164,9 @@ const MASK_THUMB_MAX_SIDE = 32;
 const CIRCLE_IT_HOST_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
 
 const SECONDARY_BUTTON_CLASS =
-  `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary ` +
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-3 text-[12px] font-medium text-primary ` +
   'transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro ' +
-  'hover:bg-button-fill-hover';
+  'hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100';
 
 /**
  * Downsamples a candidate mask + ring pair once into run-length-encoded SVG
@@ -532,7 +532,7 @@ export function CircleItCandidateHost({
         ) : null}
         {status === 'idle' ? (
           <button
-            className="btn btn-quiet focus-ring mo-press flex min-h-11 w-full items-center justify-center gap-2 rounded-floating bg-button-fill px-3 py-2 text-[13px] font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover md:min-h-9 [@media(pointer:coarse)]:min-h-11"
+            className="focus-ring flex min-h-11 w-full items-center justify-center gap-2 rounded-floating bg-control-fill px-3 py-2 text-[13px] font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98] md:min-h-9 [@media(pointer:coarse)]:min-h-11"
             onClick={findMatch}
             type="button"
           >
@@ -571,7 +571,7 @@ export function CircleItCandidateHost({
                     />
                     <span
                       aria-hidden="true"
-                      className={'flex h-6 w-6 shrink-0 items-center justify-center rounded ' + (selected ? 'bg-action text-on-action' : 'text-muted')}
+                      className={'flex h-6 w-6 shrink-0 items-center justify-center rounded ' + (selected ? 'bg-action text-white' : 'text-muted')}
                     >
                       <CircleDashed className="h-3.5 w-3.5" strokeWidth={2} />
                     </span>
@@ -581,7 +581,7 @@ export function CircleItCandidateHost({
                     {selected ? (
                       <span
                         aria-hidden="true"
-                        className="flex h-4 w-4 shrink-0 animate-pop-in items-center justify-center rounded-full bg-action text-on-action"
+                        className="flex h-4 w-4 shrink-0 animate-pop-in items-center justify-center rounded-full bg-action text-white"
                       >
                         <Check className="h-2.5 w-2.5" strokeWidth={3} />
                       </span>
@@ -644,7 +644,7 @@ export function CircleItCandidateHost({
                   {selected ? (
                     <span
                       aria-hidden="true"
-                      className="flex h-4 w-4 shrink-0 animate-pop-in items-center justify-center rounded-full bg-action text-on-action"
+                      className="flex h-4 w-4 shrink-0 animate-pop-in items-center justify-center rounded-full bg-action text-white"
                     >
                       <Check className="h-2.5 w-2.5" strokeWidth={3} />
                     </span>

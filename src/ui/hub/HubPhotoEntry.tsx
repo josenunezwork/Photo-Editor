@@ -34,7 +34,7 @@ export interface HubPhotoEntryProps {
 const HUB_ENTRY_MORE_ID = 'empty-start-more-options';
 const SAMPLE_PHOTO_FILE = 'Citrus still life.jpg';
 const WARM = { onFocus: warmEditorEntry, onPointerDown: warmEditorEntry, onPointerEnter: warmEditorEntry } as const;
-const QUIET_BUTTON = 'btn btn-ghost focus-ring mo-press inline-flex h-7 items-center gap-2 rounded px-3 text-[12px] font-medium text-secondary hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11';
+const QUIET_BUTTON = 'focus-ring inline-flex h-7 items-center gap-2 rounded px-3 text-[12px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11';
 
 /**
  * Start's one door: a drop target with Choose…, one row to try a sample (one photo, one project),
@@ -109,7 +109,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
           <span className="text-[13px] text-secondary">{FIRST_RUN_COPY.dropOr}</span>
           <Tooltip content={emptyCanvasActionMeta('open').tooltip} side="bottom">
-            <button className={`focus-ring inline-flex h-7 items-center rounded px-4 text-[13px] font-semibold transition-colors [@media(pointer:coarse)]:h-11 ${prominent ? 'bg-action text-on-action hover:bg-action-hover' : 'bg-[var(--control-fill)] text-primary hover:bg-[var(--control-hover)]'}`} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
+            <button className={`focus-ring inline-flex h-7 items-center rounded px-4 text-[13px] font-semibold transition-colors [@media(pointer:coarse)]:h-11 ${prominent ? 'bg-action text-white hover:bg-action-hover' : 'bg-[var(--control-fill)] text-primary hover:bg-[var(--control-hover)]'}`} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
               {FIRST_RUN_COPY.choose}
             </button>
           </Tooltip>

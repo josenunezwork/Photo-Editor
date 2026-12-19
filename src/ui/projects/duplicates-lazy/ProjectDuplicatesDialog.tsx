@@ -21,8 +21,7 @@ interface Choices {
 export const DUPLICATES_NARROW_WIDTH_CLASS = 'w-[min(440px,calc(100vw-2rem))]';
 export const DUPLICATES_WIDE_WIDTH_CLASS = 'w-[min(880px,calc(100vw-2rem))]';
 const DANGER_PRIMARY_CLASS = DIALOG_SUBMIT_BUTTON_CLASS.replace('border-action-border bg-action', 'border-danger bg-danger-action')
-  .replace('hover:bg-action-hover', 'hover:bg-danger-action-hover').replace('hover:ring-action-border', 'hover:ring-danger').replace('focus-ring ', 'focus-ring-danger ')
-  .replaceAll('text-on-action', 'text-white');
+  .replace('hover:bg-action-hover', 'hover:bg-danger-action-hover').replace('hover:ring-action-border', 'hover:ring-danger').replace('focus-ring ', 'focus-ring-danger ');
 
 const EMPTY_CHOICES = { excluded: new Set<string>(), selected: new Map<string, boolean>() };
 

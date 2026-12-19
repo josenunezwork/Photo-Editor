@@ -8,7 +8,7 @@ import type { CreativeSeriesGroupV1 } from '@/lib/automation/agent/creative/crea
 import { SERIES_COPY as COPY, seriesTargetLabel } from './seriesCopy';
 import type { SeriesTargetView } from './seriesView';
 
-const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 min-w-0 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
+const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 min-w-0 rounded border border-control bg-panel px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 type NeutralIntent = Extract<SeriesTargetColorIntentV1, { kind: 'neutral-patch' }>;
 type Rect = NeutralIntent['rect'];
 const NO_GROUP = '__no-group__';

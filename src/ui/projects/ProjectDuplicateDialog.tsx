@@ -80,7 +80,7 @@ export function ProjectDuplicateDialog({ view, close, openCopy }: {
     </div> : null}
     <div aria-busy={pending} className={DIALOG_FOOTER_CLASS + ' mt-4'}>
       <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={pending} onClick={event => close(view, event.currentTarget)} type="button">{COPY.duplicateClose}</button>
-      {!pending ? <button className={`focus-ring rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover active:scale-[.98] ${DIALOG_PRIMARY_LIFT_CLASS} ${DIALOG_ACTION_HEIGHT_CLASS}`}
+      {!pending ? <button className={`focus-ring rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white hover:bg-action-hover active:scale-[.98] ${DIALOG_PRIMARY_LIFT_CLASS} ${DIALOG_ACTION_HEIGHT_CLASS}`}
         onClick={event => { if (view.phase === 'created') openCopy(view); else close(view, event.currentTarget); }} type="button">
         {view.phase === 'created' ? COPY.duplicateOpen : COPY.duplicateViewProjects}
       </button> : null}

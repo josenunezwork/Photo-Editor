@@ -78,7 +78,7 @@ it('shows the original name only once a draft differs, and describes the field w
 it('renders Number from Base Name as a quiet fill, not a bordered raised button', () => {
   setup();
   const button = screen.getByRole('button', { name: COPY.number });
-  expect(button.className).toContain('bg-button-fill');
+  expect(button.className).toContain('bg-control-fill');
   expect(button.className).not.toContain('bg-elevated');
   expect(button.className).not.toContain('box-shadow');
 });

@@ -36,8 +36,8 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 const DESKTOP_KEY_PROVIDERS: typeof CONTRACT_KEY_PROVIDERS = Object.freeze(['openai', 'gemini'] as const);
 const DESKTOP_ACCOUNT_CLIS: typeof CONTRACT_ACCOUNT_CLIS = Object.freeze(['claude', 'codex', 'gemini', 'agy'] as const);
 
-const BUTTON = `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`;
-const DANGER_BUTTON = `btn btn-solid btn-danger focus-ring-danger mo-press ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover`;
+const BUTTON = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40`;
+const DANGER_BUTTON = `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded border border-danger bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-40`;
 // The Forget question's two buttons own the first Escape (Dialog lets a control marked this way keep it), so Escape
 // answers Keep instead of closing the whole dialog.
 const OWNS_ESCAPE = { [DRAFT_ACTIVE_ATTRIBUTE]: 'true' } as const;
@@ -282,7 +282,7 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
       <button ref={refs.switch as RefObject<HTMLButtonElement>} type="button" role="switch" aria-checked={allowed} aria-label={COPY.keyUse} disabled={busy !== null}
         className={clsx('focus-ring mt-px h-[18px] w-[30px] shrink-0 rounded-full p-0.5 transition-colors duration-150 ease-pro disabled:opacity-40', allowed ? 'bg-accent' : 'bg-control-track')}
         onClick={event => void toggle(event)}>
-        <span aria-hidden="true" className={clsx('block h-3.5 w-3.5 rounded-full [box-shadow:var(--thumb-shadow)] transition-transform duration-150 ease-pro', allowed ? 'translate-x-3 bg-on-accent' : 'translate-x-0 bg-white')} />
+        <span aria-hidden="true" className={clsx('block h-3.5 w-3.5 rounded-full bg-white [box-shadow:var(--thumb-shadow)] transition-transform duration-150 ease-pro', allowed ? 'translate-x-3' : 'translate-x-0')} />
       </button>
       <span className="leading-4">{COPY.keyUse}{switched && engineRunning ? <span className="block text-muted">{COPY.restartToUse}</span> : null}</span>
     </div> : null}

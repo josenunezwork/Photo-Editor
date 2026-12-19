@@ -797,7 +797,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           <div className="mt-3 flex flex-wrap justify-center gap-1.5">
             {state.actions.map((action, index) => (
               <button
-                className={`focus-ring inline-flex h-7 items-center gap-1.5 rounded px-2 text-[11px] transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ${index === 0 ? 'bg-action text-on-action hover:bg-action-hover' : 'bg-panel text-secondary hover:bg-hover hover:text-primary'}`}
+                className={`focus-ring inline-flex h-7 items-center gap-1.5 rounded px-2 text-[11px] transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ${index === 0 ? 'bg-action text-white hover:bg-action-hover' : 'bg-panel text-secondary hover:bg-hover hover:text-primary'}`}
                 title={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions ? FIRST_RUN_EMPTY_COPY.editorStarting : undefined}
                 disabled={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions}
                 key={action.kind}
@@ -1159,7 +1159,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                         <div className="text-[12px] font-medium text-secondary">{opEmptyState.title}</div>
                         <div className="mx-auto mt-1 max-w-[210px] text-[11px] leading-4 text-muted">{opEmptyState.body}</div>
                         <button
-                          className="btn btn-quiet focus-ring mo-press mt-3 min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                          className="focus-ring mt-3 min-h-8 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
                           onClick={() => clearSearchInto(opSearchInputRef, () => setOpSearch(''))}
                           type="button"
                         >
@@ -1450,7 +1450,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                 <span className="min-w-0 flex-1 truncate">{lookPresetEmptyState.body}</span>
                 <button
-                  className="btn btn-ghost focus-ring mo-press h-5 rounded px-1.5 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+                  className="focus-ring h-5 rounded px-1.5 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                   onClick={() => clearSearchInto(lookPresetSearchInputRef, () => setLookPresetSearch(''))}
                   type="button"
                 >
@@ -2413,7 +2413,7 @@ function TextEditorSection({
         value={contentDraft?.session.current.currentText.content ?? text.content}
       />
       <button
-        className="btn btn-quiet focus-ring mo-press min-h-8 w-full rounded bg-button-fill px-2 py-1 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-[44px]"
+        className="focus-ring min-h-8 w-full rounded bg-control-fill px-2 py-1 text-[11px] font-medium text-primary hover:bg-control-fill-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]"
         disabled={!canEditOnCanvas}
         onClick={() => {
           if (!canEditOnCanvas || !currentDocument) return;
@@ -2425,7 +2425,7 @@ function TextEditorSection({
         {textPlacementCopy.editOnCanvas}
       </button>
       <Tooltip content={SELECTED_TEXT_FORMAT_COPY.hint} side="bottom">
-      <button aria-disabled={locked} className="btn btn-quiet focus-ring mo-press min-h-8 w-full rounded bg-button-fill px-2 py-1 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-[44px]"
+      <button aria-disabled={locked} className="focus-ring min-h-8 w-full rounded bg-control-fill px-2 py-1 text-[11px] text-primary hover:bg-control-fill-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]"
         onPointerDown={event => event.preventDefault()}
         onClick={() => { if (!locked) selectedTextFormatting.launch(); }} type="button">
         {SELECTED_TEXT_FORMAT_COPY.launch}
@@ -2443,7 +2443,7 @@ function TextEditorSection({
           summary={selectedTextFormatting.review.summary} /> : null}
         <p aria-live="polite" className="mt-3 text-[12px] text-secondary" role="status">{selectedTextFormatting.review.message}</p>
         <div className="mt-3 flex justify-end">
-          <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 py-1 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-[44px]"
+          <button className="focus-ring min-h-8 rounded bg-control-fill px-3 py-1 text-[12px] text-primary hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-[44px]"
             onClick={selectedTextFormatting.close} ref={formatCancelRef} type="button">
             {selectedTextFormatting.review.phase === 'loading' || selectedTextFormatting.review.phase === 'review'
               ? SELECTED_TEXT_FORMAT_COPY.cancel : SELECTED_TEXT_FORMAT_COPY.close}
@@ -2545,7 +2545,7 @@ function TextEditorSection({
             value={text.overflow ?? 'visible'}
           />
         </div>
-        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2 text-[10px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Return to point text</button> : null}
+        {(text.boxWidth || text.boxHeight) ? <button className="focus-ring mt-2 min-h-7 rounded bg-control-fill px-2 text-[10px] text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Return to point text</button> : null}
       </div>
       <div className="grid grid-cols-2 gap-2">
         <TextMetricField
@@ -2759,7 +2759,7 @@ function TextEditorSection({
               <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{textStylePresetEmptyState.body}</span>
               <button
-                className="btn btn-ghost focus-ring mo-press h-5 rounded px-1.5 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+                className="focus-ring h-5 rounded px-1.5 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                 onClick={() => clearSearchInto(textStyleSearchInputRef, () => setTextStyleSearch(''))}
                 type="button"
               >
@@ -2812,7 +2812,7 @@ function TextEditorSection({
           })}
           <Tooltip content="Save this text layer's typography as a reusable preset" side="bottom">
             <button
-              className="btn btn-quiet focus-ring mo-press h-6 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+              className="focus-ring h-6 rounded bg-control-fill px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
               onPointerDown={event => { if (contentComposingRef.current || contentBlurPendingRef.current || contentDraftRef.current?.retainAfterRefusal) event.preventDefault(); }}
               onClick={textPreset.open}
               type="button"
@@ -3540,7 +3540,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                       <div className="text-[12px] font-medium text-secondary">{styleEmptyState.title}</div>
                       <div className="mx-auto mt-1 max-w-[210px] text-[11px] leading-4 text-muted">{styleEmptyState.body}</div>
                       <button
-                        className="btn btn-quiet focus-ring mo-press mt-3 min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                        className="focus-ring mt-3 min-h-8 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
                         onClick={() => clearSearchInto(styleSearchInputRef, () => setStyleSearch(''))}
                         type="button"
                       >
@@ -3608,7 +3608,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
             <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             <span className="min-w-0 flex-1 truncate">{layerStylePresetEmptyState.body}</span>
             <button
-              className="btn btn-ghost focus-ring mo-press h-5 rounded px-1.5 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+              className="focus-ring h-5 rounded px-1.5 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
               onClick={() => clearSearchInto(stylePresetSearchInputRef, () => setStylePresetSearch(''))}
               type="button"
             >
@@ -3671,7 +3671,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
       </div>
 
       {active && layer.type === 'raster' && layer.visible && !layer.locked && !layer.clipToBelow && layer.hasMask && layer.maskEnabled && (
-        <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+        <button className="focus-ring min-h-8 rounded bg-control-fill px-2 text-[11px] text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
           onClick={() => void actions?.addContactShadow()} type="button">{CONTACT_SHADOW_COPY.menu}</button>
       )}
       {styles.length === 0 ? (
@@ -3684,7 +3684,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
           <div className="mt-3 flex flex-wrap justify-center gap-1.5">
             {EMPTY_LAYER_STYLE_QUICK_STARTS.map((option) => (
               <button
-                className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                className="focus-ring min-h-8 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
                 key={option.type}
                 onClick={() => runEdit(() => addLayerStyle(option.type))}
                 type="button"

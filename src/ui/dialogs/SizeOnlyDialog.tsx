@@ -369,7 +369,7 @@ export function SizeOnlyDialog({
                         className={[
                           'focus-ring grid h-6 w-6 place-items-center rounded transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.95] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
                           selected
-                            ? 'bg-action text-on-action [&:not(:focus-visible)]:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_2px_rgba(0,0,0,0.25)]'
+                            ? 'bg-action text-white [&:not(:focus-visible)]:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_2px_rgba(0,0,0,0.25)]'
                             : 'bg-transparent text-muted hover:bg-control-fill-hover hover:text-primary',
                         ].join(' ')}
                         onClick={() => onAnchorChange(option.value)}

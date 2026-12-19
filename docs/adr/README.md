@@ -317,4 +317,3 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0308 | [The Ask set controller may be split, so the set's scope rule has one owner](0308-the-ask-set-controller-may-be-split-so-the-set-s-scope-rule.md) |
 | 0309 | [A look run without workers makes its photos with the worker's own procedure and rules](0309-a-look-run-without-workers-makes-its-photos-with-the-worker.md) |
 | 0310 | [An Ask set belongs to the project on screen, and closes only when the person is in another project](0310-an-ask-set-belongs-to-the-project-on-screen-and-closes-only.md) |
-| 0311 | [Draft ADR: one button system, separated by fill](0311-draft-adr-one-button-system-separated-by-fill.md) |

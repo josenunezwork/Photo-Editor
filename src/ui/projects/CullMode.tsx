@@ -1006,7 +1006,7 @@ export function CullMode() {
         {isReference ? null : (
           <button
             aria-disabled={interactionBlocked}
-            className="btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1 rounded px-2 text-[11px] font-medium text-secondary hover:bg-button-fill hover:text-primary"
+            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded px-2 text-[11px] font-medium text-secondary hover:bg-control-fill-hover hover:text-primary aria-disabled:opacity-60"
             onClick={pinChallenger}
             type="button"
           >
@@ -1307,7 +1307,7 @@ export function CullMode() {
           <span className="min-w-0 flex-1 break-words text-[12px] leading-4 text-primary">{cullPersistenceFailure(persistenceFailure.action, persistenceFailure.documentTitle)}</span>
           <button
             aria-label={cullPersistenceContinueLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
-            className="btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 items-center rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-10"
+            className="focus-ring inline-flex h-7 shrink-0 items-center rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-10"
             data-cull-persistence-continue="true"
             onClick={continueWithoutSaving}
             ref={continueWithoutSavingRef}
@@ -1317,7 +1317,7 @@ export function CullMode() {
           </button>
           <button
             aria-label={cullPersistenceRetryLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
-            className="btn btn-solid btn-danger focus-ring mo-press inline-flex h-7 shrink-0 items-center rounded bg-danger-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10"
+            className="focus-ring inline-flex h-7 shrink-0 items-center rounded bg-danger-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10"
             onClick={() => void persistMutation(persistenceFailure)}
             ref={retrySaveRef}
             type="button"
@@ -1338,7 +1338,7 @@ export function CullMode() {
           </span>
           <button
             aria-label={cullPersistenceCloseNowLabel(currentPending.action, currentPending.documentTitle)}
-            className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+            className="focus-ring inline-flex h-7 shrink-0 items-center rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
             data-cull-close-now="true"
             onClick={closeNow}
             type="button"

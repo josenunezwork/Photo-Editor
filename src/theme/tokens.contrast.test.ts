@@ -145,38 +145,10 @@ describe('--success / --warn state hues', () => {
 
 describe('action, field, and graph roles', () => {
   for (const theme of THEMES) {
-    it('keeps action labels at AA on the ' + theme + ' theme', () => {
-      // The graphite action is light on the dark theme, so its label is --on-action; danger keeps white.
-      for (const name of ['action', 'action-hover']) {
-        expect(contrastRatio(tokenValue(SELECTOR[theme], 'on-action'), tokenValue(SELECTOR[theme], name)), name)
-          .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
-      }
-      for (const name of ['danger-action', 'danger-action-hover']) {
+    it('keeps white action labels at AA on the ' + theme + ' theme', () => {
+      for (const name of ['action', 'action-hover', 'danger-action', 'danger-action-hover']) {
         expect(contrastRatio('#ffffff', tokenValue(SELECTOR[theme], name)), name)
           .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
-      }
-    });
-
-    it('keeps the graphite accent legible as a fill, a mark and a focus ring on the ' + theme + ' theme', () => {
-      const value = (name: string) => tokenValue(SELECTOR[theme], name);
-      for (const fill of ['accent', 'accent-hover']) {
-        expect(contrastRatio(value('on-accent'), value(fill)), 'on-accent on ' + fill)
-          .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
-      }
-      for (const host of ['bg-app', 'bg-panel', 'bg-panel-raised', 'bg-hover', 'bg-active', 'bg-elevated', 'bg-input']) {
-        expect(contrastRatio(value('accent'), value(host)), 'accent fill on ' + host)
-          .toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
-        expect(contrastRatio(value('accent-hover'), value(host)), 'focus ring on ' + host)
-          .toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
-        expect(contrastRatio(value('action-border'), value(host)), 'action halo on ' + host)
-          .toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
-      }
-      expect(contrastRatio(value('accent-hover'), value('accent-muted')), 'focus ring on the selected wash')
-        .toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
-      // On a solid ink fill the ring would vanish, so index.css draws a --bg-input keyline inside it instead.
-      for (const fill of ['accent', 'action', 'action-hover']) {
-        expect(contrastRatio(value('bg-input'), value(fill)), 'focus keyline on ' + fill)
-          .toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
       }
     });
 
@@ -302,13 +274,7 @@ describe('Graphite shared chrome', () => {
 
   it('keeps the default accent and WebGL backdrop in sync with the shipped stylesheet', async () => {
     const { DEFAULT_ACCENT, canvasBackdropRgb } = await import('@/lib/platform/appearance');
-    for (const theme of THEMES) {
-      const vars = accentVarsFor(DEFAULT_ACCENT, theme);
-      expect(vars.accent, theme).toBe(tokenValue(SELECTOR[theme], 'accent'));
-      expect(vars.accentHover, theme).toBe(tokenValue(SELECTOR[theme], 'accent-hover'));
-      expect(vars.accentMuted, theme).toBe(tokenValue(SELECTOR[theme], 'accent-muted'));
-      expect(vars.onAccent, theme).toBe(tokenValue(SELECTOR[theme], 'on-accent'));
-    }
+    expect(DEFAULT_ACCENT).toBe(tokenValue(':root', 'accent'));
     const hex = '#' + canvasBackdropRgb('dark').map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('');
     expect(hex).toBe(tokenValue(':root', 'bg-canvas'));
   });
@@ -317,7 +283,7 @@ describe('Graphite shared chrome', () => {
 
 describe('complete light appearance', () => {
   it('keeps light crop and transform outlines visible on white and black photographs', () => {
-    const ink = tokenValue(SELECTOR.light, 'canvas-ink');
+    const ink = tokenValue(SELECTOR.light, 'action-border');
     for (const photo of ['#ffffff', '#000000']) {
       expect(contrastRatio(ink, photo)).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
     }

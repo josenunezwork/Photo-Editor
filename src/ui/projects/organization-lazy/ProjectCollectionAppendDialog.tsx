@@ -302,7 +302,7 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
                           className={
                             'flex h-8 w-8 shrink-0 items-center justify-center rounded ' +
                             (selected
-                              ? 'bg-action text-on-action'
+                              ? 'bg-action text-white'
                               : choice.eligible
                                 ? 'bg-control-fill-hover text-secondary'
                                 : 'bg-control-fill-hover text-muted opacity-60')
@@ -341,7 +341,7 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
                         {selected ? (
                           <span
                             aria-hidden="true"
-                            className="flex h-4 w-4 shrink-0 animate-pop-in items-center justify-center rounded-full bg-action text-on-action"
+                            className="flex h-4 w-4 shrink-0 animate-pop-in items-center justify-center rounded-full bg-action text-white"
                           >
                             <Check className="h-2.5 w-2.5" strokeWidth={3} />
                           </span>

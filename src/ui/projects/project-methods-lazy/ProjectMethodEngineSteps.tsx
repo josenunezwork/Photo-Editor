@@ -123,7 +123,7 @@ function Segment({ state, still, pips = 0, over = false }: Readonly<{ state: Pro
   </span>;
 }
 
-const STOP_BUTTON = 'btn btn-quiet focus-ring group inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium leading-4 text-primary mo-press ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11';
+const STOP_BUTTON = 'focus-ring group inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel px-2 text-[11px] leading-4 text-primary mo-press ease-pro hover:bg-hover [@media(pointer:coarse)]:h-11';
 
 /**
  * Stop for the card's header row, while writing can be stopped. It wears Ask's Stop drawing (the shared ring with the

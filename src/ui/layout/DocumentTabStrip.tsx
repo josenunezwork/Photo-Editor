@@ -311,7 +311,7 @@ export function DocumentTabStrip() {
       <div className="flex shrink-0 items-center border-r border-strong px-1">
         <button
           aria-label={returnLabel}
-          className="btn btn-ghost focus-ring mo-press inline-flex h-6 max-w-[168px] items-center gap-0.5 rounded pl-1 pr-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+          className="focus-ring inline-flex h-6 max-w-[168px] items-center gap-0.5 rounded pl-1 pr-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           data-tab-return-project={linkedProject ? 'true' : undefined}
           onClick={() => {
             if (actions?.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub(returnTarget);
@@ -534,7 +534,7 @@ function DocumentRecordingPill({ disabled, onShow, tabTitle }: { disabled?: bool
   return (
     <button
       aria-label={action}
-      className="btn btn-ghost focus-ring mo-press mr-0.5 inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-primary hover:bg-button-fill"
+      className="focus-ring mr-0.5 inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-primary hover:bg-hover"
       data-recording-pill={tabTitle ? 'tab' : 'strip'}
       disabled={disabled}
       onClick={(event) => onShow(event.currentTarget)}

@@ -71,7 +71,7 @@ describe('SavedSelectionLoadWorkflowHost', () => {
     expect(doneButton.closest('[data-saved-selection-load-review]')).toBeTruthy();
     expect(doneButton.className).not.toContain('bg-action');
     expect(applyButton.className).toContain('bg-action');
-    expect(applyButton.className).toContain('text-on-action');
+    expect(applyButton.className).toContain('text-white');
 
     await waitFor(() => expect(document.activeElement).toBe(doneButton));
 
@@ -98,7 +98,7 @@ describe('SavedSelectionLoadWorkflowHost', () => {
     expect(await screen.findByText(SAVED_SELECTION_DIALOG_COPY.empty)).toBeTruthy();
     const doneButton = screen.getByRole('button', { name: HOST_COPY.done });
     expect(doneButton.className).toContain('bg-action');
-    expect(doneButton.className).toContain('text-on-action');
+    expect(doneButton.className).toContain('text-white');
     expect(screen.queryByRole('button', { name: REVIEW_COPY.apply })).toBeNull();
   });
 });

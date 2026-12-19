@@ -114,7 +114,7 @@ import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
 
 /** Tool popovers are popovers, not modals: the elevated surface without a DialogIconTile header. */
 const POPOVER_SURFACE_CLASS = 'z-50 rounded-floating bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)] data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
-const POPOVER_QUIET_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex items-center rounded bg-button-fill text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
+const POPOVER_QUIET_BUTTON_CLASS = 'focus-ring inline-flex items-center rounded bg-control-fill text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary';
 const POPOVER_ACTIVE_ROW_CLASS = 'bg-accent-surface text-primary [box-shadow:inset_0_0_0_1px_var(--accent)]';
 
 const criteria = toolOptionsBarCopy.selectCriteria.map((criterion) => ({ ...criterion }));
@@ -1463,7 +1463,7 @@ function GradientRampEditor({
       <Popover.Trigger asChild>
         <button
           aria-label={`Edit custom gradient with ${countNoun(normalized.length, 'color stop')}`}
-          className="btn btn-quiet focus-ring mo-press flex h-7 w-28 items-center gap-2 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+          className="focus-ring flex h-7 w-28 items-center gap-2 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
           type="button"
         >
           <span className="h-3 flex-1 rounded-sm border border-white/10" style={{ backgroundImage: `linear-gradient(90deg, ${cssGradient})` }} />
@@ -1970,7 +1970,7 @@ function BrushTipPicker({
     <>
       <Popover.Root>
         <Popover.Trigger asChild>
-          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} ref={tipTriggerRef} className="btn btn-quiet focus-ring mo-press flex h-7 w-[124px] items-center gap-2 rounded bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover" type="button">
+          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} ref={tipTriggerRef} className="focus-ring flex h-7 w-[124px] items-center gap-2 rounded bg-control-fill px-2 text-[11px] text-secondary hover:bg-control-fill-hover hover:text-primary" type="button">
             <Image aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{activeName}</span>
           </button>
@@ -2001,7 +2001,7 @@ function BrushTipPicker({
                 </div>
               ))}
             </div>
-            <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className={POPOVER_QUIET_BUTTON_CLASS + ' mt-2 h-7 w-full justify-center gap-2'} disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
+            <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className={POPOVER_QUIET_BUTTON_CLASS + ' mt-2 h-7 w-full justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-40'} disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
               <Upload aria-hidden="true" className="h-3.5 w-3.5" /> Import Tip…
             </button>
             {brushTipLibraryFull ? <p className="mt-1 text-[11px] text-muted" id="brush-tip-library-full-hint">{toolOptionsBarCopy.brushTipLibraryFull(MAX_CUSTOM_BRUSH_TIPS)}</p> : null}

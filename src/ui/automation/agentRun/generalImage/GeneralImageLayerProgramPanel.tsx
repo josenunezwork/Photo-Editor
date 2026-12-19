@@ -219,7 +219,7 @@ export function GeneralImageLayerProgramPanel({
             title={doubt.suggestedFix?.description}
             disabled={repairDisabled}
             onClick={() => onRepairDoubt(doubt)}
-            className="btn btn-quiet focus-ring mo-press inline-flex shrink-0 items-center rounded border border-transparent bg-button-fill px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-button-fill-hover"
+            className="focus-ring inline-flex shrink-0 items-center rounded border border-border bg-panel px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-panel-raised disabled:opacity-50"
           >
             {doubt.suggestedFix?.label ?? COPY.repairDoubtAction}
           </button>
