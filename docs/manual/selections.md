@@ -286,7 +286,7 @@ It requires an active **raster** layer. Groups and adjustment layers have no sto
 own, so the item is disabled with "Select a pixel layer before selecting its alpha". Two runtime
 refusals are reported as toasts rather than silence:
 
-- "The active layer has no opaque pixels to select."
+- "This layer has no opaque pixels to select."
 - "Alpha to Selection is unavailable for this layer."
 
 History records `Alpha to selection`.

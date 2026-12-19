@@ -73,7 +73,7 @@ import {
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
 import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
 import { toolsInFamily } from '@/model/toolRegistry';
-import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
+import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_LAYER_EDIT_REFUSAL, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
@@ -8435,6 +8435,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const isBackgroundFill = command && !event.altKey;
 
         if (currentDocument && (isClear || isForegroundFill || isBackgroundFill)) {
+          if (useEditorStore.getState().quickMaskActive) {
+            event.preventDefault();
+            showToast(QUICK_MASK_LAYER_EDIT_REFUSAL, 'info');
+            return;
+          }
           const blocked = fullResolutionBlockReason(currentDocument.id);
           if (blocked) {
             showToast(blocked, 'info');

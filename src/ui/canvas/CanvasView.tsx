@@ -240,6 +240,7 @@ import {
 } from '@/lib/shell/guides';
 import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySummary, selectionHudSummary } from '@/lib/selection/selectionHud';
 import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from '@/lib/shell/keymap';
+import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/toolHints';
 import {
   appendActiveNotification,
   conditionNotificationPolicy,
@@ -1119,6 +1120,20 @@ export function antsDashStep(nowMs: number, stepMs: number, reducedMotion: boole
 /** True while the WebGL display is lost, being restored, or has failed: canvas presses are ignored. */
 export function canvasPressIsBlockedByDisplay(engineErrorShown: boolean, contextRestorePending: boolean): boolean {
   return engineErrorShown || contextRestorePending;
+}
+
+/**
+ * Quick mask aims brushes at the selection, so a layer pixel command (Cut, the
+ * menu fills, red-eye, baked filters) must refuse aloud instead of writing the
+ * layer under the red overlay. Call it before any flush, readback or worker.
+ */
+export function refuseLayerEditDuringQuickMask(
+  quickMaskActive: boolean,
+  showToast: (message: string, tone: 'error' | 'info' | 'success') => void,
+): boolean {
+  if (!quickMaskActive) return false;
+  showToast(QUICK_MASK_LAYER_EDIT_REFUSAL, 'info');
+  return true;
 }
 
 /**
@@ -7194,6 +7209,9 @@ export function CanvasView() {
   }, [canvasSize.height, canvasSize.width, document, setViewport, showToast]);
 
   const cutPixelsToClipboard = useCallback(async (requestedScale?: ClipboardImageScale) => {
+    if (refuseLayerEditDuringQuickMask(useEditorStore.getState().quickMaskActive, showToast)) {
+      return;
+    }
     flushPendingRasterCommit();
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -7465,6 +7483,9 @@ export function CanvasView() {
       const layer = activeRasterLayer(currentDocument);
       const revisionBefore = currentDocument?.revision ?? null;
 
+      if (!options?.mutationAuthority && refuseLayerEditDuringQuickMask(useEditorStore.getState().quickMaskActive, showToast)) {
+        return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
+      }
       if (!compositor || !currentDocument || !resourceBridge || !layer) {
         showToast(messages.noLayer, 'error');
         return canvasActionNoOp(messages.noLayer, revisionBefore);
@@ -8121,6 +8142,9 @@ export function CanvasView() {
     const document = initial.document;
     const layer = activeRasterLayer(document);
     const bridge = initial.resourceBridge;
+    if (refuseLayerEditDuringQuickMask(initial.quickMaskActive, showToast)) {
+      return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, document?.revision ?? null);
+    }
     if (!compositor || !document || !layer || !bridge || !bridge.captureDrawableTiles || !bridge.restoreDrawableTilesChecked
       || !bridge.applyImageRegion || !document.selection) {
       showToast('Select an unlocked raster layer and make a selection around the eye first.', 'info');
@@ -8232,6 +8256,9 @@ export function CanvasView() {
       const copyLayerChecked = resourceBridge?.copyLayerChecked;
       const restoreLayerChecked = resourceBridge?.restoreLayerChecked;
 
+      if (!options?.mutationAuthority && refuseLayerEditDuringQuickMask(useEditorStore.getState().quickMaskActive, showToast)) {
+        return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
+      }
       if (!compositor || !currentDocument || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer) {
         showToast(noLayerMsg, 'error');
         return canvasActionNoOp(noLayerMsg, revisionBefore);
@@ -8628,6 +8655,9 @@ export function CanvasView() {
     const copyLayerChecked = resourceBridge?.copyLayerChecked;
     const restoreLayerChecked = resourceBridge?.restoreLayerChecked;
 
+    if (!options?.mutationAuthority && refuseLayerEditDuringQuickMask(useEditorStore.getState().quickMaskActive, showToast)) {
+      return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
+    }
     if (!compositor || !currentDocument || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer) {
       const reason = 'Select an unlocked raster layer to match.';
       showToast(reason, 'error');
