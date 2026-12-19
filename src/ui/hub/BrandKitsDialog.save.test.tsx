@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { sampleTestProof } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { readBrandKits, type BrandKitV1 } from '@/lib/library/brandKitStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
@@ -39,8 +40,11 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+
 let savedLook: OtherProjectSavedLook;
 beforeAll(async () => {
+  Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: () => undefined });
   const version = await handBuiltMethodVersion({ name: 'Pure White', request: 'Pure White', margin: 0.1, background: '#ffffff', shadow: 'remove', size: { width: 32, height: 32 } });
   const { proof } = await sampleTestProof(version);
   savedLook = {
@@ -48,6 +52,11 @@ beforeAll(async () => {
     settings: { name: 'Pure White', request: 'Pure White', margin: 0.1, background: '#ffffff', shadow: 'remove' } as OtherProjectSavedLook['settings'],
     settingsSummary: '', samplePreviewDataUrl: null,
   };
+});
+
+afterAll(() => {
+  if (originalScrollIntoView) Object.defineProperty(Element.prototype, 'scrollIntoView', originalScrollIntoView);
+  else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
 });
 
 afterEach(() => {
@@ -78,13 +87,16 @@ async function startPendingSave(storage: Storage, options: Parameters<typeof ren
   fireEvent.change(nameField(), { target: { value: 'Storefront A' } });
   fireEvent.change(swatchField(), { target: { value: '#ffffff' } });
   const select = await screen.findByRole('combobox', { name: COPY.lookFieldLabel });
-  await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(2));
-  fireEvent.change(select, { target: { value: 'p1\u0000m1' } });
+  await waitFor(() => expect(select.getAttribute('aria-disabled')).toBeNull());
+  const user = userEvent.setup({ delay: null });
+  select.focus();
+  await user.keyboard('{Enter}');
+  await user.click(await screen.findByRole('option', { name: COPY.lookOption('Pure White', 'Catalogue One') }));
   const save = screen.getByRole('button', { name: COPY.save });
   save.focus();
   fireEvent.click(save);
   const saving = await screen.findByRole('button', { name: COPY.saving });
-  return { pending, saving, select: select as HTMLSelectElement };
+  return { pending, saving, select };
 }
 
 it('never drops a name or color typed while the look is being prepared', async () => {
@@ -92,7 +104,7 @@ it('never drops a name or color typed while the look is being prepared', async (
   const { pending, select } = await startPendingSave(storage);
   expect(nameField().readOnly).toBe(true);
   expect(swatchField().readOnly).toBe(true);
-  expect(select.disabled).toBe(true);
+  expect(select.getAttribute('aria-disabled')).toBe('true');
   // A change event that reaches the field anyway is refused rather than silently thrown away later.
   fireEvent.change(nameField(), { target: { value: 'Storefront B' } });
   fireEvent.change(swatchField(), { target: { value: '#000000' } });
@@ -116,13 +128,12 @@ it('offers Try Again when saved looks fail to load, and re-reads them', async ()
   renderDialog(storage, { readLooks });
   fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
   await screen.findByText(COPY.looksFailed);
-  const select = screen.getByRole('combobox', { name: COPY.lookFieldLabel }) as HTMLSelectElement;
-  expect(select.disabled).toBe(true);
+  const select = screen.getByRole('combobox', { name: COPY.lookFieldLabel });
+  expect(select.getAttribute('aria-disabled')).toBe('true');
 
   fireEvent.click(screen.getByRole('button', { name: COPY.looksRetry }));
-  await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(2));
+  await waitFor(() => expect(select.getAttribute('aria-disabled')).toBeNull());
   expect(readLooks).toHaveBeenCalledTimes(2);
-  expect(select.disabled).toBe(false);
   expect(document.activeElement).toBe(select);
   expect(screen.queryByText(COPY.looksFailed)).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.looksRetry })).toBeNull();

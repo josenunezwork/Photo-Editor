@@ -23,7 +23,7 @@ export function AutomationJobControlOutcome({ outcome, latest = false, pending =
     <section
       aria-busy={acknowledgement?.phase === 'pending' || inspection?.phase === 'pending'}
       aria-label={latest ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.latestHeading : undefined}
-      className={`mt-3 rounded border p-3 text-[11px] leading-4 ${uncertain ? 'border-warn-border bg-warn-surface' : 'border-border bg-input'}`}
+      className={`mt-3 rounded-floating p-3 text-[11px] leading-4 ${uncertain ? 'border border-warn-border bg-warn-surface' : 'bg-control-fill'}`}
       data-automation-job-control-outcome={outcome.jobId}
     >
       {latest ? <>

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { sampleTestProof } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { readBrandKits, saveBrandKit, type BrandKitV1 } from '@/lib/library/brandKitStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
@@ -27,8 +28,11 @@ function memoryStorage(): Storage {
   };
 }
 
+const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+
 let savedLook: OtherProjectSavedLook;
 beforeAll(async () => {
+  Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: () => undefined });
   const version = await handBuiltMethodVersion({ name: 'Pure White', request: 'Pure White', margin: 0.1, background: '#ffffff', shadow: 'remove', size: { width: 32, height: 32 } });
   const { proof } = await sampleTestProof(version);
   savedLook = {
@@ -36,6 +40,11 @@ beforeAll(async () => {
     settings: { name: 'Pure White', request: 'Pure White', margin: 0.1, background: '#ffffff', shadow: 'remove' } as OtherProjectSavedLook['settings'],
     settingsSummary: '', samplePreviewDataUrl: null,
   };
+});
+
+afterAll(() => {
+  if (originalScrollIntoView) Object.defineProperty(Element.prototype, 'scrollIntoView', originalScrollIntoView);
+  else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
 });
 
 afterEach(() => {
@@ -70,8 +79,12 @@ it('creates a brand kit from a saved look with swatches, and refuses bad colors 
   expect(kitsOf(storage)).toEqual([]);
 
   const select = await screen.findByRole('combobox', { name: COPY.lookFieldLabel });
-  await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(2));
-  fireEvent.change(select, { target: { value: 'p1\u0000m1' } });
+  expect(document.querySelector('[data-brand-kit-form] select:not([aria-hidden="true"])')).toBeNull();
+  await waitFor(() => expect(select.getAttribute('aria-disabled')).toBeNull());
+  const user = userEvent.setup({ delay: null });
+  select.focus();
+  await user.keyboard('{Enter}');
+  await user.click(await screen.findByRole('option', { name: COPY.lookOption('Pure White', 'Catalogue One') }));
   fireEvent.click(screen.getByRole('button', { name: COPY.save }));
 
   await screen.findByText(COPY.saved('Storefront A'));
