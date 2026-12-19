@@ -1710,7 +1710,6 @@ describe('AppShell service-worker update notice', () => {
       unregisterWriter();
     }
   });
-});
 
   it('still flushes recovery and asks before reloading when a live Ask group run is in progress', async () => {
     const flush = vi.fn(async (): Promise<RecoveryCheckpointResult> => ({ ok: true, saved: 1, failed: [] }));
