@@ -239,6 +239,7 @@ import {
 } from '@/lib/shell/guides';
 import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySummary, selectionHudSummary } from '@/lib/selection/selectionHud';
 import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from '@/lib/shell/keymap';
+import { QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import {
   appendActiveNotification,
   conditionNotificationPolicy,
@@ -1117,6 +1118,16 @@ export function antsDashStep(nowMs: number, stepMs: number, reducedMotion: boole
 /** True while the WebGL display is lost, being restored, or has failed: canvas presses are ignored. */
 export function canvasPressIsBlockedByDisplay(engineErrorShown: boolean, contextRestorePending: boolean): boolean {
   return engineErrorShown || contextRestorePending;
+}
+
+/** Refuses Cut while Quick Mask is active so Cmd+X / Edit → Cut cannot erase pixels under the red mask overlay. */
+export function refuseCutDuringQuickMask(
+  quickMaskActive: boolean,
+  showToast: (message: string, tone: 'error' | 'info' | 'success') => void,
+): boolean {
+  if (!quickMaskActive) return false;
+  showToast(QUICK_MASK_REFUSAL_HINT, 'info');
+  return true;
 }
 
 /**
@@ -7129,6 +7140,9 @@ export function CanvasView() {
   }, [canvasSize.height, canvasSize.width, document, setViewport, showToast]);
 
   const cutPixelsToClipboard = useCallback(async (requestedScale?: ClipboardImageScale) => {
+    if (refuseCutDuringQuickMask(useEditorStore.getState().quickMaskActive, showToast)) {
+      return;
+    }
     flushPendingRasterCommit();
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
