@@ -48,7 +48,7 @@ export function StepRailV1<Key extends string>({ label, stages, icons, onGo }: {
             {index > 0 ? <span aria-hidden="true" className={'absolute right-[calc(50%+16px)] top-3 h-px w-[calc(100%-32px)] ' + (stage.state === 'done' && stages[index - 1]?.state === 'done' ? 'bg-accent' : 'bg-border')} /> : null}
             <button
               aria-label={name}
-              className="focus-ring group relative flex shrink-0 flex-col items-center gap-0.5 rounded px-1 disabled:cursor-default"
+              className="focus-ring group relative flex shrink-0 flex-col items-center gap-0.5 rounded px-1 py-0.5 transition-colors duration-150 ease-pro hover:bg-control-fill disabled:cursor-default disabled:hover:bg-transparent"
               disabled={onGo === undefined}
               onClick={() => onGo?.(stage.key)}
               title={name}
@@ -75,11 +75,11 @@ export function StepRailV1<Key extends string>({ label, stages, icons, onGo }: {
 export function ProjectRunAutomationRefusal({ blocker, name }: { blocker: ProjectRunAutomationBlockerV1; name: string }) {
   const Icon = REFUSAL_ICON[blocker];
   return <p className="flex items-center gap-2 rounded border-l-2 border-l-warn bg-warn-surface px-3 py-2 text-[12px] text-primary" role="status">
-    <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-warn" /><span className="font-medium">{name}</span><span>{PROJECT_RUN_AUTOMATION_COPY.refused[blocker]}</span>
+    <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" /><span className="font-medium">{name}</span><span>{PROJECT_RUN_AUTOMATION_COPY.refused[blocker]}</span>
   </p>;
 }
 
-const ROW = 'focus-ring group flex min-h-8 w-full items-center gap-2 rounded bg-control-fill px-3 py-1.5 text-left text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover';
+const ROW = 'focus-ring group flex min-h-8 w-full items-center gap-2 rounded px-3 py-1.5 text-left text-[13px] font-medium text-primary transition-colors duration-150 ease-pro';
 
 /**
  * Lists saved automations; choosing one hands back its route (with the automation id) into the project's run and
@@ -119,10 +119,10 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, p
   );
   return (
     <Dialog description={PROJECT_RUN_AUTOMATION_COPY.description} footer={footer} onOpenChange={(open) => { if (!open) onClose(); }} open title={PROJECT_RUN_AUTOMATION_COPY.title}>
-      {inventory?.status === 'unreadable' ? <p className="text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.unreadable}</p> : null}
-      {inventory?.status === 'readable' && inventory.automations.length === 0 && skipped === 0 ? <p className="text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.empty}</p> : null}
+      {inventory?.status === 'unreadable' ? <p className="p-6 text-center text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.unreadable}</p> : null}
+      {inventory?.status === 'readable' && inventory.automations.length === 0 && skipped === 0 ? <p className="p-6 text-center text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.empty}</p> : null}
       {skipped > 0 ? (
-        <p className="flex items-center gap-2 text-[12px] text-secondary">
+        <p className="flex items-center gap-2 text-[12px] tabular-nums text-secondary">
           <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{projectRunAutomationUnreadableRowsCopy(skipped)}
         </p>
       ) : null}
@@ -132,7 +132,7 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, p
           {rows.map(({ automation, route }) => (
             <li key={automation.id}>
               <button aria-current={automation.id === preselectedId ? 'true' : undefined} autoFocus={automation.id === preselectedId}
-                className={ROW + (automation.id === preselectedId ? ' bg-accent-surface' : '')} data-preselected={automation.id === preselectedId ? '' : undefined} type="button" onClick={() => {
+                className={ROW + (automation.id === preselectedId ? ' bg-accent-surface hover:bg-accent-surface-strong' : ' bg-control-fill hover:bg-control-fill-hover')} data-preselected={automation.id === preselectedId ? '' : undefined} type="button" onClick={() => {
                 const blocker = loaded!.blockerOf(automation);
                 if (blocker) setRefused({ blocker, name: automation.name });
                 else onRoute(route);
