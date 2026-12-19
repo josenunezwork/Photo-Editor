@@ -6,6 +6,7 @@ import { createLayerStyle, createRasterLayer, type Layer } from '@/model/Layer';
 import { createFullSelection } from '@/model/Selection';
 
 import { Compositor } from './Compositor';
+import { createAdjustmentNode } from './ops/registry';
 import { Framebuffer } from './gl/framebuffer';
 import type { Texture } from './gl/texture';
 import type { DocDirtyState } from './compositeDirtyRegion';
@@ -459,8 +460,7 @@ describe('lifecycle interactions', () => {
 });
 
 describe('renderComparison immutable-input identity', () => {
-  it('recaptures Before for same-revision layer or selection previews', () => {
-    const document = paintDocument();
+  function makeComparisonHarness() {
     const snapshot = { bind: vi.fn() };
     const compositeVariant = vi.fn((
       _document: Document,
@@ -469,42 +469,54 @@ describe('renderComparison immutable-input identity', () => {
     const compositor = Object.create(Compositor.prototype) as {
       backdropGeneration: number;
       comparisonCaptureKey: string | null;
-      comparisonCaptureLayers: Document['layers'] | null;
       comparisonCaptureSelection: Document['selection'];
       compositeVariant: typeof compositeVariant;
       contentGeneration: number;
+      copyProgram: { setUniform: ReturnType<typeof vi.fn>; use: ReturnType<typeof vi.fn> };
       ensureComparisonSnapshot: ReturnType<typeof vi.fn>;
       gl: WebGL2RenderingContext;
       perf: ReturnType<typeof createPerfAccumulator>;
       present: ReturnType<typeof vi.fn>;
       presentComparisonOverlay: ReturnType<typeof vi.fn>;
+      quad: { drawFullscreen: ReturnType<typeof vi.fn> };
       renderComparison: (
         nextDocument: Document,
         viewport: { panX: number; panY: number; zoom: number },
         canvasSize: { dpr: number; height: number; width: number },
         split: number,
       ) => void;
+      sourceRevisions: Map<string, number>;
       syncSelection: ReturnType<typeof vi.fn>;
     };
     Reflect.set(compositor, 'gl', {
       drawingBufferHeight: 80,
       drawingBufferWidth: 100,
+      FRAMEBUFFER: c.FRAMEBUFFER,
       READ_FRAMEBUFFER: 0x8ca8,
       TEXTURE_2D: c.TEXTURE_2D,
       bindFramebuffer: vi.fn(),
       copyTexSubImage2D: vi.fn(),
+      viewport: vi.fn(),
     } as unknown as WebGL2RenderingContext);
     compositor.perf = createPerfAccumulator(8);
     compositor.contentGeneration = 0;
     compositor.backdropGeneration = 0;
     compositor.comparisonCaptureKey = null;
-    compositor.comparisonCaptureLayers = null;
     compositor.comparisonCaptureSelection = null;
+    compositor.sourceRevisions = new Map<string, number>();
     compositor.ensureComparisonSnapshot = vi.fn(() => snapshot);
     compositor.syncSelection = vi.fn();
     compositor.compositeVariant = compositeVariant;
     compositor.present = vi.fn();
     compositor.presentComparisonOverlay = vi.fn();
+    compositor.copyProgram = { use: vi.fn(), setUniform: vi.fn() };
+    compositor.quad = { drawFullscreen: vi.fn() };
+    return { compositor, compositeVariant, snapshot };
+  }
+
+  it('recaptures Before for same-revision layer or selection previews', () => {
+    const document = paintDocument();
+    const { compositor, compositeVariant } = makeComparisonHarness();
     const viewport = { panX: 0, panY: 0, zoom: 1 };
     const canvasSize = { dpr: 1, height: 80, width: 100 };
 
@@ -532,6 +544,110 @@ describe('renderComparison immutable-input identity', () => {
       'effects-bypassed', 'full',
       'effects-bypassed', 'full',
     ]);
+  });
+
+  it('does not recomposite Before when only adjustment params or layer styles change', () => {
+    const document = paintDocument();
+    const { compositor, compositeVariant } = makeComparisonHarness();
+    const viewport = { panX: 0, panY: 0, zoom: 1 };
+    const canvasSize = { dpr: 1, height: 80, width: 100 };
+
+    const withExposure = (exposure: number, revision: number): Document => ({
+      ...document,
+      revision,
+      layers: document.layers.map((layer) => ({
+        ...layer,
+        effects: [{ ...createAdjustmentNode('exposure'), id: 'exp-1', params: { exposure, blackLevel: 0 } }],
+      })),
+    });
+
+    compositor.renderComparison(withExposure(0.2, 1), viewport, canvasSize, 0.5);
+    compositor.renderComparison(withExposure(0.5, -1), viewport, canvasSize, 0.5);
+    compositor.renderComparison(withExposure(0.8, 2), viewport, canvasSize, 0.5);
+
+    const withStyle: Document = {
+      ...withExposure(0.8, 3),
+      layers: withExposure(0.8, 3).layers.map((layer) => ({
+        ...layer,
+        styles: [createLayerStyle('drop-shadow')],
+      })),
+    };
+    compositor.renderComparison(withStyle, viewport, canvasSize, 0.5);
+
+    expect(compositeVariant.mock.calls.map(([, variant]) => variant)).toEqual([
+      'effects-bypassed', 'full',
+      'full',
+      'full',
+      'full',
+    ]);
+  });
+
+  it('skips full composite when split is 1 (peek Before) and re-presents cached snapshot on repeat frames', () => {
+    const document = paintDocument();
+    const { compositor, compositeVariant } = makeComparisonHarness();
+    const viewport = { panX: 0, panY: 0, zoom: 1 };
+    const canvasSize = { dpr: 1, height: 80, width: 100 };
+
+    compositor.renderComparison(document, viewport, canvasSize, 1);
+    expect(compositeVariant.mock.calls.map(([, variant]) => variant)).toEqual(['effects-bypassed']);
+    expect(compositor.presentComparisonOverlay).not.toHaveBeenCalled();
+    expect(compositor.quad.drawFullscreen).not.toHaveBeenCalled();
+
+    // Repeat frame at split = 1 re-presents cached snapshot directly without recompositing either side.
+    compositor.renderComparison(document, viewport, canvasSize, 1);
+    expect(compositeVariant.mock.calls.map(([, variant]) => variant)).toEqual(['effects-bypassed']);
+    expect(compositor.presentComparisonOverlay).not.toHaveBeenCalled();
+    expect(compositor.quad.drawFullscreen).toHaveBeenCalledTimes(1);
+  });
+
+  it('renderDraftComparison routes through askDraftRenderer without releasing draft resources and maps cropped split', () => {
+    const document = paintDocument();
+    const childRenderComparison = vi.fn();
+    const child = { renderComparison: childRenderComparison } as unknown as Compositor;
+    const preview = { ...document, width: 1600, height: 900 };
+    const adjustedViewport = { panX: -200, panY: -100, zoom: 1 };
+    const draftWindow = { cropped: true, fullHeight: 4000, fullWidth: 6000, height: 900, scale: 1, width: 1600, x: 2000, y: 1500 };
+
+    const compositor = Object.create(Compositor.prototype) as {
+      askDraftActive: boolean;
+      askDraftDocument: Document | null;
+      askDraftRenderer: Compositor | null;
+      askDraftUseCount: number;
+      finishAskDraft: ReturnType<typeof vi.fn>;
+      perf: ReturnType<typeof createPerfAccumulator>;
+      prepareAskDraft: ReturnType<typeof vi.fn>;
+      releaseAskDraftResources: ReturnType<typeof vi.fn>;
+      renderDraftComparison: (
+        nextDocument: Document,
+        viewport: { panX: number; panY: number; zoom: number },
+        canvasSize: { dpr: number; height: number; width: number },
+        split: number,
+      ) => void;
+    };
+    compositor.perf = createPerfAccumulator(8);
+    compositor.askDraftRenderer = child;
+    compositor.askDraftDocument = preview;
+    compositor.askDraftActive = true;
+    compositor.askDraftUseCount = 0;
+    compositor.prepareAskDraft = vi.fn(() => ({
+      adjustedViewport,
+      child,
+      preview,
+      scale: 1,
+      window: draftWindow,
+    }));
+    compositor.finishAskDraft = vi.fn();
+    compositor.releaseAskDraftResources = vi.fn();
+
+    const viewport = { panX: -2200, panY: -1600, zoom: 1 };
+    const canvasSize = { dpr: 1, height: 900, width: 1440 };
+
+    compositor.renderDraftComparison(document, viewport, canvasSize, 0.5);
+
+    expect(compositor.releaseAskDraftResources).not.toHaveBeenCalled();
+    expect(compositor.prepareAskDraft).toHaveBeenCalledWith(document, viewport, canvasSize);
+    expect(childRenderComparison).toHaveBeenCalledWith(preview, adjustedViewport, canvasSize, 0.625);
+    expect(compositor.finishAskDraft).toHaveBeenCalledWith(document, preview, 1, draftWindow);
   });
 });
 

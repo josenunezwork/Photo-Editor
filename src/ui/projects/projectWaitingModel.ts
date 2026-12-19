@@ -397,8 +397,8 @@ function readWaitingRun(
 export function projectNewLookPhotos(looks: readonly ProjectLookLabel[], coverage: ReadonlyMap<string, ProjectMethodCoverage>) {
   const available = looks.filter(look => !look.stale);
   if (!available.length) return { photoIds: [], look: undefined };
-  const fresh = new Set(coverage.get(looks[0]?.methodId ?? '')?.newPhotoIds);
-  for (const { methodId } of looks.slice(1)) {
+  const fresh = new Set(coverage.get(available[0]!.methodId)?.newPhotoIds);
+  for (const { methodId } of available.slice(1)) {
     const ids = new Set(coverage.get(methodId)?.newPhotoIds);
     for (const id of fresh) if (!ids.has(id)) fresh.delete(id);
   }

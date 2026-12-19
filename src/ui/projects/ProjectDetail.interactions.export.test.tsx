@@ -26,7 +26,7 @@ import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { PROJECT_BUSY_REFUSAL } from './refusedProjectControlCopy';
-import { PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, requestProjectMethodReview, requestProjectMethods, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
+import { PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodReturn, requestProjectMethodReview, requestProjectMethods, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import type { ProjectMethodsDialogProps } from './project-methods-lazy/ProjectMethodsDialog';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './project-methods-lazy/projectMethodGroupDecisionCopy';
@@ -438,6 +438,16 @@ it('titles the dialog by the way in: Looks from the header, Make These Consisten
   // Ask's tile and the selection menu's Make These Consistent share this way in.
   act(() => requestProjectMethods(shown.id));
   expect(await screen.findByRole('dialog', { name: PROJECT_METHODS_LAUNCH })).toBeTruthy();
+});
+
+it('opens ProjectMethodsDialog scoped to one photo on targetPhotoIds even if a Review return was queued', async () => {
+  const shown = project('methods-target-photo', ['t1', 't2', 't3'].map(id => ({ ...versionedDocument(), id, title: id })));
+  useLibraryStore.setState({ projects: [shown] });
+  rememberProjectMethodReturn(shown.id, { jobId: 'older-review-job', afterRefId: 't2' });
+  requestProjectMethods(shown.id, { targetPhotoIds: ['t2'] });
+  renderDetail(shown);
+  const dialog = await screen.findByRole('dialog', { name: PROJECT_METHODS_COPY.title });
+  expect(await within(dialog).findByText(new RegExp(PROJECT_METHODS_COPY.runSelection(1).replace(/[()]/g, '\\$&')))).toBeTruthy();
 });
 
 describe('Project Detail reviewed selection export', () => {

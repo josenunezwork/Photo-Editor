@@ -9,7 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { SHAPE_SELECTION_COPY as COPY } from '@/ui/layout/shapeSelectionCopy';
 import type { ShapeSelectionSource, ShapeSelectionVisit } from '@/ui/layout/useShapeSelectionWorkflow';
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
@@ -87,9 +87,9 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
 
   return <DialogPrimitive.Root open onOpenChange={open => { if (!open && !composingRef.current) close(visit); }}>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
       <DialogPrimitive.Content id={visit.token} data-gimpshop-focus-layer="true"
-        className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-24px)] w-[min(460px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-dialog bg-elevated p-4 text-primary [box-shadow:var(--shadow-dialog)]"
+        className={dialogSurfaceClass({ widthClass: 'w-[min(460px,calc(100vw-24px))]', className: 'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out' })}
         onOpenAutoFocus={event => {
           event.preventDefault();
           if (present(visit)) { xRef.current?.focus(); xRef.current?.select(); }
@@ -114,11 +114,14 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
         onEscapeKeyDown={event => {
           if (event.isComposing || event.keyCode === 229 || composingRef.current || escapeBelongsToActiveDraft(event.target)) event.preventDefault();
         }}>
-        <div className="flex items-center gap-3">
-          <DialogIconTile icon={Shapes} />
-          <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
+        <div className={DIALOG_HEADER_RICH_CLASS}>
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <DialogIconTile icon={Shapes} />
+            <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
+          </div>
         </div>
-        <DialogPrimitive.Description className="mt-3 text-[12px] leading-5 text-secondary">{COPY.explanation}</DialogPrimitive.Description>
+        <div className={DIALOG_BODY_CLASS}>
+          <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">{COPY.explanation}</DialogPrimitive.Description>
         <p className="numeric mt-3 break-words text-[12px] text-primary">{COPY.source(source.name, source.width, source.height)}</p>
         <p className="mt-1 text-[11px] text-secondary">{source.fromBounds ? COPY.boundsSeed : COPY.originSeed}</p>
         <fieldset className="mt-4" disabled={!editable}>
@@ -161,7 +164,8 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
           <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.noPreview}</p>
         </div>
         {message ? <p className="mt-3 text-[12px] leading-5 text-secondary" role="status">{message}</p> : null}
-        <div className="mt-4 -mx-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-hairline bg-dialog-footer px-4 py-3">
+        </div>
+        <div className={DIALOG_PINNED_FOOTER_CLASS + ' flex-wrap'}>
           <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS}
             onClick={() => { if (!visit.busy && !composingRef.current) close(visit); }}>{visit.retired || visit.consumed ? COPY.dismiss : COPY.cancel}</button>
           {/* Invalid numbers keep Apply focusable with its reason; a finished or busy visit says why in the status line. */}

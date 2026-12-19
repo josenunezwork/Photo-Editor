@@ -1,5 +1,5 @@
 import type { PhotosImportResult } from '@/lib/platform/photosLibraryImport';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 
 /** Copy for the Project Hub's first-screen start path. */
 export const START_SECTION_COPY = Object.freeze({
@@ -61,7 +61,7 @@ export const START_SECTION_COPY = Object.freeze({
 export const PHOTOS_IMPORT_COPY = Object.freeze({
   label: 'Import from Photos…',
   tooltip: 'Choose photos from your Photos library',
-  denied: 'To import from Photos, allow access in System Settings › Privacy & Security › Photos.',
+  denied: `To import from Photos, allow access in ${arrowText(arrowText('System Settings', 'Privacy & Security'), 'Photos')}.`,
   tooLarge: 'Those photos are too large to import together. Choose fewer.',
   timeout: 'Photos took too long to answer. Try again.',
   failed: 'Could not import from Photos. Try again.',

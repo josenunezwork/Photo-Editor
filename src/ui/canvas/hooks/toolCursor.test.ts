@@ -25,7 +25,18 @@ describe('toolCursorClass', () => {
   it('shows the source target for Clone and Heal only while a press would set the source', () => {
     expect(toolCursorClass({ ...base, activeTool: 'clone', settingSource: true })).toBe('cursor-clone-source');
     expect(toolCursorClass({ ...base, activeTool: 'heal', settingSource: true })).toBe('cursor-clone-source');
+    expect(toolCursorClass({ ...base, activeTool: 'clone', altKey: true, settingSource: true })).toBe('cursor-clone-source');
+    expect(toolCursorClass({ ...base, activeTool: 'heal', altKey: true, settingSource: true })).toBe('cursor-clone-source');
     expect(toolCursorClass({ ...base, activeTool: 'brush', settingSource: true })).toBe('cursor-crosshair');
+  });
+
+  it('shows the eyedropper cursor while Alt is held on Brush, Pencil, Bucket, and Gradient unless Quick Mask or blocked', () => {
+    for (const activeTool of ['brush', 'pencil', 'bucket', 'gradient'] as const) {
+      expect(toolCursorClass({ ...base, activeTool, altKey: true }), activeTool).toBe('cursor-picker-tool');
+      expect(toolCursorClass({ ...base, activeTool, altKey: true, quickMaskActive: true }), activeTool).toBe('cursor-crosshair');
+      expect(toolCursorClass({ ...base, activeTool, altKey: true, pressBlocked: true }), activeTool).toBe('cursor-not-allowed');
+    }
+    expect(toolCursorClass({ ...base, activeTool: 'eraser', altKey: true })).toBe('cursor-crosshair');
   });
 
   it('shows not-allowed over every tool when the press would be refused, ahead of the source target', () => {

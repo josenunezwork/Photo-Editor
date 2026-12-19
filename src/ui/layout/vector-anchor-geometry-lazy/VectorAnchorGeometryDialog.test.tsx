@@ -52,4 +52,16 @@ describe('VectorAnchorGeometryDialog Enter and Apply', () => {
     fireEvent.click(button);
     expect(apply).not.toHaveBeenCalled();
   });
+
+  it('pins the footer outside the scrolling body on the elevated animated surface', () => {
+    mount();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toContain('bg-elevated');
+    expect(dialog.className).toContain('outline-none');
+    expect(dialog.className).toContain('data-[state=open]:animate-dialog-in');
+    expect(dialog.className).not.toContain('overflow-y-auto');
+    const footer = dialog.querySelector('.bg-dialog-footer');
+    expect(footer).not.toBeNull();
+    expect(footer?.closest('.overflow-y-auto')).toBeNull();
+  });
 });

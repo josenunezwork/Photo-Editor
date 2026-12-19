@@ -16,7 +16,7 @@
  * Standalone toasts, so each is a complete sentence ending in a period.
  */
 export const MENU_BAR_SELECTION_COPY = {
-  alphaEmpty: 'The active layer has no opaque pixels to select.',
+  alphaEmpty: 'This layer has no opaque pixels to select.',
   alphaUnavailable: 'Alpha to Selection is unavailable for this layer.',
   maskEmpty: 'This layer mask is fully black — there is nothing to select.',
   maskUnavailable: 'Mask to Selection is unavailable for this layer.',

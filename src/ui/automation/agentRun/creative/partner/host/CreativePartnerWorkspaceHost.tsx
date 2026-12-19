@@ -5,6 +5,7 @@ import { askPerspectiveServedOnDevice } from './askPerspectiveFaceRoute';
 import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
 import { requestProjectVersionInspection } from '@/ui/projects/projectVersionInspectionRequest';
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
+import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
 import { createId } from '@/model/Layer';
 import { retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { readAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
@@ -410,8 +411,10 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   };
   // With no photo open the project thread is the conversation; a project photo keeps its own turns under a pinned row.
   const projectThreadVisible = project !== null && documentId === '';
-  const pinnedRow = project && documentId ? askProjectPinnedRow({ photoProjectId: getProjectDocumentLink(documentId)?.projectId ?? null, project,
-    look: askProjectLookPort(project.id)?.summary?.() ?? null, needYou: 0 }) : null;
+  const photoProjectId = documentId ? getProjectDocumentLink(documentId)?.projectId ?? null : null;
+  const savedProjectLook = useProjectSavedLookLabel(project && photoProjectId === project.id ? project.id : null);
+  const pinnedRow = project && documentId ? askProjectPinnedRow({ photoProjectId, project,
+    look: askProjectLookPort(project.id)?.summary?.() ?? savedProjectLook?.name ?? null, needYou: 0 }) : null;
   const returnToProject = (projectId: string) => {
     useLibraryStore.getState().selectHubProject(projectId);
     useEditorStore.getState().setHubOpen(true);

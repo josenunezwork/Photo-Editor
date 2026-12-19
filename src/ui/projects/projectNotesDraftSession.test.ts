@@ -123,4 +123,85 @@ describe('project notes tab-session draft', () => {
     expect(replacement?.status).toBe('queued');
     expect(reportFailure).not.toHaveBeenCalled();
   });
+
+  it('guards beforeunload while a draft is queued, saving, or failed, and clears once saved or discarded', async () => {
+    seedProject('stored');
+    const write = deferred();
+    const save = vi.fn(() => write.promise);
+    const reportFailure = vi.fn();
+    const fireBeforeUnload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event;
+    };
+
+    expect(fireBeforeUnload().defaultPrevented).toBe(false);
+
+    // Queued (debouncing)
+    editProjectNotesDraft(projectId, 'unsaved', save, reportFailure);
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+
+    // Saving (in flight)
+    flushProjectNotesDraft(projectId);
+    expect(getProjectNotesDraft(projectId)?.status).toBe('saving');
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+
+    // Failed (still unsaved)
+    write.reject(new Error('Storage full.'));
+    await vi.waitFor(() => expect(getProjectNotesDraft(projectId)?.status).toBe('failed'));
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+
+    // Retried and persisted -> clears immediately
+    const retrySave = vi.fn(async (_id: string, notes: string) => { persistNotes(notes); });
+    retryProjectNotesDraft(projectId, retrySave, reportFailure);
+    await vi.waitFor(() => expect(getProjectNotesDraft(projectId)).toBeNull());
+    expect(fireBeforeUnload().defaultPrevented).toBe(false);
+
+    // Discarded -> clears immediately
+    editProjectNotesDraft(projectId, 'another draft', save, reportFailure);
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+    discardProjectNotesDraft(projectId);
+    expect(fireBeforeUnload().defaultPrevented).toBe(false);
+  });
+
+  it('flushes queued drafts on pagehide without retrying failed drafts', async () => {
+    seedProject('stored');
+    const save = vi.fn()
+      .mockImplementationOnce(async (_id: string, notes: string) => { persistNotes(notes); })
+      .mockRejectedValueOnce(new Error('Storage unavailable.'));
+    const reportFailure = vi.fn();
+
+    editProjectNotesDraft(projectId, 'flush me', save, reportFailure);
+    expect(save).not.toHaveBeenCalled();
+
+    window.dispatchEvent(new Event('pagehide'));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith(projectId, 'flush me');
+    await vi.waitFor(() => expect(getProjectNotesDraft(projectId)).toBeNull());
+
+    // A rejected write stays failed and must not be retried by pagehide.
+    editProjectNotesDraft(projectId, 'will fail', save, reportFailure);
+    flushProjectNotesDraft(projectId);
+    await vi.waitFor(() => expect(getProjectNotesDraft(projectId)?.status).toBe('failed'));
+    expect(save).toHaveBeenCalledTimes(2);
+
+    window.dispatchEvent(new Event('pagehide'));
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops asking to confirm leaving once the project a failed draft belongs to is gone', async () => {
+    seedProject('stored');
+    const save = vi.fn(async () => { throw new Error('Storage unavailable.'); });
+    editProjectNotesDraft(projectId, 'orphaned', save, vi.fn());
+    flushProjectNotesDraft(projectId);
+    await vi.waitFor(() => expect(getProjectNotesDraft(projectId)?.status).toBe('failed'));
+    const fire = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(fire()).toBe(true);
+    useLibraryStore.setState({ projects: [] });
+    expect(fire()).toBe(false);
+  });
 });

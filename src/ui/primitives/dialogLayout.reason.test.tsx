@@ -32,10 +32,10 @@ describe('DialogButtons disabledReason', () => {
     const description = document.getElementById(describedBy!);
     expect(description?.textContent).toBe('Open a photo first');
     expect(description?.className).toContain('sr-only');
-    // The label stays the action, not the reason.
+    // The label stays the action, not the reason; .btn owns the flat disabled state.
     expect(button.textContent).toBe('Apply');
-    expect(button.className).toContain('aria-disabled:opacity-40');
-    expect(button.className).toContain('aria-disabled:cursor-not-allowed');
+    expect(button.className.split(' ')).toContain('btn');
+    expect(button.className).not.toMatch(/cursor-not-allowed|opacity-40|opacity-50/);
   });
 
   it('does not submit the form when the focusable disabled action is clicked', () => {
@@ -77,8 +77,10 @@ it('keeps focus on the action when its reason clears', () => {
 });
 
 describe('DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS', () => {
-  it('draws a refused (aria-disabled) quiet button like a disabled one, with no hover fill', () => {
-    for (const token of ['aria-disabled:opacity-50', 'aria-disabled:cursor-not-allowed', 'aria-disabled:hover:bg-transparent',
-      'aria-disabled:active:scale-100']) expect(DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS.split(' ')).toContain(token);
+  it('relies on .btn for the flat disabled state while keeping hover fill and press suppressed', () => {
+    const tokens = DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS.split(' ');
+    expect(tokens).toEqual(expect.arrayContaining(['btn', 'btn-ghost', 'aria-disabled:hover:bg-transparent',
+      'aria-disabled:active:scale-100']));
+    expect(DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS).not.toMatch(/cursor-not-allowed|opacity-40|opacity-50/);
   });
 });

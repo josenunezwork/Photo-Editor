@@ -53,7 +53,7 @@ export type SchedulePreset = 'tonight' | 'tomorrow' | 'custom';
 
 const PRESET_BUFFER_MS = 5 * 60_000;
 const SUBMIT_REASON_CLASS =
-  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+  'aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 const ROW_CARD_CLASS = 'flex flex-col divide-y divide-hairline rounded-floating bg-control-fill py-0.5';
 
 const storage = (): Storage | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };

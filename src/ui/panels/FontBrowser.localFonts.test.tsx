@@ -81,7 +81,7 @@ describe('FontBrowser local font loading keeps keyboard focus', () => {
     expect(doc.querySelector('[data-font-discovery-mark]')).toBeNull();
   });
 
-  it('moves focus to Retry when permission is denied', async () => {
+  it('moves focus to Try Again when permission is denied', async () => {
     const pending = deferred();
     discoverLocalFonts.mockReturnValue(pending.promise);
     openAndPressLoad();
@@ -91,7 +91,7 @@ describe('FontBrowser local font loading keeps keyboard focus', () => {
       await pending.promise;
     });
 
-    const retry = screen.getByRole('button', { name: 'Retry' });
+    const retry = screen.getByRole('button', { name: 'Try Again' });
     expect(retry.getAttribute('aria-disabled')).toBeNull();
     expect(globalThis.document.activeElement).toBe(retry);
   });

@@ -4,10 +4,12 @@ import {
   batchExportBaseName,
   decollideExportStems,
   exportNameKey,
+  reserveExportFileName,
   sanitizeBatchExportStem,
   type BatchExportPlanEntry,
   type NamedExportSubject,
 } from './batchExportNames';
+import type { ExportDirectoryWrittenNames, ExportWrittenNames } from './exportRecord/exportChanged';
 import {
   nameTemplateUsesToken,
   parseFolderTemplate,
@@ -361,8 +363,11 @@ function planFolderedBatchExportNames(
   for (const subject of namingContext ?? []) groups.get(exportNameKey(folderOf(subject)))?.context.push(subject);
   const byId = new Map<string, string>();
   for (const { folder, subjects: members, context } of groups.values()) {
+    const folderOptions = options?.lastWrittenNames
+      ? { ...options, recordFolder: options.recordFolder ? `${options.recordFolder}/${folder}` : folder }
+      : options;
     const names = planConfiguredBatchExportNames(
-      members, projectName, flat, undefined, namingContext ? context : undefined, tokenValues, options,
+      members, projectName, flat, undefined, namingContext ? context : undefined, tokenValues, folderOptions,
     );
     for (const entry of names) byId.set(entry.id, `${folder}/${entry.fileName}`);
   }
@@ -463,6 +468,284 @@ function sameOutputSize(left: BatchExportSettings, right: BatchExportSettings): 
 export interface BatchExportNamePlanOptions {
   /** Keep each photo's catalogue sequence number and pad width (used for Export Changed). */
   readonly preserveCatalogueSequence?: boolean;
+  /**
+   * Last written file names from the project's export record, grouped by normalized directory path
+   * (used on Export Changed so previously exported photos keep their exact file names even when an earlier
+   * export left photos out or the sort order changed, and unexported photos never collide with another photo's file).
+   */
+  readonly lastWrittenNames?: ExportWrittenNames;
+  /** Preset folder prefix (`Large`, `Thumb`, …) for matching per-size entries in `lastWrittenNames`. */
+  readonly recordFolder?: string;
+}
+
+interface RecordedNameMatch {
+  readonly seq?: number;
+  readonly seqDigits?: number;
+}
+
+const COLLISION_SUFFIX_RE = /^(.*) \(([0-9]+)\)$/u;
+const DIGITS_ONLY_RE = /^[0-9]+$/u;
+const TRAILING_SEQ_RE = /_([0-9]+)$/u;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+function matchRecordedTemplate(
+  coreStem: string,
+  parts: readonly NameTemplatePart[],
+  subject: NamedExportSubject,
+  projectName: string,
+  values: BatchExportNameTokenValues | undefined,
+): RecordedNameMatch | null {
+  const size = values?.outputSizes?.get(subject.id);
+  if (templateUsesSize(parts) && !size) return null;
+  const look = knownLook(values);
+  if (nameTemplateUsesToken(parts, 'look') && look === undefined) return null;
+  const haystack = exportNameKey([
+    ...parts.flatMap(part => part.kind === 'text' ? [part.text] : []),
+    subject.title,
+    subject.product?.sku ?? '',
+    subject.product?.handle ?? '',
+    projectName,
+    look ?? '',
+  ].join(' '));
+  let seqMarker = 'zxqseq0';
+  while (haystack.includes(seqMarker)) seqMarker += 'x';
+  let posMarker = 'zxqpos0';
+  while (haystack.includes(posMarker)) posMarker += 'x';
+  const rendered = parts.map(part => {
+    if (part.kind === 'text') return part.text;
+    switch (part.token) {
+      case 'title': return batchExportBaseName(subject.title);
+      case 'sku': return skuOrTitleStem(subject);
+      case 'project': return batchExportBaseName(projectName);
+      case 'seq': return seqMarker;
+      case 'position': return posMarker;
+      case 'look': return look ?? '';
+      case 'width': return size ? String(size.width) : '';
+      case 'height': return size ? String(size.height) : '';
+    }
+  }).join('');
+  const skeleton = exportNameKey(escapeWindowsReservedStem(sanitizeBatchExportStem(rendered)) || 'document');
+  const pattern = escapeRegExp(skeleton).replaceAll(seqMarker, '([0-9]+)').replaceAll(posMarker, '[0-9]+');
+  const match = new RegExp(`^${pattern}$`, 'u').exec(exportNameKey(coreStem));
+  if (!match) return null;
+  if (!nameTemplateUsesToken(parts, 'seq')) return {};
+  const digits = match[1];
+  if (!digits) return null;
+  for (let index = 2; index < match.length; index += 1) {
+    if (match[index] !== digits) return null;
+  }
+  return { seq: Number(digits), seqDigits: digits.length };
+}
+
+function matchRecordedName(
+  fileName: string,
+  subject: NamedExportSubject,
+  projectName: string,
+  settings: BatchExportSettings,
+  parts: readonly NameTemplatePart[] | null,
+  suffixPart: string,
+  extension: string,
+  values: BatchExportNameTokenValues | undefined,
+): RecordedNameMatch | null {
+  if (!exportNameKey(fileName).endsWith(exportNameKey(extension))) return null;
+  const rawStem = fileName.slice(0, fileName.length - extension.length);
+  const candidates = [rawStem];
+  const collision = COLLISION_SUFFIX_RE.exec(rawStem);
+  if (collision) candidates.push(collision[1]!);
+  const normSuffix = exportNameKey(suffixPart);
+  for (const candidate of candidates) {
+    let coreStem = candidate;
+    if (suffixPart) {
+      if (!exportNameKey(candidate).endsWith(normSuffix)) continue;
+      coreStem = candidate.slice(0, candidate.length - suffixPart.length);
+    }
+    const normCore = exportNameKey(coreStem);
+    switch (settings.namingPattern) {
+      case 'project-seq': {
+        const prefix = exportNameKey(`${batchExportBaseName(projectName)}_`);
+        if (normCore.startsWith(prefix)) {
+          const digits = normCore.slice(prefix.length);
+          if (DIGITS_ONLY_RE.test(digits)) return { seq: Number(digits), seqDigits: digits.length };
+        }
+        break;
+      }
+      case 'prefix-seq': {
+        const safePrefix = batchExportBaseName(settings.customPrefix || DEFAULT_BATCH_EXPORT_SETTINGS.customPrefix);
+        const prefix = exportNameKey(`${safePrefix}_`);
+        if (normCore.startsWith(prefix)) {
+          const digits = normCore.slice(prefix.length);
+          if (DIGITS_ONLY_RE.test(digits)) return { seq: Number(digits), seqDigits: digits.length };
+        }
+        break;
+      }
+      case 'title-seq': {
+        const prefix = exportNameKey(`${batchExportBaseName(subject.title)}_`);
+        if (normCore.startsWith(prefix)) {
+          const digits = normCore.slice(prefix.length);
+          if (DIGITS_ONLY_RE.test(digits)) return { seq: Number(digits), seqDigits: digits.length };
+        }
+        break;
+      }
+      case 'title':
+        if (normCore === exportNameKey(batchExportBaseName(subject.title))) return {};
+        break;
+      case 'prefix-title': {
+        const safePrefix = batchExportBaseName(settings.customPrefix || DEFAULT_BATCH_EXPORT_SETTINGS.customPrefix);
+        if (normCore === exportNameKey(`${safePrefix}_${batchExportBaseName(subject.title)}`)) return {};
+        break;
+      }
+      case 'sku': {
+        const base = exportNameKey(skuOrTitleStem(subject));
+        if (normCore === base || (normCore.startsWith(`${base}_`) && DIGITS_ONLY_RE.test(normCore.slice(base.length + 1)))) {
+          return {};
+        }
+        break;
+      }
+      case 'template': {
+        if (!parts) break;
+        const matched = matchRecordedTemplate(coreStem, parts, subject, projectName, values);
+        if (matched) return matched;
+        break;
+      }
+    }
+  }
+  return null;
+}
+
+function extractTitleSeqNumber(fileName: string, suffixPart: string, extension: string): RecordedNameMatch | null {
+  if (!exportNameKey(fileName).endsWith(exportNameKey(extension))) return null;
+  let stem = fileName.slice(0, fileName.length - extension.length);
+  const collision = COLLISION_SUFFIX_RE.exec(stem);
+  if (collision) stem = collision[1]!;
+  if (suffixPart) {
+    if (!exportNameKey(stem).endsWith(exportNameKey(suffixPart))) return null;
+    stem = stem.slice(0, stem.length - suffixPart.length);
+  }
+  const match = TRAILING_SEQ_RE.exec(stem);
+  return match ? { seq: Number(match[1]!), seqDigits: match[1]!.length } : null;
+}
+
+function planWithLastWrittenNames(
+  dirRecord: ExportDirectoryWrittenNames,
+  subjects: readonly NamedExportSubject[],
+  projectName: string,
+  settings: BatchExportSettings,
+  parts: readonly NameTemplatePart[] | null,
+  suffixPart: string,
+  extension: string,
+  namingContext: readonly NamedExportSubject[] | undefined,
+  tokenValues: BatchExportNameTokenValues | undefined,
+  options: BatchExportNamePlanOptions,
+): BatchExportPlanEntry[] {
+  const assigned = new Map<string, string>();
+  const usedKeys = new Set<string>();
+  for (const subject of subjects) {
+    const recorded = dirRecord.byPhoto.get(subject.id);
+    if (!recorded) continue;
+    for (const fileName of recorded) {
+      const key = exportNameKey(fileName);
+      // A name another photo also wrote may hold that photo's file (see `sharedNames`), so it is never reused.
+      if (dirRecord.latestOwnerByName.get(key) !== subject.id || dirRecord.sharedNames.has(key) || usedKeys.has(key)) continue;
+      if (matchRecordedName(fileName, subject, projectName, settings, parts, suffixPart, extension, tokenValues)) {
+        assigned.set(subject.id, fileName);
+        usedKeys.add(key);
+        break;
+      }
+    }
+  }
+  if (assigned.size === subjects.length) {
+    return subjects.map(({ id, title }) => ({ id, title, fileName: assigned.get(id)! }));
+  }
+
+  const isOccupiedByOther = (key: string, subjectId: string): boolean => {
+    const owner = dirRecord.latestOwnerByName.get(key);
+    return owner !== undefined && (owner !== subjectId || dirRecord.sharedNames.has(key));
+  };
+  const isSequencePattern = settings.namingPattern === 'project-seq'
+    || settings.namingPattern === 'title-seq'
+    || settings.namingPattern === 'prefix-seq'
+    || (parts !== null && nameTemplateUsesToken(parts, 'seq'));
+
+  if (isSequencePattern) {
+    const knownSubjects = new Map<string, NamedExportSubject>();
+    for (const subject of namingContext ?? []) knownSubjects.set(subject.id, subject);
+    for (const subject of subjects) knownSubjects.set(subject.id, subject);
+    let maxSeq = 0;
+    let maxDigits = 0;
+    for (const [photoId, fileNames] of dirRecord.byPhoto) {
+      const known = knownSubjects.get(photoId);
+      for (const fileName of fileNames) {
+        let matched: RecordedNameMatch | null = null;
+        if (settings.namingPattern === 'project-seq' || settings.namingPattern === 'prefix-seq') {
+          matched = matchRecordedName(fileName, { id: photoId, title: '' }, projectName, settings, parts, suffixPart, extension, tokenValues);
+        } else if (known) {
+          matched = matchRecordedName(fileName, known, projectName, settings, parts, suffixPart, extension, tokenValues);
+        } else if (settings.namingPattern === 'title-seq') {
+          matched = extractTitleSeqNumber(fileName, suffixPart, extension);
+        }
+        if (matched?.seq !== undefined && Number.isSafeInteger(matched.seq)) {
+          if (matched.seq > maxSeq) maxSeq = matched.seq;
+          if ((matched.seqDigits ?? 0) > maxDigits) maxDigits = matched.seqDigits ?? 0;
+        }
+      }
+    }
+    if (maxSeq > 0) {
+      const unreusedCount = subjects.length - assigned.size;
+      const catalogue = namingContext ? catalogueNamingSubjects(subjects, namingContext) : subjects;
+      const padWidth = Math.max(3, String(catalogue.length).length, maxDigits, String(maxSeq + unreusedCount).length);
+      const positions = parts && nameTemplateUsesToken(parts, 'position')
+        ? (namingContext ? catalogueSkuPositions(subjects, namingContext) : skuGroupPositions(subjects))
+        : null;
+      let nextSeq = maxSeq + 1;
+      for (const [index, subject] of subjects.entries()) {
+        if (assigned.has(subject.id)) continue;
+        for (; ; nextSeq += 1) {
+          const stem = (parts
+            ? templateStem(parts, subject, projectName, nextSeq, padWidth, tokenValues, positions?.[index])
+            : buildStem(subject.title, projectName, String(nextSeq).padStart(padWidth, '0'), settings)) + suffixPart;
+          const candidate = `${stem || 'document'}${extension}`;
+          const key = exportNameKey(candidate);
+          if (!usedKeys.has(key) && !isOccupiedByOther(key, subject.id)) {
+            assigned.set(subject.id, candidate);
+            usedKeys.add(key);
+            nextSeq += 1;
+            break;
+          }
+        }
+      }
+      return subjects.map(({ id, title }) => ({ id, title, fileName: assigned.get(id)! }));
+    }
+  }
+
+  const fallbackOptions = options.preserveCatalogueSequence ? { preserveCatalogueSequence: true } as const : undefined;
+  const fallback = planConfiguredBatchExportNames(
+    subjects, projectName, settings, undefined, namingContext, tokenValues, fallbackOptions,
+  );
+  const fallbackById = new Map(fallback.map(entry => [entry.id, entry.fileName]));
+  for (const subject of subjects) {
+    if (assigned.has(subject.id)) continue;
+    const planned = fallbackById.get(subject.id)!;
+    const key = exportNameKey(planned);
+    if (!usedKeys.has(key) && !isOccupiedByOther(key, subject.id)) {
+      assigned.set(subject.id, planned);
+      usedKeys.add(key);
+    } else {
+      const blocked = new Set(usedKeys);
+      for (const nameKey of dirRecord.latestOwnerByName.keys()) {
+        if (isOccupiedByOther(nameKey, subject.id)) blocked.add(nameKey);
+      }
+      const dot = planned.lastIndexOf('.');
+      const stem = dot >= 0 ? planned.slice(0, dot) : planned;
+      const ext = dot >= 0 ? planned.slice(dot) : '';
+      const unique = reserveExportFileName(stem, ext, blocked);
+      assigned.set(subject.id, unique);
+      usedKeys.add(exportNameKey(unique));
+    }
+  }
+  return subjects.map(({ id, title }) => ({ id, title, fileName: assigned.get(id)! }));
 }
 
 export function planConfiguredBatchExportNames(
@@ -494,6 +777,17 @@ export function planConfiguredBatchExportNames(
   }
   const folderParts = folderTemplateParts(settings);
   if (folderParts) return planFolderedBatchExportNames(folderParts, subjects, projectName, settings, namingContext, tokenValues, options);
+  const extension = `.${exportExtension(settings.format)}`;
+  const suffixPart = suffix ? `_${suffix}` : '';
+  if (options?.lastWrittenNames && options.lastWrittenNames.size > 0) {
+    const dirKey = options.recordFolder ? exportNameKey(options.recordFolder) : '';
+    const dirRecord = options.lastWrittenNames.get(dirKey);
+    if (dirRecord && dirRecord.byPhoto.size > 0) {
+      return planWithLastWrittenNames(
+        dirRecord, subjects, projectName, settings, parts, suffixPart, extension, namingContext, tokenValues, options,
+      );
+    }
+  }
   const { namingPattern } = settings;
   // A template without {seq} names each photo the same whatever is selected, like the title patterns.
   // With preserveCatalogueSequence (Export Changed), sequence patterns and {seq} templates also project through
@@ -508,8 +802,6 @@ export function planConfiguredBatchExportNames(
     const namesById = new Map(catalogueNames.map(entry => [entry.id, entry.fileName]));
     return subjects.map(({ id, title }) => ({ id, title, fileName: namesById.get(id)! }));
   }
-  const extension = `.${exportExtension(settings.format)}`;
-  const suffixPart = suffix ? `_${suffix}` : '';
   if (settings.namingPattern === 'sku') {
     return planSkuBatchExportNames(subjects, suffixPart + extension);
   }

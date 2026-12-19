@@ -215,3 +215,24 @@ describe('the photos left alone as a look filter', () => {
     expect(projectPhotoHitNeedsReset(refs, narrowed, 'a', states)).toBe(true);
   });
 });
+
+describe('changed-since-export photo filter', () => {
+  const refs = [ref('a', { flag: 'pick' }), ref('b'), ref('c', { flag: 'pick' }), ref('d')];
+  const states = new Map<string, ProjectPhotoResolvedLookState>([['a', 'kept'], ['b', 'needs-check']]);
+
+  it('filters to the supplied changed ID set and shows 0 photos when empty or absent', () => {
+    const changed = query({ lookState: 'changed-since-export' });
+    expect(filterProjectPhotos(refs, changed, states, new Set(['a']), new Set(['b', 'd'])).map(item => item.id)).toEqual(['b', 'd']);
+    expect(filterProjectPhotos(refs, changed, states, new Set(['a']), new Set())).toEqual([]);
+    expect(filterProjectPhotos(refs, changed, states, new Set(['a']))).toEqual([]);
+    expect(projectPhotoQueryActive(changed)).toBe(true);
+    expect(projectPhotoFilterSummary(changed)).toBe('Changed since last export');
+  });
+
+  it('asks for a reset when a search hit is not among the changed photos', () => {
+    const narrowed = query({ lookState: 'changed-since-export' });
+    expect(projectPhotoHitNeedsReset(refs, narrowed, 'b', states, undefined, new Set(['b']))).toBe(false);
+    expect(projectPhotoHitNeedsReset(refs, narrowed, 'a', states, undefined, new Set(['b']))).toBe(true);
+    expect(projectPhotoHitNeedsReset(refs, narrowed, 'b', states)).toBe(true);
+  });
+});

@@ -1415,3 +1415,67 @@ it('defaults the next run to the photos a saved Teach step was for, with the wid
   expect(on(radios[0]!)).toBe(true);
   expect(radios.map(radio => radio.textContent)).toContain(COPY.runProject(5));
 });
+
+it('shows loading and already-covered status on Saved Looks rows when opened for new photos', async () => {
+  const { project: base, ids, method, version, proof } = await catalogue();
+  const arrivals = ids.slice(3);
+  const project = withArrivals(base, 'other-look', arrivals);
+  const secondVersion = {
+    ...version,
+    methodId: 'second-look',
+    definition: { ...version.definition, name: 'Second Look' },
+  };
+  const secondMethod = {
+    methodId: secondVersion.methodId,
+    name: 'Second Look',
+    versions: [{ version: secondVersion, proof, stale: false }],
+  };
+  ports.saved.mockResolvedValue({ methods: [method, secondMethod] });
+  ports.coverage.mockReturnValue(null);
+
+  const view = mount({ project, selectedIds: [], newPhotos: { photoIds: arrivals } });
+  await screen.findByText(method.name);
+  await screen.findByText(secondMethod.name);
+
+  // While coverage is still loading, each Look row explains why no Apply button is shown yet.
+  expect(screen.getAllByText(COPY.checkingLookCoverage)).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: COPY.applyNew(arrivals.length) })).toBeNull();
+
+  // Once coverage resolves, covering Looks explain that they already cover the new photos.
+  ports.coverage.mockReturnValue(new Map([
+    [method.methodId, { kept: 5, total: 5, prepared: 0, newPhotoIds: [] }],
+    [secondMethod.methodId, { kept: 3, total: 5, prepared: 0, newPhotoIds: arrivals }],
+  ]));
+  view.rerender(<TooltipProvider><ProjectMethodsDialog actions={null} newPhotos={{ photoIds: arrivals }} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+
+  const firstRow = document.querySelector<HTMLElement>(`[data-project-method-saved="${method.methodId}"]`)!;
+  const secondRow = document.querySelector<HTMLElement>(`[data-project-method-saved="${secondMethod.methodId}"]`)!;
+  expect(within(firstRow).getByText(COPY.alreadyCoversNewPhotos)).toBeTruthy();
+  expect(within(firstRow).queryByRole('button', { name: COPY.applyNew(arrivals.length) })).toBeNull();
+  expect(within(secondRow).getByRole('button', { name: COPY.applyNew(arrivals.length) })).toBeTruthy();
+});
+
+it('does not auto-pick the new-photos scope when every uncovered arrival is left alone', async () => {
+  const { project: base, ids, method } = await catalogue();
+  const arrivalId = ids[4]!;
+  const project = withArrivals(base, method.methodId, [arrivalId]);
+  ports.coverage.mockReturnValue(null);
+
+  const leftAlone = { lookId: method.methodId, ids: new Set([arrivalId]) };
+  const view = mount({ project, selectedIds: [], leftAlone });
+  fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
+  await screen.findByText(COPY.runProjectLeavingAlone(4, 1));
+
+  // Coverage resolves while the only uncovered arrival is left alone: pendingAutoNewScope must not switch to 'new'.
+  ports.coverage.mockReturnValue(new Map([[method.methodId, { kept: 4, total: 5, prepared: 0, newPhotoIds: [arrivalId] }]]));
+  view.rerender(<TooltipProvider><ProjectMethodsDialog actions={null} leftAlone={leftAlone} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  expect(screen.getByText(COPY.runProjectLeavingAlone(4, 1))).toBeTruthy();
+
+  // If the left-alone set later clears on this view, scope stays on project instead of flipping to a stale 'new' choice.
+  view.rerender(<TooltipProvider><ProjectMethodsDialog actions={null} leftAlone={{ lookId: method.methodId, ids: new Set() }} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  const radios = screen.getAllByRole<HTMLInputElement>('radio');
+  const projectOption = radios.find(radio => radio.textContent === COPY.runProject(5))!;
+  const newOption = radios.find(radio => radio.textContent === COPY.runNew(1))!;
+  expect(on(projectOption)).toBe(true);
+  expect(on(newOption)).toBe(false);
+});

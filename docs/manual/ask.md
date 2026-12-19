@@ -20,7 +20,7 @@ changing the current layout.
 
 Click **Ask** in the editor's top bar or the Project Hub, choose **Window → Panels → Ask…**,
 or find **Ask** in **Search Commands** (`Cmd/Ctrl+K`). You can write your request before opening a
-photo; **Open Photo…** and **Create Document** let you choose what to work on without losing your words.
+photo; **Open File…** and **Create Document** let you choose what to work on without losing your words.
 
 On desktop, Ask sits beside the photo. At widths of at least 1280 px, it can share the row with
 the editor panels if at least 560 px remains for the canvas. Its shared-row width starts at

@@ -3,7 +3,7 @@ import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 export const RECENTS_SECTION_COPY = {
   emptyTitle: 'No recent files yet',
   emptyDescription: 'Files you open, save or export appear here.',
-  startAction: 'Open a Photo',
+  startAction: 'Open File…',
   activityHeading: 'Recent activity',
   /** Read per use: on desktop, drop the browser file-picker explanation. */
   get activityDescription(): string | null {

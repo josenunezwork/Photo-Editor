@@ -274,7 +274,7 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
               >
                 {discovery.status === 'loading'
                   ? 'Loading local fonts…'
-                  : discovery.status === 'idle' ? 'Load local fonts' : 'Retry'}
+                  : discovery.status === 'idle' ? 'Load local fonts' : 'Try Again'}
               </button>
             ) : null}
           </div>

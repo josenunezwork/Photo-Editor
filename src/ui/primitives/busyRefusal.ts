@@ -13,7 +13,7 @@ import type { MouseEvent, MouseEventHandler } from 'react';
  * UI-contract rule 18 (`scripts/check-ui-contract.ts`) holds the tree to this.
  * A leaf on purpose: type imports only, so a boot chunk can take it for free.
  */
-export const BUSY_REFUSED_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
+export const BUSY_REFUSED_CLASS = 'aria-disabled:cursor-default aria-disabled:bg-[var(--button-disabled-fill)] aria-disabled:text-[var(--button-disabled-text)] aria-disabled:border-transparent aria-disabled:opacity-100 aria-disabled:shadow-none aria-disabled:hover:bg-[var(--button-disabled-fill)] aria-disabled:hover:text-[var(--button-disabled-text)]';
 
 export interface BusyRefusalProps<T extends Element> {
   'aria-disabled': 'true' | undefined;

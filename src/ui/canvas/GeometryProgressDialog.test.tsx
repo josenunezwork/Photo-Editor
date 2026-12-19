@@ -106,7 +106,7 @@ describe('geometry progress outside isolated editor chrome', () => {
 
     const button = screen.getByRole('button', { name: cancelBusyWorkLabel(label) });
     expect(document.activeElement).toBe(button);
-    expect(button.className).toContain('text-[12px]');
+    expect(button.className).toContain('text-[13px]');
     expect(button.className).not.toContain('text-[11px]');
     unmount();
   });

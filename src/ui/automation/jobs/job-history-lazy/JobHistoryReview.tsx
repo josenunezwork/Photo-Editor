@@ -38,9 +38,9 @@ export function JobHistoryReview({ owner, liveUpdatedAt, onRestoreFocus }: JobHi
 
   return <Dialog.Root open onOpenChange={(open) => { if (!open) owner.close(); }}>
     <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55" />
+      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
       <Dialog.Content
-        className="fixed inset-0 z-50 flex max-h-[100dvh] flex-col overflow-hidden border border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[calc(100dvh-48px)] sm:w-[min(800px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
+        className="fixed inset-0 z-50 flex max-h-[100dvh] flex-col overflow-hidden bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[calc(100dvh-48px)] sm:w-[min(800px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-dialog"
         data-gimpshop-focus-layer="true"
         data-automation-workspace-host="true"
         data-automation-job-history="true"
@@ -49,8 +49,8 @@ export function JobHistoryReview({ owner, liveUpdatedAt, onRestoreFocus }: JobHi
         onCloseAutoFocus={(event) => { event.preventDefault(); onRestoreFocus(); }}
         onEscapeKeyDown={(event) => { if (event.isComposing || event.keyCode === 229) event.preventDefault(); }}
       >
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-panel-raised px-4 py-2">
-          <Dialog.Title className="text-[14px] font-medium">{copy.title}</Dialog.Title>
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline bg-elevated px-4 py-3">
+          <Dialog.Title className="text-[15px] font-semibold leading-5">{copy.title}</Dialog.Title>
           <Dialog.Close asChild><button aria-label={copy.close} className={CONTROL_CLASS} type="button"><X aria-hidden="true" className="h-4 w-4" /></button></Dialog.Close>
         </header>
         <div className="min-h-0 space-y-3 overflow-y-auto p-4 text-[12px]">
@@ -85,8 +85,8 @@ export function JobHistoryReview({ owner, liveUpdatedAt, onRestoreFocus }: JobHi
             {omitted > 0 ? <p className="rounded border border-warn-border p-3 text-primary">{jobHistoryOmitted(omitted, section === 'attempts' ? 'attempt' : section === 'phases' ? 'phase' : 'event')}</p> : null}
             {hasCapture ? <>
               <p aria-live="polite" className="text-secondary">{jobHistoryPage(page.page, page.pages, rows.length)}</p>
-              {rows.length === 0 ? <p className="rounded border border-dashed border-border p-3 text-secondary">{section === 'attempts' ? copy.noAttempts : section === 'phases' ? copy.noPhases : copy.noEvents}</p>
-                : <ol className="space-y-2">{page.rows.map((row, index) => <li className="space-y-2 rounded border border-border p-3" key={`${section}:${page.page}:${index}`}>
+              {rows.length === 0 ? <p className="rounded-floating border border-dashed border-hairline p-3 text-secondary">{section === 'attempts' ? copy.noAttempts : section === 'phases' ? copy.noPhases : copy.noEvents}</p>
+                : <ol className="space-y-2">{page.rows.map((row, index) => <li className="space-y-2 rounded-floating border border-hairline p-3" key={`${section}:${page.page}:${index}`}>
                   {'sequence' in row ? <>
                     <div className="flex flex-wrap justify-between gap-2"><h3 className="font-medium">{jobHistoryEvent(row.sequence)}</h3><span>{jobHistoryEventLabel(row.type)}</span></div>
                     <p className="text-secondary">{jobHistoryTime(row.createdAt)}</p>
@@ -108,7 +108,7 @@ export function JobHistoryReview({ owner, liveUpdatedAt, onRestoreFocus }: JobHi
             </> : null}
           </section>
         </div>
-        <footer className="flex shrink-0 justify-end border-t border-border bg-panel-raised p-3">
+        <footer className="flex shrink-0 justify-end border-t border-hairline bg-dialog-footer px-4 py-3">
           <Dialog.Close asChild><button className={CONTROL_CLASS} type="button">{copy.returnToJobs}</button></Dialog.Close>
         </footer>
       </Dialog.Content>

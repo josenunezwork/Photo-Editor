@@ -109,8 +109,8 @@ export function LayerMaskReviewDialogHost() {
   };
   return <DialogPrimitive.Root open={true} onOpenChange={(open) => { if (!open) close(); }}>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55" />
-      <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(480px,calc(100vw-24px))]', className: 'max-h-[min(320px,calc(100vh-24px))]' })}
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+      <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(480px,calc(100vw-24px))]', className: 'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out' })}
         data-gimpshop-focus-layer="true"
         data-layer-mask-review="true"
         ref={(node) => bindLayerMaskReviewContent(review.visit, node)}

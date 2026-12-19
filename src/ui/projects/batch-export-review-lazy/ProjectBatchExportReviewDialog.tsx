@@ -52,6 +52,7 @@ import {
   parseNameTemplate,
   type NameTemplateToken,
 } from '@/lib/library/batchExportNameTemplate';
+import type { ExportWrittenNames } from '@/lib/library/exportRecord/exportChanged';
 import {
   batchExportFolderTemplateGap,
   batchExportTemplateValueGap,
@@ -492,6 +493,8 @@ export interface BatchExportReviewRequest {
   readonly initialSettings?: BatchExportSettings;
   readonly lookName?: string;
   readonly resume?: BatchExportResume;
+  /** Each photo's last written file names from the export record, reused per size on Export Changed. */
+  readonly lastExportedNames?: ExportWrittenNames;
 }
 
 export interface ProjectBatchExportReviewDialogProps extends BatchExportReviewRequest {
@@ -523,6 +526,7 @@ export function ProjectBatchExportReviewDialog({
   initialSettings,
   lookName,
   resume,
+  lastExportedNames,
   onConfirm,
   onCancel,
 }: ProjectBatchExportReviewDialogProps) {
@@ -771,8 +775,10 @@ export function ProjectBatchExportReviewDialog({
   const preserveCatalogueSequence = activeScope?.id === 'changed';
   const effectiveNamingUniverse = namingUniverse ?? (preserveCatalogueSequence ? scopeOptions?.find(option => option.id === 'all')?.documents : undefined);
   const namePlanOptions = useMemo(
-    () => preserveCatalogueSequence ? { preserveCatalogueSequence: true } as const : undefined,
-    [preserveCatalogueSequence],
+    () => preserveCatalogueSequence
+      ? { preserveCatalogueSequence: true as const, ...(lastExportedNames?.size ? { lastWrittenNames: lastExportedNames } : {}) }
+      : undefined,
+    [lastExportedNames, preserveCatalogueSequence],
   );
   // Each ticked preset is planned as if it were chosen in the preset row: its settings over the draft, the draft's
   // clash choice kept. A preset whose names cannot be made stops the export with the preset's name and the reason.
@@ -806,13 +812,16 @@ export function ProjectBatchExportReviewDialog({
       if (problem) return { runs: [], problem: COPY.presets.several.templateProblem(preset.name, problem) };
       // A resumed preset keeps the names it exported with, so finishing it fills the same files.
       const previous = resume?.presets?.find(recorded => recorded.id === preset.id) ?? resume;
+      const runPlanOptions = namePlanOptions
+        ? { ...namePlanOptions, ...(namePlanOptions.lastWrittenNames ? { recordFolder: folders[index]! } : {}) }
+        : undefined;
       runs.push({
         presetId: preset.id,
         presetName: preset.name,
         folderName: folders[index]!,
         settings: canChooseSource ? applied : { ...applied, sourceChoice: 'edited' },
-        names: namePlanOptions
-          ? planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, effectiveNamingUniverse, values, namePlanOptions)
+        names: runPlanOptions
+          ? planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, effectiveNamingUniverse, values, runPlanOptions)
           : values
             ? planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, effectiveNamingUniverse, values)
             : planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, effectiveNamingUniverse),

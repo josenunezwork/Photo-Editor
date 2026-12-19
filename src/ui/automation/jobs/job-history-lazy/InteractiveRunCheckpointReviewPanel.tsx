@@ -66,15 +66,15 @@ export function InteractiveRunCheckpointReview({
 
   return <Dialog.Root open={review !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55" />
+      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
       <Dialog.Content
-        className="fixed inset-0 z-50 flex max-h-[100dvh] flex-col overflow-hidden border border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[calc(100dvh-48px)] sm:w-[min(800px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
+        className="fixed inset-0 z-50 flex max-h-[100dvh] flex-col overflow-hidden bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[calc(100dvh-48px)] sm:w-[min(800px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-dialog"
         data-gimpshop-focus-layer="true"
         data-interactive-run-checkpoint-review="true"
         onCloseAutoFocus={(event) => { event.preventDefault(); onRestoreFocus(); }}
       >
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-panel-raised px-4 py-2">
-          <Dialog.Title className="text-[14px] font-medium">{copy.title}</Dialog.Title>
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline bg-elevated px-4 py-3">
+          <Dialog.Title className="text-[15px] font-semibold leading-5">{copy.title}</Dialog.Title>
           <Dialog.Close asChild><button aria-label={copy.close} className={CONTROL_CLASS} type="button"><X aria-hidden="true" className="h-4 w-4" /></button></Dialog.Close>
         </header>
         <div className="min-h-0 space-y-3 overflow-y-auto p-4 text-[12px]">
@@ -118,14 +118,14 @@ export function InteractiveRunCheckpointReview({
             </> : null}
           </section> : null}
           {snapshot ? <>
-            <section aria-label={copy.prerequisites} className="space-y-2 rounded border border-border p-3">
+            <section aria-label={copy.prerequisites} className="space-y-2 rounded-floating border border-hairline p-3">
               <h3 className="font-medium">{copy.prerequisites}</h3>
               <p className="leading-5 text-secondary">{interactiveRunCheckpointPrerequisites(snapshot)}</p>
               {snapshot.uncertainQuarantine ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-primary">{copy.quarantine}</p> : null}
               <p className="leading-5 text-secondary">{copy.noAuthority}</p>
             </section>
             <ul className="grid gap-2 sm:grid-cols-2">{interactiveRunCheckpointCounterSummary(snapshot).map((summary) =>
-              <li className="rounded border border-border bg-panel-raised p-2 tabular-nums text-primary" key={summary}>{summary}</li>)}</ul>
+              <li className="rounded-floating bg-control-fill p-2 tabular-nums text-primary" key={summary}>{summary}</li>)}</ul>
             <p className="leading-5 text-secondary">{copy.receiptNotice}</p>
             <section aria-label={copy.journal} className="space-y-3">
               <h3 className="font-medium">{copy.journal}</h3>
@@ -138,15 +138,15 @@ export function InteractiveRunCheckpointReview({
               </div>
               <p className="text-[11px] leading-4 text-secondary">{copy.filterHelp}</p>
               <p aria-live="polite" className="text-secondary">{interactiveRunCheckpointJournalSummary(rows.length, snapshot.journal.length)}</p>
-              {rows.length === 0 ? <p className="rounded border border-dashed border-border p-3 text-secondary">{needsReview ? copy.noReview : copy.noJournal}</p>
+              {rows.length === 0 ? <p className="rounded-floating border border-dashed border-hairline p-3 text-secondary">{needsReview ? copy.noReview : copy.noJournal}</p>
                 : <ol className="space-y-2">{rows.map((row) => <li
-                  className={`rounded border border-border p-3 ${interactiveRunCheckpointJournalNeedsReview(row) ? 'border-l-2 border-l-warn' : ''}`}
+                  className={`rounded-floating border border-hairline p-3 ${interactiveRunCheckpointJournalNeedsReview(row) ? 'border-l-2 border-l-warn' : ''}`}
                   key={row.sequence}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div><p className="font-medium">{interactiveRunCheckpointOperationLabel(row.operationCode)}</p>
                       <p className="mt-1 text-[11px] tabular-nums text-secondary">{interactiveRunCheckpointJournalPosition(row)}</p></div>
-                    <span className="rounded border border-border bg-panel-raised px-2 py-1 text-[11px] text-primary">{interactiveRunCheckpointOutcomeLabel(row)}</span>
+                    <span className="rounded bg-control-fill px-2 py-1 text-[11px] text-primary">{interactiveRunCheckpointOutcomeLabel(row)}</span>
                   </div>
                   <p className="mt-2 text-[11px] text-secondary">{interactiveRunCheckpointSettlementLabel(row)}</p>
                   <details className="mt-2 text-[11px] text-secondary">
@@ -163,7 +163,7 @@ export function InteractiveRunCheckpointReview({
             </section>
           </> : null}
         </div>
-        <footer className="flex shrink-0 justify-end border-t border-border bg-panel-raised p-3">
+        <footer className="flex shrink-0 justify-end border-t border-hairline bg-dialog-footer px-4 py-3">
           <Dialog.Close asChild><button className={CONTROL_CLASS} type="button">{copy.close}</button></Dialog.Close>
         </footer>
       </Dialog.Content>

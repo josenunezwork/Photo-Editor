@@ -262,7 +262,7 @@ const CULL_SHORTCUTS_LABEL = 'Keyboard shortcuts';
 const CULL_SHORTCUTS_TIP = 'Keyboard shortcuts (?)';
 const CULL_CLOSE_TIP = 'Close (Esc)';
 const CULL_ICON_BUTTON_CLASS =
-  'hover:bg-control-fill-hover aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10';
+  'hover:bg-control-fill-hover [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10';
 const CULL_TOGGLE_ACTIVE_CLASS =
   'bg-accent-surface-strong text-accent hover:bg-accent-surface-strong hover:text-accent';
 
@@ -1533,7 +1533,7 @@ export function CullMode() {
                   aria-disabled={headerControlsBlocked}
                   aria-label={`Rate ${star === 1 ? '1 star' : `${star.toString()} stars`}`}
                   aria-pressed={filled}
-                  className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-warn active:scale-95 aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                  className="btn btn-ghost focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-warn active:scale-95 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                   data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
                   data-cull-rating-star={star.toString()}
                   // Clicking the current rating clears it (matches the tile control);
@@ -1558,7 +1558,7 @@ export function CullMode() {
               aria-label="Flag as pick"
               aria-pressed={flag === 'pick'}
               className={
-                'focus-ring inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro active:scale-[.98] aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
+                'btn btn-ghost focus-ring inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro active:scale-[.98] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
                 (flag === 'pick'
                   ? 'bg-accent-surface-strong text-primary'
                   : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
@@ -1578,7 +1578,7 @@ export function CullMode() {
               aria-label="Flag as reject"
               aria-pressed={flag === 'reject'}
               className={
-                'focus-ring inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro active:scale-[.98] aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
+                'btn btn-ghost focus-ring inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro active:scale-[.98] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
                 (flag === 'reject'
                   ? 'bg-danger-surface-strong text-primary'
                   : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
@@ -1732,7 +1732,7 @@ export function CullMode() {
           <IconButton
             {...(persistenceFailure !== null ? { 'aria-describedby': 'cull-close-blocked' } : {})}
             aria-disabled={persistenceFailure !== null}
-            className="hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-[479px]:order-2 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+            className="hover:bg-control-fill-hover max-[479px]:order-2 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
             data-cull-close="true"
             label="Close cull mode"
             onClick={onClose}

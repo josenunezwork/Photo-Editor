@@ -134,7 +134,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
       <div className="grid gap-5">
         <BatchTreatmentJourney current="run" workflow="recipe" />
         <section
-          className="rounded border border-border bg-input p-4"
+          className="rounded-floating bg-control-fill p-4"
           aria-labelledby="automation-current-run-title"
         >
           <h2
