@@ -16,6 +16,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { askEarlierKeepNodes, readAskEarlierKeep } from '@/ui/automation/agentRun/creative/partner/host/askDocumentConversations';
 import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { resetRegionTileSpillStoreForTests } from '@/ui/canvas/pixelOps/regionTileSpillStore';
 
 import { useLayerMergeActions, type LayerMergeActionsPorts } from './useLayerMergeActions';
 
@@ -829,6 +830,277 @@ describe('useLayerMergeActions', () => {
         parentId: null,
         clipToBelow: false,
       });
+    });
+  });
+
+  describe('exact quality, async >4 MP readback, and spillable Undo for Flatten, Stamp, and Merge Down', () => {
+    function installMemoryOpfs() {
+      const files = new Map<string, Uint8Array>();
+      const directory = {
+        getDirectoryHandle: async () => directory,
+        getFileHandle: async (name: string, options?: { create?: boolean }) => {
+          if (!options?.create && !files.has(name)) {
+            throw new Error(`Missing OPFS file ${name}`);
+          }
+          let pending = new Uint8Array(0);
+          return {
+            createWritable: async () => ({
+              write: async (data: Uint8Array) => { pending = data.slice(); },
+              close: async () => { files.set(name, pending); },
+              abort: async () => {},
+            }),
+            getFile: async () => ({
+              arrayBuffer: async () => {
+                const stored = files.get(name);
+                if (!stored) throw new Error(`Missing OPFS file ${name}`);
+                return stored.buffer.slice(stored.byteOffset, stored.byteOffset + stored.byteLength);
+              },
+            }) as unknown as File,
+          };
+        },
+        removeEntry: async (name: string) => { files.delete(name); },
+      };
+      const originalStorage = Object.getOwnPropertyDescriptor(globalThis.navigator, 'storage');
+      Object.defineProperty(globalThis.navigator, 'storage', {
+        configurable: true,
+        value: { getDirectory: async () => directory },
+      });
+      resetRegionTileSpillStoreForTests();
+      return {
+        files,
+        restore: () => {
+          resetRegionTileSpillStoreForTests();
+          if (originalStorage) {
+            Object.defineProperty(globalThis.navigator, 'storage', originalStorage);
+          } else {
+            delete (globalThis.navigator as { storage?: unknown }).storage;
+          }
+        },
+      };
+    }
+
+    it.each(['flattenImage', 'stampVisible', 'mergeDown'] as const)(
+      'enables exactSpatialOps synchronously on small documents for %s',
+      (action) => {
+        const lower = createRasterLayer({ id: 'lower', name: 'Lower', width: 16, height: 8 });
+        const upper = createRasterLayer({ id: 'upper', name: 'Upper', width: 16, height: 8 });
+        const document = createDocument({
+          name: 'Small exact',
+          width: 16,
+          height: 8,
+          layers: [lower, upper],
+          activeLayerId: upper.id,
+        });
+        useEditorStore.getState().setDocument(document);
+
+        let exactActive = false;
+        const exactSeen: boolean[] = [];
+        const compositor = {
+          invalidate: vi.fn(),
+          withExactSpatialOps: vi.fn(<T,>(fn: () => T): T => {
+            exactActive = true;
+            try { return fn(); } finally { exactActive = false; }
+          }),
+          readCompositePixelsSrgb: vi.fn((target: EditorDocument) => {
+            exactSeen.push(exactActive);
+            return { width: target.width, height: target.height, data: new Uint8Array(target.width * target.height * 4).fill(77) };
+          }),
+          readCompositePixelsSrgbAsync: vi.fn(),
+          uploadPixelsToLayer: vi.fn(),
+        } as unknown as Compositor;
+        const deferHeavyWork = vi.fn(async (_label: string, work: () => void | Promise<void>) => { await work(); });
+
+        const { result } = renderHook(() => useLayerMergeActions(ports({
+          compositorRef: { current: compositor },
+          commitCompletedDocumentResourceCommand: useEditorStore.getState().commitCompletedDocumentResourceCommand,
+          deferHeavyWork,
+        })));
+
+        result.current[action]();
+
+        expect(deferHeavyWork).not.toHaveBeenCalled();
+        expect(compositor.readCompositePixelsSrgbAsync).not.toHaveBeenCalled();
+        expect(exactSeen).toEqual([true]);
+        expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      },
+    );
+
+    it.each(['flattenImage', 'stampVisible', 'mergeDown'] as const)(
+      'runs %s asynchronously through deferHeavyWork with exactSpatialOps on >4 MP documents',
+      async (action) => {
+        // 2500 x 2000 = 5,000,000 px (> 4,000,000 threshold).
+        const width = 2500;
+        const height = 2000;
+        const lower = createRasterLayer({ id: 'lower', name: 'Lower', width, height });
+        const upper = createRasterLayer({ id: 'upper', name: 'Upper', width, height });
+        const document = createDocument({
+          name: 'Big exact',
+          width,
+          height,
+          layers: [lower, upper],
+          activeLayerId: upper.id,
+        });
+        useEditorStore.getState().setDocument(document);
+
+        const payload = new Uint8Array([11, 22, 33, 255]);
+        const asyncCalls: Array<{ exactSpatialOps?: boolean; aborted: boolean }> = [];
+        const compositor = {
+          invalidate: vi.fn(),
+          isContextLost: () => false,
+          readCompositePixelsSrgb: vi.fn(),
+          readCompositePixelsSrgbAsync: vi.fn(async (
+            _target: EditorDocument,
+            signal?: AbortSignal,
+            options?: { readonly exactSpatialOps?: boolean },
+          ) => {
+            asyncCalls.push({ exactSpatialOps: options?.exactSpatialOps, aborted: signal?.aborted ?? false });
+            return { width, height, data: payload };
+          }),
+          uploadPixelsToLayer: vi.fn(),
+        } as unknown as Compositor;
+        const deferHeavyWork = vi.fn(async (_label: string, work: () => void | Promise<void>) => { await work(); });
+
+        const { result } = renderHook(() => useLayerMergeActions(ports({
+          compositorRef: { current: compositor },
+          commitCompletedDocumentResourceCommand: useEditorStore.getState().commitCompletedDocumentResourceCommand,
+          deferHeavyWork,
+        })));
+
+        result.current[action]();
+
+        await waitFor(() => expect(useEditorStore.getState().history.undoStack).toHaveLength(1));
+        expect(deferHeavyWork).toHaveBeenCalledOnce();
+        expect(compositor.readCompositePixelsSrgb).not.toHaveBeenCalled();
+        expect(asyncCalls).toEqual([{ exactSpatialOps: true, aborted: false }]);
+        expect(compositor.uploadPixelsToLayer).toHaveBeenCalledOnce();
+      },
+    );
+
+    it.each(['flattenImage', 'stampVisible', 'mergeDown'] as const)(
+      'aborts large-document %s cleanly without mutating the document when the document changes mid-readback',
+      async (action) => {
+        const width = 2500;
+        const height = 2000;
+        const lower = createRasterLayer({ id: 'lower', name: 'Lower', width, height });
+        const upper = createRasterLayer({ id: 'upper', name: 'Upper', width, height });
+        const document = createDocument({
+          name: 'Stale big',
+          width,
+          height,
+          layers: [lower, upper],
+          activeLayerId: upper.id,
+        });
+        useEditorStore.getState().setDocument(document);
+
+        let resolveRead: ((value: { width: number; height: number; data: Uint8Array } | null) => void) | null = null;
+        let sawAbort = false;
+        const compositor = {
+          invalidate: vi.fn(),
+          isContextLost: () => false,
+          readCompositePixelsSrgbAsync: vi.fn((_target: EditorDocument, signal?: AbortSignal) => new Promise<{ width: number; height: number; data: Uint8Array } | null>((resolve) => {
+            signal?.addEventListener('abort', () => { sawAbort = true; }, { once: true });
+            resolveRead = resolve;
+          })),
+          uploadPixelsToLayer: vi.fn(),
+        } as unknown as Compositor;
+        const deferHeavyWork = vi.fn(async (_label: string, work: () => void | Promise<void>) => { await work(); });
+
+        const { result } = renderHook(() => useLayerMergeActions(ports({
+          compositorRef: { current: compositor },
+          commitCompletedDocumentResourceCommand: useEditorStore.getState().commitCompletedDocumentResourceCommand,
+          deferHeavyWork,
+        })));
+
+        result.current[action]();
+        await waitFor(() => expect(resolveRead).not.toBeNull());
+
+        // Mutate document while async readback is in flight.
+        const replacement = createBlankDocument(16, 8, 'Replacement');
+        useEditorStore.getState().setDocument(replacement);
+        expect(sawAbort).toBe(true);
+
+        // Even if the readback resolves late with pixels, nothing uploads or commits.
+        resolveRead!({ width, height, data: new Uint8Array([1, 2, 3, 255]) });
+        await new Promise<void>((resolve) => setTimeout(resolve, 10));
+
+        expect(compositor.uploadPixelsToLayer).not.toHaveBeenCalled();
+        expect(useEditorStore.getState().document).toBe(replacement);
+        expect(useEditorStore.getState().history.undoStack).toEqual([]);
+      },
+    );
+
+    it('attaches a spillable CommandSpillController + disposeRetainedSnapshots that spills, hydrates on Redo, and releases on eviction', async () => {
+      const opfs = installMemoryOpfs();
+      try {
+        const lower = createRasterLayer({ id: 'lower', name: 'Lower', width: 16, height: 8 });
+        const upper = createRasterLayer({ id: 'upper', name: 'Upper', width: 16, height: 8 });
+        const document = createDocument({
+          name: 'Spillable',
+          width: 16,
+          height: 8,
+          layers: [lower, upper],
+          activeLayerId: upper.id,
+        });
+        useEditorStore.getState().setDocument(document);
+
+        const mergedBytes = new Uint8Array(16 * 8 * 4);
+        for (let i = 0; i < mergedBytes.length; i += 1) mergedBytes[i] = (i * 13) & 255;
+
+        const uploaded: Array<{ layerId: string; data: Uint8Array }> = [];
+        const compositor = {
+          invalidate: vi.fn(),
+          withExactSpatialOps: <T,>(fn: () => T) => fn(),
+          readCompositePixelsSrgb: vi.fn(() => ({ width: 16, height: 8, data: mergedBytes })),
+          uploadPixelsToLayer: vi.fn((layerId: string, _w: number, _h: number, data: Uint8Array) => {
+            uploaded.push({ layerId, data: data.slice() });
+          }),
+        } as unknown as Compositor;
+
+        const { result } = renderHook(() => useLayerMergeActions(ports({
+          compositorRef: { current: compositor },
+          commitCompletedDocumentResourceCommand: useEditorStore.getState().commitCompletedDocumentResourceCommand,
+        })));
+
+        result.current.flattenImage();
+
+        const command = useEditorStore.getState().history.undoStack.at(-1);
+        expect(command?.spill).toBeDefined();
+        expect(command?.dispose).toBeDefined();
+        const spill = command!.spill!;
+
+        expect(spill.canSpill()).toBe(true);
+        expect(spill.residentMemoryBytes()).toBe(mergedBytes.byteLength);
+        expect(spill.needsHydration()).toBe(false);
+
+        // Spill to OPFS: resident RAM drops to 0 and OPFS holds the persisted record.
+        expect(await spill.beginSpill()).toBe(true);
+        expect(spill.residentMemoryBytes()).toBe(0);
+        expect(spill.needsHydration()).toBe(true);
+        expect(opfs.files.size).toBe(1);
+
+        // Undo while spilled, then Redo: editorStore hydrates the spilled payload and uploads exact bytes.
+        useEditorStore.getState().undo();
+        await waitFor(() => expect(useEditorStore.getState().history.redoStack).toHaveLength(1));
+
+        // Re-spill to ensure Redo explicitly hydrates from OPFS.
+        expect(await spill.beginSpill()).toBe(true);
+        expect(spill.residentMemoryBytes()).toBe(0);
+        expect(spill.needsHydration()).toBe(true);
+
+        uploaded.length = 0;
+        useEditorStore.getState().redo();
+        await waitFor(() => expect(useEditorStore.getState().history.undoStack).toHaveLength(1));
+        expect(uploaded).toHaveLength(1);
+        expect(uploaded[0]!.data).toEqual(mergedBytes);
+
+        // Clearing history evicts the command, releases resident bytes, and deletes the OPFS spill record.
+        useEditorStore.getState().clearHistory();
+        expect(spill.residentMemoryBytes()).toBe(0);
+        expect(spill.canSpill()).toBe(false);
+        await waitFor(() => expect(opfs.files.size).toBe(0));
+      } finally {
+        opfs.restore();
+      }
     });
   });
 });
