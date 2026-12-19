@@ -19,9 +19,8 @@ else {
         const plan = await planCatalogueRelease(options);
         console.log(JSON.stringify(plan));
         const folders = 'folders' in plan ? ` in ${plan.folders.length} folder(s)` : '';
-        const skipped = plan.skippedPhotos ? `, ${plan.skippedPhotos} not read` : '';
-        console.error(`Dry run: ${plan.count} photos${folders}, frame ${plan.frame.width}x${plan.frame.height}, background ${plan.look.background}, margin ${plan.look.margin}, shadow ${plan.look.shadow}${plan.look.allowSmaller ? '' : ', smaller frames off'}${skipped} (exit ${plan.exitCode}).`);
-        process.exitCode = plan.exitCode;
+        const skipped = plan.skippedPhotos ? `, ${plan.skippedPhotos} not read (the real run exits 2 for these)` : '';
+        console.error(`Dry run: ${plan.count} photos${folders}, frame ${plan.frame.width}x${plan.frame.height}, background ${plan.look.background}, margin ${plan.look.margin}, shadow ${plan.look.shadow}${plan.look.allowSmaller ? '' : ', smaller frames off'}${skipped}.`);
       } else {
         if (options.recursive) {
           const result = await runCatalogueRelease({ ...options, recursive: true });

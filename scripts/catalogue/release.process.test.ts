@@ -30,7 +30,7 @@ it.concurrent('advertises the release command for --help and -h and exits one fo
   expect(invalid.stderr).toContain('Unknown, repeated or missing argument');
 }, 120_000);
 
-it.concurrent('dry-run prints frame and Look settings, summarises on stderr, and exits 2 when photos or subfolders are skipped', async () => {
+it.concurrent('dry-run prints frame and Look settings, summarises on stderr, and still exits 0 when photos or subfolders are skipped', async () => {
   await mkdir('.tmp', { recursive: true });
   const root = resolve(await mkdtemp('.tmp/release-dry-cli-'));
   try {
@@ -44,15 +44,16 @@ it.concurrent('dry-run prints frame and Look settings, summarises on stderr, and
     ]);
     expect(clean.code, why(clean)).toBe(0);
     expect(JSON.parse(clean.stdout)).toMatchObject({
-      dryRun: true, count: 1, skippedPhotos: 0, exitCode: 0,
+      dryRun: true, count: 1, skippedPhotos: 0,
       frame: { width: 2000, height: 2000 },
       look: { background: '#ffffff', margin: 0.075, shadow: 'keep', allowSmaller: true },
     });
     expect(clean.stderr).toContain('Dry run: 1 photos, frame 2000x2000');
 
-    expect(skipped.code, why(skipped)).toBe(2);
-    expect(JSON.parse(skipped.stdout)).toMatchObject({ dryRun: true, count: 1, skippedPhotos: 1, exitCode: 2 });
-    expect(skipped.stderr).toContain('1 not read');
+    // Exit codes are an interface: a dry run exits 0 as it always has; the summary says what the real run would do.
+    expect(skipped.code, why(skipped)).toBe(0);
+    expect(JSON.parse(skipped.stdout)).toMatchObject({ dryRun: true, count: 1, skippedPhotos: 1 });
+    expect(skipped.stderr).toContain('1 not read (the real run exits 2 for these)');
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 120_000);
 

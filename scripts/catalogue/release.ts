@@ -516,7 +516,7 @@ async function planReleaseFolder(options: ReleaseOptions, tree?: ReleaseFolder) 
   const skippedPhotos = run.skipped.filter(entry => entry.photo).length;
   // How many photos would be sent is known only after Method has run; the run prints it before the first call.
   return { schema: 'catalogue-release-plan-v1', dryRun: true, localOnly: !paid, providerRequests: 0, providerSpend: 0,
-    count: run.sources.length, skipped: run.skipped, skippedPhotos, exitCode: skippedPhotos ? 2 : 0,
+    count: run.sources.length, skipped: run.skipped, skippedPhotos,
     frame: run.frame, look: run.look, sourceBytes: bytes, resumesExistingRun: resumes,
     stages: paid ? ['prepare', 'method', 'paid-outline', 'method'] : ['prepare', 'method'],
     ...(await folderWorkers(options, run.input, run.sources)), report: join(run.out, 'report.json'),
@@ -653,7 +653,7 @@ async function planReleaseTree(options: ReleaseOptions) {
   const skippedPhotos = tree.skipped.filter(entry => entry.photo).length;
   const firstPlan = plans[0]!.plan;
   return { schema: 'catalogue-release-plan-v1', dryRun: true, recursive: true, localOnly: true, providerRequests: 0, providerSpend: 0,
-    count: plans.reduce((sum, { plan }) => sum + plan.count, 0), skipped: tree.skipped, skippedPhotos, exitCode: skippedPhotos ? 2 : 0,
+    count: plans.reduce((sum, { plan }) => sum + plan.count, 0), skipped: tree.skipped, skippedPhotos,
     frame: firstPlan.frame, look: firstPlan.look,
     sourceBytes: plans.reduce((sum, { plan }) => sum + plan.sourceBytes, 0), stages: ['prepare', 'method'],
     // Each folder is sized on its own originals; the tree's numbers are the most any one folder runs.
@@ -670,15 +670,9 @@ async function runReleaseTree(options: ReleaseOptions, ports: ReleaseDependencie
   for (let index = 0; index < tree.folders.length; index++) {
     const folder = tree.folders[index]!;
     console.error(`Folder [${index + 1}/${tree.folders.length}]: ${folder.folder || '.'} (${folder.count} photos)`);
-    let report: ReturnType<typeof combineReleaseReport>;
-    try {
-      let path = tree.out;
-      for (const part of folder.folder ? folder.folder.split('/') : []) await directory(path = join(path, part));
-      report = await runReleaseFolder(folderOptions(options, tree.input, tree.out, folder.folder), ports, folder);
-    } catch (error) {
-      report = combineReleaseReport([], [], message(error), folder.skipped);
-    }
-    results.push({ folder: folder.folder, report });
+    let path = tree.out;
+    for (const part of folder.folder ? folder.folder.split('/') : []) await directory(path = join(path, part));
+    results.push({ folder: folder.folder, report: await runReleaseFolder(folderOptions(options, tree.input, tree.out, folder.folder), ports, folder) });
   }
   const report = combineReleaseTree(results, tree.skipped);
   await atomic(tree.out, RELEASE_TREE_REPORT, report);
