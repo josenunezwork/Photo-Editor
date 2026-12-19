@@ -490,13 +490,13 @@ export function ProjectMethodLogoControl({
                 <FormRow label={COPY.logoSwatchesLabel}>
                   <div className="flex flex-wrap items-center gap-2" data-project-method-logo-swatches="true">
                     <figure className="grid gap-0.5">
-                      <span className="flex h-11 min-w-[112px] items-center justify-center rounded-lg bg-white p-1.5">
+                      <span className="flex h-11 min-w-[112px] items-center justify-center rounded bg-white p-1.5">
                         <RgbaView className="max-h-8 max-w-[136px] object-contain" label={COPY.logoSwatchAlt('white')} pixels={logoPixels} />
                       </span>
                       <figcaption className="text-[11px] text-secondary">{COPY.logoWhiteSwatch}</figcaption>
                     </figure>
                     <figure className="grid gap-0.5">
-                      <span className="flex h-11 min-w-[112px] items-center justify-center rounded-lg bg-black/90 p-1.5">
+                      <span className="flex h-11 min-w-[112px] items-center justify-center rounded bg-black/90 p-1.5">
                         <RgbaView className="max-h-8 max-w-[136px] object-contain" label={COPY.logoSwatchAlt('dark')} pixels={logoPixels} />
                       </span>
                       <figcaption className="text-[11px] text-secondary">{COPY.logoDarkSwatch}</figcaption>
@@ -568,7 +568,7 @@ export function ProjectMethodLogoControl({
               {framePreview ? (
                 <FormRow label={COPY.logoPreviewLabel}>
                   <figure className="grid content-start justify-items-start gap-1" data-project-method-logo-preview="true">
-                    <div className="flex h-[222px] w-[222px] items-center justify-center overflow-hidden rounded-lg bg-input">
+                    <div className="flex h-[222px] w-[222px] items-center justify-center overflow-hidden rounded bg-input">
                       <RgbaView
                         actual
                         className="block"

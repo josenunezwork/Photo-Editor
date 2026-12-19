@@ -48,7 +48,7 @@ type ProductFamilyReveal = (photoId: string, block?: ScrollLogicalPosition) => v
 
 const FAMILY_DRAG_MIME = 'application/x-gimpshop-family-photo';
 const MENU_ITEM_CLASS =
-  'focus-ring flex min-h-8 cursor-pointer select-none items-center rounded px-2 py-1.5 text-[12px] text-primary outline-none data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
+  'focus-ring flex min-h-8 cursor-pointer select-none items-center rounded px-2 py-1.5 text-[12px] text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 export interface ProjectProductFamiliesGridProps {
   readonly projectId: string;
@@ -728,7 +728,7 @@ export function ProjectProductFamiliesGrid({
               <button
                 aria-disabled={(saving && !working) || undefined}
                 aria-label={PROJECT_GRID_COPY.details(photo.title)}
-                className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                className="btn btn-ghost focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8"
                 data-product-family-menu={photo.id}
                 disabled={working}
                 tabIndex={accessoryTabIndex}
@@ -920,7 +920,7 @@ export function ProjectProductFamiliesGrid({
               <ProjectUndoButton
                 aria-label={refusedProjectControlName(COPY.undo, busyRefusal)}
                 busy={busyRefusal !== null}
-                className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                 data-product-family-undo="true"
                 onFocusLost={() => { if (undonePhotoIdRef.current) revealPhoto(undonePhotoIdRef.current); else onUndoFocusLost(); }}
                 onUndo={() => onUndo(undoable)}
@@ -955,7 +955,7 @@ export function ProjectProductFamiliesGrid({
               >
                 <button
                   aria-label={COPY.jumpToFamilyLabel(family.label)}
-                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center gap-1.5 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                   onClick={() => {
                     const row = rowRefs.current.get(family.id);
                     if (family.photos[0]) revealPhoto(family.photos[0].id);
@@ -1045,7 +1045,7 @@ export function ProjectProductFamiliesGrid({
                       <button
                         aria-disabled={busyRefusal !== null || undefined}
                         aria-label={refusedProjectControlName(COPY.groupFamilyAutomaticallyLabel(family.label), busyRefusal)}
-                        className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center rounded bg-button-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                        className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                         data-product-family-group-auto={family.id}
                         onClick={() => {
                           if (busyRefusal === null) void applyOverrides(overriddenMembers.map(member => ({ refId: member.id, productFamily: null })));
@@ -1062,7 +1062,7 @@ export function ProjectProductFamiliesGrid({
                         <button
                           aria-disabled={makeRefusal !== null || undefined}
                           aria-label={refusedProjectControlName(COPY.makeFamilyConsistentLabel(family.label), makeRefusal)}
-                          className="btn btn-solid focus-ring mo-press inline-flex min-h-8 items-center rounded bg-action px-2.5 text-[11px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
+                          className="btn btn-solid focus-ring mo-press inline-flex min-h-7 items-center rounded bg-action px-3 text-[12px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
                           data-product-family-make-consistent={family.id}
                           onClick={event => {
                             if (makeRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
@@ -1077,7 +1077,7 @@ export function ProjectProductFamiliesGrid({
                         <button
                           aria-disabled={makeRefusal !== null || undefined}
                           aria-label={refusedProjectControlName(COPY.makeFamilyConsistentLabel(family.label), makeRefusal)}
-                          className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center rounded bg-button-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                          className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                           data-product-family-make-consistent={family.id}
                           onClick={event => {
                             if (makeRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);

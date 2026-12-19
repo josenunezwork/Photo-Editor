@@ -17,7 +17,7 @@ export function ProjectMethodReviewShortcuts({ open, onOpenChange }: {
     <h5 className="text-[11px] font-semibold text-secondary">{heading}</h5>
     <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5">
       {rows.map(([key, action]) => <div className="contents" key={key}>
-        <dt><kbd className="inline-flex min-w-6 justify-center rounded border border-control bg-input px-1.5 py-0.5 font-sans text-[11px] font-medium tabular-nums text-primary">{key}</kbd></dt>
+        <dt><kbd className="inline-flex min-w-6 justify-center rounded bg-control-fill px-1.5 py-0.5 font-sans text-[11px] font-medium tabular-nums text-primary">{key}</kbd></dt>
         <dd className="text-[12px] text-primary">{action}</dd>
       </div>)}
     </dl>

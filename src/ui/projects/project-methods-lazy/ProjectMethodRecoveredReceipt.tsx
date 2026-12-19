@@ -120,7 +120,7 @@ export function ProjectMethodRecoveredReceipt({ projectId, run, showSettled, onR
   const finishing = pending && receipt?.active && connected && !lookupIssue;
   const canConnect = offerConnection && pending && !connected && connection.phase !== 'checking';
   if (!__AGENTIC_PROVIDERS__ || (!showSettled && !pending)) return null;
-  return <div className="grid gap-1 rounded border border-border bg-panel-raised p-2 text-[11px] text-primary" data-project-method-recovered-receipt>
+  return <div className="grid gap-1 rounded bg-panel-raised p-2 text-[11px] text-primary" data-project-method-recovered-receipt>
     <div role="status">
       <p className="font-medium">{COPY.engineLastRun}</p>
       {finishing ? <p>{COPY.engineFinishing}</p> : null}

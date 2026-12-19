@@ -57,7 +57,7 @@ export interface ProjectImportResultDialogProps {
 const ROW_CARD_CLASS = 'flex flex-col divide-y divide-hairline rounded-floating bg-control-fill py-0.5';
 
 const ACCENT_SECONDARY_BUTTON_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-accent-surface px-3 text-[12px] font-medium text-accent transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
+  `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-accent-surface px-3 text-[12px] font-medium text-primary transition-colors duration-[var(--motion-fast)] ease-pro hover:bg-accent-surface-strong`;
 
 function ImportAttentionRow({ row }: { row: ProjectImportResultRow }) {
   const skipped = row.kind === 'skipped';
@@ -79,7 +79,7 @@ function ImportAttentionRow({ row }: { row: ProjectImportResultRow }) {
       <span
         className={
           'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ' +
-          (skipped ? 'bg-warn-surface text-warn' : 'bg-control-fill-hover text-secondary')
+          (skipped ? 'bg-warn-surface text-primary' : 'bg-control-fill-hover text-secondary')
         }
       >
         {skipped ? COPY.skipRow : COPY.tailRow}

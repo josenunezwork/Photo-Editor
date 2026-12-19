@@ -1212,7 +1212,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   const renameForm = (lookExists: boolean) => renaming ? <div className="grid gap-2">
     <label className="grid gap-1 text-[12px] text-primary">{COPY.renameTo}
-      <input className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary" maxLength={80}
+      <input className="control-field focus-ring h-8 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover" maxLength={80}
         onChange={event => setRenaming({ ...renaming, name: event.currentTarget.value })} value={renaming.name} /></label>
     <p className="text-[11px] text-secondary">{lookExists ? COPY.renameHelp : COPY.renameUnavailable}</p>
     <div className="flex gap-2">
@@ -1300,7 +1300,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     </div>
     <div className="flex flex-wrap items-end gap-2">
       <label className="grid gap-1 text-[12px] text-primary">{COPY.nameLabel}
-        <input className="focus-ring h-8 w-52 rounded border border-border bg-input px-2 text-[12px] text-primary" disabled={saving} readOnly={Boolean(reproof)}
+        <input className="control-field focus-ring h-8 w-52 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover" disabled={saving} readOnly={Boolean(reproof)}
           maxLength={80} onChange={event => setLookName(event.currentTarget.value)} value={lookName} />
       </label>
       <button aria-describedby={saveBlocked || proofBusy ? 'project-method-save-help' : undefined} className={PRIMARY}
@@ -1502,12 +1502,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               COPY.version(latest.version.version),
               progress ? COPY.coverage(progress.kept, progress.total, progress.prepared, newPhotoIds?.length ?? 0, waitingCount) : '',
             ].filter(Boolean);
-            return <li className="group grid gap-2 rounded-lg bg-panel-raised p-3" data-project-method-saved={method.methodId} key={method.methodId}>
+            return <li className="group grid gap-2 rounded bg-panel-raised p-3" data-project-method-saved={method.methodId} key={method.methodId}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 {latest.samplePreviewDataUrl && isBoundedLocalLibraryThumbnail(latest.samplePreviewDataUrl)
-                  ? <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-input" data-project-method-saved-preview="true">
+                  ? <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded bg-input" data-project-method-saved-preview="true">
                     <img alt="" className="max-h-full max-w-full object-contain" src={latest.samplePreviewDataUrl} /></span>
-                  : <span aria-hidden="true" className="h-12 w-12 shrink-0 rounded-lg bg-input" />}
+                  : <span aria-hidden="true" className="h-12 w-12 shrink-0 rounded bg-input" />}
                 <div className="min-w-[12rem] flex-1">
                   <p className="truncate text-[13px] font-medium text-primary" id={titleId}>{method.name}</p>
                   <p className="truncate text-[11px] tabular-nums text-secondary" data-project-method-saved-meta="true">
@@ -1630,7 +1630,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 {shownSampleOptions.length ? FIND_COPY.matches(shownSampleOptions.length, orderedSampleOptions.length) : FIND_COPY.noMatch}
               </span> : null}
               {sampleQuery ? <button className={BUTTON} onClick={() => setSampleQuery('')} type="button">{FIND_COPY.clear}</button> : null}
-              <input aria-label={FIND_COPY.label} autoComplete="off" className="focus-ring h-8 w-[280px] max-w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
+              <input aria-label={FIND_COPY.label} autoComplete="off" className="control-field focus-ring h-8 w-[280px] max-w-full rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover"
                 id="project-method-sample-find" onChange={event => setSampleQuery(event.target.value)} placeholder={FIND_COPY.placeholder}
                 type="text" value={sampleQuery} />
             </> : null}

@@ -113,12 +113,12 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
         {rows.length ? <p className="mb-3 text-[12px] text-secondary">{COPY.review}</p> : null}
         {rows.map(({ id, keeper, cards, showSize }, index) => (
           <section key={id} aria-label={COPY.group(index + 1)} data-duplicate-group
-            className="mb-3 flex items-stretch gap-2 overflow-x-auto rounded-floating bg-control-fill p-2 ring-1 ring-inset ring-hairline last:mb-0">
+            className="mb-3 flex items-stretch gap-2 overflow-x-auto rounded-floating bg-control-fill p-2 last:mb-0">
             {cards.map(({ photo, keeperCard, isExcluded, warnings, remove, size }) => {
               const { ref } = photo;
               return <article key={ref.id} data-duplicate-photo={ref.id}
-                className={'flex w-40 shrink-0 flex-col gap-2 rounded-floating p-2 transition-colors duration-150 ease-pro '
-                  + (keeperCard ? 'bg-accent-surface ring-[1.5px] ring-inset ring-accent' : isExcluded ? 'opacity-60' : 'bg-elevated ring-1 ring-inset ring-hairline')}>
+                className={'flex w-40 shrink-0 flex-col gap-2 rounded p-2 transition-colors duration-150 ease-pro '
+                  + (keeperCard ? 'bg-accent-surface-strong' : isExcluded ? 'bg-control-fill opacity-60' : 'bg-elevated')}>
                 <button type="button" aria-pressed={keeperCard} aria-label={COPY.chooseKeeper(ref.title)}
                   disabled={isExcluded} className="focus-ring block rounded text-start disabled:cursor-default"
                   onClick={() => {
@@ -130,7 +130,7 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
                   <LibraryThumbnailImage value={ref.thumbnail} className="h-full w-full object-contain"
                     wrapperClassName="flex h-28 items-center justify-center overflow-hidden rounded bg-inset"
                     fallback={<span className="text-[11px] text-secondary">{COPY.noPreview}</span>} />
-                  <span className={'mt-2 flex items-center justify-between gap-1 text-[12px] font-semibold ' + (keeperCard ? 'text-accent' : 'text-primary')}>
+                  <span className={'mt-2 flex items-center justify-between gap-1 text-[12px] font-semibold ' + (keeperCard ? 'text-primary' : 'text-primary')}>
                     <span className="flex items-center gap-1">{keeperCard ? <Crown aria-hidden="true" className="h-3.5 w-3.5" /> : null}
                       {keeperCard ? COPY.keep : isExcluded ? COPY.notDuplicate : COPY.duplicate}</span>
                     {!keeperCard && !isExcluded ? <span className="rounded-full bg-control-fill px-2 py-0.5 text-[11px] font-medium text-secondary">{COPY.keepInstead}</span> : null}
@@ -147,7 +147,7 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
                         const checked = event.currentTarget.checked;
                         update(id, keeper.ref.id, current => ({ ...current, selected: new Map(current.selected).set(ref.id, checked) }));
                       }} /> : null}
-                  <button type="button" className="focus-ring rounded text-[11px] text-muted hover:text-primary"
+                  <button type="button" className="focus-ring rounded text-[11px] text-muted transition-colors duration-150 ease-pro hover:text-primary"
                     aria-label={isExcluded ? COPY.includeAgain(ref.title) : COPY.exclude(ref.title)}
                     onClick={() => update(id, keeper.ref.id, current => {
                       const excluded = new Set(current.excluded);

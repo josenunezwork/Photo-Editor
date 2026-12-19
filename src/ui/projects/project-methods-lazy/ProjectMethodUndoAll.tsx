@@ -15,7 +15,7 @@ export interface ProjectMethodReviewMenuItem {
   readonly onSelect: () => void;
 }
 
-const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover';
+const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none transition-colors duration-150 ease-pro data-[disabled]:opacity-50 data-[highlighted]:bg-hover';
 
 /** Secondary actions menu; absent whenever no items apply. */
 export function ProjectMethodReviewMenu({
