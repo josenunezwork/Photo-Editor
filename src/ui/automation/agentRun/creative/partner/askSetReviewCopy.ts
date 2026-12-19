@@ -12,16 +12,11 @@ function keepAllOutcome(count: number): string {
   return count ? `${countNoun(count, 'photo')} ticked for Keep All.` : 'None are ticked for Keep All.';
 }
 
-export const ASK_SET_REVIEW_COPY = {
-  ...ASK_SET_REVIEW_THREAD_COPY,
-  title: 'Drafts',
-  projectAskButton: 'Ask Set…',
-  photoCount: (total: number) => countNoun(total, 'photo'),
-  preparingProgress: (done: number, total: number) => `Preparing drafts: ${done} of ${total}…`,
-  outcomeCounts: (counts: AskSetReviewCounts, engineBusy = false) => [
+function outcomeCountParts(counts: AskSetReviewCounts, engineParts: readonly string[]): string {
+  return [
     countNoun(counts.drafts, 'draft'),
     `${counts.eligible} in Keep All`,
-    ...(counts.withEngine ? [`${counts.withEngine} ${engineBusy ? 'still with' : 'waiting for'} the image engine`] : []),
+    ...engineParts,
     ...(counts.edgeChecks ? [countNoun(counts.edgeChecks, 'edge check')] : []),
     ...(counts.subjectChoices ? [`${counts.subjectChoices} need${counts.subjectChoices === 1 ? 's' : ''} a product choice`] : []),
     ...(counts.scenes ? [countNoun(counts.scenes, 'scene photo')] : []),
@@ -29,7 +24,23 @@ export const ASK_SET_REVIEW_COPY = {
     ...(counts.kept ? [`${counts.kept} kept`] : []),
     ...(counts.unchanged ? [`${counts.unchanged} unchanged`] : []),
     ...(counts.unavailable ? [`${counts.unavailable} unavailable`] : []),
-  ].join(' · '),
+  ].join(' · ');
+}
+
+export const ASK_SET_REVIEW_COPY = {
+  ...ASK_SET_REVIEW_THREAD_COPY,
+  title: 'Drafts',
+  projectAskButton: 'Ask Set…',
+  photoCount: (total: number) => countNoun(total, 'photo'),
+  preparingProgress: (done: number, total: number) => `Preparing drafts: ${done} of ${total}…`,
+  outcomeCounts: (counts: AskSetReviewCounts, engineBusy = false) =>
+    outcomeCountParts(counts, counts.withEngine ? [`${counts.withEngine} ${engineBusy ? 'still with' : 'waiting for'} the image engine`] : []),
+  stoppedEngineCounts: (counts: AskSetReviewCounts, stoppedWithEngine: number, notSent: number, remainingEngine = 0, engineBusy = false) =>
+    outcomeCountParts(counts, [
+      ...(stoppedWithEngine ? [`${stoppedWithEngine} stopped`] : []),
+      ...(notSent ? [`${notSent} not sent`] : []),
+      ...(remainingEngine ? [`${remainingEngine} ${engineBusy ? 'still with' : 'waiting for'} the image engine`] : []),
+    ]),
   projectTarget: (name: string | null) => name ?? ASK_SET_COPY.project,
   selectionTarget: (name: string | null) => name ? `Selected photos in ${name}` : ASK_SET_COPY.selection,
   unchangedBadge: 'Unchanged',
@@ -146,6 +157,8 @@ export const ASK_SET_REVIEW_COPY = {
   noteEngineSourceUnreadable: 'This photo changed or couldn’t be read, so the engine didn’t start on it.',
   noteEngineStartFailed: 'The engine couldn’t start on this photo.',
   noteWaitingForEngine: 'Waiting for the image engine. Run it above to send this photo.',
+  noteEngineDraftReady: 'Result ready. Open to keep it.',
+  noteStoppedWithEngine: 'Stopped while with the image engine.',
   noteNotSentYet: 'Not sent to the image engine yet.',
   waitingTurnBadge: 'Waiting',
   noteWaitingTurn: 'Waiting its turn for the image engine. Stop the group to leave it out.',

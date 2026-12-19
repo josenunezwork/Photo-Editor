@@ -234,3 +234,61 @@ it('explains why Include is disabled on a skipped queued tile during a single-ph
   expect(reasonId).toBeTruthy();
   expect(document.getElementById(reasonId!)?.textContent).toBe(COPY.engineIncludeLocked);
 });
+
+it('replaces the stopped-task note on a came-back engine result with ready copy, preserves real summaries, and wraps every tile note', () => {
+  const { container } = draw(view({
+    engineRunning: false,
+    engineStarted: false,
+    tiles: [
+      tile(1, { status: 'ready', afterUrl: 'blob:after-1', engineDraft: true, note: 'The task stopped. The previous draft is ready to keep.' }),
+      tile(2, { status: 'ready', afterUrl: 'blob:after-2', engineDraft: true, note: 'Removed the sticker and balanced the paper.' }),
+    ],
+  }), <div data-testid="group-card" />);
+  const stoppedNote = container.querySelector('[data-ask-set-note="1"]') as HTMLElement;
+  expect(stoppedNote.textContent).not.toMatch(/task stopped/i);
+  expect(stoppedNote.textContent).toBe('Result ready. Open to keep it.');
+  expect(stoppedNote.classList.contains('truncate')).toBe(false);
+  expect(stoppedNote.classList.contains('whitespace-normal')).toBe(true);
+  const summaryNote = container.querySelector('[data-ask-set-note="2"]') as HTMLElement;
+  expect(summaryNote.textContent).toBe('Removed the sticker and balanced the paper.');
+  expect(summaryNote.classList.contains('truncate')).toBe(false);
+  expect(summaryNote.classList.contains('whitespace-normal')).toBe(true);
+});
+
+it('shows stopped and not-sent counts in the header and notes after Stop, updating when skipped or restarted', () => {
+  const none = () => undefined;
+  const stoppedTiles = [
+    tile(1, { status: 'ready', afterUrl: 'blob:after-1', engineDraft: true, note: 'The task stopped. The previous draft is ready to keep.' }),
+    tile(2, { status: 'ready', afterUrl: 'blob:after-2', engineDraft: true, note: 'The task stopped. The previous draft is ready to keep.' }),
+    tile(3, { note: COPY.noteWaitingForEngine }),
+    tile(4, { note: COPY.noteWaitingForEngine }),
+    tile(5, { note: COPY.noteWaitingForEngine }),
+  ];
+  const stoppedIds = new Set(['tile-3']);
+  const notSentIds = new Set(['tile-4', 'tile-5']);
+  const { container, rerender } = render(<AskSetReviewSurface view={view({ tiles: stoppedTiles })} engineCost={engineCost} inline
+    groupCard={<div data-testid="group-card" />} stoppedWithEngineTileIds={stoppedIds} notSentTileIds={notSentIds}
+    onToggleChecked={none} onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none}
+    onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
+
+  expect(container.querySelector('header [role="status"]')?.textContent).toBe('2 drafts · 0 in Keep All · 1 stopped · 2 not sent');
+  expect(container.querySelector('[data-ask-set-note="3"]')?.textContent).toBe(COPY.noteStoppedWithEngine);
+  expect(container.querySelector('[data-ask-set-note="4"]')?.textContent).toBe(COPY.noteNotSentYet);
+  expect(container.querySelector('[data-ask-set-note="5"]')?.textContent).toBe(COPY.noteNotSentYet);
+
+  // Skipping one not-sent tile decrements "not sent" and increments "skipped".
+  const afterSkip = stoppedTiles.map(item => (item.id === 'tile-5' ? { ...item, skipped: true, note: COPY.noteSkippedManual } : item));
+  rerender(<AskSetReviewSurface view={view({ tiles: afterSkip })} engineCost={engineCost} inline
+    groupCard={<div data-testid="group-card" />} stoppedWithEngineTileIds={stoppedIds} notSentTileIds={notSentIds}
+    onToggleChecked={none} onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none}
+    onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
+  expect(container.querySelector('header [role="status"]')?.textContent).toBe('2 drafts · 0 in Keep All · 1 stopped · 1 not sent · 1 skipped');
+  expect(container.querySelector('[data-ask-set-note="5"]')?.textContent).toBe(COPY.noteSkippedManual);
+
+  // While the engine is running again, the header uses the live wording instead of stopped counts.
+  rerender(<AskSetReviewSurface view={view({ tiles: stoppedTiles, engineRunning: true })} engineCost={engineCost} inline
+    groupCard={<div data-testid="group-card" />} stoppedWithEngineTileIds={stoppedIds} notSentTileIds={notSentIds}
+    onToggleChecked={none} onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none}
+    onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
+  expect(container.querySelector('header [role="status"]')?.textContent).toBe('2 drafts · 0 in Keep All · 3 still with the image engine');
+});

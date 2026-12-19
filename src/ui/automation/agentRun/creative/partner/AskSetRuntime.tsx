@@ -5,12 +5,11 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { publishGroupEngineBoard } from '@/ui/projects/group-engine/groupEngineBoard';
-import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
+import { AskSetReviewSurface, askSetStoppedGroupStatus, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { useAskSetController } from './useAskSetController';
 import { takeAskSetRequest, type AskSetRequest } from './useDeferredAskSet';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { ASK_SET_HEADER_COPY } from './askSetCopy';
-import { askSetProgress } from './askSetProgress';
 import { GroupEngineCard } from './group-engine/GroupEngineCard';
 import { useGroupEngineRun } from './group-engine/useGroupEngineRun';
 
@@ -78,7 +77,7 @@ export function AskSetRuntime(props: {
   useEffect(() => { onOpenChange(effectiveOpen, onGrid); }, [effectiveOpen, onGrid, onOpenChange]);
   // The first set on a device waits on the look model's one-time download; the status says so.
   const modelDownload = useObjectModelDownload();
-  const status = askSetProgress(view, modelDownload);
+  const status = askSetStoppedGroupStatus(view, modelDownload, group.stoppedTileIds, group.notSentTileIds);
   useEffect(() => { onStatusChange(status, view.preparing); }, [status, view.preparing, onStatusChange]);
   // The Ask header's scope line (its only reader), in the short count-first form.
   const scopeLabel = view.scope === 'selection' ? ASK_SET_HEADER_COPY.selection(view.projectName ?? '', view.tiles.length)
@@ -100,6 +99,8 @@ export function AskSetRuntime(props: {
     onEnginePreviewPresented={controller.markEnginePreviewPresented}
     // While the group governs, the set's own engine prompt stays hidden, even after Not Now closes the card.
     waitingTurnTileIds={group.waitingTileIds}
+    stoppedWithEngineTileIds={group.stoppedTileIds}
+    notSentTileIds={group.notSentTileIds}
     groupLocked={group.locked}
     groupCard={group.governing ? (group.card ? <GroupEngineCard view={group.card} onApprove={group.approve} onRelease={group.release}
       onFirstShown={group.firstShown} onStop={group.stopHere} onNotNow={group.notNow} onOpenFirst={group.openFirst}
