@@ -39,8 +39,8 @@ export function requestProjectMethods(projectId: string, options?: string | Proj
       ...(options?.repeatGoal ? { repeatGoal: options.repeatGoal } : {}),
       ...(options?.targetPhotoIds?.length ? { targetPhotoIds: [...options.targetPhotoIds] } : {}),
     };
-  // An explicit scoped Look or repeat-goal request takes precedence over a queued Review return from Open in Editor.
-  if (normalized.targetPhotoIds?.length || normalized.repeatGoal) {
+  // A one-photo Look request from the editor takes precedence over a queued Review return from Open in Editor.
+  if (normalized.targetPhotoIds?.length) {
     if (pendingReview?.projectId === projectId) pendingReview = null;
     reviewReturns.delete(projectId);
   }
