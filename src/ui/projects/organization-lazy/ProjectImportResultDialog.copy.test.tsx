@@ -104,3 +104,34 @@ it('reports files already in the project in one sentence without counting them a
   });
   expect(COPY.summary(oneAlready)).toBe('1 photo is already in this project.');
 });
+
+it('uses plain desktop wording for details, omitted rows, truncated fields, and unreached files', () => {
+  const result = projectImportResult(1, {
+    visit: {}, projectId: 'p', projectCreatedAt: 1, projectName: { text: 'Shoot', truncated: true }, route: 'folder', consumed: false,
+  }, {
+    kind: 'returned',
+    summary: { added: 1, total: 3, stopped: true, skipped: [{ name: 'raw.cr2', reason: 'camera RAW — convert to JPEG, PNG or TIFF to import' }] },
+    sources: [
+      { file: new File(['a'], 'ok.jpg') },
+      { file: new File(['b'], 'raw.cr2') },
+      { file: new File(['c'], 'later.jpg') },
+    ],
+    scanLimitReached: false,
+  });
+
+  render(<ProjectImportResultDialog
+    result={result}
+    review={{ id: 1, projectId: 'p', phase: 'ready', opener: new WeakRef(document.createElement('button')), fallback: null, Body: null }}
+    workflow={{ close: vi.fn(), dismiss: vi.fn(), restoreFocus: vi.fn() }}
+  />);
+
+  expect(screen.getByText(COPY.noReason)).toBeTruthy();
+  const details = screen.getByText(COPY.details).closest('details')!;
+  expect(details.textContent).toContain(COPY.evidence);
+  expect(details.textContent).toContain(COPY.scope);
+  expect(details.textContent).toContain(COPY.truncated(1));
+  expect(details.textContent).not.toMatch(/durable writes|bounded result|skip diagnostic|retained text field|did not attempt/iu);
+  expect(COPY.omitted(3, 12)).toBe('Showing the first files only (3 more skipped and 12 more not reached not listed).');
+  expect(COPY.omitted(1, 0)).toBe('Showing the first files only (1 more skipped not listed).');
+  expect(COPY.truncated(2)).toBe('2 long names or reasons shortened with “…” to fit.');
+});

@@ -27,11 +27,11 @@ export const PROJECT_IMPORT_RESULT_COPY = {
   details: 'Details', resolved: 'Files found', added: 'Photos added', skipped: 'Skipped', tail: 'Not added',
   unknown: 'Unknown', returned: 'Photos added', replacedStatus: 'Photos replaced', undoneStatus: 'Replace undone', alreadyInProjectStatus: 'Already in project', stopped: 'Import stopped', incomplete: 'Import interrupted',
   filename: 'Filename', outcome: 'Result', reason: 'Reason',
-  skipRow: 'Skipped', tailRow: 'Not attempted', noReason: 'The importer did not attempt this input.',
+  skipRow: 'Skipped', tailRow: 'Not attempted', noReason: 'Stopped before reaching this file.',
   noRows: 'No files need attention.',
   incompleteBody: 'Import was interrupted. Some photos may have been added. Check the project before adding the same files again.',
-  evidence: 'Reported additions are the importer’s count, not confirmation of durable writes. A skipped input may still have written data before its diagnostic was returned.',
-  scope: 'Resolved sources do not inventory every excluded, unreadable, unsupported or depth-limited folder entry.',
+  evidence: 'Check the project grid to confirm which photos were added. A skipped file may still have left partial data before it failed.',
+  scope: 'Only files checked within the folder scan limit are listed here; deeper subfolders or excluded files are not counted.',
   recovery: 'Inspect the project before explicitly choosing files again with Add Photos. Repeated selection may create duplicates; filenames do not identify safe retry targets.',
   retention: 'Your latest import results are available here during this visit.',
   previous: 'Previous Page', next: 'Next Page', pagination: 'Import result pages',
@@ -110,7 +110,14 @@ export const PROJECT_IMPORT_RESULT_COPY = {
     if (result.unattempted) parts.push(`${result.unattempted} not added`);
     return parts.join(' · ');
   },
-  omitted: (skips: number, tail: number) => `${countNoun(skips, 'skip diagnostic')} and ${countNoun(tail, 'unattempted filename')} omitted from this bounded result.`,
-  truncated: (fields: number) => `${countNoun(fields, 'retained text field')} shortened to the display limit; an ellipsis marks each shortened value.`,
+  omitted: (skips: number, tail: number) => {
+    const parts: string[] = [];
+    if (skips > 0) parts.push(countNoun(skips, 'more skipped', 'more skipped'));
+    if (tail > 0) parts.push(countNoun(tail, 'more not reached', 'more not reached'));
+    return parts.length > 0
+      ? `Showing the first files only (${parts.join(' and ')} not listed).`
+      : 'Showing the first files only.';
+  },
+  truncated: (fields: number) => `${countNoun(fields, 'long name or reason', 'long names or reasons')} shortened with “…” to fit.`,
   page: (page: number, pages: number) => `Page ${page.toString()} of ${pages.toString()}`,
 } as const;
