@@ -417,7 +417,7 @@ function contextMenuItems(
       disabledReason: stampVisibleMeta.disabledReason,
       label: stampVisibleMeta.label,
     },
-    { label: batchSelection ? 'Delete ' + selectedLayerCountLabel : 'Delete', action: 'delete' },
+    { label: batchSelection ? 'Delete ' + selectedLayerCountLabel : 'Delete', action: 'delete', shortcut: 'Delete' },
     { label: '-' },
     {
       label: batchSelection
@@ -931,7 +931,8 @@ function contextMenuItems(
       : []),
   ];
   const groups = [
-    ...(layer.type === 'group' ? take('ungroup') : take('group')),
+    ...(batchSelection ? take('group') : []),
+    ...(layer.type === 'group' ? take('ungroup') : batchSelection ? [] : take('group')),
     ...take('collapse-all-groups', 'expand-all-groups'),
     ...(layer.type === 'group' ? take('group-pass-through', 'group-normal') : []),
   ];
@@ -1634,6 +1635,20 @@ export function LayersPanel() {
       if (!renameTarget) return;
       event.preventDefault();
       startRename(renameTarget);
+      return;
+    }
+
+    if (
+      (event.key === 'Delete' || event.key === 'Backspace')
+      && !event.metaKey
+      && !event.ctrlKey
+      && !event.altKey
+      && !event.shiftKey
+    ) {
+      const target = document?.layers.find((candidate) => candidate.id === layerId);
+      if (!target || !admitEdit()) return;
+      event.preventDefault();
+      requestDeleteLayer(target);
       return;
     }
 

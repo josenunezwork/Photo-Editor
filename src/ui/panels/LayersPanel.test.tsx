@@ -2310,4 +2310,31 @@ describe('LayersPanel calm by default (UX10)', () => {
     await user.click(screen.getByRole('button', { name: 'Move Layer' }));
     expect(await screen.findByRole('dialog', { name: 'Move Layer' })).toBeTruthy();
   });
+
+  it('opens the Delete confirmation dialog on Delete or Backspace for single and multi-selected rows, without firing during rename', async () => {
+    const { base, hero } = installStandardDocument();
+    renderPanel();
+
+    const heroRow = row('Hero Glow');
+    heroRow.focus();
+    fireEvent.keyDown(heroRow, { key: 'Backspace' });
+    const singleDialog = await screen.findByRole('alertdialog', { name: 'Delete Layer' });
+    expect(singleDialog.textContent).toContain('Hero Glow');
+    fireEvent.click(within(singleDialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    act(() => useEditorStore.getState().setLayerSelection([base.id, hero.id], hero.id));
+    heroRow.focus();
+    fireEvent.keyDown(heroRow, { key: 'Delete' });
+    const multiDialog = await screen.findByRole('alertdialog', { name: 'Delete Selected Layers' });
+    expect(multiDialog.textContent).toContain('2 selected layers');
+    fireEvent.click(within(multiDialog).getByRole('button', { name: 'Cancel' }));
+
+    // While renaming, Backspace and Delete edit the text input instead of opening Delete confirmation.
+    fireEvent.keyDown(heroRow, { key: 'F2' });
+    const renameInput = within(heroRow).getByRole('textbox', { name: 'Rename Hero Glow' });
+    fireEvent.keyDown(renameInput, { key: 'Backspace' });
+    fireEvent.keyDown(renameInput, { key: 'Delete' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
 });
