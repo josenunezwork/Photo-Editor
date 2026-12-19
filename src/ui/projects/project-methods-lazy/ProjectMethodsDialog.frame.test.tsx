@@ -47,17 +47,26 @@ it('keeps one fixed frame, and trades the repeated description for a step trail 
   const user = userEvent.setup();
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
   const dialog = screen.getByRole('dialog', { name: COPY.title });
-  const frame = dialog.className;
-  expect(frame).toContain('h-[min(820px,calc(100vh-24px))]');
-  expect(frame).toContain('[&>div:nth-child(2)]:flex-1');
-  expect(frame).toContain('[overflow:clip]');
+  // The list is the one compact view: narrow, height from its rows, body that grows from its content (never a zero basis).
+  const compact = dialog.className;
+  expect(compact).toContain('w-[min(720px,calc(100vw-32px))]');
+  expect(compact).toContain('max-h-[min(820px,calc(100vh-24px))]');
+  expect(compact).toContain('min-h-[min(320px,calc(100vh-24px))]');
+  expect(compact).toContain('[&>div:nth-child(2)]:flex-auto');
+  expect(compact).not.toContain('[&>div:nth-child(2)]:flex-1');
+  expect(compact).not.toContain('h-[min(820px,calc(100vh-24px))]');
+  expect(compact).not.toContain('w-[min(1120px,calc(100vw-32px))]');
   await screen.findByRole('button', { name: COPY.newMethod });
   expect(screen.getByText(COPY.description)).toBeTruthy();
   expect(document.querySelector('[data-project-method-step-trail]')).toBeNull();
 
   await user.click(screen.getByRole('button', { name: COPY.newMethod }));
   await screen.findByRole('heading', { name: COPY.samplesTitle });
-  expect(dialog.className).toBe(frame);
+  const frame = dialog.className;
+  expect(frame).toContain('w-[min(1120px,calc(100vw-32px))]');
+  expect(frame).toContain('h-[min(820px,calc(100vh-24px))]');
+  expect(frame).toContain('[&>div:nth-child(2)]:flex-1');
+  expect(frame).toContain('[overflow:clip]');
   expect(screen.queryByText(COPY.description)).toBeNull();
   const header = document.querySelector<HTMLElement>('[data-project-method-step-header]')!;
   const back = within(header).getByRole('button', { name: COPY.back });
@@ -76,4 +85,8 @@ it('keeps one fixed frame, and trades the repeated description for a step trail 
   // One header row: Back, the step's title, the trail. The step's own heading stays for focus, screen-reader only.
   expect(within(header).getByText(COPY.samplesTitle).getAttribute('data-project-method-step-title')).toBe('true');
   expect(screen.getByRole('heading', { name: COPY.samplesTitle }).className).toContain('sr-only');
+  // Back to the list: the compact frame returns.
+  await user.click(back);
+  await screen.findByRole('button', { name: COPY.newMethod });
+  expect(screen.getByRole('dialog', { name: COPY.title }).className).toBe(compact);
 });

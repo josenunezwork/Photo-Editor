@@ -142,13 +142,22 @@ const NO_LEFT_ALONE: ReadonlySet<string> = new Set();
 type View = 'list' | 'role' | 'other-projects' | 'samples' | 'request' | 'proof' | 'run' | 'review' | 'teach-step';
 
 /**
- * Every view shares one frame: the outline holds still while the step inside it changes (W2-1). Short windows keep
- * the dialog's own 12 px margin (not 24 px) so Review's body keeps its height at 1280 × 720, where one full row of
- * pairs and the top of the next show by decision.
+ * Every step view shares one frame: the outline holds still while the step inside it changes (W2-1). The saved-looks
+ * list is the one exception: it opens compact, sized by its rows, because a few rows in a full workspace sheet leave it
+ * almost empty; the dialog grows to the full frame when a look is opened or tried. Short windows keep the dialog's
+ * own 12 px margin (not 24 px) so Review's body keeps its height at 1280 × 720, where one full row of pairs and the
+ * top of the next show by decision.
  */
 const FRAME_SIZE_CLASS = 'w-[min(1120px,calc(100vw-32px))] h-[min(820px,calc(100vh-24px))]';
 /** The Dialog body (its second child) fills the fixed frame, so the footer stays on the bottom edge and the body scrolls. */
 const FRAME_BODY_FILL_CLASS = '[&>div:nth-child(2)]:flex-1 [overflow:clip]';
+/**
+ * The list's frame: narrower, height from its content between a floor and the full frame's ceiling. Its body is
+ * `flex-auto` (grow, shrink, content basis) rather than `flex-1`: a zero basis in a column whose height comes from
+ * its content would collapse the body to nothing. Many looks make the body scroll inside the ceiling.
+ */
+const LIST_FRAME_SIZE_CLASS = 'w-[min(720px,calc(100vw-32px))] max-h-[min(820px,calc(100vh-24px))] min-h-[min(320px,calc(100vh-24px))]';
+const LIST_FRAME_BODY_FILL_CLASS = '[&>div:nth-child(2)]:flex-auto [overflow:clip]';
 /** Review trims the body's vertical padding to 8 px; every pixel there is a pixel of photo. */
 const FRAME_BODY_TIGHT_CLASS = '[&>div:nth-child(2)]:py-2';
 /**
@@ -1391,7 +1400,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         setView(back);
       }} type="button"><ChevronLeft aria-hidden="true" className="h-4 w-4" />{noSpareSample && back === 'request' ? COPY.editLookSettings : COPY.back}</button> : null;
   return <Dialog open icon={backInTitleBar ? undefined : SwatchBook} title={makeConsistent ? PROJECT_METHODS_LAUNCH : COPY.title} subtitle={scoped || !firstScreen ? undefined : COPY.description} initialFocusRef={stepContent}
-    surfaceClassName={backInTitleBar ? `${FRAME_BODY_FILL_CLASS} ${FRAME_BODY_TIGHT_CLASS}` : FRAME_BODY_FILL_CLASS} surfaceWidthClass={FRAME_SIZE_CLASS} titleLeading={backInTitleBar ? backControl : undefined}
+    surfaceClassName={view === 'list' ? LIST_FRAME_BODY_FILL_CLASS : backInTitleBar ? `${FRAME_BODY_FILL_CLASS} ${FRAME_BODY_TIGHT_CLASS}` : FRAME_BODY_FILL_CLASS} surfaceWidthClass={view === 'list' ? LIST_FRAME_SIZE_CLASS : FRAME_SIZE_CLASS} titleLeading={backInTitleBar ? backControl : undefined}
     returnFocusFallback={reviewSection ? () => document.querySelector<HTMLButtonElement>('[data-project-detail-back]') : undefined}
     footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : view === 'request' ? <div className="w-full" ref={setRequestFooterHost} /> : view === 'run' ? runFooter : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
     onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); otherReadController.current?.abort(); if (lookProposal && lookEdits.current.knobs) onLookSettings?.({ ...settings, marginSetByPerson: lookEdits.current.margin }); onClose(); } }}>
