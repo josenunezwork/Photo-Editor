@@ -112,39 +112,43 @@ export const DEFAULT_WORKER_EVALUATED_CLOSURE_CEILING_GZIP_BYTES = 450 * KB;
 
 /**
  * Per-worker evaluated static-closure ceilings (gzip bytes across every chunk
- * in the worker's static closure, including `assets/`). Initialized from the
- * measured standalone `main` baseline with tight headroom so accidental static
- * graph bloat fails immediately.
+ * in the worker's static closure, including `assets/`). Each is the measured
+ * standalone, agentic and hosted build plus about 4% or 3 kB, whichever is
+ * larger, so a worker that gains a page chunk or a codec fails at once. Raise
+ * one only for growth the worker itself needs, never to make room for a new
+ * static import of shared code.
  */
 export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<string, number>> = Object.freeze({
-  'agent-lazy/askPreparation.worker': 230 * KB,
-  'agent-lazy/pixelPreparation.worker': 340 * KB,
-  'agent-lazy/subjectCutoutFull.worker': 25 * KB,
-  'segmentation-lazy/objectSegmentation.worker': 220 * KB,
-  'segmentation-lazy/promptSegmentation.worker': 220 * KB,
-  'worker-lazy/areaMask.worker': 15 * KB,
-  'worker-lazy/askStarterThumbnailEncode.worker': 15 * KB,
-  'worker-lazy/codec-worker-decode': 55 * KB,
-  'worker-lazy/codec-worker-export': 110 * KB,
-  'worker-lazy/codec-worker-recovery': 60 * KB,
-  'worker-lazy/livewire.worker': 15 * KB,
-  'worker-lazy/maskSelection.worker': 15 * KB,
-  'worker-lazy/multiLayerMerge.worker': 20 * KB,
+  'agent-lazy/askPreparation.worker': 217 * KB,
+  'agent-lazy/generalImageConnection.worker': 4 * KB,
+  'agent-lazy/generalImageStatus.worker': 24 * KB,
+  'agent-lazy/pixelPreparation.worker': 333 * KB,
+  'agent-lazy/subjectCutoutFull.worker': 7 * KB,
+  'segmentation-lazy/objectSegmentation.worker': 208 * KB,
+  'segmentation-lazy/promptSegmentation.worker': 208 * KB,
+  'worker-lazy/areaMask.worker': 5 * KB,
+  'worker-lazy/askStarterThumbnailEncode.worker': 4 * KB,
+  'worker-lazy/codec-worker-decode': 49 * KB,
+  'worker-lazy/codec-worker-export': 104 * KB,
+  'worker-lazy/codec-worker-recovery': 55 * KB,
+  'worker-lazy/livewire.worker': 6 * KB,
+  'worker-lazy/maskSelection.worker': 8 * KB,
+  'worker-lazy/multiLayerMerge.worker': 9 * KB,
   'worker-lazy/projectMethodBatch.worker': 390 * KB,
-  'worker-lazy/projectMethodBrandMarks.worker': 45 * KB,
+  'worker-lazy/projectMethodBrandMarks.worker': 38 * KB,
   'worker-lazy/projectMethodKeep.worker': 435 * KB,
-  'worker-lazy/projectMethodResultMeasure.worker': 15 * KB,
-  'worker-lazy/projectMethodSampleSubject.worker': 115 * KB,
+  'worker-lazy/projectMethodResultMeasure.worker': 6 * KB,
+  'worker-lazy/projectMethodSampleSubject.worker': 105 * KB,
   'worker-lazy/projectMethodSampleTrial.worker': 340 * KB,
-  'worker-lazy/projectPhotoPrep.worker': 135 * KB,
-  'worker-lazy/projectThumbnail.worker': 85 * KB,
-  'worker-lazy/refinement.worker': 20 * KB,
-  'worker-lazy/selectionFill.worker': 25 * KB,
-  'worker-lazy/subjectCutout.worker': 220 * KB,
-  'worker-lazy/tileEncode.worker': 15 * KB,
-  'worker-lazy/upscale.worker': 30 * KB,
-  'worker-lazy/wandSelect.worker': 20 * KB,
-  'worker-lazy/wholeLayerFilter.worker': 40 * KB,
+  'worker-lazy/projectPhotoPrep.worker': 129 * KB,
+  'worker-lazy/projectThumbnail.worker': 56 * KB,
+  'worker-lazy/refinement.worker': 10 * KB,
+  'worker-lazy/selectionFill.worker': 15 * KB,
+  'worker-lazy/subjectCutout.worker': 209 * KB,
+  'worker-lazy/tileEncode.worker': 8 * KB,
+  'worker-lazy/upscale.worker': 23 * KB,
+  'worker-lazy/wandSelect.worker': 12 * KB,
+  'worker-lazy/wholeLayerFilter.worker': 29 * KB,
 });
 
 function logicalStem(distRelativePath: string): string {
