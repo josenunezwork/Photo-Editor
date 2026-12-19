@@ -184,6 +184,29 @@ it('keeps export failures visible and exposes their per-photo reasons without a 
 });
 
 
+it('shows a compact bar for a clean rating batch with Undo, Dismiss, and collapsed Details', () => {
+  const onUndo = vi.fn();
+  const onDismiss = vi.fn();
+  const rating: ProjectDocumentBatchResult = {
+    projectId: 'p', operation: { kind: 'rating', value: 5 },
+    outcomes: Array.from({ length: 24 }, (_, index) => ({
+      target: { id: String(index), title: `Photo ${index}`, sourceKind: 'handle' as const }, status: 'changed' as const,
+    })),
+  };
+  render(<ProjectDocumentSelectionResults {...props} onDismiss={onDismiss} onUndo={onUndo} result={rating} />);
+  const region = screen.getByRole('region', { name: SELECTION_COPY.results });
+  expect(screen.getByRole('status').textContent).toContain(`${SELECTION_COPY.resultKinds.rating} · ${SELECTION_COPY.ratingValue(5)}`);
+  expect(screen.getAllByText('24 changes saved')).toHaveLength(1);
+  expect(screen.queryByText(SELECTION_COPY.retryNotice)).toBeNull();
+  const details = region.querySelector('details');
+  expect(details?.open).toBe(false);
+  expect(details?.contains(region.querySelector(`ul[aria-label="${SELECTION_COPY.targets}"]`))).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: SELECTION_COPY.undoMarks }));
+  expect(onUndo).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: SELECTION_COPY.dismiss }));
+  expect(onDismiss).toHaveBeenCalledOnce();
+});
+
 it('says only the non-zero counts after a rating, in plain words, with a short retry', () => {
   const rating: ProjectDocumentBatchResult = {
     projectId: 'p', operation: { kind: 'rating', value: 3 },

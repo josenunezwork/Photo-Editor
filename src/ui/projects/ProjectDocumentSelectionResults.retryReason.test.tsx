@@ -3,8 +3,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResults';
+import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
-import type { ProjectDocumentBatchResult, ProjectDocumentOutcome } from './projectDocumentBatch';
+import type { ProjectDocumentBatchOperation, ProjectDocumentBatchResult, ProjectDocumentOutcome } from './projectDocumentBatch';
 
 const outcome = (id: string, status: ProjectDocumentOutcome['status']): ProjectDocumentOutcome => ({
   target: { id, title: `Photo ${id}`, sourceKind: 'handle' }, status,
@@ -12,16 +13,96 @@ const outcome = (id: string, status: ProjectDocumentOutcome['status']): ProjectD
 const resultOf = (...statuses: ProjectDocumentOutcome['status'][]): ProjectDocumentBatchResult => ({
   projectId: 'p', operation: { kind: 'rating', value: 3 }, outcomes: statuses.map((status, index) => outcome(String(index), status)),
 });
+const operationResultOf = (
+  operation: ProjectDocumentBatchOperation,
+  ...statuses: ProjectDocumentOutcome['status'][]
+): ProjectDocumentBatchResult => ({
+  projectId: 'p', operation, outcomes: statuses.map((status, index) => outcome(String(index), status)),
+});
 const base = {
   removal: null, projectName: 'Catalogue', progress: null, busy: false, returnFocusFallback: () => null,
   isCurrentView: () => true, onRetry: vi.fn(), onDismiss: vi.fn(), onConfirm: async () => true, onClose: vi.fn(),
   onUndoFocusLost: vi.fn(),
 };
-afterEach(() => { cleanup(); base.onRetry.mockClear(); });
+afterEach(() => { cleanup(); base.onRetry.mockClear(); base.onDismiss.mockClear(); });
 
-it('hides Retry when nothing failed', () => {
+it('hides Retry and retry notice when nothing failed', () => {
   render(<ProjectDocumentSelectionResults {...base} result={resultOf('changed', 'no-op')} retryAvailable={false} />);
   expect(screen.queryByRole('button', { name: /^Retry/u })).toBeNull();
+  expect(screen.queryByText(COPY.retryNotice)).toBeNull();
+});
+
+it('omits the retry notice on expanded non-retryable batches such as clean removal or missing project', () => {
+  const { rerender } = render(
+    <ProjectDocumentSelectionResults {...base} result={operationResultOf({ kind: 'remove' }, 'changed')} retryAvailable={false} />,
+  );
+  expect(document.querySelector('details')).toBeNull();
+  expect(screen.queryByText(COPY.retryNotice)).toBeNull();
+
+  rerender(
+    <ProjectDocumentSelectionResults {...base} result={resultOf('changed', 'missing')} retryAvailable={false} />,
+  );
+  expect(document.querySelector('details')).toBeNull();
+  expect(screen.queryByText(COPY.retryNotice)).toBeNull();
+  expect(screen.getByRole('list', { name: COPY.targets })).toBeTruthy();
+});
+
+it('collapses clean rating, flag, and clear-product batches into a one-line bar with collapsed Details, Undo, and Dismiss', () => {
+  const onUndo = vi.fn();
+  const { rerender } = render(
+    <ProjectDocumentSelectionResults
+      {...base}
+      onUndo={onUndo}
+      result={operationResultOf({ kind: 'flag', value: 'pick' }, 'changed', 'no-op', 'absent')}
+      retryAvailable={false}
+    />,
+  );
+  const region = screen.getByRole('region', { name: COPY.results });
+  const status = screen.getByRole('status');
+  expect(region.contains(status)).toBe(true);
+  expect(status.getAttribute('aria-live')).toBe('polite');
+  const summary = COPY.summary(1, 2, 0, 0, 0, 0);
+  expect(status.textContent).toContain(`${COPY.resultKinds.flag} · ${COPY.pick}`);
+  expect(status.textContent).toContain(summary);
+  // Summary is announced inside the compact bar only, never duplicated above it.
+  expect(screen.getAllByText(summary)).toHaveLength(1);
+  expect(screen.queryByText(COPY.retryNotice)).toBeNull();
+
+  const details = region.querySelector('details');
+  expect(details).not.toBeNull();
+  expect(details?.open).toBe(false);
+  const list = region.querySelector(`ul[aria-label="${COPY.targets}"]`);
+  expect(list).not.toBeNull();
+  expect(details?.contains(list)).toBe(true);
+
+  fireEvent.click(screen.getByRole('button', { name: COPY.undoMarks }));
+  expect(onUndo).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: COPY.dismiss }));
+  expect(base.onDismiss).toHaveBeenCalledOnce();
+
+  fireEvent.click(screen.getByText(PROJECT_BATCH_EXPORT_COPY.details));
+  expect(details?.open).toBe(true);
+  expect(screen.getByText('“Photo 0”')).toBeTruthy();
+
+  rerender(
+    <ProjectDocumentSelectionResults
+      {...base}
+      onUndo={onUndo}
+      result={operationResultOf({ kind: 'clear-product' }, 'changed')}
+      retryAvailable={false}
+    />,
+  );
+  expect(screen.getByRole('status').textContent).toContain(COPY.resultKinds['clear-product']);
+  expect(region.querySelector('details')).not.toBeNull();
+});
+
+it('keeps the expanded Results list with Retry Failed and retry notice when any outcome is unconfirmed', () => {
+  render(<ProjectDocumentSelectionResults {...base} result={resultOf('changed', 'unconfirmed')} retryAvailable />);
+  expect(document.querySelector('details')).toBeNull();
+  expect(screen.getByRole('region', { name: COPY.results })).toBeTruthy();
+  expect(screen.getByRole('list', { name: COPY.targets })).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.retry })).toBeTruthy();
+  expect(screen.getByText(COPY.retryNotice)).toBeTruthy();
 });
 
 it('says why Retry is unavailable and does not retry when the failed photos are gone', () => {
