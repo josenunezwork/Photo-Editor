@@ -2885,7 +2885,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Read on each render (one small local read): the export dialog rewrites the remembered settings when it confirms.
   const quickExport = quickExportCode && quickExportKind && quickExportDocuments.length > 0 ? {
     count: quickExportDocuments.length,
-    summary: quickExportCode.catalogueExportSummary(quickExportCode.catalogueExportSettings(), quickExportDocuments.length),
+    summary: quickExportCode.catalogueExportSummary(
+      quickExportCode.catalogueExportSettings(),
+      quickExportDocuments.length,
+      quickExportCode.catalogueExportPresets(),
+    ),
     withoutLook: quickExportDocuments.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
     // Only a plain Export of photos with no edits sends "originals"; Export Changed sends photos changed by definition.
     asOriginals: quickExportKind === 'export'

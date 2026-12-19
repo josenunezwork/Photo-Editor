@@ -38,8 +38,10 @@ import {
   presetDiffersFromDraft,
   readBatchExportPresets,
   removeBatchExportPreset,
+  resolveRememberedSeveralPresets,
   updateBatchExportPreset,
   writeBatchExportPresets,
+  writeRememberedSeveralPresetIds,
   type BatchExportPreset,
 } from '@/lib/library/batchExportPresets';
 import {
@@ -549,14 +551,17 @@ export function ProjectBatchExportReviewDialog({
   const picking = folderPick !== null;
   const [folderError, setFolderError] = useState<string | null>(null);
   const [whereChoice, setWhereChoice] = useState<WhereKind | null>(null);
+  const lookOnlyMode = Boolean(lookName) && !scopeOptions?.length;
   // Probing storage writes a test key, so only the screens that show presets ask.
-  const [presetsCanSave] = useState(() => !(Boolean(lookName) && !scopeOptions?.length) && !resume && batchExportPresetsCanSave());
+  const [presetsCanSave] = useState(() => !lookOnlyMode && !resume && batchExportPresetsCanSave());
   const [presetSaveRequest, setPresetSaveRequest] = useState(0);
   const resumedSeveral = useMemo(() => resumedSeveralPresets(resume), [resume]);
-  const [severalIds, setSeveralIds] = useState<string[]>(() => resumedSeveral?.ids ?? []);
   // The saved presets the several-preset plan reads: refreshed on opening and by every save, update and delete in the
   // preset row, which also drops ticks for presets no longer saved.
   const [savedPresets, setSavedPresets] = useState<readonly BatchExportPreset[]>(() => readBatchExportPresets());
+  const [severalIds, setSeveralIds] = useState<string[]>(() =>
+    lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : resolveRememberedSeveralPresets(savedPresets).map(preset => preset.id),
+  );
   const presetsChanged = useCallback((next: readonly BatchExportPreset[]) => {
     const saved = new Set(next.map(preset => preset.id));
     setSeveralIds(current => current.every(presetId => saved.has(presetId)) ? current : current.filter(presetId => saved.has(presetId)));
@@ -564,7 +569,6 @@ export function ProjectBatchExportReviewDialog({
   }, []);
   const selectedScope = scopeId === 'kept' ? keptScope : scopeOptions?.find(option => option.id === scopeId);
   const activeScope = folderPick?.scope ?? selectedScope ?? scopeOptions?.find(option => option.id === defaultScopeId);
-  const lookOnlyMode = Boolean(lookName) && !scopeOptions?.length;
   const keptRoute = keptOnly === true || lookOnlyMode;
   const scopeDocuments = activeScope?.documents ?? documents;
   // Fixed photos join only the kept-look export, after its own photos, so a project without fixes exports as before.
@@ -691,10 +695,13 @@ export function ProjectBatchExportReviewDialog({
   useEffect(() => {
     if (open) {
       setDraft(startingSettings(resume, initialSettings));
-      setSavedPresets(readBatchExportPresets());
-      if (resumedSeveral) setSeveralIds(resumedSeveral.ids);
+      const saved = readBatchExportPresets();
+      setSavedPresets(saved);
+      setSeveralIds(
+        lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : resolveRememberedSeveralPresets(saved).map(preset => preset.id),
+      );
     }
-  }, [initialSettings, open, resume, resumedSeveral]);
+  }, [initialSettings, lookOnlyMode, open, resume, resumedSeveral]);
 
   // Any change of scope, chosen or suggested, forgets the photos left out of the scope before it.
   const activeScopeId = activeScope?.id;
@@ -907,9 +914,12 @@ export function ProjectBatchExportReviewDialog({
   const submit = (destination: BatchExportDestination, auditContext: BatchExportAuditContext | undefined) => {
     if (!mayExport) return;
     const lookOnly = lookOnlyMode;
+    const presetRuns = severalPlan && destination.kind !== 'downloads' ? severalPlan.runs : undefined;
     const exportSettings = lookOnly ? normalizeBatchExportSettings(draft) : writeRememberedBatchExportSettings(draft);
     if (lookOnly) {
       writeRememberedBatchExportSettings(rememberLookExportChoices(draft, readRememberedBatchExportSettings()));
+    } else {
+      writeRememberedSeveralPresetIds(presetRuns ? presetRuns.map(run => run.presetId) : []);
     }
     const settings: BatchExportSettings = canChooseSource ? exportSettings : { ...exportSettings, sourceChoice: 'edited' };
     onConfirm({
@@ -917,7 +927,7 @@ export function ProjectBatchExportReviewDialog({
       ...(auditContext ? { auditContext } : {}),
       ...(activeScope?.id === 'kept' ? { keptOnly: true } : {}),
       ...(altTextLook ? { look: altTextLook } : {}),
-      ...(severalPlan && destination.kind !== 'downloads' ? { presetRuns: severalPlan.runs } : {}),
+      ...(presetRuns ? { presetRuns } : {}),
     });
   };
 

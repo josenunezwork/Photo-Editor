@@ -3,6 +3,8 @@ import { normalizeBatchExportSettings, type BatchExportSettings } from './batchE
 
 /** Additive key: the remembered-settings key and its format are untouched. */
 export const BATCH_EXPORT_PRESETS_STORAGE_KEY = 'gimpshop.batchExportPresets.v1';
+/** Additive key: preset IDs remembered from the last multi-preset export (IDs only, never replace or handles). */
+export const BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY = 'gimpshop.batchExportSeveralPresets.v1';
 export const MAX_BATCH_EXPORT_PRESETS = 24;
 export const MAX_BATCH_EXPORT_PRESET_NAME_LENGTH = 40;
 
@@ -154,4 +156,56 @@ export function updateBatchExportPreset(
 
 export function removeBatchExportPreset(presets: readonly BatchExportPreset[], id: string): BatchExportPreset[] {
   return presets.filter(preset => preset.id !== id);
+}
+
+function parseSeveralPresetIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (out.length >= MAX_BATCH_EXPORT_PRESETS) break;
+    if (typeof item !== 'string' || !item || seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+  }
+  return out;
+}
+
+/** Remembered preset IDs from the last multi-preset export; damaged or missing storage reads as empty. */
+export function readRememberedSeveralPresetIds(
+  storage: Pick<Storage, 'getItem'> | null = localStorageOrNull(),
+): string[] {
+  if (!storage) return [];
+  try {
+    const stored = storage.getItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY);
+    if (!stored) return [];
+    return parseSeveralPresetIds(JSON.parse(stored) as unknown);
+  } catch {
+    return [];
+  }
+}
+
+/** Stores only preset IDs (never settings, conflict policies or folder handles); pass [] to clear. */
+export function writeRememberedSeveralPresetIds(
+  ids: readonly string[],
+  storage: Pick<Storage, 'setItem'> | null = localStorageOrNull(),
+): boolean {
+  if (!storage) return false;
+  try {
+    storage.setItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY, JSON.stringify(parseSeveralPresetIds(ids)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Saved presets matching the remembered multi-preset IDs in list order, or empty when fewer than two match. */
+export function resolveRememberedSeveralPresets(
+  presets: readonly BatchExportPreset[] = readBatchExportPresets(),
+  rememberedIds: readonly string[] = readRememberedSeveralPresetIds(),
+): BatchExportPreset[] {
+  if (rememberedIds.length < 2) return [];
+  const wanted = new Set(rememberedIds);
+  const matched = presets.filter(preset => wanted.has(preset.id));
+  return matched.length >= 2 ? matched : [];
 }

@@ -6,14 +6,22 @@ import {
   planConfiguredBatchExportNames,
   type BatchExportNameTokenValues,
 } from '@/lib/library/batchExportNamePlanner';
+import { parseFolderTemplate, parseNameTemplate } from '@/lib/library/batchExportNameTemplate';
 import {
+  resolveRememberedSeveralPresets,
+  type BatchExportPreset,
+} from '@/lib/library/batchExportPresets';
+import {
+  altTextTemplateNeedsLook,
   INDIVIDUAL_BATCH_EXPORT_LIMIT,
+  parseAltTextTemplate,
   readRememberedBatchExportSettings,
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { CATALOGUE_BAND_COPY as COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
 import { plannedBatchExportOutput } from './batchExportDimensions';
+import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exportPresetBatch';
 import type { ConfirmedBatchExportReview } from './ProjectBatchExportReviewDialog';
 
 /**
@@ -30,6 +38,11 @@ export function catalogueExportSettings(remembered: BatchExportSettings = readRe
   return { ...rest, sourceChoice: 'edited' };
 }
 
+/** Remembered multi-preset selection that still resolves to at least two saved presets, in list order. */
+export function catalogueExportPresets(): BatchExportPreset[] {
+  return resolveRememberedSeveralPresets();
+}
+
 /**
  * Where the export goes: one or two photos download one by one, as the dialog's main button does; more go in a ZIP.
  * A remembered subfolder always goes in a ZIP: a download cannot make a folder (browsers rewrite the '/'), and the
@@ -41,7 +54,12 @@ export function catalogueExportDestination(count: number, settings?: BatchExport
 }
 
 /** The words beside the band's Export button, so a person sees what one click will make before making it. */
-export function catalogueExportSummary(settings: BatchExportSettings, count: number): string {
+export function catalogueExportSummary(
+  settings: BatchExportSettings,
+  count: number,
+  presets?: readonly BatchExportPreset[],
+): string {
+  if (presets && presets.length >= MIN_PRESET_BATCH) return COPY.exportPresetsSummary(presets.length);
   const size = settings.longEdgePreset === 'full' ? COPY.exportFullSize
     : settings.longEdgePreset === 'square' ? COPY.exportSquare(settings.customLongEdgePx)
       : COPY.exportLongEdge(settings.longEdgePreset === 'custom' ? settings.customLongEdgePx : Number(settings.longEdgePreset));
@@ -57,6 +75,7 @@ export interface CatalogueQuickExportRequest {
   readonly lookStates: ReadonlyMap<string, ProjectPhotoLookState>;
   readonly fixKinds?: ReadonlyMap<string, ProjectMethodFixKind>;
   readonly settings?: BatchExportSettings;
+  readonly presets?: readonly BatchExportPreset[];
   readonly now?: number;
 }
 
@@ -77,6 +96,34 @@ function templateTokenValues(
   return { outputSizes };
 }
 
+function planSingleQuickExportNames(
+  exportable: readonly LibraryDocumentRef[],
+  namingUniverse: readonly LibraryDocumentRef[],
+  projectName: string,
+  settings: BatchExportSettings,
+) {
+  // One click must not make a photo smaller than the band says; the dialog shows the size the format allows.
+  if (exportable.some(({ width, height }) => plannedBatchExportOutput(width, height, settings).formatLimited)) return null;
+  const usesTemplate = settings.namingPattern === 'template';
+  const usesFolder = settings.folderTemplate !== undefined;
+  if (usesTemplate && !parseNameTemplate(settings.nameTemplate ?? '').ok) return null;
+  if (usesFolder && !parseFolderTemplate(settings.folderTemplate ?? '').ok) return null;
+  // Token values go to the planner only for a template (name or subfolder), so the fixed patterns plan exactly as before.
+  const tokenValues = usesTemplate || usesFolder
+    ? templateTokenValues([...namingUniverse, ...exportable], settings)
+    : undefined;
+  if (usesTemplate && batchExportTemplateValueGap(exportable, settings, tokenValues) !== null) return null;
+  // A subfolder part one click cannot fill ({look}) or an empty folder name goes to the dialog, which says why.
+  if (batchExportFolderTemplateGap(exportable, projectName, settings, tokenValues) !== null) return null;
+  if (settings.includeExportListCsv === true && (settings.altTextTemplate ?? '').trim().length > 0) {
+    const parsedAlt = parseAltTextTemplate(settings.altTextTemplate ?? '');
+    if (!parsedAlt.ok || altTextTemplateNeedsLook(parsedAlt.parts, undefined)) return null;
+  }
+  return tokenValues
+    ? planConfiguredBatchExportNames(exportable, projectName, settings, undefined, namingUniverse, tokenValues)
+    : planConfiguredBatchExportNames(exportable, projectName, settings, undefined, namingUniverse);
+}
+
 /**
  * The same confirmed review the export dialog hands back, built without the dialog from the remembered settings.
  * Null when there is nothing to export, when the format cannot hold a photo at the remembered size, or when the remembered name or subfolder template needs a value one click cannot
@@ -86,20 +133,7 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
   const { documents, namingUniverse, projectName, scope, lookStates, fixKinds } = request;
   const exportable = documents.filter(ref => ref.source.kind !== 'placeholder');
   if (exportable.length === 0) return null;
-  const settings = request.settings ?? catalogueExportSettings();
-  // One click must not make a photo smaller than the band says; the dialog shows the size the format allows.
-  if (exportable.some(({ width, height }) => plannedBatchExportOutput(width, height, settings).formatLimited)) return null;
-  // Token values go to the planner only for a template, so the fixed patterns plan exactly as before.
-  const tokenValues = settings.namingPattern === 'template'
-    ? templateTokenValues([...namingUniverse, ...exportable], settings)
-    : undefined;
-  if (tokenValues && batchExportTemplateValueGap(exportable, settings, tokenValues) !== null) return null;
-  // A subfolder part one click cannot fill ({look}) or an empty folder name goes to the dialog, which says why.
-  if (batchExportFolderTemplateGap(exportable, projectName, settings, tokenValues) !== null) return null;
-  const names = tokenValues
-    ? planConfiguredBatchExportNames(exportable, projectName, settings, undefined, namingUniverse, tokenValues)
-    : planConfiguredBatchExportNames(exportable, projectName, settings, undefined, namingUniverse);
-  const auditContext = settings.includeExportAuditCsv === true ? {
+  const makeAuditContext = () => ({
     universe: namingUniverse.map(({ id, title, product }) => ({ id, title, product: product && { ...product } })),
     selectedIds: new Set(exportable.map(photo => photo.id)),
     lookStates: new Map(lookStates),
@@ -107,7 +141,40 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
     scope,
     capturedAt: request.now ?? Date.now(),
     ...(fixKinds?.size ? { fixKinds } : {}),
-  } : undefined;
+  });
+  const activePresets = request.presets ?? resolveRememberedSeveralPresets();
+  if (activePresets.length >= MIN_PRESET_BATCH) {
+    const folders = presetFolderNames(activePresets.map(preset => preset.name));
+    const presetRuns: PresetExportRun[] = [];
+    for (const [index, preset] of activePresets.entries()) {
+      const presetSettings = catalogueExportSettings(preset.settings);
+      const presetNames = planSingleQuickExportNames(exportable, namingUniverse, projectName, presetSettings);
+      if (!presetNames) return null;
+      presetRuns.push({
+        presetId: preset.id,
+        presetName: preset.name,
+        folderName: folders[index]!,
+        settings: presetSettings,
+        names: presetNames,
+      });
+    }
+    const auditContext = presetRuns.some(run => run.settings.includeExportAuditCsv === true)
+      ? makeAuditContext()
+      : undefined;
+    return {
+      settings: presetRuns[0]!.settings,
+      destination: { kind: 'zip' },
+      documents: exportable,
+      scope,
+      names: presetRuns[0]!.names,
+      presetRuns,
+      ...(auditContext ? { auditContext } : {}),
+    };
+  }
+  const settings = request.settings ?? catalogueExportSettings();
+  const names = planSingleQuickExportNames(exportable, namingUniverse, projectName, settings);
+  if (!names) return null;
+  const auditContext = settings.includeExportAuditCsv === true ? makeAuditContext() : undefined;
   return {
     settings,
     destination: { kind: catalogueExportDestination(exportable.length, settings) },

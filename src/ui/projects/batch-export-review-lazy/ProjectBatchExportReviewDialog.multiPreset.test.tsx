@@ -5,7 +5,13 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { planConfiguredBatchExportNames } from '@/lib/library/batchExportNamePlanner';
-import { BATCH_EXPORT_PRESETS_STORAGE_KEY, writeBatchExportPresets, type BatchExportPreset } from '@/lib/library/batchExportPresets';
+import {
+  BATCH_EXPORT_PRESETS_STORAGE_KEY,
+  BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY,
+  readRememberedSeveralPresetIds,
+  writeBatchExportPresets,
+  type BatchExportPreset,
+} from '@/lib/library/batchExportPresets';
 import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
   DEFAULT_BATCH_EXPORT_SETTINGS,
@@ -74,6 +80,7 @@ async function exportReview(review: ConfirmedBatchExportReview) {
 
 beforeEach(() => {
   window.localStorage.removeItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
+  window.localStorage.removeItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY);
   writeBatchExportPresets(presets);
   Element.prototype.hasPointerCapture ??= () => false;
   Element.prototype.releasePointerCapture ??= () => undefined;
@@ -85,6 +92,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.localStorage.removeItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
   window.localStorage.removeItem(BATCH_EXPORT_PRESETS_STORAGE_KEY);
+  window.localStorage.removeItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY);
 });
 
 describe('export dialog: several presets', () => {
@@ -159,5 +167,75 @@ describe('export dialog: several presets', () => {
     writeBatchExportPresets(presets.slice(0, 1));
     show();
     expect(screen.queryByRole('button', { name: SEVERAL.open })).toBeNull();
+  });
+
+  it('remembers ticked presets across dialog reopens and clears them after a single-preset export', async () => {
+    const user = userEvent.setup();
+    const firstConfirm = show();
+    await tick(user, 'Site', 'Market/Place', 'Third');
+    await user.click(primary());
+    await vi.waitFor(() => expect(firstConfirm).toHaveBeenCalledTimes(1));
+    expect(readRememberedSeveralPresetIds()).toEqual(['site', 'market', 'third']);
+    cleanup();
+
+    // Reopening pre-ticks all 3 remembered presets without re-opening the checklist.
+    const secondConfirm = show();
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Site' }).checked).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Market/Place' }).checked).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Third' }).checked).toBe(true);
+    expect(primary().textContent).toBe(SEVERAL.confirm(2, 3));
+
+    // Hiding the checklist and confirming a single-preset export clears the remembered IDs.
+    await user.click(screen.getByRole('button', { name: SEVERAL.close }));
+    expect(primary().textContent).toBe(COPY.confirm(2));
+    await user.click(primary());
+    await vi.waitFor(() => expect(secondConfirm).toHaveBeenCalledTimes(1));
+    expect(secondConfirm.mock.calls[0]![0].presetRuns).toBeUndefined();
+    expect(readRememberedSeveralPresetIds()).toEqual([]);
+    cleanup();
+
+    // Reopening now starts clean without multi-preset active.
+    show();
+    expect(primary().textContent).toBe(COPY.confirm(2));
+  });
+
+  it('does not apply remembered multi-preset IDs to Look-only exports or non-preset resumes', async () => {
+    const user = userEvent.setup();
+    const firstConfirm = show();
+    await tick(user, 'Site', 'Market/Place');
+    await user.click(primary());
+    await vi.waitFor(() => expect(firstConfirm).toHaveBeenCalledTimes(1));
+    expect(readRememberedSeveralPresetIds()).toEqual(['site', 'market']);
+    cleanup();
+
+    const lookConfirm = vi.fn<(review: ConfirmedBatchExportReview) => void>();
+    render(
+      <ProjectBatchExportReviewDialog
+        documents={photos} scope="Kept" lookName="Warm Studio" lookStates={new Map()} onCancel={vi.fn()}
+        onConfirm={lookConfirm} open projectName="Catalogue"
+      />,
+      { wrapper: TooltipPrimitive.Provider },
+    );
+    expect(primary().textContent).toBe(COPY.confirm(2));
+    await user.click(primary());
+    await vi.waitFor(() => expect(lookConfirm).toHaveBeenCalledTimes(1));
+    expect(lookConfirm.mock.calls[0]![0].presetRuns).toBeUndefined();
+    // Look-only export leaves the catalogue's remembered multi-preset setup untouched.
+    expect(readRememberedSeveralPresetIds()).toEqual(['site', 'market']);
+    cleanup();
+
+    const resumeConfirm = vi.fn<(review: ConfirmedBatchExportReview) => void>();
+    render(
+      <ProjectBatchExportReviewDialog
+        documents={photos} scope="Selected" lookStates={new Map()} onCancel={vi.fn()} onConfirm={resumeConfirm}
+        open projectName="Catalogue"
+        resume={{ settings: DEFAULT_BATCH_EXPORT_SETTINGS, names: planConfiguredBatchExportNames(photos, 'Catalogue', DEFAULT_BATCH_EXPORT_SETTINGS), destination: 'zip' }}
+      />,
+      { wrapper: TooltipPrimitive.Provider },
+    );
+    expect(primary().textContent).toBe(COPY.zip(2));
+    await user.click(primary());
+    await vi.waitFor(() => expect(resumeConfirm).toHaveBeenCalledTimes(1));
+    expect(resumeConfirm.mock.calls[0]![0].presetRuns).toBeUndefined();
   });
 });

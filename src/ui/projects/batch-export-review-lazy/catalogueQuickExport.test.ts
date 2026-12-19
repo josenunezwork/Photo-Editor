@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { BatchExportPreset } from '@/lib/library/batchExportPresets';
 import { DEFAULT_BATCH_EXPORT_SETTINGS, normalizeBatchExportSettings, type BatchExportSettings } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
@@ -110,5 +111,50 @@ describe('catalogueQuickExport', () => {
 
   it('never invents a folder for a remembered {look} subfolder: one click has no Look', () => {
     expect(catalogueQuickExport({ ...request, settings: foldered('{look}') })).toBeNull();
+  });
+
+  describe('remembered multi-preset setup', () => {
+    const threePresets: BatchExportPreset[] = [
+      { id: 'large', name: 'Large', settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: '2048' } },
+      { id: 'thumb', name: 'Thumb', settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp', longEdgePreset: '1080' } },
+      { id: 'square', name: 'Square', settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', longEdgePreset: 'square', customLongEdgePx: 1600 } },
+    ];
+
+    it('summarizes 2+ remembered presets as a preset ZIP', () => {
+      expect(catalogueExportSummary(DEFAULT_BATCH_EXPORT_SETTINGS, 2, threePresets)).toBe('3 presets, as a ZIP');
+      expect(catalogueExportSummary(DEFAULT_BATCH_EXPORT_SETTINGS, 2, threePresets.slice(0, 1))).toBe('JPEG, full size');
+    });
+
+    it('exports 2 changed photos across all 3 presets into one ZIP, never loose downloads', () => {
+      const twoChanged = photos.slice(0, 2);
+      const review = catalogueQuickExport({
+        ...request,
+        documents: twoChanged,
+        scope: 'Changed or new since last export',
+        presets: threePresets,
+      });
+      expect(review).not.toBeNull();
+      expect(review?.destination).toEqual({ kind: 'zip' });
+      expect(review?.presetRuns?.map(run => [run.presetId, run.folderName])).toEqual([
+        ['large', 'Large'],
+        ['thumb', 'Thumb'],
+        ['square', 'Square'],
+      ]);
+      expect(review?.presetRuns?.[0]?.names.map(entry => entry.fileName)).toEqual(['Red chair.jpg', 'Blue lamp.jpg']);
+      expect(review?.presetRuns?.[1]?.names.map(entry => entry.fileName)).toEqual(['Red chair.webp', 'Blue lamp.webp']);
+      expect(review?.presetRuns?.[2]?.names.map(entry => entry.fileName)).toEqual(['Red chair.png', 'Blue lamp.png']);
+    });
+
+    it('falls back to opening the dialog when any preset hits a format limit, template gap, or subfolder gap', () => {
+      const wide = { ...photo('w', 'Panorama'), width: 16_384 };
+      const webpFull: BatchExportPreset = { id: 'w', name: 'Full WebP', settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp' } };
+      expect(catalogueQuickExport({ ...request, documents: [wide], namingUniverse: [wide], presets: [threePresets[0]!, webpFull] })).toBeNull();
+
+      const lookTemplate: BatchExportPreset = { id: 'l', name: 'Look', settings: template('{look}_{title}') };
+      expect(catalogueQuickExport({ ...request, presets: [threePresets[0]!, lookTemplate] })).toBeNull();
+
+      const lookFolder: BatchExportPreset = { id: 'lf', name: 'Look Folder', settings: foldered('{look}') };
+      expect(catalogueQuickExport({ ...request, presets: [threePresets[0]!, lookFolder] })).toBeNull();
+    });
   });
 });

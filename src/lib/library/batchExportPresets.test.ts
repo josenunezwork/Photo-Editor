@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BATCH_EXPORT_PRESETS_PROBE_KEY,
   BATCH_EXPORT_PRESETS_STORAGE_KEY,
+  BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY,
   MAX_BATCH_EXPORT_PRESETS,
   addBatchExportPreset,
   applyPresetToDraft,
@@ -10,9 +11,12 @@ import {
   checkPresetName,
   presetDiffersFromDraft,
   readBatchExportPresets,
+  readRememberedSeveralPresetIds,
   removeBatchExportPreset,
+  resolveRememberedSeveralPresets,
   updateBatchExportPreset,
   writeBatchExportPresets,
+  writeRememberedSeveralPresetIds,
   type BatchExportPreset,
 } from './batchExportPresets';
 import { BATCH_EXPORT_SETTINGS_STORAGE_KEY, DEFAULT_BATCH_EXPORT_SETTINGS, type BatchExportSettings } from './batchExportSettings';
@@ -219,5 +223,37 @@ describe('batchExportPresetsCanSave', () => {
     expect(batchExportPresetsCanSave()).toBe(false);
     vi.stubGlobal('localStorage', undefined);
     expect(batchExportPresetsCanSave()).toBe(false);
+  });
+});
+
+describe('remembered several-preset selection', () => {
+  it('round-trips deduplicated preset IDs and clears to an empty list', () => {
+    const store = memory();
+    expect(writeRememberedSeveralPresetIds(['a', 'b', 'a', '', 'c'], store)).toBe(true);
+    expect(store.map.get(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY)).toBe('["a","b","c"]');
+    expect(readRememberedSeveralPresetIds(store)).toEqual(['a', 'b', 'c']);
+    expect(writeRememberedSeveralPresetIds([], store)).toBe(true);
+    expect(readRememberedSeveralPresetIds(store)).toEqual([]);
+  });
+
+  it('reads damaged, foreign or refusing storage as empty and never throws', () => {
+    for (const bad of ['{nope', '42', '{"ids":["a"]}', 'null', '[1,null,""]']) {
+      expect(readRememberedSeveralPresetIds(memory({ [BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY]: bad }))).toEqual([]);
+    }
+    expect(readRememberedSeveralPresetIds(null)).toEqual([]);
+    expect(readRememberedSeveralPresetIds({ getItem: () => { throw new Error('denied'); } })).toEqual([]);
+    expect(writeRememberedSeveralPresetIds(['a', 'b'], null)).toBe(false);
+    expect(writeRememberedSeveralPresetIds(['a', 'b'], { setItem: () => { throw new Error('quota'); } })).toBe(false);
+  });
+
+  it('resolves saved presets in list order and returns empty when fewer than two match', () => {
+    const saved: BatchExportPreset[] = [
+      { id: 'large', name: 'Large', settings: DEFAULT_BATCH_EXPORT_SETTINGS },
+      { id: 'thumb', name: 'Thumb', settings: DEFAULT_BATCH_EXPORT_SETTINGS },
+      { id: 'square', name: 'Square', settings: DEFAULT_BATCH_EXPORT_SETTINGS },
+    ];
+    expect(resolveRememberedSeveralPresets(saved, ['square', 'large', 'deleted']).map(p => p.id)).toEqual(['large', 'square']);
+    expect(resolveRememberedSeveralPresets(saved, ['large', 'deleted'])).toEqual([]);
+    expect(resolveRememberedSeveralPresets(saved, ['large'])).toEqual([]);
   });
 });
