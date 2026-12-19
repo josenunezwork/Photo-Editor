@@ -39,7 +39,8 @@ self.onmessage = ({ data }: MessageEvent<ObjectSegmentationControl | ObjectSegme
   if (new URL(wasmUrl).origin !== self.location.origin) { port.close(); throw new Error('Local model assets must be on this device.'); }
   // The page hears about a first-use download whichever connection (the page's own, or a batch worker's) caused it.
   objectModel ??= new ObjectSegmentationRuntime({ wasmUrl,
-    onDownloadProgress: progress => self.postMessage({ kind: 'model-download', progress } satisfies ObjectModelDownloadMessage) });
+    onDownloadProgress: progress => { if (progress !== null) self.postMessage({ kind: 'model-download', progress } satisfies ObjectModelDownloadMessage); },
+    onDownloadEnd: outcome => self.postMessage({ kind: 'model-download', progress: null, outcome } satisfies ObjectModelDownloadMessage) });
   peopleModel ??= new LocalSegmentationRuntime({ wasmUrl });
   const controller = new AbortController();
   connections.set(id, { port, controller });

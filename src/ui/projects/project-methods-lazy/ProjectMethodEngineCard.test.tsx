@@ -856,3 +856,29 @@ it('shows a warning glyph with dashed lines when the engine fails, and keeps eve
   expect(container.querySelector('animateMotion, animateTransform')).toBeNull();
   expect(learning(container)?.getAttribute('aria-hidden')).toBe('true');
 });
+
+it('opens the Engine Door dialog from Turn On Engine in ProjectMethodsDialog when absent without calling connect or closing the dialog', async () => {
+  connection = { ...connection, phase: 'absent' };
+  const onClose = vi.fn();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={onClose} project={project} selectedIds={ids} /></TooltipProvider>);
+  fireEvent.click(await enabledContinue());
+  const turnOn = await screen.findByRole('button', { name: NO_ENGINE.turnOn });
+  expect(screen.queryByRole('dialog', { name: DOOR.title })).toBeNull();
+
+  fireEvent.click(turnOn);
+  const door = await screen.findByRole('dialog', { name: DOOR.title });
+  expect(door.getAttribute('data-engine-door-popover')).toBe('true');
+  expect(mocks.connect).not.toHaveBeenCalled();
+
+  // Interacting inside the Engine Door popover must keep ProjectMethodsDialog open.
+  const showCommand = await screen.findByRole('button', { name: DOOR.action.showCommand });
+  fireEvent.pointerDown(showCommand);
+  fireEvent.click(showCommand);
+  expect(door.querySelector('[data-engine-command]')).not.toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+
+  // Pressing Escape closes the Engine Door without dismissing ProjectMethodsDialog.
+  fireEvent.keyDown(door, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: DOOR.title })).toBeNull());
+  expect(onClose).not.toHaveBeenCalled();
+});

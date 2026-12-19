@@ -64,6 +64,20 @@ it('passes the model download the worker reports to the page, and clears it when
     expect(currentObjectModelDownload()).toEqual({ loaded: 10, total: 100 });
     started!.onmessage!({ data: { kind: 'model-download', progress: null } } as MessageEvent);
     expect(currentObjectModelDownload()).toBeNull();
+
+    // A pre-first-byte failure settles with outcome even though progress was already null.
+    const { currentObjectModelDownloadSettlement, subscribeObjectModelDownloadSettlement } = await import('@/lib/segmentation/objectModelDownload');
+    const onSettled = vi.fn();
+    const unsubscribe = subscribeObjectModelDownloadSettlement(onSettled);
+    try {
+      started!.onmessage!({ data: { kind: 'model-download', progress: null, outcome: 'failed' } } as MessageEvent);
+      expect(onSettled).toHaveBeenCalledTimes(1);
+      expect(currentObjectModelDownloadSettlement()?.outcome).toBe('failed');
+      const seqAfterFailure = currentObjectModelDownloadSettlement()!.seq;
+      started!.onmessage!({ data: { kind: 'model-download', progress: null, outcome: 'bogus' } } as MessageEvent);
+      expect(onSettled).toHaveBeenCalledTimes(1);
+      expect(currentObjectModelDownloadSettlement()!.seq).toBe(seqAfterFailure);
+    } finally { unsubscribe(); }
   } finally { connection.disconnect(); }
 });
 
