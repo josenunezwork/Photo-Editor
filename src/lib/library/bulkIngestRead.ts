@@ -38,7 +38,7 @@ export function assertIngestFileSizeWithinLimit(file: File, kind: IngestKind): v
   } else if (kind === 'gimpshop') {
     assertArchiveCompressedSize(file.size, '.gimpshop ZIP archive');
   } else if (kind === 'photoshop' && file.size > MAX_ARCHIVE_COMPRESSED_BYTES) {
-    throw Object.assign(new Error('PSD file is above the 512 MB import limit.'), { name: 'PhotoshopLimitError' });
+    throw Object.assign(new Error('PSD file is above the 512 MB import limit.'), { name: 'PhotoshopLimitError', code: 'file-size' });
   }
 }
 

@@ -79,9 +79,12 @@ export const MAX_PHOTOSHOP_EXPORT_WORKING_SET_BYTES = 1024 * 1024 * 1024;
 
 /** Typed error for PSD/PSB file-size and decoded-memory limits so callers can classify it without parsing copy. */
 export class PhotoshopLimitError extends Error {
-  constructor(message: string) {
+  readonly code: 'file-size' | 'decoded-memory';
+
+  constructor(message: string, code: 'file-size' | 'decoded-memory' = 'decoded-memory') {
     super(message);
     this.name = 'PhotoshopLimitError';
+    this.code = code;
   }
 }
 
@@ -359,7 +362,7 @@ export async function parsePhotoshopFile(
   const maxFileBytes = positiveLimit(options.maxFileBytes, MAX_PHOTOSHOP_FILE_BYTES, 'PSD file byte limit');
 
   if (file.size > maxFileBytes) {
-    throw new PhotoshopLimitError(`PSD file is ${formatMegabytes(file.size)}, above the ${formatMegabytes(maxFileBytes)} import limit.`);
+    throw new PhotoshopLimitError(`PSD file is ${formatMegabytes(file.size)}, above the ${formatMegabytes(maxFileBytes)} import limit.`, 'file-size');
   }
 
   return parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), {
@@ -382,13 +385,13 @@ export async function readPhotoshopHandleSummary(
   const maxDecodedBytes = positiveLimit(options.maxDecodedBytes, MAX_PHOTOSHOP_DECODED_BYTES, 'PSD decoded-memory limit');
 
   if (file.size > maxFileBytes) {
-    throw new PhotoshopLimitError(`PSD file is ${formatMegabytes(file.size)}, above the ${formatMegabytes(maxFileBytes)} import limit.`);
+    throw new PhotoshopLimitError(`PSD file is ${formatMegabytes(file.size)}, above the ${formatMegabytes(maxFileBytes)} import limit.`, 'file-size');
   }
 
   const bytes = new Uint8Array(await file.arrayBuffer());
 
   if (bytes.byteLength > maxFileBytes) {
-    throw new PhotoshopLimitError(`PSD file is ${formatMegabytes(bytes.byteLength)}, above the ${formatMegabytes(maxFileBytes)} import limit.`);
+    throw new PhotoshopLimitError(`PSD file is ${formatMegabytes(bytes.byteLength)}, above the ${formatMegabytes(maxFileBytes)} import limit.`, 'file-size');
   }
 
   const header = readPhotoshopHeader(bytes);
@@ -501,7 +504,7 @@ export function parsePhotoshopBuffer(
   const maxDecodedBytes = positiveLimit(options.maxDecodedBytes, MAX_PHOTOSHOP_DECODED_BYTES, 'PSD decoded-memory limit');
 
   if (bytes.byteLength > maxFileBytes) {
-    throw new PhotoshopLimitError(`PSD file is ${formatMegabytes(bytes.byteLength)}, above the ${formatMegabytes(maxFileBytes)} import limit.`);
+    throw new PhotoshopLimitError(`PSD file is ${formatMegabytes(bytes.byteLength)}, above the ${formatMegabytes(maxFileBytes)} import limit.`, 'file-size');
   }
 
   const header = readPhotoshopHeader(bytes);
