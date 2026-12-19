@@ -85,12 +85,17 @@ import { registerEditorEntryWarmup, warmEditorEntry } from '@/lib/shell/hubOpenT
 import { mayStoreInBackground } from '@/lib/platform/offlineWarm';
 import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
 import {
+  registerServiceWorkerUpdateReload,
   reloadForServiceWorkerUpdate,
+  SERVICE_WORKER_RELOAD_SAVING_CONDITION_KEY,
   useServiceWorkerUpdateStore,
 } from '@/lib/platform/swUpdate';
 import { guardExportDeparture } from '@/lib/shell/exportDepartureGuard';
 import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
-import { useAutomationJobCoordinatorPublished } from '@/automationRuntime/automationJobCoordinatorStore';
+import {
+  hasActiveAutomationJobInTab,
+  useAutomationJobCoordinatorPublished,
+} from '@/automationRuntime/automationJobCoordinatorStore';
 import { isCreativeStudioPublicationRecoveryRequired, useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import {
@@ -1836,11 +1841,18 @@ function CanvasProjectPhotoConflict() {
  * (the toast's own Dismiss is that exit). It is raised once per session.
  */
 export const SERVICE_WORKER_UPDATE_TOAST_MESSAGE = 'A new version of GIMPshop Web is available.';
+export const SERVICE_WORKER_RELOAD_SAVING_TOAST_MESSAGE = 'Saving a recovery copy before reloading…';
 
 /** A recovery write that has not finished by then counts as failed, so a hung database never blocks the update. */
 export const SERVICE_WORKER_RELOAD_CHECKPOINT_TIMEOUT_MS = 30_000;
 
-function serviceWorkerReloadWarningBody(failedTabs: readonly string[], checkpointFailed: boolean, activeAskRun: boolean, timedOut: boolean): string {
+function serviceWorkerReloadWarningBody(
+  failedTabs: readonly string[],
+  checkpointFailed: boolean,
+  activeAskRun: boolean,
+  activeBatchJob: boolean,
+  timedOut: boolean,
+): string {
   const parts: string[] = [];
   if (timedOut) {
     parts.push('Saving a recovery copy of your open work did not finish. Reloading now may discard unsaved edits.');
@@ -1853,28 +1865,65 @@ function serviceWorkerReloadWarningBody(failedTabs: readonly string[], checkpoin
   if (activeAskRun) {
     parts.push('An Ask run is still in progress. Reloading now will stop it and discard unkept results.');
   }
+  if (activeBatchJob) {
+    parts.push('A batch job is still running. Reloading now will pause it.');
+  }
   return parts.join(' ');
 }
 
 function ServiceWorkerUpdateBanner() {
   const actions = useOptionalCanvasActions();
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
   const updateReady = useServiceWorkerUpdateStore((state) => state.updateReady);
   const noticeDismissed = useServiceWorkerUpdateStore((state) => state.noticeDismissed);
   const dismissUpdateNotice = useServiceWorkerUpdateStore((state) => state.dismissUpdateNotice);
   const raised = useRef(false);
   const reloadingRef = useRef(false);
+  const confirmedRef = useRef(false);
   const mountedRef = useRef(true);
   const [confirmBody, setConfirmBody] = useState<string | null>(null);
+  const requestReloadRef = useRef<() => void>(() => {});
+
+  const showUpdateToast = useCallback(() => {
+    actionsRef.current?.showToast(
+      SERVICE_WORKER_UPDATE_TOAST_MESSAGE,
+      'info',
+      {
+        label: 'Reload',
+        run: () => requestReloadRef.current(),
+      },
+      undefined,
+      {
+        ...conditionNotificationPolicy(null, 'service-worker-update'),
+        replaceKey: 'service-worker-update',
+      },
+    );
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; };
+    return () => {
+      mountedRef.current = false;
+      useServiceWorkerUpdateStore.getState().setReloading(false);
+    };
   }, []);
 
   const requestReload = useCallback(() => {
     guardExportDeparture(() => {
       if (reloadingRef.current) return;
       reloadingRef.current = true;
+      useServiceWorkerUpdateStore.getState().setReloading(true);
+      actionsRef.current?.showToast(
+        SERVICE_WORKER_RELOAD_SAVING_TOAST_MESSAGE,
+        'info',
+        undefined,
+        undefined,
+        {
+          ...conditionNotificationPolicy(null, SERVICE_WORKER_RELOAD_SAVING_CONDITION_KEY),
+          replaceKey: SERVICE_WORKER_RELOAD_SAVING_CONDITION_KEY,
+        },
+      );
       void (async () => {
         try {
           let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1888,28 +1937,36 @@ function ServiceWorkerUpdateBanner() {
           const timedOut = result === null && hasDirtyWork;
           const checkpointFailed = timedOut || (result !== null && !result.ok && (result.failed.length > 0 || hasDirtyWork));
           const activeAskRun = hasLiveGroupEngineRun() || useEditorStore.getState().automationDocumentIsolationActive;
-          if (!checkpointFailed && !activeAskRun) {
+          const activeBatchJob = hasActiveAutomationJobInTab();
+          if (!checkpointFailed && !activeAskRun && !activeBatchJob) {
             reloadForServiceWorkerUpdate();
             return;
           }
-          setConfirmBody(serviceWorkerReloadWarningBody(result?.failed ?? [], checkpointFailed, activeAskRun, timedOut));
+          confirmedRef.current = false;
+          setConfirmBody(serviceWorkerReloadWarningBody(result?.failed ?? [], checkpointFailed, activeAskRun, activeBatchJob, timedOut));
         } finally {
           reloadingRef.current = false;
+          useServiceWorkerUpdateStore.getState().setReloading(false);
         }
       })();
+    }, () => {
+      if (mountedRef.current && useServiceWorkerUpdateStore.getState().updateReady) {
+        showUpdateToast();
+      }
     });
-  }, []);
+  }, [showUpdateToast]);
+
+  requestReloadRef.current = requestReload;
+
+  useEffect(() => registerServiceWorkerUpdateReload(requestReload), [requestReload]);
 
   useEffect(() => {
     if (!updateReady || noticeDismissed || raised.current || !actions) return;
     raised.current = true;
     // A toast's own dismissal must not bring it back when a second worker waits.
     dismissUpdateNotice();
-    actions.showToast(SERVICE_WORKER_UPDATE_TOAST_MESSAGE, 'info', {
-      label: 'Reload',
-      run: requestReload,
-    }, undefined, conditionNotificationPolicy(null, 'service-worker-update'));
-  }, [actions, dismissUpdateNotice, noticeDismissed, requestReload, updateReady]);
+    showUpdateToast();
+  }, [actions, dismissUpdateNotice, noticeDismissed, showUpdateToast, updateReady]);
 
   if (confirmBody === null) return null;
 
@@ -1919,11 +1976,17 @@ function ServiceWorkerUpdateBanner() {
       cancelLabel="Stay"
       confirmLabel="Reload Anyway"
       onConfirm={() => {
+        confirmedRef.current = true;
         setConfirmBody(null);
         reloadForServiceWorkerUpdate();
       }}
       onOpenChange={(open) => {
-        if (!open) setConfirmBody(null);
+        if (!open) {
+          setConfirmBody(null);
+          if (!confirmedRef.current && useServiceWorkerUpdateStore.getState().updateReady) {
+            showUpdateToast();
+          }
+        }
       }}
       open
       overlayClassName="z-[110]"

@@ -35,15 +35,26 @@ const ZIP_DEPARTURE_FACTS: readonly DialogFact[] = [
 
 /** Asks before an in-app departure or tab close/reload would stop a running export. Renders nothing otherwise. */
 export function ExportDepartureConfirm({ running, delivery, onStop }: ExportDepartureConfirmProps) {
-  const [pending, setPending] = useState<{ proceed: () => void } | null>(null);
+  const [pending, setPending] = useState<{ proceed: () => void; onCancel?: () => void } | null>(null);
+  const pendingRef = useRef<{ proceed: () => void; onCancel?: () => void } | null>(null);
   const runningRef = useRef(running);
   const stopRef = useRef(onStop);
   runningRef.current = running;
   stopRef.current = onStop;
 
   useEffect(() => {
-    if (!running) { setPending(null); return; }
-    const unregisterGuard = registerExportDepartureGuard(proceed => setPending({ proceed }));
+    if (!running) {
+      const target = pendingRef.current;
+      pendingRef.current = null;
+      setPending(null);
+      target?.onCancel?.();
+      return;
+    }
+    const unregisterGuard = registerExportDepartureGuard((proceed, onCancel) => {
+      const next = { proceed, onCancel };
+      pendingRef.current = next;
+      setPending(next);
+    });
     // The desktop app's own "still working" quit sheet already asked; refusing again would add an unsaved-edits sheet.
     let quitAnswered = false;
     const onQuitAnswered = () => { quitAnswered = true; };
@@ -75,14 +86,22 @@ export function ExportDepartureConfirm({ running, delivery, onStop }: ExportDepa
       facts={isZip ? ZIP_DEPARTURE_FACTS : DEPARTURE_FACTS}
       icon={Square}
       onConfirm={() => {
-        const target = pending;
+        const target = pendingRef.current;
         if (!target) return;
+        pendingRef.current = null;
         // The export may have settled while the question was open: then there is nothing to stop.
         if (runningRef.current) stopRef.current();
         setPending(null);
         target.proceed();
       }}
-      onOpenChange={open => { if (!open) setPending(null); }}
+      onOpenChange={open => {
+        if (!open) {
+          const target = pendingRef.current;
+          pendingRef.current = null;
+          setPending(null);
+          target?.onCancel?.();
+        }
+      }}
       open={pending !== null}
       title={copy.title}
       tone="warn"

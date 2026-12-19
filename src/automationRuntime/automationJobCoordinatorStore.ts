@@ -26,7 +26,22 @@ import type { AutomationJobCoordinatorContextValue } from '@/automationRuntime/A
 export const AutomationJobCoordinatorContext = createContext<AutomationJobCoordinatorContextValue | null>(null);
 
 let publishedCoordinator: AutomationJobCoordinatorContextValue | null = null;
+let activeAutomationJobInTab = false;
 const subscribers = new Set<() => void>();
+
+/**
+ * Whether an automation batch job is currently executing in this tab. Kept here
+ * (off the automation runtime graph) so AppShell can warn before reloading for
+ * an update without pulling automation code into the entry chunk.
+ */
+export function hasActiveAutomationJobInTab(): boolean {
+  return activeAutomationJobInTab;
+}
+
+/** Record whether this tab currently holds a running automation job lease. */
+export function setActiveAutomationJobInTab(active: boolean): void {
+  activeAutomationJobInTab = active;
+}
 
 function subscribe(onStoreChange: () => void): () => void {
   subscribers.add(onStoreChange);

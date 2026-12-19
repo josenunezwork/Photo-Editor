@@ -4,7 +4,7 @@
  * guard registered (idle, finished, another page) departure proceeds at once. Closing the tab
  * is a separate concern owned by the job coordinator, not by this guard.
  */
-type DepartureGuard = (proceed: () => void) => void;
+type DepartureGuard = (proceed: () => void, onCancel?: () => void) => void;
 
 let active: DepartureGuard | null = null;
 
@@ -14,8 +14,8 @@ export function registerExportDepartureGuard(guard: DepartureGuard): () => void 
   return () => { if (active === guard) active = null; };
 }
 
-/** Runs `proceed` now, or after the person confirms when an export is running. */
-export function guardExportDeparture(proceed: () => void): void {
-  if (active) active(proceed);
+/** Runs `proceed` now, or after the person confirms when an export is running. Calls `onCancel` if declined. */
+export function guardExportDeparture(proceed: () => void, onCancel?: () => void): void {
+  if (active) active(proceed, onCancel);
   else proceed();
 }

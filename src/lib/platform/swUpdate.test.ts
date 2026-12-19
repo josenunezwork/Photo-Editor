@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   markServiceWorkerUpdateReady,
+  registerServiceWorkerUpdateReload,
   reloadForServiceWorkerUpdate,
+  requestServiceWorkerUpdateReload,
   scheduleServiceWorkerUpdateChecks,
   SERVICE_WORKER_UPDATE_CHECK_INTERVAL_MS,
   useServiceWorkerUpdateStore,
@@ -378,5 +380,21 @@ describe('useServiceWorkerUpdateStore', () => {
 
     markServiceWorkerUpdateReady(vi.fn());
     expect(useServiceWorkerUpdateStore.getState().noticeDismissed).toBe(true);
+  });
+
+  it('routes requestServiceWorkerUpdateReload through the registered guarded handler and falls back after unregister', () => {
+    const rawReload = vi.fn();
+    const guardedReload = vi.fn();
+    useServiceWorkerUpdateStore.setState({ noticeDismissed: false, reloading: false, reload: () => {}, updateReady: false });
+    markServiceWorkerUpdateReady(rawReload);
+
+    const unregister = registerServiceWorkerUpdateReload(guardedReload);
+    requestServiceWorkerUpdateReload();
+    expect(guardedReload).toHaveBeenCalledTimes(1);
+    expect(rawReload).not.toHaveBeenCalled();
+
+    unregister();
+    requestServiceWorkerUpdateReload();
+    expect(rawReload).toHaveBeenCalledTimes(1);
   });
 });

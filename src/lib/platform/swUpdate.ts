@@ -267,6 +267,9 @@ export function scheduleServiceWorkerUpdateChecks(
   };
 }
 
+/** Condition key for the in-flight recovery-save toast during an update reload. */
+export const SERVICE_WORKER_RELOAD_SAVING_CONDITION_KEY = 'service-worker-reload-saving';
+
 interface ServiceWorkerUpdateState {
   /** True once a real update has installed under an open, controlled tab. */
   updateReady: boolean;
@@ -280,12 +283,16 @@ interface ServiceWorkerUpdateState {
    * ordinary reload, so dismissing promises nothing.
    */
   noticeDismissed: boolean;
+  /** True while an update reload is flushing a recovery copy before reloading. */
+  reloading: boolean;
   /** Reload the tab to pick up the new bundle. No-op until an update is ready. */
   reload: () => void;
   /** Record that an update is ready and how to activate it. Idempotent-safe. */
   markUpdateReady: (reload: () => void) => void;
   /** Put the notice away for this session without reloading. */
   dismissUpdateNotice: () => void;
+  /** Track whether a guarded update reload is currently saving before reload. */
+  setReloading: (reloading: boolean) => void;
 }
 
 /**
@@ -295,12 +302,42 @@ interface ServiceWorkerUpdateState {
 export const useServiceWorkerUpdateStore = create<ServiceWorkerUpdateState>((set) => ({
   updateReady: false,
   noticeDismissed: false,
+  reloading: false,
   reload: () => {},
   // Leaves `noticeDismissed` alone: a second waiting worker in the same session
   // must not resurrect a notice the user already put away.
   markUpdateReady: (reload) => set({ updateReady: true, reload }),
   dismissUpdateNotice: () => set({ noticeDismissed: true }),
+  setReloading: (reloading) => set({ reloading }),
 }));
+
+let guardedUpdateReloadHandler: (() => void) | null = null;
+
+/**
+ * Register AppShell's guarded reload flow (export-departure check, recovery
+ * checkpoint flush, active-job confirmation). Returns an unregister callback
+ * that clears the slot only if this handler is still active.
+ */
+export function registerServiceWorkerUpdateReload(handler: () => void): () => void {
+  guardedUpdateReloadHandler = handler;
+  return () => {
+    if (guardedUpdateReloadHandler === handler) {
+      guardedUpdateReloadHandler = null;
+    }
+  };
+}
+
+/**
+ * Request an update reload through AppShell's guarded flow when mounted,
+ * falling back to the raw service-worker reload trigger otherwise.
+ */
+export function requestServiceWorkerUpdateReload(): void {
+  if (guardedUpdateReloadHandler) {
+    guardedUpdateReloadHandler();
+    return;
+  }
+  reloadForServiceWorkerUpdate();
+}
 
 /** Imperative entry point for main.tsx's registration callback. */
 export function markServiceWorkerUpdateReady(reload: () => void): void {

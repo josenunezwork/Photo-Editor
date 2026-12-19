@@ -61,6 +61,7 @@ import { createProjectLookRolloutGateV1, publishProjectLookRolloutPumpV1 } from 
 import {
   AutomationJobCoordinatorContext,
   publishAutomationJobCoordinator,
+  setActiveAutomationJobInTab,
 } from '@/automationRuntime/automationJobCoordinatorStore';
 import { subscribeLegacyAutomationJobNotifications } from './automationJobNotifications';
 
@@ -534,6 +535,7 @@ export function createRunPresence(environment: RunPresenceEnvironment): RunPrese
   const stop = (): void => {
     environment.wakeLock.release();
     environment.window.removeEventListener('beforeunload', onBeforeUnload);
+    setActiveAutomationJobInTab(false);
     stopObserving?.();
     stopObserving = null;
     progress = null;
@@ -548,6 +550,7 @@ export function createRunPresence(environment: RunPresenceEnvironment): RunPrese
       if (progress === null) {
         environment.wakeLock.acquire();
         environment.window.addEventListener('beforeunload', onBeforeUnload);
+        setActiveAutomationJobInTab(true);
         stopObserving = environment.observeTitle?.(() => {
           if (progress !== null) applyTitle();
         }) ?? null;
