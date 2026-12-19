@@ -719,6 +719,30 @@ it('leaves the Hub into Ask from Command Search on Start and opens project-scope
   expect(useAgentWorkspaceStore.getState()).toMatchObject({ hubAskProjectId: 'project-1' });
 });
 
+it('moves focus into the Ask request box on Cmd+/ beside a project page, even when the box mounts a moment later', async () => {
+  useEditorStore.setState({ document: null, hubOpen: true });
+  useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'project-1' });
+  render(<><button type="button">Projects</button><MenuBar /></>);
+  const projects = screen.getByRole('button', { name: 'Projects' });
+  projects.focus();
+
+  fireEvent.keyDown(window, { key: '/', metaKey: true });
+  expect(useAgentWorkspaceStore.getState()).toMatchObject({ hubAskProjectId: 'project-1' });
+  expect(globalThis.document.activeElement).toBe(projects);
+
+  const box = globalThis.document.createElement('textarea');
+  box.setAttribute('data-ask-composer', 'true');
+  box.placeholder = 'Describe a change';
+  setTimeout(() => globalThis.document.body.append(box), 60);
+  await waitFor(() => expect(globalThis.document.activeElement).toBe(box));
+
+  // Already open: the shortcut pulls focus back into the box.
+  projects.focus();
+  fireEvent.keyDown(window, { key: '/', metaKey: true });
+  await waitFor(() => expect(globalThis.document.activeElement).toBe(box));
+  box.remove();
+});
+
 describe('app title button', () => {
   it('names the app title button with the words printed on it', () => {
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Titled'), hubOpen: false });
