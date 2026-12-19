@@ -16,16 +16,64 @@ export type PromptSourceRead = (maxEdge: number) => PromptFrame | null | Promise
 
 interface Call { readonly onProgress?: (progress: PromptDownloadProgress) => void; readonly source?: PromptSourceRead; readonly settle: (reply: Terminal) => void }
 
+export const PROMPT_SEGMENTATION_IDLE_MS = 180_000;
+export const PROMPT_SEGMENTATION_HIDDEN_IDLE_MS = 15_000;
+
+function isDocumentHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
 /**
  * Page side of Ask's on-device object selector. The worker starts on the first call, never at import, and the model
  * download starts only from `prepare`, `encode` or `select`. Every call resolves to a typed outcome and never throws:
- * `ok: false` means "use the classical pick". Aborting a call cancels that request only; the worker keeps its models.
+ * `ok: false` means "use the classical pick". Aborting a call cancels that request only; the worker keeps its models
+ * until idle retirement (`PROMPT_SEGMENTATION_IDLE_MS` visible, `PROMPT_SEGMENTATION_HIDDEN_IDLE_MS` hidden, or `pagehide`).
  */
 export class PromptSegmentationClient {
   private worker: WorkerLike | null = null;
   private nextId = 0;
   private readonly calls = new Map<number, Call>();
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private lifecycleAttached = false;
+  private readonly onVisibilityChange = () => {
+    if (this.worker && this.calls.size === 0) this.scheduleIdleDispose();
+  };
+  private readonly onPageHide = () => {
+    if (this.worker && this.calls.size === 0) this.dispose();
+  };
   constructor(private readonly createWorker: () => WorkerLike, private readonly wasmUrl: () => string) {}
+
+  private clearIdleTimer(): void {
+    if (this.idleTimer !== null) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+  }
+
+  private attachLifecycle(): void {
+    if (this.lifecycleAttached) return;
+    this.lifecycleAttached = true;
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisibilityChange);
+    if (typeof window !== 'undefined') window.addEventListener('pagehide', this.onPageHide);
+  }
+
+  private detachLifecycle(): void {
+    if (!this.lifecycleAttached) return;
+    this.lifecycleAttached = false;
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    if (typeof window !== 'undefined') window.removeEventListener('pagehide', this.onPageHide);
+  }
+
+  private scheduleIdleDispose(): void {
+    this.clearIdleTimer();
+    if (!this.worker || this.calls.size > 0) return;
+    const target = this.worker;
+    const delay = isDocumentHidden() ? PROMPT_SEGMENTATION_HIDDEN_IDLE_MS : PROMPT_SEGMENTATION_IDLE_MS;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      if (this.worker === target && this.calls.size === 0) this.dispose();
+    }, delay);
+  }
 
   private started(): WorkerLike {
     if (this.worker) return this.worker;
@@ -34,6 +82,8 @@ export class PromptSegmentationClient {
     // tries again with a new worker.
     const failed = (event?: Pick<ErrorEvent, 'message'> | Event) => {
       if (this.worker !== worker) return;
+      this.clearIdleTimer();
+      this.detachLifecycle();
       this.worker = null;
       worker.terminate();
       const reason = event && 'message' in event && needsConnection(event.message) ? 'offline' : 'failed';
@@ -47,10 +97,13 @@ export class PromptSegmentationClient {
       if (data.kind === 'source-request') { void this.answerSource(worker, data.id, data.maxEdge, call.source); return; }
       this.calls.delete(data.id);
       call.settle(data);
+      if (this.worker === worker && this.calls.size === 0) this.scheduleIdleDispose();
     };
     worker.onerror = failed;
     worker.onmessageerror = failed;
-    return this.worker = worker;
+    this.worker = worker;
+    this.attachLifecycle();
+    return worker;
   }
 
   /** Answers a decode's source request; a reader that throws, or none, answers null so the decode goes on. */
@@ -67,6 +120,7 @@ export class PromptSegmentationClient {
   private request(build: (id: number) => PromptSegmentationRequest, options: { signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void; source?: PromptSourceRead; transfer?: Transferable[] } = {}): Promise<Terminal> {
     const id = ++this.nextId;
     if (options.signal?.aborted) return Promise.resolve({ id, kind: 'unavailable', reason: 'cancelled' });
+    this.clearIdleTimer();
     let worker: WorkerLike;
     try { worker = this.started(); } catch { return Promise.resolve({ id, kind: 'unavailable', reason: 'failed' }); }
     return new Promise<Terminal>(resolve => {
@@ -74,6 +128,7 @@ export class PromptSegmentationClient {
         if (!this.calls.delete(id)) return;
         worker.postMessage({ kind: 'cancel', id } satisfies PromptSegmentationRequest);
         resolve({ id, kind: 'unavailable', reason: 'cancelled' });
+        if (this.worker === worker && this.calls.size === 0) this.scheduleIdleDispose();
       };
       this.calls.set(id, {
         ...(options.onProgress ? { onProgress: options.onProgress } : {}),
@@ -82,7 +137,12 @@ export class PromptSegmentationClient {
       });
       options.signal?.addEventListener('abort', onAbort, { once: true });
       try { worker.postMessage(build(id), options.transfer ?? []); }
-      catch { this.calls.delete(id); options.signal?.removeEventListener('abort', onAbort); resolve({ id, kind: 'unavailable', reason: 'failed' }); }
+      catch {
+        this.calls.delete(id);
+        options.signal?.removeEventListener('abort', onAbort);
+        resolve({ id, kind: 'unavailable', reason: 'failed' });
+        if (this.worker === worker && this.calls.size === 0) this.scheduleIdleDispose();
+      }
     });
   }
 
@@ -148,6 +208,8 @@ export class PromptSegmentationClient {
 
   /** Stops the worker and its models. For page teardown and tests; a cancelled click must not call this. */
   dispose(): void {
+    this.clearIdleTimer();
+    this.detachLifecycle();
     const worker = this.worker; this.worker = null;
     worker?.terminate();
     const calls = [...this.calls.entries()]; this.calls.clear();

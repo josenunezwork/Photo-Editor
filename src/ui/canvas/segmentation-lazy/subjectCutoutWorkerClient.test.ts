@@ -10,7 +10,13 @@ class FakeWorker {
   terminate = vi.fn();
   constructor() { FakeWorker.instances.push(this); }
 }
-afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); FakeWorker.instances = []; });
+afterEach(() => {
+  vi.useRealTimers();
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  vi.unstubAllGlobals();
+  vi.resetModules();
+  FakeWorker.instances = [];
+});
 it('retains one worker from model warm-up into inference, using only a same-origin asset URL', async () => {
   vi.stubGlobal('Worker', FakeWorker);
   const { runSubjectCutoutWorker } = await import('./subjectCutoutWorkerClient');
@@ -160,4 +166,100 @@ it('stops a people check mid-photo on Cancel: rejects as cancelled and terminate
   abort.abort();
   await expect(check).rejects.toMatchObject({ name: 'AbortError' });
   expect(worker.terminate).toHaveBeenCalledOnce();
+});
+
+it('retires idle cutout and point lanes after 120 s and transparently restarts on the next call', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('Worker', FakeWorker);
+  const {
+    runSubjectCutoutWorker,
+    runPointObjectWorker,
+    pointObjectSampleResident,
+    SUBJECT_CUTOUT_IDLE_MS,
+  } = await import('./subjectCutoutWorkerClient');
+  const signal = new AbortController().signal;
+  const source = { width: 2, height: 2, documentId: 'photo', rgba: new Uint8Array(16) };
+  const cutoutResult = { alpha: Uint8Array.of(0, 255, 0, 0), method: 'portrait' };
+  const picked = { mask: Float32Array.of(0, 1, 1, 0), fellBack: false };
+  const pointJob = {
+    sampleKey: 'photo:1:1024', docWidth: 2, docHeight: 2, docX: 1, docY: 1, documentId: 'photo',
+    preferWholeSubject: false, excludePeople: false,
+  };
+  const readPixels = vi.fn(() => ({ width: 2, height: 2, data: new Uint8Array(16).fill(9) }));
+
+  const firstCutout = runSubjectCutoutWorker(source, signal);
+  const firstPoint = runPointObjectWorker(pointJob, readPixels, signal);
+  expect(FakeWorker.instances).toHaveLength(2);
+  const [cutoutWorker, pointWorker] = FakeWorker.instances as [FakeWorker, FakeWorker];
+  cutoutWorker.onmessage!({ data: { id: cutoutWorker.postMessage.mock.calls[0]![0].id, ok: true, result: cutoutResult } } as MessageEvent);
+  pointWorker.onmessage!({ data: { id: pointWorker.postMessage.mock.calls[0]![0].id, ok: true, kind: 'point-object', pick: picked } } as MessageEvent);
+  await expect(firstCutout).resolves.toBe(cutoutResult);
+  await expect(firstPoint).resolves.toBe(picked);
+  expect(pointObjectSampleResident(pointJob.sampleKey)).toBe(true);
+
+  vi.advanceTimersByTime(SUBJECT_CUTOUT_IDLE_MS - 1);
+  expect(cutoutWorker.terminate).not.toHaveBeenCalled();
+  expect(pointWorker.terminate).not.toHaveBeenCalled();
+
+  vi.advanceTimersByTime(1);
+  expect(cutoutWorker.terminate).toHaveBeenCalledOnce();
+  expect(pointWorker.terminate).toHaveBeenCalledOnce();
+  expect(pointObjectSampleResident(pointJob.sampleKey)).toBe(false);
+
+  // Next calls transparently start fresh workers and re-read sample pixels.
+  const secondCutout = runSubjectCutoutWorker(source, signal);
+  const secondPoint = runPointObjectWorker(pointJob, readPixels, signal);
+  expect(FakeWorker.instances).toHaveLength(4);
+  expect(readPixels).toHaveBeenCalledTimes(2);
+  const nextCutout = FakeWorker.instances[2]!;
+  const nextPoint = FakeWorker.instances[3]!;
+  nextCutout.onmessage!({ data: { id: nextCutout.postMessage.mock.calls[0]![0].id, ok: true, result: cutoutResult } } as MessageEvent);
+  nextPoint.onmessage!({ data: { id: nextPoint.postMessage.mock.calls[0]![0].id, ok: true, kind: 'point-object', pick: picked } } as MessageEvent);
+  await expect(secondCutout).resolves.toBe(cutoutResult);
+  await expect(secondPoint).resolves.toBe(picked);
+});
+
+it('never retires a lane while a request is in flight, and retires idle lanes after 15 s hidden or on pagehide', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('Worker', FakeWorker);
+  const {
+    runSubjectCutoutWorker,
+    runPointObjectWorker,
+    SUBJECT_CUTOUT_IDLE_MS,
+    SUBJECT_CUTOUT_HIDDEN_IDLE_MS,
+  } = await import('./subjectCutoutWorkerClient');
+  const signal = new AbortController().signal;
+  const source = { width: 2, height: 2, documentId: 'photo', rgba: new Uint8Array(16) };
+  const pointJob = {
+    sampleKey: 'photo:1:1024', docWidth: 2, docHeight: 2, docX: 1, docY: 1, documentId: 'photo',
+    preferWholeSubject: false, excludePeople: false,
+  };
+  const readPixels = () => ({ width: 2, height: 2, data: new Uint8Array(16) });
+  const picked = { mask: Float32Array.of(0, 1, 1, 0), fellBack: false };
+
+  // Keep cutout in flight while point completes and becomes idle.
+  const inFlightCutout = runSubjectCutoutWorker(source, signal);
+  const donePoint = runPointObjectWorker(pointJob, readPixels, signal);
+  const [cutoutWorker, pointWorker] = FakeWorker.instances as [FakeWorker, FakeWorker];
+  pointWorker.onmessage!({ data: { id: pointWorker.postMessage.mock.calls[0]![0].id, ok: true, kind: 'point-object', pick: picked } } as MessageEvent);
+  await expect(donePoint).resolves.toBe(picked);
+
+  // Hiding retires the idle point lane after 15 s without touching the busy cutout lane.
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+  document.dispatchEvent(new Event('visibilitychange'));
+  vi.advanceTimersByTime(SUBJECT_CUTOUT_HIDDEN_IDLE_MS);
+  expect(pointWorker.terminate).toHaveBeenCalledOnce();
+  expect(cutoutWorker.terminate).not.toHaveBeenCalled();
+
+  // Even past 120 s and pagehide, the busy cutout lane stays alive until its request settles.
+  vi.advanceTimersByTime(SUBJECT_CUTOUT_IDLE_MS);
+  window.dispatchEvent(new Event('pagehide'));
+  expect(cutoutWorker.terminate).not.toHaveBeenCalled();
+
+  // Once settled, pagehide terminates the now-idle cutout lane immediately.
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  cutoutWorker.onmessage!({ data: { id: cutoutWorker.postMessage.mock.calls[0]![0].id, ok: true, result: null } } as MessageEvent);
+  await expect(inFlightCutout).resolves.toBeNull();
+  window.dispatchEvent(new Event('pagehide'));
+  expect(cutoutWorker.terminate).toHaveBeenCalledOnce();
 });

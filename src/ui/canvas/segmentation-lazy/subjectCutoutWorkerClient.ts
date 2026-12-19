@@ -39,10 +39,14 @@ export function createSubjectCutoutWorker(): Worker {
  * Point picks in their own, so a click is never queued behind a full-size cutout that cannot yield (a pick measured
  * 1.4-3.3 s while starter previews ran in a shared worker, about 0.2 s once its matte is ready).
  */
+export const SUBJECT_CUTOUT_IDLE_MS = 120_000;
+export const SUBJECT_CUTOUT_HIDDEN_IDLE_MS = 15_000;
+
 interface WorkerLane {
   worker: Worker | null;
   /** The `sampleKey` of the pixels the live worker holds for Point picks; cleared whenever that worker goes. */
   residentSampleKey: string | null;
+  idleTimer: ReturnType<typeof setTimeout> | null;
   readonly pending: Map<number, {
     settle: (data: SubjectCutoutWorkerResponse) => void;
     reject: (error: Error) => void;
@@ -50,17 +54,73 @@ interface WorkerLane {
   }>;
 }
 
-const cutoutLane: WorkerLane = { worker: null, residentSampleKey: null, pending: new Map() };
-const pointLane: WorkerLane = { worker: null, residentSampleKey: null, pending: new Map() };
+const cutoutLane: WorkerLane = { worker: null, residentSampleKey: null, idleTimer: null, pending: new Map() };
+const pointLane: WorkerLane = { worker: null, residentSampleKey: null, idleTimer: null, pending: new Map() };
+const allLanes: readonly WorkerLane[] = [cutoutLane, pointLane];
 let serial = 0;
+let lifecycleAttached = false;
+
+function isDocumentHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+function clearLaneIdleTimer(lane: WorkerLane): void {
+  if (lane.idleTimer !== null) {
+    clearTimeout(lane.idleTimer);
+    lane.idleTimer = null;
+  }
+}
+
+function scheduleLaneIdleTimer(lane: WorkerLane): void {
+  clearLaneIdleTimer(lane);
+  if (!lane.worker || lane.pending.size > 0) return;
+  const target = lane.worker;
+  const delay = isDocumentHidden() ? SUBJECT_CUTOUT_HIDDEN_IDLE_MS : SUBJECT_CUTOUT_IDLE_MS;
+  lane.idleTimer = setTimeout(() => {
+    lane.idleTimer = null;
+    if (lane.worker === target && lane.pending.size === 0) dropWorker(lane, target);
+  }, delay);
+}
+
+function onVisibilityChange(): void {
+  for (const lane of allLanes) {
+    if (lane.worker && lane.pending.size === 0) scheduleLaneIdleTimer(lane);
+  }
+}
+
+function onPageHide(): void {
+  for (const lane of allLanes) {
+    if (lane.worker && lane.pending.size === 0) dropWorker(lane, lane.worker);
+  }
+}
+
+function syncLifecycleListeners(): void {
+  const anyLive = allLanes.some(lane => lane.worker !== null);
+  if (anyLive && !lifecycleAttached) {
+    lifecycleAttached = true;
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibilityChange);
+    if (typeof window !== 'undefined') window.addEventListener('pagehide', onPageHide);
+  } else if (!anyLive && lifecycleAttached) {
+    lifecycleAttached = false;
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibilityChange);
+    if (typeof window !== 'undefined') window.removeEventListener('pagehide', onPageHide);
+  }
+}
 
 function dropWorker(lane: WorkerLane, target: Worker): void {
+  if (lane.worker === target) {
+    clearLaneIdleTimer(lane);
+    lane.worker = null;
+    lane.residentSampleKey = null;
+    syncLifecycleListeners();
+  }
   target.terminate();
-  if (lane.worker === target) { lane.worker = null; lane.residentSampleKey = null; }
 }
 
 function stop(lane: WorkerLane, error: Error): void {
+  clearLaneIdleTimer(lane);
   lane.worker?.terminate(); lane.worker = null; lane.residentSampleKey = null;
+  syncLifecycleListeners();
   for (const request of lane.pending.values()) { request.cleanup(); request.reject(error); }
   lane.pending.clear();
 }
@@ -70,11 +130,13 @@ function liveWorker(lane: WorkerLane): Worker {
   const created = createSubjectCutoutWorker();
   lane.worker = created;
   lane.residentSampleKey = null;
+  syncLifecycleListeners();
   created.onmessage = ({ data }: MessageEvent<SubjectCutoutWorkerResponse>) => {
     const request = lane.pending.get(data.id);
     if (!request) return;
     lane.pending.delete(data.id); request.cleanup();
     request.settle(data);
+    if (lane.worker === created && lane.pending.size === 0) scheduleLaneIdleTimer(lane);
   };
   // A start that failed or timed out says so, and callers show it as such; a crash stays a plain failure.
   created.onerror = (event?: ErrorEvent) => {
@@ -95,6 +157,7 @@ function post<T>(
   settle: (data: SubjectCutoutWorkerResponse, resolve: (value: T) => void, reject: (error: Error) => void) => void,
 ): Promise<T> {
   signal.throwIfAborted();
+  clearLaneIdleTimer(lane);
   const target = liveWorker(lane), id = ++serial, { pending } = lane;
   return new Promise<T>((resolve, reject) => {
     const abort = () => {

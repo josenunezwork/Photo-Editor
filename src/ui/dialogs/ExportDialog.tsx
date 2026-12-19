@@ -849,7 +849,18 @@ export function ExportDialog({
   }, [activeLayerExportable, exportScope, hasSelection, open, sourceCurrent]);
 
   useEffect(() => {
-    if (open && typeof Worker !== 'undefined') void import('@/lib/export/encoderWorker').then(({ warmExportSampleEncoder }) => warmExportSampleEncoder());
+    if (!open || typeof Worker === 'undefined') return;
+    let active = true;
+    let disposeWarm: (() => void) | null = null;
+    void import('@/lib/export/encoderWorker').then(({ warmExportSampleEncoder, disposeWarmExportSampleEncoder }) => {
+      if (!active) return;
+      warmExportSampleEncoder();
+      disposeWarm = disposeWarmExportSampleEncoder;
+    });
+    return () => {
+      active = false;
+      disposeWarm?.();
+    };
   }, [open]);
 
   useEffect(() => {
