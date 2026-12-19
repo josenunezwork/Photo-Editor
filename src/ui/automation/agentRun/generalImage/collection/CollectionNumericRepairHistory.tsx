@@ -12,7 +12,7 @@ export function CollectionNumericRepairHistory({ item, requirements }: Readonly<
   const declineReason = trace.phase === 'declined' ? trace.declineReason : null;
   const unmet = negative.unmetRequirementIds.flatMap(id => { const requirement = requirements.find(entry => entry.id === id); return requirement ? [requirement] : []; });
   const finalOutcome = item.executionState === 'ready' ? COPY.finalStates.ready : item.executionState === 'needs-repair' ? COPY.finalStates['needs-repair'] : item.executionState === 'unresolved' ? COPY.finalStates.unresolved : item.executionState === 'unsupported' ? COPY.finalStates.unsupported : null;
-  return <details><summary className="focus-ring min-h-11 cursor-pointer py-2">{COPY.history}</summary><div className="grid gap-2 text-secondary">
+  return <details><summary className="focus-ring min-h-11 cursor-pointer rounded px-2 py-2 transition-colors duration-150 ease-pro hover:bg-button-fill">{COPY.history}</summary><div className="grid gap-2 text-secondary">
     <p>{COPY.metadataOnly}</p><p>{COPY.tracePhases[trace.phase]}</p>
     <section aria-label={COPY.originalNegative} className="grid gap-1"><h5 className="font-medium text-primary">{COPY.originalNegative}</h5><p>{COPY.verdicts[negative.verdict]}</p><p className="whitespace-pre-wrap break-words">{negative.summary}</p>{negative.issues.length ? <ul className="list-disc pl-4">{negative.issues.map((issue, index) => <li key={index} className="break-words">{issue}</li>)}</ul> : null}{unmet.length ? <><p>{COPY.unmetOriginal}</p><ul className="list-disc pl-4">{unmet.map(requirement => <li key={requirement.id}>{requirement.text}</li>)}</ul></> : null}</section>
     {declineReason ? <p>{COPY.declines[declineReason]}</p> : null}

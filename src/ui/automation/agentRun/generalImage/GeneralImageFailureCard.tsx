@@ -78,8 +78,8 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
       </> : null}
       {/* The diagnostic is a support file, never a next step, so it always waits behind a closed disclosure. */}
       <details data-general-image-diagnostic-disclosure="true" className="group ml-auto">
-        <summary className="focus-ring inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 text-[12px] leading-4 text-secondary hover:text-primary [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11">
-          <ChevronRight aria-hidden="true" size={12} strokeWidth={1.5} absoluteStrokeWidth className="transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />{COPY.supportDetails}
+        <summary className="focus-ring inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1.5 rounded px-1.5 text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11">
+          <ChevronRight aria-hidden="true" size={14} strokeWidth={1.5} absoluteStrokeWidth className="shrink-0 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />{COPY.supportDetails}
         </summary>
         <div className="pt-1">{diagnostic}</div>
       </details>

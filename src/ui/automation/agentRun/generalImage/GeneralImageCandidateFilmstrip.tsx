@@ -141,13 +141,13 @@ function Thumbnail({ candidate, number, local, selected, disabled, compact, arri
     return <button type="button" className={`focus-ring relative h-8 w-9 shrink-0 overflow-hidden rounded border-2 ${THUMB_LIFT} ${thumbBorder(selected)}`} aria-label={label} title={label} aria-pressed={selected} disabled={disabled} onPointerEnter={onSelect} onFocus={onSelect} onClick={onSelect}>
       {url ? <img src={url} alt="" className={THUMB_IMAGE} /> : null}
       {selected ? <SelectedCheck /> : null}
-      <span className="absolute bottom-0 right-0 rounded-tl bg-panel px-1 text-[11px] leading-4 text-primary">{String(number)}</span>
+      <span className="absolute bottom-0 right-0 rounded-tl bg-panel px-1 text-[11px] leading-4 tabular-nums text-primary">{String(number)}</span>
     </button>;
   }
   return <button ref={button} type="button" {...{ [GLIDE_TARGET_ATTRIBUTE]: candidate.id }} className="focus-ring relative h-12 w-16 shrink-0 overflow-hidden rounded border border-border transition-transform duration-150 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0" aria-label={label} title={label} aria-pressed={selected} disabled={disabled} onPointerEnter={onSelect} onFocus={onSelect} onClick={onSelect}>
     {url ? <img src={url} alt="" className={THUMB_IMAGE} /> : null}
     {selected ? <SelectedCheck /> : null}
-    <span className="absolute bottom-0 right-0 rounded-tl bg-[color-mix(in_srgb,var(--bg-panel)_85%,transparent)] px-1 text-[11px] leading-4 text-primary">{String(number)}</span>
+    <span className="absolute bottom-0 right-0 rounded-tl bg-[color-mix(in_srgb,var(--bg-panel)_85%,transparent)] px-1 text-[11px] leading-4 tabular-nums text-primary">{String(number)}</span>
   </button>;
 }
 
@@ -239,7 +239,7 @@ function TryThumbnail({ candidate, number, label, selected, disabled, onSelect }
   return <button ref={button} type="button" data-general-image-try-button="true" className={`focus-ring relative h-10 w-12 shrink-0 overflow-hidden rounded border-2 ${THUMB_LIFT} ${thumbBorder(selected)}`} aria-label={label} title={label} aria-pressed={selected} disabled={disabled} onClick={onSelect}>
     <GeneralImagePreviewImage pixels={candidate.pixels} assetId={candidate.id} role="candidate" className="h-full w-full checkerboard" alt="" />
     {selected ? <SelectedCheck /> : null}
-    <span className="absolute bottom-0 right-0 rounded-tl bg-panel px-1 text-[10px] text-primary">{String(number)}</span>
+    <span className="absolute bottom-0 right-0 rounded-tl bg-panel px-1 text-[11px] leading-4 tabular-nums text-primary">{String(number)}</span>
   </button>;
 }
 

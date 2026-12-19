@@ -43,6 +43,6 @@ export function CollectionRunSummary(props: Readonly<CollectionRunSummaryInput>)
     <p className="text-secondary">{COPY.deliveryMeaning}</p>
     <dl className="grid gap-1 border-t border-border pt-2">{money.map(row => <div key={row.label} className="flex flex-wrap justify-between gap-x-2"><dt className="text-secondary">{row.label}</dt><dd className="tabular-nums">{generalImageModelMoney(row.value, row.label === COPY.remaining ? 'left' : 'cost')}</dd></div>)}</dl>
     <p className="text-secondary">{COPY.moneyMeaning}</p>
-    <details className="border-t border-border pt-1"><summary className="focus-ring min-h-11 cursor-pointer py-2">{COPY.configured}</summary><dl className="grid gap-1">{recipients.map(row => <div key={row.label} className="grid grid-cols-1 gap-x-2 sm:grid-cols-2"><dt className="text-secondary">{row.label}</dt><dd className="break-words">{row.value}</dd></div>)}</dl><p className="mt-2 text-secondary">{COPY.configuredMeaning}</p></details>
+    <details className="border-t border-border pt-1"><summary className="focus-ring min-h-11 cursor-pointer rounded px-2 py-2 transition-colors duration-150 ease-pro hover:bg-button-fill">{COPY.configured}</summary><dl className="grid gap-1">{recipients.map(row => <div key={row.label} className="grid grid-cols-1 gap-x-2 sm:grid-cols-2"><dt className="text-secondary">{row.label}</dt><dd className="break-words">{row.value}</dd></div>)}</dl><p className="mt-2 text-secondary">{COPY.configuredMeaning}</p></details>
   </section>;
 }

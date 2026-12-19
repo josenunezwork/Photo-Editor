@@ -454,9 +454,9 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           ) : null}
           {onAddProjectReference ? <div className="grid min-w-0 grid-cols-1 gap-1.5 border-t border-border pt-2">
             <p className="text-[11px] font-medium text-secondary">{COPY.fromThisProject}</p>
-            {projectPhotosLoading ? <p role="status" className="text-[11px] leading-4 text-secondary">{COPY.loadingProjectPhotos}</p> : null}
-            {!projectPhotosLoading && projectPhotos.length === 0 ? <p className="text-[11px] leading-4 text-secondary">{COPY.noProjectPhotos}</p> : null}
-            {!projectPhotosLoading && projectPhotos.length > 0 ? <div className="grid max-h-40 min-w-0 grid-cols-1 gap-0.5 overflow-y-auto">
+            {projectPhotosLoading ? <p role="status" className="p-6 text-center text-[11px] leading-4 text-secondary">{COPY.loadingProjectPhotos}</p> : null}
+            {!projectPhotosLoading && projectPhotos.length === 0 ? <p className="p-6 text-center text-[11px] leading-4 text-secondary">{COPY.noProjectPhotos}</p> : null}
+            {!projectPhotosLoading && projectPhotos.length > 0 ? <div className="grid max-h-40 min-w-0 grid-cols-1 gap-0.5 overflow-y-auto pb-1">
               {projectPhotos.map(photo => (
                 <button
                   key={photo.id}
@@ -634,7 +634,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2 py-1.5">
         {/* Raw tool/model identifiers, planner spending limit, and full setup terms live inside this disclosure. */}
         <details data-general-image-shared="true" className="group min-w-0 flex-1">
-          <summary className="focus-ring ask-focus-ring inline-flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded-[6px] text-[12px] text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden">
+          <summary className="focus-ring ask-focus-ring inline-flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded-[6px] px-1.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden">
             <ChevronRight aria-hidden="true" strokeWidth={1.5} absoluteStrokeWidth className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />
             <AskGlyph name="engine" size={14} className="shrink-0" />
             {COPY.whatLeavesDevice}

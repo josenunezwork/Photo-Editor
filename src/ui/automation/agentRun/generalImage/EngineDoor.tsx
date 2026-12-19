@@ -238,7 +238,7 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
       <span aria-hidden="true" className="inline-flex h-4 w-4 shrink-0 items-center justify-center"><EngineSignal tone="checking" live={false} /></span>{COPY.waiting}
     </p> : null}
     {!view.on && address ? <details data-engine-door-address="true" data-general-image-address="true" open={addressOpen || undefined} className="min-w-0">
-      <summary className="focus-ring inline-flex w-fit cursor-pointer rounded text-[12px] text-secondary transition-colors duration-150 ease-pro hover:text-primary">{addressLabel}</summary>
+      <summary className="focus-ring inline-flex w-fit cursor-pointer rounded px-1.5 py-0.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary">{addressLabel}</summary>
       <div className="mt-2">{address}</div>
     </details> : null}
     {view.on ? <div className="grid gap-1" data-engine-door-links="true">
@@ -298,7 +298,7 @@ export function EngineDoor({ open, anchor = null, onClose, ...body }: EngineDoor
     <Popover.Anchor virtualRef={virtualRef} />
     <Popover.Portal>
       <Popover.Content data-automation-workspace-host="true" data-engine-door-popover="true" aria-label={COPY.title} align="end" sideOffset={6} collisionPadding={12}
-        className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-floating border border-border bg-panel-raised p-3 shadow-lg"
+        className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-floating bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)]"
         onOpenAutoFocus={event => { event.preventDefault(); statusRef.current?.focus(); }}>
         <EngineDoorBody {...body} commandOnAsk statusRef={statusRef} onDone={onClose} />
       </Popover.Content>
