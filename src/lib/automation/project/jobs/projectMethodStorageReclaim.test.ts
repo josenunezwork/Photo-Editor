@@ -204,4 +204,65 @@ describe('projectMethodStorageReclaimReport', () => {
     } finally { prototype.transaction = original; }
     expect(modes).toEqual(['readonly', 'readonly', 'readwrite']);
   });
+
+  it('attaches live project names and look names from versionJson or recipeSnapshot, omitting projectName for deleted or recreated projects', async () => {
+    const withMeta = (
+      id: string,
+      status: AutomationJobStatus,
+      projectId: string,
+      projectCreatedAt: number,
+      createdAt: number,
+      rows: readonly Row[],
+      meta: { readonly versionJson?: string; readonly recipeName?: string; readonly targetProjectName?: string },
+    ) => {
+      const built = job(id, status, projectId, projectCreatedAt, createdAt, rows);
+      const plan = built.job.plan as unknown as Record<string, unknown>;
+      const target = plan.target as Record<string, unknown>;
+      const projectMethod = plan.projectMethod as Record<string, unknown>;
+      if (meta.targetProjectName) target.projectName = meta.targetProjectName;
+      if (meta.versionJson !== undefined) projectMethod.versionJson = meta.versionJson;
+      if (meta.recipeName) plan.recipeSnapshot = { name: meta.recipeName };
+      return built;
+    };
+
+    const sets = [
+      withMeta('live-version', 'cancelled', 'p-live', 10, 100, [{ photo: 'a', bytes: 1_000 }], {
+        versionJson: JSON.stringify({ definition: { name: 'Studio White' } }),
+        recipeName: 'Fallback Look',
+        targetProjectName: 'Old Project Name',
+      }),
+      withMeta('live-fallback', 'failed', 'p-live', 10, 110, [{ photo: 'b', bytes: 2_000 }], {
+        versionJson: '{not-json',
+        recipeName: 'Warm Matte',
+      }),
+      withMeta('deleted-proj', 'succeeded', 'p-gone', 10, 120, [{ photo: 'a', bytes: 3_000 }], {
+        versionJson: JSON.stringify({ definition: { name: 'Clean Cutout' } }),
+        targetProjectName: 'Deleted Name',
+      }),
+      // Recreated project reuses p-reborn with a newer createdAt: must not borrow the new project's name.
+      withMeta('recreated-proj', 'succeeded', 'p-reborn', 5, 130, [{ photo: 'a', bytes: 4_000 }], {
+        versionJson: JSON.stringify({ definition: { name: 'Soft Shadow' } }),
+      }),
+    ];
+
+    const report = await projectMethodStorageReclaimReport({
+      database: {
+        list: async () => ({ jobs: sets.map(set => set.job), corruptCount: 0 }),
+        listItems: async jobId => ({ items: sets.find(set => set.job.id === jobId)?.items ?? [], corruptCount: 0 }),
+      },
+      loadProjects: async () => [
+        { id: 'p-live', createdAt: 10, name: 'Spring Shoes' },
+        { id: 'p-reborn', createdAt: 99, name: 'Brand New Project' },
+      ],
+      now: () => 500,
+    });
+
+    const byJob = new Map(report.reclaimable.map(row => [row.jobId, row]));
+    expect(byJob.get('live-version')).toMatchObject({ projectName: 'Spring Shoes', lookName: 'Studio White' });
+    expect(byJob.get('live-fallback')).toMatchObject({ projectName: 'Spring Shoes', lookName: 'Warm Matte' });
+    expect(byJob.get('deleted-proj')).toMatchObject({ reason: 'project-deleted', lookName: 'Clean Cutout' });
+    expect(byJob.get('deleted-proj')?.projectName).toBeUndefined();
+    expect(byJob.get('recreated-proj')).toMatchObject({ reason: 'project-deleted', lookName: 'Soft Shadow' });
+    expect(byJob.get('recreated-proj')?.projectName).toBeUndefined();
+  });
 });

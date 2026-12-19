@@ -38,3 +38,32 @@ it('says the read failed without changing anything', async () => {
   render(<ProjectMethodStorageReport load={() => Promise.reject(new Error('blocked'))} />);
   expect((await screen.findByRole('alert')).textContent).toBe(COPY.failed);
 });
+
+it('reloads when refreshKey changes and wraps named rows without adding buttons', async () => {
+  const afterFree: ProjectMethodStorageReclaimReport = {
+    ...report,
+    totalBytes: 40 * MB,
+    keepBytes: 40 * MB,
+    reclaimableBytes: 0,
+    byReason: { 'project-deleted': 0, 'job-ended': 0, kept: 0, superseded: 0 },
+    reclaimable: [],
+  };
+  const namedBefore: ProjectMethodStorageReclaimReport = {
+    ...report,
+    reclaimable: [{ ...report.reclaimable[0]!, projectName: 'Spring Shoes', lookName: 'Clean White' }],
+  };
+  const load = vi.fn<() => Promise<ProjectMethodStorageReclaimReport>>()
+    .mockResolvedValueOnce(namedBefore)
+    .mockResolvedValueOnce(afterFree);
+  const { rerender } = render(<ProjectMethodStorageReport load={load} refreshKey="1:" />);
+  const row = await screen.findByText('Spring Shoes · Clean White — 3 photos, 30 MB');
+  expect(row.className).toContain('min-w-0');
+  expect(row.className).toContain('break-words');
+  expect(load).toHaveBeenCalledTimes(1);
+
+  rerender(<ProjectMethodStorageReport load={load} refreshKey="1:Freed 30 MB." />);
+  expect(await screen.findByText('Prepared results use 40 MB on this device.')).toBeTruthy();
+  expect(screen.getByText(COPY.nothingToFree)).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(load).toHaveBeenCalledTimes(2);
+});
