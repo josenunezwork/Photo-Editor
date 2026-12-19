@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "31bee16b296988f3535165c2d49d1715aa72d890",
-  "editorRevision": "31bee16b296988f3535165c2d49d1715aa72d890",
+  "qualifiedBase": "a8b7ee5f15a4d280385d8b9733f86eba6ce5f560",
+  "editorRevision": "a8b7ee5f15a4d280385d8b9733f86eba6ce5f560",
   "files": [
     {
       "path": "index.html",
@@ -14811,13 +14811,13 @@
     },
     {
       "path": "src/ui/automation/jobs/job-history-lazy/InteractiveRunCheckpointReviewPanel.tsx",
-      "sha256": "bab1b0a7e1a9fd368b963343db9bcc6886a759054d523ea695580a76cb7a5dd4",
-      "bytes": 12059
+      "sha256": "a66d320cace8eca05e396e2c2b76a295145d8e043e09069ad8660891d3b0aa3e",
+      "bytes": 12083
     },
     {
       "path": "src/ui/automation/jobs/job-history-lazy/JobHistoryReview.tsx",
-      "sha256": "fe9b0e2837fc58ff4712d940baa5c1fd3ae11fc5fd73a6366e22305bcae8a0fa",
-      "bytes": 9146
+      "sha256": "983f278f1907a0bcbb964d050e7960f80130ccd338a575a4387bea97e7e1ad47",
+      "bytes": 9114
     },
     {
       "path": "src/ui/automation/jobs/job-history-lazy/interactiveRunCheckpointLabels.ts",
@@ -14931,8 +14931,8 @@
     },
     {
       "path": "src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx",
-      "sha256": "bf467b69294cc8b0db493a33a611ab0e1f10a9e6ecbd6e5c2245ef62dfdf2276",
-      "bytes": 34841
+      "sha256": "0057dfd19fa74b6f0218f82eb881fb4f4e7c80e4ca95824213652322617bef5e",
+      "bytes": 34885
     },
     {
       "path": "src/ui/automation/projectMission/projectAutomationModel.ts",
