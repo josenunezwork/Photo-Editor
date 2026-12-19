@@ -725,12 +725,12 @@ describe('pass-through group direct ping-pong & arbitrary-depth prefix composite
     compositor.pool.retireIdle(31_000);
     expect(compositor.creativeNativeAllocationStats().accumulatorBytes).toBe(2 * W * H * 8);
 
-    // Re-populate and verify clear() releases prefixComposite immediately.
+    // Re-populate and verify clear() releases all composite targets (prefix + accumulators) immediately.
     compositor.composite(makeDoc(0.45, 6));
     compositor.composite(makeDoc(0.4, 7));
     expect(compositor.creativeNativeAllocationStats().accumulatorBytes).toBe(3 * W * H * 8);
     compositor.clear({ width: 1440, height: 900, dpr: 1 });
-    expect(compositor.creativeNativeAllocationStats().accumulatorBytes).toBe(2 * W * H * 8);
+    expect(compositor.creativeNativeAllocationStats().accumulatorBytes).toBe(0);
 
     // Re-populate and verify releaseDocumentPagingResources(..., true) destroys all targets.
     compositor.composite(makeDoc(0.35, 8));

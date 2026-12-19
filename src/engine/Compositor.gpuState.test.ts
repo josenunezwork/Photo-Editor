@@ -295,4 +295,35 @@ describe('Compositor pooled allocation cleanup', () => {
     expect(() => compositor.drawClippingRun({}, {}, groupLayer('base', null), [], { width: 10, height: 10 }, 'full')).toThrow('third acquire');
     expect(release.mock.calls).toEqual([[runB], [runA]]);
   });
+
+  it('includes ops.intermediateBlurRetainedBytes() in creativeNativeAllocationStats().effectCacheBytes', () => {
+    const compositor = Object.create(Compositor.prototype) as {
+      disposed: boolean;
+      gl: { UNSIGNED_BYTE: number };
+      formats: { type: number };
+      resources: { allocationStats: () => { estimatedTextureBytes: number } };
+      pool: { allocationStats: () => { estimatedTextureBytes: number } };
+      ops: {
+        layerCacheRetainedBytes: () => number;
+        prefixCacheRetainedBytes: () => number;
+        intermediateBlurRetainedBytes: () => number;
+      };
+      creativeNativeAllocationStats: Compositor['creativeNativeAllocationStats'];
+    };
+    compositor.disposed = false;
+    compositor.gl = { UNSIGNED_BYTE: c.UNSIGNED_BYTE };
+    compositor.formats = { type: 0x140b };
+    compositor.resources = { allocationStats: () => ({ estimatedTextureBytes: 0 }) };
+    compositor.pool = { allocationStats: () => ({ estimatedTextureBytes: 0 }) };
+    const blurBytes = 6000 * 4000 * 8;
+    compositor.ops = {
+      layerCacheRetainedBytes: () => blurBytes,
+      prefixCacheRetainedBytes: () => blurBytes,
+      intermediateBlurRetainedBytes: () => blurBytes,
+    };
+
+    const stats = compositor.creativeNativeAllocationStats();
+    expect(stats.effectCacheBytes).toBe(3 * blurBytes);
+    expect(stats.estimatedMainTextureBytes).toBe(3 * blurBytes);
+  });
 });
