@@ -12,8 +12,9 @@ async function loadStorageReport(): Promise<ProjectMethodStorageReclaimReport> {
   return projectMethodStorageReclaimReport();
 }
 
-export function ProjectMethodStorageReport({ load = loadStorageReport }: {
+export function ProjectMethodStorageReport({ load = loadStorageReport, refreshKey }: {
   readonly load?: () => Promise<ProjectMethodStorageReclaimReport>;
+  readonly refreshKey?: string | number;
 }) {
   const [state, setState] = useState<{ kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; report: ProjectMethodStorageReclaimReport }>({ kind: 'loading' });
   useEffect(() => {
@@ -23,18 +24,18 @@ export function ProjectMethodStorageReport({ load = loadStorageReport }: {
       () => { if (live) setState({ kind: 'failed' }); },
     );
     return () => { live = false; };
-  }, [load]);
+  }, [load, refreshKey]);
 
   if (state.kind === 'loading') return <p className="text-[12px] text-secondary" role="status">{COPY.loading}</p>;
   if (state.kind === 'failed') return <p className="text-[12px] text-primary" role="alert">{COPY.failed}</p>;
   const view = projectMethodStorageReportView(state.report);
   return (
-    <div className="grid gap-2 text-[12px] text-secondary" data-project-method-storage-report="true">
+    <div className="grid min-w-0 gap-2 text-[12px] text-secondary" data-project-method-storage-report="true">
       <p className="text-primary">{view.total}</p>
       {view.held ? (
-        <div className="grid gap-1">
+        <div className="grid min-w-0 gap-1">
           <p>{view.held.line}</p>
-          <ul className="grid gap-0.5 pl-3">
+          <ul className="grid min-w-0 gap-0.5 pl-3">
             {view.held.parts.map(part => (
               <li className="flex justify-between gap-3" data-project-method-storage-held={part.key} key={part.key}>
                 <span>{part.label}</span><span className="numeric">{part.size}</span>
@@ -44,15 +45,15 @@ export function ProjectMethodStorageReport({ load = loadStorageReport }: {
         </div>
       ) : null}
       {view.freeable ? (
-        <div className="grid gap-1">
+        <div className="grid min-w-0 gap-1">
           <p>{view.freeable.line}</p>
-          <ul className="grid gap-1.5 pl-3">
+          <ul className="grid min-w-0 gap-1.5 pl-3">
             {view.freeable.reasons.map(reason => (
-              <li className="grid gap-0.5" data-project-method-storage-reason={reason.key} key={reason.key}>
+              <li className="grid min-w-0 gap-0.5" data-project-method-storage-reason={reason.key} key={reason.key}>
                 <span className="flex justify-between gap-3 text-primary"><span>{reason.label}</span><span className="numeric">{reason.size}</span></span>
                 {reason.consequences.map(line => <span key={line}>{line}</span>)}
-                <ul className="grid gap-0.5 pl-3">
-                  {reason.rows.map((row, index) => <li className="numeric" key={index}>{row}</li>)}
+                <ul className="grid min-w-0 gap-0.5 pl-3">
+                  {reason.rows.map((row, index) => <li className="min-w-0 break-words numeric" key={index}>{row}</li>)}
                 </ul>
               </li>
             ))}

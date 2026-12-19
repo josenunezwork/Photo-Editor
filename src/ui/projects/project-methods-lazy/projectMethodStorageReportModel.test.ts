@@ -86,4 +86,47 @@ describe('projectMethodStorageReportView', () => {
     expect(projectMethodStorageReportView(report({ unreadable: { jobs: 0, items: 1 } })).unreadable)
       .toBe('1 saved record couldn’t be read, so it isn’t counted.');
   });
+
+  it('names the project and look on each reclaimable row when present, with clean fallbacks', () => {
+    const named = report({
+      totalBytes: 60 * MB,
+      reclaimableBytes: 60 * MB,
+      byReason: { 'project-deleted': 20 * MB, 'job-ended': 30 * MB, kept: 10 * MB, superseded: 0 },
+      reclaimable: [
+        {
+          reason: 'project-deleted', jobId: 'j1', projectId: 'p1', lookName: 'Studio White',
+          ordinals: [0, 1, 2], bytes: 15 * MB, consequence: PROJECT_METHOD_STORAGE_RECLAIM_CONSEQUENCE['project-deleted'],
+        },
+        {
+          reason: 'project-deleted', jobId: 'j2', projectId: 'p2',
+          ordinals: [0], bytes: 5 * MB, consequence: PROJECT_METHOD_STORAGE_RECLAIM_CONSEQUENCE['project-deleted'],
+        },
+        {
+          reason: 'job-ended', jobId: 'j3', projectId: 'p3', projectName: 'Spring Shoes', lookName: 'Clean Cutout',
+          ordinals: [0, 1], bytes: 20 * MB, consequence: PROJECT_METHOD_STORAGE_RECLAIM_CONSEQUENCE['job-ended'],
+        },
+        {
+          reason: 'job-ended', jobId: 'j4', projectId: 'p4', projectName: 'Autumn Bags',
+          ordinals: [0], bytes: 10 * MB, consequence: PROJECT_METHOD_STORAGE_RECLAIM_CONSEQUENCE['job-ended'],
+        },
+        {
+          reason: 'kept', jobId: 'j5', projectId: 'p5', lookName: 'Warm Matte',
+          ordinals: [0], bytes: 10 * MB, consequence: PROJECT_METHOD_STORAGE_RECLAIM_CONSEQUENCE.kept,
+        },
+      ],
+    });
+    const view = projectMethodStorageReportView(named);
+    const byReason = new Map(view.freeable!.reasons.map(item => [item.key, item.rows]));
+    expect(byReason.get('project-deleted')).toEqual([
+      'Deleted project · Studio White — 3 photos, 15 MB',
+      '1 photo, 5 MB',
+    ]);
+    expect(byReason.get('job-ended')).toEqual([
+      'Spring Shoes · Clean Cutout — 2 photos, 20 MB',
+      'Autumn Bags — 1 photo, 10 MB',
+    ]);
+    expect(byReason.get('kept')).toEqual([
+      'Warm Matte — 1 photo, 10 MB',
+    ]);
+  });
 });
