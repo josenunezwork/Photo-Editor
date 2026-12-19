@@ -1011,6 +1011,33 @@ describe('Project Detail entry focus ownership', () => {
       frames.restore();
     }
   });
+
+  it('guards beforeunload while a detail bulk import is active and clears once it settles', async () => {
+    const fireBeforeUnload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event;
+    };
+    const handle = deferredHandle();
+    let finishIngest!: (result: IngestSummary) => void;
+    const ingestDone = new Promise<IngestSummary>((resolve) => { finishIngest = resolve; });
+    getHandle.mockReturnValueOnce(handle.promise);
+    ingest.mockReturnValueOnce(ingestDone);
+
+    renderDetail(project('project-1', []));
+    expect(fireBeforeUnload().defaultPrevented).toBe(false);
+
+    dropOnDetail('project-1');
+    await waitFor(() => expect(getHandle).toHaveBeenCalledTimes(1));
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+
+    await act(async () => handle.resolve(null));
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+
+    await act(async () => finishIngest({ added: 1, skipped: [], total: 1, stopped: false }));
+    await waitFor(() => expect(fireBeforeUnload().defaultPrevented).toBe(false));
+  });
 });
 
 

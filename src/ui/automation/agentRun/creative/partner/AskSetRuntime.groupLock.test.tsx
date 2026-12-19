@@ -185,3 +185,48 @@ it('locks Skip on a ready tile and keeps focus when a one-photo group run has no
   await settle();
   expect(made.calls.slice(before)).toEqual([]);
 });
+
+it('guards beforeunload while a group run is sending or a tile holds an unkept engine draft, and clears when idle or kept', async () => {
+  const fireBeforeUnload = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event;
+  };
+
+  // Offered group (before Approve): nothing sent yet, safe to leave.
+  const firstMount = render(<AskSetRuntime request={{ id: 3, repeat: plan }} actions={null} visible inline engineCost={engineCost} onReply={vi.fn()}
+    bind={vi.fn()} onOpenChange={vi.fn()} onStatusChange={vi.fn()} onScopeLabelChange={vi.fn()} />);
+  await settle();
+  expect(fireBeforeUnload().defaultPrevented).toBe(false);
+
+  // Approved and sending: prompt before unload.
+  fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  await settle();
+  expect(fireBeforeUnload().defaultPrevented).toBe(true);
+
+  firstMount.unmount();
+  expect(fireBeforeUnload().defaultPrevented).toBe(false);
+
+  // Unkept engine draft (status === 'ready'): prompt before unload.
+  made.view = {
+    ...view,
+    tiles: [tile('photo-2', 1, { status: 'ready', engineDraft: true, afterUrl: 'blob:after-2' })],
+  } as unknown as AskSetSessionView;
+  const draftMount = render(<AskSetRuntime request={{ id: 4, repeat: plan }} actions={null} visible inline engineCost={engineCost} onReply={vi.fn()}
+    bind={vi.fn()} onOpenChange={vi.fn()} onStatusChange={vi.fn()} onScopeLabelChange={vi.fn()} />);
+  await settle();
+  expect(fireBeforeUnload().defaultPrevented).toBe(true);
+  draftMount.unmount();
+  expect(fireBeforeUnload().defaultPrevented).toBe(false);
+
+  // Kept engine draft (status === 'kept', engineDraft still true): already saved, safe to leave.
+  made.view = {
+    ...view,
+    tiles: [tile('photo-2', 1, { status: 'kept', engineDraft: true, afterUrl: 'blob:after-2' })],
+  } as unknown as AskSetSessionView;
+  const keptMount = render(<AskSetRuntime request={{ id: 5, repeat: plan }} actions={null} visible inline engineCost={engineCost} onReply={vi.fn()}
+    bind={vi.fn()} onOpenChange={vi.fn()} onStatusChange={vi.fn()} onScopeLabelChange={vi.fn()} />);
+  await settle();
+  expect(fireBeforeUnload().defaultPrevented).toBe(false);
+  keptMount.unmount();
+});

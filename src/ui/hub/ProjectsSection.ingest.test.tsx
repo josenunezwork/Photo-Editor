@@ -392,4 +392,30 @@ describe('Project card import ownership', () => {
     expect(document.querySelector('[data-project-import-results]')).not.toBeNull();
     expect(showToast).not.toHaveBeenCalled();
   });
+
+  it('guards beforeunload while a card drop is resolving or adding and clears once settled', async () => {
+    const fireBeforeUnload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event;
+    };
+    const handle = deferredHandle();
+    const write = deferredIngest();
+    getHandle.mockReturnValueOnce(handle.promise);
+    ingest.mockReturnValueOnce(write.promise);
+    renderProjects();
+
+    expect(fireBeforeUnload().defaultPrevented).toBe(false);
+
+    dropFile('first', 'batch.png');
+    await waitFor(() => expect(getHandle).toHaveBeenCalledTimes(1));
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+
+    await act(async () => handle.resolve(null));
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+
+    await act(async () => write.resolve(summary()));
+    await waitFor(() => expect(fireBeforeUnload().defaultPrevented).toBe(false));
+  });
 });

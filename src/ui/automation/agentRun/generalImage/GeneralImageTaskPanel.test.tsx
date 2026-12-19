@@ -2680,4 +2680,45 @@ describe('Back to Ask confirmation', () => {
     fireEvent.click(within(reopened).getByRole('button', { name: COPY.leaveEngineConfirm }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('guards beforeunload only while engine work is running or unkept, and clears once kept or idle', async () => {
+    const fireBeforeUnload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event;
+    };
+    const live = liveController(idle);
+    const pairWorker = vi.fn(async () => ({ controller: live.controller, status: worker }));
+    const view = render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Replace the sign" onClose={vi.fn()} pairWorker={pairWorker}
+      readAsset={vi.fn(async () => source)}
+      captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: SETUP_COPY.checkWorker })).toBeNull());
+
+    // Idle: safe to leave.
+    expect(fireBeforeUnload().defaultPrevented).toBe(false);
+
+    // Running: prompt before unload.
+    act(() => live.setView({ ...idle, taskId: 'task-1', phase: 'experimenting', source }));
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+
+    // Unkept ready result: prompt before unload.
+    act(() => live.setView({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [candidate], selectedCandidateId: candidate.id }));
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+
+    // Kept (published): safe to leave.
+    act(() => live.setView({ ...idle, taskId: 'task-1', phase: 'published', source, candidates: [candidate], selectedCandidateId: candidate.id }));
+    expect(fireBeforeUnload().defaultPrevented).toBe(false);
+
+    // Failed without any keepable candidate: safe to leave.
+    act(() => live.setView({ ...idle, taskId: 'task-1', phase: 'failed', source, error: 'Stopped' }));
+    expect(fireBeforeUnload().defaultPrevented).toBe(false);
+
+    // Unmount clears an active guard cleanly.
+    act(() => live.setView({ ...idle, taskId: 'task-1', phase: 'planning', source }));
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+    view.unmount();
+    expect(fireBeforeUnload().defaultPrevented).toBe(false);
+  });
 });
