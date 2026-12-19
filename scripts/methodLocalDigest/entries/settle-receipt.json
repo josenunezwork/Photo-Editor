@@ -1,23 +1,14 @@
 {
-  "base": "d2cc665407eb1eaa52fcd3c0176450d5a8e6978f41be277ff81731deb82d955a",
-  "accepted": "1e506778cc8f765de100f02d6d881f122eebbc56b2978f0c2e457ba070674501",
+  "base": "1e506778cc8f765de100f02d6d881f122eebbc56b2978f0c2e457ba070674501",
+  "accepted": "8e694b6a02ec9a9dacf70dc5064bc1539bd15ca043b7132b7ae8aa3087c79c79",
   "declarations": [
     {
-      "lane": "mb-b-deadcode",
+      "lane": "mb-b-w3-offmain",
       "files": [
-        "src/lib/automation/project/jobs/database.ts",
-        "src/lib/automation/project/jobs/projectMethodStorage.ts"
+        "src/lib/library/projectPhotoPrep.worker.ts"
       ],
       "kind": "equivalent",
-      "reason": "Deletes the dead ProjectMethodRunPlan interface and runPlan optional parameter on stageMethodCandidate (zero production callers after ADR 0309 unified worker and in-thread Look runs onto stageNextMethodItem with verifiedWorkerPlan); no saved Look can produce different output, holds, or stored staging rows."
-    },
-    {
-      "lane": "mb-b-workers",
-      "files": [
-        "src/lib/library/projectDocuments.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Extracted read-only loadSnapshotFittedComposite into src/lib/library/projectSnapshotCompositeRead.ts and delegated loadProjectDocumentFittedComposite to it with the same snapshotMutationQueue, snapshotStore, cache, and decodeSnapshotResourceOffThread callback; zero saved-Look pixel, matte, tone, hold, or proof logic changed (verified pixel-for-pixel by projectDocuments.test.ts)."
+      "reason": "Enables returning the optional 320 px UI grid thumbnail (renderThumbnailFromRgba) for folder-linked sources during idle prep alongside handle sources; preparation witness, measurements, brandSummary, sampleSubjects, and mattes are unchanged so no saved Look can produce different output or holds."
     }
   ],
   "legacyIdentity": []
