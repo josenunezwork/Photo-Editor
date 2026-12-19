@@ -32,7 +32,8 @@ import {
 } from '@/model/EditorValueTypes';
 import type { RgbaColor } from '@/lib/color/color';
 import {
-  effectComparisonCaptureKey,
+  effectComparisonBeforeCaptureKey,
+  effectComparisonWindowSplit,
 } from '@/lib/effect/effectComparison';
 import { homographyFromRect, homographyToColumnMajor, invertHomography } from '@/lib/homography';
 import { quadCorners, quadTransform } from '@/lib/layer/layerQuad';
@@ -358,7 +359,6 @@ export class Compositor {
   private cachedHeight = 0;
   private comparisonSnapshot: Texture | null = null;
   private comparisonCaptureKey: string | null = null;
-  private comparisonCaptureLayers: Document['layers'] | null = null;
   private comparisonCaptureSelection: Document['selection'] = null;
   private contentGeneration = 0;
   private creativeCaptures: CreativePartnerCaptureRegistryV1 | null = null;
@@ -1138,6 +1138,32 @@ export class Compositor {
 
   /** Render an isolated, screen-sized draft without changing document-owned resources. */
   renderDraftPreview(document: Document, viewport: Viewport, canvasSize: CanvasSize): void {
+    const { child, preview, adjustedViewport, scale, window } = this.prepareAskDraft(document, viewport, canvasSize);
+    child.render(preview, adjustedViewport, canvasSize);
+    this.finishAskDraft(document, preview, scale, window);
+  }
+
+  /**
+   * Render an isolated, screen-sized Before/After split or peek through the warm
+   * draft compositor without releasing draft resources. When `split >= 1`, the
+   * child comparison skips `'full'` and presents only `'effects-bypassed'`.
+   */
+  renderDraftComparison(document: Document, viewport: Viewport, canvasSize: CanvasSize, split: number): void {
+    const start = performance.now();
+    const { child, preview, adjustedViewport, scale, window } = this.prepareAskDraft(document, viewport, canvasSize);
+    const windowSplit = effectComparisonWindowSplit(split, window);
+    child.renderComparison(preview, adjustedViewport, canvasSize, windowSplit);
+    this.finishAskDraft(document, preview, scale, window);
+    pushPerfSample(this.perf, performance.now() - start);
+  }
+
+  private prepareAskDraft(document: Document, viewport: Viewport, canvasSize: CanvasSize): {
+    adjustedViewport: Viewport;
+    child: Compositor;
+    preview: Document;
+    scale: number;
+    window: AskDraftPreviewWindow;
+  } {
     if (this.backdropPreviewActive) {
       this.clearBackdropPreviewResources();
     }
@@ -1309,7 +1335,10 @@ export class Compositor {
           panY: viewport.panY + window.y * previewZoom,
         }
       : { ...viewport, zoom: previewZoom };
-    child.render(preview, adjustedViewport, canvasSize);
+    return { child, preview, adjustedViewport, scale, window };
+  }
+
+  private finishAskDraft(document: Document, preview: Document, scale: number, window: AskDraftPreviewWindow): void {
     const documentChanged = this.askDraftSourceDocument !== document;
     this.askDraftSourceDocument = document;
     this.askDraftDocument = preview;
@@ -2278,21 +2307,21 @@ export class Compositor {
     const pixelWidth = Math.max(1, this.gl.drawingBufferWidth);
     const pixelHeight = Math.max(1, this.gl.drawingBufferHeight);
     const snapshot = this.ensureComparisonSnapshot(pixelWidth, pixelHeight);
-    const captureKey = effectComparisonCaptureKey({
-      documentId: document.id,
-      documentRevision: document.revision,
+    const captureKey = effectComparisonBeforeCaptureKey({
+      document,
       contentGeneration: this.contentGeneration,
       backdropGeneration: this.backdropGeneration,
       viewport,
       canvasSize,
       drawingBuffer: { width: pixelWidth, height: pixelHeight },
+      getSourceRevision: (layerId) => this.sourceRevisions?.get(layerId) ?? 0,
     });
 
     this.syncSelection(document);
 
+    let capturedBefore = false;
     if (
       this.comparisonCaptureKey !== captureKey
-      || this.comparisonCaptureLayers !== document.layers
       || this.comparisonCaptureSelection !== document.selection
     ) {
       const before = this.compositeVariant(document, 'effects-bypassed');
@@ -2301,8 +2330,16 @@ export class Compositor {
       this.gl.bindFramebuffer(this.gl.READ_FRAMEBUFFER, null);
       this.gl.copyTexSubImage2D(this.gl.TEXTURE_2D, 0, 0, 0, 0, 0, pixelWidth, pixelHeight);
       this.comparisonCaptureKey = captureKey;
-      this.comparisonCaptureLayers = document.layers;
       this.comparisonCaptureSelection = document.selection;
+      capturedBefore = true;
+    }
+
+    if (safeSplit >= 1) {
+      if (!capturedBefore) {
+        this.presentComparisonSnapshot(snapshot, pixelWidth, pixelHeight);
+      }
+      pushPerfSample(this.perf, performance.now() - start);
+      return;
     }
 
     const after = this.compositeVariant(document, 'full');
@@ -2735,7 +2772,7 @@ export class Compositor {
 
     this.channelView = view;
     // The Before/After comparison snapshots the FIRST present, so a live capture would keep showing
-    // the previous channel filter. `effectComparisonCaptureKey` carries no channel term, so the
+    // the previous channel filter. `effectComparisonBeforeCaptureKey` carries no channel term, so the
     // capture has to be dropped explicitly — the same thing `setBackdrop` does for the same reason.
     this.invalidateComparisonCapture();
   }
@@ -2815,6 +2852,15 @@ export class Compositor {
     } finally {
       texture.setFilter(this.gl.NEAREST);
     }
+  }
+
+  private presentComparisonSnapshot(snapshot: Texture, pixelWidth: number, pixelHeight: number): void {
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
+    this.gl.viewport(0, 0, pixelWidth, pixelHeight);
+    this.copyProgram.use();
+    snapshot.bind(0);
+    this.copyProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.quad.drawFullscreen(this.copyProgram);
   }
 
   private presentComparisonOverlay(
@@ -7456,7 +7502,6 @@ export class Compositor {
 
   private invalidateComparisonCapture(): void {
     this.comparisonCaptureKey = null;
-    this.comparisonCaptureLayers = null;
     this.comparisonCaptureSelection = null;
   }
 
