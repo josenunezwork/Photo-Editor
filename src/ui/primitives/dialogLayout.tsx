@@ -121,15 +121,14 @@ export const DIALOG_ACTION_HEIGHT_CLASS =
 
 /** A quiet text button: no border, no fill until hovered. `btn` (src/index.css) draws its pressed and disabled states. */
 export const DIALOG_CANCEL_BUTTON_CLASS =
-  `btn btn-ghost focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded px-3 text-[12px] font-medium text-secondary ${PRESS_CLASS} hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100`;
+  `btn btn-ghost focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded px-3 text-[13px] font-medium text-secondary ${PRESS_CLASS} hover:bg-control-fill-hover hover:text-primary`;
 
 /**
  * The quiet text button for a control that is refused but stays focusable (`aria-disabled`, not native `disabled`):
- * it looks like the native disabled one and does not light up on hover. Separate from the plain class because many
- * callers already add their own aria-disabled opacity or cursor, which this would override.
+ * `.btn` (src/index.css) draws its flat inert state while this suppresses the hover fill and press dip.
  */
 export const DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS =
-  `${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary aria-disabled:active:scale-100`;
+  `${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary aria-disabled:active:scale-100`;
 
 /**
  * The 1 px top-inner highlight and small drop shadow light the one primary from above.
@@ -139,15 +138,15 @@ export const DIALOG_PRIMARY_LIFT_CLASS =
   '[&:not(:focus-visible)]:shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_1px_2px_rgba(0,0,0,0.3)]';
 
 export const DIALOG_SUBMIT_BUTTON_CLASS =
-  `btn btn-solid focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action ${DIALOG_PRIMARY_LIFT_CLASS} ${PRESS_CLASS} hover:bg-action-hover hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-on-action disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
+  `btn btn-solid focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-3 text-[13px] font-medium text-on-action ${DIALOG_PRIMARY_LIFT_CLASS} ${PRESS_CLASS} hover:bg-action-hover hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-on-action`;
 
 /**
  * Extra classes for a primary action that is unavailable but stays focusable
- * (`aria-disabled`, not native `disabled`), so it looks exactly like the
- * native disabled state and does not light up on hover.
+ * (`aria-disabled`, not native `disabled`): `.btn` (src/index.css) draws its flat
+ * inert state while this suppresses the hover ring and press dip.
  */
 const DIALOG_SUBMIT_REASON_CLASS =
-  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+  'aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
 export function DialogButtons({
   actionLabel,

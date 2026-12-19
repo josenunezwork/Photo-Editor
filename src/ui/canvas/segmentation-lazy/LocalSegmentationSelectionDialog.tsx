@@ -61,7 +61,7 @@ export const LOCAL_SEGMENTATION_SUBTITLE = 'On this device · makes a selection 
 const FOOTER_LINK_CLASS = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded px-1 text-[12px] font-medium text-primary underline underline-offset-2 hover:decoration-2 aria-disabled:cursor-default aria-disabled:no-underline aria-disabled:text-[var(--button-disabled-text)]`;
 
 /** While a search runs the primary stays focusable but reads as unavailable. */
-const PRIMARY_BUSY_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+const PRIMARY_BUSY_CLASS = 'aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
 function labelFor(kind: SelectionKind): string {
   return CANDIDATES.find((candidate) => candidate.value === kind)?.label ?? 'Local selection';

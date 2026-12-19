@@ -8,6 +8,7 @@ import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_BODY_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS,
   DIALOG_FOOTER_CLASS,
   DIALOG_HEADER_CLASS,
   DIALOG_PINNED_FOOTER_CLASS,
@@ -265,5 +266,13 @@ describe('dialog layout classes', () => {
     expect(submit).toContain('active:scale-[.98]');
     // Press motion runs on the motion token, which collapses under reduced motion.
     expect(submit).toContain('duration-[var(--motion-fast)]');
+  });
+
+  it('uses the flat .btn contract and 13 px footer labels with no faded disabled overrides', () => {
+    for (const buttonClass of [DIALOG_CANCEL_BUTTON_CLASS, DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS]) {
+      expect(buttonClass.split(' ')).toContain('btn');
+      expect(buttonClass.split(' ')).toContain('text-[13px]');
+      expect(buttonClass).not.toMatch(/cursor-not-allowed|opacity-40|opacity-50/);
+    }
   });
 });
