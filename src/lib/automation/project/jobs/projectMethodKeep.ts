@@ -326,7 +326,7 @@ type ActiveProjectMethodKeepPorts = ProjectMethodKeepPorts & Required<Pick<Proje
  * rename alone is a newer version with another digest. Neither name reaches a draft's pixels. Digesting the later
  * definition under the earlier names reuses the one canonical form, so any other difference still reads as changed.
  */
-async function savedLookOnlyRenamed(earlier: GeneralImageMethodVersion, later: GeneralImageMethodVersion): Promise<boolean> {
+export async function savedLookOnlyRenamed(earlier: GeneralImageMethodVersion, later: GeneralImageMethodVersion): Promise<boolean> {
   const before = earlier.definition;
   const after = later.definition;
   const definition: GeneralImageMethodDefinition = before.schema === 'general-image-method-v6' && after.schema === 'general-image-method-v6'
