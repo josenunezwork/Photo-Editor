@@ -108,7 +108,7 @@ export function ProjectMethodComparison({ title, comparison, thumbnail, afterFal
   return <>
     {/* One row: the name at the left, the view switch at the right. */}
     <div className="flex min-w-0 items-center gap-2">
-      <h4 aria-label={title} className="min-w-0 truncate text-[13px] font-medium text-primary" title={title}>{shortenName(title, NAME_MAX)}</h4>
+      <h4 aria-label={title} className="min-w-0 flex-1 truncate text-[13px] font-medium text-primary" title={title}>{shortenName(title, NAME_MAX)}</h4>
       {views ? <div className="shrink-0">
         <ToggleGroup items={views} label={COPY.viewLabel(title)} onValueChange={next => setView(next as 'whole' | 'detail' | 'logo')} tabIndex={tabIndex} value={active} />
       </div> : null}

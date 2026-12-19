@@ -215,7 +215,7 @@ export function ProjectMethodFixMenu({ tabIndex, disabled, recorded, notSaved, o
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="start" className="z-50 min-w-[220px] max-w-[300px] rounded border border-border bg-panel-raised p-1 text-[12px] shadow-xl shadow-black/30"
+        <DropdownMenu.Content align="start" className="z-50 min-w-[220px] max-w-[300px] rounded-floating bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
           onCloseAutoFocus={event => { if (leaving.current) { leaving.current = false; event.preventDefault(); } }} side="bottom" sideOffset={4}>
           {onEditByHand ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="by-hand"
             onSelect={() => { leaving.current = true; if (trigger.current) onEditByHand(trigger.current); }}><MenuLabel>{FIX_COPY.byHand}</MenuLabel></DropdownMenu.Item> : null}
@@ -226,7 +226,7 @@ export function ProjectMethodFixMenu({ tabIndex, disabled, recorded, notSaved, o
           {onOriginal ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="original" onSelect={onOriginal}><MenuLabel>{FIX_COPY.original}</MenuLabel></DropdownMenu.Item> : null}
           {onLeftOut ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="left-out" onSelect={onLeftOut}><MenuLabel>{FIX_COPY.leftOut}</MenuLabel></DropdownMenu.Item> : null}
           {recorded && onClear ? <>
-            <DropdownMenu.Separator className="my-1 h-px bg-border" />
+            <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
             <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="clear" onSelect={onClear}><MenuLabel>{FIX_COPY.clear}</MenuLabel></DropdownMenu.Item>
           </> : null}
         </DropdownMenu.Content>

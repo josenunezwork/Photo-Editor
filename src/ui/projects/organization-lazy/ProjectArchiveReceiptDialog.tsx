@@ -216,7 +216,7 @@ export function ProjectArchiveReceiptDialog({
               </div>
               <div className="flex min-h-9 items-center justify-between gap-3 px-3 py-2 text-[12px]">
                 <dt className="shrink-0 text-muted">{COPY.sourceTypes}</dt>
-                <dd className="min-w-0 truncate text-right text-primary">{projectArchiveSourceCounts(receipt)}</dd>
+                <dd className="min-w-0 text-right tabular-nums text-primary">{projectArchiveSourceCounts(receipt)}</dd>
               </div>
             </dl>
             <div className="space-y-1.5 px-1 text-[12px] leading-5 text-secondary">

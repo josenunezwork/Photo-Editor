@@ -479,7 +479,7 @@ export function ProjectProductListDialog({
         {report ? (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-floating bg-control-fill px-3.5 py-2.5">
-              <span className="min-w-0 truncate text-[12px] font-medium tabular-nums text-primary" data-product-list-summary="true">
+              <span className="min-w-0 flex-1 break-words text-[12px] font-medium tabular-nums text-primary" data-product-list-summary="true">
                 {COPY.fileSummary(fileName, report.totalProducts, report.rowsCapped)}
               </span>
               <button

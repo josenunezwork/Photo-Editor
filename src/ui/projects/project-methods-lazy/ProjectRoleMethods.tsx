@@ -66,7 +66,7 @@ const pixelThumb = ({ width, height, data }: Readonly<{ width: number; height: n
   rgbaPreviewDataUrl({ width, height, rgba: data instanceof Uint8Array ? data : new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
 const normalized = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 /** Progress and results stay in view while the panel scrolls, never below the fold. */
-const STATUS = 'sticky top-0 z-10 rounded bg-control-fill px-2 py-1 text-xs text-secondary';
+const STATUS = 'sticky top-0 z-10 rounded bg-panel-raised px-2 py-1 text-xs text-secondary';
 /** The kit primary at the same 32 px as the quiet buttons beside it. */
 const PRIMARY = `${KIT_PRIMARY} min-h-8`;
 /** Quiet secondary button: borderless control fill, 32 px tall, 44 px on a coarse pointer. */
@@ -528,10 +528,10 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         {recipeHoldGroups.map(({ key, reason, photoIds, sentence, textStep }) => {
           const [kind, Icon] = recordedReasonGlyph([reason], textStep);
           return <details key={key} className="group rounded bg-control-fill border-l-2 border-l-warn text-xs">
-            <summary className="focus-ring flex cursor-pointer list-none items-center gap-2 px-2 py-1.5">
+            <summary className="focus-ring flex cursor-pointer list-none items-center gap-2 rounded px-2 py-1.5 transition-colors duration-150 ease-pro hover:bg-control-fill-hover">
               {/* display:flex drops the native disclosure marker, so the chevron says the line opens. */}
               <ChevronRight {...GLYPH} className={`${GLYPH.className} text-secondary transition-transform group-open:rotate-90`} />
-              <span className="flex min-w-0 flex-1 items-center gap-2"><span data-glyph={kind} className="inline-flex text-warn"><Icon {...GLYPH} /></span>{RUN_COPY.heldGroup(sentence, photoIds.length)}</span>
+              <span className="flex min-w-0 flex-1 items-center gap-2 tabular-nums"><span data-glyph={kind} className="inline-flex text-warn"><Icon {...GLYPH} /></span>{RUN_COPY.heldGroup(sentence, photoIds.length)}</span>
             </summary>
             <ul className="grid max-h-48 gap-1 overflow-y-auto px-2 pb-2 pl-8">{photoIds.map(photoId => <li key={photoId} className="flex items-center gap-2">
               <span className="min-w-0 flex-1 truncate" title={title(photoId)}>{title(photoId)}</span>
@@ -544,7 +544,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         })}
       </div> : null}
       {recipeReady.length ? <details className="text-xs">
-        <summary className="focus-ring cursor-pointer"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} /><Short full={`${COPY.ready} (${recipeReady.length})`}>{SHORT.readyTitle} · {recipeReady.length}</Short></summary>
+        <summary className="focus-ring cursor-pointer tabular-nums"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} /><Short full={`${COPY.ready} (${recipeReady.length})`}>{SHORT.readyTitle} · {recipeReady.length}</Short></summary>
         <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">{recipeReady.map(row => <li key={row.photoId} className="grid gap-1 rounded bg-control-fill p-1.5">
           {rowThumbPair(row.photoId, recipeThumbs.current.get(row) ?? { before: null, after: null })}
           <span className="flex items-center gap-1"><span className="min-w-0 flex-1 truncate" title={title(row.photoId)}>{title(row.photoId)}</span>
@@ -562,8 +562,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   return <section className="grid gap-2 rounded bg-panel p-3" aria-label={COPY.heading}>
     {message ? <p role="status" className={STATUS}>{message}</p> : null}
     {!remembered.length && !savedMethods.length && !recorded.length
-      ? repeatGoal ? <p className="text-xs text-secondary">{COPY.noMatch}</p>
-        : <div className="flex items-center gap-2"><EmptyGlyph /><p className="text-xs text-secondary">{COPY.empty}</p></div> : null}
+      ? repeatGoal ? <p className="p-6 text-center text-xs text-secondary">{COPY.noMatch}</p>
+        : <div className="flex flex-col items-center justify-center gap-2 p-6 text-center"><EmptyGlyph /><p className="text-xs text-secondary">{COPY.empty}</p></div> : null}
     {recorded.length ? <ul className="flex flex-wrap gap-2">{recorded.map(entry => <li key={entry.id}>
       <button className={BUTTON} type="button" disabled={busy} aria-pressed={program === entry.program}
         onClick={() => chooseProgram(entry.program, null)}>{entry.name}</button>
@@ -599,7 +599,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       <fieldset disabled={busy} className="grid gap-1">
         <legend className="flex items-center gap-2 text-xs text-secondary"><SamplesGlyph /><Short full={COPY.samples}>{SHORT.samples}</Short>
           <Short full={COPY.samplesPeopleHint} className={`${CHIP} ${CHIP_TONE.plain}`}><Info {...GLYPH} />{SHORT.samplesHint}</Short></legend>
-        <div className="grid max-h-40 grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-x-2 overflow-y-auto">
+        <div className="grid max-h-40 grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-x-2 overflow-y-auto pb-2">
           {photos.map(photo => <Checkbox key={photo.id} className="min-w-0" rowClassName="min-h-8 min-w-0 text-xs"
             checked={sampleIds.includes(photo.id)} disabled={sampleIds.length >= 3 && !sampleIds.includes(photo.id)}
             onChange={event => {
@@ -694,7 +694,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       {targets.length > MAX_ROLE_METHOD_PHOTOS ? <p className="text-xs text-secondary">{COPY.chooseFewer}</p> : null}
       {rows.length ? <SummaryChips full={COPY.summary(ready.length, held.length)} /> : null}
       {ready.length ? <details className="text-xs">
-        <summary className="focus-ring cursor-pointer"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} /><Short full={`${COPY.ready} (${ready.length})`}>{SHORT.readyTitle} · {ready.length}</Short></summary>
+        <summary className="focus-ring cursor-pointer tabular-nums"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} /><Short full={`${COPY.ready} (${ready.length})`}>{SHORT.readyTitle} · {ready.length}</Short></summary>
         <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">{ready.map(row => <li key={row.photoId} className="grid gap-1 rounded bg-control-fill p-1.5">
           {rowThumbPair(row.photoId)}
           <span className="flex items-center gap-1"><span className="min-w-0 flex-1 truncate" title={title(row.photoId)}>{title(row.photoId)}</span>
@@ -707,7 +707,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         <FolderDown {...GLYPH} className={`${GLYPH.className} mr-1`} />{COPY.exportReady}</button></div> : null}
       {held.length ? <div className="grid gap-2">
         <h4 className="flex items-center gap-1 text-xs font-medium text-warn"><CirclePause data-glyph="held" {...GLYPH} /><Short full={COPY.held}>{SHORT.heldTitle} · {held.length}</Short></h4>
-        <ul className="grid max-h-48 gap-1 overflow-y-auto text-xs">{held.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
+        <ul className="grid max-h-48 gap-1 overflow-y-auto pb-2 text-xs">{held.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
           {rowThumbPair(row.photoId)}
           <strong>{title(row.photoId)}</strong> · {(() => {
             const sentence = COPY.reasons(row.confidence.reasons);
@@ -745,9 +745,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       </div>
     </details>
     {queue ? <section aria-label={COPY.queue} className="grid gap-1 rounded bg-control-fill p-2 text-xs">
-      <h4 className="font-medium">{COPY.queue} ({queue.requests.length})</h4>
+      <h4 className="font-medium tabular-nums">{COPY.queue} ({queue.requests.length})</h4>
       <p>{COPY.queueDetail}</p>
-      <ul className="grid max-h-40 gap-1 overflow-y-auto">{queue.requests.map(request => <li key={request.photo}>
+      <ul className="grid max-h-40 gap-1 overflow-y-auto pb-2">{queue.requests.map(request => <li key={request.photo}>
         {title(request.photo)} · {request.reasons.map(COPY.reason).join(' ')}
       </li>)}</ul>
     </section> : null}

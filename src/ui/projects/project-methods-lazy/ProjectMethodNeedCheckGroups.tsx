@@ -108,7 +108,7 @@ const CARD_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-2 
 const FRAME_LABEL = 'pointer-events-none absolute left-2 top-2 rounded-full bg-[var(--bg-floating)] px-2 py-0.5 text-[11px] leading-4 text-secondary backdrop-blur-sm';
 // About what a 260 px card shows at 12 px; names differ at their end, so the middle goes.
 const CARD_NAME_MAX = 36;
-const MENU_CONTENT = 'z-50 min-w-[220px] max-w-[300px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30';
+const MENU_CONTENT = 'z-50 min-w-[220px] max-w-[300px] rounded-floating bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]';
 const MENU_ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
 /** Review pins its own header above this view; this view's step row pins directly under it. */
 const REVIEW_STICKY_HEADERS = '[data-project-method-run-banner], [data-project-method-review-navigation]';
@@ -1270,7 +1270,7 @@ export function ProjectMethodNeedCheckGroups({
             open
           >
             <summary id={`${groupId}-${index}`}
-              className={`focus-ring scroll-mt-[var(--check-sticky-clear,6rem)] flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded text-[13px] font-semibold text-primary select-none [&::-webkit-details-marker]:hidden`}
+              className={`focus-ring scroll-mt-[var(--check-sticky-clear,6rem)] -mx-1.5 flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded px-1.5 text-[13px] font-semibold text-primary select-none transition-colors duration-150 ease-pro hover:bg-control-fill-hover [&::-webkit-details-marker]:hidden`}
               role={group.kind === 'peer-busy' ? 'status' : undefined}>
               <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted transition-transform group-open:rotate-90" />
               <span aria-hidden="true" className="min-w-0 truncate">{group.title}</span>
@@ -1428,7 +1428,7 @@ export function ProjectMethodNeedCheckGroups({
                         }} title={action.title}>
                         {action.label}
                       </DropdownMenu.Item>)}
-                      {moreActions.length ? <DropdownMenu.Separator className="my-1 h-px bg-border" /> : null}
+                      {moreActions.length ? <DropdownMenu.Separator className="my-1 h-px bg-hairline" /> : null}
                       {canSelectInProject ? <DropdownMenu.Item className={MENU_ITEM} disabled={busy}
                         onSelect={() => onSelectInProject?.(groupPhotoIds)}>
                         {COPY.selectGroupInProject(groupPhotoIds.length)}
@@ -1473,7 +1473,7 @@ export function ProjectMethodNeedCheckGroups({
         );
       })}
       {resolved.length > 0 ? <details className="group rounded bg-panel-raised p-3" data-project-method-resolved="true">
-        <summary className="focus-ring scroll-mt-16 flex cursor-pointer list-none items-center gap-1.5 rounded text-[13px] font-semibold text-primary select-none [&::-webkit-details-marker]:hidden"
+        <summary className="focus-ring scroll-mt-16 -mx-1.5 flex cursor-pointer list-none items-center gap-1.5 rounded px-1.5 py-0.5 text-[13px] font-semibold text-primary select-none transition-colors duration-150 ease-pro hover:bg-control-fill-hover [&::-webkit-details-marker]:hidden"
           id={resolvedId} ref={resolvedSummary}>
           <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted transition-transform group-open:rotate-90" />
           <span>{DECISION_COPY.resolved(resolved.length)}</span>
@@ -1493,7 +1493,7 @@ export function ProjectMethodNeedCheckGroups({
         </div>)}
       </details> : null}
       {fixedByYou.length ? <details className="group rounded bg-panel-raised p-3" data-project-method-fixed-by-you="true" open>
-        <summary className="focus-ring flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded select-none [&::-webkit-details-marker]:hidden">
+        <summary className="focus-ring -mx-1.5 flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded px-1.5 py-0.5 select-none transition-colors duration-150 ease-pro hover:bg-control-fill-hover [&::-webkit-details-marker]:hidden">
           <span className="flex items-center gap-1.5 text-[12px] font-semibold text-primary">
             <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted transition-transform group-open:rotate-90" />
             <span>{EDITED_COPY.fixedSection(fixedByYou.length)}</span>
@@ -1504,7 +1504,7 @@ export function ProjectMethodNeedCheckGroups({
           {fixedByYou.map(row => {
             const title = refs.get(row.documentRefId)?.title ?? row.documentRefId;
             return <li className="flex flex-wrap items-center gap-2 text-[12px]" data-project-method-fixed-photo={row.documentRefId} key={row.ordinal}>
-              <span className="truncate text-primary" title={title}>{title}</span>
+              <span className="min-w-0 truncate text-primary" title={title}>{title}</span>
               <span className="font-medium text-primary">{EDITED_COPY.fixedPill}</span>
               {terminal ? <button
                 className={BUTTON}
