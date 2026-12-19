@@ -18,7 +18,7 @@ export function ContextRecordCard({ record, included, consumed, selection, onIns
   const directionDeletionId = `${instanceId}-direction-deletion`;
   return <article aria-label={COPY.record(title)} className="space-y-2 rounded bg-panel-raised p-3">
     <h3 id={titleId} className="break-words text-[12px] font-medium text-primary">{title}</h3>
-    <p className="text-[12px] text-secondary">{COPY.saved} · {COPY.savedAt(record.savedAtLabel)}</p>
+    <p className="numeric text-[12px] text-secondary">{COPY.saved} · {COPY.savedAt(record.savedAtLabel)}</p>
     <div className="text-[12px] text-secondary"><p>{included ? COPY.included : COPY.notIncluded}</p><p>{consumed ? COPY.consumed : COPY.notConsumed}</p></div>
     {payload.kind === 'direction' || ('origin' in payload && payload.origin === 'compared')
       ? <p className="text-[12px] text-secondary">{COPY.supportedMeaning}</p> : null}

@@ -20,7 +20,7 @@ export function ProjectContextSelectionControls({ selection }: Readonly<{ select
       {selection.active ? settled ? COPY.close : COPY.cancel : COPY.edit}</button>
     {selection.active && <>
       <p className="text-[12px] text-secondary">{COPY.meaning}</p>
-      {selection.changes && <p className="text-[12px] text-primary">
+      {selection.changes && <p className="numeric text-[12px] text-primary">
         {COPY.summary(selection.changes.selected, selection.changes.additions, selection.changes.removals)}</p>}
       <p className="text-[12px] text-secondary">{COPY.summaryMeaning}</p>
       <p className="text-[12px] text-secondary">{COPY.consequence}</p>

@@ -282,7 +282,7 @@ export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMount
       savedWordsOperationPending={recovery.busy}
       localDraft={localDraftFromRetained(retainedDraft)}
       draftConnection={{ projectId: selected.id, fields: retainedDraft, dispatch: dispatchDrafts }} />
-      : <><p className="text-[12px] text-secondary">{COPY.noProject}</p>
+      : <><p className="p-6 text-center text-[12px] text-secondary">{COPY.noProject}</p>
         <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onReturnToConversation}>{COPY.return}</button></>}
   </div>;
 }
@@ -752,7 +752,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       previewUrl={state.localReferenceUrl} busy={state.busy} purpose={COPY.referenceWithheld} guidance={COPY.referenceGuidance} status={localReferenceStatus}
       onSelect={file => { if (!selection.active) void controller.selectLocalReference(file); }}
       onRemove={() => { if (!selection.active) controller.removeLocalReference(); }} /></fieldset>
-    {allowProjectForget && <details className="rounded bg-panel-raised p-3"><summary className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer text-[12px] text-primary">{COPY.forgetTitle}</summary>
+    {allowProjectForget && <details className="space-y-2 rounded bg-panel-raised p-3"><summary className="focus-ring -mx-1.5 min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer rounded px-1.5 py-1 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-button-fill">{COPY.forgetTitle}</summary>
       <p className="text-[12px] text-secondary">{COPY.forgetMeaning}</p>
       <p className="text-[12px] text-secondary">{COPY.forgetOnlyProject}</p>
       {confirmingForget ? <><p className="text-[12px] text-secondary">{COPY.forgetConfirmMeaning}</p>
@@ -764,7 +764,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
         : <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || !available.enabled || selection.active}
           onClick={() => { if (!selection.active) setConfirmingForget(true); }}>{COPY.forgetAction}</button>}
     </details>}
-    {allowGlobalErase && <details className="rounded bg-panel-raised p-3"><summary className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer text-[12px] text-primary">{COPY.eraseAllTitle}</summary>
+    {allowGlobalErase && <details className="space-y-2 rounded bg-panel-raised p-3"><summary className="focus-ring -mx-1.5 min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer rounded px-1.5 py-1 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-button-fill">{COPY.eraseAllTitle}</summary>
       <p className="text-[12px] text-secondary">{COPY.eraseAllMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || selection.active}
         onClick={() => { if (!selection.active) void controller.eraseAllCompanionContext(); }}>{COPY.eraseAllAction}</button></details>}
     </fieldset>

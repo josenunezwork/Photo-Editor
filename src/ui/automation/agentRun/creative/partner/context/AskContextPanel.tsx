@@ -33,8 +33,8 @@ export function AskContextPanel({ projectId, records, includedManifest, consumed
     <p className="text-[12px] text-secondary">{COPY.local}</p>
     {selection && <ProjectContextSelectionControls selection={selection} />}
     {brief}
-    {!projectId ? <p className="text-[12px] text-secondary">{resetFresh ? COPY.unavailable : COPY.noProject}</p>
-      : records.length === 0 ? <p className="text-[12px] text-secondary">{forgotten ? COPY.forgottenState : COPY.empty}</p> : records.map(record => <ContextRecordCard
+    {!projectId ? <p className="p-6 text-center text-[12px] text-secondary">{resetFresh ? COPY.unavailable : COPY.noProject}</p>
+      : records.length === 0 ? <p className="p-6 text-center text-[12px] text-secondary">{forgotten ? COPY.forgottenState : COPY.empty}</p> : records.map(record => <ContextRecordCard
         key={`${record.dependency.kind}:${record.dependency.id}`} record={currentness.enabled ? record : { ...record, include: currentness }}
         included={contextContainsDependency(includedManifest, projectId, record.dependency)}
         consumed={consumed && contextContainsDependency(consumedManifest, projectId, record.dependency) && contextDependenciesContain(consumedDependencies, record.dependency)}

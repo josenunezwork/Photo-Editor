@@ -49,7 +49,7 @@ export function SavedContextWordsReview({ workflow }: { readonly workflow: Saved
           <div className="grid min-w-0 gap-3 sm:grid-cols-2">
             <section className="min-w-0 rounded-[6px] bg-input p-3" aria-labelledby={`${id}-original`}>
               <h3 id={`${id}-original`} className="mb-2 text-[12px] font-medium text-primary">{COPY.original}</h3>
-              <p className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-5 text-primary">{review.basis.originalText}</p>
+              <p className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words pb-1 pr-1 text-[12px] leading-5 text-primary">{review.basis.originalText}</p>
             </section>
             <label className="block min-w-0 space-y-2 text-[12px] text-primary" htmlFor={`${id}-proposed`}>
               <span>{COPY.proposed}</span>
@@ -62,7 +62,7 @@ export function SavedContextWordsReview({ workflow }: { readonly workflow: Saved
             </label>
           </div>
           <p id={`${id}-limit`} className="text-[11px] leading-4 text-secondary">{COPY.limit}</p>
-          <p id={`${id}-length`} className="text-[11px] leading-4 text-secondary">{COPY.length(review.proposedText.length)}</p>
+          <p id={`${id}-length`} className="numeric text-[11px] leading-4 text-secondary">{COPY.length(review.proposedText.length)}</p>
           <div role="status" aria-atomic="true" className="space-y-2 text-[12px] leading-5 text-secondary">
             {status && <p>{status}</p>}
             {review.acknowledgement?.contextWithdrawn && <p>{COPY.withdrawn}</p>}

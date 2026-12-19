@@ -114,7 +114,7 @@ function Members({ members, listId }: { readonly members: readonly GroupEngineMe
       <button type="button" className={`${ASK_CONTROL_CLASS} ml-auto`} aria-expanded={open} aria-controls={open ? listId : undefined}
         onClick={() => setOpen(value => !value)}><span className={RESERVE} data-reserve={COPY.showNames}>{open ? COPY.hideNames : COPY.showNames}</span></button>
     </div>
-    {open ? <ul id={listId} data-group-engine-names="true" className="mo-reveal max-h-32 overflow-y-auto overscroll-contain break-words text-[12px] leading-4 text-secondary">
+    {open ? <ul id={listId} data-group-engine-names="true" className="mo-reveal max-h-32 overflow-y-auto overscroll-contain break-words pb-1 text-[12px] leading-4 text-secondary">
       {members.map((member, index) => <li key={`${member.refId}-${index.toString()}`}>{member.name}</li>)}
     </ul> : null}
   </>;
@@ -190,7 +190,7 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
       return card(<>
         <h3 id={nameId} className="text-[13px] font-medium leading-5">{COPY.heading(count)}</h3>
         {/* The words are part of what is sent, so they are shown whole: a long request scrolls, it is never cut. */}
-        {view.words.trim() ? <p data-group-engine-words="true" title={view.words} className="max-h-16 overflow-y-auto overscroll-contain break-words text-secondary">{COPY.words(view.words)}</p> : null}
+        {view.words.trim() ? <p data-group-engine-words="true" title={view.words} className="max-h-16 overflow-y-auto overscroll-contain break-words pb-1 text-secondary">{COPY.words(view.words)}</p> : null}
         <Members members={view.members} listId={`${baseId}-names`} />
         {block === 'approve' ? <>
           <p>{COPY.goesTo(view.recipients ?? '')}</p>
@@ -209,7 +209,7 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
       return card(<>
         <div className={WAIT}>
           <EnergyMark view={energyView('working')} />
-          <p id={nameId} role="status" className="min-w-0">{COPY.workingOnFirst(view.first?.name ?? null)}</p>
+          <p id={nameId} role="status" className="min-w-0 flex-1">{COPY.workingOnFirst(view.first?.name ?? null)}</p>
         </div>
         <div className={ROW}><button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={() => onStop('person')}>{COPY.stop}</button></div>
       </>);
@@ -220,7 +220,7 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
         <div className={WAIT}>
           {/* The ring fills by results that came back, the only progress the card can vouch for. */}
           <EnergyMark view={energyView('working', view.cameBack / count)} />
-          <p id={nameId} role="status" className="numeric min-w-0">{[COPY.backSoFar(view.cameBack, count), ...(spent === null ? [] : [COPY.spentSoFar(spent)])].join(' ')}</p>
+          <p id={nameId} role="status" className="numeric min-w-0 flex-1">{[COPY.backSoFar(view.cameBack, count), ...(spent === null ? [] : [COPY.spentSoFar(spent)])].join(' ')}</p>
         </div>
         <div className={ROW}><button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={() => onStop('not-right')}>{COPY.stopRest}</button></div>
       </>);

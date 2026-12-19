@@ -78,7 +78,7 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
       onConfirm: controller.confirmNeutral, onAccept: () => { controller.acceptNeutral(); }, onCancel: controller.closeNeutral } : undefined,
   };
   if (view.phase === 'loading' || view.phase === 'unavailable') return <section className="grid gap-3 p-3 text-[12px] text-primary">
-    <p role="status">{view.phase === 'loading' ? COPY.loading : view.message}</p>
+    <p role="status" className={view.phase === 'loading' ? 'p-6 text-center text-secondary' : undefined}>{view.phase === 'loading' ? COPY.loading : view.message}</p>
     <div className="flex flex-wrap gap-2">
       {controller.canRecoverInitialSetup() ? <>
         <button type="button" className={CONTROL} onClick={() => {
@@ -120,7 +120,7 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
     <p className="leading-5 text-secondary">{COPY.colorScope}</p>
     <p className="leading-5 text-secondary">{view.contextIncluded ? COPY.contextIncluded : COPY.noContextSelected}</p>
     {view.message ? <p role="status">{view.message}</p> : null}
-    {!view.targets.length ? <p>{COPY.empty}</p> : null}
+    {!view.targets.length ? <p className="p-6 text-center text-secondary">{COPY.empty}</p> : null}
     <div className="grid min-w-0 gap-2">{view.targets.map(target => <Checkbox key={target.documentRefId} className="min-w-0 rounded bg-panel-raised p-2" rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11 min-w-0 gap-3"
       checked={view.consideredIds.includes(target.documentRefId)} disabled={snapshot.busy || view.reviewingRemaining && !snapshot.remainingRefIds.includes(target.documentRefId)}
       aria-label={seriesTargetLabel(COPY.includeInSet, target.name)} onChange={event => controller.include(target.documentRefId, event.target.checked)}
@@ -229,8 +229,8 @@ export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection, onOp
   return <section data-series-launch="true" className="grid min-w-0 gap-3 p-3 text-[12px] text-primary">
     <h2 className="text-[13px] font-medium">{COPY.chooseSavedExample}</h2>
     <p className="leading-5 text-secondary">{COPY.savedExampleConsequence}</p>
-    {loadState !== 'ready' ? <p role="status">{loadState === 'loading' ? COPY.loading : COPY.libraryUnavailable}</p> : null}
-    {loadState === 'ready' && projects.length === 0 ? <p>{COPY.noProjects}</p> : null}
+    {loadState !== 'ready' ? <p role="status" className={loadState === 'loading' ? 'p-6 text-center text-secondary' : 'text-secondary'}>{loadState === 'loading' ? COPY.loading : COPY.libraryUnavailable}</p> : null}
+    {loadState === 'ready' && projects.length === 0 ? <p className="p-6 text-center text-secondary">{COPY.noProjects}</p> : null}
     <div className="grid min-w-0 gap-1">{COPY.project}
       <Select label={COPY.project} value={projectId || NO_CHOICE} disabled={loadState !== 'ready'}
         onChange={value => { if (value === NO_CHOICE) return; setProjectId(value); setExampleRefId(''); }}

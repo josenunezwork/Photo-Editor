@@ -50,7 +50,7 @@ export function RegionReviewPanel({ controller, onAccepted, onCancel, onMark, on
     <RegionRectangleDraft ref={rectangleDraft} controller={controller} view={view} onCancelMark={onCancelMark}
       dirty={rectangleDirty} onDirtyChange={setRectangleDirty} />
     <RegionRefinementControls controller={controller} view={view} />
-    {view.support && view.phase !== 'refining' ? <p className="text-[12px] text-secondary">{regionSupportCopy(view.support.edited, view.support.feathered)}</p> : null}
+    {view.support && view.phase !== 'refining' ? <p className="numeric text-[12px] text-secondary">{regionSupportCopy(view.support.edited, view.support.feathered)}</p> : null}
     <div className="flex flex-wrap gap-2">
       <button type="button" className="btn btn-solid focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-action-border bg-action px-3 text-[12px] font-medium leading-4 text-on-action hover:bg-action-hover"
         disabled={!view.canAccept || rectangleDirty} onClick={() => { if (rectangleDirty) return; void controller.accept().then(region => { if (region) onAccepted(region); }); }}>{COPY.useArea}</button>
