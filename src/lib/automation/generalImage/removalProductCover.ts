@@ -70,10 +70,32 @@ const PHRASE_END = /\s+(?:and|or|but|on|of|from|in|over|near|at|with|across|alon
  * its logo" is "mailbox", "Remove the dust bin" is "bin", "Remove the red text printed over the unit" is "text").
  */
 export function removalTargetHead(intent: string): string {
+  return removalTargetPhrase(intent).split(/\s+/).at(-1) ?? '';
+}
+
+function removalTargetPhrase(intent: string): string {
   let phrase = intent.trim().toLowerCase().replace(REMOVAL_VERB, '');
   for (let previous = ''; previous !== phrase;) { previous = phrase; phrase = phrase.replace(DETERMINER, ''); }
-  phrase = phrase.split(PHRASE_END, 1)[0]!.trim();
-  return phrase.split(/\s+/).at(-1) ?? '';
+  return phrase.split(PHRASE_END, 1)[0]!.trim();
+}
+
+/** A logo or brand mark (what a scene's corner mark is); "mark" alone counts only when qualified ("corner mark"). */
+const LOGO_NOUN = /\b(?:logos?|brand(?:s|ing)?|watermarks?|badges?|emblems?|trademarks?|(?:corner|brand|company|maker'?s)\s+marks?)\b/i;
+
+/**
+ * Whether a layer's own intent removes a logo or brand mark (its first noun phrase ends in one), not dust, a scratch or
+ * a label that happens to lie on it.
+ */
+export function intentRemovesLogo(intent: string | undefined): boolean {
+  if (!intent) return false;
+  const phrase = removalTargetPhrase(intent);
+  const match = [...phrase.matchAll(new RegExp(LOGO_NOUN.source, 'gi'))].at(-1);
+  return match !== undefined && match.index + match[0].length === phrase.length;
+}
+
+/** Whether the person's request asks to remove a logo or brand mark anywhere in it. */
+export function requestRemovesLogo(request: string | undefined): boolean {
+  return request !== undefined && isRemovalRequest(request) && LOGO_NOUN.test(request);
 }
 
 /** Whether a layer's own intent removes lettering or a mark (its head noun), not an object that has one. */

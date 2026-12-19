@@ -2671,7 +2671,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       reason: GeneralImageTaskTerminalReason,
       excludedId?: string,
       cause?: GeneralImageModelRefusalCause | null,
-      draftNote?: Readonly<{ candidateId: string; text: string }>,
+      // Without `candidateId` the note (and its `unmet` lines) goes with whichever draft is delivered.
+      draftNote?: Readonly<{ candidateId?: string; text: string; unmet?: readonly string[] }>,
     ): Promise<boolean> => {
       const ordered = orderLayerProgramDrafts(activeSession, ports.view().candidates, revision);
       for (const candidate of ordered) {
@@ -2680,6 +2681,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         if (!current()) return false;
         if (ports.deliveryGateDisposition(candidate, gate) !== 'pass') continue;
         const retained = restoreLayerProgramDraft(activeSession, candidate);
+        const note = draftNote && (draftNote.candidateId === undefined || draftNote.candidateId === candidate.id) ? draftNote : undefined;
         const reviewFinding = retained.layerProgramVerdict?.doubts.find(doubt => doubt.from === 'review');
         const reviewed = reviewFinding ? ports.updateCandidate(candidate, 'revise', reviewFinding.note, []) : candidate;
         ports.lifecycle.running = false;
@@ -2691,9 +2693,9 @@ export function createGeneralImageProgramTask<RequestToken>(
           terminalReason: reason,
           modelRefusalCause: cause ?? null,
           summary: reason === 'invalid-receipt' ? MODEL_COPY.invalidReceipt
-            : draftNote?.candidateId === candidate.id ? draftNote.text
+            : note ? note.text
             : layerProgramPartialDraftNote(retained.layerProgramVerdict?.doubts ?? []),
-          unmet: Object.freeze((retained.layerProgramVerdict?.doubts ?? []).map(doubt => doubt.note)),
+          unmet: Object.freeze([...(retained.layerProgramVerdict?.doubts ?? []).map(doubt => doubt.note), ...note?.unmet ?? []]),
           delivery: reason === 'invalid-receipt' ? null : ports.deliveryOf(reviewed, 'best-effort', 'repair-failed', { gate, rank: [] }),
           selectedCandidateId: candidate.id,
           question: null,
@@ -2714,7 +2716,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       if (!view.candidates.some(entry => entry.id === view.selectedCandidateId)) return null;
       return Object.freeze({ phase: delivered.outcome, terminalReason: delivered.terminalReason });
     })();
-    const restoreFollowupBase = (message: string): boolean => {
+    const restoreFollowupBase = (message: string, failedTry: readonly string[] = []): boolean => {
       const base = followupBase;
       if (!base || latestCandidate || repairStarted || ports.modelTurns.invalidReceipt) return false;
       const view = ports.view();
@@ -2733,7 +2735,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         modelRefusalCause: null,
         error: null,
         summary: message,
-        unmet: Object.freeze((restored.layerProgramVerdict?.doubts ?? []).map(doubt => doubt.note)),
+        unmet: Object.freeze([...(restored.layerProgramVerdict?.doubts ?? []).map(doubt => doubt.note), ...failedTry]),
         requirements: ports.candidateRequirements(candidate.metRequirementIds, candidate.id),
         delivery: prior?.taskId === taskId && prior.delivery.candidateId === candidate.id ? prior.delivery
           : ports.deliveryOf(candidate, 'accepted', null, { gate: ports.settledGate(candidate), rank: [] }),
@@ -3261,11 +3263,17 @@ export function createGeneralImageProgramTask<RequestToken>(
         ports.recordTask('partial');
         await stageLocalVariants(flowOutcome.execution, reviewed);
       } else {
-        // A try that ends with no draft of its own keeps the best draft this task already made (an earlier run's,
-        // with that draft's own steps), rather than falling back to the photo; the summary says this try did not finish.
-        const earlier = orderLayerProgramDrafts(activeSession, ports.view().candidates, revision).find(candidate => drafts.has(candidate.pixels));
-        if (earlier && (await deliverRetainedDraft('planner-complete', undefined, undefined,
-          { candidateId: earlier.id, text: LAYER_PROGRAM_COPY.retryKeptEarlierDraft(summaryText) }) || !current())) return;
+        // A try that ends with no draft of its own keeps a draft this task already made, with that draft's own steps,
+        // rather than falling back to the photo: first the draft the person was on (`restoreFollowupBase`), else the
+        // best earlier draft that passes delivery. Either way the summary says this try did not finish and `unmet`
+        // carries what it was asked, so an old draft never reads as this request's result.
+        const failedTry = Object.freeze([
+          ...steerDirection ? [LAYER_PROGRAM_COPY.retryUnmetRequest(steerDirection)] : [],
+          ...unmet.length > 0 ? unmet : [flowOutcome.reason],
+        ]);
+        const kept = LAYER_PROGRAM_COPY.retryKeptEarlierDraft(summaryText);
+        if (restoreFollowupBase(kept, failedTry)) return;
+        if (await deliverRetainedDraft('planner-complete', undefined, undefined, { text: kept, unmet: failedTry }) || !current()) return;
         ports.lifecycle.running = false;
         ports.endDeadline();
         ports.set({

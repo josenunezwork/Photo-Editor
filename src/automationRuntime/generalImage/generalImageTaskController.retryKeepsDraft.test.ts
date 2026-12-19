@@ -80,13 +80,103 @@ it('a try that ends with no draft keeps the earlier draft and its steps', async 
   expect(controller.steer('Darken the left panel.')).toBe('started');
   await vi.waitFor(() => expect(controller.getSnapshot().phase).not.toMatch(/planning|experimenting|reviewing/), { timeout: 20_000 });
   await vi.waitFor(() => expect(diffs).toBeGreaterThan(0));
-  await vi.waitFor(() => expect(['partial', 'unsupported', 'failed']).toContain(controller.getSnapshot().phase), { timeout: 20_000 });
+  await vi.waitFor(() => expect(controller.getSnapshot().summary.startsWith(COPY.retryKeptEarlierDraft(''))).toBe(true), { timeout: 20_000 });
   const after = controller.getSnapshot();
   console.info('[retryKeepsDraft] after', describe(after));
-  expect(after.phase).toBe('partial');
+  // The draft the person was on comes back as it was delivered, and the failed request stays open.
+  expect(after.phase).toBe(first.phase);
   expect(after.selectedCandidateId).toBe(earlier);
-  expect(after.summary.startsWith(COPY.retryKeptEarlierDraft(''))).toBe(true);
+  expect(after.unmet).toContain(COPY.retryUnmetRequest('Darken the left panel.'));
   // The earlier draft's own program and steps are back: both of its layers, not the failed try's one.
   expect(after.layerProgram?.intent.map(item => item.layerId)).toEqual(['lighten', 'panel']);
   expect(after.requirements.map(item => item.id)).toEqual(first.requirements.map(item => item.id));
+}, 60_000);
+
+// Review 2 (finding 2): the note went only with the first draft in review order. When that draft failed delivery and
+// an older one was delivered instead, the summary fell back to the partial-draft note, and the old draft read as this
+// request's result. The note now goes with whichever draft is delivered, and `unmet` names the request that failed.
+// The first draft is a partial one (its review found a fault), so the draft the person was on cannot simply come back
+// as accepted (`restoreFollowupBase`), and the best-draft path decides.
+it('the kept-draft note goes with the draft actually delivered, and unmet names the failed request', async () => {
+  const size = { width: 64, height: 64 };
+  const data = new Uint8Array(size.width * size.height * 4);
+  for (let i = 0; i < size.width * size.height; i++) data.set([80 + i % 31, 90, 100, 255], i * 4);
+  const full = new Uint8Array(size.width * size.height).fill(255);
+  const scene: LayerProgramWireScene = { native: size, working: size, backdrop: 'plain', subject: null,
+    tilt: null, corners: [], logoReference: false, upscale: false,
+    parts: [{ pick: 1, id: 'photo', kind: 'product', label: 'Product', reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }] };
+  const atlas: PartAtlas = { workingSize: size, nativeSize: size, isReliable: () => true,
+    listPicks: () => [1], listParts: () => ['photo'], getMask: () => full };
+  let diffs = 0;
+  const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+    if (request.layerProgram?.mode === 'review') {
+      return generalImageTestTurn(request, { kind: 'layer-program-review', summary: diffs ? 'Done.' : 'Too dark at the top.',
+        findings: diffs ? [] : [{ layerId: 'lighten', primitive: 'surface', about: 'what', result: 'fail', box: null,
+          preExisting: false, matchesControl: false, note: 'The top is still too dark.' }] });
+    }
+    if (request.layerProgram?.mode === 'repair') {
+      return generalImageTestTurn(request, {
+        kind: 'layer-program-cannot-meet', layerId: 'lighten', reason: 'Nothing else to try.', deliverBestDraft: true, summary: 'Nothing else to try.',
+      });
+    }
+    if (request.layerProgram?.mode === 'plan') {
+      return generalImageTestTurn(request, {
+        kind: 'layer-program-plan', queries: [], reframe: null, post: [],
+        pre: [{ id: 'lighten', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.5 } } }],
+        intent: [{ id: 'lighten-intent', layerId: 'lighten', say: 'Lighten the photo.' }],
+        summary: 'Lighten the photo.',
+      });
+    }
+    if (request.layerProgram?.mode === 'diff' && ++diffs === 1) {
+      return generalImageTestTurn(request, {
+        kind: 'layer-program-diff', queries: [], removeLayerIds: [], reframe: null, keepReframe: true, upsertPost: [],
+        upsertPre: [{ id: 'warm', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: -0.3 } } }],
+        intent: [...request.layerProgram.currentProgram?.intent ?? [], { id: 'warm-intent', layerId: 'warm', say: 'Tone it down.' }],
+        summary: 'Tone it down.',
+      });
+    }
+    return generalImageTestTurn(request, {
+      kind: 'layer-program-cannot-meet', layerId: 'lighten', reason: COPY.emptyEditArea, deliverBestDraft: false, summary: COPY.emptyEditArea,
+    });
+  });
+  const worker: GeneralImageWorkerPort = { status: async () => ({ ...candidateFixtureStatus, imageService: null }),
+    propose, experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(async () => {}) };
+  const { port } = createLargeDocumentHost(size.width, size.height, data);
+  const capture = (await port.capture(new AbortController().signal))!;
+  // The delivery gate passes only the first draft: the second run's draft is newer (first in order) but never delivers.
+  let firstDraft: string | null = null;
+  const controller = createGeneralImageTaskController(worker, port, {
+    layerProgramHooks: { buildSceneAndAtlas: () => ({ scene, atlas }) },
+    deliveryPolicy: { gate: candidate => {
+      firstDraft ??= candidate.id;
+      return candidate.id === firstDraft ? { pass: true, failures: [], measured: [] } : { pass: false, failures: ['drift'], measured: ['drift'] };
+    } },
+  });
+  onTestFinished(() => { controller.dispose(); useEditorStore.getState().setDocument(null); });
+  await controller.start({ goal: 'Lighten the photo.', requireInitialPlan: true,
+    assets: [capture.asset], binding: capture.binding, sourceKey: capture.sourceKey,
+    sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 800_000 });
+  const describe = (view: ReturnType<typeof controller.getSnapshot>) => JSON.stringify({ phase: view.phase, summary: view.summary,
+    selected: view.selectedCandidateId, candidates: view.candidates.map(candidate => candidate.id), unmet: view.unmet });
+  console.info('[retryKeepsDraft:gate] first', describe(controller.getSnapshot()));
+  const settle = async () => {
+    await vi.waitFor(() => expect(controller.getSnapshot().phase).not.toMatch(/planning|experimenting|reviewing/), { timeout: 20_000 });
+  };
+  expect(controller.steer('Tone it down.')).toBe('started');
+  await vi.waitFor(() => expect(diffs).toBe(1));
+  await settle();
+  const second = controller.getSnapshot();
+  console.info('[retryKeepsDraft:gate] second', describe(second));
+  expect(second.candidates.length).toBeGreaterThanOrEqual(2);
+
+  expect(controller.steer('Remove the sticker on the left.')).toBe('started');
+  await vi.waitFor(() => expect(diffs).toBe(2));
+  await settle();
+  await vi.waitFor(() => expect(['partial', 'unsupported', 'failed']).toContain(controller.getSnapshot().phase), { timeout: 20_000 });
+  const after = controller.getSnapshot();
+  console.info('[retryKeepsDraft:gate] after', describe(after));
+  expect(after.phase).toBe('partial');
+  expect(after.selectedCandidateId).toBe(firstDraft);
+  expect(after.summary.startsWith(COPY.retryKeptEarlierDraft(''))).toBe(true);
+  expect(after.unmet).toContain(COPY.retryUnmetRequest('Remove the sticker on the left.'));
 }, 60_000);

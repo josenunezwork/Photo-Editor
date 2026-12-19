@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { LayerProgram, PixelRect, Raster, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { LayerProgram, PixelRect, Raster, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { COLOURS, H, W, inkColourGone, makeScene, numbersKept, productRetained, type Rgb, type Scene } from '@/lib/automation/generalImage/overlayCaption.fixture';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { isLocalProductRemovalRefusal } from '@/lib/automation/generalImage/removalProductCover';
 import { buildTier0SceneModel, createScenePartMaskHandle, pixelBoxToNormalizedBox } from '@/lib/automation/generalImage/sceneModel';
-import { OVERLAY_STROKES_RUNG, PRODUCT_COVER_RUNG, createSceneModelQueryResolver, runLayerProgramFlow } from './layerProgramFlow';
+import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
+import { OVERLAY_STROKES_RUNG, PRODUCT_COVER_RUNG, adoptCoincidentProtectedMarks, createSceneModelQueryResolver, runLayerProgramFlow } from './layerProgramFlow';
 
 // End to end through the Ask flow with a scripted planner, on the synthetic caption scene (overlayCaption.fixture.ts):
 // the planner grounds the caption as its extent box (as the live run did) plus a corner logo on the backdrop. The
@@ -73,7 +74,7 @@ function register(scene: ReturnType<typeof buildTier0SceneModel> & object, name:
   });
 }
 
-async function runCaptionRemoval(scene: Scene) {
+function captionModel(scene: Scene) {
   const marked = withLogo(scene);
   const size = { width: W, height: H };
   const model = buildTier0SceneModel({
@@ -87,17 +88,31 @@ async function runCaptionRemoval(scene: Scene) {
   for (let y = LOGO.y; y < LOGO.y + LOGO.height; y++) logo.fill(255, y * W + LOGO.x, y * W + LOGO.x + LOGO.width);
   register(model, 'caption', extent, extentBox, 'custom');
   register(model, 'logo', logo, LOGO, 'mark');
-  const goal = 'Remove the text printed over the product and the corner logo.';
+  return { marked, size, model, extentBox, extent };
+}
+
+interface CaptionRun {
+  readonly goal?: string;
+  /** The caption layer's own intent and Source. */
+  readonly textSay?: string;
+  readonly textSource?: Source;
+  /** Without the logo layer (and its review finding). */
+  readonly noLogo?: boolean;
+}
+
+async function runCaptionRemoval(scene: Scene, options: CaptionRun = {}) {
+  const { marked, size, model, extentBox } = captionModel(scene);
+  const goal = options.goal ?? 'Remove the text printed over the product and the corner logo.';
   const extentNorm = pixelBoxToNormalizedBox(extentBox, size);
   const plan: LayerProgram = {
     programId: 'overlay-strokes', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], post: [], reframe: null, attempts: [],
     pre: [
-      { id: 'remove-text', kind: 'patch', where: { part: 'caption' }, source: { op: 'remove-mark', params: { ...extentNorm } }, detail: 'none' },
-      { id: 'remove-logo', kind: 'patch', where: { part: 'logo' }, source: { inpaint: 'lama' }, detail: 'none' },
+      { id: 'remove-text', kind: 'patch', where: { part: 'caption' }, source: options.textSource ?? { op: 'remove-mark', params: { ...extentNorm } }, detail: 'none' },
+      ...options.noLogo ? [] : [{ id: 'remove-logo', kind: 'patch' as const, where: { part: 'logo' }, source: { inpaint: 'lama' as const }, detail: 'none' as const }],
     ],
     intent: [
-      { id: 'text', layerId: 'remove-text', say: 'Remove the text printed over the product' },
-      { id: 'logo', layerId: 'remove-logo', say: 'Remove the corner logo' },
+      { id: 'text', layerId: 'remove-text', say: options.textSay ?? 'Remove the text printed over the product' },
+      ...options.noLogo ? [] : [{ id: 'logo', layerId: 'remove-logo', say: 'Remove the corner logo' }],
     ],
   };
   const programs: LayerProgram[] = [];
@@ -131,7 +146,7 @@ async function runCaptionRemoval(scene: Scene) {
     review: async ({ after }) => {
       const leftInk = inkColourGone(scene, after.data) < 0.98;
       let logoLeft = 0;
-      for (let y = LOGO.y; y < LOGO.y + LOGO.height; y++) for (let x = LOGO.x; x < LOGO.x + LOGO.width; x++) if (after.data[(y * W + x) * 4]! < 120) logoLeft++;
+      if (!options.noLogo) for (let y = LOGO.y; y < LOGO.y + LOGO.height; y++) for (let x = LOGO.x; x < LOGO.x + LOGO.width; x++) if (after.data[(y * W + x) * 4]! < 120) logoLeft++;
       const doubts = [
         ...(leftInk ? [{ layerId: 'remove-text', primitive: 'edit-effect' as const, about: 'what' as const, box: null, from: 'review' as const,
           gating: true, note: 'Lettering remains.' }] : []),
@@ -231,5 +246,75 @@ describe('overlaid lettering on a product, through the Ask flow', () => {
     expect(run.outcome.status).toBe('cannot-meet');
     // The stop says why, in the person's terms.
     expect(run.outcome.status === 'cannot-meet' ? run.outcome.reason : '').toMatch(/too close to the product.s own colour/);
+  });
+});
+
+describe('the automatic strokes retry is for lettering and marks only', () => {
+  // Review 2 (finding 1): on a photo with no overlay the "strokes" in a refused box are the product's own thin dark
+  // detail, so a shadow removal refused for covering the product must not be moved onto them and filled.
+  it('a cover refusal for "Remove the shadow across the unit" gets no strokes retry, and the detail is untouched', async () => {
+    const scene = makeScene(COLOURS.blue!, 6, 212, false);
+    const run = await runCaptionRemoval(scene, {
+      goal: 'Remove the shadow across the unit.', textSay: 'Remove the shadow across the unit', noLogo: true,
+    });
+    const refusal = run.programs.flatMap(program => program.attempts).find(attempt => attempt.outcome === 'refused');
+    expect(refusal?.rung).toBe(PRODUCT_COVER_RUNG);
+    expect(run.attempts.some(attempt => attempt.includes(OVERLAY_STROKES_RUNG))).toBe(false);
+    expect(run.programs.some(program => program.queries.some(entry => entry.query.kind === 'overlay-strokes'))).toBe(false);
+    // The lettering stands in for the product's own thin dark detail: none of it on the product is written.
+    const after = deliveredRaster(run) ?? run.marked;
+    let detail = 0, changed = 0;
+    for (let i = 0; i < W * H; i++) {
+      if (!scene.ink[i] || !scene.product[i]) continue;
+      detail++;
+      if ([0, 1, 2].some(c => after[i * 4 + c] !== run.marked[i * 4 + c])) changed++;
+    }
+    expect(detail).toBeGreaterThan(0);
+    expect(changed).toBe(0);
+  });
+});
+
+describe('a corner logo is adopted only when the person asked for it', () => {
+  // Review 2 (finding 3): adoption lifts the scene's own protection of the corner logo, which is the only guard against
+  // a layer the planner mis-grounded onto it, so the request and the layer must both ask to remove a logo.
+  const scene = makeScene(COLOURS.blue!, 6, 212, false);
+  const { marked, model } = captionModel(scene);
+  const atlas = model.toPartAtlas({ width: W, height: H, data: marked });
+  const program = (say: string): LayerProgram => ({
+    programId: 'adopt', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], post: [], reframe: null, attempts: [],
+    pre: [{ id: 'remove-logo', kind: 'patch', where: { part: 'logo' }, source: { inpaint: 'lama' }, detail: 'none' }],
+    intent: [{ id: 'logo', layerId: 'remove-logo', say }],
+  });
+  const whereOf = (next: LayerProgram) => next.pre[0]!.where;
+
+  it('a logo layer under a logo request takes the corner mark', () => {
+    expect(whereOf(adoptCoincidentProtectedMarks(program('Remove the corner logo'), atlas, resolveMatte,
+      'Remove the text printed over the product and the corner logo.'))).toEqual({ union: [{ part: 'logo' }, { part: 'corner-mark:bottom-right' }] });
+  });
+
+  it.each([
+    ['Remove the dust', 'Remove the dust on the unit.'],
+    ['Remove the dust', 'Remove the text printed over the product and the corner logo.'],
+    ['Remove the scratch near the logo', 'Remove the scratches and the logo.'],
+    ['Remove the corner logo', 'Remove the dust on the unit.'],
+    ['Remove the corner logo', 'Make the unit brighter.'],
+  ])('"%s" for "%s" leaves the corner mark protected', (say, goal) => {
+    expect(whereOf(adoptCoincidentProtectedMarks(program(say), atlas, resolveMatte, goal))).toEqual({ part: 'logo' });
+  });
+
+  it('door digits and labels inside the target are never adopted', () => {
+    const logoMask = atlas.getMask({ part: 'logo' }, 'working')!;
+    const metaOf = (id: string, kind: string) => ({ id, kind, label: kind, box: { left: 0, top: 0, right: 10_000, bottom: 10_000 },
+      coverage: 0.01, dominantRgb: [30, 30, 30] as const, reliable: true });
+    const extra: Record<string, ReturnType<typeof metaOf>> = { 'door-digits': metaOf('door-digits', 'text'), 'door-label': metaOf('door-label', 'label') };
+    const wrapped: typeof atlas = {
+      ...atlas,
+      listEdgeProtectedParts: () => Object.keys(extra),
+      isReliable: ref => 'part' in ref && ref.part in extra ? true : atlas.isReliable(ref),
+      getPartMeta: ref => 'part' in ref && ref.part in extra ? extra[ref.part]! : atlas.getPartMeta?.(ref) ?? null,
+      getMask: (ref, grid, roi) => 'part' in ref && ref.part in extra ? logoMask : atlas.getMask(ref, grid, roi),
+    };
+    expect(whereOf(adoptCoincidentProtectedMarks(program('Remove the corner logo'), wrapped, resolveMatte,
+      'Remove the corner logo.'))).toEqual({ part: 'logo' });
   });
 });

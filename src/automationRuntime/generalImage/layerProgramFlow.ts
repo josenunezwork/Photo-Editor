@@ -1,8 +1,8 @@
 import { planCatalogueFramePlacement } from './catalogueFramePlacement';
 import { evaluatePaidEligibleMarks } from '@/lib/automation/generalImage/markGroundingConfirmation';
 import {
-  intentRemovesMark, isLocalProductRemovalRefusal, isProductCoverCheckedSource, localProductRemovalRefusal,
-  measureRemovalProductCover, type CheckedRemovalWrite,
+  intentRemovesLogo, intentRemovesMark, isLocalProductRemovalRefusal, isProductCoverCheckedSource, localProductRemovalRefusal,
+  measureRemovalProductCover, requestRemovesLogo, type CheckedRemovalWrite,
 } from '@/lib/automation/generalImage/removalProductCover';
 import { classifyPaidRescueMembership, firstFailingOperand } from '@/lib/automation/generalImage/paidRescueApplicability';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
@@ -1207,15 +1207,19 @@ const COINCIDENT_MARK_TARGET_SHARE = 0.5;
  * pixels it removes: the step renders, so it reads Done, and the logo stays. Such a layer names that part too
  * (`{ union: [where, part] }`), so the write scope treats it as the target. Only a corner mark the scene found
  * (`isProtectedCornerMarkRef`) that mostly lies in the target and fills most of it counts; door digits, labels and
- * other protected detail inside a removal box stay protected.
+ * other protected detail inside a removal box stay protected. Both the person's `request` and the layer's own intent
+ * must ask to remove a logo or brand mark: the scene's protection is the only guard against a dust or scratch layer
+ * the planner mis-grounded onto the logo, so the planner's wording alone never lifts it.
  */
-export function adoptCoincidentProtectedMarks(program: LayerProgram, atlas: PartAtlas, resolve: ResolveMatteFn): LayerProgram {
+export function adoptCoincidentProtectedMarks(
+  program: LayerProgram, atlas: PartAtlas, resolve: ResolveMatteFn, request: string | undefined,
+): LayerProgram {
   const protectedIds = atlas.listEdgeProtectedParts?.() ?? [];
-  if (!protectedIds.length) return program;
+  if (!protectedIds.length || !requestRemovesLogo(request)) return program;
   const frame = atlas.workingSize.width * atlas.workingSize.height;
   const adopt = (layer: Layer): Layer => {
     const say = program.intent.find(entry => entry.layerId === layer.id)?.say;
-    if (layer.kind !== 'patch' || !isProductCoverCheckedSource(layer.source, say) || !intentRemovesMark(say)) return layer;
+    if (layer.kind !== 'patch' || !isProductCoverCheckedSource(layer.source, say) || !intentRemovesLogo(say)) return layer;
     const named = new Set(collectMatteRefs(layer.where).map(ref => atlas.getPartMeta?.(ref)?.id ?? ('part' in ref ? ref.part : '')));
     let target: ResolvedMatte;
     try {
@@ -1268,7 +1272,9 @@ export const OVERLAY_STROKES_RUNG = 'host:adjust-matte:overlay-strokes';
  * A layer refused for covering a product, retargeted to the overlay's own strokes: an `overlay-strokes` query over the
  * refused matte's extent replaces its `where`, and a flat colour fill (the backdrop painted over a caption) becomes a
  * ring fill, so each stroke is rebuilt from the product beside it. Null once the layer was retargeted, for a post
- * layer under a reframe (its extent is on another grid), or when the refused matte cannot be resolved.
+ * layer under a reframe (its extent is on another grid), or when the refused matte cannot be resolved. Null too unless
+ * the layer's own intent removes lettering or a mark: on a photo with no overlay the "strokes" are the product's own
+ * thin dark detail (seams, slots, printing), and a shadow or reflection removal would then fill the product under them.
  */
 export function overlayStrokesRetry(
   program: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>, atlas: PartAtlas, resolve: ResolveMatteFn,
@@ -1277,6 +1283,7 @@ export function overlayStrokesRetry(
   const inPre = program.pre.some(item => item.id === layer.id);
   if (!inPre && program.reframe) return null;
   const lineage = repairLayerLineage(program, layer.id);
+  if (!program.intent.some(entry => lineage.has(entry.layerId) && intentRemovesMark(entry.say))) return null;
   // Once per layer in one run. A follow-up run keeps the earlier run's attempts, and its planner can draw the same
   // extent again under the same layer id: that is a new refusal, so with `retriedThisRun` only this run's retries count.
   if (retriedThisRun ? [...lineage].some(id => retriedThisRun.has(id))
@@ -4201,7 +4208,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         program = matteGrounding.program;
         onProgram?.(program);
       }
-      const adopted = adoptCoincidentProtectedMarks(program, atlas, baseResolveMatte);
+      const adopted = adoptCoincidentProtectedMarks(program, atlas, baseResolveMatte, input.goal);
       if (adopted !== program) {
         program = adopted;
         onProgram?.(program);
