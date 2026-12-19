@@ -42,7 +42,7 @@ export function AutomationJobsHistorySearch({
         />
         {query && !disabled ? (
           <button
-            className="focus-ring min-h-11 rounded border border-border bg-panel px-3 text-[12px] text-primary hover:bg-hover"
+            className="btn btn-quiet focus-ring mo-press min-h-11 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
             onClick={() => {
               onQueryChange('');
               inputRef.current?.focus({ preventScroll: true });
