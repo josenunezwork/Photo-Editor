@@ -195,6 +195,8 @@ function MaskNumber({
             finish(true);
             return;
           }
+          // Any other key (a shortcut) writes a waiting burst first, so a following edit cannot roll it back.
+          if (gesture.current.timer !== null && !DENSITY_BURST_KEYS.has(event.key)) finish();
           gesture.current.burst = (event.target as HTMLElement | null)?.getAttribute('role') === 'slider'
             && DENSITY_BURST_KEYS.has(event.key);
         }}

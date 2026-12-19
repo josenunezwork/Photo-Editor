@@ -210,7 +210,7 @@ import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
-import { commandPublishedForDocument, commandPublishedForWitness, documentMatchesHistoryCheckpoint, flushPendingRasterCommit, hasPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { commandPublishedForDocument, commandPublishedForWitness, documentMatchesHistoryCheckpoint, flushPendingRasterCommit, hasActiveMaskPropertiesDraft, hasPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -5864,7 +5864,8 @@ export function CanvasView() {
       halted: renderHaltedRef.current || contextRestorePendingRef.current,
       tabTransitionActive: tabTransitionRef.current,
       isolationActive: useEditorStore.getState().automationDocumentIsolationActive,
-      storeBusy: contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
+      // A live Mask Properties drag ends when the session is captured, so autosave waits for it.
+      storeBusy: contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()) || hasActiveMaskPropertiesDraft(),
       signatureAtStart,
       signatureNow: signatureAtStart === null ? '' : resourceCheckpointSignature(documentTabsRef.current),
     });
@@ -5907,7 +5908,7 @@ export function CanvasView() {
           compositorLive: compositor === compositorRef.current && !compositor.isContextLost(),
           halted: renderHaltedRef.current || contextRestorePendingRef.current,
           tabTransitionActive: tabTransitionRef.current,
-          sourceEditActive: sourceDocumentEditIsActive() || hasPendingRasterCommit(),
+          sourceEditActive: sourceDocumentEditIsActive() || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
           storeBusy: contextRestoreStoreBusy(store, useDocumentTabsStore.getState()),
         });
       };
@@ -6243,6 +6244,7 @@ export function CanvasView() {
           || pinchRef.current !== null
           || sourceDocumentEditIsActive()
           || hasPendingRasterCommit()
+          || hasActiveMaskPropertiesDraft()
           || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
       });
       if (deferMs > 0) {

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { createBlankDocument } from '@/model/Document';
-import { useEditorStore } from '@/state/editorStore';
+import { hasActiveMaskPropertiesDraft, useEditorStore } from '@/state/editorStore';
 import { MaskProperties } from './MaskProperties';
 import { MASK_PROPERTIES_COPY as COPY } from './maskPropertiesCopy';
 
@@ -272,6 +272,32 @@ describe('MaskProperties slider commits', () => {
       expect(useEditorStore.getState().document!.layers[0]!.maskProperties?.density).toBeCloseTo(0.96);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     } finally { vi.useRealTimers(); }
+  });
+
+  it('a shortcut key during a density arrow burst writes the burst before the shortcut runs', () => {
+    vi.useFakeTimers();
+    try {
+      setupMask();
+      const bar = screen.getByRole('slider', { name: COPY.density });
+      bar.focus();
+      fireEvent.keyDown(bar, { key: 'ArrowLeft' });
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      fireEvent.keyDown(bar, { key: 'j', metaKey: true });
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      expect(density()).toBeCloseTo(0.99);
+      expect(isTransientRenderRevision(useEditorStore.getState().document!.revision)).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('reports the live drag to autosave until release', () => {
+    setupMask();
+    const pointer = glyph(screen.getByRole('slider', { name: COPY.feather }));
+    expect(hasActiveMaskPropertiesDraft()).toBe(false);
+    pointer.send('pointerdown', 16);
+    pointer.send('pointermove', 40);
+    expect(hasActiveMaskPropertiesDraft()).toBe(true);
+    pointer.send('pointerup', 40);
+    expect(hasActiveMaskPropertiesDraft()).toBe(false);
   });
 
   it('Escape during a density arrow burst cancels and restores the starting value', () => {

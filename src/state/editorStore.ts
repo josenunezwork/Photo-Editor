@@ -1353,6 +1353,13 @@ export function hasPendingRasterCommit(): boolean {
   return pendingRasterCommitFlush !== null;
 }
 
+let isMaskPropertiesDraftActive: () => boolean = () => false;
+
+/** True while a Mask Properties slider previews live; autosave waits for it rather than ending the drag. */
+export function hasActiveMaskPropertiesDraft(): boolean {
+  return isMaskPropertiesDraftActive();
+}
+
 export function registerPendingRasterCommit(flush: () => void): () => void {
   if (pendingRasterCommitFlush && pendingRasterCommitFlush !== flush) {
     flushPendingRasterCommit();
@@ -1809,6 +1816,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
   };
   isHistoryTransactionBusy = () => activeHistoryTransaction !== null;
+  isMaskPropertiesDraftActive = () => activeMaskPropertiesDraft !== null;
   const isRejectedNestedHistoryTransition = (error: unknown): boolean => {
     if (activeHistoryTransaction === null) {
       return false;
