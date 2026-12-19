@@ -118,10 +118,6 @@ function retireIdleSlot(slot: WorkerSlot): void {
 function scheduleSlotIdleTimer(slot: WorkerSlot): void {
   clearSlotIdleTimer(slot);
   if (!isSlotIdle(slot)) return;
-  if (isDocumentHidden()) {
-    retireIdleSlot(slot);
-    return;
-  }
   slot.idleTimer = setTimeout(() => {
     slot.idleTimer = null;
     retireIdleSlot(slot);

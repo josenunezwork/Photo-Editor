@@ -33,7 +33,11 @@ type ObjectSegmentationWorkerMessage =
 self.onmessage = ({ data }: MessageEvent<ObjectSegmentationWorkerMessage>) => {
   // Sent after an attach, so the runtime exists; it loads (a cached model, or with `download` any) and never answers.
   if (data.kind === 'warm') {
-    void objectModel?.warm(data).finally(() => self.postMessage({ kind: 'warm-settled' }));
+    if (data.download) {
+      void objectModel?.warm(data).finally(() => self.postMessage({ kind: 'warm-settled' }));
+    } else {
+      void objectModel?.warm(data);
+    }
     return;
   }
   if (data.kind === 'warm-stop') { void objectModel?.warm(data); return; }

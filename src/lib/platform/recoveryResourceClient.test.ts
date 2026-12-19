@@ -653,4 +653,28 @@ describe('recoveryResourceClient worker pool', () => {
     fakeWindow.dispatchEvent(new Event('pagehide'));
     expect(workers[0]!.terminate).toHaveBeenCalledOnce();
   });
+
+  it('reuses a worker across serial background encodes while hidden instead of respawning per layer, then retires after 15 s', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
+    const fakeDocument = Object.assign(new EventTarget(), { visibilityState: 'hidden' });
+    const fakeWindow = new EventTarget();
+    vi.stubGlobal('document', fakeDocument);
+    vi.stubGlobal('window', fakeWindow);
+
+    const created: RecoveryResourceWorkerLike[] = [];
+    setRecoveryResourceWorkerFactoryForTests(() => {
+      const worker = makePureWorker();
+      created.push(worker);
+      return worker;
+    });
+
+    await encodeRecoveryPixelResourceAsync({ kind: 'rgba8', width: 8, height: 8, pixels: makeSyntheticRgba(8, 8, 1) });
+    await encodeRecoveryPixelResourceAsync({ kind: 'rgba8', width: 8, height: 8, pixels: makeSyntheticRgba(8, 8, 2) });
+    expect(created).toHaveLength(1);
+    expect(created[0]!.terminate).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(RECOVERY_RESOURCE_IDLE_MS);
+    expect(created[0]!.terminate).toHaveBeenCalledOnce();
+  });
 });

@@ -172,7 +172,7 @@ export function connectObjectSegmentation(onFailure: (error: Error) => void): Ob
 }
 
 /** Tracks in-flight page requests on `MessagePort` so idle retirement never terminates active inference. */
-function createTrackedPagePort(rawPort: MessagePort, started: Worker): MessagePort {
+function createTrackedPagePort(rawPort: MessagePort, started: Worker, onClose: () => void): MessagePort {
   let messageHandler: ((event: MessageEvent<ObjectSegmentationReply>) => void) | null = null;
   let errorHandler: ((event: MessageEvent) => void) | null = null;
   rawPort.onmessage = (event: MessageEvent<ObjectSegmentationReply>) => {
@@ -211,6 +211,7 @@ function createTrackedPagePort(rawPort: MessagePort, started: Worker): MessagePo
       rawPort.onmessage = null;
       rawPort.onmessageerror = null;
       rawPort.close();
+      onClose();
       if (worker === started) {
         pageInFlight.clear();
         scheduleIdleRetirementIfReady();
@@ -221,12 +222,20 @@ function createTrackedPagePort(rawPort: MessagePort, started: Worker): MessagePo
 
 export function pageObjectSegmentation(): ObjectSegmentationPort {
   if (pagePort) return pagePort;
+  let created: ObjectSegmentationPort | null = null;
   const connection = attachConnection(() => {
-    pagePort?.close();
+    const closing = pagePort;
     pagePort = null;
+    closing?.close();
   }, true);
   const started = worker!;
-  pagePort = new ObjectSegmentationPort(createTrackedPagePort(connection.port, started));
+  created = new ObjectSegmentationPort(createTrackedPagePort(connection.port, started, () => {
+    if (pagePort === created) {
+      pagePort = null;
+      connection.disconnect();
+    }
+  }));
+  pagePort = created;
   scheduleIdleRetirementIfReady();
   return pagePort;
 }

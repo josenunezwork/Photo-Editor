@@ -281,3 +281,39 @@ it('retires an idle worker 15 s after hiding and immediately on pagehide', async
   window.dispatchEvent(new Event('pagehide'));
   expect(workers[1]!.terminate).toHaveBeenCalledOnce();
 });
+
+it('reattaches a fresh page port after closing the current one without losing the worker', async () => {
+  vi.useFakeTimers();
+  const workers: { postMessage: ReturnType<typeof vi.fn>; terminate: ReturnType<typeof vi.fn>; ports: MessagePort[] }[] = [];
+  class ModelWorker {
+    onmessage = null;
+    onerror = null;
+    onmessageerror = null;
+    ports: MessagePort[] = [];
+    postMessage = vi.fn((control: { kind?: string; port?: MessagePort }) => {
+      if (control.kind === 'attach' && control.port) {
+        const workerPort = control.port;
+        this.ports.push(workerPort);
+        workerPort.onmessage = ({ data }: MessageEvent<{ id: number }>) => {
+          workerPort.postMessage({ id: data.id, value: { width: 1, height: 1, alpha: new Uint8Array([9]) } });
+        };
+      }
+      if (control.kind === 'dispose') for (const p of this.ports) p.close();
+    });
+    terminate = vi.fn();
+    constructor() { workers.push(this); }
+  }
+  vi.stubGlobal('Worker', ModelWorker);
+  vi.stubGlobal('MessageChannel', MessageChannel);
+  const { pageObjectSegmentation, OBJECT_SEGMENTATION_IDLE_MS } = await import('./objectSegmentationClient');
+  const firstPort = pageObjectSegmentation();
+  firstPort.close();
+  expect(workers[0]!.postMessage).toHaveBeenCalledWith({ kind: 'detach', id: 1 });
+
+  const frame = { width: 1, height: 1, rgba: new Uint8Array([1, 2, 3, 255]) };
+  const result = await pageObjectSegmentation().model().segmentObject(frame);
+  expect(Array.from(result.alpha)).toEqual([9]);
+  expect(workers).toHaveLength(1);
+  vi.advanceTimersByTime(OBJECT_SEGMENTATION_IDLE_MS);
+  expect(workers[0]!.terminate).toHaveBeenCalledOnce();
+});

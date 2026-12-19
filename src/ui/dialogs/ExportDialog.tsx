@@ -851,14 +851,15 @@ export function ExportDialog({
   useEffect(() => {
     if (!open || typeof Worker === 'undefined') return;
     let active = true;
-    void import('@/lib/export/encoderWorker').then(({ warmExportSampleEncoder }) => {
-      if (active) warmExportSampleEncoder();
+    let disposeWarm: (() => void) | null = null;
+    void import('@/lib/export/encoderWorker').then(({ warmExportSampleEncoder, disposeWarmExportSampleEncoder }) => {
+      if (!active) return;
+      warmExportSampleEncoder();
+      disposeWarm = disposeWarmExportSampleEncoder;
     });
     return () => {
       active = false;
-      void import('@/lib/export/encoderWorker').then(({ disposeWarmExportSampleEncoder }) => {
-        disposeWarmExportSampleEncoder();
-      });
+      disposeWarm?.();
     };
   }, [open]);
 
