@@ -516,10 +516,11 @@ describe('ProjectDetail open vs replace Web Locks coordination', () => {
 
     fireEvent.doubleClick(document.querySelector<HTMLButtonElement>('[data-project-photo-target="folder-1"]')!);
 
-    await waitFor(() => expect(openFileByMode).toHaveBeenCalledTimes(1));
+    // The link is remembered only after the guard re-reads the project once the file has opened, so wait for it.
+    await waitFor(() => expect(getProjectDocumentLink('doc-folder-1')).toMatchObject({ projectId: 'proj-folder-open', refId: 'folder-1' }));
+    expect(openFileByMode).toHaveBeenCalledTimes(1);
     expect(openFileByMode.mock.calls[0]?.[0]?.name).toBe('shelf.jpg');
     expect(openFileByMode.mock.calls[0]?.[3]).toBeUndefined();
-    expect(getProjectDocumentLink('doc-folder-1')).toMatchObject({ projectId: 'proj-folder-open', refId: 'folder-1' });
     expect(showToast).not.toHaveBeenCalled();
 
     // On an empty project, Add Folder is exposed directly when the desktop host provides `folders`.
