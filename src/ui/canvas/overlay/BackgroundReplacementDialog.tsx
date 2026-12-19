@@ -115,7 +115,7 @@ export function BackgroundReplacementDialog({ existingMask, keep, close }: Props
     >
       <div className="space-y-4 text-[12px] text-primary">
         <div
-          className="flex items-center gap-3 rounded-floating bg-control-fill p-2.5 shadow-[inset_0_0_0_1px_var(--hairline)]"
+          className="flex items-center gap-3 rounded-floating bg-control-fill p-3"
           data-backdrop-preview={backdrop}
         >
           <div
@@ -171,8 +171,8 @@ export function BackgroundReplacementDialog({ existingMask, keep, close }: Props
                     'focus-ring relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left ' +
                     'transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] ' +
                     (selected
-                      ? 'bg-accent-surface [&:not(:focus-visible)]:shadow-[inset_0_0_0_1.5px_var(--accent)]'
-                      : 'bg-control-fill hover:bg-control-fill-hover [&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--hairline)]')
+                      ? 'bg-accent-surface-strong'
+                      : 'bg-control-fill hover:bg-control-fill-hover')
                   }
                   key={choice.value}
                   onClick={() => {
@@ -196,7 +196,7 @@ export function BackgroundReplacementDialog({ existingMask, keep, close }: Props
                     style={choice.swatch ? { backgroundColor: choice.swatch } : TRANSPARENT_SWATCH_STYLE}
                   />
                   <span className="max-w-full truncate text-[13px] font-medium text-primary">{choice.label}</span>
-                  <span className="max-w-full text-[11px] leading-4 text-muted">{choice.hint}</span>
+                  <span className={'max-w-full text-[11px] leading-4 ' + (selected ? 'text-primary' : 'text-muted')}>{choice.hint}</span>
                   {selected ? (
                     <span
                       aria-hidden="true"
@@ -213,7 +213,7 @@ export function BackgroundReplacementDialog({ existingMask, keep, close }: Props
         </div>
 
         {backdrop === 'custom' && (
-          <div className="flex items-center justify-between gap-3 rounded-floating bg-control-fill px-3 py-2 shadow-[inset_0_0_0_1px_var(--hairline)]">
+          <div className="flex items-center justify-between gap-3 rounded-floating bg-control-fill p-3">
             <ColorSwatch
               label={COPY.customColor}
               onChange={next => {

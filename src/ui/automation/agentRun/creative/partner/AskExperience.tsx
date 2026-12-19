@@ -672,11 +672,11 @@ export function AskExperience(props: AskExperienceProps) {
       endStarterAudition?.();
     }
   }, [starterThumbnails, endStarterAudition]);
-  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring ask-focus-ring group inline-flex min-h-6 min-w-7 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-full border border-border bg-panel px-2 py-0.5 text-[12px] leading-5 text-primary [transition:color_160ms_var(--ease-out),background-color_160ms_var(--ease-out),border-color_160ms_var(--ease-out),transform_90ms_var(--ease-out)] hover:border-ask hover:bg-ask-muted active:scale-[.97] motion-reduce:active:scale-100"
+  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring ask-focus-ring group inline-flex min-h-6 min-w-7 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-full border border-transparent bg-button-fill px-2.5 py-0.5 text-[12px] font-medium leading-4 text-primary [transition:color_150ms_var(--ease-out),background-color_150ms_var(--ease-out),border-color_150ms_var(--ease-out),transform_90ms_var(--ease-out)] hover:border-ask hover:bg-ask-muted active:scale-[.97] motion-reduce:active:scale-100"
     data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
     title={starter.paid ? ASK_COPY.starterUsesPaid : starterMayPaid(starter) ? ASK_COPY.starterMayUsePaid : undefined}
     onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }} onPointerLeave={leaveStarter} onFocus={() => hoverStarter(starter)} onBlur={leaveStarter}
-    onClick={() => chooseStarter(starter)}>{onDeviceStarterIds.has(starter.id) ? <>{askStarterGlyph(starter) ? <AskGlyph name={askStarterGlyph(starter)!} size={12} motion="twinkle" className="mr-1 text-secondary" /> : null}{starter.label}</> : <><AskGlyph name={askStarterGlyph(starter) ?? 'spark'} size={12} tone="ask" motion="twinkle" className="mr-1" />{starter.label}{starter.paid || starterMayPaid(starter) ? <span aria-hidden="true" data-ask-starter-paid="true" className="ml-1.5 rounded-full border border-border px-1.5 text-[10px] leading-4 text-secondary">Paid</span> : null}</>}</button>;
+    onClick={() => chooseStarter(starter)}>{onDeviceStarterIds.has(starter.id) ? <>{askStarterGlyph(starter) ? <AskGlyph name={askStarterGlyph(starter)!} size={12} motion="twinkle" className="mr-1 text-secondary" /> : null}{starter.label}</> : <><AskGlyph name={askStarterGlyph(starter) ?? 'spark'} size={12} tone="ask" motion="twinkle" className="mr-1" />{starter.label}{starter.paid || starterMayPaid(starter) ? <span aria-hidden="true" data-ask-starter-paid="true" className="ml-1.5 rounded-full bg-panel-raised px-1.5 text-[11px] leading-4 text-secondary">Paid</span> : null}</>}</button>;
   // The job list above the box is the one suggestion surface (EXPERIENCE decision 4). `auto` opens it on a fresh photo
   // and leaves it closed once there is a request; typing, Down Arrow in the empty box, Ideas and the mark's More open it.
   const [jobListState, setJobListState] = useState<'auto' | 'open' | 'closed'>('auto');
@@ -1099,7 +1099,7 @@ export function AskExperience(props: AskExperienceProps) {
     }, () => publishFailure(ASK_COPY.extendUnavailable)).finally(() => setExtending(false));
   };
   const extensionAction = extensionPlan?.alternatives[0] ? <button key="extend-canvas" type="button" data-ask-extend-canvas="true"
-    className={`${ASK_PRIMARY_CLASS} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-ask-action`} aria-disabled={extending || undefined} onClick={() => extendCanvas(extensionPlan)}>{extensionPlan.alternatives[0].label}</button> : null;
+    className={`${ASK_PRIMARY_CLASS} w-fit`} aria-disabled={extending || undefined} onClick={() => extendCanvas(extensionPlan)}>{extensionPlan.alternatives[0].label}</button> : null;
   // The box's own gate for a pick (wordsUnsafe below, computed here because the reply row is built first).
   const offerSendable = view.actions.submit.enabled && view.inputContext !== null && !composing
     && (setReviewOpen || view.sourceStatus === 'current' && view.publication !== 'uncertain');
@@ -1431,7 +1431,7 @@ export function AskExperience(props: AskExperienceProps) {
     && !isAskKeepConfirmation(latestWords) && props.projectRequest?.matches(latestWords) !== true
     && !(props.canReviewProject && parsePhotoTriageRequest(latestWords) !== null);
   const retryWaiting = !wordsSendable || retriedFor.current === retryKey;
-  const outcomeRetry = retryRefused ? <div className="flex flex-wrap gap-2"><button type="button" className={`${ASK_CHIP_CLASS} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+  const outcomeRetry = retryRefused ? <div className="flex flex-wrap gap-2"><button type="button" className={`${ASK_CHIP_CLASS} w-fit`}
     data-ask-outcome-retry="true" aria-disabled={retryWaiting || undefined} aria-describedby={wordsUnsafeReasonId} onClick={() => {
       if (retryWaiting || retriedFor.current === retryKey) return;
       retriedFor.current = retryKey;
@@ -1621,7 +1621,7 @@ export function AskExperience(props: AskExperienceProps) {
         {slots?.advanced}
       </section> : null}
       {essentials ? null : <details data-ask-keys="true" className="text-[12px] leading-5">
-        <summary className="focus-ring flex h-7 w-full cursor-pointer list-none items-center justify-between rounded-[8px] px-2 text-primary hover:bg-hover [&::-webkit-details-marker]:hidden">{ASK_COPY.keys}
+        <summary className="focus-ring flex h-7 w-full cursor-pointer list-none items-center justify-between rounded px-2 text-primary transition-colors duration-150 ease-pro hover:bg-button-fill [&::-webkit-details-marker]:hidden">{ASK_COPY.keys}
           <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-secondary transition-transform duration-150 [details[data-ask-keys][open]_&]:rotate-90" /></summary>
         <dl className="mt-1 grid px-2 grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-[11px] leading-5 text-secondary">
           {ASK_SHORTCUT_HINTS.map(hint => <Fragment key={hint.action}><dt><kbd className="font-sans text-primary">{shortcutDisplayLabel(hint.shortcut)}</kbd></dt><dd>{hint.action}</dd></Fragment>)}
@@ -1648,7 +1648,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* MAGIC1 A1: a routine stage (a draft showing, checking, checked, ready) is said by the photo and the bar, so the
             line leaves the view; it stays for assistive technology and for the composer's reason. */}
         <p id={stageId} className={subjectBackgroundFailure || simplifiedEmpty || statusShown || quietStage || workingLine !== null || stoppedOutcome !== null ? 'sr-only' : 'text-[12px] leading-5 text-secondary'}>{stageLine}</p>
-        {showProgressive && !draftOnPhoto ? <p data-ask-draft-label="true" className="w-fit rounded border border-border px-2 py-1 text-[11px] leading-4 text-secondary">{ASK_COPY.draftPreview}</p> : null}
+        {showProgressive && !draftOnPhoto ? <p data-ask-draft-label="true" className="w-fit rounded bg-panel-raised px-2 py-0.5 text-[11px] leading-4 text-secondary">{ASK_COPY.draftPreview}</p> : null}
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
         <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={bannerShown(statusShown && !questionInConversation && failureOutcome === null) ? 'break-words text-[12px] leading-5 text-primary' : 'sr-only'}>
@@ -1680,7 +1680,7 @@ export function AskExperience(props: AskExperienceProps) {
         {!taskWorkspaceActive ? slots?.project : null}
         <div className={hasRequests ? 'mt-auto min-w-0 shrink-0' : 'contents'}>
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
-        {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
+        {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded object-contain" /> : null}
         {hasTools && engineReplyShown && onSendToEngine && !retouchReply ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} stepHistory={keptUndo ? { onUndo: keptUndo.onStepUndo ?? keptUndo.onUndo, undoAvailable: keptUndo.stepUndoAvailable ?? keptUndo.available, onRedo: keptUndo.onRedo ?? null } : null} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined} requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`}

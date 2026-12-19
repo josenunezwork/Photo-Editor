@@ -171,7 +171,7 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
         {!check ? <p className="text-[12px] text-secondary">{failed && !running ? COPY.failedFindings(progress, total) : COPY.partialFindings}</p>
           : findings.length === 0 ? <DialogEmptyState icon={CheckCircle2} message={COPY.noFindings} /> : null}
         {findings.map(({ kind, ids }) => <section
-          className="grid gap-3 rounded-floating bg-control-fill p-3.5 shadow-[inset_0_0_0_1px_var(--hairline)]"
+          className="grid gap-3 rounded-floating bg-control-fill p-3.5"
           key={kind}
           data-catalogue-finding={kind}
           aria-labelledby={`catalogue-${kind}`}

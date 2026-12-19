@@ -22,8 +22,8 @@ it('marks the selected scope with the selected-surface fill, not the control fil
   const selected = screen.getByRole('button', { name: COPY.archived });
   expect(selected.getAttribute('aria-current')).toBe('page');
   expect(selected.className).toBe(LIFECYCLE_SEGMENT_CLASS);
-  expect(LIFECYCLE_SEGMENT_CLASS).toContain('aria-[current=page]:bg-accent-surface');
-  expect(LIFECYCLE_SEGMENT_CLASS).toContain('aria-[current=page]:font-semibold');
+  expect(LIFECYCLE_SEGMENT_CLASS).toContain('aria-[current=page]:bg-elevated');
+  expect(LIFECYCLE_SEGMENT_CLASS).toContain('aria-[current=page]:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]');
   expect(LIFECYCLE_SEGMENT_CLASS).toContain('hover:text-primary');
   expect(LIFECYCLE_SEGMENT_CLASS).not.toMatch(/hover:bg-/);
   expect(LIFECYCLE_SEGMENT_CLASS).not.toContain('--control-fill');

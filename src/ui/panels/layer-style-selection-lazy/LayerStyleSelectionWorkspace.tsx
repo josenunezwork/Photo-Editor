@@ -226,7 +226,7 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
         </div>
         <div className={DIALOG_PINNED_FOOTER_CLASS}>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} type="button">{enabled ? COPY.close : COPY.done}</button>
-          <button aria-disabled={blocked} className={DIALOG_SUBMIT_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40'}
+          <button aria-disabled={blocked} className={DIALOG_SUBMIT_BUTTON_CLASS}
             onClick={() => { if (!blocked && !composingRef.current) onApply(); }} type="button">{COPY.apply}</button>
         </div>
       </DialogPrimitive.Content>

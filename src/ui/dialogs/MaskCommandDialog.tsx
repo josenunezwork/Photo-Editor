@@ -21,7 +21,7 @@ const CHECKER_STYLE: CSSProperties = {
 };
 
 const SUBMIT_REASON_CLASS =
-  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+  'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
 /** Menu labels carry a trailing ellipsis; dialog titles must not. */
 function dialogTitleFromCommand(menuLabel: string): string {

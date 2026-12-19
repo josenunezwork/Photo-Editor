@@ -24,11 +24,11 @@ const selectionAdjustLabels: Record<SelectionAdjustKind, string> = {
 };
 
 const COMPACT_SEGMENT_BUTTON =
-  'focus-ring inline-flex min-h-7 items-center justify-center rounded-[6px] border border-transparent px-1.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:border-accent aria-pressed:bg-accent-surface aria-pressed:font-semibold aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11';
+  'focus-ring inline-flex min-h-7 items-center justify-center rounded-[6px] px-1.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11';
 const PRIMARY_ARIA_DISABLED =
-  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+  'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 const QUIET_ARIA_DISABLED =
-  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary aria-disabled:active:scale-100';
+  'aria-disabled:cursor-default aria-disabled:hover:bg-transparent aria-disabled:active:scale-100';
 
 /** Why Apply is off at radius 0: the guide already reads "Unchanged" (or "Empty selection" for Border). */
 export const SELECTION_ADJUST_ZERO_RADIUS_REASON = 'Enter a radius above 0 px.';

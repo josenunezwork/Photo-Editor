@@ -797,7 +797,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           <div className="mt-3 flex flex-wrap justify-center gap-1.5">
             {state.actions.map((action, index) => (
               <button
-                className={`focus-ring inline-flex h-7 items-center gap-1.5 rounded px-2 text-[11px] transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ${index === 0 ? 'bg-action text-on-action hover:bg-action-hover' : 'bg-panel text-secondary hover:bg-hover hover:text-primary'}`}
+                className={`btn focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro ${index === 0 ? 'btn-solid bg-action text-on-action hover:bg-action-hover' : 'btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover'}`}
                 title={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions ? FIRST_RUN_EMPTY_COPY.editorStarting : undefined}
                 disabled={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions}
                 key={action.kind}
@@ -1356,7 +1356,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             <div className="mt-1 flex gap-1">
               {EMPTY_EFFECT_QUICK_STARTS.map((option) => (
                 <button
-                  className="focus-ring min-h-8 shrink-0 whitespace-nowrap rounded-full bg-control-fill px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                  className="focus-ring inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full bg-control-fill px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
                   key={option.type}
                   onClick={() => {
                     if (canAddToLayer) {
@@ -1464,7 +1464,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
               return (
                 <LookPresetButton
-                  className="focus-ring min-h-7 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                  className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                   disabled={disabled}
                   key={preset.id}
                   label={presetMeta.ariaLabel}
@@ -1490,11 +1490,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
               return (
                 <span
-                  className="inline-flex h-6 items-center rounded bg-accent-muted text-[11px] text-secondary"
+                  className="inline-flex h-6 items-center rounded-full bg-accent-muted px-0.5 text-[12px] text-primary"
                   key={preset.id}
                 >
                   <LookPresetButton
-                    className="focus-ring h-full rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
+                    className="focus-ring h-full rounded-l-full pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover disabled:cursor-default disabled:text-muted"
                     disabled={disabled}
                     label={presetMeta.ariaLabel}
                     onApply={() => applyLookPreset(preset)}
@@ -2545,7 +2545,7 @@ function TextEditorSection({
             value={text.overflow ?? 'visible'}
           />
         </div>
-        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2 text-[10px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Return to point text</button> : null}
+        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Return to point text</button> : null}
       </div>
       <div className="grid grid-cols-2 gap-2">
         <TextMetricField

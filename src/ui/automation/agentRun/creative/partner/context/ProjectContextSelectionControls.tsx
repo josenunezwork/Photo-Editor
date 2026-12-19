@@ -3,8 +3,8 @@ import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/c
 import type { ProjectContextSelectionReview } from './useProjectContextSelectionReview';
 import { CONTEXT_SELECTION_COPY as COPY } from './contextSelectionCopy';
 
-const CONTROL_CLASS = `${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`;
-const APPLY_CLASS = `${ASK_PRIMARY_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`;
+const CONTROL_CLASS = ASK_CONTROL_CLASS;
+const APPLY_CLASS = ASK_PRIMARY_CLASS;
 
 /** Stable action seats stay mounted while native settlement reports factual inclusion. */
 export function ProjectContextSelectionControls({ selection }: Readonly<{ selection: ProjectContextSelectionReview }>) {
@@ -13,7 +13,7 @@ export function ProjectContextSelectionControls({ selection }: Readonly<{ select
   const status = selection.pending ? COPY.pending : selection.outcome === 'failed' ? COPY.failed
     : selection.needsReview ? COPY.stale : selection.outcome === 'included' ? COPY.included
       : selection.outcome === 'unchanged' ? COPY.unchanged : COPY.ready;
-  return <section aria-label={COPY.title} className="space-y-2 rounded border border-border bg-panel p-3">
+  return <section aria-label={COPY.title} className="space-y-2 rounded bg-panel-raised p-3">
     <button type="button" className={CONTROL_CLASS} aria-disabled={selection.active ? selection.pending : !selection.canBegin}
       aria-expanded={selection.active} aria-describedby={selection.active ? statusId : undefined}
       onClick={selection.active ? selection.cancel : selection.begin}>

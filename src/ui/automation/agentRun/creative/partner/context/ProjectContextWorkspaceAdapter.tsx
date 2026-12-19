@@ -18,7 +18,7 @@ import { ProjectContextHandoffReview } from './ProjectContextHandoffReview';
 import { contextConsumptionIsCurrent, contextDependenciesContain, type ContextRecordCardProps, type ContextRecordPresentation } from './contextPresentationTypes';
 import type { ContextRecoveryControlsV1, ProjectContextAdmissionV1, ProjectContextController, ProjectContextControllerOptions, ProjectContextSubmittedDraftReceiptV1, ProjectContextSubmittedRenameReceiptV1 } from './projectContextController';
 import { useProjectContextController } from './useProjectContextController';
-import { CONTEXT_COPY as COPY, CONTEXT_FIELD_CLASS } from './contextCopy';
+import { CONTEXT_COPY as COPY } from './contextCopy';
 import { CONTEXT_SELECTION_COPY } from './contextSelectionCopy';
 import { useProjectContextSelectionReview } from './useProjectContextSelectionReview';
 import { SavedContextDraftAction } from './SavedContextDraftAction';
@@ -233,6 +233,8 @@ const chooseProjectValue = (ids: readonly string[]) => {
   return value;
 };
 
+const RENAME_FIELD_CLASS = 'control-field focus-ring h-7 [@media(pointer:coarse)]:h-11 w-full rounded border border-transparent bg-control-fill px-3 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(prefers-contrast:more)]:border-control';
+
 /** Unsaved editor documents have no implicit project; choosing one is an explicit context action. */
 export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMountProps) {
   const projects = useLibraryStore(state => state.projects);
@@ -256,7 +258,7 @@ export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMount
   useOpenQuestionsProjectChooser(props.onOpenQuestions, selected === undefined, projectChooserRef);
   const chooseValue = chooseProjectValue(projects.map(project => project.id));
   return <div className="space-y-3">
-    {upperOwnsFresh && <section className="space-y-2 rounded border border-border p-3">
+    {upperOwnsFresh && <section className="space-y-2 rounded bg-panel-raised p-3">
       {renderedRetirement && <p className="text-[12px] text-secondary">{COPY.contextRetired}</p>}
       <AskContextFreshAction enabled={renderedRetirement !== null && !recovery.busy} guidance
         status={<p role="status" className="text-[12px] text-secondary">{recoveryStatus}</p>}
@@ -682,7 +684,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
               }} />
           </>}
       </section>} />
-    {inspected && <section aria-label={COPY.inspect} className="space-y-2 rounded border border-border p-3">
+    {inspected && <section aria-label={COPY.inspect} className="space-y-2 rounded bg-panel-raised p-3">
       <h4 tabIndex={-1} data-open-question-inspection={inspected.payload.kind === 'unresolved-choice' ? inspected.id : undefined}
         className="text-[12px] text-primary outline-none">{inspected.payload.kind === 'direction' ? inspected.payload.name : COPY.kind[inspected.payload.kind]}</h4>
       <p className="text-[12px] text-secondary">{inspectedResolvedChoice ? COPY.resolved : COPY.disposition[inspected.disposition]}</p>
@@ -694,14 +696,14 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       {inspected.payload.kind === 'direction' && <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || formOpen}
         onClick={() => { const dependency = state.dependencies[inspected.id]; if (dependency && inspected.payload.kind === 'direction') replaceRenaming({ dependency, name: inspected.payload.name }); }}>{COPY.renameDirection}</button>}
       {(inspected.payload.kind === 'unresolved-choice' || inspected.payload.kind === 'veto' && inspected.payload.origin === 'written')
-        && <button type="button" className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+        && <button type="button" className={ASK_CONTROL_CLASS}
           disabled={!available.enabled || formOpen || instruction !== null || !savedWordsReviewActive || savedWordsOperationPending
             || !(inspected.disposition === 'usable' || inspected.disposition === 'unresolved')}
           aria-disabled={editingBrief || confirmingForget || undefined}
           onClick={event => { if (!editingBrief && !confirmingForget) savedWords.begin(event.currentTarget); }}>{SAVED_CONTEXT_WORDS_COPY.launch}</button>}
       {renaming && <form className="space-y-2" aria-label={COPY.renameDirection} onSubmit={event => { event.preventDefault();
         if (!state.busy && renaming.name.trim().length > 0 && renaming.name.length <= 80) submitRenaming(renaming); }}>
-        <label className="block text-[12px] text-primary">{COPY.directionName}<input className={CONTEXT_FIELD_CLASS} value={renaming.name} readOnly={state.busy}
+        <label className="block space-y-1 text-[12px] text-primary">{COPY.directionName}<input className={RENAME_FIELD_CLASS} value={renaming.name} readOnly={state.busy}
           onChange={event => { if (!state.busy) replaceRenaming({ ...renaming, name: event.target.value }); }} /></label>
         <button type="submit" className={ASK_CONTROL_CLASS} disabled={state.busy || !renaming.name.trim() || renaming.name.length > 80}>{COPY.save}</button>
         <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy} onClick={() => replaceRenaming(null)}>{COPY.cancel}</button>
@@ -750,7 +752,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       previewUrl={state.localReferenceUrl} busy={state.busy} purpose={COPY.referenceWithheld} guidance={COPY.referenceGuidance} status={localReferenceStatus}
       onSelect={file => { if (!selection.active) void controller.selectLocalReference(file); }}
       onRemove={() => { if (!selection.active) controller.removeLocalReference(); }} /></fieldset>
-    {allowProjectForget && <details className="rounded border border-border p-3"><summary className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer text-[12px] text-primary">{COPY.forgetTitle}</summary>
+    {allowProjectForget && <details className="rounded bg-panel-raised p-3"><summary className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer text-[12px] text-primary">{COPY.forgetTitle}</summary>
       <p className="text-[12px] text-secondary">{COPY.forgetMeaning}</p>
       <p className="text-[12px] text-secondary">{COPY.forgetOnlyProject}</p>
       {confirmingForget ? <><p className="text-[12px] text-secondary">{COPY.forgetConfirmMeaning}</p>
@@ -762,7 +764,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
         : <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || !available.enabled || selection.active}
           onClick={() => { if (!selection.active) setConfirmingForget(true); }}>{COPY.forgetAction}</button>}
     </details>}
-    {allowGlobalErase && <details className="rounded border border-border p-3"><summary className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer text-[12px] text-primary">{COPY.eraseAllTitle}</summary>
+    {allowGlobalErase && <details className="rounded bg-panel-raised p-3"><summary className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer text-[12px] text-primary">{COPY.eraseAllTitle}</summary>
       <p className="text-[12px] text-secondary">{COPY.eraseAllMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || selection.active}
         onClick={() => { if (!selection.active) void controller.eraseAllCompanionContext(); }}>{COPY.eraseAllAction}</button></details>}
     </fieldset>

@@ -64,7 +64,7 @@ export function RememberedBandLine(props: RememberedBandLineProps) {
     </div>
     {/* Two choices can be on at once, so two rows can each hold a Forget: the sentence beside it says which. */}
     {/* The group stays mounted from the count to the question, so the class arriving is what plays the reveal. */}
-    {controls.length ? <span className={`flex shrink-0 items-center gap-1${asking ? ' mo-reveal' : ''}`}>
+    {controls.length ? <span className={`flex shrink-0 items-center gap-2${asking ? ' mo-reveal' : ''}`}>
       {controls.map(control => <button aria-describedby={sentence} className={control.quiet ? GHOST : SECONDARY}
         data-remembered-control={control.id} key={control.id} onClick={control.run} type="button">{control.label}</button>)}
     </span> : null}

@@ -9,7 +9,7 @@ import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogEmpty
 import { managementNameProblem } from './savedSelectionManagementModel';
 import { SAVED_SELECTION_MANAGEMENT_COPY as COPY, managementDeletePreview, managementRefusal, managementRenamePreview, managementRowSummary } from './savedSelectionManagementCopy';
 
-const FIELD = 'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:opacity-40';
+const FIELD = 'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)]';
 const DANGER_BUTTON = 'btn btn-solid btn-danger focus-ring-danger mo-press min-h-11 md:min-h-8 [@media(pointer:coarse)]:min-h-11 rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white '
   + '[&:not(:focus-visible)]:shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_1px_2px_rgba(0,0,0,0.3)] transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro '
   + 'hover:bg-danger-action-hover';
@@ -52,7 +52,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
         <h3 className={DIALOG_SECTION_LABEL_CLASS} id="saved-selection-management-inventory">{view.ready ? COPY.inventory : COPY.lastInventory}</h3>
         <p className="min-w-0 truncate text-[11px] text-muted" title={view.documentName}>{view.documentName}</p>
       </div>
-      {view.rows.length ? <ol className="overflow-hidden rounded-floating bg-control-fill ring-1 ring-inset ring-hairline">
+      {view.rows.length ? <ol className="overflow-hidden rounded-floating bg-control-fill">
         {view.rows.map((row) => {
           const current = row.id === view.selectedId;
           return <li key={row.id} data-management-row-current={current || undefined}
@@ -64,7 +64,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
               <span className="block truncate text-[13px] font-medium text-primary">{row.name}</span>
               <span className="block truncate text-[11px] tabular-nums text-muted">{managementRowSummary(row)}</span>
             </span>
-            <span aria-hidden="true" className="shrink-0 rounded-full bg-control-fill px-2 py-0.5 text-[11px] tabular-nums text-secondary">{COPY.slot(row.slot)}</span>
+            <span aria-hidden="true" className="inline-flex h-6 shrink-0 items-center rounded-full bg-elevated px-2.5 text-[12px] font-medium tabular-nums text-secondary">{COPY.slot(row.slot)}</span>
             <span className="sr-only">{row.label}</span>
           </li>;
         })}

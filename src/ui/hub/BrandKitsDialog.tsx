@@ -24,7 +24,7 @@ import { GHOST, PRIMARY } from '@/ui/projects/projectButtonStyles';
 import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 
 // Cards sit on the dialog surface with a hairline ring; fields are filled, not recessed (docs/design/dialog-language.md).
-const SECTION = 'grid gap-3 rounded-floating bg-control-fill p-3 ring-1 ring-inset ring-hairline';
+const SECTION = 'grid gap-3 rounded-floating bg-control-fill p-3';
 const INPUT = 'focus-ring min-h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
 /** Secondary on the dialog surface: the field fill, which stays visible on white (the lifted fill is white in light). */
 const BUTTON = 'btn btn-quiet focus-ring mo-press inline-flex min-h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
@@ -295,7 +295,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     <label className="grid gap-1 text-[12px] text-secondary">
       {COPY.lookFieldLabel}
       <span className="relative flex">
-        <select className={`${INPUT} appearance-none pr-7 disabled:opacity-50`} ref={lookSelect} disabled={busy || (looks === null && !form.editing)}
+        <select className={`${INPUT} appearance-none pr-7 disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)]`} ref={lookSelect} disabled={busy || (looks === null && !form.editing)}
           onChange={event => editForm({ lookKey: event.currentTarget.value })} value={form.lookKey}>
           {form.editing ? <option value={KEEP_CURRENT}>{COPY.keepCurrentLook(form.editing.lookName)}</option>
             : <option value="">{COPY.chooseLook}</option>}

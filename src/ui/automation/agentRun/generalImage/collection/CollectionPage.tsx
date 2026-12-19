@@ -13,7 +13,7 @@ export function CollectionPage<T>({ items, itemKey, renderItem, label }: Readonl
   const page = Math.min(requestedPage, pages - 1);
   useEffect(() => { setPage(previous => Math.min(previous, pages - 1)); }, [pages]);
   return <section aria-label={label} className="grid gap-2">
-    {!items.length ? <p>{COPY.empty}</p> : <ul className="grid gap-2">{items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(item => <li key={itemKey(item)} className="grid gap-1 rounded border border-border p-2">{renderItem(item)}</li>)}</ul>}
+    {!items.length ? <p>{COPY.empty}</p> : <ul className="grid gap-2">{items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(item => <li key={itemKey(item)} className="grid gap-1 rounded bg-panel-raised p-3">{renderItem(item)}</li>)}</ul>}
     {items.length > PAGE_SIZE ? <nav aria-label={label} className="flex flex-wrap items-center gap-2"><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={page === 0} onClick={() => setPage(page - 1)}>{COPY.previous}</button><span role="status">{COPY.page(page + 1, pages)}</span><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>{COPY.next}</button></nav> : null}
   </section>;
 }

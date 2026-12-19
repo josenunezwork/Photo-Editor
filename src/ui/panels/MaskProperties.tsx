@@ -145,7 +145,7 @@ function MaskNumber({
           />
         ) : (
           // A row like the density bar: the glyph is the control; its own label and field are hidden because the header has both.
-          <div className="w-full rounded-floating bg-inset shadow-[inset_0_0_0_1px_var(--border)] [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent">
+          <div className="w-full rounded-floating bg-inset [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent">
             <RadiusGlyph
               createGesture={createGesture}
               defaultValue={defaultValue}
@@ -175,7 +175,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
   const [copyResult, setCopyResult] = useState<string | null>(null);
   const destinations = document?.layers.filter(candidate => candidate.id !== layer.id && !candidate.locked) ?? [];
   const destinationId = destinations.some(candidate => candidate.id === copyTarget) ? copyTarget : destinations[0]?.id ?? '';
-  const toggleButton = 'focus-ring inline-flex h-7 items-center justify-center rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[pressed=true]:bg-accent-surface aria-[pressed=true]:text-accent aria-[pressed=true]:shadow-[inset_0_0_0_1px_var(--accent)]';
+  const toggleButton = 'focus-ring inline-flex h-7 items-center justify-center rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[pressed=true]:bg-accent-surface aria-[pressed=true]:text-primary';
   const actionButton = 'btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
   const linkLabel = layer.maskLinked ? COPY.linked : COPY.unlinked;
   /** copyLayerMask returns nothing: a published document means it copied; a throw means the upload failed and was rolled back. */
@@ -222,7 +222,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
                 active={layer.maskLinked}
                 activeMarkOutside
                 className={layer.maskLinked
-                  ? 'bg-accent-surface !text-accent shadow-[inset_0_0_0_1px_var(--accent)] hover:bg-accent-surface'
+                  ? 'bg-accent-surface !text-primary hover:bg-accent-surface-strong'
                   : 'bg-control-fill text-primary hover:bg-control-fill-hover'}
                 label={linkLabel}
                 onClick={() => toggleLinked(layer.id)}

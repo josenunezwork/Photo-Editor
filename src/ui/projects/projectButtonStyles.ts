@@ -39,7 +39,7 @@ export const CARD_KEEP = `${TINTED} group-focus-visible/card:border-action-borde
 /** A full-round 24 px jump chip in a row of places to go (Need a check's groups). The current place takes the accent surface. */
 export const CHIP = 'focus-ring mo-press inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-[current=true]:bg-accent-surface aria-[current=true]:text-primary [@media(pointer:coarse)]:h-11';
 /** A 24 px control that floats on a photo: opaque fill and a hairline, no shadow. */
-export const ON_PHOTO_CHIP = 'focus-ring mo-press inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border bg-panel px-2.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11';
+export const ON_PHOTO_CHIP = 'focus-ring mo-press inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border bg-panel px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11';
 /** The one in-sentence control, for a dialog callout or a sentence where a 28 px button cannot sit. */
 export const TEXT_LINK = 'focus-ring rounded px-1 text-[11px] font-medium text-primary underline underline-offset-2 transition-colors duration-150 ease-pro hover:text-secondary';
 

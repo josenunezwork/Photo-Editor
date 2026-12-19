@@ -114,8 +114,8 @@ import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
 
 /** Tool popovers are popovers, not modals: the elevated surface without a DialogIconTile header. */
 const POPOVER_SURFACE_CLASS = 'z-50 rounded-floating bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)] data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
-const POPOVER_QUIET_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex items-center rounded bg-button-fill text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
-const POPOVER_ACTIVE_ROW_CLASS = 'bg-accent-surface text-primary [box-shadow:inset_0_0_0_1px_var(--accent)]';
+const POPOVER_QUIET_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex items-center rounded bg-button-fill text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
+const POPOVER_ACTIVE_ROW_CLASS = 'bg-accent-surface text-primary';
 
 const criteria = toolOptionsBarCopy.selectCriteria.map((criterion) => ({ ...criterion }));
 
@@ -1213,7 +1213,7 @@ export function ToolOptionsBar() {
           <Popover.Content
             align="end"
             aria-label={toolOptionsBarCopy.moreLabel(activeToolMeta.label)}
-            className="z-50 flex max-h-[var(--radix-popover-content-available-height,calc(100vh-1rem))] max-w-[calc(100vw-16px)] flex-col gap-1 overflow-y-auto rounded border border-strong bg-panel-raised p-2 shadow-xl shadow-black/30"
+            className={POPOVER_SURFACE_CLASS + ' flex max-h-[var(--radix-popover-content-available-height,calc(100vh-1rem))] max-w-[calc(100vw-16px)] flex-col gap-1 overflow-y-auto p-2'}
             collisionPadding={8}
             data-options-more-content=""
             // Focus the panel, not its first control: that control's tooltip
@@ -1466,7 +1466,7 @@ function GradientRampEditor({
           className="btn btn-quiet focus-ring mo-press flex h-7 w-28 items-center gap-2 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           type="button"
         >
-          <span className="h-3 flex-1 rounded-sm border border-white/10" style={{ backgroundImage: `linear-gradient(90deg, ${cssGradient})` }} />
+          <span className="h-3 flex-1 rounded-sm border border-border" style={{ backgroundImage: `linear-gradient(90deg, ${cssGradient})` }} />
           {normalized.length.toString()} stops
         </button>
       </Popover.Trigger>
@@ -1537,7 +1537,7 @@ function GradientRampEditor({
                 <div className="flex min-w-0 items-center gap-0.5 text-[11px] text-muted" data-gradient-stop-opacity="">
                   <DraftNumberInput
                     aria-label={toolOptionsBarCopy.gradientStopOpacity(index + 1)}
-                    className="!h-6 !border-border !px-1 !text-[11px]"
+                    className="!h-6 !px-1 !text-[11px]"
                     label=""
                     math
                     max={100}
@@ -1553,7 +1553,7 @@ function GradientRampEditor({
                 <button
                   aria-disabled={normalized.length <= 2 ? 'true' : undefined}
                   aria-label={toolOptionsBarCopy.deleteGradientStop(index + 1)}
-                  className="focus-ring rounded p-1 text-muted hover:bg-hover hover:text-danger aria-disabled:cursor-not-allowed aria-disabled:opacity-30 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted"
+                  className="focus-ring rounded p-1 text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-danger aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--button-disabled-text)]"
                   onClick={() => {
                     if (normalized.length <= 2) return;
                     const nextStop = normalized[index + 1] ?? normalized[index - 1];
@@ -1765,7 +1765,7 @@ function TextStyleButton({
         aria-pressed={active}
         className={clsx(
           'focus-ring grid h-7 w-7 place-items-center text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
-          active && 'bg-active text-primary',
+          active && 'bg-accent-surface text-primary',
         )}
         onClick={onClick}
         type="button"
@@ -1982,19 +1982,19 @@ function BrushTipPicker({
               <span className="text-[11px] text-muted">{customTips.length}/{MAX_CUSTOM_BRUSH_TIPS} custom</span>
             </div>
             <div className="max-h-72 space-y-1 overflow-y-auto">
-              <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-hover', activeId === null ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} onClick={() => void selectTip(null)} ref={roundTipRef} type="button">
-                <span className="grid h-8 w-8 place-items-center rounded bg-[#3a3a40] [box-shadow:inset_0_0_0_1px_var(--hairline)]"><span className="h-6 w-6 rounded-full bg-white" /></span> Round (default)
+              <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === null ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} onClick={() => void selectTip(null)} ref={roundTipRef} type="button">
+                <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><span className="h-6 w-6 rounded-full bg-white" /></span> Round (default)
               </button>
               {starters.map((tip) => (
-                <button aria-pressed={activeId === tip.id} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-hover', activeId === tip.id ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} key={tip.id} onClick={() => void selectTip(tip.id)} type="button">
-                  <span className="grid h-8 w-8 place-items-center rounded bg-[#3a3a40] [box-shadow:inset_0_0_0_1px_var(--hairline)]"><BrushTipThumbnail tip={tip} /></span>
+                <button aria-pressed={activeId === tip.id} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === tip.id ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} key={tip.id} onClick={() => void selectTip(tip.id)} type="button">
+                  <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><BrushTipThumbnail tip={tip} /></span>
                   {tip.name}
                 </button>
               ))}
               {customTips.map((stored) => (
-                <div className={clsx('flex items-center rounded pr-1 hover:bg-hover', activeId === stored.id && POPOVER_ACTIVE_ROW_CLASS)} key={stored.id}>
-                  <button aria-pressed={activeId === stored.id} className="focus-ring flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-secondary" onClick={() => void selectTip(stored.id)} type="button">
-                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-[#3a3a40] [box-shadow:inset_0_0_0_1px_var(--hairline)]"><BrushTipThumbnail dataUrl={stored.dataUrl} tip={decodedTips[stored.id]} /></span>
+                <div className={clsx('flex items-center rounded pr-1 transition-colors duration-150 ease-pro hover:bg-hover', activeId === stored.id && POPOVER_ACTIVE_ROW_CLASS)} key={stored.id}>
+                  <button aria-pressed={activeId === stored.id} className={clsx('focus-ring flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-[12px]', activeId === stored.id ? 'text-primary' : 'text-secondary')} onClick={() => void selectTip(stored.id)} type="button">
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-canvas"><BrushTipThumbnail dataUrl={stored.dataUrl} tip={decodedTips[stored.id]} /></span>
                     <span className="truncate">{stored.name}</span>
                   </button>
                   <button aria-label={'Delete brush tip “' + stored.name + '”'} className="focus-ring rounded p-1 text-muted hover:bg-danger-surface hover:text-danger" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
@@ -2205,8 +2205,8 @@ function CloneSourceArmToggle({
       aria-describedby={descriptionId}
       aria-pressed={armed}
       className={clsx(
-        'focus-ring h-7 shrink-0 rounded px-2 text-[11px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10',
-        armed ? 'bg-active text-primary' : 'bg-control-fill text-secondary',
+        'focus-ring h-7 shrink-0 rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)] disabled:hover:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10',
+        armed ? 'bg-accent-surface text-primary hover:bg-accent-surface-strong' : 'text-secondary hover:bg-control-fill-hover hover:text-primary',
       )}
       disabled={disabled}
       onClick={onToggle}

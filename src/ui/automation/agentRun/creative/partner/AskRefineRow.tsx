@@ -14,13 +14,13 @@ export { askRefineRow };
 export type { AskRefineChip, AskRefineDoubt, AskRefineNotDoneChip, AskRefineReasonId, AskRefineRowView };
 
 /** Quiet floating chip on the photo side, matching the result bar's surface and touch floor. */
-const QUIET_CHIP_CLASS = `focus-ring floating-material inline-flex h-7 max-w-full items-center justify-center gap-1.5 rounded-full border border-border px-2.5 text-[12px] font-medium leading-4 text-secondary shadow-sm mo-press ease-pro hover:bg-hover hover:text-primary ${BUSY_REFUSED_CLASS} [@media(pointer:coarse)]:min-h-11`;
+const QUIET_CHIP_CLASS = `focus-ring floating-material inline-flex h-6 max-w-full items-center justify-center gap-1.5 rounded-full border border-border px-2.5 text-[12px] font-medium leading-4 text-secondary shadow-sm transition-colors duration-150 mo-press ease-pro hover:bg-hover hover:text-primary ${BUSY_REFUSED_CLASS} [@media(pointer:coarse)]:min-h-11`;
 
 /** Engine doubt chip filled in Ask's action hue; truncates long findings to one line. */
-const ASK_FILLED_CHIP_CLASS = `focus-ring ask-focus-ring inline-flex h-7 max-w-64 items-center justify-center gap-1.5 rounded-full border border-ask-action bg-ask-action px-3 text-[12px] font-medium leading-4 text-on-ask-action shadow-sm mo-press ease-pro hover:bg-ask-action-hover ${BUSY_REFUSED_CLASS} [@media(pointer:coarse)]:min-h-11`;
+const ASK_FILLED_CHIP_CLASS = `focus-ring ask-focus-ring inline-flex h-6 max-w-64 items-center justify-center gap-1.5 rounded-full border border-ask-action bg-ask-action px-2.5 text-[12px] font-medium leading-4 text-on-ask-action shadow-sm transition-colors duration-150 mo-press ease-pro hover:bg-ask-action-hover ${BUSY_REFUSED_CLASS} [@media(pointer:coarse)]:min-h-11`;
 
-const QUIET_PAID_TAG_CLASS = 'shrink-0 rounded-full border border-border px-1.5 text-[10px] leading-4 text-secondary';
-const ASK_PAID_TAG_CLASS = 'shrink-0 rounded-full border border-current px-1.5 text-[10px] leading-4';
+const QUIET_PAID_TAG_CLASS = 'shrink-0 rounded-full bg-button-fill px-1.5 text-[11px] leading-4 text-primary';
+const ASK_PAID_TAG_CLASS = 'shrink-0 rounded-full border border-current px-1.5 text-[11px] leading-4';
 
 export interface AskRefineRowProps {
   /** Plain data describing the unkept result currently on the photo. */

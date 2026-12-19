@@ -178,7 +178,7 @@ function MenuLabel({ ask = false, children }: { readonly ask?: boolean; readonly
 }
 
 /** A ghost "…" button: no fill until hover or open, so a card's one named action stays the visible one. */
-const ITEM = 'focus-ring flex min-h-8 cursor-default select-none flex-col items-start justify-center rounded px-2 py-1.5 text-primary outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover';
+const ITEM = 'focus-ring flex min-h-8 cursor-default select-none flex-col items-start justify-center rounded px-2 py-1.5 text-primary outline-none transition-colors duration-150 ease-pro data-[disabled]:opacity-50 data-[highlighted]:bg-hover';
 
 export interface ProjectMethodFixMenuProps {
   readonly tabIndex?: number;

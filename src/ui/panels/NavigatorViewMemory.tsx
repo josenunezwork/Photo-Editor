@@ -8,10 +8,10 @@ import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { navigatorRememberedDestination, navigatorViewMemoryCopy } from './navigatorViewMemoryCopy';
 import { useNavigatorViewMemory } from './useNavigatorViewMemory';
 
-const buttonBase = 'focus-ring min-h-8 min-w-0 rounded px-2 py-1 text-[11px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
-const primaryClassName = buttonBase + ' bg-accent-surface text-accent hover:brightness-95 aria-disabled:hover:brightness-100';
-const quietClassName = buttonBase + ' bg-control-fill-hover text-secondary hover:text-primary aria-disabled:hover:text-secondary';
-const forgetClassName = 'focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+const buttonBase = 'btn focus-ring mo-press min-h-8 min-w-0 rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11';
+const primaryClassName = buttonBase + ' btn-quiet bg-accent-surface text-primary hover:bg-accent-surface-strong';
+const quietClassName = buttonBase + ' btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover';
+const forgetClassName = 'btn btn-ghost focus-ring mo-press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 
 export function NavigatorViewMemory() {
   const workflow = useNavigatorViewMemory();

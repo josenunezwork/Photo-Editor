@@ -141,7 +141,7 @@ function Thumbnail({ candidate, number, local, selected, disabled, compact, arri
     return <button type="button" className={`focus-ring relative h-8 w-9 shrink-0 overflow-hidden rounded border-2 ${THUMB_LIFT} ${thumbBorder(selected)}`} aria-label={label} title={label} aria-pressed={selected} disabled={disabled} onPointerEnter={onSelect} onFocus={onSelect} onClick={onSelect}>
       {url ? <img src={url} alt="" className={THUMB_IMAGE} /> : null}
       {selected ? <SelectedCheck /> : null}
-      <span className="absolute bottom-0 right-0 rounded-tl bg-panel px-1 text-[10px] text-primary">{String(number)}</span>
+      <span className="absolute bottom-0 right-0 rounded-tl bg-panel px-1 text-[11px] leading-4 text-primary">{String(number)}</span>
     </button>;
   }
   return <button ref={button} type="button" {...{ [GLIDE_TARGET_ATTRIBUTE]: candidate.id }} className="focus-ring relative h-12 w-16 shrink-0 overflow-hidden rounded border border-border transition-transform duration-150 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0" aria-label={label} title={label} aria-pressed={selected} disabled={disabled} onPointerEnter={onSelect} onFocus={onSelect} onClick={onSelect}>
@@ -215,15 +215,15 @@ export function GeneralImageTriesStrip({ candidates, states, drafting, selectedI
         const word = copy.state[tryState.state];
         return <div key={candidate.id} className="grid shrink-0 justify-items-center gap-0.5" data-general-image-try={tryState.state}>
           <TryThumbnail candidate={candidate} label={copy.label(index + 1, word)} selected={shown?.id === candidate.id} disabled={busy} onSelect={() => { if (!busy) onSelect(candidate.id); }} number={index + 1} />
-          <span className={`text-[10px] leading-3 ${TRY_STATE_TONE[tryState.state]}`}>{word}</span>
+          <span className={`text-[11px] leading-4 ${TRY_STATE_TONE[tryState.state]}`}>{word}</span>
         </div>;
       })}
       {drafting ? <div className="grid shrink-0 justify-items-center gap-0.5" data-general-image-try="drafting">
         <DraftingSlot />
-        <span className="text-[10px] leading-3 text-secondary">{copy.drafting}</span>
+        <span className="text-[11px] leading-4 text-secondary">{copy.drafting}</span>
       </div> : null}
     </div>
-    {shownState?.state === 'flagged' && shownState.reason ? <p data-general-image-try-reason="true" className="truncate text-[11px] leading-4 text-secondary" title={shownState.reason}>{shownState.reason}</p> : null}
+    {shownState?.state === 'flagged' && shownState.reason ? <p data-general-image-try-reason="true" className="break-words text-[11px] leading-4 text-secondary" title={shownState.reason}>{shownState.reason}</p> : null}
   </section>;
 }
 

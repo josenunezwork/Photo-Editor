@@ -36,7 +36,7 @@ export function DocumentTabRecovery({ view, onRetry, onDismiss }: {
               </button>
             ) : null}
             <button aria-label={COPY.dismiss} title={COPY.dismiss}
-              className="focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-control text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+              className="btn btn-ghost focus-ring mo-press inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11"
               onClick={() => onDismiss(view)} type="button"><X aria-hidden="true" size={14} /></button>
           </div>
         </section>

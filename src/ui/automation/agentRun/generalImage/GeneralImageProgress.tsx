@@ -212,7 +212,7 @@ function RailSteps({ track, paused, journalLine }: Readonly<{ track: GeneralImag
               {status === 'live' ? <span className="pointer-events-none absolute opacity-0"><EnergyMark view={askEnergyForPanelStage(paused ? 'paused' : 'working')} /></span> : null}
             </span>}
         </span>
-        <span aria-hidden="true" className="flex min-w-0 items-center gap-1.5"><span className="truncate">{word}</span>{round ? <span data-general-image-rail-round="true" className="shrink-0 rounded-full border border-border px-1.5 text-[10px] font-normal leading-4 text-secondary">{round}</span> : null}</span>
+        <span aria-hidden="true" className="flex min-w-0 items-center gap-1.5"><span className="truncate">{word}</span>{round ? <span data-general-image-rail-round="true" className="shrink-0 rounded-full bg-control-fill px-2 text-[11px] font-normal leading-4 text-primary">{round}</span> : null}</span>
         {duration ? <span aria-hidden="true" data-general-image-rail-duration="true" className={`numeric shrink-0 text-[11px] text-secondary ${still ? '' : 'animate-fade-in'}`}>{duration}</span> : <span />}
         {status === 'live' && journalLine && !paused ? <RailLiveLine key={journalLine.key} line={journalLine} still={still} /> : null}
       </li>;
@@ -236,7 +236,7 @@ export function GeneralImageRequestQuote({ goal, planned, area }: Readonly<{ goa
 }
 
 /** Pause is a quiet text button: Stop is the one bordered control beside the rail. */
-const PAUSE_CLASS = 'focus-ring -mx-1 inline-flex min-h-6 items-center rounded px-1 text-[11px] leading-4 text-secondary underline decoration-border underline-offset-2 mo-press ease-pro hover:text-primary hover:decoration-current disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const PAUSE_CLASS = 'focus-ring -mx-1 inline-flex min-h-6 items-center rounded px-1 text-[11px] leading-4 text-secondary underline decoration-border underline-offset-2 mo-press transition-colors duration-150 ease-pro hover:text-primary hover:decoration-current disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:no-underline disabled:hover:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:min-h-11';
 
 /**
  * Current work and its deadline stay visible while cost and receipt details stay in the disclosure. While work runs it

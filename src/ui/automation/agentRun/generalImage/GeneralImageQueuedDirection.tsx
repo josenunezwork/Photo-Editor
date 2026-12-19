@@ -131,7 +131,7 @@ export function GeneralImageQueuedDirection(props: { readonly view: GeneralImage
 
   if (!visible) return null;
   const isTaken = pending === null;
-  return <div ref={rowRef} data-general-image-queued-direction={isTaken ? 'taken' : 'waiting'} className="grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-[8px] border border-border bg-panel-raised py-1 pl-2 pr-1">
+  return <div ref={rowRef} data-general-image-queued-direction={isTaken ? 'taken' : 'waiting'} className="grid min-h-8 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded bg-panel-raised py-1.5 pl-2.5 pr-1.5 [@media(pointer:coarse)]:min-h-11">
     <span ref={glyphRef} className={`inline-flex h-4 w-4 items-center justify-center ${isTaken ? 'text-success' : 'text-secondary'}`}>
       {isTaken ? <TakenGlyph still={still} /> : <NextInLineGlyph still={still} />}
     </span>
@@ -140,6 +140,6 @@ export function GeneralImageQueuedDirection(props: { readonly view: GeneralImage
       <span data-general-image-direction-applies="true" className="text-[11px] leading-4 text-secondary">{isTaken ? ACTION_COPY.queuedTaken : queuedDirectionCaption(view)}</span>
       <span role="status" className="sr-only">{isTaken ? ACTION_COPY.queuedTaken : ''}</span>
     </span>
-    <button type="button" className={`focus-ring min-h-11 min-w-11 rounded px-2 text-[12px] leading-4 text-secondary transition-colors duration-150 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 ${isTaken ? 'invisible' : ''}`} disabled={props.fenced || isTaken} aria-hidden={isTaken || undefined} onClick={() => { withdrawn.current = true; props.onWithdraw(); }}>{COPY.withdraw}</button>
+    <button type="button" className={`focus-ring min-h-7 min-w-7 rounded px-2 text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${isTaken ? 'invisible' : ''}`} disabled={props.fenced || isTaken} aria-hidden={isTaken || undefined} onClick={() => { withdrawn.current = true; props.onWithdraw(); }}>{COPY.withdraw}</button>
   </div>;
 }

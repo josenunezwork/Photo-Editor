@@ -248,7 +248,7 @@ export function ProjectArchiveReceiptDialog({
         <div className="flex items-center gap-1">
           <button
             aria-disabled={!exportAvailable || undefined}
-            className={`${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:active:scale-100`}
+            className={DIALOG_CANCEL_BUTTON_CLASS}
             onClick={(event) => {
               if (exportAvailable) onExport(event.currentTarget);
             }}

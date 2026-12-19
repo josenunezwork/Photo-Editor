@@ -14,7 +14,7 @@ import { COPY, heldReason } from './copy';
 import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
 
 const secondary = 'btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
-const button = secondary;
+const toggleButton = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11';
 const input = 'focus-ring mt-1 min-h-8 w-full min-w-0 rounded bg-elevated px-2 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger [@media(pointer:coarse)]:min-h-11';
 const primary = DIALOG_SUBMIT_BUTTON_CLASS;
 
@@ -212,7 +212,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
           <Switch className="w-full rounded-floating bg-control-fill px-3 py-2" label={COPY.srgbLabel} description={COPY.srgb} checked={srgb} onChange={e => { revoke(); setSrgb(e.target.checked); }} />
           <div className="space-y-2">
             <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.targets}</h3>
-            {targets.map((target, index) => <fieldset key={index} className="relative flex gap-3 rounded-floating bg-control-fill p-3 shadow-[inset_0_0_0_1px_var(--hairline)]">
+            {targets.map((target, index) => <fieldset key={index} className="relative flex gap-3 rounded-floating bg-control-fill p-3">
               <AspectBox width={Number(target.width)} height={Number(target.height)} />
               <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
                 {(['name', 'width', 'height'] as TargetField[]).map(field => <label className={`${field === 'name' ? 'col-span-2 pr-8' : ''} block text-[11px] text-muted`} key={field}>{COPY[field]}
@@ -222,7 +222,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
                   {errors[index]![field] ? <span id={`error-${index}-${field}`} className="mt-1 block text-danger">{COPY.targetErrors[errors[index]![field]!]}</span> : null}
                 </label>)}
               </div>
-              {targets.length > 1 ? <button type="button" className="focus-ring absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded text-muted hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" aria-label={COPY.removeSize(index)} onClick={() => { revoke(); setTargets(list => list.filter((_, i) => i !== index)); }}><X aria-hidden="true" className="h-3.5 w-3.5" /></button> : null}
+              {targets.length > 1 ? <button type="button" className="focus-ring absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" aria-label={COPY.removeSize(index)} onClick={() => { revoke(); setTargets(list => list.filter((_, i) => i !== index)); }}><X aria-hidden="true" className="h-3.5 w-3.5" /></button> : null}
             </fieldset>)}
             <button type="button" className={`${secondary} inline-flex items-center gap-1.5`} disabled={targets.length >= LIMITS.targets} onClick={() => { revoke(); setTargets(list => [...list, { name: '', width: '', height: '' }]); }}><Plus aria-hidden="true" className="h-3.5 w-3.5" />{COPY.add}</button>
           </div>
@@ -231,12 +231,12 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
       </section>
       <section ref={results} tabIndex={-1} hidden={!expanded} className="min-w-0 space-y-3 outline-none md:overflow-y-auto" aria-label={COPY.preview}>
         <p className="text-secondary">{busy ? COPY.delivering : settled ? COPY.selectionReadyHint : COPY.selectionHint}</p>
-        {state.outcomes.length ? <ul aria-label={COPY.progress(done, state.outcomes.length)} className="max-h-60 space-y-1 overflow-y-auto rounded border border-border p-1">
-          {state.outcomes.map(row => <li key={row.id} className="rounded border border-border p-2">
+        {state.outcomes.length ? <ul aria-label={COPY.progress(done, state.outcomes.length)} className="max-h-60 space-y-1.5 overflow-y-auto">
+          {state.outcomes.map(row => <li key={row.id} className="rounded bg-control-fill p-2">
             <p className="break-words">{COPY.source(row.sourceIndex, row.sourceName)} · {row.target.name} · {COPY.dimensions(row.target.width, row.target.height)} · {row.state === 'ready' ? COPY.ready : row.state === 'held' ? COPY.held : COPY.pending}</p>
             {row.state === 'ready' ? <div className="flex flex-wrap items-center gap-2">
 <Checkbox aria-label={COPY.selectOutput(row.filename!)} checked={selectedRows.includes(row)} className="min-w-0 flex-1" disabled={locked || !ready.includes(row)} label={<span className="break-all">{row.filename}</span>} onChange={event => toggle(row, event.target.checked)} rowClassName="min-h-11" />
-              <button className={`${button} ${activeId === row.id ? 'bg-active' : ''}`} aria-label={COPY.inspect(row.filename!)} type="button"
+              <button className={`${secondary} ${activeId === row.id ? 'bg-active' : ''}`} aria-label={COPY.inspect(row.filename!)} type="button"
                 onKeyDown={event => {
                   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
                   event.preventDefault();
@@ -252,11 +252,11 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         </ul> : null}
         {active && preview && preview.bytes === active.bytes ? <>
           <div className="flex flex-wrap gap-2">
-            <button className={`${button} aria-pressed:bg-accent-surface aria-pressed:text-accent`} type="button" aria-pressed={mode === 'fit'} onClick={() => { setMode('fit'); setInspection(n => n + 1); }}>{COPY.fit}</button>
-            <button className={`${button} aria-pressed:bg-accent-surface aria-pressed:text-accent`} type="button" aria-pressed={mode === 'native'} onClick={() => { setMode('native'); setInspection(n => n + 1); }}>{COPY.native}</button>
+            <button className={toggleButton} type="button" aria-pressed={mode === 'fit'} onClick={() => { setMode('fit'); setInspection(n => n + 1); }}>{COPY.fit}</button>
+            <button className={toggleButton} type="button" aria-pressed={mode === 'native'} onClick={() => { setMode('native'); setInspection(n => n + 1); }}>{COPY.native}</button>
           </div>
           <p className="break-all text-secondary">{active.filename}</p>
-          <div ref={previewStage} style={{ height: previewHeight }} tabIndex={0} role="region" aria-label={COPY.preview} className={`focus-ring overflow-auto rounded border border-border bg-canvas ${mode === 'fit' ? 'flex items-center justify-center' : ''}`}>
+          <div ref={previewStage} style={{ height: previewHeight }} tabIndex={0} role="region" aria-label={COPY.preview} className={`focus-ring overflow-auto rounded bg-canvas ${mode === 'fit' ? 'flex items-center justify-center' : ''}`}>
             <img key={`${reviewKey(active)}:${mode}`} src={preview.url} alt={`${COPY.source(active.sourceIndex, active.sourceName)} · ${active.target.name}`} width={active.target.width} height={active.target.height}
               className={mode === 'fit' ? 'max-h-full max-w-full shrink-0 object-contain' : 'max-w-none'}
               style={mode === 'native' ? { width: active.target.width, height: active.target.height } : { width: 'auto', height: 'auto' }}
@@ -274,10 +274,10 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         </div> : null}
       </section>
     </div>
-    <footer className="shrink-0 space-y-2 rounded-floating bg-dialog-footer p-3 text-[12px] shadow-[inset_0_0_0_1px_var(--hairline)]" aria-label={COPY.delivery}>
+    <footer className="shrink-0 space-y-2 rounded-floating bg-dialog-footer p-3 text-[12px]" aria-label={COPY.delivery}>
       <div role="status" aria-live="polite" className="space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-2"><p>{state.outcomes.length ? COPY.progress(done, state.outcomes.length) : COPY.empty}</p>
-          {state.outcomes.length && !locked ? <button className={button} onClick={() => { results.current?.scrollIntoView({ block: 'start' }); results.current?.focus({ preventScroll: true }); }}>{COPY.viewResults}</button> : null}
+          {state.outcomes.length && !locked ? <button className={secondary} onClick={() => { results.current?.scrollIntoView({ block: 'start' }); results.current?.focus({ preventScroll: true }); }}>{COPY.viewResults}</button> : null}
         </div>
         {state.outcomes.length ? <p>{COPY.counts(ready.length, held, selectedRows.length, state.outcomes.length - selectedRows.length)}</p> : null}
         {notice ? <p className="text-secondary">{notice}</p> : null}
@@ -285,18 +285,18 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
       </div>
       {state.outcomes.length && !state.running && !busy ? <>
         <div className="flex flex-wrap gap-2">
-          <button className={button} disabled={!ready.length} onClick={() => { if (canSelect()) setSelected({ binding: resultBinding(state)!, keys: ready.map(outputKey) }); }}>{COPY.allReady(ready.length)}</button>
-          <button className={button} disabled={!selectedRows.length} onClick={() => setSelected(null)}>{COPY.clearSelection}</button>
+          <button className={secondary} disabled={!ready.length} onClick={() => { if (canSelect()) setSelected({ binding: resultBinding(state)!, keys: ready.map(outputKey) }); }}>{COPY.allReady(ready.length)}</button>
+          <button className={secondary} disabled={!selectedRows.length} onClick={() => setSelected(null)}>{COPY.clearSelection}</button>
         </div>
         <p>{selectedRows.length ? COPY.selected(selectedRows.length, selectedBytes) : COPY.none}</p>
         {selectedRows.length ? <details open><summary className="focus-ring cursor-pointer">{COPY.delivery}</summary><ul className="max-h-16 overflow-y-auto text-secondary">{selectedRows.map(row => <li key={row.id} className="break-all">{row.filename} · {COPY.dimensions(row.target.width, row.target.height)} · {COPY.bytes(row.bytes!.length)}</li>)}</ul></details> : null}
       </> : null}
       <div className="flex flex-wrap justify-end gap-2">
-        {locked ? <button className={button} type="button" onClick={() => { revoke(false); setNotice(busy ? COPY.closedDelivery : COPY.stopped); }}>{COPY.stop}</button> : <>
-          <button type="button" className={`${settled ? button : primary} aria-disabled:cursor-not-allowed aria-disabled:opacity-40`} aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? 'size-pack-prepare-why' : undefined} onClick={prepare}>{COPY.prepare(targets.length)}</button>
+        {locked ? <button className={secondary} type="button" onClick={() => { revoke(false); setNotice(busy ? COPY.closedDelivery : COPY.stopped); }}>{COPY.stop}</button> : <>
+          <button type="button" className={settled ? secondary : primary} aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? 'size-pack-prepare-why' : undefined} onClick={prepare}>{COPY.prepare(targets.length)}</button>
           {state.outcomes.length ? <>
             {directorySupported ? <button className={primary} type="button" disabled={!selectedRows.length} onClick={() => startDelivery('directory')}>{COPY.directory}</button> : null}
-            <button className={directorySupported ? button : primary} type="button" disabled={!selectedRows.length} onClick={() => startDelivery('zip')}>{COPY.zip}</button>
+            <button className={directorySupported ? secondary : primary} type="button" disabled={!selectedRows.length} onClick={() => startDelivery('zip')}>{COPY.zip}</button>
           </> : null}
         </>}
       </div>

@@ -3,8 +3,8 @@ import type { CreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativ
 import type { CreativePartnerProtectionControlsV1, CreativePartnerProtectionUnavailableV1, CreativePartnerProtectionViewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { PROTECTED_AREA_COPY as COPY } from './protectionCopy';
 
-const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
-const PRIMARY = 'btn btn-solid focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover';
+const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium leading-4 text-primary hover:bg-button-fill-hover';
+const PRIMARY = 'btn btn-solid focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-action-border bg-action px-3 text-[12px] font-medium leading-4 text-on-action hover:bg-action-hover';
 
 /** Each reason is stated in the person's terms; none of them implies work was removed. */
 export function protectionUnavailableCopyV1(reason: CreativePartnerProtectionUnavailableV1): string {
@@ -101,7 +101,7 @@ export function ProtectedAreaControls({ controls }: Readonly<{ controls: Creativ
   if (!view.held && view.unavailable === 'no-area' && state.announcement === null) return null;
   const blocked = view.unavailable !== null && !view.held;
   return <section aria-labelledby={`${id}-title`} data-ask-protected-area="true" aria-busy={view.working}
-    className="grid gap-2 rounded border border-border bg-panel p-3">
+    className="grid gap-2 rounded bg-panel-raised p-3">
     <h3 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.title}</h3>
     {/* One live region, always present, so a transition is a change of text rather than
         an inserted region a screen reader may never speak. It states what happened and
@@ -112,15 +112,15 @@ export function ProtectedAreaControls({ controls }: Readonly<{ controls: Creativ
       <p className="text-[12px] leading-5 text-primary" data-ask-protection-caption="true">{COPY.caption}</p>
       <img src={view.held.thumbnailUrl} alt={COPY.referenceAlt} data-ask-protection-reference="true"
         width={view.held.thumbnailWidth} height={view.held.thumbnailHeight}
-        className="max-h-32 w-fit rounded border border-border object-contain" />
+        className="max-h-32 w-fit rounded-[6px] bg-input object-contain" />
       <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.frozen}</p>
       <p className="text-[11px] leading-4 text-secondary">{COPY.supportUnknown}</p>
     </> : <p className="text-[12px] leading-5 text-secondary">{COPY.protectMeaning}</p>}
-    {view.pending ? <div className="grid gap-2 rounded border border-border p-2">
+    {view.pending ? <div className="grid gap-2 rounded-[6px] bg-panel p-2.5">
       <p className="text-[12px] leading-5 text-primary">{COPY.updatePrompt}</p>
       <img src={view.pending.thumbnailUrl} alt={COPY.updateAlt} data-ask-protection-proposed="true"
         width={view.pending.thumbnailWidth} height={view.pending.thumbnailHeight}
-        className="max-h-32 w-fit rounded border border-border object-contain" />
+        className="max-h-32 w-fit rounded-[6px] bg-input object-contain" />
       <div className="flex flex-wrap gap-2">
         <button type="button" className={PRIMARY} onClick={() => { void controls.acceptUpdate(); }}>{COPY.updateAccept}</button>
         <button type="button" className={CONTROL} onClick={() => controls.cancelUpdate()}>{COPY.updateCancel}</button>

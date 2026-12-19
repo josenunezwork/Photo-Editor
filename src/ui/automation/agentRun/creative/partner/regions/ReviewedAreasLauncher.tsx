@@ -197,7 +197,7 @@ export function ReviewedAreasLauncher(props: Props) {
   }}>
     <button ref={trigger} type="button" className={ASK_MENU_ROW_CLASS} aria-expanded={loaded !== null}
       aria-controls={loaded ? id : undefined} onClick={event => { if (loaded) close(event.currentTarget); else open(); }}>{loaded ? COPY.close : COPY.open}</button>
-    {loaded ? <div id={id} className="grid min-w-0 gap-2 rounded border border-border p-2">
+    {loaded ? <div id={id} className="grid min-w-0 gap-2 rounded bg-panel-raised p-2.5">
       {Body ? <Body snapshot={loaded.visit.snapshot} retired={loaded.visit.retired} onInspect={inspect} canUse={canUse} onUse={useRegion} />
         : <p className="text-[12px] text-secondary">{loaded.visit.retired ? COPY.stale : loaded.failed ? COPY.loadFailed : COPY.loading}</p>}
       <p className="break-words text-[11px] text-secondary">{currentScope.kind === 'whole-photo' ? COPY.whole : COPY.target(currentScope.regionId)}</p>

@@ -127,7 +127,7 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
   return COPY.handName(backgroundName(settings.background), marginPercent(settings.margin), width, height);
 }
 
-const INPUT = 'control-field focus-ring h-7 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40';
+const INPUT = 'control-field focus-ring h-7 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)]';
 /** The send button's accessible name; it applies the typed description and tries the samples with it. */
 const REQUEST_SEND_LABEL = 'Apply description';
 const REQUEST_LAUNCH_MS = 200;
@@ -387,9 +387,9 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
       <EnergyEdge view={engineBusy ? energyView('working') : ENERGY_REST} shape="frame" size="small" ask={false}
         style={{ '--energy-reach': '3px' } as CSSProperties}
         className="[&_[data-energy-ring=core]]:![--energy-ring-out:1px] [&_[data-energy-ring=core]]:![--energy-ring-width:2px] [&_[data-energy-ring=core]]:rounded-[calc(var(--radius-panel)+1px)] [&_[data-energy-ring=bloom]]:![--energy-ring-out:4px] [&_[data-energy-ring=bloom]]:![--energy-ring-width:3px] [&_[data-energy-ring=bloom]]:rounded-[calc(var(--radius-panel)+4px)]" />
-      <textarea className="min-h-16 resize-none rounded-panel bg-transparent px-2 pb-9 pt-1.5 text-[12px] text-primary outline-none placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-40" id={requestFieldId} maxLength={500} disabled={engineBusy}
+      <textarea className="min-h-16 resize-none rounded-panel bg-transparent px-2 pb-9 pt-1.5 text-[12px] text-primary outline-none placeholder:text-muted disabled:cursor-default disabled:text-muted" id={requestFieldId} maxLength={500} disabled={engineBusy}
         onChange={event => { setTypedHere(true); onSettingsChange({ ...settings, request: event.currentTarget.value }); }} placeholder={COPY.requestDefault} value={typedRequest} />
-      <button aria-label={REQUEST_SEND_LABEL} className="focus-ring ask-focus-ring absolute bottom-1.5 right-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-transparent text-muted transition-[background-color,color] duration-150 ease-pro enabled:bg-ask-action enabled:text-on-ask-action enabled:hover:bg-ask-action-hover disabled:cursor-not-allowed motion-reduce:transition-none"
+      <button aria-label={REQUEST_SEND_LABEL} className="focus-ring ask-focus-ring absolute bottom-1.5 right-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-transparent text-muted transition-[background-color,color] duration-150 ease-pro enabled:bg-ask-action enabled:text-on-ask-action enabled:hover:bg-ask-action-hover disabled:cursor-default motion-reduce:transition-none"
         data-project-method-request-send="true" disabled={engineBusy || tryDescription !== undefined || !typedWords}
         onClick={() => { launchRequestSendGlyph(sendGlyph.current); tryWithWords(); }} type="button">
         <RequestSendGlyph glyphRef={sendGlyph} />
@@ -481,7 +481,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           <FormRow data-project-method-enlargement="true" label={COPY.enlargementRowLabel}>
             <div className="flex min-h-7 flex-wrap items-center gap-x-2 text-[11px] text-secondary">
               <span>{COPY.enlargementSummary(COPY.enlargementValue(maxEnlargement))}</span>
-              <button aria-expanded={enlargementOpen} className="focus-ring inline-flex items-center gap-0.5 rounded text-secondary hover:text-primary"
+              <button aria-expanded={enlargementOpen} className="focus-ring inline-flex items-center gap-0.5 rounded text-secondary transition-colors duration-150 ease-pro hover:text-primary"
                 onClick={() => setEnlargementOpen(open => !open)} type="button">
                 {COPY.enlargementAdjust}
                 <ChevronDown aria-hidden="true" className={`h-3 w-3 transition-transform duration-150 ease-pro ${enlargementOpen ? 'rotate-180' : ''}`} />
@@ -598,7 +598,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         />
       ) : null}
     </fieldset>
-    <div className="sticky bottom-0 grid gap-3 rounded-lg bg-panel-raised p-3" data-project-method-look-summary="true">
+    <div className="sticky bottom-0 grid gap-3 rounded bg-panel-raised p-3" data-project-method-look-summary="true">
       <div className="text-[12px] text-secondary" role="status">
         {!backgroundValid ? <p id={backgroundErrorId}>{COPY.backgroundInvalid}</p> : null}
         {actionError && actionError.lookVersion === lookVersion ? <p aria-invalid="true" data-project-method-setup-error="true">{actionError.text}</p> : null}

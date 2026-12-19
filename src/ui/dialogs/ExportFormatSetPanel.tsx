@@ -22,7 +22,7 @@ export function ExportFormatSetPanel({ primary, formats, files, dimensionsAvaila
     <p className="text-[11px] leading-4 text-muted">{COPY.hint}</p>
     <p className="sr-only" id="export-format-set-details">{COPY.details}</p>
     <div className="flex flex-wrap items-center gap-2" title={COPY.details}>
-      <span className="rounded-full bg-accent-surface px-2.5 py-0.5 text-[11px] font-medium text-primary shadow-[inset_0_0_0_1px_var(--accent)]">{exportPrimaryFormatLabel(primary)}</span>
+      <span className="inline-flex h-6 items-center rounded-full bg-accent-surface px-2.5 text-[12px] font-medium text-primary">{exportPrimaryFormatLabel(primary)}</span>
       {EXPORT_COMPANION_FORMATS.filter((format) => format !== primary).map((format) => <Checkbox key={format}
         checked={formats.includes(format)} disabled={disabled} aria-describedby="export-format-set-details"
         aria-label={exportCompanionFormatLabel(format) + (disabled ? '. ' + COPY.pending : '')}

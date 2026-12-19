@@ -37,7 +37,7 @@ export function ProjectInstructionDiffPanel({ text, list, brief, pending, status
   const after = duplicate ? before : [...before, line];
   const effectiveStatus = status ?? (!pending && duplicate ? 'unchanged' : null);
   const statusId = useId();
-  return <section aria-label={COPY.instructionTitle} className="space-y-2 rounded border border-border p-3" data-testid="project-instruction-diff">
+  return <section aria-label={COPY.instructionTitle} className="space-y-2 rounded-[6px] bg-panel p-3" data-testid="project-instruction-diff">
     <p className="text-[13px] font-medium text-primary">{COPY.instructionTitle}</p>
     <p className="text-[12px] text-secondary">{COPY.instructionMeaning}</p>
     <RadioGroup rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" label={COPY.instructionList} name="project-instruction-list" disabled={pending} value={list}

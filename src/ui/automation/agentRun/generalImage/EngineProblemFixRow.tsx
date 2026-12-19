@@ -85,7 +85,7 @@ function RestartEngine({ className, runActive }: Readonly<{ className: string; r
   const confirm = confirming && active;
   return <>
     <button type="button" data-engine-problem-fix-action="restart-engine" data-engine-problem-restart={confirm ? 'confirm' : busy ? 'busy' : 'ready'}
-      className={`${className} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} {...busyRefusal(busy, (event: ReactMouseEvent<HTMLButtonElement>) => {
+      className={`${className} w-fit`} {...busyRefusal(busy, (event: ReactMouseEvent<HTMLButtonElement>) => {
         if (active && !confirming) { setConfirming(true); return; }
         setConfirming(false);
         void desktopEngineStart.restart(event, () => void generalImageConnection.discover());
@@ -201,7 +201,7 @@ function AgainGlyph() {
 }
 
 /** The quiet second action and the Details summary: 28 px on fine pointers, the 44 px floor kept on coarse ones. */
-const QUIET_CLASS = 'focus-ring inline-flex min-h-7 w-fit items-center rounded px-0.5 text-[12px] leading-4 text-secondary underline-offset-2 transition-colors duration-150 hover:text-primary hover:underline aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const QUIET_CLASS = 'focus-ring inline-flex min-h-7 w-fit items-center rounded px-0.5 text-[12px] leading-4 text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:no-underline aria-disabled:hover:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:min-h-11';
 
 export type EngineFailureHandlers = Readonly<{
   onTryAgain?: () => void;
@@ -275,7 +275,7 @@ export function EngineFailureCard({ failure, mark, reassurance = ENGINE_FAILURE_
     </div>
     {sends && consent ? <div id={consentId} className="grid gap-1 break-words text-[11px] leading-4 text-secondary">{consent}</div> : null}
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <button type="button" data-engine-failure-primary={shown.primary.kind} className={`${ASK_PRIMARY_CLASS} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+      <button type="button" data-engine-failure-primary={shown.primary.kind} className={`${ASK_PRIMARY_CLASS} w-fit`}
         aria-disabled={refuse(shown.primary, true) || undefined} aria-describedby={sends && consent ? consentId : undefined}
         onClick={() => { if (!refuse(shown.primary, true)) run(shown.primary.kind); }}>{shown.primary.label}</button>
       {shown.wait ? <span data-engine-failure-wait="true" className="numeric inline-flex min-h-7 items-center gap-1.5 text-[12px] leading-4 text-secondary"><ClockGlyph /><span>{shown.wait}</span></span> : null}

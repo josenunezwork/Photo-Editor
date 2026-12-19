@@ -23,7 +23,7 @@ const TEXT_AREA_CLASS =
   + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
 
 const DIALOG_SUBMIT_REASON_CLASS =
-  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+  'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
 const PREVIEW_MIN_FONT_PX = 11;
 const PREVIEW_MAX_FONT_PX = 44;

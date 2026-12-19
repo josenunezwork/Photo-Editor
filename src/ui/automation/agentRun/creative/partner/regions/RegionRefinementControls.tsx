@@ -3,7 +3,8 @@ import { RadiusGlyph } from '@/ui/panels/properties/custom/RadiusGlyph';
 import type { EffectGesture } from '@/ui/panels/properties/useEffectDraftGesture';
 import { REGION_REVIEW_COPY as COPY } from './regionCopy';
 
-const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium leading-4 text-primary hover:bg-button-fill-hover';
+const TOGGLE = 'btn focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-transparent px-3 text-[12px] font-medium leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary aria-pressed:hover:bg-accent-surface-strong [@media(prefers-contrast:more)]:aria-pressed:border-control';
 export function RegionRefinementControls({ controller, view }: {
   readonly controller: RegionReviewControllerV1;
   readonly view: RegionReviewViewV1;
@@ -23,7 +24,7 @@ export function RegionRefinementControls({ controller, view }: {
   };
   return <div className="grid gap-3">
     <div className="flex gap-2">
-      {(['add', 'subtract'] as const).map(mode => <button key={mode} type="button" className={CONTROL}
+      {(['add', 'subtract'] as const).map(mode => <button key={mode} type="button" className={TOGGLE}
         aria-pressed={state.settings.mode === mode} disabled={state.activeStroke}
         onClick={() => controller.configureBrush({ ...state.settings, mode })}>{COPY[mode]}</button>)}
     </div>

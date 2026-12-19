@@ -157,8 +157,8 @@ function subjectReviewLabel(tile: AskSetTileView): string | null {
   return null;
 }
 
-/** The 100% view's 28 px icon controls; a refused browse step greys out but keeps focus. */
-const INSPECT_ICON_CLASS = `${ASK_HEADER_ICON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent`;
+/** The 100% view's 28 px icon controls; a refused browse step goes flat and muted via `.btn` while keeping focus. */
+const INSPECT_ICON_CLASS = `${ASK_HEADER_ICON_CLASS}`;
 
 function InspectionOverlay({
   inspection,
@@ -248,12 +248,12 @@ function InspectionOverlay({
       }}
       className="absolute inset-0 z-40 flex flex-col bg-app"
     >
-      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-2">
+      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-2.5">
         <h3 id={headingId} className="text-[13px] font-semibold text-primary">
           #{inspection.ordinal} · {inspection.name}
         </h3>
         {inspection.width > 0 ? (
-          <span className="rounded bg-input px-2 py-0.5 text-[11px] text-secondary">
+          <span className="rounded bg-control-fill px-2 py-0.5 text-[11px] leading-4 text-secondary">
             {COPY.inspectDimensions(imageWidth, imageHeight)}
           </span>
         ) : null}
@@ -337,7 +337,7 @@ function InspectionOverlay({
             width={imageWidth}
             height={imageHeight}
             style={{ width: `${imageWidth}px`, height: `${imageHeight}px` }}
-            className="max-w-none rounded border border-border bg-white shadow"
+            className="max-w-none rounded bg-white shadow"
           />
         ) : null}
       </div>
@@ -441,7 +441,7 @@ function SetTileCard({
       aria-label={COPY.inspectPhoto(tile.ordinal, tile.name)}
       disabled={disabled}
       onClick={onInspect100}
-      className="focus-ring absolute right-1 top-1 min-h-6 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm hover:bg-hover disabled:opacity-50"
+      className="btn btn-quiet focus-ring mo-press absolute right-1 top-1 min-h-6 rounded border border-transparent bg-panel px-2 py-0.5 text-[11px] font-medium leading-4 text-primary shadow-sm transition-colors duration-150 ease-pro hover:bg-hover"
     >
       {COPY.inspect100}
     </button>
@@ -451,7 +451,7 @@ function SetTileCard({
     ? 'border-ask'
     : reviewLabel
       ? 'border-warn-border'
-      : 'border-border';
+      : 'border-transparent';
 
   return (
     <article
@@ -459,9 +459,9 @@ function SetTileCard({
       data-ask-set-tile-status={tile.status}
       data-ask-set-needs-check={reviewLabel ? 'true' : undefined}
       data-ask-set-subject-review={tile.subjectReview ?? undefined}
-      className={`flex min-w-0 flex-col gap-2 rounded border ${cardBorder} bg-panel p-2.5 text-[12px] ${tile.skipped ? 'opacity-70' : ''}`}
+      className={`flex min-w-0 flex-col gap-2 rounded border ${cardBorder} bg-panel p-3 text-[12px] ${tile.skipped ? 'opacity-70' : ''}`}
     >
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' ? (
           <Checkbox
             label={<span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span>}
@@ -482,35 +482,35 @@ function SetTileCard({
           {shortenName(tile.name, 24)}
         </span>
         {reviewLabel ? (
-          <span className="shrink-0 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[10px] font-medium text-primary">
+          <span className="shrink-0 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary">
             {reviewLabel}
           </span>
         ) : tile.status === 'kept' ? (
-          <span className="shrink-0 rounded bg-ask-muted px-1.5 py-0.5 text-[10px] font-medium text-primary">
+          <span className="shrink-0 rounded bg-ask-muted px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary">
             {COPY.keptBadge}
           </span>
         ) : tile.isReferenceSource ? (
-          <span className="shrink-0 rounded bg-input px-1.5 py-0.5 text-[10px] text-secondary">
+          <span className="shrink-0 rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-4 text-secondary">
             {COPY.referenceBadge}
           </span>
         ) : isWaitingTurn ? (
           <span
             data-ask-set-waiting-turn={tile.ordinal}
-            className="shrink-0 rounded bg-input px-1.5 py-0.5 text-[10px] text-secondary"
+            className="shrink-0 rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-4 text-secondary"
           >
             {COPY.waitingTurnBadge}
           </span>
         ) : tile.skipped ? (
-          <span className="shrink-0 rounded bg-input px-1.5 py-0.5 text-[10px] text-secondary">
+          <span className="shrink-0 rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-4 text-secondary">
             {COPY.skippedBadge}
           </span>
         ) : tile.noChange ? (
-          <span className="shrink-0 rounded bg-input px-1.5 py-0.5 text-[10px] text-secondary">{COPY.unchangedBadge}</span>
+          <span className="shrink-0 rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-4 text-secondary">{COPY.unchangedBadge}</span>
         ) : null}
       </div>
 
       <div className={needsEngine || originalOnly ? 'grid grid-cols-1' : 'grid grid-cols-2 gap-1.5'}>
-        <div className={`relative ${originalOnly ? 'aspect-[8/3]' : 'aspect-[4/3]'} overflow-hidden rounded border border-border bg-panel-raised`}>
+        <div className={`relative ${originalOnly ? 'aspect-[8/3]' : 'aspect-[4/3]'} overflow-hidden rounded bg-panel-raised`}>
           {tile.beforeUrl ? (
             <img
               ref={beforeImageRef}
@@ -522,7 +522,7 @@ function SetTileCard({
               className="h-full w-full object-contain"
             />
           ) : null}
-          <span className="pointer-events-none absolute bottom-1 left-1 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm">
+          <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary shadow-sm">
             {originalOnly ? COPY.originalTag : COPY.beforeTag}
           </span>
           {pointable ? (
@@ -540,14 +540,14 @@ function SetTileCard({
               }}
               className="focus-ring absolute inset-0 cursor-crosshair rounded"
             >
-              <span className="pointer-events-none absolute left-1 top-1 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm">
+              <span className="pointer-events-none absolute left-1 top-1 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary shadow-sm">
                 {COPY.pointHint}
               </span>
             </button>
           ) : null}
           {originalOnly ? inspectButton : null}
         </div>
-        {!needsEngine && !originalOnly ? <div className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-panel-raised">
+        {!needsEngine && !originalOnly ? <div className="relative aspect-[4/3] overflow-hidden rounded bg-panel-raised">
           {tile.afterUrl ? (
             <img
               key={tile.enginePreviewCandidateId}
@@ -558,7 +558,7 @@ function SetTileCard({
               className="h-full w-full object-contain"
             />
           ) : null}
-          <span className="pointer-events-none absolute bottom-1 left-1 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm">
+          <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary shadow-sm">
             {COPY.afterTag}
           </span>
           {inspectButton}
@@ -584,7 +584,7 @@ function SetTileCard({
           if (tile.engineQuestion && typeof answer === 'string' && answer.trim()) onAnswerEngineQuestion(tile.engineQuestion, answer.trim());
         }}>
           <input name="answer" aria-label={COPY.engineAnswerLabel} required maxLength={4000}
-            className="focus-ring min-w-0 flex-1 rounded border border-border bg-input px-2 text-primary" />
+            className="control-field focus-ring h-7 min-w-0 flex-1 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover" />
           <button type="submit" className={ASK_CONTROL_CLASS}>{COPY.engineSendAnswer}</button>
         </form>
       ) : null}
@@ -810,7 +810,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           : 'flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-border bg-app text-primary'
       }
     >
-      <header className="grid shrink-0 gap-2 border-b border-border bg-panel px-3 py-2.5">
+      <header className="grid shrink-0 gap-2 border-b border-border bg-panel px-3 py-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h2 id={headingId} className="text-[13px] font-semibold text-primary">{COPY.title}</h2>
@@ -821,7 +821,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           {view.toneReviewLine ? <p className="text-[11px] leading-4 text-secondary">{view.toneReviewLine}</p> : null}
         </div>
 
-        <div data-ask-set-toolbar="true" className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <div data-ask-set-toolbar="true" className="flex min-w-0 flex-wrap items-center gap-2">
           {scopeChoices >= 2 ? (
             <Select
               className="[@media(pointer:coarse)]:min-h-11"
@@ -849,14 +849,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             />
           ) : null}
 
-          {!awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="inline-flex">
-            {(['results', 'compare'] as const).map((option, index) => (
+          {!awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="inline-flex items-center gap-0.5 rounded bg-control-fill p-0.5">
+            {(['results', 'compare'] as const).map(option => (
               <button
                 key={option}
                 type="button"
                 aria-pressed={mode === option}
                 onClick={() => setMode(option)}
-                className={`${mode === option ? ASK_CONTROL_CLASS : BUTTON_GHOST_WRAPPING}${index === 0 ? '' : ' ml-0.5'}`}
+                className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ${mode === option ? 'bg-elevated text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]' : 'text-secondary hover:bg-control-fill-hover hover:text-primary'}`}
               >
                 {ASK_SET_COMPARE_COPY[option]}
               </button>
@@ -986,7 +986,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             <AskSetCompareView tiles={view.tiles} disabled={view.keepingAll} onInspect={onInspectTile100} />
           </Suspense>
         ) : (
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+          <div className={inline ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3'}>
             {view.tiles.map(tile => (
               <SetTileCard
                 key={tile.id}

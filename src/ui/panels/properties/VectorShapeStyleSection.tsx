@@ -389,9 +389,9 @@ function VectorStyleToggle({
         aria-label={vectorStyleToggleLabel(label, checked, disabled ? disabledReason : null)}
         aria-pressed={checked}
         className={clsx(
-          'focus-ring flex h-7 items-center justify-between rounded border px-2 text-[11px] transition-colors duration-150 ease-pro',
-          checked ? 'border-accent bg-active text-primary' : 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary',
-          disabled && 'cursor-not-allowed opacity-40 hover:bg-panel hover:text-secondary',
+          'focus-ring flex h-7 items-center justify-between rounded px-2 text-[12px] transition-colors duration-150 ease-pro',
+          checked ? 'bg-accent-surface font-medium text-primary' : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
+          disabled && 'cursor-default text-muted hover:bg-control-fill hover:text-muted',
         )}
         aria-disabled={disabled || undefined}
         onClick={() => { if (!disabled) onChange(!checked); }}
@@ -453,8 +453,8 @@ function VectorColorField({
     <Tooltip content={vectorStyleColorLabel(label, color)} side="bottom">
       <div
         className={clsx(
-          'flex h-7 items-center gap-2 rounded border border-border bg-panel px-2 text-[11px] text-secondary',
-          disabled && 'cursor-not-allowed opacity-40',
+          'flex h-7 items-center gap-2 rounded bg-panel px-2 text-[12px] text-secondary',
+          disabled && 'cursor-default text-muted',
         )}
       >
         <ColorSwatch disabled={disabled} hideLabel label={label} onChange={write} onOpenChange={(open) => { if (!open) endGesture(); }} value={color} />

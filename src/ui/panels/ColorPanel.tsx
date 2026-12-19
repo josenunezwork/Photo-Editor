@@ -971,7 +971,7 @@ function PinnedColorReadouts({
         </p>
 
         {lastPickedColor ? (
-          <div className="mt-2 flex items-center gap-2 rounded border border-border bg-panel px-2 py-1.5">
+          <div className="mt-2 flex items-center gap-2 rounded bg-panel px-2 py-1.5">
             {/* Decorative: the hex this swatch shows is the visible readout beside it,
                 and a bare span is role=generic, where ARIA 1.2 prohibits naming. */}
             <span
@@ -993,7 +993,7 @@ function PinnedColorReadouts({
         )}
       </>}
 
-      {lastPickedColor ? <div className="mt-2 rounded border border-border bg-panel px-2 py-2">
+      {lastPickedColor ? <div className="mt-2 rounded bg-panel px-2 py-2">
         <p className="break-words text-[11px] leading-4 text-secondary">{pickerCaptureDescription(lastPickedColor, lastPickedColorContext)}</p>
         <SampleColorActions context={pickerCaptureDescription(lastPickedColor, lastPickedColorContext)} hex={lastPickedColor.hex}
           name={PALETTE_REVIEW_COPY.lastPick} onReview={onReviewSample} />
@@ -1061,7 +1061,7 @@ function PinnedColorReadoutRow({
     : 'Document identity unavailable';
 
   return (
-    <li className="rounded border border-border bg-panel p-2">
+    <li className="rounded bg-panel p-2">
       <div className="flex items-center gap-2">
         {/* Decorative: the hex is the visible readout in this same row. */}
         <span
@@ -1072,7 +1072,7 @@ function PinnedColorReadoutRow({
         <div className="min-w-0 flex-1">
           <input
             aria-label={'Rename saved pick ' + record.name}
-            className="focus-ring h-6 w-full rounded border border-transparent bg-control-fill px-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+            className="focus-ring h-7 w-full rounded bg-control-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
             maxLength={80}
             onBlur={commitName}
             onChange={(event) => setNameDraft(event.currentTarget.value)}
@@ -1662,7 +1662,7 @@ function RecentColorGrid({
           <Tooltip content={emptyState.saveTooltip} side="bottom">
             <button
               aria-label={emptyState.saveTooltip}
-              className="btn btn-quiet focus-ring mo-press mx-auto mt-3 inline-flex h-7 items-center gap-1.5 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+              className="btn btn-quiet focus-ring mo-press mx-auto mt-3 inline-flex h-7 items-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               onClick={onSaveActive}
               type="button"
             >
@@ -1828,7 +1828,7 @@ function SavedColorGrid({
         <button
           aria-disabled={!undoAvailable || undefined}
           aria-label={SAVED_PALETTE_UNDO_COPY.label}
-          className={clsx('focus-ring mb-2 flex min-h-7 w-full min-w-0 items-center justify-start gap-1.5 rounded px-1 py-1 text-[11px] text-secondary [@media(pointer:coarse)]:min-h-11', undoAvailable ? 'hover:bg-control-fill-hover hover:text-primary' : 'cursor-not-allowed opacity-40')}
+          className={clsx('btn btn-ghost focus-ring mo-press mb-2 flex min-h-7 w-full min-w-0 items-center justify-start gap-1.5 rounded px-1.5 py-1 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11')}
           onClick={() => { if (undoAvailable) onUndo(); }}
           ref={undoButtonRef}
           type="button"
@@ -1920,7 +1920,7 @@ function SavedColorGrid({
           <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
           <div className="mt-3 flex flex-wrap justify-center gap-1.5">
             <button
-              className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+              className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               onClick={(event) => {
                 pendingAddFocus.current = event.currentTarget.ownerDocument.activeElement === event.currentTarget ? event.currentTarget : null;
                 onAdd();
@@ -1931,7 +1931,7 @@ function SavedColorGrid({
               {emptyState.saveLabel}
             </button>
             <button
-              className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+              className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               onClick={onPaste}
               type="button"
             >
@@ -2110,8 +2110,8 @@ function ColorTargetButton({
         aria-label={ariaLabel}
         aria-pressed={active}
         className={clsx(
-          'focus-ring flex h-6 items-center gap-1 rounded border px-1.5 text-[11px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:justify-center',
-          active ? 'border-accent bg-active text-primary' : 'border-border text-muted hover:bg-hover hover:text-primary',
+          'focus-ring flex h-7 items-center gap-1.5 rounded px-2 text-[12px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:justify-center',
+          active ? 'bg-accent-surface font-medium text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
         )}
         onClick={onClick}
         type="button"

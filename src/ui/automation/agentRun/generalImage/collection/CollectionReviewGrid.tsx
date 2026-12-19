@@ -17,7 +17,7 @@ function Tile({ display, mode, name }: Readonly<{ display: CollectionReviewDispl
     return () => URL.revokeObjectURL(url);
   }, [display.png]);
   const rect = mode === 'before' ? display.before : display.after;
-  return <figure className="grid min-h-24 place-items-center rounded border border-border bg-input p-2">
+  return <figure className="grid min-h-24 place-items-center rounded bg-inset p-2">
     {rect && resource?.blob === display.png ? <svg viewBox={`${rect.x} ${rect.y} ${rect.width} ${rect.height}`} role="img" aria-label={COPY.previewLabel(mode, name)} className="h-24 w-full"><image href={resource.url} width={display.width} height={display.height} /></svg> : <p className="text-secondary">{COPY.legacy}</p>}
   </figure>;
 }
@@ -28,8 +28,8 @@ export function CollectionReviewGrid({ items, previews, mode, renderDetails }: R
   mode: 'before' | 'after';
   renderDetails: (item: GeneralImageCollectionItemSnapshot) => ReactNode;
 }>) {
-  return <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{items.slice(0, 25).map(item => <li key={item.memberId} className="grid content-start gap-2 rounded border border-border p-2">
-    {previews.has(item.memberId) ? <Tile display={previews.get(item.memberId)!} mode={mode} name={item.name} /> : <p className="grid min-h-24 place-items-center rounded border border-border bg-input p-2 text-secondary">{COPY.unavailable}</p>}
+  return <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{items.slice(0, 25).map(item => <li key={item.memberId} className="grid content-start gap-2 rounded bg-panel-raised p-3">
+    {previews.has(item.memberId) ? <Tile display={previews.get(item.memberId)!} mode={mode} name={item.name} /> : <p className="grid min-h-24 place-items-center rounded bg-inset p-2 text-secondary">{COPY.unavailable}</p>}
     {renderDetails(item)}
   </li>)}</ul>;
 }

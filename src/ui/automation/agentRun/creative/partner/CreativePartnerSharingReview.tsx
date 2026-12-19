@@ -16,7 +16,7 @@ export interface CreativePartnerSharingReviewProps {
 /** Controlled review only: no key store, grant, coordinator or transport is imported. */
 export function CreativePartnerSharingReview({ review, status, onSendReviewedRequest, onCancel }: CreativePartnerSharingReviewProps) {
   const { scope, allowance } = review;
-  return <section aria-label={COPY.title} className="space-y-3 rounded border border-border bg-panel p-3">
+  return <section aria-label={COPY.title} className="space-y-3 rounded bg-panel-raised p-3">
     <h3 className="text-[13px] font-semibold text-primary">{COPY.title}</h3>
     <p className="text-[12px] font-medium text-primary">{COPY.recipient(scope.provider, scope.model)}</p>
     <p className="text-[12px] text-secondary">{COPY.detail}</p>

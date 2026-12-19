@@ -681,7 +681,7 @@ const MenuBarLaunchers = memo(function MenuBarLaunchers({
     <Tooltip content={paletteLauncher.tooltip} side="bottom">
       <button
         aria-label={paletteLauncher.ariaLabel}
-        className="btn btn-quiet focus-ring mo-press mr-2 flex h-7 shrink-0 items-center justify-center gap-2 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover lg:min-w-[188px] lg:justify-between"
+        className="btn btn-quiet focus-ring mo-press mr-2 flex h-7 shrink-0 items-center justify-center gap-2 rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover lg:min-w-[188px] lg:justify-between"
         onClick={launch.openCommandPalette}
         ref={paletteLauncherRef}
         type="button"
@@ -691,7 +691,7 @@ const MenuBarLaunchers = memo(function MenuBarLaunchers({
           <span className="hidden truncate lg:inline">{paletteLauncher.label}</span>
           <span className="sr-only lg:hidden">{paletteLauncher.compactLabel}</span>
         </span>
-        <kbd className="numeric hidden shrink-0 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-muted lg:inline">
+        <kbd className="numeric hidden shrink-0 rounded-[6px] bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-muted lg:inline">
           {paletteLauncher.shortcut}
         </kbd>
       </button>
@@ -4446,7 +4446,7 @@ export function MenuBar() {
           }}
           type="button"
         >
-          <div className="grid h-6 w-6 place-items-center rounded border border-accent-muted bg-accent-muted text-accent-hover">
+          <div className="grid h-6 w-6 place-items-center rounded bg-accent-muted text-accent-hover">
             <Box aria-hidden="true" className="h-4 w-4" />
           </div>
           <div className="hidden min-w-0 leading-none xl:block">
@@ -4456,7 +4456,7 @@ export function MenuBar() {
         {menuRowOverflow.present ? (
           <button
             aria-label={MENU_BAR_COPY.earlierMenus}
-            className="focus-ring ml-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            className="btn btn-ghost focus-ring mo-press ml-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             disabled={menuRowOverflow.atStart}
             onClick={() => scrollMenuRow('previous')}
             type="button"
@@ -4486,7 +4486,7 @@ export function MenuBar() {
         {menuRowOverflow.present ? (
           <button
             aria-label={MENU_BAR_COPY.laterMenus}
-            className="focus-ring mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            className="btn btn-ghost focus-ring mo-press mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             disabled={menuRowOverflow.atEnd}
             onClick={() => scrollMenuRow('next')}
             type="button"

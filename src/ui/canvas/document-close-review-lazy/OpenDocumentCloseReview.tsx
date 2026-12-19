@@ -88,7 +88,7 @@ function TabRowContent({ fact }: { fact: CloseTabFact }) {
             {fact.name}
           </span>
           {fact.current ? (
-            <span className="shrink-0 rounded-full bg-accent-surface-strong px-2 py-0.5 text-[11px] font-medium text-primary">
+            <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-accent-surface-strong px-2.5 text-[12px] font-medium text-primary">
               {COPY.currentShort}
             </span>
           ) : null}
@@ -144,7 +144,7 @@ function RecordRow({
       <button
         aria-label={COPY.inspect(record.ordinal, record.name)}
         aria-pressed={inspected}
-        className="focus-ring flex min-h-11 w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-60"
+        className="focus-ring flex min-h-11 w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent disabled:[&_span]:text-[var(--button-disabled-text)]"
         data-close-review-inspected={inReview && inspected ? 'true' : undefined}
         disabled={disabled}
         onClick={onInspect}
@@ -409,13 +409,13 @@ export function OpenDocumentCloseReview({
                 <ul className="flex flex-wrap gap-1.5">
                   {hiddenChosen.map((fact) => (
                     <li
-                      className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-elevated py-1 pl-2.5 pr-1 text-[12px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)]"
+                      className="inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-elevated pl-2.5 pr-0.5 text-[12px] text-primary"
                       key={fact.id}
                     >
                       <span className="truncate">{fact.name}</span>
                       <button
                         aria-label={COPY.remove(fact.ordinal, fact.name)}
-                        className="focus-ring grid h-5 w-5 shrink-0 place-items-center rounded-full text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:opacity-40"
+                        className="focus-ring grid h-5 w-5 shrink-0 place-items-center rounded-full text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent disabled:hover:text-[var(--button-disabled-text)]"
                         disabled={state.composing}
                         onClick={() => workflow.choose(fact.id)}
                         type="button"

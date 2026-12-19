@@ -90,11 +90,11 @@ export function MaskReuseWorkspace({ review, onClose, onMakeSelection, onAddMask
             <fieldset className="flex min-w-0 flex-col gap-2">
               <legend className={DIALOG_SECTION_LABEL_CLASS} id={destinationsLabelId}>{COPY.destinations}</legend>
               <p className="text-[12px] text-secondary">{COPY.choose}</p>
-              <div className="flex max-h-60 flex-col gap-0.5 overflow-y-auto rounded-floating bg-control-fill p-1 shadow-[inset_0_0_0_1px_var(--hairline)]">
+              <div className="flex max-h-60 flex-col gap-0.5 overflow-y-auto rounded-floating bg-control-fill p-1">
                 {visible.map((row) => (
                   <ChoiceControl aria-describedby={row.reason ? radioName + '-' + row.id : undefined} aria-label={row.path} checked={destinationId === row.id}
                     className={'focus-ring-within !flex w-full rounded px-2.5 transition-colors duration-150 ease-pro '
-                      + (destinationId === row.id ? 'bg-accent-surface shadow-[inset_0_0_0_1px_var(--accent)]'
+                      + (destinationId === row.id ? 'bg-accent-surface'
                         : row.reason ? 'text-muted' : 'text-primary hover:bg-control-fill-hover')} disabled={Boolean(row.reason)} key={row.id}
                     label={<span className="block min-w-0 break-words text-[13px] font-medium">{row.path}{row.reason ? <span className="mt-0.5 block text-[12px] font-normal text-secondary" id={radioName + '-' + row.id}>{row.reason}</span> : null}</span>}
                     name={radioName} onChange={() => setDestinationId(row.id)} rowClassName="min-h-8 w-full py-1.5 [@media(pointer:coarse)]:min-h-11" type="radio" value={row.id} />

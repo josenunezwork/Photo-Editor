@@ -8,7 +8,7 @@ import type { CreativeSeriesGroupV1 } from '@/lib/automation/agent/creative/crea
 import { SERIES_COPY as COPY, seriesTargetLabel } from './seriesCopy';
 import type { SeriesTargetView } from './seriesView';
 
-const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 min-w-0 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
+const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 min-w-0 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium leading-4 text-primary hover:bg-button-fill-hover';
 type NeutralIntent = Extract<SeriesTargetColorIntentV1, { kind: 'neutral-patch' }>;
 type Rect = NeutralIntent['rect'];
 const NO_GROUP = '__no-group__';
@@ -47,10 +47,10 @@ export function SeriesNeutralAreaPicker(props: SeriesNeutralAreaProps) {
     props.onChange({ ...patch, rect: { x, y, width: Math.max(1, Math.min(width - x, Math.round(rect.width))), height: Math.max(1, Math.min(height - y, Math.round(rect.height))) } });
   };
   const enough = props.reliableSamples !== null && props.reliableSamples >= 256;
-  return <section aria-labelledby={id} className="grid min-w-0 gap-3 rounded border border-border p-3">
+  return <section aria-labelledby={id} className="grid min-w-0 gap-3 rounded bg-panel-raised p-3">
     <h4 id={id} className="text-[12px] font-medium text-primary">{COPY.neutral}</h4>
     <p id={`${id}-help`} className="text-[12px] text-secondary">{COPY.neutralInstruction}</p>
-    {props.sourceUrl && geometry ? <div className="max-h-80 overflow-auto rounded border border-border">
+    {props.sourceUrl && geometry ? <div className="max-h-80 overflow-auto rounded-[6px] bg-input">
       <svg viewBox={`0 0 ${width} ${height}`} width={`${zoom * 100}%`} style={{ minWidth: `${zoom * 100}%`, height: 'auto', aspectRatio: `${width} / ${height}`, touchAction: 'none' }}
         role="img" tabIndex={editable ? 0 : -1} aria-label={COPY.neutralArea} aria-describedby={`${id}-help`}
         className="focus-ring block select-none"
@@ -141,14 +141,14 @@ export function SeriesGroupReview(props: SeriesGroupReviewProps) {
   const id = useId();
   return <section aria-labelledby={id} className="grid min-w-0 gap-3 text-[12px] text-primary">
     <h3 id={id} className="font-medium">{COPY.group}</h3><p className="text-secondary">{COPY.groupExplanation}</p>
-    {props.groups.map(group => <fieldset key={group.id} className="grid min-w-0 gap-2 rounded border border-border p-3" disabled={props.disabled}>
-      <legend className="break-words px-1 font-medium">{props.groupNames[group.id] ?? group.id}</legend>
+    {props.groups.map(group => <fieldset key={group.id} className="grid min-w-0 gap-2 rounded bg-panel-raised p-3" disabled={props.disabled}>
+      <legend className="float-left w-full break-words font-medium">{props.groupNames[group.id] ?? group.id}</legend>
       <p className="break-words text-secondary">{COPY.example}: {props.targets.find(target => target.documentRefId === group.anchorRefId)?.name ?? group.anchorRefId}</p>
       <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" label={COPY.groupConfirm}
         checked={props.confirmedGroupIds.includes(group.id)} onChange={event => props.onConfirmGroup(group.id, event.target.checked)} />
     </fieldset>)}
-    {props.targets.map(target => <fieldset key={target.documentRefId} disabled={props.disabled} className="grid min-w-0 gap-2 rounded border border-border p-3">
-      <legend className="break-words px-1 font-medium">{target.name}</legend>
+    {props.targets.map(target => <fieldset key={target.documentRefId} disabled={props.disabled} className="grid min-w-0 gap-2 rounded bg-panel-raised p-3">
+      <legend className="float-left w-full break-words font-medium">{target.name}</legend>
       {target.changeSummary ? <p className="text-secondary">{target.changeSummary}</p> : null}
       <div className="grid gap-1">{COPY.move}
         <Select className="[@media(pointer:coarse)]:min-h-11" label={seriesTargetLabel(COPY.move, target.name)} value={target.groupId ?? NO_GROUP}

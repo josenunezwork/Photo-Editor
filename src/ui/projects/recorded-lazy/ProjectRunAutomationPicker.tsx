@@ -74,12 +74,12 @@ export function StepRailV1<Key extends string>({ label, stages, icons, onGo }: {
 /** The one honest line for an automation that can't run on a whole project, with its reason's icon. */
 export function ProjectRunAutomationRefusal({ blocker, name }: { blocker: ProjectRunAutomationBlockerV1; name: string }) {
   const Icon = REFUSAL_ICON[blocker];
-  return <p className="flex items-center gap-2 rounded border border-border border-l-2 border-l-warn px-2 py-1.5 text-[12px] text-secondary" role="status">
-    <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-warn" /><span className="font-medium text-primary">{name}</span><span>{PROJECT_RUN_AUTOMATION_COPY.refused[blocker]}</span>
+  return <p className="flex items-center gap-2 rounded border-l-2 border-l-warn bg-warn-surface px-3 py-2 text-[12px] text-primary" role="status">
+    <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-warn" /><span className="font-medium">{name}</span><span>{PROJECT_RUN_AUTOMATION_COPY.refused[blocker]}</span>
   </p>;
 }
 
-const ROW = 'focus-ring group flex w-full items-center gap-2 rounded border border-border bg-input px-2 py-1.5 text-left text-[12px] text-primary hover:bg-hover';
+const ROW = 'focus-ring group flex min-h-8 w-full items-center gap-2 rounded bg-control-fill px-3 py-1.5 text-left text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover';
 
 /**
  * Lists saved automations; choosing one hands back its route (with the automation id) into the project's run and
@@ -132,7 +132,7 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, p
           {rows.map(({ automation, route }) => (
             <li key={automation.id}>
               <button aria-current={automation.id === preselectedId ? 'true' : undefined} autoFocus={automation.id === preselectedId}
-                className={ROW + (automation.id === preselectedId ? ' border-accent' : '')} data-preselected={automation.id === preselectedId ? '' : undefined} type="button" onClick={() => {
+                className={ROW + (automation.id === preselectedId ? ' bg-accent-surface' : '')} data-preselected={automation.id === preselectedId ? '' : undefined} type="button" onClick={() => {
                 const blocker = loaded!.blockerOf(automation);
                 if (blocker) setRefused({ blocker, name: automation.name });
                 else onRoute(route);

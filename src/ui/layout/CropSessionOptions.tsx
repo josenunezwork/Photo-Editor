@@ -68,7 +68,7 @@ function CustomAspectInput({ label, value, onCommit, onInvalidChange, errorId, i
     aria-describedby={invalid ? errorId : undefined}
     aria-invalid={invalid || undefined}
     aria-label={label}
-    className="h-7 w-12 rounded border border-border bg-input px-1 text-[11px] aria-[invalid=true]:border-danger"
+    className="focus-ring h-7 w-12 rounded bg-control-fill px-1.5 text-[12px] text-primary numeric transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger"
     max={MAX_ASPECT}
     min={MIN_ASPECT}
     onBlur={(event) => commit(event.currentTarget)}

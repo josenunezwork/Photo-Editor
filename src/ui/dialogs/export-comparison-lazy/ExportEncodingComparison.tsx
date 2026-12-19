@@ -83,12 +83,12 @@ export function ExportEncodingComparison({ binding, publication, publicationNoti
     <div className="relative h-[400px] shrink-0" style={backdropStyle}>
       <div className="absolute inset-0 flex min-h-0 flex-col" style={held && view === 'reference' ? { visibility: 'hidden' } : undefined}>{children}</div>
       {held && view === 'reference' ? <div className="absolute inset-0 grid place-items-center overflow-hidden p-5">
-        {displayFailed ? <p className="rounded-floating bg-control-fill p-3 text-[12px] text-secondary shadow-[inset_0_0_0_1.5px_var(--danger)]" role="alert">{COPY.displayFailed}</p>
+        {displayFailed ? <p className="rounded-floating bg-danger-surface p-3 text-[12px] text-primary" role="alert">{COPY.displayFailed}</p>
           : <img alt={COPY.reference + ' · ' + exportEncodingDescription(held.asset)} className="max-h-[360px] max-w-full rounded-sm object-contain shadow-xl shadow-black/25"
             draggable={false} onError={() => setDisplayFailed(true)} src={held.url} />}
       </div> : null}
     </div>
-    <div className="border-t border-border bg-panel px-3 py-3">
+    <div className="border-t border-hairline bg-elevated px-3 py-3">
     <section aria-label={COPY.title} className="space-y-2.5 rounded-floating bg-control-fill p-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.title}</h3>

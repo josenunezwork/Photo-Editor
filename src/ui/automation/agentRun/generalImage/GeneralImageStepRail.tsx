@@ -86,13 +86,13 @@ function StepRail({ count, selected, busy, onSelect }: StepRailProps) {
       const chosen = selected === index;
       return <button key={index} type="button" aria-pressed={chosen} disabled={busy} tabIndex={index === roving ? 0 : -1}
         {...{ [GLIDE_TARGET_ATTRIBUTE]: String(index) }} onClick={() => onSelect(index)}
-        className="focus-ring group relative flex w-12 shrink-0 flex-col items-center rounded disabled:cursor-not-allowed disabled:opacity-50">
+        className="focus-ring group relative flex w-12 shrink-0 flex-col items-center rounded transition-colors duration-150 ease-pro disabled:cursor-default disabled:text-muted">
         {index > 0 ? <span aria-hidden="true" className={`${segment(index <= selected)} left-0 right-1/2`} /> : null}
         {index < count ? <span aria-hidden="true" className={`${segment(index < selected)} left-1/2 right-0`} /> : null}
         <span aria-hidden="true" className="relative flex h-7 items-center justify-center">
-          <span data-step-rail-dot={index} className={`block size-1.5 rounded-full ${chosen ? 'opacity-0' : index < selected ? 'bg-ask-action' : 'bg-secondary group-hover:bg-primary'}`} />
+          <span data-step-rail-dot={index} className={`block size-1.5 rounded-full transition-colors duration-150 ease-pro ${chosen ? 'opacity-0' : index < selected ? 'bg-ask-action' : 'bg-secondary group-enabled:group-hover:bg-primary'}`} />
         </span>
-        <span className={`text-[11px] leading-4 ${chosen ? 'text-primary' : 'text-secondary'}`}>{index === 0 ? COPY.original : COPY.step(index)}</span>
+        <span className={`text-[11px] leading-4 ${chosen ? 'text-primary' : 'text-secondary'} group-disabled:text-muted`}>{index === 0 ? COPY.original : COPY.step(index)}</span>
       </button>;
     })}
     {/* After the steps so the spark paints over the rail line; it takes no pointer, so the step under it stays clickable. */}

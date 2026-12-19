@@ -43,7 +43,7 @@ const OVERLAY_TOGGLE_CLASS =
   'focus-ring inline-flex h-6 w-6 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:text-primary motion-reduce:transition-none [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 
 const SUBMIT_REASON_CLASS =
-  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+  'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
 /** Two overlapping squares, on the lucide grid (24 viewBox, 1.75 stroke, round caps). */
 function IntersectIcon() {

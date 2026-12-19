@@ -80,9 +80,9 @@ export default function AskSetCompareView({ tiles, disabled, onInspect, measure 
               key={tile.id}
               data-ask-set-compare-cell={tile.ordinal}
               data-ask-set-compare-flagged={badges.length > 0 ? 'true' : undefined}
-              className={`flex min-w-0 flex-col gap-1.5 rounded border bg-panel p-2 text-[12px] ${badges.length > 0 ? 'border-warn-border' : 'border-border'} ${inCompare ? '' : 'opacity-60'}`}
+              className={`flex min-w-0 flex-col gap-2 rounded border bg-panel p-3 text-[12px] ${badges.length > 0 ? 'border-warn-border' : 'border-transparent'} ${inCompare ? '' : 'opacity-60'}`}
             >
-              <div className="relative aspect-square overflow-hidden rounded border border-border bg-panel-raised">
+              <div className="relative aspect-square overflow-hidden rounded bg-panel-raised">
                 {tile.afterUrl ? <img src={tile.afterUrl} alt="" decoding="async" className="h-full w-full object-contain" /> : null}
                 <span className="pointer-events-none absolute left-1 top-1 rounded bg-panel px-1.5 py-0.5 text-[11px] font-semibold text-primary shadow-sm">
                   #{tile.ordinal}
@@ -98,7 +98,7 @@ export default function AskSetCompareView({ tiles, disabled, onInspect, measure 
                         title={badgeDetail(badge)}
                         aria-label={COPY.badgeLabel(COPY.badge[badge.kind], tile.ordinal, tile.name, badgeDetail(badge))}
                         onClick={() => onInspect(tile.id)}
-                        className="focus-ring min-h-6 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm hover:bg-hover disabled:opacity-50"
+                        className="btn focus-ring min-h-6 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary shadow-sm transition-colors duration-150 ease-pro hover:bg-hover"
                       >
                         {COPY.badge[badge.kind]}
                       </button>

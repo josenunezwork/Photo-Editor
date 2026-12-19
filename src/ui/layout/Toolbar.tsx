@@ -567,7 +567,7 @@ export function Toolbar() {
         <Tooltip content={TOOLBAR_COPY.previous} side="right">
           <button
             aria-label={TOOLBAR_COPY.previous}
-            className="focus-ring mb-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+            className="focus-ring mb-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--button-disabled-text)]"
             aria-disabled={overflow.atStart ? true : undefined}
             onClick={() => { if (!overflow.atStart) moveTools('previous'); }}
             type="button"
@@ -680,7 +680,7 @@ export function Toolbar() {
         <Tooltip content={TOOLBAR_COPY.next} side="right">
           <button
             aria-label={TOOLBAR_COPY.next}
-            className="focus-ring mt-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+            className="focus-ring mt-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--button-disabled-text)]"
             aria-disabled={overflow.atEnd ? true : undefined}
             onClick={() => { if (!overflow.atEnd) moveTools('next'); }}
             type="button"

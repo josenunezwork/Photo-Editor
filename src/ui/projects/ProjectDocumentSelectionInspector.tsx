@@ -26,7 +26,7 @@ export function ProjectDocumentSelectionInspector({ id, documents, selected, sho
     if (section.ownerDocument.activeElement === triggerRef.current) section.focus({ preventScroll: true });
     section.scrollIntoView({ block: 'nearest' });
   }, [triggerRef]);
-  return <section aria-label={COPY.title} className="mt-3 space-y-3 rounded-panel border border-border bg-panel p-3 text-[11px] text-secondary" id={id} ref={sectionRef} tabIndex={-1}>
+  return <section aria-label={COPY.title} className="mt-3 space-y-3 rounded-panel bg-panel p-3 text-[11px] text-secondary" id={id} ref={sectionRef} tabIndex={-1}>
     <p className="text-[13px] text-secondary">{COPY.description}</p>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <button aria-disabled={projection.page === 0} className={SECONDARY_LIFTED} onClick={() => {

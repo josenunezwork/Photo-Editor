@@ -38,7 +38,7 @@ export function SaveLookWorkspace({ review, onNameChange, onToggle, onSave, onRe
     <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} disabled={writing} onClick={onClose}>{stored ? SAVE_LOOK_COPY.done : SAVE_LOOK_COPY.cancel}</button>
     {stored
       ? <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={writing} onClick={onShowSavedLook}>{SAVE_LOOK_COPY.show}</button>
-      : <button type="submit" form={formId} className={`${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+      : <button type="submit" form={formId} className={DIALOG_SUBMIT_BUTTON_CLASS}
         aria-disabled={!canSave} aria-describedby={needsName ? `${id}-name-reason` : undefined}>{review.result ? SAVE_LOOK_COPY.retry : SAVE_LOOK_COPY.save}</button>}
   </> : null;
   return <Dialog open={review !== null} onOpenChange={open => { if (!open && !writing) onClose(); }}

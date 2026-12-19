@@ -59,7 +59,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
               <Ellipsis aria-hidden="true" className="h-3.5 w-3.5" />
             </summary>
           </Tooltip>
-          <div className="absolute right-2 z-20 mt-1 max-h-[min(440px,60vh)] w-[250px] space-y-2 overflow-y-auto rounded border border-border bg-panel-raised p-2 shadow-xl shadow-black/30">
+          <div className="absolute right-2 z-20 mt-1 max-h-[min(440px,60vh)] w-[250px] space-y-2 overflow-y-auto rounded-floating bg-panel-raised p-2 shadow-xl shadow-black/30">
             <div className="flex flex-wrap items-center gap-1">
               <TooltipIconButton tooltip={filtering ? EFFECT_WORKSPACE_COPY.reorderHelp : index <= 0 ? EFFECT_WORKSPACE_COPY.atTop : effectWorkspaceActionLabel('up', label)} side="bottom" className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={filtering || index <= 0} label={effectWorkspaceActionLabel('up', label)} onClick={() => onAction('up')} size="sm">
                 <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
@@ -76,12 +76,12 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
             </div>
             {lut ? <div className="flex flex-wrap gap-1.5">
               <Tooltip content={known ? EFFECT_WORKSPACE_COPY.fullResetHelp : EFFECT_WORKSPACE_COPY.unavailableHelp} side="bottom">
-                <button aria-label={effectWorkspaceActionLabel('reset', label)} className="btn btn-quiet focus-ring mo-press min-h-7 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" aria-disabled={!known} onClick={() => { if (known) onAction('reset'); }} type="button">{EFFECT_WORKSPACE_COPY.fullReset}</button>
+                <button aria-label={effectWorkspaceActionLabel('reset', label)} className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" aria-disabled={!known} onClick={() => { if (known) onAction('reset'); }} type="button">{EFFECT_WORKSPACE_COPY.fullReset}</button>
               </Tooltip>
             </div> : null}
             {lut ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.fullResetHelp}</p> : null}
             {filtering ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.reorderHelp}</p> : null}
-            {hidden ? <button aria-disabled={!hidden} className="btn btn-quiet focus-ring mo-press min-h-7 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={() => { if (hidden) onReveal(); }} type="button">{EFFECT_WORKSPACE_COPY.revealSelected}</button> : null}
+            {hidden ? <button aria-disabled={!hidden} className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={() => { if (hidden) onReveal(); }} type="button">{EFFECT_WORKSPACE_COPY.revealSelected}</button> : null}
             {management}
           </div>
         </details>

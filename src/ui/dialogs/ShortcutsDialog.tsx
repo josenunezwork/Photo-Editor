@@ -254,7 +254,7 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
           <DialogEmptyState
             action={
               <button
-                className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover`}
+                className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`}
                 onClick={clearShortcutSearch}
                 type="button"
               >

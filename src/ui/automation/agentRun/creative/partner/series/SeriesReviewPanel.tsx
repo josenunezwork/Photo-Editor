@@ -36,7 +36,7 @@ export interface SeriesReviewPanelProps {
   readonly onReviewRemaining: () => void;
   readonly onCancel: () => void;
 }
-const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
+const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium leading-4 text-primary hover:bg-button-fill-hover';
 export function SeriesReviewPanel(props: SeriesReviewPanelProps) {
   const id = useId();
   const targets = projectSeriesTargets(props.state, props.targets, props.selectedIds, props.publications);
@@ -54,7 +54,7 @@ export function SeriesReviewPanel(props: SeriesReviewPanelProps) {
     {!targets.length ? <p className="text-[12px] text-secondary">{COPY.empty}</p> : null}
     {props.blockedReason ? <p className="text-[12px] text-secondary">{props.blockedReason}</p> : null}
     {props.groupReview ? <SeriesGroupReview {...props.groupReview} targets={targets} disabled={props.groupReview.disabled || busy} /> : null}
-    <div className="flex flex-wrap gap-3">
+    <div className="flex flex-wrap gap-2">
       <button type="button" className={CONTROL} disabled={!props.canPrepare || busy || !props.state.scope.targetRefIds.length} onClick={props.onPrepare}>{COPY.prepare}</button>
       <button type="button" className={CONTROL} disabled={!props.canStop || stopping} onClick={props.onStop}>
         {stopping ? COPY.stopping : props.publicationBusy ? COPY.stopRemaining : COPY.stopPreparing}</button>
@@ -64,7 +64,7 @@ export function SeriesReviewPanel(props: SeriesReviewPanelProps) {
     {props.comparison}
     {props.keepReview ? <SeriesKeepReview {...props.keepReview} canKeep={props.keepReview.canKeep && !busy} canReview={props.keepReview.canReview && !busy} targets={targets} selectedIds={props.selectedIds} /> : null}
     <SeriesResultReview targets={targets} partial={props.partial} putBackActions={props.putBackActions} />
-    <div className="flex flex-wrap gap-3">
+    <div className="flex flex-wrap gap-2">
       <button type="button" className={CONTROL} disabled={!props.canReviewRemaining || busy} onClick={props.onReviewRemaining}>{COPY.reviewRemaining}</button>
       <button type="button" className={CONTROL} onClick={props.onCancel}>{COPY.cancel}</button>
     </div>

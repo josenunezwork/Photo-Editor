@@ -77,14 +77,14 @@ export const RECORDED_SHEET_OVERLAY_CLASS_V1 = '!bg-black/15';
 // The try loads the compiler and pixel code only when the sheet shows it.
 const RecordedTryOnPhotos = lazy(async () => ({ default: (await import('./RecordedTryOnPhotos')).RecordedTryOnPhotos }));
 
-const SMALL_BUTTON = 'btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-button-fill-hover';
+const SMALL_BUTTON = 'btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
 /** A quiet icon-only button: no frame until hovered or focused. */
-const GHOST_ICON = 'focus-ring inline-grid h-6 w-6 shrink-0 place-items-center rounded text-muted hover:bg-hover hover:text-primary disabled:opacity-40';
+const GHOST_ICON = 'btn btn-ghost focus-ring mo-press inline-grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:bg-button-fill hover:text-primary';
 /** A quiet text-and-icon action, used to open an optional model ask. */
-const QUIET_ACTION = 'focus-ring inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary';
-const FIELD = 'focus-ring w-full rounded border border-border bg-input px-2 py-1 text-[12px] text-primary';
-const CHIP = 'flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]';
-const SECTION_LABEL = 'text-[10px] font-medium uppercase tracking-wide text-muted';
+const QUIET_ACTION = 'focus-ring inline-flex h-6 items-center gap-1 rounded-full bg-control-fill px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary';
+const FIELD = 'control-field focus-ring w-full rounded border-0 bg-control-fill px-2.5 py-1.5 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover';
+const CHIP = 'flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px]';
+const SECTION_LABEL = 'text-[11px] font-medium uppercase tracking-wide text-muted';
 
 type SaveFilePicker = (options: { suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] }) => Promise<{
   createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }>;
@@ -521,7 +521,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
             </div>
           ) : null}
           {steps.length > 0 || unrecorded.length > 0 ? (
-            <ol className="divide-y divide-border overflow-hidden rounded border border-border">
+            <ol className="divide-y divide-border overflow-hidden rounded-floating bg-control-fill">
               {recordedSheetRowsV1(steps, unrecorded).map((row) => {
                 if (row.kind === 'unrecorded') return <UnrecordedRow entry={row.entry} key={'unrecorded-' + row.entry.historyIndex.toString()} />;
                 const step = row.step;
@@ -565,7 +565,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
             <span className="sr-only">{RECORDED_SHEET_COPY.guideLabel}</span>
             <Signpost aria-hidden="true" className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-muted" />
             <textarea
-              className={FIELD + ' resize-none pl-7 disabled:opacity-50'}
+              className={FIELD + ' resize-none pl-7 disabled:cursor-default disabled:text-muted disabled:hover:bg-control-fill'}
               disabled={sending}
               maxLength={RECORDED_AUTOMATION_LIMITS.maxSteerChars}
               onChange={(event) => setSteerText(event.currentTarget.value)}

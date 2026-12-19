@@ -557,7 +557,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       {ordinal === null ? <p className="mb-1 text-[11px] font-medium text-secondary">{ASK_COPY.assistant}</p> : null}
       {/* A request picked from a chip is drawn as that chip; only typed words look typed. */}
       {ordinal === null ? <p className="whitespace-pre-wrap break-words">{message.text}</p>
-        : message.via === 'picked' ? <p data-ask-turn-pill="true" className="ml-auto inline-flex min-h-7 w-fit min-w-0 max-w-[85%] items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[12px] font-medium leading-4 text-secondary">
+        : message.via === 'picked' ? <p data-ask-turn-pill="true" className="ml-auto inline-flex min-h-6 w-fit min-w-0 max-w-[85%] items-center gap-1.5 rounded-full bg-button-fill px-2.5 py-0.5 text-[12px] font-medium leading-5 text-primary">
           <AskGlyph name="spark" size={12} className="shrink-0" /><span className="min-w-0 break-words">{askTurnWords(message)}</span></p>
         : <p data-ask-turn-bubble="true" className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{message.text}</p>}
       {turnDetails(message)}
@@ -632,7 +632,7 @@ export function AskRequestOptions({ view, messages = [], onUseRequestAsDraft, on
     {view.brief?.clauses.length ? <div className="grid gap-1">
       <button type="button" aria-expanded={understoodOpen} aria-controls={understoodId} onClick={() => setUnderstoodOpen(open => !open)}
         className={ASK_MENU_ROW_CLASS}>{ASK_COPY.interpretation}</button>
-      <ul id={understoodId} hidden={!understoodOpen} className={`${understoodOpen ? 'grid' : 'hidden'} gap-2 rounded border border-border p-3`}>{view.brief.clauses.map(clause => <li key={clause.clauseId}>
+      <ul id={understoodId} hidden={!understoodOpen} className={`${understoodOpen ? 'grid' : 'hidden'} gap-2 rounded bg-panel-raised p-3`}>{view.brief.clauses.map(clause => <li key={clause.clauseId}>
         <p className="break-words">{clause.wording}</p><p className="text-[11px] text-secondary">{ASK_SUPPORT_COPY[clause.support]} · {ASK_ASSESSMENT_COPY[clause.assessment]}</p>
       </li>)}</ul>
     </div> : null}

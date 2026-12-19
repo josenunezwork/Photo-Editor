@@ -39,11 +39,11 @@ export function AskDraftReplacementReview({ review, onCancel, onConfirm, onResto
             {replacing ? COPY.replaceMeaning : COPY.restoreMeaning}
           </DialogPrimitive.Description>
           <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-            <section className="min-w-0 rounded border border-border bg-input p-3" aria-labelledby={`${id}-current`}>
+            <section className="min-w-0 rounded-[6px] bg-input p-3" aria-labelledby={`${id}-current`}>
               <h3 id={`${id}-current`} className="mb-2 text-[12px] font-medium">{COPY.currentWords}</h3>
               <p className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-5">{review.currentText || COPY.empty}</p>
             </section>
-            <section className="min-w-0 rounded border border-border bg-input p-3" aria-labelledby={`${id}-next`}>
+            <section className="min-w-0 rounded-[6px] bg-input p-3" aria-labelledby={`${id}-next`}>
               <h3 id={`${id}-next`} className="mb-2 text-[12px] font-medium">{replacing && review.requestOrdinal !== null
                 ? askRequestLabel(review.requestOrdinal) : COPY.previousWords}</h3>
               <p className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-5">{review.next.text || COPY.empty}</p>

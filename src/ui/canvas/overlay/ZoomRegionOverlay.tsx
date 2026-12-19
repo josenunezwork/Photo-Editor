@@ -7,7 +7,7 @@ import { zoomRegionCopy as COPY, zoomRegionPercent } from '@/ui/canvas/hooks/zoo
 /** How long the confirmed zoom stays visible, matching the click and wheel readout. */
 export const ZOOM_REGION_DONE_VISIBLE_MS = 700;
 
-const CHIP_CLASS = 'numeric pointer-events-none absolute z-[7] rounded border border-border bg-panel px-1.5 text-[12px] leading-5 text-primary';
+const CHIP_CLASS = 'numeric pointer-events-none absolute z-[7] rounded border border-border bg-panel px-2 py-0.5 text-[12px] leading-5 text-primary shadow-lg shadow-black/25';
 
 export function ZoomRegionOverlay({ preview, viewport, instructionsVisible }: {
   preview: ZoomRegionPreview;

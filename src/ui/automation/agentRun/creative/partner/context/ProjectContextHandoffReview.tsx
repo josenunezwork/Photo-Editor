@@ -24,8 +24,8 @@ type SelectionReview = Readonly<{
   completed: boolean;
   failure: string | null;
 }>;
-const REVIEW_CONTROL_CLASS = `${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`;
-const REVIEW_INCLUDE_CLASS = `${ASK_PRIMARY_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`;
+const REVIEW_CONTROL_CLASS = ASK_CONTROL_CLASS;
+const REVIEW_INCLUDE_CLASS = ASK_PRIMARY_CLASS;
 const EMPTY_REVIEW: SelectionReview = { lifetime: null, selection: null, receipt: null, fresh: false, request: null, acknowledgement: null, completed: false, failure: null };
 const eligible = (record: ProjectContextRecordV1) => record.disposition === 'usable' || record.disposition === 'unresolved';
 
@@ -72,7 +72,7 @@ export function ProjectContextHandoffReview({ controller, handoff, consumedManif
   consumedManifest: ProjectContextManifestV1 | null;
   consumedDependencies?: ProjectContextManifestV1['dependencies'];
 }>) {
-  if (handoff.mode !== 'preview') return <section className="space-y-2 rounded border border-border p-3">
+  if (handoff.mode !== 'preview') return <section className="space-y-2 rounded bg-panel-raised p-3">
     <p className="text-[12px] text-secondary">{handoff.mode === 'fresh' ? COPY.freshMeaning : COPY.reviewHandoff}</p>
   </section>;
   return <ReviewedHandoffSelection controller={controller} handoff={handoff} consumedManifest={consumedManifest} consumedDependencies={consumedDependencies} />;
@@ -221,7 +221,7 @@ function ReviewedHandoffSelection({ controller, handoff, consumedManifest, consu
     catch { finish(false); }
   }
 
-  return <section aria-label={COPY.handoffReviewTitle} className="space-y-3 rounded border border-border bg-panel p-3">
+  return <section aria-label={COPY.handoffReviewTitle} className="space-y-3 rounded bg-panel-raised p-3">
     <h2 className="text-[13px] font-medium text-primary">{COPY.handoffReviewTitle}</h2>
     <p className="text-[12px] text-secondary">{COPY.reviewHandoff}</p>
     {bounded && inventory && <div className="space-y-2">
@@ -242,7 +242,7 @@ function ReviewedHandoffSelection({ controller, handoff, consumedManifest, consu
       })}
       {handoff.briefRevision !== null && handoff.briefRevision !== inventory.brief?.updatedAt
         && <p className="text-[12px] text-secondary">{inventory.brief ? COPY.handoffBriefChanged : COPY.handoffBriefRemoved}</p>}
-      {inventory.brief && <div className="space-y-2 rounded border border-border p-3 text-[12px] text-secondary">
+      {inventory.brief && <div className="space-y-2 rounded-[6px] bg-panel p-3 text-[12px] text-secondary">
         <h3 className="font-medium text-primary">{COPY.kind['project-brief']}</h3>
         {handoff.briefRevision === null && <p>{COPY.handoffBriefExcluded}</p>}
         <p className="whitespace-pre-wrap break-words"><span className="text-primary">{COPY.briefObjective}{': '}</span>{inventory.brief.objective}</p>

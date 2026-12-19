@@ -37,7 +37,7 @@ export function ActivityCard({ card, onOpenReview, onStop, reviewUnavailableReas
     request.replacement = button;
   });
   const stopLabel = card.review.kind === 'assignment' ? COPY.stopAssignment : COPY.stop;
-  return <article className="min-w-0 rounded border border-border bg-panel p-3 text-[12px] text-primary">
+  return <article className="min-w-0 rounded bg-panel-raised p-3 text-[12px] text-primary">
     <h4 id={titleId} className="break-words font-medium">{card.title}</h4>
     {card.project ? <p className="break-words text-secondary">{card.project}</p> : null}
     {card.direction ? <p className="break-words text-secondary">{card.direction}</p> : null}

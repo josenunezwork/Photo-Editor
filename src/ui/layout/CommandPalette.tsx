@@ -648,7 +648,7 @@ export function CommandPalette({
                 {previousSearch.group !== null ? <p className="break-words">{COMMAND_PALETTE_CONTINUITY_COPY.previousScope(previousSearch.group)}</p> : null}
               </div>
               <button
-                className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={() => {
                   searchIntentRef.current = true;
                   setResumedSearch(true);
@@ -663,7 +663,7 @@ export function CommandPalette({
                 {COMMAND_PALETTE_CONTINUITY_COPY.resume}
               </button>
               <button
-                className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={() => {
                   inputRef.current?.focus();
                   setPreviousSearch(null);
@@ -757,10 +757,10 @@ export function CommandPalette({
                     aria-disabled={!command.enabled}
                     aria-label={commandPaletteFavoriteCommandAriaLabel(command)}
                     className={clsx(
-                      'focus-ring inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] transition-colors duration-150 ease-pro',
+                      'focus-ring inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[12px] transition-colors duration-150 ease-pro',
                       command.enabled
                         ? 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary'
-                        : 'cursor-not-allowed bg-control-fill text-muted opacity-50',
+                        : 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]',
                     )}
                     data-command-palette-favorite-command={command.id}
                     onClick={() => runCommand(command)}
@@ -790,10 +790,10 @@ export function CommandPalette({
                     aria-disabled={!item.command.enabled}
                     aria-label={item.ariaLabel}
                     className={clsx(
-                      'focus-ring inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] transition-colors duration-150 ease-pro',
+                      'focus-ring inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[12px] transition-colors duration-150 ease-pro',
                       item.command.enabled
                         ? 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary'
-                        : 'cursor-not-allowed bg-control-fill text-muted opacity-50',
+                        : 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]',
                     )}
                     data-command-palette-recent-command={item.command.id}
                     onClick={() => runCommand(item.command)}
@@ -832,7 +832,7 @@ export function CommandPalette({
               {suggestedQueries.map((item) => (
                 <button
                   aria-label={item.ariaLabel}
-                  className="focus-ring inline-flex items-center gap-1.5 rounded-full bg-control-fill px-2.5 py-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+                  className="focus-ring inline-flex h-6 items-center gap-1.5 rounded-full bg-control-fill px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
                   data-command-palette-suggested-query={item.query}
                   key={item.query}
                   onClick={() => {
@@ -876,9 +876,9 @@ export function CommandPalette({
                     aria-label={item.ariaLabel}
                     aria-pressed={item.active}
                     className={clsx(
-                      'focus-ring inline-flex max-w-[150px] items-center gap-1 truncate rounded-full px-2 py-1 leading-none transition-colors duration-150 ease-pro',
+                      'focus-ring inline-flex h-6 max-w-[150px] items-center gap-1 truncate rounded-full px-2.5 text-[12px] leading-none transition-colors duration-150 ease-pro',
                       item.active
-                        ? 'bg-accent-surface text-accent'
+                        ? 'bg-accent-surface text-primary'
                         : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
                     )}
                     data-command-palette-filter-chip={item.group ?? 'all'}

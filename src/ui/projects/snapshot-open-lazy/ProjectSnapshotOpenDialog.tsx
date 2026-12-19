@@ -250,7 +250,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
       data-snapshot-open-phase={view.phase}
       ref={containerRef}
     >
-      <div className="flex items-center gap-3 rounded-floating bg-control-fill px-3 py-2.5">
+      <div className="flex items-center gap-3 rounded-floating bg-control-fill p-3">
         <DialogIconTile icon={HeaderIcon} tone={headerTone} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[13px] font-semibold leading-5 text-primary">
@@ -260,7 +260,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
             {summaryParts.join(' · ')}
           </p>
         </div>
-        <span className="shrink-0 rounded-full bg-elevated px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-secondary">
+        <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-elevated px-2.5 text-[12px] font-medium tabular-nums text-secondary">
           {view.phase === 'review'
             ? `${remainingTabSlots.toString()} free`
             : `${openedCount.toString()} / ${view.rows.length.toString()} opened`}
@@ -268,7 +268,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
       </div>
 
       {view.phase === 'running' && view.rows.length > 0 ? (
-        <div className="space-y-1.5" data-snapshot-open-progress="true">
+        <div className="space-y-2" data-snapshot-open-progress="true">
           <div className="flex items-center justify-between text-[12px] text-secondary">
             <span>{view.stopped ? COPY.stopping : COPY.opening}</span>
             <span className="tabular-nums">
@@ -319,13 +319,13 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
                   <p className="truncate text-[13px] font-medium leading-5 text-primary">
                     {row.target.title}
                   </p>
-                  <p className="truncate text-[11px] leading-4 text-secondary">
+                  <p className="truncate text-[12px] leading-4 text-secondary">
                     {dimText ? `${sourceText} · ${dimText}` : sourceText}
                   </p>
                   {row.reason ? (
                     <p
                       className={
-                        'mt-0.5 break-words text-[11px] leading-4 ' +
+                        'mt-0.5 break-words text-[12px] leading-4 ' +
                         (row.status === 'refused' ? 'text-danger' : 'text-warn')
                       }
                     >
@@ -334,7 +334,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
                   ) : null}
                 </div>
                 <span
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${status.pillClass}`}
+                  className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium ${status.pillClass}`}
                 >
                   {status.icon === 'check' ? (
                     <Check aria-hidden="true" className="h-3 w-3" strokeWidth={2.5} />
@@ -368,7 +368,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
       ) : null}
 
       <DialogDetails summary="Tab & memory limits">
-        <div className="space-y-1.5 rounded-floating bg-control-fill px-3 py-2.5 text-[12px] leading-5 text-secondary">
+        <div className="space-y-2 rounded-floating bg-control-fill p-3 text-[12px] leading-5 text-secondary">
           {view.hidden > 0 ? <p>{COPY.scope(view.count, view.hidden)}</p> : null}
           <p>{COPY.capacity(tabCount)}</p>
           <p>{COPY.memory}</p>
@@ -396,10 +396,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
           {view.phase === 'running' ? (
             <button
               aria-disabled={view.stopped || undefined}
-              className={
-                DIALOG_CANCEL_BUTTON_CLASS +
-                ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
-              }
+              className={DIALOG_CANCEL_BUTTON_CLASS}
               onClick={() => {
                 if (view.phase === 'running' && !view.stopped) stop();
               }}

@@ -116,7 +116,7 @@ export function AskNextWords({
       {ASK_NEXT_WORDS_COPY.sameOnOtherPhotos}
     </button> : null}
     {showExport ? <button type="button"
-      className={`${ASK_CHIP_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+      className={ASK_CHIP_CLASS}
       data-ask-next-action="export" data-ask-export="true" data-ask-export-png={exportsPng ? 'true' : undefined}
       aria-disabled={exportDisabled || undefined}
       onClick={() => { if (!exportDisabled) onExport?.(); }}>

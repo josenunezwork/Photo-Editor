@@ -42,7 +42,7 @@ const ABSENT_LIST_CAP = 50;
 
 /** Filled surface secondary button matching the dialog language (no border-control bg-input well). */
 const SURFACE_ACTION_CLASS =
-  'focus-ring inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-elevated px-3 text-[12px] font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:active:scale-100 [@media(pointer:coarse)]:min-h-11';
+  'btn btn-quiet focus-ring mo-press inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 
 const GROUP_TOGGLE_BUTTON_CLASS =
   'btn btn-ghost focus-ring mo-press rounded px-2 py-0.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
@@ -291,10 +291,10 @@ export function ProjectProductListDialog({
     return (
       <article
         className={
-          'min-w-0 rounded-floating transition-[background-color,box-shadow] duration-150 ease-pro '
+          'min-w-0 rounded-floating transition-colors duration-150 ease-pro '
           + (checked
-            ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)] hover:bg-accent-surface-strong'
-            : 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover')
+            ? 'bg-accent-surface-strong'
+            : 'bg-control-fill hover:bg-control-fill-hover')
         }
         data-product-list-matched={item.photo.id}
         key={item.photo.id}
@@ -311,7 +311,7 @@ export function ProjectProductListDialog({
                 className="h-full w-full object-contain"
                 fallback={<span className="text-[11px] text-secondary">{COPY.noPreview}</span>}
                 value={item.photo.thumbnail}
-                wrapperClassName="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)]"
+                wrapperClassName="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-elevated"
               />
               <span className="block min-w-0 flex-1 leading-normal">
                 <span className="flex items-center gap-1.5">
@@ -319,7 +319,7 @@ export function ProjectProductListDialog({
                     {code}
                   </span>
                   {item.imagePosition !== undefined && item.imagePosition > 1 ? (
-                    <span className="numeric shrink-0 rounded-full bg-elevated px-2 py-0.5 text-[11px] font-medium text-secondary shadow-[inset_0_0_0_1px_var(--hairline)]">
+                    <span className="numeric shrink-0 rounded-full bg-elevated px-2 py-0.5 text-[11px] font-medium text-secondary">
                       {COPY.imageOrderBadge(item.imagePosition)}
                     </span>
                   ) : null}
@@ -358,7 +358,7 @@ export function ProjectProductListDialog({
           </p>
           <button
             aria-disabled={saving || undefined}
-            className={`${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+            className={DIALOG_CANCEL_BUTTON_CLASS}
             onClick={() => {
               if (saving) return;
               stopParse();
@@ -468,7 +468,7 @@ export function ProjectProductListDialog({
 
         {noticeMessage ? (
           <p
-            className="rounded-floating bg-control-fill px-3.5 py-2.5 text-[12px] text-secondary shadow-[inset_0_0_0_1px_var(--hairline)]"
+            className="rounded-floating bg-control-fill px-3.5 py-2.5 text-[12px] text-secondary"
             data-product-list-notice="true"
             role="status"
           >
@@ -478,7 +478,7 @@ export function ProjectProductListDialog({
 
         {report ? (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-floating bg-control-fill px-3.5 py-2.5 shadow-[inset_0_0_0_1px_var(--hairline)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-floating bg-control-fill px-3.5 py-2.5">
               <span className="min-w-0 truncate text-[12px] font-medium tabular-nums text-primary" data-product-list-summary="true">
                 {COPY.fileSummary(fileName, report.totalProducts, report.rowsCapped)}
               </span>
@@ -590,13 +590,13 @@ export function ProjectProductListDialog({
                     const isUnresolved = choice === undefined;
                     const cardToneClass =
                       choice?.kind === 'pick'
-                        ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]'
+                        ? 'bg-accent-surface-strong'
                         : choice?.kind === 'skip'
-                          ? 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)]'
-                          : 'bg-warn-surface shadow-[inset_0_0_0_1px_var(--warn-border)]';
+                          ? 'bg-control-fill'
+                          : 'bg-warn-surface';
                     return (
                       <article
-                        className={`flex flex-col gap-2.5 rounded-floating p-2.5 transition-[background-color,box-shadow] duration-150 ease-pro sm:flex-row sm:items-center ${cardToneClass}`}
+                        className={`flex flex-col gap-2.5 rounded-floating p-2.5 transition-colors duration-150 ease-pro sm:flex-row sm:items-center ${cardToneClass}`}
                         data-product-list-ambiguous={item.photo.id}
                         key={item.photo.id}
                       >
@@ -605,7 +605,7 @@ export function ProjectProductListDialog({
                             className="h-full w-full object-contain"
                             fallback={<span className="text-[11px] text-secondary">{COPY.noPreview}</span>}
                             value={item.photo.thumbnail}
-                            wrapperClassName="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)]"
+                            wrapperClassName="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-elevated"
                           />
                           <span className="min-w-0 truncate text-[12px] font-medium text-primary" title={item.photo.title}>
                             {item.photo.title}
@@ -614,7 +614,7 @@ export function ProjectProductListDialog({
                         <div className="flex min-w-0 flex-1" data-product-list-pick={item.photo.id}>
                           <Select
                             className={
-                              'min-w-0 flex-1 !bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)] hover:!bg-control-fill-hover data-[state=open]:!bg-control-fill-hover [@media(pointer:coarse)]:min-h-11'
+                              'min-w-0 flex-1 !bg-elevated hover:!bg-control-fill-hover data-[state=open]:!bg-control-fill-hover [@media(pointer:coarse)]:min-h-11'
                               + (isUnresolved ? ' !text-secondary' : '')
                             }
                             disabled={saving}
@@ -667,7 +667,7 @@ export function ProjectProductListDialog({
                 <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                   {shownUnmatched.map((photo) => (
                     <article
-                      className="flex min-w-0 items-center gap-2 rounded-floating bg-control-fill p-2 shadow-[inset_0_0_0_1px_var(--hairline)]"
+                      className="flex min-w-0 items-center gap-2 rounded-floating bg-control-fill p-2"
                       data-product-list-unmatched={photo.id}
                       key={photo.id}
                     >
@@ -675,7 +675,7 @@ export function ProjectProductListDialog({
                         className="h-full w-full object-contain"
                         fallback={<span className="text-[11px] text-secondary">{COPY.noPreview}</span>}
                         value={photo.thumbnail}
-                        wrapperClassName="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)]"
+                        wrapperClassName="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded bg-elevated"
                       />
                       <span className="min-w-0 truncate text-[11px] text-secondary" title={photo.title}>
                         {photo.title}
@@ -698,7 +698,7 @@ export function ProjectProductListDialog({
             {report.absentProducts.length > 0 ? (
               <div data-product-list-absent="true">
                 <DialogDetails summary={COPY.absentHeading(report.absentProducts.length)}>
-                  <ul className="max-h-36 space-y-1 overflow-y-auto rounded-floating bg-control-fill px-3 py-2 text-[11px] text-secondary shadow-[inset_0_0_0_1px_var(--hairline)]">
+                  <ul className="max-h-36 space-y-1 overflow-y-auto rounded-floating bg-control-fill px-3 py-2 text-[11px] text-secondary">
                     {report.absentProducts.slice(0, ABSENT_LIST_CAP).map((candidate) => (
                       <li className="truncate" key={candidate.key}>
                         {formatCandidateOptionLabel(candidate)}
@@ -728,7 +728,7 @@ export interface ProjectProductListSavedNoticeProps {
 export function ProjectProductListSavedNotice({ count, busy, onUndo, onUndoFocusLost, onDismiss }: ProjectProductListSavedNoticeProps) {
   return (
     <div
-      className="mt-2 flex flex-wrap items-center gap-2 rounded-floating bg-panel-raised px-3.5 py-2 text-[12px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)]"
+      className="mt-2 flex flex-wrap items-center gap-2 rounded-floating bg-panel-raised px-3.5 py-2 text-[12px] text-primary"
       data-product-list-notice="true"
       role="status"
     >
@@ -740,7 +740,7 @@ export function ProjectProductListSavedNotice({ count, busy, onUndo, onUndoFocus
       ) : null}
       <button
         aria-disabled={busy || undefined}
-        className={`${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:active:scale-100`}
+        className={DIALOG_CANCEL_BUTTON_CLASS}
         onClick={() => { if (!busy) onDismiss(); }}
         type="button"
       >

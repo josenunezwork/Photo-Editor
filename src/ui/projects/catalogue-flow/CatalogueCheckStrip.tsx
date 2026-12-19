@@ -31,7 +31,7 @@ import { catalogueCheckGroupMembers, useCatalogueCheckQueue, type CatalogueCheck
 const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.get().phase === 'connected';
 /** How long "All checked" stays for an Undo before the strip goes. */
 const END_STATE_MS = 10_000;
-const KBD = 'inline-flex h-5 min-w-5 items-center justify-center rounded border border-control bg-input px-1 font-sans text-[11px] font-medium text-primary';
+const KBD = 'inline-flex h-5 min-w-5 items-center justify-center rounded bg-control-fill px-1 font-sans text-[11px] font-medium text-primary';
 /** Tall enough to judge a product photo, short enough that the grid's first row stays on a 720 px screen. */
 const PICTURE = 'h-[clamp(150px,25vh,250px)] w-[clamp(150px,25vh,250px)] shrink-0';
 const keyLabel = (action: Exclude<CatalogueCheckKeyAction, CatalogueCheckGroupAction>) => CATALOGUE_CHECK_KEYS[action][0]!.toUpperCase();

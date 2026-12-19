@@ -24,8 +24,8 @@ export interface EffectColorReviewProps {
   readonly dispatch: (owner: EffectColorReviewOwner, candidate: string) => EffectColorApplyResult;
 }
 
-const INPUT = 'focus-ring block h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 font-mono text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover disabled:opacity-50 [@media(pointer:coarse)]:h-11';
-const CHOICE = 'focus-ring flex min-h-10 min-w-0 items-center gap-2.5 rounded bg-control-fill px-2.5 py-1.5 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:opacity-50';
+const INPUT = 'focus-ring block h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 font-mono text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover disabled:cursor-default disabled:text-muted disabled:hover:bg-control-fill [@media(pointer:coarse)]:h-11';
+const CHOICE = 'btn btn-quiet focus-ring mo-press flex min-h-10 min-w-0 items-center gap-2.5 rounded bg-control-fill px-2.5 py-1.5 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover';
 const GROUPS = ['working', 'saved', 'captured'] as const;
 
 /** Keep the text field native and uncontrolled so ordinary typing and text Undo never replace its DOM owner. */

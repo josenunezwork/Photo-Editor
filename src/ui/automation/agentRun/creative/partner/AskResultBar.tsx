@@ -75,8 +75,8 @@ export function askResultBarReply(name: string, overflow: boolean): string {
  * with `mo-press` (0.97, 90 ms); reduced motion keeps the colour change only. Busy and refused controls are
  * `aria-disabled`, never natively disabled: a disabled button drops focus to the page, so its reason is read by nobody.
  */
-const BAR_BUTTON_BASE = 'focus-ring mo-press inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
-export const ASK_RESULT_BAR_GHOST_CLASS = `${BAR_BUTTON_BASE} text-secondary hover:bg-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary`;
+const BAR_BUTTON_BASE = 'focus-ring mo-press inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+export const ASK_RESULT_BAR_GHOST_CLASS = `btn btn-ghost ${BAR_BUTTON_BASE} text-secondary hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary`;
 /** Keep also lifts 1 px under the pointer, as Send does, and clips the ready sheen that crosses it. */
 export const ASK_RESULT_BAR_KEEP_CLASS = `btn btn-solid ${BAR_BUTTON_BASE} ask-focus-ring relative min-w-16 overflow-hidden bg-ask-action px-3 text-on-ask-action hover:bg-ask-action-hover motion-safe:[&:not([aria-disabled=true])]:hover:-translate-y-px`;
 
@@ -359,7 +359,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
       aria-label={PARTS_COPY.removePart(part.name)} title={PARTS_COPY.removePart(part.name)}
       aria-disabled={removeDisabled || undefined}
       onClick={() => { if (!removeDisabled) part.onRemove?.(); }}
-      className="focus-ring inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-secondary opacity-70 hover:bg-hover hover:text-primary hover:opacity-100 focus-visible:opacity-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent">
+      className="btn btn-ghost focus-ring inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary">
       <svg aria-hidden="true" focusable="false" width={10} height={10} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
         <path d={ASK_BARE_CROSS_PATH} />
       </svg>

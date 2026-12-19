@@ -16,7 +16,7 @@ export function ContextRecordCard({ record, included, consumed, selection, onIns
   const inclusionActionId = `${instanceId}-inclusion`;
   const deleteActionId = `${instanceId}-delete`;
   const directionDeletionId = `${instanceId}-direction-deletion`;
-  return <article aria-label={COPY.record(title)} className="space-y-2 rounded border border-border bg-panel p-3">
+  return <article aria-label={COPY.record(title)} className="space-y-2 rounded bg-panel-raised p-3">
     <h3 id={titleId} className="break-words text-[12px] font-medium text-primary">{title}</h3>
     <p className="text-[12px] text-secondary">{COPY.saved} · {COPY.savedAt(record.savedAtLabel)}</p>
     <div className="text-[12px] text-secondary"><p>{included ? COPY.included : COPY.notIncluded}</p><p>{consumed ? COPY.consumed : COPY.notConsumed}</p></div>
@@ -29,7 +29,7 @@ export function ContextRecordCard({ record, included, consumed, selection, onIns
     {payload.kind === 'unresolved-choice' && <p className="text-[12px] text-secondary">{payload.status === 'resolved' ? COPY.resolved : COPY.unresolved}</p>}
     {payload.reference && <>
       {record.referenceLabel && <p className="break-words text-[12px] text-secondary">{COPY.reference(record.referenceLabel)}</p>}
-      {record.previewUrl ? <img src={record.previewUrl} alt={record.referenceLabel ?? COPY.kind[payload.kind]} className="max-h-36 max-w-full rounded object-contain" />
+      {record.previewUrl ? <img src={record.previewUrl} alt={record.referenceLabel ?? COPY.kind[payload.kind]} className="max-h-36 max-w-full rounded-[6px] bg-input object-contain" />
         : <p className="text-[12px] text-secondary">{COPY.previewUnavailable}</p>}
     </>}
     {record.disposition}

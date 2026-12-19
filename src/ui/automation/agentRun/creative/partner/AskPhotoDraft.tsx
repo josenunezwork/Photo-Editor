@@ -170,7 +170,7 @@ function AskSeamLoupe({ spotlight, holding, handleRef }: { spotlight: AskSpotlig
     {/* `hidden` alone loses to the `grid` utility, which left the closed loupe showing; the class hides it too. */}
     <div id={id} hidden={!presence.mounted} role="region" aria-label={ASK_COPY.seamLoupeRegion} data-ask-seam-loupe="true"
       aria-hidden={presence.leaving || undefined}
-      className={`absolute bottom-full left-3 z-[12] mb-2 origin-bottom-left ${open ? 'grid animate-pop-in' : presence.leaving ? 'pointer-events-none grid animate-pop-out' : 'hidden'} max-w-[calc(100vw-2rem)] gap-1.5 rounded border border-border bg-panel-raised p-2 shadow-xl`}
+      className={`absolute bottom-full left-3 z-[12] mb-2 origin-bottom-left ${open ? 'grid animate-pop-in' : presence.leaving ? 'pointer-events-none grid animate-pop-out' : 'hidden'} max-w-[calc(100vw-2rem)] gap-1.5 rounded-floating border border-border bg-panel-raised p-2 shadow-xl`}
       onKeyDown={event => {
         event.stopPropagation();
         if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
@@ -186,16 +186,16 @@ function AskSeamLoupe({ spotlight, holding, handleRef }: { spotlight: AskSpotlig
       }}>
       {result ? <>
         <div className="flex items-center justify-between gap-2">
-          <div role="group" aria-label={ASK_COPY.seamLoupeRegion} className="inline-flex items-center gap-1">
+          <div role="group" aria-label={ASK_COPY.seamLoupeRegion} className="inline-flex items-center gap-0.5 rounded bg-control-fill p-0.5">
             <button type="button" data-ask-seam-loupe-mode="before" aria-pressed={showBefore}
-              className={`focus-ring rounded px-2 py-0.5 text-[11px] leading-4 ${showBefore ? 'border border-ask bg-ask-muted font-medium text-primary' : 'border border-border bg-panel text-secondary hover:text-primary'}`}
+              className={`focus-ring rounded-[6px] px-2 h-6 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro ${showBefore ? 'bg-elevated text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]' : 'text-secondary hover:bg-button-fill hover:text-primary'}`}
               onClick={() => setView('before')}>{ASK_COPY.seamLoupeBeforeTab}</button>
             <button type="button" data-ask-seam-loupe-mode="after" aria-pressed={!showBefore}
-              className={`focus-ring rounded px-2 py-0.5 text-[11px] leading-4 ${!showBefore ? 'border border-ask bg-ask-muted font-medium text-primary' : 'border border-border bg-panel text-secondary hover:text-primary'}`}
+              className={`focus-ring rounded-[6px] px-2 h-6 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro ${!showBefore ? 'bg-elevated text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]' : 'text-secondary hover:bg-button-fill hover:text-primary'}`}
               onClick={() => setView('after')}>{ASK_COPY.seamLoupeAfterTab}</button>
           </div>
           <button type="button" aria-label={ASK_COPY.seamLoupeClose}
-            className="focus-ring rounded px-1.5 py-0.5 text-[11px] leading-4 text-secondary hover:text-primary"
+            className="btn btn-ghost focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
             onClick={() => { setOpen(false); toggleRef.current?.focus(); }}>×</button>
         </div>
         <img src={showBefore ? result.beforeUrl : result.afterUrl} alt={showBefore ? ASK_COPY.seamLoupeBefore : ASK_COPY.seamLoupeAfter}

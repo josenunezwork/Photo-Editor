@@ -118,7 +118,7 @@ export function RecentFilesDialog({
       {entries.length > 0 ? (
         <button
           aria-disabled={busy}
-          className={`focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto shrink-0 whitespace-nowrap rounded px-2 text-[12px] font-medium text-danger transition-colors duration-150 ease-pro hover:bg-danger-surface hover:underline aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:no-underline`}
+          className={`focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto shrink-0 whitespace-nowrap rounded px-2 text-[12px] font-medium text-danger transition-colors duration-150 ease-pro hover:bg-danger-surface hover:underline aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:hover:no-underline`}
           onClick={() => {
             if (reopenWorkflow.isPending()) return;
             // Only asks: the caller may confirm first, and a cancelled
@@ -139,7 +139,7 @@ export function RecentFilesDialog({
       </button>
       <button
         aria-disabled={busy}
-        className={`${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100`}
+        className={`${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100`}
         onClick={reopenWorkflow.pickAgain}
         ref={openActionRef}
         type="button"
@@ -239,7 +239,7 @@ export function RecentFilesDialog({
                   <button
                     aria-disabled={busy}
                     aria-label={canReopen ? reopenMeta.ariaLabel : pickMeta.ariaLabel}
-                    className="group focus-ring focus-visible:-outline-offset-2 flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-14"
+                    className="group focus-ring focus-visible:-outline-offset-2 flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:bg-control-fill-hover aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:active:bg-transparent [@media(pointer:coarse)]:min-h-14"
                     data-recent-action={canReopen ? 'reopen' : 'pick'}
                     onClick={activateRow}
                     type="button"
@@ -300,7 +300,7 @@ export function RecentFilesDialog({
                         {busy ? <p className="text-secondary">{recentFileReopenCopy.pendingLifetime}</p> : (
                           <button
                             aria-label={recentFilePickAgainLabel(entry.name)}
-                            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center gap-1.5 rounded bg-elevated px-3 text-[12px] font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-150 ease-pro hover:bg-control-fill-hover`}
+                            className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center gap-1.5 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`}
                             data-recent-action="pick-again"
                             onClick={reopenWorkflow.pickAgain}
                             type="button"
@@ -334,7 +334,7 @@ function RecentFilesEmptyStateView({
       action={
         state.actionLabel ? (
           <button
-            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover`}
+            className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`}
             onClick={onAction}
             type="button"
           >

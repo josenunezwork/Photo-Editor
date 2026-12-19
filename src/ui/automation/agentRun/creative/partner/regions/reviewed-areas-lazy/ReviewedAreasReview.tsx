@@ -12,6 +12,8 @@ interface Selection {
   readonly total: number;
 }
 
+const TOGGLE_CLASS = 'btn focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-transparent px-3 text-[12px] font-medium leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary aria-pressed:hover:bg-accent-surface-strong [@media(prefers-contrast:more)]:aria-pressed:border-control';
+
 /** Selection inspects only. Scope changes require the separate Use gesture. */
 export function ReviewedAreasReview({ snapshot, retired, onInspect, canUse, onUse }: ReviewedAreasReviewProps) {
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -41,7 +43,7 @@ export function ReviewedAreasReview({ snapshot, retired, onInspect, canUse, onUs
     <p className="text-secondary">{snapshot.regions.length ? COPY.meaning : COPY.empty}</p>
     <div className="grid gap-2" role="group" aria-label={COPY.title}>
       {snapshot.regions.map((area, index) => <div key={area.acceptanceId} className="grid min-w-0 gap-1">
-        <button type="button" className={`${ASK_CONTROL_CLASS} aria-disabled:opacity-50`} aria-disabled={retired}
+        <button type="button" className={TOGGLE_CLASS} aria-disabled={retired}
           aria-pressed={selected?.acceptanceId === area.acceptanceId} onClick={() => inspect(area.acceptanceId)}>{COPY.area(index)}
           {snapshot.scope.kind === 'region' && snapshot.scope.regionId === area.regionId ? ` — ${COPY.active}` : ''}</button>
         <span className="break-all text-[11px] text-secondary">{area.regionId}</span>
@@ -49,7 +51,7 @@ export function ReviewedAreasReview({ snapshot, retired, onInspect, canUse, onUs
       </div>)}
     </div>
     <canvas ref={canvas} width={0} height={0} role="img" aria-label={COPY.preview}
-      hidden={!region || selected?.preview !== 'ready' || retired} className="h-auto max-w-full border border-border" />
+      hidden={!region || selected?.preview !== 'ready' || retired} className="h-auto max-w-full rounded-[6px] bg-input" />
     {region && selected ? <div className="grid min-w-0 gap-2">
       <p className="text-secondary">{COPY[region.polarity]}</p>
       <p className="text-secondary">{selected.preview === 'ready' ? COPY.previewMeaning
@@ -62,7 +64,7 @@ export function ReviewedAreasReview({ snapshot, retired, onInspect, canUse, onUs
         <dt>{COPY.source}</dt><dd>{region.source.revision} · {dimensionText(region.width, region.height)}</dd>
         <dt>{COPY.reference}</dt><dd>{region.referenceBranchId}</dd>
       </dl>
-      <button type="button" className={`${ASK_CONTROL_CLASS} aria-disabled:opacity-50`} aria-disabled={retired || !canUse(region.acceptanceId)}
+      <button type="button" className={ASK_CONTROL_CLASS} aria-disabled={retired || !canUse(region.acceptanceId)}
         onClick={() => { if (!retired && canUse(region.acceptanceId)) onUse(region.acceptanceId); }}>{COPY.use}</button>
     </div> : snapshot.regions.length ? <p className="text-secondary">{COPY.inspect}</p> : null}
   </div>;

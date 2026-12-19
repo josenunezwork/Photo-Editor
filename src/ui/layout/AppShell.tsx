@@ -2223,7 +2223,7 @@ function NarrowPanelDockSheet({
               <span id="narrow-panel-dock-title">{title}</span>
             </h2>
             <p
-              className="truncate text-[9px] text-muted"
+              className="truncate text-[11px] text-muted"
               id="narrow-panel-dock-detail"
             >
               {detail}

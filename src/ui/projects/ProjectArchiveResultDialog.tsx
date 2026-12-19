@@ -86,7 +86,7 @@ export function ProjectArchiveResultDialog({
       {included.length > 0 ? (
         <section className="mt-3" aria-label={COPY.addedPhotos}>
           <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Added</p>
-          <ul className="max-h-32 space-y-1.5 overflow-y-auto rounded border border-border bg-panel p-2">
+          <ul className="max-h-32 space-y-1.5 overflow-y-auto rounded-floating bg-panel p-2">
             {included.map((item, index) => (
               <li className="rounded bg-input px-2.5 py-2 text-[12px] leading-4" key={`${item.title}-${item.reason}-${index.toString()}`}>
                 <p className="truncate font-medium text-primary">{item.title}</p>
@@ -99,7 +99,7 @@ export function ProjectArchiveResultDialog({
       {shownExcluded.length > 0 ? (
         <section className="mt-3" aria-label={COPY.skippedPhotos}>
           <p className={`${DIALOG_SECTION_LABEL_CLASS} mb-1 flex items-center gap-1.5`}><TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 text-warn" />Skipped</p>
-          <ul className="max-h-40 space-y-1.5 overflow-y-auto rounded border border-border bg-panel p-2">
+          <ul className="max-h-40 space-y-1.5 overflow-y-auto rounded-floating bg-panel p-2">
           {shownExcluded.map((item, index) => (
             <li className="rounded bg-input px-2.5 py-2 text-[12px] leading-4" key={`${item.title}-${item.reason}-${index.toString()}`}>
               <p className="truncate font-medium text-primary">{item.title}</p>

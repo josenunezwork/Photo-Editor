@@ -38,7 +38,7 @@ interface OrderedDestinationRow {
 const DEPTH_PADDING_CLASS = ['pl-2.5', 'pl-7', 'pl-11', 'pl-14', 'pl-[72px]'] as const;
 
 const SUBMIT_DISABLED_REASON_CLASS =
-  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+  'aria-disabled:hover:ring-0';
 
 const MOVE_ICON_PROPS = { 'aria-hidden': true, fill: 'none', height: 16, stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: 1.75, viewBox: '0 0 24 24', width: 16 } as const;
 
@@ -296,7 +296,7 @@ export function LayerMoveDialog({ owner, onClose, onMove }: LayerMoveDialogProps
           </div>
           <div
             aria-labelledby={destinationsLabelId}
-            className="flex max-h-60 flex-col gap-0.5 overflow-y-auto rounded-floating bg-control-fill p-1 shadow-[inset_0_0_0_1px_var(--hairline)]"
+            className="flex max-h-60 flex-col gap-0.5 overflow-y-auto rounded-floating bg-control-fill p-1"
             data-layer-move-destinations="true"
             role="radiogroup"
           >
@@ -317,7 +317,7 @@ export function LayerMoveDialog({ owner, onClose, onMove }: LayerMoveDialogProps
                     'focus-ring-within !flex w-full rounded pr-2.5 transition-colors duration-150 ease-pro ' +
                     DEPTH_PADDING_CLASS[indentIndex] + ' ' +
                     (isSelected
-                      ? 'bg-accent-surface shadow-[inset_0_0_0_1px_var(--accent)]'
+                      ? 'bg-accent-surface'
                       : disabledReason
                         ? ''
                         : 'hover:bg-control-fill-hover')

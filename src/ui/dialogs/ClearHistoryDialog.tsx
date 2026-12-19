@@ -94,7 +94,7 @@ export function ClearHistoryDialog({ workflow }: ClearHistoryDialogProps) {
               <p className="mt-2 text-[11px] leading-4 text-secondary">{HISTORY_CLEAR_COPY.accounting}</p>
               <div aria-atomic="true" aria-live="polite" className="mt-3" role="status">
                 {notice ? (
-                  <p className="rounded border border-warn-border bg-warn-surface px-3 py-2 text-[12px] leading-5 text-primary">{notice}</p>
+                  <p className="rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-5 text-primary">{notice}</p>
                 ) : null}
               </div>
             </div>

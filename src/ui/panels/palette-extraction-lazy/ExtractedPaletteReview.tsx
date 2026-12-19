@@ -6,7 +6,7 @@ import { EXTRACTED_PALETTE_REVIEW_COPY as COPY } from './extractedPaletteCopy';
 
 export { allExtractedColorsMask, buildExtractedPaletteReview, detachedImagePalette } from './extractedPaletteModel';
 
-const LINK = DIALOG_CANCEL_BUTTON_CLASS + ' !min-h-0 px-1.5 py-0.5 text-[11px] aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
+const LINK = DIALOG_CANCEL_BUTTON_CLASS + ' !min-h-7 px-2 text-[12px]';
 
 /** The Saved palette as a strip of swatches, in order; new colors carry a dot, each swatch names its place and HEX. */
 function SwatchStrip({ colors, label, marked, tone }: { colors: readonly string[]; label: string; marked?: ReadonlySet<string>; tone?: 'danger' }) {
@@ -50,7 +50,7 @@ export function ExtractedPaletteReview({ review, editable, onSelection }: {
         {review.capture.colors.map((color, index) => {
           const checked = (review.selectedMask & (1 << index)) !== 0;
           return <label className={'focus-ring-within relative flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-floating p-1.5 transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] '
-            + (checked ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]' : 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover')}
+            + (checked ? 'bg-accent-surface' : 'bg-control-fill hover:bg-control-fill-hover')}
             data-extracted-color={checked ? 'kept' : 'skipped'} key={index}>
             <input aria-label={COPY.select(color, index)} checked={checked} className="sr-only"
               onChange={() => { if (editable) onSelection(review.selectedMask ^ (1 << index)); }} type="checkbox" />

@@ -123,7 +123,7 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
         <button type="button" data-ask-job-row={row.id} data-ask-job-action={row.action} data-ask-job-hero={row.hero ? 'true' : undefined}
           aria-expanded={isLooks ? looksOpen : undefined} aria-controls={isLooks && looksOpen ? stripId : undefined}
           title={row.paid && row.action !== 'open-setup' ? ASK_JOB_LIST_COPY.usesPaid : undefined}
-          className={`focus-ring ask-focus-ring group flex w-full min-w-0 items-center gap-2 rounded px-1 text-left transition-colors duration-150 hover:bg-hover ${row.hero ? 'h-[104px]' : 'h-[52px]'}`}
+          className={`focus-ring ask-focus-ring group flex w-full min-w-0 items-center gap-2 rounded px-2 text-left transition-colors duration-150 ease-pro hover:bg-button-fill ${row.hero ? 'h-[104px]' : 'h-[52px]'}`}
           onFocus={() => { if (row.previews) onPreview?.(row); }}
           onBlur={() => onPreview?.(null)}
           onPointerEnter={event => { if (event.pointerType !== 'touch' && row.previews) onPreview?.(row); }}
@@ -133,7 +133,7 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
           <span className={`min-w-0 flex-1 truncate text-primary ${row.hero ? 'text-[15px] font-medium leading-5' : 'text-[13px] leading-5'}`}>{row.name}</span>
           {row.tag ? row.action === 'open-setup'
             ? <span data-ask-job-tag="engine" className="shrink-0 text-[11px] leading-4 text-secondary">{row.tag}</span>
-            : <span data-ask-job-tag="paid" data-ask-starter-paid="true" className="shrink-0 rounded-full border border-border px-1.5 text-[10px] leading-4 text-secondary">{row.tag}</span> : null}
+            : <span data-ask-job-tag="paid" data-ask-starter-paid="true" className="shrink-0 rounded-full bg-button-fill px-2 text-[11px] leading-4 text-primary">{row.tag}</span> : null}
           {isLooks ? <ChevronRight aria-hidden="true" size={14} strokeWidth={1.5} absoluteStrokeWidth
             className={`shrink-0 text-secondary transition-transform duration-150 ease-pro motion-reduce:transition-none ${looksOpen ? 'rotate-90' : ''}`} /> : null}
         </button>

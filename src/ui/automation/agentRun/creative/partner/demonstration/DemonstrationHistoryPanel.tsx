@@ -95,7 +95,7 @@ export function DemonstrationHistoryPanel({ controller, onDirectionReady, foregr
   const disabled = !foreground || view.working || recoveryLocked;
   if (!view.open) return <button ref={launcher} type="button" className={ASK_MENU_ROW_CLASS} disabled={!foreground}
     onClick={() => { if (ownership.current()) controller.open(); }}>{COPY.open}</button>;
-  return <section ref={panel} tabIndex={-1} aria-labelledby={`${id}-title`} className="focus-ring grid min-w-0 gap-3 rounded border border-border p-3" data-demonstration-history="true"
+  return <section ref={panel} tabIndex={-1} aria-labelledby={`${id}-title`} className="focus-ring grid min-w-0 gap-3 rounded bg-panel-raised p-3" data-demonstration-history="true"
     onCompositionStartCapture={() => { composing.current = true; }} onCompositionEndCapture={() => { composing.current = false; }}
     onBlurCapture={event => { if (event.relatedTarget && event.relatedTarget !== focus.current?.origin.deref()) retireFocus(); }}>
     <h3 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.historyTitle}</h3>
@@ -135,7 +135,7 @@ export function DemonstrationHistoryPanel({ controller, onDirectionReady, foregr
       }}>{COPY.stop}</button></div>
       : historyRefusal && showHistoryRefusal ? <p role="status" className="text-[12px] text-secondary">{FOLLOW_THIS_EDIT_FAILURE_COPY(historyRefusal)}</p> : null}
     {showRecheck ? <div role="group" tabIndex={-1} data-demonstration-recovery="true"
-      aria-labelledby={`${id}-recovery`} className="focus-ring grid gap-2 rounded border border-border bg-panel-raised p-3">
+      aria-labelledby={`${id}-recovery`} className="focus-ring grid gap-2 rounded-[6px] bg-panel p-3">
       <p id={`${id}-recovery`} className="text-[12px] font-medium text-primary">{COPY.selectedSteps(view.recovery!.count)}</p>
       <p role="status" className="text-[12px] leading-5 text-secondary">{view.working ? COPY.waitingForCheck : COPY.recheckDescription}</p>
       <button type="button" className={control} disabled={disabled || !view.recovery?.canRecheck}

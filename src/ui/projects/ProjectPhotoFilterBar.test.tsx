@@ -125,8 +125,8 @@ describe('compact photo filters', () => {
       source: { kind: 'snapshot', tileDocumentId: 't-1', fidelity: 'editable' },
     };
     const { container, unmount } = render(<Filters docs={[snapshotOnly]} />);
-    expect(screen.getByRole('textbox', { name: COPY.titleLabel }).className).toContain('border-control');
-    expect(screen.getByRole('textbox', { name: COPY.titleLabel }).className).toContain('bg-input');
+    expect(screen.getByRole('textbox', { name: COPY.titleLabel }).className).toContain('bg-control-fill');
+    expect(screen.getByRole('textbox', { name: COPY.titleLabel }).className).not.toContain('border-control');
     fireEvent.click(screen.getByRole('button', { name: COPY.filters }));
     fireEvent.click(screen.getByRole('button', { name: COPY.moreFilters }));
     expect(container.querySelector('[data-project-source-filters]')).toBeNull();

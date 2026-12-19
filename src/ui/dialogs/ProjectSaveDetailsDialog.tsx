@@ -113,8 +113,8 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
   />;
 
   // One filled primary; the copy action is a footer link on the left. Close is the header × (and Escape).
-  const linkButtonClass = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto rounded px-2 text-[12px] font-medium text-primary underline underline-offset-2 transition-colors duration-150 ease-pro hover:decoration-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:no-underline`;
-  const primaryButtonClass = `${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100`;
+  const linkButtonClass = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto rounded px-2 text-[12px] font-medium text-primary underline underline-offset-2 transition-colors duration-150 ease-pro hover:decoration-2 aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:no-underline`;
+  const primaryButtonClass = `${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100`;
   if (collectionStatus) {
     const projectName = projectSavePresentationText(collectionStatus.projectName, 256);
     const savingProject = collectionStatus.state === 'saving';
@@ -215,7 +215,7 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
           {shortened ? <p>{COPY.abbreviated}</p> : null}
         </div>
       </DialogDetails>
-      {repeatNeedsReview && attempt ? <div id={reviewBoxId} className="space-y-2 rounded border border-warn-border bg-warn-surface p-3">
+      {repeatNeedsReview && attempt ? <div id={reviewBoxId} className="space-y-2 rounded-floating bg-warn-surface p-3">
         <p>{attempt.outcome?.delivery === 'on-disk' ? COPY.repeatDisk
           : attempt.outcome ? COPY.repeatDownload : COPY.missingReceipt}</p>
         <label className="flex items-start gap-2">
@@ -227,7 +227,7 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
       {/* A consequence only where it is one: Save Project As switches Save away
           from an opened file. With a download destination nothing switches. */}
       {destination?.kind === 'opened-file' ? <p className="text-secondary">{COPY.copyRecovery}</p> : null}
-      {requestError ? <p role="alert" className="break-words rounded border border-danger bg-danger-surface p-3">{requestError}</p> : null}
+      {requestError ? <p role="alert" className="break-words rounded-floating bg-danger-surface p-3">{requestError}</p> : null}
       <div className={`${DIALOG_FOOTER_CLASS} flex-wrap items-center`}>
         <button type="button" className={linkButtonClass} aria-disabled={pending} onClick={() => { void openSaveAs(); }}>{COPY.saveAs}</button>
         <button type="button" className={primaryButtonClass} aria-disabled={!canSave} onClick={() => { void save(); }}

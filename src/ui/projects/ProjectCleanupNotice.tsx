@@ -10,7 +10,7 @@ export function ProjectCleanupNotice() {
   if (pending.length === 0) return null;
   const busy = status === 'retrying';
   return (
-    <section aria-label={PROJECT_CLEANUP_COPY.label} className="shrink-0 rounded border border-border bg-panel-raised p-3 text-[12px] text-primary">
+    <section aria-label={PROJECT_CLEANUP_COPY.label} className="shrink-0 rounded-floating bg-panel-raised p-3 text-[12px] text-primary">
       <div aria-live="polite" role="status">
         <p>{pending.some((entry) => entry.projectId === null)
           ? PROJECT_CLEANUP_COPY.unreadable

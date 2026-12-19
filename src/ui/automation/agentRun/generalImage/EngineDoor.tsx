@@ -211,14 +211,14 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
       : action.kind === 'open-page'
         ? <a className={`${ASK_PRIMARY_CLASS} w-fit`} href={action.href} data-engine-host-mismatch="true">{action.label}</a>
         : action.kind === 'done' && !onDone ? null
-          : <button type="button" className={`${ASK_PRIMARY_CLASS} w-fit gap-1.5 aria-disabled:opacity-60`} data-engine-door-action={action.kind}
+          : <button type="button" className={`${ASK_PRIMARY_CLASS} w-fit`} data-engine-door-action={action.kind}
             aria-disabled={action.busy || (action.kind === 'reconnect' && reconnect?.disabled) || undefined}
             onClick={event => run(action, event)}>{action.busy ? <BusyMark size={14} /> : null}{confirming ? DESKTOP_ENGINE_COPY.restartConfirm : action.label}</button>;
   const setupLines = desktopEngine && !view.on ? desktopSetupLines(desktopEngine) : null;
   const pairingAddress = view.on ? generalImageSessionAddress() : null;
-  const dismissButton = onDismiss ? <Tooltip content={ENGINE_CONNECTION_COPY.dismissAriaLabel} side="top"><button type="button" className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary"
+  const dismissButton = onDismiss ? <Tooltip content={ENGINE_CONNECTION_COPY.dismissAriaLabel} side="top"><button type="button" className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
     aria-label={ENGINE_CONNECTION_COPY.dismissAriaLabel} onClick={onDismiss}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></Tooltip> : null;
-  const quiet = 'focus-ring w-fit rounded text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline';
+  const quiet = 'focus-ring w-fit rounded text-[12px] text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline';
 
   return <div data-engine-door={view.state} data-engine-connection={view.state} className="grid min-w-0 gap-2 text-[11px] leading-4 text-secondary">
     <div className="flex min-w-0 items-center justify-between gap-2">
@@ -238,7 +238,7 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
       <span aria-hidden="true" className="inline-flex h-4 w-4 shrink-0 items-center justify-center"><EngineSignal tone="checking" live={false} /></span>{COPY.waiting}
     </p> : null}
     {!view.on && address ? <details data-engine-door-address="true" data-general-image-address="true" open={addressOpen || undefined} className="min-w-0">
-      <summary className="focus-ring inline-flex w-fit cursor-pointer rounded text-[11px] text-secondary">{addressLabel}</summary>
+      <summary className="focus-ring inline-flex w-fit cursor-pointer rounded text-[12px] text-secondary transition-colors duration-150 ease-pro hover:text-primary">{addressLabel}</summary>
       <div className="mt-2">{address}</div>
     </details> : null}
     {view.on ? <div className="grid gap-1" data-engine-door-links="true">

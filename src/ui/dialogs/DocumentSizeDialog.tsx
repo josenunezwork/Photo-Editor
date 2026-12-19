@@ -140,8 +140,8 @@ export function DocumentSizeDialog({
                   className={[
                     'focus-ring relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98]',
                     active
-                      ? 'bg-accent-surface [&:not(:focus-visible)]:shadow-[inset_0_0_0_1.5px_var(--accent)]'
-                      : 'bg-control-fill hover:bg-control-fill-hover [&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--hairline)]',
+                      ? 'bg-accent-surface'
+                      : 'bg-control-fill hover:bg-control-fill-hover',
                   ].join(' ')}
                   key={preset.label}
                   onClick={() => {

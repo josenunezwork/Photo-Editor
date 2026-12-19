@@ -260,7 +260,7 @@ function writeTaskDetailsOpen(open: boolean): void {
 
 const NO_PAID_ROUTES: GeneralImagePaidTurnRoutes = Object.freeze({});
 /** A button that is busy stays focusable (aria-disabled) and refuses the press in its handler, so focus never drops to the page. */
-const BUSY_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+const BUSY_CLASS = 'aria-disabled:cursor-default';
 
 export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDeclined, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onOpenEngineDoor, onRepeatInProject, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion, countRememberedEdits, clearProjectRememberedEdits, paidRoutes = NO_PAID_ROUTES }: GeneralImageTaskPanelProps) {
   const servedContinueGoal = useRef<number | null>(null);
@@ -2308,7 +2308,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       {view?.assignmentId && allowImageServices && imageService && state.controller?.setAssignmentAllowance ? (
         <form
           data-general-image-assignment-allowance="true"
-          className="flex flex-wrap items-end gap-2 rounded border border-border bg-panel-raised p-2"
+          className="flex flex-wrap items-end gap-2 rounded bg-panel-raised p-3"
           onSubmit={event => {
             event.preventDefault();
             const parsed = Number(assignmentAllowanceInput ?? String((effectiveAllowance ?? maxCostMicros) / 1_000_000));
@@ -2324,7 +2324,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             {COPY.updateAllowanceLabel}
             <input
               id={`${id}-assignment-allowance`}
-              className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary"
+              className="control-field focus-ring h-7 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
               type="number"
               min={imageService ? String(imageService.maxCostMicrosPerCall / 1_000_000) : '0'}
               max="100"
@@ -2333,7 +2333,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               onChange={event => setAssignmentAllowanceInput(event.target.value)}
             />
           </label>
-          <button type="submit" className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`} disabled={!!view.transitionPending}>
+          <button type="submit" className={`${ASK_CONTROL_CLASS} shrink-0`} disabled={!!view.transitionPending}>
             {COPY.updateAllowanceAction}
           </button>
         </form>
@@ -2370,7 +2370,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     if (resultPhase && selected?.reviewRevision === view.intentRevision) for (const note of verificationNotes) checkLines.push(<p data-general-image-verification-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>);
   }
   if (dismissed) return null;
-  if (discardPending) return <section className="flex shrink-0 items-center gap-2 rounded border border-border bg-panel px-3 py-2 text-[12px] text-secondary"
+  if (discardPending) return <section className="flex shrink-0 items-center gap-2 rounded bg-panel-raised px-3 py-2 text-[12px] text-secondary"
     aria-label={COPY.discardedPending} data-general-image-discard-pending="true">
     <span role="status">{COPY.discardedPending}</span>
     <span aria-hidden="true">·</span>
@@ -2378,7 +2378,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     {discardedOnPhoto ? <GeneralImageCanvasSettled kind="discarded" onBringBack={undoDiscard} /> : null}
   </section>;
   return (
-    <section ref={setPanelElement} className={inThread ? 'flex min-h-0 min-w-0 flex-col rounded border border-border bg-panel' : 'flex h-full min-h-0 flex-col rounded border border-border bg-panel'}
+    <section ref={setPanelElement} className={inThread ? 'flex min-h-0 min-w-0 flex-col rounded bg-panel' : 'flex h-full min-h-0 flex-col rounded bg-panel'}
       aria-labelledby={`${id}-title`} data-general-image-task="true"
       data-general-image-phase={view?.phase ?? 'idle'}
       data-general-image-hold={view?.phase === 'held' ? 'held' : view?.holdRequested ? 'requested' : 'none'}
@@ -2409,7 +2409,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           {settingUp && defaultImageServices && state.worker && !imageService && !state.worker.imageProviderRefusal && !expressNotice && !sourceSeed && !localFrameCapture && !localUpscaleGoal
             ? <p role="status" className="text-[12px] leading-5 text-secondary">{SETUP_COPY.imageServiceUnavailable}</p> : null}
           {settingUp && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{revisionHandoff ? REVISION_COPY.ready : individualSource ? INDIVIDUAL_COPY.ready : LEARNING_COPY.ready}</p> : null}
-          {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded border border-border bg-panel-raised p-2"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
+          {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded bg-panel-raised p-3"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
           {(launching || expressActive) && !view?.taskId ? <>
             <p role="status" data-general-image-preparing="true" className="sr-only">{GENERAL_IMAGE_STATUS_COPY.planning}</p>
             {inThread ? null : <GeneralImageRequestQuote goal={stripAskPointerNoteV1(goal)} planned={null} area={null} />}
@@ -2639,7 +2639,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                       role="group"
                       aria-label={RESULT_COPY.draftVersionGroup}
                       data-general-image-draft-toggle="true"
-                      className="inline-flex items-center rounded-full border border-border bg-panel-raised p-0.5"
+                      className="inline-flex items-center gap-0.5 rounded-full bg-control-fill p-0.5"
                     >
                       <button
                         type="button"
@@ -2647,7 +2647,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                         aria-pressed={draftComparison.active === 'local'}
                         disabled={!!view.transitionPending}
                         aria-disabled={loadingAsset || pairing || starting || undefined}
-                        className={`${BUSY_CLASS} focus-ring whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] leading-4 ${draftComparison.active === 'local' ? 'bg-ask-muted font-medium text-primary' : 'text-secondary hover:text-primary'}`}
+                        className={`${BUSY_CLASS} focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-[12px] leading-4 transition-colors duration-150 ease-pro ${draftComparison.active === 'local' ? 'bg-accent-surface font-medium text-primary' : 'bg-transparent text-secondary hover:text-primary'}`}
                         onClick={() => { if (!loadingAsset && !pairing && !starting) draftComparison.onSelect('local'); }}
                       >
                         {draftComparison.localLabel}
@@ -2658,7 +2658,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                         aria-pressed={draftComparison.active === 'enhanced'}
                         disabled={!!view.transitionPending}
                         aria-disabled={loadingAsset || pairing || starting || undefined}
-                        className={`${BUSY_CLASS} focus-ring whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] leading-4 ${draftComparison.active === 'enhanced' ? 'bg-ask-muted font-medium text-primary' : 'text-secondary hover:text-primary'}`}
+                        className={`${BUSY_CLASS} focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-[12px] leading-4 transition-colors duration-150 ease-pro ${draftComparison.active === 'enhanced' ? 'bg-accent-surface font-medium text-primary' : 'bg-transparent text-secondary hover:text-primary'}`}
                         onClick={() => { if (!loadingAsset && !pairing && !starting) draftComparison.onSelect('enhanced'); }}
                       >
                         {draftComparison.enhancedLabel}
@@ -2666,7 +2666,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                     </div>
                   ) : null}
                   {draftSettledSpendLabel ? (
-                    <span data-general-image-settled-spend="true" className="numeric whitespace-nowrap rounded-full border border-border bg-panel-raised px-2 py-0.5 text-[11px] leading-4 text-secondary">
+                    <span data-general-image-settled-spend="true" className="numeric inline-flex h-6 items-center whitespace-nowrap rounded-full bg-control-fill px-2.5 text-[12px] leading-4 text-secondary">
                       {draftSettledSpendLabel}
                     </span>
                   ) : null}
@@ -2749,12 +2749,12 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                   }
                 };
                 return (
-                  <section data-general-image-terminal-summary="true" aria-label={GENERAL_IMAGE_STATUS_COPY[presented]} className="grid gap-2 rounded border border-border bg-panel-raised p-3">
+                  <section data-general-image-terminal-summary="true" aria-label={GENERAL_IMAGE_STATUS_COPY[presented]} className="grid gap-2 rounded bg-panel-raised p-3">
                     <h4 className="text-[12px] font-medium text-primary">{GENERAL_IMAGE_STATUS_COPY[presented]}</h4>
                     <p data-general-image-terminal-spend="true" className="break-words text-[12px] leading-5 text-primary">{spendText}</p>
                     {heldText ? <p data-general-image-terminal-held="true" className="text-[12px] leading-5 text-secondary">{heldText}</p> : null}
                     {lastResult ? (
-                      <div data-general-image-terminal-last-result="true" className="flex items-center gap-2 rounded border border-border bg-panel p-2">
+                      <div data-general-image-terminal-last-result="true" className="flex items-center gap-2 rounded bg-panel p-2">
                         <GeneralImagePreviewImage pixels={lastResult.pixels} assetId={lastResult.id} role="candidate" className="h-14 w-14 shrink-0" alt="" />
                         <div className="min-w-0 grid gap-0.5">
                           <span className="text-[11px] font-medium text-secondary">{COPY.lastResult}</span>
@@ -2835,7 +2835,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           ) : null}
         </div>
       </div>
-      {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded border border-border bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS}`} disabled={!hasRevisionReplacement} aria-disabled={addingReplacement || undefined} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
+      {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS}`} disabled={!hasRevisionReplacement} aria-disabled={addingReplacement || undefined} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
       {/* On the photo the versions strip above the bar holds these drafts; the panel strip is for when it is not. */}
       {view?.humanCandidates && selected && !resultOnPhoto ? <div className="lg:hidden"><GeneralImageCandidateFilmstrip candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} /></div> : null}
       {quickVersionShown ? <GeneralImageCanvasQuickVersion url={quickVersion.url} documentId={quickVersion.documentId} revision={quickVersion.revision} label={IMAGE_ENGINE_QUICK_PREVIEW_LABEL} /> : null}
@@ -3013,7 +3013,7 @@ function CandidateStrip({ view, selected, onSelect }: Readonly<{
         {view.candidates.map(candidate => (
           <button type="button" key={candidate.id} aria-pressed={selected?.id === candidate.id}
             data-general-image-candidate={candidate.id} disabled={view.imageVariantsPending}
-            className={`focus-ring grid min-h-11 gap-2 rounded border p-2 text-left ${selected?.id === candidate.id ? 'border-action-border bg-accent-surface' : 'border-border bg-panel-raised'}`}
+            className={`focus-ring grid min-h-11 gap-2 rounded p-3 text-left transition-colors duration-150 ease-pro ${selected?.id === candidate.id ? 'bg-accent-surface' : 'bg-panel-raised hover:bg-hover'}`}
             onClick={() => onSelect(candidate.id)}>
             <div className="flex items-center gap-2"><GeneralImagePreviewImage pixels={candidate.pixels} assetId={candidate.id} role="candidate" className="h-14 w-14 shrink-0" alt="" />
               <span className="min-w-0"><span className="block text-[12px] font-medium text-primary">{candidateTitle(candidate, view.candidates)}</span><span className="block break-words text-[11px] leading-4 text-secondary">{candidate.summary}</span></span></div>
