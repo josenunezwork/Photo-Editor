@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_SUBJECT_REASONS, projectMethodReasonText } from './projectMethodsCopy';
+import { PROJECT_METHOD_INSPECTOR_COPY } from './projectMethodInspectorCopy';
 
 describe('PROJECT_METHODS_COPY percent formatting', () => {
   it('rounds floating-point noise and drops trailing .0 in fixSampleMargin', () => {
@@ -37,5 +38,45 @@ describe('PROJECT_METHODS_COPY percent formatting', () => {
     expect(COPY.marginValue(-0.01)).toBe('0%');
     expect(COPY.marginValue(Number.NaN)).toBe('0%');
     expect(COPY.marginValue(Number.POSITIVE_INFINITY)).toBe('0%');
+  });
+});
+
+describe('projectMethodReasonText refusal sentences', () => {
+  const SPECIFIC_REFUSAL_CASES: readonly (readonly [string, string])[] = [
+    ['logo-residual', 'Part of the corner logo remained after cleanup.'],
+    ['split-subject', 'The product outline split into separate pieces.'],
+    ['implausible-subject-size', 'The product outline is too small or too large to trust.'],
+    ['local-object-model-unavailable', 'The on-device object model wasn’t ready for this photo.'],
+    ['local-segmenter-unavailable', 'The on-device outline helper couldn’t run on this photo.'],
+    ['subject-evidence-unavailable', 'The product couldn’t be separated from its background.'],
+    ['admitted-matte-required', 'This look needed a clean product outline before changing the background.'],
+    ['comparable-tone-evidence-unavailable', 'Couldn’t read this photo’s lighting reliably enough to match the look.'],
+    ['reference-white-point-unavailable', 'Couldn’t read a usable white balance from the saved lighting reference.'],
+    ['reference-tone-cap-exceeded', 'The lighting difference from the reference photo was too large to match safely.'],
+    ['stale-source', 'This photo changed while the look was running.'],
+    ['invalid-margin-marks', 'The saved marks to leave out beside the product couldn’t be read.'],
+  ];
+
+  it.each(SPECIFIC_REFUSAL_CASES)('explains %s in plain English instead of the generic fallback', (token, expected) => {
+    const text = projectMethodReasonText([token]);
+    expect(text).toBe(expected);
+    expect(text).not.toBe(COPY.checkFailed);
+    expect(text).not.toContain('!');
+  });
+
+  it('passes subjectRoute and capability context through PROJECT_METHOD_INSPECTOR_COPY.failed', () => {
+    expect(PROJECT_METHOD_INSPECTOR_COPY.failed(['not-separated'], { subjectRoute: 'busy-scene' }))
+      .toBe(`Full-size check failed: ${PROJECT_METHOD_SUBJECT_REASONS.busy}`);
+    expect(PROJECT_METHOD_INSPECTOR_COPY.failed(['capability-verdict:Hold kits'], {
+      capability: {
+        failedCapability: {
+          capabilityId: 'hold-kits',
+          name: 'Hold kits',
+          outputKind: 'verdict',
+          code: 'capability-verdict',
+          reasonText: 'Multiple items packed in one box.',
+        },
+      },
+    })).toBe('Full-size check failed: Multiple items packed in one box.');
   });
 });
