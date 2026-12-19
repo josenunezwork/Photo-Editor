@@ -46,7 +46,7 @@ import {
 import { openProjectPhotoWithGuard } from '@/ui/projects/openProjectPhotoGuard';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
-import { linkedReadFailureMessage, PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
+import { LINKED_FILE_PERMISSION_DENIED_ERROR, linkedReadFailureMessage, PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_CLEANUP_COPY } from '@/ui/projects/projectCleanupCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -249,7 +249,7 @@ export function ProjectPanel() {
       const read = await readLinkedFile(ref.source, { prompt: true });
       if (read.ok) return read.file;
       if (read.reason === 'missing' || read.reason === 'no-access') throw read.error;
-      throw new Error('Permission to read the file was denied.');
+      throw new Error(LINKED_FILE_PERMISSION_DENIED_ERROR);
     }
 
     return projectDocumentToFile(ref);
@@ -310,7 +310,8 @@ export function ProjectPanel() {
     }
 
     setWorking(true);
-    let attemptedSourceKind: LibraryDocumentRef['source']['kind'] = ref.source.kind;
+    // Only a failure of the linked read itself is explained as a missing file or refused access.
+    const linkedRead: { failure?: { readonly error: unknown; readonly kind: LibraryDocumentRef['source']['kind'] } } = {};
 
     try {
       const { tabs, activeTabId } = useDocumentTabsStore.getState();
@@ -328,7 +329,6 @@ export function ProjectPanel() {
         ref,
         closeTab: actions.closeDocumentTab,
         openRef: async activeRef => {
-          attemptedSourceKind = activeRef.source.kind;
           if (activeRef.source.kind === 'snapshot') {
             const result = await actions.openLibrarySnapshotInTab(activeRef.source.tileDocumentId, activeRef.title);
             if (!result.opened) {
@@ -343,7 +343,13 @@ export function ProjectPanel() {
           if (!isAnyLinkedSource(activeRef.source)) {
             return { opened: false, reason: PROJECT_DETAIL_COPY.openReplacedWhileOpening };
           }
-          const file = await resolveDocumentFile(activeRef);
+          let file: File | null;
+          try {
+            file = await resolveDocumentFile(activeRef);
+          } catch (error) {
+            linkedRead.failure = { error, kind: activeRef.source.kind };
+            throw error;
+          }
           if (!file) {
             return { opened: false, reason: PROJECT_DETAIL_COPY.openPixelsUnavailable };
           }
@@ -369,11 +375,9 @@ export function ProjectPanel() {
       // Best-effort open-tracking analytics (never blocks or fails the open).
       void touchProjectOpened(project.id, guarded.ref.id);
     } catch (error) {
-      const message = linkedReadFailureMessage(
-        error,
-        attemptedSourceKind,
-        PROJECT_DETAIL_COPY.openLinkedPanelPermissionDenied,
-      ) ?? PROJECT_DETAIL_COPY.openDocumentFailed;
+      const failure = linkedRead.failure?.error === error ? linkedRead.failure : null;
+      const message = (failure ? linkedReadFailureMessage(error, failure.kind, PROJECT_DETAIL_COPY.openLinkedPanelPermissionDenied) : null)
+        ?? PROJECT_DETAIL_COPY.openDocumentFailed;
       actions.showToast(message, 'error');
     } finally {
       setWorking(false);

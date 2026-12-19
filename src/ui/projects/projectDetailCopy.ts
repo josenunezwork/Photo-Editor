@@ -83,10 +83,10 @@ export const PROJECT_DETAIL_COPY = {
   openReplacedWhileOpening: 'This photo was replaced while it was opening.',
   openTabLimit: 'Document tab limit reached — close a tab before opening another.',
   openPixelsUnavailable: 'This document’s pixels are no longer available.',
-  openLinkedFileMissing: 'The linked file could not be found. Restore it to its folder or re-import the photo.',
+  openLinkedFileMissing: 'The original file is no longer where this photo was added from. Put it back there, then try again.',
   openLinkedPermissionDenied: 'Permission to read the linked file was denied. Click Retry Open and grant access to open it.',
   openLinkedPanelPermissionDenied: 'Permission to read the linked file was denied. Open it again and grant access.',
-  openLinkedFolderAccessLost: 'GIMPshop Web no longer has access to the linked folder. Re-import the folder or grant access again.',
+  openLinkedFolderAccessLost: 'GIMPshop Web can no longer read the folder this photo was added from. If the folder was moved or renamed, put it back, then try again.',
   openDocumentFailed: 'Could not confirm the document opened. Check your open tabs before trying again.',
   openVersionFailed: 'Could not confirm the version opened. Check your open tabs before trying again.',
   openVersionCopy: (description: string): string => `Open a copy of ${description}`,
@@ -112,6 +112,7 @@ export const PROJECT_DETAIL_COPY = {
   restoreVersionViewNotice: 'View the available versions before making another change.',
 } as const;
 
+/** The message a project's linked-file read throws when the read check refused. */
 export const LINKED_FILE_PERMISSION_DENIED_ERROR = 'Permission to read the file was denied.';
 
 function linkedErrorName(error: unknown): string | null {
@@ -134,16 +135,14 @@ export function linkedReadFailureMessage(
   if (sourceKind !== 'handle' && sourceKind !== 'folder') return null;
   const name = linkedErrorName(error);
   if (name === 'NotFoundError') return PROJECT_DETAIL_COPY.openLinkedFileMissing;
-  const denied = name === 'NotAllowedError'
-    || name === 'SecurityError'
-    || (error instanceof Error && (
-      error.message === LINKED_FILE_PERMISSION_DENIED_ERROR
-      || error.message === permissionDeniedMessage
-    ));
-  if (!denied) return null;
-  return sourceKind === 'folder'
-    ? PROJECT_DETAIL_COPY.openLinkedFolderAccessLost
-    : permissionDeniedMessage;
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return sourceKind === 'folder' ? PROJECT_DETAIL_COPY.openLinkedFolderAccessLost : permissionDeniedMessage;
+  }
+  // The read's own refusal. A folder file is refused only where folders cannot be read at
+  // all (the web, or a shell that answers `unavailable`), which no prompt can fix: generic copy.
+  const refused = error instanceof Error
+    && (error.message === LINKED_FILE_PERMISSION_DENIED_ERROR || error.message === permissionDeniedMessage);
+  return refused && sourceKind === 'handle' ? permissionDeniedMessage : null;
 }
 
 /** The page's line after Export Photos or Back Up Project saves into Downloads, with Show in Finder on desktop. */
