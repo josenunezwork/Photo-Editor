@@ -87,6 +87,8 @@ const frame = () => ({ width: 4, height: 2, rgba: new Uint8Array(32).fill(90) })
 const output = { width: 40, height: 20 };
 
 afterEach(() => {
+  vi.useRealTimers();
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   vi.unstubAllGlobals(); vi.resetModules();
   Object.assign(counts, { compiles: 0, encodes: 0, decodes: 0, downloads: 0 }); control.webgpu = true; control.zoom = false;
 });
@@ -214,5 +216,120 @@ describe('the object selector client', () => {
     expect(handle.terminate).toHaveBeenCalledOnce();
     await client.isCached();
     expect(createWorker).toHaveBeenCalledTimes(2);
+  });
+
+  it('retires an idle worker after 180 s and transparently restarts on the next select', async () => {
+    vi.useFakeTimers();
+    const { PromptSegmentationClient, PROMPT_SEGMENTATION_IDLE_MS } = await import('./promptSegmentationClient');
+    const workers: Array<{
+      onmessage: ((event: MessageEvent<PromptSegmentationReply>) => void) | null;
+      onerror: ((event: ErrorEvent) => void) | null;
+      onmessageerror: ((event: MessageEvent) => void) | null;
+      postMessage: ReturnType<typeof vi.fn>;
+      terminate: ReturnType<typeof vi.fn>;
+      encodedKey: string | null;
+    }> = [];
+    const createWorker = vi.fn(() => {
+      const w = {
+        onmessage: null as ((event: MessageEvent<PromptSegmentationReply>) => void) | null,
+        onerror: null as ((event: ErrorEvent) => void) | null,
+        onmessageerror: null as ((event: MessageEvent) => void) | null,
+        encodedKey: null as string | null,
+        terminate: vi.fn(),
+        postMessage: vi.fn((req: PromptSegmentationRequest) => {
+          if (req.kind === 'encode') {
+            w.encodedKey = req.sampleKey;
+            queueMicrotask(() => w.onmessage?.({ data: { id: req.id, kind: 'encoded', sampleKey: req.sampleKey, encodeMs: 12, reused: false } } as MessageEvent<PromptSegmentationReply>));
+          } else if (req.kind === 'decode') {
+            queueMicrotask(() => {
+              if (w.encodedKey !== req.sampleKey) {
+                w.onmessage?.({ data: { id: req.id, kind: 'unavailable', reason: 'not-encoded' } } as MessageEvent<PromptSegmentationReply>);
+              } else {
+                w.onmessage?.({ data: { id: req.id, kind: 'mask', mask: { width: req.output.width, height: req.output.height, alpha: new Uint8Array(req.output.width * req.output.height).fill(255), score: 0.9, decodes: 1, zoomed: false } } } as MessageEvent<PromptSegmentationReply>);
+              }
+            });
+          }
+        }),
+      };
+      workers.push(w);
+      return w;
+    });
+    const client = new PromptSegmentationClient(createWorker, () => 'http://localhost/litert-wasm/');
+
+    const first = await client.select({ sampleKey: 'photo-a', frame, points: [{ x: 5, y: 5 }], mode: 'click', output });
+    expect(first.ok && first.value.alpha.length).toBe(800);
+    expect(createWorker).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(PROMPT_SEGMENTATION_IDLE_MS - 1);
+    expect(workers[0]!.terminate).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(workers[0]!.terminate).toHaveBeenCalledOnce();
+
+    // Next select transparently spawns a fresh worker, re-encodes, and returns the identical mask.
+    const second = await client.select({ sampleKey: 'photo-a', frame, points: [{ x: 5, y: 5 }], mode: 'click', output });
+    expect(second.ok && second.value.alpha).toEqual(first.ok ? first.value.alpha : null);
+    expect(createWorker).toHaveBeenCalledTimes(2);
+    client.dispose();
+  });
+
+  it('blocks retirement while a call is in flight and retires idle workers after 15 s hidden or on pagehide', async () => {
+    vi.useFakeTimers();
+    const {
+      PromptSegmentationClient,
+      PROMPT_SEGMENTATION_IDLE_MS,
+      PROMPT_SEGMENTATION_HIDDEN_IDLE_MS,
+    } = await import('./promptSegmentationClient');
+    const workers: Array<{
+      onmessage: ((event: MessageEvent<PromptSegmentationReply>) => void) | null;
+      onerror: ((event: ErrorEvent) => void) | null;
+      onmessageerror: ((event: MessageEvent) => void) | null;
+      postMessage: ReturnType<typeof vi.fn>;
+      terminate: ReturnType<typeof vi.fn>;
+    }> = [];
+    const client = new PromptSegmentationClient(() => {
+      const w = {
+        onmessage: null as ((event: MessageEvent<PromptSegmentationReply>) => void) | null,
+        onerror: null as ((event: ErrorEvent) => void) | null,
+        onmessageerror: null as ((event: MessageEvent) => void) | null,
+        postMessage: vi.fn(),
+        terminate: vi.fn(),
+      };
+      workers.push(w);
+      return w;
+    }, () => 'http://localhost/litert-wasm/');
+
+    // Active call blocks idle, hidden, and pagehide retirement.
+    const pending = client.prepare();
+    const first = workers[0]!;
+    const req = first.postMessage.mock.calls[0]![0] as { id: number };
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(PROMPT_SEGMENTATION_IDLE_MS * 2);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(first.terminate).not.toHaveBeenCalled();
+
+    // Once the call settles while hidden, the 15 s hidden timer retires it (and returning to visible cancels it).
+    first.onmessage!({ data: { id: req.id, kind: 'ready' } } as MessageEvent<PromptSegmentationReply>);
+    await expect(pending).resolves.toEqual({ ok: true, value: undefined });
+    vi.advanceTimersByTime(PROMPT_SEGMENTATION_HIDDEN_IDLE_MS - 1000);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(PROMPT_SEGMENTATION_HIDDEN_IDLE_MS);
+    expect(first.terminate).not.toHaveBeenCalled();
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(PROMPT_SEGMENTATION_HIDDEN_IDLE_MS);
+    expect(first.terminate).toHaveBeenCalledOnce();
+
+    // Restart while visible, settle, then pagehide terminates immediately.
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    const secondCall = client.prepare();
+    const second = workers[1]!;
+    second.onmessage!({ data: { id: (second.postMessage.mock.calls[0]![0] as { id: number }).id, kind: 'ready' } } as MessageEvent<PromptSegmentationReply>);
+    await expect(secondCall).resolves.toEqual({ ok: true, value: undefined });
+    window.dispatchEvent(new Event('pagehide'));
+    expect(second.terminate).toHaveBeenCalledOnce();
   });
 });

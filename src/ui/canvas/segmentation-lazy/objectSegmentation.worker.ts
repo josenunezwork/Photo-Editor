@@ -25,9 +25,30 @@ async function segmentPeople(frame: Extract<ObjectSegmentationRequest, { kind: '
   }
 }
 
-self.onmessage = ({ data }: MessageEvent<ObjectSegmentationControl | ObjectSegmentationWarm>) => {
+type ObjectSegmentationWorkerMessage =
+  | ObjectSegmentationControl
+  | ObjectSegmentationWarm
+  | { readonly kind: 'dispose' };
+
+self.onmessage = ({ data }: MessageEvent<ObjectSegmentationWorkerMessage>) => {
   // Sent after an attach, so the runtime exists; it loads (a cached model, or with `download` any) and never answers.
-  if (data.kind === 'warm' || data.kind === 'warm-stop') { void objectModel?.warm(data); return; }
+  if (data.kind === 'warm') {
+    void objectModel?.warm(data).finally(() => self.postMessage({ kind: 'warm-settled' }));
+    return;
+  }
+  if (data.kind === 'warm-stop') { void objectModel?.warm(data); return; }
+  if (data.kind === 'dispose') {
+    for (const connection of connections.values()) {
+      connection.controller.abort();
+      connection.port.close();
+    }
+    connections.clear();
+    objectModel?.dispose();
+    objectModel = null;
+    peopleModel?.dispose();
+    peopleModel = null;
+    return;
+  }
   if (data.kind === 'detach') {
     const connection = connections.get(data.id);
     connection?.controller.abort();
