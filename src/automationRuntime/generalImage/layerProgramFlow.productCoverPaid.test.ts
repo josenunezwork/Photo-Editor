@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { LayerProgram, PixelRect, Raster, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Layer, LayerProgram, PixelRect, Raster, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { COLOURS, H, W, inkColourGone, makeScene, productRetained, surroundFill, type Scene } from '@/lib/automation/generalImage/overlayCaption.fixture';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -50,6 +50,21 @@ interface Run {
   readonly secondCall?: boolean;
   /** The host's image-service capacity runs out once the paid edit is dispatched, before its request goes out. */
   readonly capacityDropsAtCall?: boolean;
+  /** Capacity runs out once this many paid edits were dispatched (the last one's request never goes out). */
+  readonly capacityDropsAtDispatch?: number;
+  /** The text layer's local Source (main's mark removal by default). */
+  readonly source?: Source;
+  /** What the local fill leaves: the surround (the default), a half-contrast ghost of the lettering, or the clean photo. */
+  readonly localFill?: 'surround' | 'ghost' | 'clean';
+  /** The session's spent-removal book, shared across runs. */
+  readonly spent?: Set<string>;
+  /** Layers ahead of the text layer in `pre`, with the parts they need. */
+  readonly earlier?: readonly Extract<Layer, { kind: 'patch' }>[];
+  readonly extraParts?: Readonly<Record<string, PixelRect>>;
+  /** The text layer is a planner's find query for the lettering (unconfirmed until a pixel witness confirms it). */
+  readonly findNoun?: string;
+  /** Receives each pass's paid-eligibility reasons. */
+  readonly onEligibility?: (reasons: readonly string[]) => void;
 }
 
 /**
@@ -74,10 +89,17 @@ async function runTextRemoval(scene: Scene, options: Run = {}) {
   const alpha = new Uint8Array(W * H);
   for (let y = box.y; y < box.y + box.height; y++) alpha.fill(255, y * W + box.x, y * W + box.x + box.width);
   register(model, 'caption', alpha, box);
+  for (const [name, rect] of Object.entries(options.extraParts ?? {})) {
+    const part = new Uint8Array(W * H);
+    for (let y = rect.y; y < rect.y + rect.height; y++) part.fill(255, y * W + rect.x, y * W + rect.x + rect.width);
+    register(model, name, part, rect);
+  }
   const goal = 'Remove the text printed over the product.';
   const plan: LayerProgram = {
-    programId: 'product-cover-paid', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], post: [], reframe: null, attempts: [],
-    pre: [{ id: 'remove-text', kind: 'patch', where: { part: 'caption' }, source: { op: 'remove-mark', params: { ...pixelBoxToNormalizedBox(box, size) } }, detail: 'none' }],
+    programId: 'product-cover-paid', sourceSha256: 'a'.repeat(64), steerEpoch: 0, post: [], reframe: null, attempts: [],
+    queries: options.findNoun ? [{ id: 'text', query: { kind: 'find', noun: options.findNoun, count: 'all' } }] : [],
+    pre: [...(options.earlier ?? []),
+      { id: 'remove-text', kind: 'patch', where: { part: options.findNoun ? 'text' : 'caption' }, source: options.source ?? { op: 'remove-mark', params: { ...pixelBoxToNormalizedBox(box, size) } }, detail: 'none' }],
     intent: [{ id: 'text', layerId: 'remove-text', say: options.say ?? 'Remove the text printed over the product' }],
   };
   const programs: LayerProgram[] = [];
@@ -95,12 +117,15 @@ async function runTextRemoval(scene: Scene, options: Run = {}) {
       };
       return { ...crop, data: (options.provider ?? cleanProvider)(scene, crop.roi, inZone, crop) };
     }
-    // A local fill takes whatever surrounds its matte (a stand-in for LaMa).
+    // A local fill takes whatever surrounds its matte (a stand-in for LaMa), or leaves the lettering at half its
+    // contrast (the ghost the live fills leave), or restores the clean photo.
     const full = new Uint8Array(W * H);
     for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
       if (writeAlpha[y * crop.width + x]) full[(y + crop.roi.y) * W + x + crop.roi.x] = 255;
     }
-    const filled = surroundFill(scene.marked, full);
+    const filled = options.localFill === 'clean' ? scene.clean
+      : options.localFill === 'ghost' ? scene.marked.map((value, i) => i % 4 === 3 ? value : Math.round((value + scene.clean[i]!) / 2))
+        : surroundFill(scene.marked, full);
     const out = crop.data.slice();
     for (let y = 0; y < crop.height; y++) {
       const from = ((y + crop.roi.y) * W + crop.roi.x) * 4;
@@ -108,27 +133,37 @@ async function runTextRemoval(scene: Scene, options: Run = {}) {
     }
     return { ...crop, data: out };
   };
-  let dispatched = false;
+  let dispatched = false, dispatches = 0;
   const outcome = await runLayerProgramFlow({
     programId: plan.programId, sourceSha256: plan.sourceSha256, goal, workingSource: raster,
     scene: { native: size, working: size, backdrop: 'plain', subject: null, tilt: null, corners: [], logoReference: false,
       upscale: false, inpaintLamaAvailable: true, inpaintDonorAvailable: true, markRemoval: true, generativeEditAvailable: true,
-      parts: [{ id: 'caption', kind: 'custom', label: 'text', reliable: true, box: pixelBoxToNormalizedBox(box, size) }] },
+      // The task's own scene parts (product, backdrop, …) as the editor lists them, then the caption.
+      parts: [...model.listNumberedParts().map(({ part }) => ({ id: part.name, kind: part.kind, label: part.label, reliable: !part.unreliable,
+        box: { left: part.bounds.normalized.left, top: part.bounds.normalized.top, right: part.bounds.normalized.right, bottom: part.bounds.normalized.bottom } })),
+      { id: 'caption', kind: 'custom', label: 'text', reliable: true, box: pixelBoxToNormalizedBox(box, size) }] },
     atlas: model.toPartAtlas(raster), pace: 'until-complete', sharePreviews: false,
     imageServicesAllowed: options.imageServicesAllowed ?? true, steerEpoch: 0,
     isSteerEpochCurrent: () => true, signal: new AbortController().signal,
     hasImageServiceCapacity: () => !dispatched, hasPaidComparisonCapacity: () => true, checkPaidPatchPeople: async () => true,
     ...(options.confirmed === false ? {} : { previouslyGroundedLayerIds: new Set(['remove-text']) }),
     ...(options.secondCall ? { maySendAnotherPaidCall: () => true } : {}),
+    ...(options.spent ? { spentPaidRemovals: options.spent } : {}),
     groundQuery: createSceneModelQueryResolver(model),
+    // No person in the synthetic photo: the mark-people probe clears, as the detector does live.
+    sceneModel: Object.assign(model, { markClearsPeople: async () => true }),
     runSource,
     competitionConfig: { enabledKinds: { removal: false } },
     propose: async context => context.mode === 'plan'
       ? { kind: 'layer-program-plan', queries: plan.queries, pre: plan.pre, post: plan.post, reframe: plan.reframe, intent: plan.intent, summary: goal }
       : { kind: 'layer-program-cannot-meet', layerId: 'remove-text', reason: 'Nothing else to try.', deliverBestDraft: true, summary: 'Nothing else to try.' },
     onProgram: program => { programs.push(program); },
-    onRepairStarted: () => { if (options.capacityDropsAtCall) dispatched = true; },
+    onRepairStarted: () => {
+      dispatches++;
+      if (options.capacityDropsAtCall || dispatches === options.capacityDropsAtDispatch) dispatched = true;
+    },
     onRegionalRepairTrace: event => { trace.push(event); },
+    onPaidRescueTrace: event => { if (event.kind === 'eligibility') options.onEligibility?.(event.reports.map(report => report.reason)); },
     onJournal: (_kind, text) => { journal.push(text); },
     review: async () => ({ state: 'clean', doubts: [] }),
   });
@@ -243,12 +278,17 @@ describe('large lettering over a product takes the paid regional edit when the l
     }
   });
 
-  it('a target the grounding has not confirmed for a paid call gets no paid call, and the strokes retry runs', async () => {
+  it('a target the grounding has not confirmed gets no paid call; the strokes retry runs, and its confirmed target can', async () => {
     const scene = bandScene(makeScene(COLOURS.red!, 12, 212, false), BAND);
     const run = await runTextRemoval(scene, { confirmed: false });
-    expect(run.paid).toHaveLength(0);
-    expect(run.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', admitted: false, gate: 'target' }));
-    expect(run.attempts).toContain(`remove-text ${OVERLAY_STROKES_RUNG} applied`);
+    const cover = run.trace.filter(event => event.route === 'product-cover');
+    // At the guard's refusal the caption is unconfirmed: no call, and main's strokes retry takes the layer.
+    expect(cover[0]).toEqual(expect.objectContaining({ admitted: false, gate: 'target' }));
+    const retry = run.attempts.indexOf(`remove-text ${OVERLAY_STROKES_RUNG} applied`);
+    expect(retry).toBeGreaterThanOrEqual(0);
+    // The retry's own overlay-strokes target is grounded; the letters it leaves take the leftover entry: one call, after it.
+    expect(run.paid).toHaveLength(1);
+    expect(run.attempts.indexOf('remove-text source:generative applied')).toBeGreaterThan(retry);
   });
 
   it('an edit dispatched but never sent costs nothing: the strokes retry still runs', async () => {
@@ -309,5 +349,109 @@ describe('large lettering over a product takes the paid regional edit when the l
     expect(run.paid).toHaveLength(2);
     expect(run.paid[0]!.roi).toEqual(paddedBox(run.box, 1));
     expect(run.paid[1]!.roi).toEqual(paddedBox(run.box, 2));
+  });
+});
+
+/** The bounding box of the scene's lettering ink. */
+function inkBox(scene: Scene): PixelRect {
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let i = 0; i < W * H; i++) {
+    if (!scene.ink[i]) continue;
+    const x = i % W, y = Math.floor(i / W);
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  return { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+}
+
+/** A caption strip across the product: lettering over it, too little of the product for the product-cover guard to refuse. */
+const STRIP: PixelRect = { x: 60, y: 108, width: 300, height: 108 };
+
+describe('lettering over a product the local fill leaves visible takes the paid regional edit (the leftover entry)', () => {
+  it('a local fill that leaves a ghost, with no product-cover refusal, gets exactly one paid call over the lettering box', async () => {
+    const scene = bandScene(makeScene(COLOURS.red!, 12, 212, false), STRIP);
+    const run = await runTextRemoval(scene, { area: STRIP, source: { inpaint: 'lama' }, localFill: 'ghost', confirmed: false, findNoun: 'red text' });
+    // The guard never refused: this is the live shape, not the refusal entry.
+    expect(run.attempts.some(attempt => attempt.includes('product-cover refused'))).toBe(false);
+    expect(run.paid).toHaveLength(1);
+    expect(run.paid[0]!.kind).toBe('remove');
+    // The crop is the grounded lettering's box padded by 2% of the longer side: the ink's box padded by that, give or take
+    // the drop shadow the find mask takes in.
+    const ink = inkBox(scene), pad = Math.round(0.02 * Math.max(W, H)), roi = run.paid[0]!.roi;
+    expect(roi.x).toBeLessThanOrEqual(ink.x - pad);
+    expect(roi.y).toBeLessThanOrEqual(ink.y - pad);
+    expect(roi.x + roi.width).toBeGreaterThanOrEqual(ink.x + ink.width + pad);
+    expect(roi.y + roi.height).toBeGreaterThanOrEqual(ink.y + ink.height + pad);
+    expect(roi.width).toBeLessThanOrEqual(ink.width + 2 * (pad + scene.margin));
+    expect(roi.height).toBeLessThanOrEqual(ink.height + 2 * (pad + scene.margin));
+    expect(run.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', layerId: 'remove-text', admitted: true, gate: null }));
+    expect(run.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', stage: 'comparison', admitted: true }));
+    expect(run.outcome.status).toBe('completed');
+    expect(inkColourGone(scene, delivered(run)!)).toBeGreaterThan(0.98);
+  });
+
+  it('lettering a find query grounds over most of the product is confirmed by the pixel witness, not by eligibility', async () => {
+    const scene = bandScene(makeScene(COLOURS.red!, 12, 212, false), BAND);
+    const eligibility: string[] = [];
+    const run = await runTextRemoval(scene, { area: BAND, confirmed: false, findNoun: 'red text',
+      onEligibility: reasons => { eligibility.push(...reasons); } });
+    // Too much of the product for main's paid eligibility; every other witness check passes, so it is lettering.
+    expect(eligibility).toContain('product-coverage');
+    expect(run.trace.find(event => event.route === 'product-cover')).toEqual(expect.objectContaining({ admitted: true, gate: null }));
+    expect(run.paid).toHaveLength(1);
+  });
+
+  it('lettering the local fill removes cleanly stays on device: no product-cover call, as on main', async () => {
+    const scene = bandScene(makeScene(COLOURS.red!, 12, 212, false), STRIP);
+    // The lettering area is the whole strip, and the fill restores the photo under it.
+    const run = await runTextRemoval(scene, { area: STRIP, source: { inpaint: 'lama' }, localFill: 'clean' });
+    expect(run.trace.filter(event => event.route === 'product-cover')).toEqual([]);
+    expect(run.paid).toHaveLength(0);
+  });
+
+  it('a removal that is not lettering keeps main\'s path when its local fill leaves a ghost', async () => {
+    const scene = bandScene(makeScene(COLOURS.red!, 12, 212, false), STRIP);
+    const run = await runTextRemoval(scene, { area: STRIP, source: { inpaint: 'lama' }, localFill: 'ghost', confirmed: false,
+      findNoun: 'red text', say: 'Remove the scuffs on the product' });
+    expect(run.trace.filter(event => event.route === 'product-cover')).toEqual([]);
+  });
+});
+
+describe('the product-cover edit\'s spend booking and its earlier-layer check', () => {
+  it('a second draft dropped before it is sent keeps the first, sent draft\'s booking: no further paid call, this run or the next', async () => {
+    const scene = bandScene(makeScene(COLOURS.red!, 12, 212, false), BAND);
+    // The first answer leaves a fifth of the lettering (rejected); capacity runs out once the second draft is dispatched.
+    const partial: Provider = (s, roi, inZone, crop) => {
+      const out = cleanProvider(s, roi, inZone, crop);
+      for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
+        const gx = x + roi.x, gy = y + roi.y;
+        if (inZone(gx, gy) && gx < BAND.x + BAND.width / 5) out.set(s.marked.subarray((gy * W + gx) * 4, (gy * W + gx) * 4 + 4), (y * crop.width + x) * 4);
+      }
+      return out;
+    };
+    const spent = new Set<string>();
+    const run = await runTextRemoval(scene, { provider: partial, secondCall: true, capacityDropsAtDispatch: 2, spent });
+    expect(run.paid).toHaveLength(1);
+    expect(run.trace.filter(event => event.route === 'product-cover' && event.admitted && event.gate === null && !event.stage)).toHaveLength(2);
+    expect(run.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', stage: 'dropped' }));
+    // The removal stays booked as paid: the strokes retry does not run after the paid answer, and nothing is released.
+    expect(run.attempts.some(attempt => attempt.includes(OVERLAY_STROKES_RUNG))).toBe(false);
+    expect(spent.size).toBe(1);
+    // A follow-up run on the same photo with the same session book sends nothing.
+    const again = await runTextRemoval(scene, { provider: partial, secondCall: true, spent });
+    expect(again.paid).toHaveLength(0);
+    expect(again.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', admitted: false, gate: 'spent' }));
+  });
+
+  it('an earlier layer writing inside the lettering box refuses the edit: no paid call', async () => {
+    const scene = bandScene(makeScene(COLOURS.red!, 12, 212, false), BAND);
+    const spot: PixelRect = { x: BAND.x + 120, y: BAND.y + 40, width: 20, height: 20 };
+    const run = await runTextRemoval(scene, {
+      extraParts: { spot }, earlier: [{ id: 'touch', kind: 'patch', where: { part: 'spot' }, source: { fill: 'match-ring' }, detail: 'none' }],
+    });
+    expect(run.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', admitted: false, gate: 'matte',
+      reason: 'The layer depends on an earlier pixel edit.' }));
+    // No product-cover edit is admitted at either entry (any paid call is main's own route on the earlier layer).
+    expect(run.trace.filter(event => event.route === 'product-cover' && event.admitted)).toEqual([]);
+    expect(run.paid.every(call => call.kind === 'remove') && run.attempts.every(attempt => !attempt.startsWith('remove-text source:generative'))).toBe(true);
   });
 });
