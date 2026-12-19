@@ -212,4 +212,21 @@ describe('ProjectQuickLook before and after', () => {
     expect(dialog.querySelector('[data-project-quick-look]')?.className).not.toMatch(/\bborder\b/);
     await screen.findByText(COPY.previewUnavailable);
   });
+
+  it('opens Quick Look keyboard shortcuts on ? from a focused button inside the dialog and ignores text inputs', async () => {
+    open(kept('keyboard'));
+    const close = screen.getByRole('button', { name: COPY.quickLookClose });
+    close.focus();
+    expect(document.activeElement).toBe(close);
+
+    const input = document.createElement('input');
+    screen.getByRole('dialog', { name: COPY.quickLook }).append(input);
+    expect(fireEvent.keyDown(input, { key: '?', shiftKey: true })).toBe(true);
+    expect(screen.queryByText(/Showing the keys for Quick Look/)).toBeNull();
+    input.remove();
+
+    expect(fireEvent.keyDown(close, { key: '?', shiftKey: true })).toBe(false);
+    expect(await screen.findByText(/Showing the keys for Quick Look/)).toBeTruthy();
+    await screen.findByText(COPY.previewUnavailable);
+  });
 });

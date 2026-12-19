@@ -241,3 +241,52 @@ it('moves across Need a check cards with Home and End and keeps one of them as t
   // Outside a card, Home still scrolls the dialog.
   expect(fireEvent.keyDown(screen.getByRole('heading', { name: COPY.checksSection(3) }), { key: 'Home' })).toBe(true);
 });
+
+it('opens Review shortcuts on ? when wrapped inside an enclosing dialog, while blocking nested dialogs and text fields', async () => {
+  project = {
+    id: 'p', name: 'P', createdAt: 1, updatedAt: 1,
+    documents: [{ id: id(0), title: title(0), width: 10, height: 10, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 't-0' } }],
+  } as LibraryProject;
+  items.value = [row(0, 'ready')];
+  useAutomationJobsStore.setState({
+    jobs: [{
+      id: 'job', status: 'succeeded', lease: null, updatedAt: 1,
+      plan: { projectMethod: { versionJson: JSON.stringify(await sampleTestVersion()), targets: [{ documentRefId: id(0) }] } },
+    } as unknown as AutomationJobRecord],
+  });
+  const footer = document.createElement('footer');
+  document.body.append(footer);
+  render(
+    <div role="dialog" aria-label="Enclosing Looks dialog">
+      <ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} />
+    </div>,
+  );
+  await screen.findByRole('heading', { name: title(0) });
+  await keepButton(0);
+
+  // Nested dialog inside Review stays blocked.
+  const nestedDialog = document.createElement('div');
+  nestedDialog.setAttribute('role', 'dialog');
+  const nestedButton = document.createElement('button');
+  nestedDialog.append(nestedButton);
+  card(0).append(nestedDialog);
+  expect(fireEvent.keyDown(nestedButton, { key: '?', shiftKey: true })).toBe(true);
+  expect(document.querySelector('[data-project-method-review-shortcuts-sheet="true"]')).toBeNull();
+  nestedDialog.remove();
+
+  // Text input inside Review stays blocked.
+  const input = document.createElement('input');
+  card(0).append(input);
+  expect(fireEvent.keyDown(input, { key: '?', shiftKey: true })).toBe(true);
+  expect(document.querySelector('[data-project-method-review-shortcuts-sheet="true"]')).toBeNull();
+  input.remove();
+
+  // Regular focused card inside the enclosing ProjectMethodsDialog opens Review shortcuts.
+  card(0).focus();
+  expect(fireEvent.keyDown(card(0), { key: '?', shiftKey: true })).toBe(false);
+  expect(await waitFor(() => {
+    const sheet = document.querySelector('[data-project-method-review-shortcuts-sheet="true"]');
+    expect(sheet).not.toBeNull();
+    return sheet;
+  })).toBeTruthy();
+});

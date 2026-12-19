@@ -84,7 +84,9 @@ import { activeLayerOf, DEFAULT_TEXT_CONTENT, findLayerById, textLayerNameDraft,
 // path, so a static edge into the agent graph would undo ADR 0024's on-demand
 // segment for every cold boot.
 import { agentWorkspaceLeavesDockShown, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { openAskEntry } from '@/lib/shell/askEntryRouting';
+import { rememberAskTriageProject } from '@/lib/library/askProjectTriageContext';
+import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRouting';
+import { useLibraryStore } from '@/state/libraryStore';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { openCreativeStudio } from '@/lib/automation/studio/creativeStudioLayout';
 import {
@@ -2357,6 +2359,20 @@ export function MenuBar() {
    * Workspace menu reverses it.
    */
   const openAgentRunWorkspace = useCallback((): void => {
+    const editor = useEditorStore.getState();
+    if (editor.hubOpen) {
+      const library = useLibraryStore.getState();
+      const askProjectId = library.hubSection === 'projects' ? library.hubProjectId : null;
+      if (askProjectId !== null) {
+        openHubProjectAskEntry(__AGENT_RUNS__, askProjectId);
+        return;
+      }
+      if (openAskEntry(__AGENT_RUNS__)) {
+        rememberAskTriageProject(library.hubProjectId, editor.document?.id ?? null);
+        useEditorStore.getState().leaveHubForAsk();
+      }
+      return;
+    }
     openAskEntry(__AGENT_RUNS__);
   }, []);
 

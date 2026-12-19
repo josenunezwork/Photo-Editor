@@ -27,6 +27,13 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
     expect(project).toContain('1–5');
     expect(project).not.toContain(shortcutGlyphLabel('Cmd+N'));
     cleanup();
+    const hub = chords('hub');
+    expect(hub).toContain(shortcutGlyphLabel('Cmd+O'));
+    expect(hub).toContain(shortcutGlyphLabel('Cmd+N'));
+    expect(hub).toContain(shortcutGlyphLabel('Cmd+K'));
+    expect(hub).not.toContain('F2');
+    expect(hub).not.toContain('1–5');
+    cleanup();
     expect(chords('quicklook')).toContain('B');
     cleanup();
     expect(chords('review')).toContain('J / K');
@@ -47,11 +54,18 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
     expect(screen.queryByRole('group', { name: 'Shortcut context' })).toBeNull();
   });
 
-  it('lets unpinned opens switch between Editor, Ask and Projects contexts', async () => {
+  it('lets unpinned opens switch between Project Hub, Editor, Ask and Projects contexts', async () => {
     const user = userEvent.setup();
     render(<TooltipProvider><ShortcutsDialog onOpenChange={vi.fn()} open /></TooltipProvider>);
     const dialog = screen.getByRole('dialog');
+    expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('hub');
+    expect(dialog.textContent).toContain('Showing the keys for Project Hub ·');
+    expect(dialog.textContent).toContain('Open file');
+    expect(dialog.textContent).toContain('New document');
+
+    await user.click(screen.getByRole('radio', { name: 'Projects' }));
     expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('project');
+    expect(dialog.textContent).toContain('Showing the keys for Project photos ·');
 
     await user.click(screen.getByRole('radio', { name: 'Ask' }));
     expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('ask');
@@ -67,12 +81,14 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
   it('reads the screen from the markers the screens carry', () => {
     document.body.innerHTML = '';
     expect(detectShortcutContext(document, false)).toBe('editor');
+    expect(detectShortcutContext(document, true)).toBe('hub');
+    document.body.innerHTML = '<div data-project-detail="p1"></div>';
     expect(detectShortcutContext(document, true)).toBe('project');
     document.body.innerHTML = '<div data-ask-stage="true"></div>';
     expect(detectShortcutContext(document, false)).toBe('ask');
     document.body.innerHTML = '<section data-project-method-review="ready"></section>';
     expect(detectShortcutContext(document, true)).toBe('review');
-    document.body.innerHTML = '<section data-catalogue-check-strip="job" tabindex="0"></section>';
+    document.body.innerHTML = '<div data-project-detail="p1"><section data-catalogue-check-strip="job" tabindex="0"></section></div>';
     expect(detectShortcutContext(document, true)).toBe('project');
     document.querySelector<HTMLElement>('[data-catalogue-check-strip]')!.focus();
     expect(detectShortcutContext(document, true)).toBe('checking');
@@ -129,7 +145,7 @@ describe('key caps', () => {
       expect(winProjectRow.nextElementSibling?.tagName).toBe('KBD');
       expect(winProjectRow.nextElementSibling?.textContent).toBe('Shift+Arrows');
 
-      const allContexts: readonly ShortcutContext[] = ['editor', 'project', 'quicklook', 'checking', 'review', 'ask'];
+      const allContexts: readonly ShortcutContext[] = ['editor', 'hub', 'project', 'quicklook', 'checking', 'review', 'ask'];
       for (const context of allContexts) {
         for (const section of shortcutSectionsForContext(context)) {
           for (const row of section.rows) {
