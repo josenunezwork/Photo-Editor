@@ -22,6 +22,7 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
 
 import {
   autosaveProtectionMeta,
+  forgetAutosaveTab,
   reportAutosaveOutcome,
   resetAutosaveProtection,
   type AutosaveProtectionCode,
@@ -140,5 +141,50 @@ describe('AutosaveProtectionIndicator', () => {
     expect(body).toContain('await projectSaveFeedback.save();');
     expect(body).toContain('void projectSaveFeedback.save();');
     expect(body).not.toContain('saveCurrentDocumentRef');
+  });
+
+  it('switches rescue action dynamically as worst severity escalates to quota and de-escalates back to failed', () => {
+    reportAutosaveOutcome('tab-1', 'failed');
+    render(<AutosaveProtectionIndicator />);
+
+    fireEvent.click(screen.getByRole('button'));
+    expect(canvasActionsMock.value?.saveProject).toHaveBeenCalledTimes(1);
+    expect(openProjectsForStorageMock).not.toHaveBeenCalled();
+
+    // A second tab hitting quota escalates the status-bar pill to storage management.
+    act(() => {
+      reportAutosaveOutcome('tab-2', 'quota');
+    });
+    const quotaButton = screen.getByRole('button');
+    expect(quotaButton.getAttribute('data-autosave-protection')).toBe('quota');
+    fireEvent.click(quotaButton);
+    expect(openProjectsForStorageMock).toHaveBeenCalledTimes(1);
+    expect(canvasActionsMock.value?.saveProject).toHaveBeenCalledTimes(1);
+
+    // Once the quota tab recovers, the pill falls back to tab-1's failed state and file save rescue.
+    act(() => {
+      reportAutosaveOutcome('tab-2', 'saved');
+    });
+    const failedButton = screen.getByRole('button');
+    expect(failedButton.getAttribute('data-autosave-protection')).toBe('failed');
+    fireEvent.click(failedButton);
+    expect(canvasActionsMock.value?.saveProject).toHaveBeenCalledTimes(2);
+
+    // Forgetting tab-1 (e.g. closing or saving it clean) hides the pill completely.
+    act(() => {
+      forgetAutosaveTab('tab-1');
+    });
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('does not throw if clicked before CanvasActions are mounted', () => {
+    canvasActionsMock.value = null;
+    reportAutosaveOutcome('tab-1', 'unavailable');
+    render(<AutosaveProtectionIndicator />);
+
+    expect(() => {
+      fireEvent.click(screen.getByRole('button'));
+    }).not.toThrow();
+    expect(openProjectsForStorageMock).not.toHaveBeenCalled();
   });
 });

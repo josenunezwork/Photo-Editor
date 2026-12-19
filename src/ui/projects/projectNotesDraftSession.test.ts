@@ -204,4 +204,56 @@ describe('project notes tab-session draft', () => {
     useLibraryStore.setState({ projects: [] });
     expect(fire()).toBe(false);
   });
+
+  it('keeps beforeunload armed across overlapping project drafts until every live project draft clears and detaches pagehide', async () => {
+    const projectA = 'notes-overlap-a';
+    const projectB = 'notes-overlap-b';
+    const addSpy = vi.spyOn(window, 'addEventListener');
+    const removeSpy = vi.spyOn(window, 'removeEventListener');
+    const fire = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const saveFor = (id: string, notes: string) => {
+      useLibraryStore.setState((state) => ({
+        projects: state.projects.map((p) => p.id === id ? { ...p, notes } : p),
+      }));
+    };
+
+    useLibraryStore.setState({
+      projects: [
+        { id: projectA, name: 'Project A', createdAt: 1, updatedAt: 1, documents: [], notes: '' },
+        { id: projectB, name: 'Project B', createdAt: 2, updatedAt: 2, documents: [], notes: '' },
+      ],
+    });
+    const save = vi.fn(async (id: string, notes: string) => { saveFor(id, notes); });
+
+    try {
+      editProjectNotesDraft(projectA, 'draft A', save, vi.fn());
+      editProjectNotesDraft(projectB, 'draft B', save, vi.fn());
+      expect(fire()).toBe(true);
+      expect(addSpy.mock.calls.filter(([type]) => type === 'pagehide')).toHaveLength(1);
+
+      // Removing project A from the library still keeps beforeunload armed for project B.
+      useLibraryStore.setState((state) => ({ projects: state.projects.filter((p) => p.id !== projectA) }));
+      expect(fire()).toBe(true);
+
+      // Discarding project A keeps beforeunload armed for project B.
+      discardProjectNotesDraft(projectA);
+      expect(fire()).toBe(true);
+      expect(removeSpy.mock.calls.filter(([type]) => type === 'pagehide')).toHaveLength(0);
+
+      // Flushing project B on pagehide persists it, disarms beforeunload, and detaches pagehide.
+      window.dispatchEvent(new Event('pagehide'));
+      await vi.waitFor(() => expect(getProjectNotesDraft(projectB)).toBeNull());
+      expect(fire()).toBe(false);
+      expect(removeSpy.mock.calls.filter(([type]) => type === 'pagehide')).toHaveLength(1);
+    } finally {
+      discardProjectNotesDraft(projectA);
+      discardProjectNotesDraft(projectB);
+      addSpy.mockRestore();
+      removeSpy.mockRestore();
+    }
+  });
 });
