@@ -814,7 +814,8 @@ export type GeneralImageImageRouteBlocker = 'consent-off' | 'service-unavailable
 
 /** Which gate admitted or refused one matte-registered regional paid repair, and why (receipt data only). */
 export interface RegionalRepairTraceEvent {
-  readonly route: 'review-finding' | 'planner-repair' | 'followup' | 'witness';
+  /** 'product-cover': lettering whose local removal the product-cover guard refused (layerProgramFlow `dispatchProductCoverEdit`). */
+  readonly route: 'review-finding' | 'planner-repair' | 'followup' | 'witness' | 'product-cover';
   readonly layerId: string;
   readonly admitted: boolean;
   /** The first gate that refused the call; null when it was admitted. */
