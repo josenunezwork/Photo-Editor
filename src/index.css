@@ -949,17 +949,24 @@
     }
 
     /*
-     * The button system and the light theme's plain buttons get their outline back too. Their fill rules come later in
-     * this file, so these selectors repeat a class or `:root` to outrank them.
+     * The light theme's plain buttons get their outline back too. Their fill rules come later in this file, so the
+     * selector repeats `:root` to outrank them.
      */
-    :root .btn.btn-quiet,
-    :root .btn.btn.btn:is(:disabled, [aria-disabled='true']):not(.btn-ghost),
     :root:root:root[data-theme='light'] button:is(.bg-input, .border-control):not(:is(.btn, .control-segment, .bg-action, .bg-danger-action, .bg-ask-action, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])) {
       border-color: var(--border-control);
     }
 
-    :root .btn.btn-danger:not(:disabled, [aria-disabled='true']) {
-      border-color: var(--danger);
+    /*
+     * The button system draws its outline as an inset line, so it shows whether or not the call site has a border
+     * width. The keyboard ring owns the box shadow while it shows. The repeated class outranks the state rules below.
+     */
+    :root .btn.btn-quiet:not(:focus-visible),
+    :root .btn.btn.btn:is(:disabled, [aria-disabled='true']):not(.btn-ghost):not(:focus-visible) {
+      box-shadow: inset 0 0 0 1px var(--border-control);
+    }
+
+    :root .btn.btn.btn-danger:not(:is(:disabled, [aria-disabled='true'])):not(:focus-visible) {
+      box-shadow: inset 0 0 0 1px var(--danger);
     }
   }
 }
