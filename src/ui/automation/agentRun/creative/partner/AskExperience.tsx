@@ -2,6 +2,7 @@ import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creat
 import { describeImageEngineFallback, describeImageEngineFallbackPlan, type ImageEngineFallbackAlternative, type ImageEngineFallbackPlan } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { AskEngineNeededReply } from './AskEngineNeededReply';
 import { ASK_OFFER_COPY } from './askOfferCopy';
+import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import { parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
@@ -1605,7 +1606,10 @@ export function AskExperience(props: AskExperienceProps) {
       {essentials ? null : <AskHeaderOptions view={view} activeBody={displayBody} onBodyChange={body => { changeBody(body); optionsDismissal.afterViewPick(); }} onInput={input => { emit(input); }}
         bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} />}
       <div data-ask-option-group="essentials" className="grid gap-0.5">
-        {props.onStartFresh ? <AskOptionAction onAction={props.onStartFresh}>{ASK_OFFER_COPY.startFresh}</AskOptionAction> : null}
+        {props.onStartFresh ? <AskOptionAction title={!hasOpenPhoto ? ASK_PROJECT_COPY.startFreshRowNote : undefined} onAction={() => {
+          props.onStartFresh?.();
+          inputRef.current?.focus({ preventScroll: true });
+        }}>{!hasOpenPhoto ? ASK_PROJECT_COPY.startFreshRow : ASK_OFFER_COPY.startFresh}</AskOptionAction> : null}
         {applyFromOptions ? <AskOptionAction onAction={applyFromOptions}>{ASK_OFFER_COPY.applyToOthers}</AskOptionAction>
           : null}
         {onOpenEngineDoor ? <span data-ask-option-row="engine" className="contents"><AskOptionAction onAction={onOpenEngineDoor}>{ASK_OFFER_COPY.engine}</AskOptionAction></span>
