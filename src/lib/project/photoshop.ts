@@ -77,6 +77,21 @@ export const MAX_PHOTOSHOP_FILE_BYTES = 512 * 1024 * 1024;
 export const MAX_PHOTOSHOP_DECODED_BYTES = MAX_RGBA8_BUFFER_BYTES;
 export const MAX_PHOTOSHOP_EXPORT_WORKING_SET_BYTES = 1024 * 1024 * 1024;
 
+/** Typed error for PSD/PSB file-size and decoded-memory limits so callers can classify it without parsing copy. */
+export class PhotoshopLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PhotoshopLimitError';
+  }
+}
+
+export interface PhotoshopHandleSummary {
+  composite: PhotoshopPixelAsset | null;
+  height: number;
+  layerCount: number;
+  width: number;
+}
+
 const PSD_SIGNATURE = '8BPS';
 const PSD_VERSION = 1;
 /** Large Document Format: same layout with 64-bit section lengths; ag-psd reads it, so it is admitted under the PSD guards. */
@@ -344,7 +359,7 @@ export async function parsePhotoshopFile(
   const maxFileBytes = positiveLimit(options.maxFileBytes, MAX_PHOTOSHOP_FILE_BYTES, 'PSD file byte limit');
 
   if (file.size > maxFileBytes) {
-    throw new Error(`PSD file is ${formatMegabytes(file.size)}, above the ${formatMegabytes(maxFileBytes)} import limit.`);
+    throw new PhotoshopLimitError(`PSD file is ${formatMegabytes(file.size)}, above the ${formatMegabytes(maxFileBytes)} import limit.`);
   }
 
   return parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), {
@@ -352,6 +367,130 @@ export async function parsePhotoshopFile(
     maxFileBytes,
     sourceName: file.name,
   });
+}
+
+/**
+ * Lightweight linked-handle summary: enforces the file-size cap before reading bytes,
+ * skips decoding every layer's pixel buffers, and returns dimensions, exact layer count,
+ * and normalized composite preview.
+ */
+export async function readPhotoshopHandleSummary(
+  file: File,
+  options: Pick<ParsePhotoshopOptions, 'maxDecodedBytes' | 'maxFileBytes'> = {},
+): Promise<PhotoshopHandleSummary> {
+  const maxFileBytes = positiveLimit(options.maxFileBytes, MAX_PHOTOSHOP_FILE_BYTES, 'PSD file byte limit');
+  const maxDecodedBytes = positiveLimit(options.maxDecodedBytes, MAX_PHOTOSHOP_DECODED_BYTES, 'PSD decoded-memory limit');
+
+  if (file.size > maxFileBytes) {
+    throw new PhotoshopLimitError(`PSD file is ${formatMegabytes(file.size)}, above the ${formatMegabytes(maxFileBytes)} import limit.`);
+  }
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+
+  if (bytes.byteLength > maxFileBytes) {
+    throw new PhotoshopLimitError(`PSD file is ${formatMegabytes(bytes.byteLength)}, above the ${formatMegabytes(maxFileBytes)} import limit.`);
+  }
+
+  const header = readPhotoshopHeader(bytes);
+  const cmykComposite = header.colorMode === 4 ? decodeCmykComposite(bytes, header) : null;
+  let psd: Psd;
+
+  try {
+    psd = cmykComposite
+      ? ({ width: header.width, height: header.height, imageData: cmykComposite } as unknown as Psd)
+      : readPsd(bytes, {
+        logMissingFeatures: false,
+        skipLayerImageData: true,
+        skipLinkedFilesData: true,
+        skipThumbnail: true,
+        totalMemoryLimit: maxDecodedBytes,
+        useImageData: true,
+      });
+  } catch (error) {
+    throw readPsdFailure(error);
+  }
+
+  const context: ImportContext = {
+    dpi: 72,
+    header,
+    idByPsdId: new Map(),
+    nextStyleId: 1,
+    layerAssets: {},
+    maskAssets: {},
+    maxDecodedBytes,
+    nextLayerId: 1,
+    outputBytes: 0,
+    warnings: [],
+    pendingSources: [],
+  };
+  const composite = psd.imageData
+    ? normalizePixelData(psd.imageData, 'PSD composite', header.bitsPerChannel, context)
+    : null;
+  const counts = countSummaryLayers(psd.children ?? [], header);
+  let layerCount = counts.total;
+
+  if (counts.raster === 0) {
+    if (!composite) {
+      throw new Error('PSD contains no importable raster layer or composite image.');
+    }
+    // Mirrors parsePhotoshopBuffer's composite fallback: editable adjustments are omitted,
+    // groups remain, and one flattened composite raster layer is added.
+    layerCount = counts.groups + 1;
+  }
+
+  return {
+    composite,
+    height: header.height,
+    layerCount,
+    width: header.width,
+  };
+}
+
+function readPsdFailure(error: unknown): Error {
+  const detail = errorMessage(error, String(error));
+  return detail.includes('Exceeded memory limit')
+    ? new PhotoshopLimitError(`Unable to read PSD: ${detail}`)
+    : new Error(`Unable to read PSD: ${detail}`);
+}
+
+function countSummaryLayers(
+  siblings: readonly PsdLayer[],
+  header: PhotoshopHeader,
+): { adjustment: number; groups: number; raster: number; total: number } {
+  let groups = 0;
+  let raster = 0;
+  let adjustment = 0;
+
+  for (const source of siblings) {
+    if (!source) {
+      continue;
+    }
+
+    if (Array.isArray(source.children)) {
+      groups += 1;
+      const nested = countSummaryLayers(source.children, header);
+      groups += nested.groups;
+      raster += nested.raster;
+      adjustment += nested.adjustment;
+      continue;
+    }
+
+    if (source.adjustment?.type === 'levels' && importPhotoshopLevels(source, header.colorMode, header.bitsPerChannel).node) {
+      adjustment += 1;
+      continue;
+    }
+
+    const specialKind = photoshopSpecialLayerKind(source);
+    const hasLayerBounds = (source.right ?? 0) > (source.left ?? 0) && (source.bottom ?? 0) > (source.top ?? 0);
+
+    if (specialKind !== null && !source.text && !hasLayerBounds) {
+      continue;
+    }
+
+    raster += 1;
+  }
+
+  return { adjustment, groups, raster, total: groups + raster + adjustment };
 }
 
 export function parsePhotoshopBuffer(
@@ -362,7 +501,7 @@ export function parsePhotoshopBuffer(
   const maxDecodedBytes = positiveLimit(options.maxDecodedBytes, MAX_PHOTOSHOP_DECODED_BYTES, 'PSD decoded-memory limit');
 
   if (bytes.byteLength > maxFileBytes) {
-    throw new Error(`PSD file is ${formatMegabytes(bytes.byteLength)}, above the ${formatMegabytes(maxFileBytes)} import limit.`);
+    throw new PhotoshopLimitError(`PSD file is ${formatMegabytes(bytes.byteLength)}, above the ${formatMegabytes(maxFileBytes)} import limit.`);
   }
 
   const header = readPhotoshopHeader(bytes);
@@ -383,7 +522,7 @@ export function parsePhotoshopBuffer(
         useImageData: true,
       });
   } catch (error) {
-    throw new Error(`Unable to read PSD: ${errorMessage(error, String(error))}`);
+    throw readPsdFailure(error);
   }
 
   const warnings: PhotoshopWarning[] = [];
@@ -2753,7 +2892,7 @@ function maskChannelValue(data: PsdPixelData['data'], offset: number): number {
 
 function reserveDecodedBytes(context: ImportContext, bytes: number, label: string): void {
   if (!Number.isSafeInteger(bytes) || bytes < 0 || context.outputBytes + bytes > context.maxDecodedBytes) {
-    throw new Error(`${label} would exceed the ${formatMegabytes(context.maxDecodedBytes)} decoded-memory limit.`);
+    throw new PhotoshopLimitError(`${label} would exceed the ${formatMegabytes(context.maxDecodedBytes)} decoded-memory limit.`);
   }
 
   context.outputBytes += bytes;

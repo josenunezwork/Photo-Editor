@@ -24,6 +24,19 @@ describe('the reason an imported file was skipped', () => {
     );
   });
 
+  it('reports ArchiveLimitError and PhotoshopLimitError as above the 512 MB import limit', () => {
+    const archiveLimit = Object.assign(new Error('OpenRaster ZIP archive is 600 MB, above the 512 MB compressed-file limit.'), {
+      name: 'ArchiveLimitError',
+    });
+    const psdLimit = Object.assign(new Error('PSD file is 600.0 MB, above the 512.0 MB import limit.'), {
+      name: 'PhotoshopLimitError',
+    });
+    expect(classifyError(archiveLimit)).toBe(INGEST_SKIP_REASONS.exceedsImportLimit);
+    expect(classifyError(new Error('wrapped', { cause: archiveLimit }))).toBe(INGEST_SKIP_REASONS.exceedsImportLimit);
+    expect(classifyError(psdLimit)).toBe(INGEST_SKIP_REASONS.exceedsImportLimit);
+    expect(classifyError(new Error('wrapped', { cause: psdLimit }))).toBe(INGEST_SKIP_REASONS.exceedsImportLimit);
+  });
+
   it('never leaks raw parser or browser exception text for unknown failures', () => {
     for (const raw of [
       new Error('TypeError: bad offset 0x42'),

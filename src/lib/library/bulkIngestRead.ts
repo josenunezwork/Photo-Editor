@@ -13,10 +13,11 @@ import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
 import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
 import { isRasterImageFileName, isTiffSignature } from '@/lib/image/openableImageFile';
 import type { TiffLayeredImage } from '@/lib/image/tiffLayers';
+import { MAX_ARCHIVE_COMPRESSED_BYTES, assertArchiveCompressedSize } from '@/lib/platform/archiveLimits';
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
-import { parseOpenRasterArchive } from '@/lib/project/openRaster';
+import { parseOpenRasterFile } from '@/lib/project/openRaster';
 
 import { readCaptureMetadata } from './captureMetadata';
 import { decodeInterchangePngToPixels, decodePngToPixels } from './syncArchive';
@@ -25,6 +26,21 @@ import type { LibraryCaptureMetadata } from './types';
 
 /** The openable file kinds, mirroring `isOpenableFileName` (CanvasView). */
 export type IngestKind = 'raster' | 'photoshop' | 'gimpshop' | 'openraster';
+
+/**
+ * Rejects oversized container files before bulk ingest allocates their bytes (including for source hashing),
+ * without statically pulling the lazy Photoshop decoder chunk onto this path.
+ */
+export function assertIngestFileSizeWithinLimit(file: File, kind: IngestKind): void {
+  if (!Number.isFinite(file.size) || file.size <= 0) return;
+  if (kind === 'openraster') {
+    assertArchiveCompressedSize(file.size, 'OpenRaster ZIP archive');
+  } else if (kind === 'gimpshop') {
+    assertArchiveCompressedSize(file.size, '.gimpshop ZIP archive');
+  } else if (kind === 'photoshop' && file.size > MAX_ARCHIVE_COMPRESSED_BYTES) {
+    throw Object.assign(new Error('PSD file is above the 512 MB import limit.'), { name: 'PhotoshopLimitError' });
+  }
+}
 
 /** ORA baseline flattened preview asset (see `MERGED_IMAGE_PATH` in openRaster.ts). */
 const OPEN_RASTER_MERGED_IMAGE_PATH = 'mergedimage.png';
@@ -90,14 +106,14 @@ export async function readHandleMeta(
       }
     }
     case 'photoshop': {
-      const { parsePhotoshopBuffer } = await loadPhotoshop();
-      const parsed = parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name });
-      const composite = parsed.compositeAsset;
+      const { readPhotoshopHandleSummary } = await loadPhotoshop();
+      const summary = await readPhotoshopHandleSummary(file);
+      const composite = summary.composite;
       return {
         title,
-        width: parsed.header.width,
-        height: parsed.header.height,
-        layerCount: parsed.document.layers.length,
+        width: summary.width,
+        height: summary.height,
+        layerCount: summary.layerCount,
         thumbnailSource: composite ? { width: composite.width, height: composite.height, data: composite.data } : null,
       };
     }
@@ -113,7 +129,7 @@ export async function readHandleMeta(
       };
     }
     case 'openraster': {
-      const parsed = parseOpenRasterArchive(new Uint8Array(await file.arrayBuffer()));
+      const parsed = await parseOpenRasterFile(file);
       const mergedBytes = parsed.files[OPEN_RASTER_MERGED_IMAGE_PATH];
       return {
         title,
@@ -286,8 +302,8 @@ async function readRasterSnapshot(
 }
 
 async function readPhotoshopSnapshot(file: File, title: string): Promise<SnapshotDecode> {
-  const { parsePhotoshopBuffer } = await loadPhotoshop();
-  return photoshopSnapshot(parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name }), title);
+  const { parsePhotoshopFile } = await loadPhotoshop();
+  return photoshopSnapshot(await parsePhotoshopFile(file), title);
 }
 
 function photoshopSnapshot(parsed: ParsedPhotoshopDocument, title: string): SnapshotDecode {
@@ -343,7 +359,7 @@ async function readGimpshopSnapshot(file: File): Promise<SnapshotDecode> {
 }
 
 async function readOpenRasterSnapshot(file: File): Promise<SnapshotDecode> {
-  const parsed = parseOpenRasterArchive(new Uint8Array(await file.arrayBuffer()));
+  const parsed = await parseOpenRasterFile(file);
   const layerPixels = new Map<string, PixelBuffer>();
 
   for (const [layerId, assetPath] of Object.entries(parsed.layerAssets)) {
