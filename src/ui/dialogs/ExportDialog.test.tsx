@@ -562,8 +562,8 @@ describe('ExportDialog', () => {
     const cancel = screen.getByRole('button', { name: /Cancel/u });
 
     expect(cancel.className).toBe(DIALOG_CANCEL_BUTTON_CLASS);
-    // Buttons lift only on a plain panel footer; on a raised one the same class sank to the field inset.
-    expect(cancel.closest('footer')!.className).toContain('bg-panel ');
+    // Matches every other dialog footer (DIALOG_PINNED_FOOTER_CLASS): bg-dialog-footer with a hairline divider.
+    expect(cancel.closest('footer')!.className).toContain('bg-dialog-footer ');
     expect(cancel.closest('footer')!.className).not.toContain('bg-panel-raised');
     const preset = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets });
     expect(preset.textContent).not.toContain(EXPORT_FLOW_COPY.presets);
@@ -2052,14 +2052,14 @@ describe('Export for Web gives its size chips the coarse-pointer floor its foote
   it('raises Add size and every quick scale on a touch pointer', () => {
     renderExportDialog();
 
-    const chips = [
-      screen.getByRole('button', { name: /^Add size/u }),
-      ...['50%', '100%', '200%', '300%'].map((label) => screen.getByRole('button', { name: label })),
-    ];
+    const addSize = screen.getByRole('button', { name: /^Add size/u });
+    const quickScales = ['50%', '100%', '200%', '300%'].map((label) => screen.getByRole('button', { name: label }));
 
-    expect(chips).toHaveLength(5);
-    for (const chip of chips) {
-      // The fine-pointer height is unchanged; the coarse rule is additive.
+    // Add size matches the 28 px (h-7) More button beside it; quick-scale pills stay 24 px (h-6).
+    expect(addSize.className).toContain('h-7');
+    expect(addSize.className).toContain('[@media(pointer:coarse)]:h-9');
+    expect(quickScales).toHaveLength(4);
+    for (const chip of quickScales) {
       expect(chip.className).toContain('h-6');
       expect(chip.className).toContain('[@media(pointer:coarse)]:h-9');
     }

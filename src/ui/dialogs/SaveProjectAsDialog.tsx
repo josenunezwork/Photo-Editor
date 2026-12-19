@@ -23,10 +23,10 @@ const FIELD_CLASS =
   'focus-ring h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover read-only:cursor-default read-only:opacity-70 read-only:hover:bg-control-fill [@media(pointer:coarse)]:min-h-[44px]';
 
 const CANCEL_ACTION_CLASS =
-  `${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-wait aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary aria-disabled:active:scale-100`;
+  `${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-wait aria-disabled:hover:bg-transparent aria-disabled:active:scale-100`;
 
 const PRIMARY_ACTION_CLASS =
-  `${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-wait aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100`;
+  `${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-wait aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100`;
 
 export function SaveProjectAsDialog({
   fileName,

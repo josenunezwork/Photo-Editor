@@ -295,7 +295,7 @@ export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="min-w-0 truncate text-[13px] font-medium text-primary">{selected.name}</span>
                   {view.invert ? (
-                    <span className="shrink-0 rounded-full bg-accent-surface px-2 py-0.5 text-[11px] font-medium text-accent">
+                    <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-accent-surface px-2.5 text-[12px] font-medium text-primary">
                       {COPY.invertedBadge}
                     </span>
                   ) : null}

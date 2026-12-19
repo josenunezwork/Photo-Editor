@@ -125,7 +125,7 @@ export function LayerMaskReviewDialogHost() {
             event.preventDefault();
             if (phase === 'review') handleConfirm();
           }}>
-            {!facts.enabled ? <p className="rounded border border-warn-border bg-warn-surface px-2.5 py-2 text-primary">{operation === 'apply' ? COPY.disabledApply : COPY.disabledDelete}</p> : null}
+            {!facts.enabled ? <p className="rounded-floating bg-warn-surface px-2.5 py-2 text-primary">{operation === 'apply' ? COPY.disabledApply : COPY.disabledDelete}</p> : null}
             {unusual ? <section><h3 className="font-medium text-primary">{COPY.consequences}</h3>
               <ul className="mt-1 list-inside list-disc space-y-0.5">
                 {facts.effects > 0 ? <li>{COPY.effects(facts.effects)}</li> : null}

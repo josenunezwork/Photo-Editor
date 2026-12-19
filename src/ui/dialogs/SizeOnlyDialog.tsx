@@ -37,7 +37,7 @@ const ANCHOR_FACTORS: Record<CanvasAnchor, { x: number; y: number }> = {
 };
 
 const DIALOG_SUBMIT_REASON_CLASS =
-  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+  'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
 const UNCHANGED_REASON = 'Change the width or height first.';
 
