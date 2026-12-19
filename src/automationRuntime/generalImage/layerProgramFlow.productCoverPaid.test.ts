@@ -6,7 +6,7 @@ import { generativeSourcePlugin } from '@/lib/automation/generalImage/sources/ge
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { buildTier0SceneModel, createScenePartMaskHandle, pixelBoxToNormalizedBox } from '@/lib/automation/generalImage/sceneModel';
 import type { RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
-import { OVERLAY_STROKES_RUNG, PRODUCT_COVER_EDIT_COPY, PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK, createSceneModelQueryResolver, runLayerProgramFlow, type GeneralImageDevLastRun } from './layerProgramFlow';
+import { OVERLAY_STROKES_RUNG, PRODUCT_COVER_EDIT_COPY, PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK, createSceneModelQueryResolver, measureLetteringLeft, runLayerProgramFlow, type GeneralImageDevLastRun } from './layerProgramFlow';
 
 // Lettering printed over most of a product, through the Ask flow with a scripted planner on the synthetic caption scene
 // (overlayCaption.fixture.ts). The local removal is refused for covering the product; with the image service allowed
@@ -66,6 +66,11 @@ interface Run {
   readonly findNoun?: string;
   /** Receives each pass's paid-eligibility reasons. */
   readonly onEligibility?: (reasons: readonly string[]) => void;
+  /**
+   * The program as a live planner wrote it for a shop photo (2026-12-19): an overlay-strokes query near the caption, a
+   * LaMa patch on it, and a corner-mark patch on a numbered part, with the planner's own wording.
+   */
+  readonly liveShaped?: boolean;
 }
 
 /**
@@ -96,7 +101,19 @@ async function runTextRemoval(scene: Scene, options: Run = {}) {
     register(model, name, part, rect);
   }
   const goal = 'Remove the text printed over the product.';
-  const plan: LayerProgram = {
+  const corner = model.listNumberedParts().find(entry => entry.part.name === 'corner-logo')?.pick;
+  const plan: LayerProgram = options.liveShaped ? {
+    programId: 'product-cover-live', sourceSha256: 'a'.repeat(64), steerEpoch: 0, post: [], reframe: null, attempts: [],
+    queries: [{ id: 'overlay-text', query: { kind: 'overlay-strokes', near: pixelBoxToNormalizedBox(paddedBox(box, 1), size) } }],
+    pre: [
+      { id: 'remove-text', kind: 'patch', where: { part: 'overlay-text' }, source: { inpaint: 'lama' }, detail: 'none' },
+      { id: 'patch-corner-logo', kind: 'patch', where: { pick: corner! }, source: { op: 'remove-corner-mark', params: { corner: 'bottom-right' } }, detail: 'none' },
+    ],
+    intent: [
+      { id: 'remove-overlay-text', layerId: 'remove-text', say: 'Remove the red text overlaid on the unit' },
+      { id: 'remove-corner-logo', layerId: 'patch-corner-logo', say: 'Remove the logo in the bottom-right corner' },
+    ],
+  } : {
     programId: 'product-cover-paid', sourceSha256: 'a'.repeat(64), steerEpoch: 0, post: [], reframe: null, attempts: [],
     queries: options.findNoun ? [{ id: 'text', query: { kind: 'find', noun: options.findNoun, count: 'all' } }] : [],
     pre: [...(options.earlier ?? []),
@@ -140,10 +157,10 @@ async function runTextRemoval(scene: Scene, options: Run = {}) {
   let dispatched = false, dispatches = 0;
   const outcome = await runLayerProgramFlow({
     programId: plan.programId, sourceSha256: plan.sourceSha256, goal, workingSource: raster,
-    scene: { native: size, working: size, backdrop: 'plain', subject: null, tilt: null, corners: [], logoReference: false,
+    scene: { native: size, working: size, backdrop: 'plain', subject: null, tilt: null, corners: options.liveShaped ? ['bottom-right'] : [], logoReference: false,
       upscale: false, inpaintLamaAvailable: true, inpaintDonorAvailable: true, markRemoval: true, generativeEditAvailable: true,
       // The task's own scene parts (product, backdrop, …) as the editor lists them, then the caption.
-      parts: [...model.listNumberedParts().map(({ part }) => ({ id: part.name, kind: part.kind, label: part.label, reliable: !part.unreliable,
+      parts: [...model.listNumberedParts().map(({ pick, part }) => ({ id: part.name, pick, kind: part.kind, label: part.label, reliable: !part.unreliable,
         box: { left: part.bounds.normalized.left, top: part.bounds.normalized.top, right: part.bounds.normalized.right, bottom: part.bounds.normalized.bottom } })),
       { id: 'caption', kind: 'custom', label: 'text', reliable: true, box: pixelBoxToNormalizedBox(box, size) }] },
     atlas: model.toPartAtlas(raster), pace: 'until-complete', sharePreviews: false,
@@ -190,6 +207,17 @@ function paddedBox(box: PixelRect, scale: number): PixelRect {
 
 /** A caption band across the product: most of it, but the product's top and bottom edges stay outside the edit. */
 const BAND: PixelRect = { x: 65, y: 150, width: 290, height: 140 };
+
+/** The live-shaped run: the band caption, a small logo on the bottom-right corner, and a LaMa fill that leaves a ghost. */
+async function runLiveShaped(provider?: Provider) {
+    // A small dark logo on the backdrop's bottom-right corner, which the clean photo does not have.
+    const base = bandScene(makeScene(COLOURS.red!, 12, 212, false), BAND), logo: PixelRect = { x: W - 40, y: H - 30, width: 32, height: 22 };
+    const marked = base.marked.slice();
+    for (let y = logo.y + 6; y < logo.y + logo.height - 6; y++) for (let x = logo.x + 6; x < logo.x + logo.width - 6; x++) marked.set([30, 60, 140, 255], (y * W + x) * 4);
+    const scene: Scene = { ...base, marked };
+    // The local fill leaves the lettering at half its contrast, as LaMa left it live.
+    return { scene, run: await runTextRemoval(scene, { liveShaped: true, localFill: 'ghost', extraParts: { 'corner-logo': logo }, ...(provider ? { provider } : {}) }) };
+}
 
 describe('large lettering over a product takes the paid regional edit when the local fill is refused', () => {
   it('sends one regional remove over the lettering box, keeps the clean answer, and never runs the strokes retry', async () => {
@@ -392,6 +420,49 @@ describe('large lettering over a product takes the paid regional edit when the l
     expect(inkColourGone(scene, after)).toBeGreaterThan(0.98);
     // The lettering is gone and the detail is the photo's own pixels, exactly.
     for (const i of detail) expect([...after.subarray(i * 4, i * 4 + 3)]).toEqual([40, 40, 42]);
+  });
+
+  it('the live planner\'s program (overlay strokes, a LaMa patch, a corner-mark patch) makes one paid call and keeps its clean answer', async () => {
+    const { scene, run } = await runLiveShaped();
+    expect(run.programs[0]!.pre.map(layer => layer.id)).toEqual(['remove-text', 'patch-corner-logo']);
+    expect(run.paid).toHaveLength(1);
+    expect(run.paid[0]!.kind).toBe('remove');
+    expect(run.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', layerId: 'remove-text', stage: 'comparison', admitted: true }));
+    expect(run.outcome.status).toBe('completed');
+    const after = delivered(run)!;
+    expect(inkColourGone(scene, after)).toBeGreaterThan(0.98);
+    expect(productRetained(scene, after)).toBeGreaterThan(0.98);
+    // The lettering requirement is met on the delivered image.
+    const roi = { x: BAND.x - 8, y: BAND.y - 8, width: BAND.width + 16, height: BAND.height + 16 };
+    const lettering = new Uint8Array(roi.width * roi.height);
+    for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) lettering[y * roi.width + x] = scene.ink[(y + roi.y) * W + x + roi.x]!;
+    const left = measureLetteringLeft({ width: W, height: H, data: scene.marked }, { width: W, height: H, data: after }, roi, lettering)!;
+    expect(left.kept).toBeLessThanOrEqual(PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK * left.ink);
+  });
+
+  it('with the live planner\'s program a paid answer that leaves part of the lettering is not kept', async () => {
+    const partial: Provider = (s, roi, inZone, crop) => {
+      const out = cleanProvider(s, roi, inZone, crop);
+      for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
+        const gx = x + roi.x, gy = y + roi.y;
+        if (inZone(gx, gy) && gx < BAND.x + BAND.width / 5) out.set(s.marked.subarray((gy * W + gx) * 4, (gy * W + gx) * 4 + 4), (y * crop.width + x) * 4);
+      }
+      return out;
+    };
+    const { run, scene } = await runLiveShaped(partial);
+    expect(run.paid).toHaveLength(1);
+    expect(run.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', layerId: 'remove-text', stage: 'comparison', admitted: false }));
+    // What is delivered is the local draft (the lettering at half contrast), not the paid answer (clean right of its left
+    // fifth): no pixel of the rejected answer reaches the photo.
+    const after = delivered(run)!;
+    let letters = 0, paidPixels = 0;
+    scene.ink.forEach((value, i) => {
+      if (!value || i % W < BAND.x + BAND.width / 4) return;
+      letters++;
+      if (after[i * 4] === scene.clean[i * 4] && after[i * 4 + 1] === scene.clean[i * 4 + 1]) paidPixels++;
+    });
+    expect(letters).toBeGreaterThan(1000);
+    expect(paidPixels).toBeLessThan(0.02 * letters);
   });
 
   it('a second paid try asks for a wider box than the first, as main widens its second halo', async () => {
