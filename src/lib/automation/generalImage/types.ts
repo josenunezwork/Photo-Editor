@@ -814,7 +814,11 @@ export type GeneralImageImageRouteBlocker = 'consent-off' | 'service-unavailable
 
 /** Which gate admitted or refused one matte-registered regional paid repair, and why (receipt data only). */
 export interface RegionalRepairTraceEvent {
-  /** 'product-cover': lettering whose local removal the product-cover guard refused (layerProgramFlow `dispatchProductCoverEdit`). */
+  /**
+   * 'product-cover': lettering over the product taken by the paid box edit (layerProgramFlow `dispatchProductCoverEdit`),
+   * either because the product-cover guard refused its local removal or because measured lettering is left after the
+   * local fill (the leftover entry).
+   */
   readonly route: 'review-finding' | 'planner-repair' | 'followup' | 'witness' | 'product-cover';
   readonly layerId: string;
   readonly admitted: boolean;

@@ -3,6 +3,7 @@ import { colourMatchScore } from './groundingConfirmation';
 import { partitionLayerUnconfirmedQueries } from './layerProgramGrounding';
 import { collectMatteRefs } from './matteExpr';
 import { isRemovalRequest } from './removalRequest';
+import { intentRemovesLettering } from './removalProductCover';
 import { extractChromaStrokeMask, inferRequestedTextBadgeColour, overlayStrokeFootprint } from './overlayStrokeFootprint';
 import type { TextBadgeColour } from './overlayStrokeFootprint';
 import type { LayerProgram, MatteExpr, PartAtlas, PartId, PartRef, Raster } from './layerProgramTypes';
@@ -210,7 +211,9 @@ export async function evaluatePaidEligibleMarks(input: PaidMarkEligibilityInput)
     if (reason) { record(overProduct ? 'product-coverage' : reason); continue; }
     if (overProduct) {
       record('product-coverage');
-      if (input.clearsPeople && await input.clearsPeople(masks, signal)) letteringOverProductLayerIds.add(id);
+      // The people probe runs only for a request that removes lettering: the only layers the product-cover edit reads.
+      const lettering = [goal, ...intents].some(intentRemovesLettering);
+      if (lettering && input.clearsPeople && await input.clearsPeople(masks, signal)) letteringOverProductLayerIds.add(id);
       signal.throwIfAborted();
       continue;
     }
