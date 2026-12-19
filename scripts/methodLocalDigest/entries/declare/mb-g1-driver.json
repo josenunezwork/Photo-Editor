@@ -1,0 +1,11 @@
+{
+  "lane": "mb-g1-driver",
+  "files": [
+    "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
+    "src/lib/automation/project/jobs/projectMethodExecutor.ts",
+    "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
+    "src/lib/automation/project/jobs/projectMethodRunDriver.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "The serial photo loop a run took without Worker or OffscreenCanvas is replaced by an in-thread driver running the worker's own per-photo procedure and commit rules. On that path a saved Look's stored output and holds can now differ for the same photo: a plan that asks for review drafts stores the draft (before: the full-size result), a photo whose code throws is retried once and held as needing a check with internal-method-error (before: skipped as unreadable), a changed linked file is held as changed before decoding, a photo replaced while it was made is held as changed, and a pause noticed at a photo's write keeps that photo pending. The worker path every browser takes is unchanged: the parity test compares both drivers' stored rows plane by plane and the real-worker test passes unchanged; the procedure's only change is an optional host subject port that the worker never sets."
+}

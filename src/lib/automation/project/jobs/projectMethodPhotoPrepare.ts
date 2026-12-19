@@ -34,6 +34,12 @@ export interface ProjectMethodPhotoServices {
   readonly capabilitySessions: (summaries: ProjectMethodWorkerConfig['capabilitySummaries']) => Map<string, LocalMethodCapabilitySessionHandle>;
   readonly segmenter?: MethodSamPort;
   readonly readClassical?: (expected: MethodSampleWitness, source: LocalMethodSource) => PreparedClassicalReader | undefined;
+  /**
+   * Replaces the procedure's own subject step (`resolveMethodSubject` over the services above) for every photo: the
+   * host's subject port, or `null` for none, as a host without workers has always run. A worker never sets it.
+   */
+  readonly subjectEvidence?: ((photo: LocalMethodSource, readClassical: PreparedClassicalReader | undefined)
+    => Promise<LocalMethodSource['evidence']>) | null;
   readonly getObjectModel: ObjectModelOpener;
   /** Called once the photo no longer needs the shared services (SAM, model, capabilities), before packing. */
   readonly portsDone: () => void;
@@ -89,7 +95,9 @@ export async function prepareProjectMethodPhoto(task: ProjectMethodPhotoTask, se
   const artifact = definition.schema === 'general-image-method-v6' ? definition.artifact : null;
   const readClassical = services.readClassical?.(expected, source);
   const photoAnalysis = new LocalMethodPhotoAnalysis(expected);
-  const subjectEvidence = job.useBrowserSubject && artifact && methodRequiresSubject(artifact)
+  const hostSubject = services.subjectEvidence;
+  const subjectEvidence = hostSubject !== undefined ? hostSubject ? (photo: typeof source) => hostSubject(photo, readClassical) : undefined
+    : job.useBrowserSubject && artifact && methodRequiresSubject(artifact)
     ? async (photo: typeof source) => (await resolveMethodSubject(artifact, photo, {
       capabilitySessions, segmenter, readClassical, photoAnalysis, getObjectModel: services.getObjectModel,
     })).evidence : undefined;

@@ -10,7 +10,6 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 import { MAX_PROJECT_METHOD_TARGETS, PROJECT_METHOD_APPLY_CHUNK_SIZE, projectMethodChunkEnd, projectMethodSource } from './projectMethodTypes';
 import { isValidImportedSnapshotProvenance, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import {
   type LocalMethodCapabilitySessionHandle,
   type LocalMethodSource,
@@ -28,12 +27,11 @@ import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
 import type { AutomationJobsDatabase, AutomationJobMutationResult } from './database';
 import type { AutomationJobFence, AutomationJobRecord } from './types';
 import { projectMethodPhotos } from './projectMethodCoverage';
-import { readProjectMethodPlan, projectMethodTargetCurrent, projectMethodTargetHead, methodJobJson, requireCurrentProjectLook } from './projectMethodPlan';
-import { createMethodCandidateRecord } from './projectMethodCandidate';
+import { readProjectMethodPlan, methodJobJson, requireCurrentProjectLook } from './projectMethodPlan';
 import { automationJobPhotoCountsLabel } from './jobOutcomeCopy';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
-import { formatMarkCheckError, prepareProjectMethodItem, type PreparedProjectMethodItem } from './projectMethodPrepareItem';
+import { formatMarkCheckError } from './projectMethodPrepareItem';
 import type { OpenObjectSegmentation } from '@/lib/segmentation/objectSegmentationPort';
 import type { MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import type { ProjectMethodReadPermission } from './projectMethodSourceReader';
@@ -49,9 +47,6 @@ const MARK_SET_CACHE_LIMIT = 8;
 const NONE_MARK_SET_DIGEST = '0'.repeat(64);
 const MARK_CHECK_FAILED_JSON = methodJobJson({ failures: ['mark-check-failed'] });
 const learnedMarkSetCache = new Map<string, BrandMarkSet | null>();
-/** The actor and limit the worker path (projectMethodApplyParallel) uses for the same pause. */
-const STORAGE_HOLD_ACTOR = 'prepared-results-storage';
-const PREPARED_RESULTS_LIMIT_BYTES = 4 * 1024 ** 3;
 
 function holdBytes(value: number | null): number | null {
   return value !== null && Number.isInteger(value) && value >= 0 ? value : null;
@@ -62,32 +57,6 @@ async function recordStorageHold(database: AutomationJobsDatabase, jobId: string
   hold: ProjectMethodStorageHold): Promise<void> {
   await database.recordProjectMethodHold(jobId, fence, { kind: hold.kind, ordinal: hold.ordinal,
     heldByOtherJobs: holdBytes(hold.heldByOtherJobs), neededBytes: holdBytes(hold.neededBytes) }).catch(() => undefined);
-}
-
-/**
- * The no-Worker path's storage pause. The claimed photo goes back to pending first, so it and every later photo
- * wait for Resume; then the same warning, pause request and pause the worker path writes. Throws if the pause
- * cannot be written.
- */
-async function holdSerialRunForStorage(database: AutomationJobsDatabase, jobId: string, fence: AutomationJobFence,
-  hold: ProjectMethodStorageHold): Promise<void> {
-  requireWrite(await database.releaseItem(jobId, fence, hold.ordinal));
-  const live = (await database.load(jobId)).job;
-  // A cancel that is already waiting wins: the run ends cancelled, with no storage warning and no hold.
-  if (live?.control.kind === 'cancel') {
-    requireWrite(await database.finalizeProjectBatchCancellation(jobId, fence, COPY.cancelled));
-    return;
-  }
-  await database.appendEvent(jobId, fence, { type: 'warning', message: hold.reason }).catch(() => undefined);
-  const requested = await database.requestControl(jobId, 'pause', STORAGE_HOLD_ACTOR);
-  if (requested.status !== 'updated') throw new Error(COPY.checkpointRefused);
-  const paused = await database.transition(jobId, fence, { status: 'paused' });
-  if (paused.status !== 'updated') {
-    // A cancel that arrived between the two writes: `transition` refuses to pause a job that carries one.
-    requireWrite(await database.finalizeProjectBatchCancellation(jobId, fence, COPY.cancelled));
-    return;
-  }
-  await recordStorageHold(database, jobId, fence, hold);
 }
 
 function rememberLearnedMarkSet(key: string, value: BrandMarkSet | null): void {
@@ -151,7 +120,7 @@ function startContextShadow(ports: ProjectMethodExecutionPorts,
 }
 
 /**
- * One run's shadow notes, the same for the serial and the worker path. Each call comes after that photo's own write
+ * One run's shadow notes, the same for every driver. Each call comes after that photo's own write
  * and queues behind the earlier ones; a note is written only while `allowed` says the run is open and its lease live.
  * Nothing here can change a result or fail the run.
  */
@@ -217,14 +186,14 @@ export interface ProjectMethodExecutionPorts {
     definition: CapabilityDefinition,
   ) => CapabilitySandboxSession | Promise<CapabilitySandboxSession>;
   /**
-   * Shadow mode: built once per run, never awaited by the photo loop. Both the serial and the worker path record one
+   * Shadow mode: built once per run, never awaited by the photo loop. Every driver records one
    * note per held photo through it (`ProjectMethodContextNotes`) after the photo's own write, only while the run's lease is live; the run waits (bounded) for its notes
    * before its terminal write and drops any later one. Nothing it returns or throws reaches a status, receipt or candidate.
    */
   readonly contextShadow?: (run: { readonly projectId: string; readonly lookId: string; readonly jobId: string })
     => Promise<ProjectMethodContextShadow | null>;
   /**
-   * Shadow scene log: with `contextShadow` set, both paths record each released (written) photo's scene class
+   * Shadow scene log: with `contextShadow` set, every driver records each released (written) photo's scene class
    * through this after the photo's own write, only while the run's lease is live. Defaults to `photoSceneLog`
    * (localStorage). Nothing it returns or throws reaches a status, receipt or candidate.
    */
@@ -410,9 +379,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
   progress?: { readonly signal: AbortSignal; readonly onProgress: () => void }): Promise<void> {
   markProjectMethodTiming('prepare.start');
   const parsed = await readProjectMethodPlan(job.plan);
-  const { scope, version, proof, projectId } = parsed;
-  // Each staged photo checks its candidate against this parse and proves the stored plan equal to it in its transaction.
-  const runPlan = { plan: job.plan, parsed };
+  const { scope, version, projectId } = parsed;
   try {
     await requireCurrentProjectLook(version);
   } catch (error) {
@@ -560,7 +527,6 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
     ? (version.definition.artifact.capabilities ?? []).filter(isMethodCapabilityBindingEnabled)
     : [];
   let capabilitySessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle> = new Map();
-  let firstReady = false;
   // Shadow notes are written only while this run is open and its lease is live; closed when the run leaves this block.
   const contextNotesGate = { open: true };
   const contextNotesAllowed = () => {
@@ -600,106 +566,23 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
     const contextNotes = ports.contextShadow && startOrdinal < scope.targets.length && markCheckError === null
       ? startProjectMethodContextNotes(ports, { projectId, lookId: job.plan.recipeId, jobId: job.id }, contextNotesAllowed) : null;
     const browserWorker = ports.browserWorker;
-    if (browserWorker && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
-      && (markCheckError !== null || boundCapabilities.every(binding => capabilitySessions.has(binding.capabilityId)))) {
-      const { applyProjectMethodItems } = await import('./projectMethodApplyParallel');
-      const outcome = await applyProjectMethodItems({ parsed, job: fresh, fence, database, readProject: getProject, browserWorker,
-        capabilitySessions, effectiveMarkSet, photoSetDigest, markCheckError, guard, workerSignal: progress?.signal, onProgress: progress?.onProgress,
-        ...(contextNotes ? { contextNotes } : {}) });
-      if (outcome.hold) await recordStorageHold(database, job.id, fence, outcome.hold);
-      if (outcome.stopped) return;
-      markCheckError = outcome.markCheckError;
-    } else {
-      const capabilityRunOptions = capabilitySessions.size > 0 ? { capabilitySessions } : undefined;
-      for (let ordinal = startOrdinal; ordinal < scope.targets.length; ordinal++) {
-        await guard.checkpoint?.(); guard.assertActive();
-        fresh = (await measureProjectMethodTiming('prepare.job-read', () => database.load(job.id))).job;
-        if (!fresh || fresh.status !== 'running') throw new Error(COPY.leaseUnavailable);
-        if (fresh.control.kind === 'pause') { requireWrite(await database.transition(job.id, fence, { status: 'paused' })); return; }
-        if (fresh.control.kind === 'cancel') { requireWrite(await database.finalizeProjectBatchCancellation(job.id, fence, COPY.cancelled)); return; }
-        requireWrite(await measureProjectMethodTiming('prepare.claim', () => database.beginItem(job.id, fence, ordinal)));
-        if (ordinal === startOrdinal) markProjectMethodTiming('prepare.first-progress');
-        if (markCheckError !== null) {
-          requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.markCheckFailed, true, MARK_CHECK_FAILED_JSON));
-          continue;
-        }
-        const target = scope.targets[ordinal]!;
-        let prepared: PreparedProjectMethodItem = { kind: 'skip', reason: COPY.unavailableSource };
-        let photoContext = null as PhotoContextInput | null;
-        try {
-          const project = await measureProjectMethodTiming('prepare.head-read', () => getProject(projectId));
-          if (!projectMethodTargetCurrent(project, scope, target)) prepared = { kind: 'skip', reason: COPY.staleSource };
-          else {
-            const source = await measureProjectMethodTiming('prepare.source-read', () => ports.readSource(project!, target.documentRefId));
-            const expected = projectMethodSource(target);
-            const readClassical = ports.projectPhotoPrepReader?.(project!, target.documentRefId, source, expected, guard.signal);
-            const runOptions = readClassical ? { ...capabilityRunOptions, readClassical } : capabilityRunOptions;
-            prepared = await prepareProjectMethodItem({ source, expected, definition: version.definition,
-              parameters: proof.parameters, markSet: effectiveMarkSet, assertActive: () => guard.assertActive(), runOptions,
-              ...(subjectEvidence ? {
-                subjectEvidence: (photo: LocalMethodSource) => runOptions
-                  ? subjectEvidence(version.definition, photo, guard.signal, runOptions)
-                  : subjectEvidence(version.definition, photo, guard.signal),
-              } : {}),
-              ...(contextNotes ? { onPhotoContext: (context: PhotoContextInput) => { photoContext = context; } } : {}),
-            });
-          }
-        } catch { guard.assertActive(); }
-        await guard.checkpoint?.(); guard.assertActive();
-        if (prepared.kind === 'mark-error') {
-          markCheckError = prepared.error;
-          fresh = requireWrite(await database.failProjectMethodMarkLearning(
-            job.id, fence, photoSetDigest, markCheckError, COPY.markCheckFailed, MARK_CHECK_FAILED_JSON,
-          ));
-          continue;
-        }
-        if (prepared.kind === 'skip') {
-          requireWrite(await database.skipItem(job.id, fence, ordinal, prepared.reason, true, prepared.failureJson));
-          contextNotes?.held(ordinal, photoContext);
-          continue;
-        }
-        const { result } = prepared;
-        let record: Awaited<ReturnType<typeof createMethodCandidateRecord>>;
-        try { record = await measureProjectMethodTiming('prepare.pack-candidate',
-          () => createMethodCandidateRecord(job.id, ordinal, result, undefined, projectMethodTargetHead(target))); }
-        catch { requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true)); continue; }
-        try {
-          const stored = await measureProjectMethodTiming('prepare.stage', () => database.stageMethodCandidate(job.id, fence, record, runPlan));
-          if (stored.status === 'storage-full') {
-            const ownBytes = (await database.load(job.id)).job?.batchSummary?.candidateStorageBytes;
-            // As on the worker path: a pause helps only when removing other runs' results would make room.
-            if (stored.heldByOtherJobs > 0 && ownBytes !== undefined
-              && ownBytes + stored.neededBytes <= PREPARED_RESULTS_LIMIT_BYTES) {
-              await holdSerialRunForStorage(database, job.id, fence, { kind: 'storage-full', ordinal,
-                reason: COPY.storageLimit(stored.heldByOtherJobs), heldByOtherJobs: stored.heldByOtherJobs, neededBytes: stored.neededBytes });
-              return;
-            }
-            requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageLimit(stored.heldByOtherJobs), true));
-          }
-          else if (stored.status === 'invalid-transition') requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true));
-          else {
-            requireWrite(stored);
-            contextNotes?.released(ordinal, photoContext);
-            if (!firstReady) {
-              firstReady = true;
-              markProjectMethodTiming('prepare.first-ready');
-            }
-          }
-        } catch (error) {
-          if (error instanceof StorageFullError) {
-            // The device itself is full. If even the pause cannot be written, the run fails with the storage error.
-            try {
-              await holdSerialRunForStorage(database, job.id, fence, { kind: 'storage-full', ordinal, reason: error.message,
-                heldByOtherJobs: null, neededBytes: error.requiredBytes ?? null });
-            } catch { throw error; }
-            return;
-          }
-          // A rejected storage promise can have committed. Preserve uncertainty; never recompute it on resume.
-          await database.markItemUncertain(job.id, fence, ordinal, COPY.uncertainStorage);
-          throw error;
-        }
-      }
-    }
+    // The worker pool where the host offers it and this browser can run it; otherwise the same procedure in this thread.
+    const pooled = browserWorker && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
+      && (markCheckError !== null || boundCapabilities.every(binding => capabilitySessions.has(binding.capabilityId)));
+    const { applyProjectMethodItems } = await import('./projectMethodApplyParallel');
+    const outcome = await applyProjectMethodItems({ parsed, job: fresh, fence, database, readProject: getProject,
+      ...(pooled ? { browserWorker } : { inThread: {
+        readSource: ports.readSource,
+        ...(subjectEvidence ? { subjectEvidence: (photo: LocalMethodSource, signal: AbortSignal | undefined, options?: ProjectMethodSubjectEvidenceOptions) =>
+          options ? subjectEvidence(version.definition, photo, signal, options) : subjectEvidence(version.definition, photo, signal) } : {}),
+        ...(ports.projectPhotoPrepReader ? { projectPhotoPrepReader: ports.projectPhotoPrepReader } : {}),
+        assertActive: () => guard.assertActive(),
+      } }),
+      capabilitySessions, effectiveMarkSet, photoSetDigest, markCheckError, guard, workerSignal: progress?.signal, onProgress: progress?.onProgress,
+      ...(contextNotes ? { contextNotes } : {}) });
+    if (outcome.hold) await recordStorageHold(database, job.id, fence, outcome.hold);
+    if (outcome.stopped) return;
+    markCheckError = outcome.markCheckError;
     // The notes reach storage before the run's terminal write (bounded, so a stuck source never holds the run).
     await contextNotes?.settle();
   } finally {
