@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
-import { createLayerStyle, type Layer } from '@/model/Layer';
+import { createLayerStyle, OPEN_BLEND_IF_RANGE, type Layer } from '@/model/Layer';
 import { makeAdjustmentLayer, makeGroupLayer, makeRasterLayer } from '@/test/factories';
 
 import {
@@ -468,17 +468,18 @@ describe('effectComparisonBeforeCaptureKey', () => {
 
   it('ignores document.revision, layer.effects, and layer.styles so slider drags reuse Before', () => {
     const initial = effectComparisonBeforeCaptureKey(base);
+    const modifiedDoc: Document = {
+      ...baseDoc,
+      revision: 99,
+      layers: [{
+        ...baseLayer,
+        effects: [effect('exp-1')],
+        styles: [createLayerStyle('drop-shadow')],
+      }],
+    };
     const effectChanged = effectComparisonBeforeCaptureKey({
       ...base,
-      document: {
-        ...baseDoc,
-        revision: 99,
-        layers: [{
-          ...baseLayer,
-          effects: [effect('exp-1')],
-          styles: [createLayerStyle('drop-shadow')],
-        }],
-      },
+      document: modifiedDoc,
     });
     expect(effectChanged).toBe(initial);
   });
@@ -504,7 +505,7 @@ describe('effectComparisonBeforeCaptureKey', () => {
       { ...base, document: { ...baseDoc, layers: [{ ...baseLayer, hasMask: true, maskEnabled: true }] } },
       { ...base, document: { ...baseDoc, layers: [{ ...baseLayer, maskProperties: { feather: 4 } }] } },
       { ...base, document: { ...baseDoc, layers: [{ ...baseLayer, clipToBelow: true }] } },
-      { ...base, document: { ...baseDoc, layers: [{ ...baseLayer, blendIf: { channel: 'gray' as const, thisLayer: [10, 20, 255, 255] as [number, number, number, number], underlying: [0, 0, 255, 255] as [number, number, number, number] } }] } },
+      { ...base, document: { ...baseDoc, layers: [{ ...baseLayer, blendIf: { channel: 'gray' as const, thisLayer: { blackFull: 10, blackFade: 20, whiteFade: 255, whiteFull: 255 }, underlying: OPEN_BLEND_IF_RANGE } }] } },
       { ...base, document: { ...baseDoc, layers: [baseLayer, secondLayer] } },
     ];
 

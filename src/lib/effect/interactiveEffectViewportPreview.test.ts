@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Compositor } from '@/engine/Compositor';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { createDocument } from '@/model/Document';
-import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRasterLayer, OPEN_BLEND_IF_RANGE } from '@/model/Layer';
 
 import {
   createInteractiveEffectPreviewTracker,
@@ -245,8 +245,8 @@ describe('interactiveEffectViewportPreview', () => {
         ...docStyle1.layers[0]!,
         blendIf: {
           channel: 'gray' as const,
-          thisLayer: [0, 0, 255, 255] as [number, number, number, number],
-          underlying: [40, 80, 255, 255] as [number, number, number, number],
+          thisLayer: OPEN_BLEND_IF_RANGE,
+          underlying: { blackFull: 40, blackFade: 80, whiteFade: 255, whiteFull: 255 },
         },
       }, group],
     };
@@ -376,8 +376,8 @@ describe('interactiveEffectViewportPreview', () => {
           ...photo,
           blendIf: {
             channel: 'gray' as const,
-            thisLayer: [0, 0, 255, 255] as [number, number, number, number],
-            underlying: [32, 96, 255, 255] as [number, number, number, number],
+            thisLayer: OPEN_BLEND_IF_RANGE,
+            underlying: { blackFull: 32, blackFade: 96, whiteFade: 255, whiteFull: 255 },
           },
         }],
       };
