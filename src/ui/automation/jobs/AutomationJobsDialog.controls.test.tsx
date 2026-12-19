@@ -11,7 +11,7 @@ import { JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import { ACTIVITY_COPY } from './automationJobsCopy';
-import { AutomationJobsDialog } from './AutomationJobsDialog';
+import { AutomationJobsDialog, activityJobsForProject } from './AutomationJobsDialog';
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY, automationJobControlReturnedText } from './automationJobControlOutcomeCopy';
 import { automationJobSavedControlState } from './automationJobControlOutcomes';
 
@@ -190,7 +190,7 @@ describe('retained Jobs control presentation', () => {
   });
 });
 
-it('opens the exact look results and scopes Recipe History to recipes from the requested project', async () => {
+it('opens the exact look results, includes Look runs in project activity, and clears the scope with Show All Projects', async () => {
   const recipe = await seed('local-recipe');
   const otherRecipe = { ...recipe, id: 'other-recipe',
     plan: { ...recipe.plan, target: { kind: 'project' as const, projectId: 'project-2' } } };
@@ -199,8 +199,12 @@ it('opens the exact look results and scopes Recipe History to recipes from the r
   useLibraryStore.setState({ projects: [project] });
   useAutomationJobsStore.setState({ jobs: [recipe, look, otherRecipe] });
 
+  expect(activityJobsForProject([recipe, look, otherRecipe], project.id).map(entry => entry.id))
+    .toEqual([recipe.id, look.id]);
+
   const onOpenProject = vi.fn();
-  const props = { open: true, onOpenChange: vi.fn(), onOpenProject };
+  const onClearProjectScope = vi.fn();
+  const props = { open: true, onOpenChange: vi.fn(), onOpenProject, onClearProjectScope };
   const { rerender } = render(<AutomationJobsDialog {...props} />);
   const lookRow = within(document.querySelector<HTMLElement>('[data-automation-job="catalogue-look"]')!);
   expect(lookRow.getByRole('heading', { name: ACTIVITY_COPY.lookInProject(look.plan.recipeSnapshot.name, project.name) })).toBeTruthy();
@@ -214,7 +218,21 @@ it('opens the exact look results and scopes Recipe History to recipes from the r
   rerender(<AutomationJobsDialog {...props} recipeHistoryProjectId={project.id} />);
   expect(screen.getByText(ACTIVITY_COPY.recipeHistory(project.name))).toBeTruthy();
   expect([...document.querySelectorAll('[data-automation-job]')].map(row => row.getAttribute('data-automation-job')))
-    .toEqual([recipe.id]);
+    .toEqual([look.id, recipe.id]);
+
+  const showAll = screen.getByRole('button', { name: ACTIVITY_COPY.showAllProjects });
+  fireEvent.click(showAll);
+  expect(onClearProjectScope).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', { name: ACTIVITY_COPY.showAllProjects })).toBeNull();
+  expect([...document.querySelectorAll('[data-automation-job]')].map(row => row.getAttribute('data-automation-job')))
+    .toEqual([look.id, recipe.id, otherRecipe.id]);
+
+  // Reopening the dialog for the same project re-applies the project scope.
+  rerender(<AutomationJobsDialog {...props} open={false} recipeHistoryProjectId={project.id} />);
+  rerender(<AutomationJobsDialog {...props} open recipeHistoryProjectId={project.id} />);
+  expect(screen.getByRole('button', { name: ACTIVITY_COPY.showAllProjects })).toBeTruthy();
+  expect([...document.querySelectorAll('[data-automation-job]')].map(row => row.getAttribute('data-automation-job')))
+    .toEqual([look.id, recipe.id]);
 });
 
 it('shows a running look’s progress and three actions before its details', async () => {

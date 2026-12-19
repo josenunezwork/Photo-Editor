@@ -1,9 +1,13 @@
+// @vitest-environment jsdom
+import { createElement } from 'react';
+import { cleanup, render } from '@testing-library/react';
 import { automationJobOutcomeLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
 
-import { automationCurrentRunPresentation, automationCurrentRunWorkflow } from './AutomationCurrentRun';
+import { AutomationCurrentRun, automationCurrentRunPresentation, automationCurrentRunWorkflow } from './AutomationCurrentRun';
 
 function projectBatch(
   status: AutomationJobRecord['status'],
@@ -188,4 +192,24 @@ it('heads a finished recipe with changed, skipped and check counts', () => {
   expect(automationCurrentRunPresentation(source, 'ready')).toMatchObject({
     statusLabel: automationJobOutcomeLabel(source), liveStatus: automationJobOutcomeLabel(source),
   });
+});
+
+afterEach(cleanup);
+
+it('refers to Activity rather than Jobs in current-run copy', () => {
+  const prior = useAutomationJobsStore.getState();
+  try {
+    useAutomationJobsStore.setState({ hydrationState: 'ready', jobs: [projectBatch('running')], refreshError: null });
+    const running = render(createElement(AutomationCurrentRun, { jobId: 'batch-job' }));
+    expect(running.container.textContent).toContain('remain in Activity.');
+    expect(running.container.textContent).not.toContain('remain in Jobs.');
+    running.unmount();
+
+    useAutomationJobsStore.setState({ hydrationState: 'ready', jobs: [] });
+    const missing = render(createElement(AutomationCurrentRun, { jobId: 'batch-job' }));
+    expect(missing.container.textContent).toContain('Open Activity');
+    expect(missing.container.textContent).not.toContain('Open Jobs');
+  } finally {
+    useAutomationJobsStore.setState(prior);
+  }
 });

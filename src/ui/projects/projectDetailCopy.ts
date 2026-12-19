@@ -42,7 +42,7 @@ export const PROJECT_DETAIL_COPY = {
   backupProjectBusy: 'Backing Up…',
   backupProjectName: backUpProject,
   runRecipe: 'Apply Recipe…',
-  recipeHistory: 'Recipe History…',
+  recipeHistory: 'Project Activity…',
   recipeNeedsPhotos: 'Add photos before applying a recipe',
   recipeIngestBusy: 'Finish adding files before applying a recipe',
   methodsNeedsPhotos: 'Add at least 3 photos to use Looks',

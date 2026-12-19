@@ -13,6 +13,7 @@ import { automationJobTargetResultNeedsReview } from '@/ui/automation/jobs/autom
 import {
   TARGET_REVIEW_FILTERS,
   TARGET_REVIEW_QUERY_LIMIT,
+  createTargetReviewPredicate,
   targetReviewOrdinalPage,
   targetReviewPage,
   type TargetReviewCriteria,
@@ -33,12 +34,13 @@ interface TargetReviewWorkspaceProps {
   readonly loading: boolean;
   readonly onCloseReview?: () => void;
   readonly onDownloadMatching: (snapshot: AutomationJobTargetResultsSnapshot, criteria: TargetReviewCriteria) => Promise<void>;
+  readonly onSelectMatchingInProject?: (ordinals: readonly number[]) => void;
 }
 
 const CONTROL_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center justify-center gap-2 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 
 /** Investigation retains one snapshot witness and scalar criteria, never a second target collection. */
-export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, previews, fallbackBeforeUrls, targetSources, loading, onCloseReview, onDownloadMatching }: TargetReviewWorkspaceProps) {
+export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, previews, fallbackBeforeUrls, targetSources, loading, onCloseReview, onDownloadMatching, onSelectMatchingInProject }: TargetReviewWorkspaceProps) {
   const copy = TARGET_REVIEW_COPY;
   const basicCopy = TARGET_RESULTS_REVIEW_COPY;
   const id = useId();
@@ -91,7 +93,7 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
           }} options={TARGET_REVIEW_FILTERS.map((filter) => ({ value: filter, label: targetReviewFilterLabel(filter) }))} value={criteria.filter} />
       </div>
       <button className={CONTROL_CLASS} disabled={criteria.query.length === 0} onClick={() => changeCriteria({ ...criteria, query: '' })} type="button">{copy.clearSearch}</button>
-      <button className={CONTROL_CLASS} disabled={criteria.query.length === 0 && criteria.filter === 'all'} onClick={() => changeCriteria({ query: '', filter: initialFilter })} type="button">{copy.returnToAll}</button>
+      <button className={CONTROL_CLASS} disabled={criteria.query.length === 0 && criteria.filter === 'all'} onClick={() => changeCriteria({ query: '', filter: 'all' })} type="button">{copy.returnToAll}</button>
       <p className="sr-only" id={`${id}-outcomes`}>{copy.literalOutcomes}</p>
       <label className="flex min-w-0 flex-col gap-1">
         <span>{copy.ordinal}</span>
@@ -111,8 +113,23 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
     {position.announcement ? <p role="status">{position.announcement}</p> : null}
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-secondary" role="status">{targetReviewMatchingSummary(page.rowCount, snapshot.rows.length)}</p>
-      <button className={CONTROL_CLASS} disabled={loading || page.rowCount === 0}
-        onClick={() => { void onDownloadMatching(snapshot, criteria); }} type="button">{copy.downloadMatching}</button>
+      <div className="flex flex-wrap items-center gap-2">
+        {onSelectMatchingInProject ? (
+          <button
+            className={CONTROL_CLASS}
+            disabled={loading || page.rowCount === 0}
+            onClick={() => {
+              const predicate = createTargetReviewPredicate(criteria);
+              onSelectMatchingInProject(snapshot.rows.filter(predicate).map((row) => row.ordinal));
+            }}
+            type="button"
+          >
+            {copy.selectMatchingInProject}
+          </button>
+        ) : null}
+        <button className={CONTROL_CLASS} disabled={loading || page.rowCount === 0}
+          onClick={() => { void onDownloadMatching(snapshot, criteria); }} type="button">{copy.downloadMatching}</button>
+      </div>
       <div aria-label={basicCopy.viewModeLabel} className="inline-flex items-center gap-1 rounded bg-inset p-0.5" role="group">
         <button
           aria-pressed={viewMode === 'grid'}
