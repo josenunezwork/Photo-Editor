@@ -17,6 +17,8 @@ export default {
         'control-fill': 'var(--field-fill)',
         'control-fill-hover': 'var(--control-fill-hover)',
         'control-track': 'var(--control-track)',
+        'button-fill': 'var(--button-fill)',
+        'button-fill-hover': 'var(--button-fill-hover)',
         hover: 'var(--bg-hover)',
         active: 'var(--bg-active)',
         border: 'var(--border)',

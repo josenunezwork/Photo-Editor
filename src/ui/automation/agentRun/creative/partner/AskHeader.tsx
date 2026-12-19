@@ -34,7 +34,7 @@ const COMPACT_INVOLVEMENT_MEANING = ASK_SHORT_CHROME.hideMeaningLine;
  * E1-4: a header icon is a ghost 28 px button (ADR 0112 density); the 44 px target stays for coarse pointers. Pressed
  * is the tinted fill, never a slab. The More Options summary uses the same class.
  */
-export const ASK_HEADER_ICON_CLASS = 'focus-ring inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[8px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+export const ASK_HEADER_ICON_CLASS = 'focus-ring inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 const ASK_HEADER_TEXT_CLASS = 'focus-ring inline-flex h-7 shrink-0 items-center rounded-[8px] px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11';
 
 export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'selectedArea' | 'onInput' | 'onShowEditorPanels' | 'onRequestPeek' | 'onClose' | 'sourceLabel' | 'canAdmitCurrentPhoto'> {

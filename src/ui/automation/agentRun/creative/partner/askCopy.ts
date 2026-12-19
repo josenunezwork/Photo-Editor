@@ -7,17 +7,19 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import type { CreativeAssignmentPropertyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { AskRequestDraftRefusal } from './askPresentationTypes';
 import type { LayerFromAreaRefusalV1 } from '@/ui/canvas/agent/creativePartnerLayerFromArea';
+import { BUTTON_ASK_WRAPPING, BUTTON_SECONDARY_WRAPPING } from '@/ui/primitives/buttonStyles';
 
-/** Ask controls are 28 px with an 8 px radius at a fine pointer; touch keeps the 44 px floor. */
-export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-border bg-panel px-3 py-1 text-[12px] leading-4 text-primary mo-press ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+/** Ask controls are 28 px with an 8 px radius at a fine pointer; touch keeps the 44 px floor. The quiet fill of the one button system. */
+export const ASK_CONTROL_CLASS = BUTTON_SECONDARY_WRAPPING;
 /**
  * ASKTOUR: a row in More Options. Menu-style (left-aligned, no border until hover) so a list of launchers reads as a
  * menu, one height, instead of a stack of same-weight buttons; 28 px at a fine pointer, 44 px at a coarse one.
  */
-export const ASK_MENU_ROW_CLASS = 'focus-ring flex min-h-7 w-full items-center justify-start rounded-[8px] border border-transparent bg-transparent px-2 py-1 text-left text-[12px] leading-4 text-primary mo-press ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+export const ASK_MENU_ROW_CLASS = 'btn btn-ghost focus-ring flex min-h-7 w-full items-center justify-start rounded border border-transparent bg-transparent px-2 py-1 text-left text-[12px] leading-4 text-primary mo-press ease-pro hover:bg-button-fill [@media(pointer:coarse)]:min-h-11';
 /** A row's reason or meaning, attached directly under its label. */
 export const ASK_MENU_ROW_NOTE_CLASS = 'px-2 text-[11px] leading-4 text-secondary';
-export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-1 text-[12px] font-medium leading-4 text-on-ask-action mo-press ease-pro hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+/** Ask's own action: coral, one per card. */
+export const ASK_PRIMARY_CLASS = BUTTON_ASK_WRAPPING;
 
 const formatEngineRequest = (request: string): string => request.trim().replace(/\s+/g, ' ');
 

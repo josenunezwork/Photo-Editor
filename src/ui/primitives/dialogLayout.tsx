@@ -119,9 +119,9 @@ const PRESS_CLASS =
 export const DIALOG_ACTION_HEIGHT_CLASS =
   'min-h-11 md:min-h-8 [@media(pointer:coarse)]:min-h-11';
 
-/** A quiet text button: no border, no fill until hovered. */
+/** A quiet text button: no border, no fill until hovered. `btn` (src/index.css) draws its pressed and disabled states. */
 export const DIALOG_CANCEL_BUTTON_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded px-3 text-[12px] font-medium text-secondary ${PRESS_CLASS} hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100`;
+  `btn btn-ghost focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded px-3 text-[12px] font-medium text-secondary ${PRESS_CLASS} hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100`;
 
 /**
  * The quiet text button for a control that is refused but stays focusable (`aria-disabled`, not native `disabled`):
@@ -139,7 +139,7 @@ export const DIALOG_PRIMARY_LIFT_CLASS =
   '[&:not(:focus-visible)]:shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_1px_2px_rgba(0,0,0,0.3)]';
 
 export const DIALOG_SUBMIT_BUTTON_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action ${DIALOG_PRIMARY_LIFT_CLASS} ${PRESS_CLASS} hover:bg-action-hover hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-on-action disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
+  `btn btn-solid focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action ${DIALOG_PRIMARY_LIFT_CLASS} ${PRESS_CLASS} hover:bg-action-hover hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-on-action disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
 
 /**
  * Extra classes for a primary action that is unavailable but stays focusable
