@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import type { ProjectLookLabel } from '@/lib/library/libraryDb';
@@ -16,6 +16,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { provideAskProjectLook } from './askProjectLookPort';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
+import { renderStrict } from '@/ui/automation/agentRun/creative/partner/testing/renderStrict';
 
 const mocks = vi.hoisted(() => ({
   readProjectLookLabels: vi.fn<(projectIds: readonly string[]) => Promise<ReadonlyMap<string, readonly ProjectLookLabel[]>>>(),
@@ -81,7 +82,7 @@ function setupSession() {
 }
 
 function renderHost() {
-  return render(
+  return renderStrict(
     <HostedAccessGate>
       <EditorCommandRegistryProvider>
         <AgentWorkspacePeekProvider value={{ effectiveSheetMode: 'review', sheetPresentation: false, peekHost: null, registerPeek: () => () => undefined }}>
