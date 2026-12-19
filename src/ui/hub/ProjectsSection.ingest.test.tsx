@@ -512,4 +512,35 @@ describe('Project card import ownership', () => {
     await waitFor(() => expect(ingest).toHaveBeenCalledTimes(2));
     expect(ingest.mock.calls[1]?.[0].map((source) => source.file.name)).toEqual(['only.cr2']);
   });
+
+  it('keeps a handle-less loose photo when a card drop mixes a folder handle and fewer DataTransfer.files entries', async () => {
+    const inside = new File(['pixels'], 'inside.jpg');
+    const loose = new File(['pixels'], 'loose.jpg');
+    const insideHandle = { kind: 'file', name: inside.name, getFile: async () => inside };
+    const directory = {
+      kind: 'directory',
+      name: 'shoot',
+      values: vi.fn(async function* () {
+        yield insideHandle;
+      }),
+    };
+    getHandle
+      .mockResolvedValueOnce(directory as unknown as FileSystemDirectoryHandle)
+      .mockResolvedValueOnce(null);
+    ingest.mockResolvedValueOnce({ added: 2, skipped: [], total: 2, stopped: false });
+    renderProjects({ showToast: vi.fn() } as unknown as CanvasActions);
+
+    const card = document.querySelector('[data-project-card-wrap="first"]');
+    expect(card).not.toBeNull();
+    fireEvent.drop(card as Element, {
+      dataTransfer: {
+        files: [loose],
+        items: [{ kind: 'file' }, { kind: 'file' }],
+        types: ['Files'],
+      },
+    });
+
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    expect(ingest.mock.calls[0]?.[0].map((source) => source.file.name)).toEqual(['inside.jpg', 'loose.jpg']);
+  });
 });

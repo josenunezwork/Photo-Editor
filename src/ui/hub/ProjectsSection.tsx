@@ -641,6 +641,7 @@ export function ProjectsSection() {
   ): Promise<void> => {
     const sources: IngestSource[] = [];
     const handledNames = new Set<string>();
+    const handledFileIndices = new Set<number>();
     const written: { id: string; fileName?: string }[] = [];
     const unreadableFiles: UnreadableDirectoryFile[] = [];
     const skippedImages: PreSkippedImportFile[] = [];
@@ -682,6 +683,7 @@ export function ProjectsSection() {
           if (reason) skippedImages.push({ name, reason });
           return false;
         };
+        const alignedFiles = handles.length === files.length;
         for (let index = 0; index < handles.length; index += 1) {
           if (abortIfStale()) return;
           const handle = handles[index];
@@ -692,11 +694,16 @@ export function ProjectsSection() {
               if (abortIfStale()) return;
               sources.push({ file, handle });
               handledNames.add(handle.name);
-            } catch {
-              // Unreadable handle — the plain-File fallback below may still cover it.
+              if (alignedFiles) handledFileIndices.add(index);
+            } catch (error) {
+              if (abortIfStale()) return;
+              // Unreadable handle — let the plain-File fallback cover it if present; otherwise record the failure.
+              if (!files.some((file) => file.name === handle.name)) {
+                unreadableFiles.push({ name: handle.name, path: handle.name, error });
+              }
             }
           } else if (handle.kind === 'directory') {
-            if (files[index]) handledNames.add(files[index]!.name);
+            if (alignedFiles) handledFileIndices.add(index);
             if (handle.name) handledNames.add(handle.name);
             const scan = await scanOpenableFilesInDirectory(handle, acceptFolderFile, {
               maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
@@ -738,8 +745,9 @@ export function ProjectsSection() {
       // Safari/Firefox (no handle API) and any file a handle did not already cover.
       // Pass all remaining dropped files to `ingestFilesToProject` so unsupported files
       // (such as camera RAW) are reported consistently with `ProjectDetail.tsx`.
-      for (const file of files) {
-        if (!handledNames.has(file.name)) {
+      for (let index = 0; index < files.length; index += 1) {
+        const file = files[index]!;
+        if (!handledFileIndices.has(index) && !handledNames.has(file.name)) {
           sources.push({ file });
         }
       }

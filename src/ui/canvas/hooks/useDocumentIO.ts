@@ -3984,15 +3984,28 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const openable: Array<{ file: File; handle: FileSystemFileHandle | null }> = [];
     const unsupported: OpenBatchFailure[] = [];
     const unreadableFiles: UnreadableDirectoryFile[] = [];
+    const skippedFolderImages: Array<{ readonly name: string; readonly reason: string }> = [];
     let folderCount = 0;
     let looseCount = 0;
     let scanTruncated = false;
     let skippedDirectoriesAtMaxDepth = 0;
     let unreadableDirectories = 0;
+    let skippedFolderImageReason: ((name: string) => string | null) | null = null;
+    if (hubOpenAtDrop && hasDirectory) {
+      ({ skippedFolderImageReason } = await import('@/lib/library/bulkIngestSummary'));
+    }
 
     const appendDroppedFolder = async (handle: FileSystemDirectoryHandle) => {
       folderCount += 1;
-      const scan = await scanOpenableFilesInDirectory(handle, isOpenableFileName, scanOptions).catch(() => null);
+      const accept = skippedFolderImageReason
+        ? (name: string): boolean => {
+          if (isOpenableFileName(name)) return true;
+          const reason = skippedFolderImageReason(name);
+          if (reason) skippedFolderImages.push({ name, reason });
+          return false;
+        }
+        : isOpenableFileName;
+      const scan = await scanOpenableFilesInDirectory(handle, accept, scanOptions).catch(() => null);
       if (scan === null) return;
       const { entries } = scan;
       if (folderScanWasTruncated(entries.length, scanOptions.maxFiles)) scanTruncated = true;
@@ -4113,12 +4126,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       const admitted = openable.slice(0, MAX_LIBRARY_PROJECT_DOCUMENTS);
       const photos = admitted.map((entry) => entry.file);
       const photoHandles = admitted.map((entry) => entry.handle);
-      const preSkipped = unreadableFiles.length > 0
+      const unreadablePreSkipped = unreadableFiles.length > 0
         ? await (async () => {
           const { classifyError } = await import('@/lib/library/bulkIngestSummary');
           return unreadableFiles.map((entry) => ({ name: entry.name, reason: classifyError(entry.error) }));
         })()
         : [];
+      const preSkipped = [...unreadablePreSkipped, ...skippedFolderImages];
       const library = useLibraryStore.getState();
       library.selectHubProject(null);
       library.setHubSection('projects');

@@ -39,7 +39,6 @@
  */
 
 import { recordDiagnostic } from '@/lib/platform/errorLog';
-import { DESKTOP_MAX_TRANSFER_BYTES } from '@/lib/platform/host/desktopBridgeContract';
 import { createId } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
@@ -496,6 +495,9 @@ async function ingestOne(
     : ingestAsSnapshot(source, kind, hashScope, sourceByteHash, decodeWorker);
 }
 
+/** The desktop bridge transfer cap (DESKTOP_MAX_TRANSFER_BYTES); pinned equal in bulkIngest.folder.test.ts. */
+export const FOLDER_IMPORT_MAX_TRANSFER_BYTES = 512 * 1024 * 1024;
+
 /**
  * Folder-grant path, the twin of {@link ingestAsHandle}: no tile-store writes. A photo of the same
  * grant and path already linked in the project is not imported again, and is not read. Otherwise its
@@ -521,7 +523,7 @@ async function ingestAsFolder(
     if (buildExistingFolderFileKeys(current)?.has(key)) return { alreadyInProject: true };
   }
   if (!classifyFileName(source.file.name)) return unsupportedFileTypeReason(source.file.name);
-  if (folder.size !== undefined && folder.size > DESKTOP_MAX_TRANSFER_BYTES) {
+  if (folder.size !== undefined && folder.size > FOLDER_IMPORT_MAX_TRANSFER_BYTES) {
     return INGEST_SKIP_REASONS.exceedsImportLimit;
   }
   const read = await readLinkedFile(link, { prompt: false });

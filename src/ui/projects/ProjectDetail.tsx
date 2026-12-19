@@ -2508,7 +2508,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }
       void resolveDropSources(files, handlePromises, owner.controller.signal, (found) => reportFolderScanProgress(owner, found)).then(
         async ({ sources, truncated, skippedDirectoriesAtMaxDepth, unreadableFiles, unreadableDirectories, skippedImages }) => {
-          if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
+          if (!isCurrentIngest(owner) || owner.controller.signal.aborted) {
+            releaseIngest(owner);
+            return;
+          }
           if (skippedDirectoriesAtMaxDepth > 0) {
             projectImportFeedback(() => actions?.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
           }
@@ -2522,7 +2525,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             })()
             : [];
           const preSkipped: PreSkippedImportFile[] = [...unreadablePreSkipped, ...skippedImages];
-          if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
+          if (!isCurrentIngest(owner) || owner.controller.signal.aborted) {
+            releaseIngest(owner);
+            return;
+          }
           if (sources.length === 0 && preSkipped.length === 0) {
             try {
               if (hasFilePayload) {
@@ -2541,15 +2547,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           }
           void runIngest(owner, sources, preSkipped);
         },
-        () => {
-          if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
-            const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
-              reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
-            if (!published) projectImportFeedback(() => actions?.showToast(DROP_SOURCE_READ_FAILED, 'error'));
-          }
-          releaseIngest(owner);
-        },
-      );
+      ).catch(() => {
+        if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
+          const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
+            reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
+          if (!published) projectImportFeedback(() => actions?.showToast(DROP_SOURCE_READ_FAILED, 'error'));
+        }
+        releaseIngest(owner);
+      });
     },
     [actions, beginIngest, cardIngest, importResults, isCurrentIngest, project.id, releaseIngest, reportFolderScanProgress, runIngest],
   );

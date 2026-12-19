@@ -18,7 +18,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { clearPendingDropProjects, DROP_STAGING_PROJECT_ID, dropIngestSources, dropProjectFolderSource, getPendingDropProjectCount, takeDropProjectRequest } from '@/ui/hub/hubDropProject';
 import { pickFolderAsProject } from '@/ui/hub/pickFolderAsProject';
 import { saveProjectDocumentSnapshotAtIdV1 } from './projectDocuments';
-import { INGEST_SKIP_REASONS, ingestFilesToProject, type IngestDeps } from './bulkIngest';
+import { FOLDER_IMPORT_MAX_TRANSFER_BYTES, INGEST_SKIP_REASONS, ingestFilesToProject, type IngestDeps } from './bulkIngest';
 import type { LibraryDocumentRef, LibraryProject } from './types';
 
 const openImageFileMock = vi.mocked(openImageFile);
@@ -254,6 +254,7 @@ describe('ingestFilesToProject with folder sources', () => {
   });
 
   it('skips a desktop folder file above 512 MB without calling folders.read, and classifies too-large errors plainly', async () => {
+    expect(FOLDER_IMPORT_MAX_TRANSFER_BYTES).toBe(DESKTOP_MAX_TRANSFER_BYTES);
     const shell = fakeFolders(
       {},
       [{ path: 'huge.tif', kind: 'file', size: DESKTOP_MAX_TRANSFER_BYTES + 1, modified: 1 }],
