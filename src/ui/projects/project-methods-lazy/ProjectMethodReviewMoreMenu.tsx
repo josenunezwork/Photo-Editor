@@ -33,7 +33,7 @@ export function ProjectMethodReviewMoreMenu({ items }: { readonly items: readonl
       <button aria-label={REVIEW_COPY.moreLabel} className={GHOST} data-project-method-review-more="true" type="button">{REVIEW_COPY.more}<ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" /></button>
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal>
-      <DropdownMenu.Content align="end" className="z-50 min-w-[220px] max-w-[320px] rounded-floating bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]" side="top" sideOffset={6}>
+      <DropdownMenu.Content align="end" className="z-50 min-w-[220px] max-w-[320px] rounded-floating border border-border bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]" side="top" sideOffset={6}>
         {items.map(item => {
           const line = item.disabled && item.disabledReason ? item.disabledReason : item.help;
           const helpId = line ? `method-review-more-${item.key}-help` : undefined;

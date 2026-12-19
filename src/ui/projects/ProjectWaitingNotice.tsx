@@ -18,7 +18,7 @@ export function ProjectWaitingReviewMenu({ batches, children, onOpen }: {
     <DropdownMenu.Trigger asChild ref={trigger}>{children}</DropdownMenu.Trigger>
     <DropdownMenu.Portal>
       <DropdownMenu.Content align="start"
-        className="z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] max-w-[var(--radix-dropdown-menu-content-available-width)] overflow-auto rounded-floating bg-elevated p-1 text-[12px] text-secondary [box-shadow:var(--shadow-dialog)]"
+        className="z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] max-w-[var(--radix-dropdown-menu-content-available-width)] overflow-auto rounded-floating border border-border bg-elevated p-1 text-[12px] text-secondary [box-shadow:var(--shadow-dialog)]"
         sideOffset={4}
         onCloseAutoFocus={event => {
           if (openingReview.current) event.preventDefault();

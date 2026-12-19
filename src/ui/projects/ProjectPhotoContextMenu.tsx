@@ -4,7 +4,7 @@ import { Check, ChevronRight } from 'lucide-react';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 
 const ITEM = 'focus-ring flex cursor-default items-center justify-between gap-6 rounded px-2 py-1.5 outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[disabled]:opacity-50';
-const CONTENT = 'z-50 min-w-40 rounded-floating bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]';
+const CONTENT = 'z-50 min-w-40 rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]';
 const SEPARATOR = 'my-1 h-px bg-hairline';
 
 function Hint({ keys }: { keys?: string }) {

@@ -2809,7 +2809,7 @@ export function LayersPanel() {
             <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
             <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
             {emptyState.kind === 'no-document' && actions ? <button type="button"
-              className="btn btn-solid focus-ring mo-press mt-3 h-7 rounded bg-action px-3 text-[12px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover"
+              className="btn btn-solid focus-ring mo-press mt-3 h-7 rounded bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover"
               onClick={() => void actions.openFilePicker()}>{FIRST_RUN_EMPTY_COPY.openPhoto}</button> : null}
             {emptyState.kind === 'create-stack' ? (
               <div className="mt-3 flex flex-wrap justify-center gap-1.5">
@@ -2933,7 +2933,7 @@ export function LayersPanel() {
               </span>
             </Tooltip>}
             <DropdownMenu.Portal>
-              <DropdownMenu.Content align="start" className="z-50 max-w-[calc(100vw-24px)] min-w-[230px] rounded-floating border border-hairline bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
+              <DropdownMenu.Content align="start" className="z-50 max-w-[calc(100vw-24px)] min-w-[230px] rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
                 collisionPadding={8} data-gimpshop-focus-layer="true" onCloseAutoFocus={groupingWorkflow.onMenuCloseAutoFocus}
                 onKeyDownCapture={(event) => {
                   if ((event.key === 'Enter' || event.key === 'Escape') && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) {
@@ -3135,7 +3135,7 @@ function LayerContextMenuEntries({
           <ContextMenu.Portal>
             <ContextMenu.SubContent
               alignOffset={-4}
-              className="z-50 max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))] min-w-[220px] overflow-y-auto rounded-floating border border-hairline bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
+              className="z-50 max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))] min-w-[220px] overflow-y-auto rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
               data-gimpshop-focus-layer="true"
               sideOffset={2}
             >
@@ -3635,7 +3635,7 @@ const LayerRow = memo(function LayerRow({
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Content
-          className="z-50 max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))] min-w-[190px] overflow-y-auto rounded-floating border border-hairline bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
+          className="z-50 max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))] min-w-[190px] overflow-y-auto rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={(event) => {
             if (ownsLayerMaskReviewMenuClose(event.target)) event.preventDefault();

@@ -118,7 +118,7 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
               const { ref } = photo;
               return <article key={ref.id} data-duplicate-photo={ref.id}
                 className={'flex w-40 shrink-0 flex-col gap-2 rounded p-2 transition-colors duration-150 ease-pro '
-                  + (keeperCard ? 'bg-accent-surface-strong' : isExcluded ? 'bg-control-fill opacity-60' : 'bg-elevated hover:bg-panel-raised')}>
+                  + (keeperCard ? 'bg-accent-surface-strong' : isExcluded ? 'bg-control-fill opacity-60' : 'bg-elevated')}>
                 <button type="button" aria-pressed={keeperCard} aria-label={COPY.chooseKeeper(ref.title)}
                   disabled={isExcluded} className="focus-ring block rounded text-start disabled:cursor-default"
                   onClick={() => {

@@ -534,7 +534,7 @@ function DocumentRecordingPill({ disabled, onShow, tabTitle }: { disabled?: bool
   return (
     <button
       aria-label={action}
-      className="btn btn-ghost focus-ring mo-press mr-0.5 inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill"
+      className="btn btn-ghost focus-ring mo-press mr-0.5 inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-primary hover:bg-button-fill"
       data-recording-pill={tabTitle ? 'tab' : 'strip'}
       disabled={disabled}
       onClick={(event) => onShow(event.currentTarget)}

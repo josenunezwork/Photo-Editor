@@ -46,7 +46,7 @@ import { AskMark } from '@/ui/primitives/AskMark';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Select } from '@/ui/primitives/Select';
 
-const SMALL_BUTTON = 'btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-2 py-0.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
+const SMALL_BUTTON = 'btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-button-fill-hover';
 
 function mintRunId(): string {
   const bytes = new Uint8Array(16);

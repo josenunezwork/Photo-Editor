@@ -215,7 +215,7 @@ export function ProjectMethodFixMenu({ tabIndex, disabled, recorded, notSaved, o
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="start" className="z-50 min-w-[220px] max-w-[300px] rounded-floating bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
+        <DropdownMenu.Content align="start" className="z-50 min-w-[220px] max-w-[300px] rounded-floating border border-border bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
           onCloseAutoFocus={event => { if (leaving.current) { leaving.current = false; event.preventDefault(); } }} side="bottom" sideOffset={4}>
           {onEditByHand ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="by-hand"
             onSelect={() => { leaving.current = true; if (trigger.current) onEditByHand(trigger.current); }}><MenuLabel>{FIX_COPY.byHand}</MenuLabel></DropdownMenu.Item> : null}

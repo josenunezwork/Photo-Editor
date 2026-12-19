@@ -28,7 +28,7 @@ export interface LayerPhotographicMergeWorkspaceProps {
   readonly onClose: () => void;
   readonly onRefresh: () => void;
 }
-const PAGER_BUTTON = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
+const PAGER_BUTTON = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-2 text-[12px] font-medium text-secondary hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
 const PAGE_SIZE = 50;
 const STRIP_MAX = 6;
 const KIND_ICON = { 'exposure-fusion': SunMedium, 'focus-stack': Aperture } as const;

@@ -740,7 +740,7 @@ export function ProjectProductFamiliesGrid({
             <DropdownMenu.Portal>
               <DropdownMenu.Content
                 align="end"
-                className="z-50 min-w-[200px] max-w-[280px] rounded-floating bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
+                className="z-50 min-w-[200px] max-w-[280px] rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
                 ref={node => {
                   const previous = focusedNode.current;
                   if (!node || !previous || previous.isConnected || previous.getAttribute('role') !== 'menuitem') return;
@@ -815,7 +815,7 @@ export function ProjectProductFamiliesGrid({
                         </DropdownMenu.SubTrigger>
                         <DropdownMenu.Portal>
                           <DropdownMenu.SubContent
-                            className="z-50 max-h-64 min-w-[200px] max-w-[280px] overflow-y-auto rounded-floating bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
+                            className="z-50 max-h-64 min-w-[200px] max-w-[280px] overflow-y-auto rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
                             sideOffset={4}
                           >
                             {owningFamily ? (

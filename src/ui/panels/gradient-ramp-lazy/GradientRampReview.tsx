@@ -21,7 +21,7 @@ export interface GradientRampReviewProps {
   readonly dispatch: (owner: GradientRampReviewOwner, candidate: GradientRamp, presented: () => boolean) => GradientRampApplyResult;
 }
 
-const QUIET_BUTTON = 'btn btn-quiet focus-ring mo-press h-8 shrink-0 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
+const QUIET_BUTTON = 'btn btn-quiet focus-ring mo-press h-8 shrink-0 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
 const STOP_PILL = 'btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover '
   + 'aria-pressed:bg-accent-surface aria-pressed:font-medium aria-pressed:text-primary';
 
