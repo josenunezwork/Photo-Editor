@@ -142,7 +142,7 @@ describe('Quick Export', () => {
     expect(actions.exportCompositeWithMetadata).not.toHaveBeenCalled();
     expect(actions.showToast).not.toHaveBeenCalled();
 
-    const adjustment = createAdjustmentLayer({ name: 'Levels', width: 40, height: 30 });
+    const adjustment = createAdjustmentLayer({ name: 'Levels', width: 40, height: 30, effects: [] });
     const adjustmentDoc = createBlankDocument(40, 30, 'Photo');
     adjustmentDoc.layers = [...adjustmentDoc.layers, adjustment];
     adjustmentDoc.activeLayerId = adjustment.id;
