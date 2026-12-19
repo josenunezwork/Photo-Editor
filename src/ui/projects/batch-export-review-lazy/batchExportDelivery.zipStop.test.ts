@@ -10,8 +10,10 @@ vi.mock('@/lib/automation/project/record/projectRecordHandle', () => ({ projectR
 
 import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createProjectRecordDb, type ProjectRecordDb } from '@/lib/automation/project/record/projectRecordDb';
-import type { RecordEventType } from '@/lib/automation/project/record/recordEvents';
-import { lastExportOf } from '@/lib/library/exportRecord/exportChanged';
+import type { RecordEventType, RecordEventV1 } from '@/lib/automation/project/record/recordEvents';
+import * as batchExport from '@/lib/library/batchExport';
+import { lastExportOf, sameContentIds } from '@/lib/library/exportRecord/exportChanged';
+import { exportContentKeysFromRecord } from '@/lib/library/exportRecord/exportRecordWriter';
 import { DEFAULT_BATCH_EXPORT_SETTINGS, type BatchExportDestination } from '@/lib/library/batchExportSettings';
 import { captureDeliveryHeads, readProjectDeliveryHeads, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { projectExportReceiptStatus, readProjectExportActivity } from '@/lib/library/projectExportActivity';
@@ -103,10 +105,10 @@ function mockConversion(onConvert: (count: number) => void = () => {}) {
 let opfs = memoryDirectory();
 let databases = 0;
 
-async function recordRows(type: RecordEventType) {
+async function recordRows<T extends RecordEventType>(type: T): Promise<readonly Extract<RecordEventV1, { readonly type: T }>[]> {
   return (await (record.db as ProjectRecordDb).readEventsOfType(
     { projectId: project.id, projectCreatedAt: project.createdAt }, type,
-  )).rows;
+  )).rows as readonly Extract<RecordEventV1, { readonly type: T }>[];
 }
 
 function setupHook() {
@@ -322,5 +324,254 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
       'Thumb/p0.png', 'Thumb/p1.png', 'Thumb/p2.png',
       'Square/p0.png', 'Square/p1.png', 'Square/p2.png',
     ]);
+  });
+
+  /** Seeds kept-look digests on the fake record db so contentKey and sameContentIds exercise the real hashing path. */
+  async function seedKeptDigests() {
+    const db = record.db as ProjectRecordDb;
+    const latest = {
+      unreadable: 0,
+      truncated: false,
+      rows: photos.map((ref, index) => ({
+        refId: ref.id,
+        kept: { outputDigest: (index + 1).toString(16).padStart(64, '0') },
+      })),
+    };
+    record.db = { ...db, readPhotoLatest: async () => latest };
+    return exportContentKeysFromRecord(async () => record.db as ProjectRecordDb)(
+      { projectId: project.id, projectCreatedAt: project.createdAt },
+      photos,
+    );
+  }
+
+  it.each(['folder', 'zip'] as const)(
+    'preset 2 failing a photo that preset 1 wrote (%s) marks that photo undelivered with null contentKey and keeps it changed',
+    async kind => {
+      const nowKeys = await seedKeptDigests();
+      let seenP1 = 0;
+      vi.spyOn(conversion, 'exportConfiguredProjectPhotoDetailed').mockImplementation(async (ref, name) => {
+        if (ref.id === 'p1' && ++seenP1 === 2) throw new Error('Could not encode');
+        return { file: new NodeFile([`${ref.id}|${name}`], name) as unknown as File, width: 10, height: 20 };
+      });
+      const destination: BatchExportDestination = kind === 'folder'
+        ? { kind: 'folder', directory: memoryDirectory().handle }
+        : { kind: 'zip' };
+      const { outcome } = await exportWith(destination, { current: () => true }, runs);
+      expect(outcome?.summary.failed.map(failure => failure.id)).toEqual(['p1']);
+      expect(recorded().heads).toEqual(['p0', 'p2']);
+      const receipts = readProjectExportActivity();
+      expect(receipts).toHaveLength(1);
+      expect(projectExportReceiptStatus(receipts[0]!)).toBe('partial');
+      expect(receipts[0]).toMatchObject({ delivery: kind, outcome: 'completed', total: 3, requested: 2, failed: 1, unrequested: 0 });
+
+      await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
+      const finished = await recordRows('export-finished');
+      const exported = await recordRows('exported');
+      expect(finished[0]).toMatchObject({
+        destination: kind, outcome: 'completed', inProject: 3, asked: 3, written: 2, failed: 1, notReached: 0,
+      });
+      // Preset 1 wrote Site/p1.png, but Preset 2 failed p1, so Site/p1.png records contentKey: null.
+      const p1Rows = exported.filter(row => row.refId === 'p1');
+      expect(p1Rows.map(row => [row.fileName, row.contentKey])).toEqual([['Site/p1.png', null]]);
+      expect([...sameContentIds(exported, nowKeys)].sort()).toEqual(['p0', 'p2']);
+    },
+  );
+
+  it('conflictPolicy skip in preset 1 leaves the skipped photo undelivered across sizes with null contentKey', async () => {
+    const nowKeys = await seedKeptDigests();
+    mockConversion();
+    const folder = memoryDirectory();
+    const siteDir = await folder.handle.getDirectoryHandle('Site', { create: true });
+    const existing = await siteDir.getFileHandle('p1.png', { create: true });
+    const writable = await existing.createWritable!();
+    await writable.write(new Uint8Array([9, 8, 7]));
+    await writable.close();
+
+    const skipRuns: PresetExportRun[] = runs.map(run => ({
+      ...run,
+      settings: { ...run.settings, conflictPolicy: 'skip' },
+    }));
+    await exportWith({ kind: 'folder', directory: folder.handle }, { current: () => true }, skipRuns);
+    expect(recorded().heads).toEqual(['p0', 'p2']);
+    await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
+    const exported = await recordRows('exported');
+    expect((await recordRows('export-finished'))[0]).toMatchObject({
+      destination: 'folder', outcome: 'completed', written: 2, failed: 1, notReached: 0,
+    });
+    // Market wrote p1.png, Site skipped it: p1 keeps null contentKey and stays out of sameContentIds.
+    expect(exported.filter(row => row.refId === 'p1').map(row => [row.fileName, row.contentKey])).toEqual([['Market/p1.png', null]]);
+    expect([...sameContentIds(exported, nowKeys)].sort()).toEqual(['p0', 'p2']);
+  });
+
+  it('2-preset folder stopped mid-preset 2 marks only photos written in BOTH presets delivered, while 3-preset stopped mid-preset 2 marks none', async () => {
+    const runFolderStoppingAfter = async (
+      presetRuns: readonly PresetExportRun[],
+      stopPresetFolder: string,
+    ) => {
+      const hook = setupHook();
+      const folder = memoryDirectory();
+      let reached!: () => void;
+      const atStop = new Promise<void>(resolve => { reached = resolve; });
+      let pressed!: () => void;
+      const afterStop = new Promise<void>(resolve => { pressed = resolve; });
+      const origGetDir = folder.handle.getDirectoryHandle.bind(folder.handle);
+      folder.handle.getDirectoryHandle = async (dirName: string, opts?: FileSystemGetDirectoryOptions) => {
+        const sub = await origGetDir(dirName, opts);
+        if (dirName !== stopPresetFolder) return sub;
+        const origGetFile = sub.getFileHandle.bind(sub);
+        sub.getFileHandle = async (fileName: string, fileOpts?: FileSystemGetFileOptions) => {
+          const handle = await origGetFile(fileName, fileOpts);
+          if (fileName !== 'p0.png' || !fileOpts?.create) return handle;
+          const origWritable = handle.createWritable!.bind(handle);
+          return {
+            ...handle,
+            createWritable: async () => {
+              const writer = await origWritable();
+              return {
+                ...writer,
+                close: async () => {
+                  await writer.close();
+                  reached();
+                  await afterStop;
+                },
+              };
+            },
+          };
+        };
+        return sub;
+      };
+      let running = null as ReturnType<typeof runConfiguredBatchExport> | null;
+      await act(async () => {
+        running = runConfiguredBatchExport({
+          project, scope: 'All photos', refs: photos, names, settings: DEFAULT_BATCH_EXPORT_SETTINGS,
+          destination: { kind: 'folder', directory: folder.handle },
+          resolveDocumentFile: async () => null,
+          runBatch: hook.result.current.run,
+          request: { current: () => true },
+          presetRuns,
+        });
+        await atStop;
+      });
+      expect(hook.result.current.view?.phase).toBe('running');
+      act(() => { hook.result.current.stop(); });
+      expect(hook.result.current.view?.phase).toBe('stopping');
+      pressed();
+      await act(async () => { await running; });
+    };
+
+    const nowKeys = await seedKeptDigests();
+    // 2 presets: Site writes p0,p1,p2; Market writes p0 to disk, then Stop is pressed before p1.
+    mockConversion();
+    await runFolderStoppingAfter(runs, 'Market');
+    expect(recorded().heads).toEqual(['p0']);
+    expect(recorded().receipts[0]).toMatchObject({ delivery: 'folder', outcome: 'stopped', requested: 1, failed: 0, unrequested: 2 });
+    await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
+    const twoFinished = await recordRows('export-finished');
+    const twoExported = await recordRows('exported');
+    expect(twoFinished[0]).toMatchObject({ destination: 'folder', outcome: 'stopped', written: 1, failed: 0, notReached: 2 });
+    expect(twoExported.map(row => [row.fileName, row.contentKey !== null])).toEqual([
+      ['Site/p0.png', true],
+      ['Site/p1.png', false],
+      ['Site/p2.png', false],
+      ['Market/p0.png', true],
+    ]);
+    expect([...sameContentIds(twoExported, nowKeys)]).toEqual(['p0']);
+
+    // Reset stores for 3 presets: Large writes p0,p1,p2; Thumb writes p0 to disk then Stop is pressed; Square never runs.
+    localStorage.clear();
+    const database = new AutomationJobsDatabase({ databaseName: `zip-stop-record-${databases += 1}`, indexedDb: new IDBFactory() });
+    await database.list();
+    record.db = createProjectRecordDb(database, { now: () => 1_000, keyRange: IDBKeyRange });
+    const freshKeys = await seedKeptDigests();
+
+    const threeRuns: PresetExportRun[] = ['Large', 'Thumb', 'Square'].map(name => ({
+      presetId: name, presetName: name, folderName: name, settings: DEFAULT_BATCH_EXPORT_SETTINGS, names,
+    }));
+    await runFolderStoppingAfter(threeRuns, 'Thumb');
+    expect(recorded().heads).toEqual([]);
+    expect(recorded().receipts[0]).toMatchObject({ delivery: 'folder', outcome: 'stopped', requested: 0, failed: 0, unrequested: 3 });
+    await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
+    const threeFinished = await recordRows('export-finished');
+    const threeExported = await recordRows('exported');
+    expect(threeFinished[0]).toMatchObject({ destination: 'folder', outcome: 'stopped', written: 0, failed: 0, notReached: 3 });
+    expect(threeExported.map(row => [row.fileName, row.contentKey])).toEqual([
+      ['Large/p0.png', null],
+      ['Large/p1.png', null],
+      ['Large/p2.png', null],
+      ['Thumb/p0.png', null],
+    ]);
+    expect([...sameContentIds(threeExported, freshKeys)]).toEqual([]);
+  });
+
+  it('a stopped or failed-to-save multi-preset ZIP appends no ProjectRecordDb rows and preserves the prior lastExportOf', async () => {
+    mockConversion();
+    await exportWith({ kind: 'zip' }, { current: () => true }, runs);
+    await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
+    const prior = lastExportOf(await recordRows('exported'), await recordRows('export-finished'));
+    expect(prior?.files).toHaveLength(6);
+
+    // Stopped multi-preset ZIP adds no export-finished or exported rows.
+    await exportWith({ kind: 'zip' }, stopAtSecondPreset(), runs);
+    // Failed-to-save multi-preset ZIP also adds no export-finished or exported rows.
+    mockConversion();
+    disk.closeFails = true;
+    await exportWith({ kind: 'zip' }, { current: () => true }, runs);
+    disk.closeFails = false;
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(await recordRows('export-finished')).toHaveLength(1);
+    expect(await recordRows('exported')).toHaveLength(6);
+    expect(lastExportOf(await recordRows('exported'), await recordRows('export-finished'))).toEqual(prior);
+  });
+
+  it('a multi-preset folder export where preset 2 throws (unconfirmed) marks no photo delivered and writes null contentKeys', async () => {
+    const nowKeys = await seedKeptDigests();
+    mockConversion();
+    const real = batchExport.runControlledProjectExport;
+    let calls = 0;
+    vi.spyOn(batchExport, 'runControlledProjectExport').mockImplementation(async (...args) => {
+      calls += 1;
+      if (calls === 2) throw new Error('export lost');
+      return real(...args);
+    });
+    const folder = memoryDirectory();
+    await exportWith({ kind: 'folder', directory: folder.handle }, { current: () => true }, runs);
+    expect(recorded().heads).toEqual([]);
+    expect(recorded().receipts[0]).toMatchObject({ delivery: 'folder', outcome: 'unconfirmed', requested: 0, unrequested: 3 });
+    await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
+    const exported = await recordRows('exported');
+    expect((await recordRows('export-finished'))[0]).toMatchObject({
+      destination: 'folder', outcome: 'unconfirmed', written: 0, notReached: 3,
+    });
+    expect(exported.map(row => [row.fileName, row.contentKey])).toEqual([
+      ['Site/p0.png', null],
+      ['Site/p1.png', null],
+      ['Site/p2.png', null],
+    ]);
+    expect([...sameContentIds(exported, nowKeys)]).toEqual([]);
+  });
+
+  it('single-preset stopped folder records written photos in ProjectRecordDb, while single-preset stopped ZIP records 0 written files', async () => {
+    const nowKeys = await seedKeptDigests();
+    let stoppedFolder = false;
+    mockConversion(count => { if (count === 2) stoppedFolder = true; });
+    const folder = memoryDirectory();
+    await exportWith({ kind: 'folder', directory: folder.handle }, { current: () => !stoppedFolder });
+    expect(recorded().heads).toEqual(['p0']);
+    await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
+    expect((await recordRows('export-finished'))[0]).toMatchObject({ destination: 'folder', outcome: 'stopped', written: 1, notReached: 2 });
+    const folderExported = await recordRows('exported');
+    expect(folderExported.map(row => row.refId)).toEqual(['p0']);
+    expect([...sameContentIds(folderExported, nowKeys)]).toEqual(['p0']);
+
+    let stoppedZip = false;
+    mockConversion(count => { if (count === 2) stoppedZip = true; });
+    await exportWith({ kind: 'zip' }, { current: () => !stoppedZip });
+    // Stopped single-preset ZIP does not overwrite earlier delivery heads and writes 0 exported rows.
+    expect(recorded().heads).toEqual(['p0']);
+    await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(2));
+    const finished = await recordRows('export-finished');
+    expect(finished[1]).toMatchObject({ destination: 'zip', outcome: 'stopped', written: 0, notReached: 3 });
+    const zipRows = (await recordRows('exported')).filter(row => row.receiptId === finished[1]!.receiptId);
+    expect(zipRows).toEqual([]);
   });
 });

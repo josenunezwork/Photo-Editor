@@ -178,6 +178,49 @@ describe('several presets into a folder', () => {
     expect([...root.dirs.get('Site')!.files.keys()].sort()).toEqual(['SKU-0 (2).jpg', 'SKU-0.jpg', 'SKU-1.jpg', 'SKU-2.jpg']);
   });
 
+  it('applies replace and skip conflict policies inside every preset subfolder', async () => {
+    mockConversion();
+    // Replace overwrites existing files in both preset subfolders while leaving unrelated files alone.
+    const replaceRoot = memoryDirectory();
+    await replaceRoot.handle.getDirectoryHandle('Site', { create: true });
+    await replaceRoot.handle.getDirectoryHandle('Marketplace', { create: true });
+    replaceRoot.dirs.get('Site')!.files.set('SKU-0.jpg', new Blob(['old-site']));
+    replaceRoot.dirs.get('Site')!.files.set('notes.txt', new Blob(['keep-me']));
+    replaceRoot.dirs.get('Marketplace')!.files.set('Photo 0.png', new Blob(['old-market']));
+    const replaceInput = exportInput({ kind: 'folder', directory: replaceRoot.handle }, {
+      presetRuns: [
+        presetRun('Site', { ...site, conflictPolicy: 'replace' }, 'Site'),
+        presetRun('Marketplace', { ...marketplace, conflictPolicy: 'replace' }, 'Marketplace'),
+      ],
+    });
+    const replaceOutcome = await runConfiguredBatchExport(replaceInput.input);
+    expect(replaceOutcome).toMatchObject({ termination: 'completed', summary: { total: 3, succeeded: 3, failed: [] } });
+    const replacedSite = await bytesOf(replaceRoot.dirs.get('Site')!.files);
+    expect(replacedSite['SKU-0.jpg']).toBe('photo-0|jpeg|2048|2048|');
+    expect(replacedSite['notes.txt']).toBe('keep-me');
+    expect(Object.keys(replacedSite)).not.toContain('SKU-0 (2).jpg');
+    expect((await bytesOf(replaceRoot.dirs.get('Marketplace')!.files))['Photo 0.png']).toBe('photo-0|png|square|1600|white');
+
+    // Skip leaves existing photos and an existing export-list.csv untouched, reports the skipped photo as failed, and writes the rest.
+    const skipRoot = memoryDirectory();
+    await skipRoot.handle.getDirectoryHandle('Site', { create: true });
+    await skipRoot.handle.getDirectoryHandle('Marketplace', { create: true });
+    skipRoot.dirs.get('Site')!.files.set('SKU-0.jpg', new Blob(['old-site']));
+    skipRoot.dirs.get('Marketplace')!.files.set('export-list.csv', new Blob(['old-csv']));
+    const skipInput = exportInput({ kind: 'folder', directory: skipRoot.handle }, {
+      presetRuns: [
+        presetRun('Site', { ...site, conflictPolicy: 'skip' }, 'Site'),
+        presetRun('Marketplace', { ...marketplace, conflictPolicy: 'skip' }, 'Marketplace'),
+      ],
+    });
+    const skipOutcome = await runConfiguredBatchExport(skipInput.input);
+    expect(skipOutcome?.summary.failed.map(failure => failure.id)).toEqual(['photo-0']);
+    expect(skipOutcome?.delivery?.written).toEqual(['photo-1', 'photo-2']);
+    expect((await bytesOf(skipRoot.dirs.get('Site')!.files))['SKU-0.jpg']).toBe('old-site');
+    expect((await bytesOf(skipRoot.dirs.get('Marketplace')!.files))['export-list.csv']).toBe('old-csv');
+    expect((await bytesOf(skipRoot.dirs.get('Marketplace')!.files))['Photo 1.png']).toBe('photo-1|png|square|1600|white');
+  });
+
   it('gives two preset names that sanitise alike their own folders', async () => {
     expect(presetFolderNames(['Site/A', 'Site:A', 'site_a', 'v1.2', ' ..', 'CON'])).toEqual(['Site_A', 'Site_A (2)', 'site_a (3)', 'v1.2', 'Preset', '_CON']);
     mockConversion();
@@ -208,6 +251,72 @@ describe('several presets into a folder', () => {
     expect([...root.dirs.keys()]).toEqual(['Site']);
     expect(outcome?.termination).toBe('stopped');
     expect(summaries[0]).toMatch(/^Site: \d photos? exported, then stopped · Marketplace: not run$/u);
+  });
+
+  // Product defect: batchExportDelivery.ts:512-519 calls mergePresetOutcomes without discardDelivered when !allPresetsRan
+  // on a folder export. Although `delivered` (ledger/export record) is correctly [], the returned outcome still lists
+  // photo-0 in delivery.written even though Preset 3 never ran, so Export Remaining Photos omits photo-0.
+  it.fails('does not report a photo as written in the returned outcome when a 3rd preset never ran after Stop mid-preset 2', async () => {
+    mockConversion();
+    const root = memoryDirectory();
+    const third: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp', longEdgePreset: '1080' };
+    const exported = exportInput({ kind: 'folder', directory: root.handle }, {
+      presetRuns: [
+        presetRun('Site', site, 'Site'),
+        presetRun('Marketplace', marketplace, 'Marketplace'),
+        presetRun('Thumb', third, 'Thumb'),
+      ],
+    });
+    // Stop right after Preset 2 (Marketplace) finishes writing Photo 0.png to disk; Preset 3 (Thumb) never runs.
+    const origGetDir = root.handle.getDirectoryHandle.bind(root.handle);
+    root.handle.getDirectoryHandle = async (dirName: string, opts?: FileSystemGetDirectoryOptions) => {
+      const sub = await origGetDir(dirName, opts);
+      if (dirName !== 'Marketplace') return sub;
+      const origGetFile = sub.getFileHandle.bind(sub);
+      sub.getFileHandle = async (fileName: string, fileOpts?: FileSystemGetFileOptions) => {
+        const handle = await origGetFile(fileName, fileOpts);
+        if (fileName !== 'Photo 0.png' || !fileOpts?.create) return handle;
+        const origWritable = handle.createWritable!.bind(handle);
+        return {
+          ...handle,
+          createWritable: async () => {
+            const writer = await origWritable();
+            return {
+              ...writer,
+              close: async () => { await writer.close(); exported.stop(); },
+            };
+          },
+        };
+      };
+      return sub;
+    };
+    const outcome = await runConfiguredBatchExport(exported.input);
+    expect(root.dirs.get('Marketplace')?.files.has('Photo 0.png')).toBe(true);
+    expect(root.dirs.has('Thumb')).toBe(false);
+    expect(outcome?.termination).toBe('stopped');
+    expect(outcome?.delivery?.written).toEqual([]);
+  });
+
+  // Product defect: batchExportDelivery.ts:512 + exportPresetBatch.ts:106-147 filter out null outcomes from a preset
+  // that threw/failed to start. When Preset 1 wrote all 3 photos and Preset 2 returned null, merged.delivery.written
+  // still contains all 3 photos (succeeded: 3, failed: []), leaving 0 retryable photos for Export Remaining Photos.
+  it.fails('does not report all photos written when preset 2 fails to start after preset 1 completed', async () => {
+    mockConversion();
+    const root = memoryDirectory();
+    let calls = 0;
+    const exported = exportInput({ kind: 'folder', directory: root.handle }, {
+      presetRuns: [presetRun('Site', site, 'Site'), presetRun('Marketplace', marketplace, 'Marketplace')],
+    });
+    const baseRunBatch = exported.input.runBatch;
+    const outcome = await runConfiguredBatchExport({
+      ...exported.input,
+      runBatch: async (...args: Parameters<ConfiguredBatchExportInput['runBatch']>) => {
+        if (++calls === 2) return null;
+        return baseRunBatch(...args);
+      },
+    });
+    expect(outcome?.termination).toBe('stopped');
+    expect(outcome?.delivery?.written).toEqual([]);
   });
 
   it('exports downloads, and fewer than two presets, as one ordinary export', async () => {
