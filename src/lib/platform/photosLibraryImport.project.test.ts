@@ -183,7 +183,7 @@ describe('Import from Photos in the project Add menu', () => {
     let item = importItem(await openAddMenu(user));
     personDispatch(item, createEvent.click(item));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(PHOTOS_IMPORT_COPY.denied, 'error'));
-    expect(PHOTOS_IMPORT_COPY.denied).toContain('System Settings › Privacy & Security › Photos');
+    expect(PHOTOS_IMPORT_COPY.denied).toContain('System Settings → Privacy & Security → Photos');
     view.unmount();
 
     const cancelled = photosHost({ ok: false, code: 'cancelled' });

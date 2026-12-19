@@ -143,7 +143,7 @@ export const ASK_COPY = Object.freeze({
   revisionDetail: 'Try the unfinished part again. This result stays here.',
   shortcut: 'Shift+Enter for a new line',
   writeRequest: 'Describe a change before sending',
-  noSource: 'Open or create a document to preview an edit', openPhoto: 'Open Photo…', createDocument: 'New Canvas',
+  noSource: 'Open or create a document to preview an edit', openPhoto: 'Open File…', createDocument: 'New Canvas',
   /** The open photo is being read for a request already sent; never said as "no photo". */
   checkingPhoto: 'Checking this photo…',
   /** The quiet key line over the draft bar while the keyboard is on it; `hold` goes before the Before key. */

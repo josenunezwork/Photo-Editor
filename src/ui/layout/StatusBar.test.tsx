@@ -273,7 +273,7 @@ describe('StatusBar', () => {
     const sizeSpoken = expectStatusField('Image size: 1200 × 800 px', '1200 × 800 px');
     const sizeHost = sizeSpoken.parentElement!;
     expect(sizeHost.getAttribute('data-tooltip')).toBe(
-      `Image size — change with Image › Image Size (${shortcutGlyphLabel(SHORTCUTS.imageSize)})`,
+      `Image size — change with Image → Image Size (${shortcutGlyphLabel(SHORTCUTS.imageSize)})`,
     );
     expect(sizeHost.hasAttribute('title')).toBe(false);
     expect(sizeHost.closest('button')).toBeNull();
@@ -281,7 +281,7 @@ describe('StatusBar', () => {
     const dpiSpoken = expectStatusField('Print resolution: 300 dpi', '300 dpi');
     const dpiHost = dpiSpoken.parentElement!;
     expect(dpiHost.getAttribute('data-tooltip')).toContain('Print resolution');
-    // Image › Image Size edits pixel dimensions only, not DPI, so the tooltip must not send users there.
+    // Image → Image Size edits pixel dimensions only, not DPI, so the tooltip must not send users there.
     expect(dpiHost.getAttribute('data-tooltip')).not.toContain('Image Size');
     expect(dpiHost.hasAttribute('title')).toBe(false);
     expect(dpiHost.closest('button')).toBeNull();

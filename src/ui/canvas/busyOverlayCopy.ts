@@ -9,7 +9,7 @@ export const featureLoadDocumentChanged = 'The active document changed while the
 
 export const selectionLoadFailure = 'Selection could not load.';
 export const selectionOutlineLoadFailure = 'The selection outline could not load.';
-export const selectionRetryLabel = 'Retry';
+export const selectionRetryLabel = 'Try Again';
 
 export const selectionOutlineBusyLabel = 'Drawing selection';
 

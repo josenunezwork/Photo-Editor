@@ -52,7 +52,7 @@ describe('propertiesPanelEmptyState', () => {
   it('offers document-start actions before anything is open', () => {
     expect(propertiesPanelEmptyState(false)).toEqual({
       actions: [
-        { kind: 'open-file', label: 'Open photo' },
+        { kind: 'open-file', label: 'Open File…' },
         { kind: 'try-sample', label: 'Try a sample' },
       ],
       body: COPY.propertiesPhotoBody,

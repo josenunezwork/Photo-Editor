@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, Palette, Trash2 } from 'lucide-react';
+import { Palette, Trash2 } from 'lucide-react';
 import {
   brandKitFileName,
   deleteBrandKit,
@@ -15,7 +15,7 @@ import {
   type BrandKitWriteResult,
 } from '@/lib/library/brandKitStore';
 import { saveTextFile } from '@/lib/export/encode';
-import { ConfirmDialog, Dialog } from '@/ui/primitives';
+import { ConfirmDialog, Dialog, Select } from '@/ui/primitives';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 // Type only: the Look reader pulls the engine and method code, so it is loaded at first use below.
@@ -28,6 +28,7 @@ const SECTION = 'grid gap-3 rounded-floating bg-control-fill p-3';
 const INPUT = 'focus-ring min-h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
 /** Secondary on the dialog surface: the field fill, which stays visible on white (the lifted fill is white in light). */
 const BUTTON = 'btn btn-quiet focus-ring mo-press inline-flex min-h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
+const CHOOSE_LOOK = '__choose__';
 const KEEP_CURRENT = '__keep__';
 /** Where focus goes once the form or a delete leaves the list: a kit's Edit button, or New Brand Kit…. */
 type FocusReturn = { readonly kitId: string } | 'new';
@@ -115,7 +116,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const nameInput = useRef<HTMLInputElement>(null);
   const newKitButton = useRef<HTMLButtonElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
-  const lookSelect = useRef<HTMLSelectElement>(null);
+  const lookSelect = useRef<HTMLButtonElement>(null);
   // Try Again leaves the page when pressed; focus moves to the look list once it can take it.
   const focusLooksOnLoad = useRef(false);
   const list = useRef<HTMLDivElement>(null);
@@ -292,18 +293,23 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
       {COPY.nameLabel}
       <input className={INPUT} maxLength={60} readOnly={busy} ref={nameInput} onChange={event => editForm({ name: event.currentTarget.value })} value={form.name} />
     </label>
-    <label className="grid gap-1 text-[12px] text-secondary">
-      {COPY.lookFieldLabel}
-      <span className="relative flex">
-        <select className={`${INPUT} appearance-none pr-7 disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)]`} ref={lookSelect} disabled={busy || (looks === null && !form.editing)}
-          onChange={event => editForm({ lookKey: event.currentTarget.value })} value={form.lookKey}>
-          {form.editing ? <option value={KEEP_CURRENT}>{COPY.keepCurrentLook(form.editing.lookName)}</option>
-            : <option value="">{COPY.chooseLook}</option>}
-          {(looks ?? []).map(look => <option key={lookKeyOf(look)} value={lookKeyOf(look)}>{COPY.lookOption(look.name, look.projectName)}</option>)}
-        </select>
-        <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-      </span>
-    </label>
+    <div className="grid gap-1 text-[12px] text-secondary">
+      <span>{COPY.lookFieldLabel}</span>
+      <Select
+        className="h-auto min-h-8 w-full bg-control-fill px-2.5 text-[13px] hover:bg-control-fill-hover"
+        disabled={busy || (looks === null && !form.editing)}
+        label={COPY.lookFieldLabel}
+        onChange={next => editForm({ lookKey: next === CHOOSE_LOOK ? '' : next })}
+        options={[
+          form.editing
+            ? { value: KEEP_CURRENT, label: COPY.keepCurrentLook(form.editing.lookName) }
+            : { value: CHOOSE_LOOK, label: COPY.chooseLook },
+          ...(looks ?? []).map(look => ({ value: lookKeyOf(look), label: COPY.lookOption(look.name, look.projectName) })),
+        ]}
+        triggerRef={lookSelect}
+        value={form.lookKey === '' ? CHOOSE_LOOK : form.lookKey}
+      />
+    </div>
     {looksFailed ? <div className="flex flex-wrap items-center gap-2">
       <p className="text-[12px] text-primary" role="status">{COPY.looksFailed}</p>
       <button className={BUTTON} onClick={() => { focusLooksOnLoad.current = true; loadLooks(); }} type="button">{COPY.looksRetry}</button>

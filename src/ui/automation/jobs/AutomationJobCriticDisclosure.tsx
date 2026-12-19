@@ -210,7 +210,7 @@ export default function AutomationJobCriticDisclosure({
 
   return (
     <details
-      className="group mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] text-secondary"
+      className="group mt-3 rounded-floating bg-control-fill px-3 py-2 text-[11px] text-secondary"
       ref={detailsRef}
       onToggle={(event) => {
         const nextOpen = event.currentTarget.open;

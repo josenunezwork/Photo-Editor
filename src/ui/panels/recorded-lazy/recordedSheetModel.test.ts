@@ -12,6 +12,7 @@ import type { RecordedAutomationV1, RecordedBindingV1 } from '@/lib/automation/r
 import type { Command } from '@/state/history';
 
 import {
+  RECORDED_SHEET_COPY,
   needsDecisionCountV1,
   recordedAutomationFileNameV1,
   recordedAutomationFromDraftV1,
@@ -146,6 +147,11 @@ describe('Save as Automation', () => {
     expect(automation.steer).toBeNull();
     expect(automation.name).toBe('My automation');
     expect(recordedAutomationFileNameV1('Sale: Text / 2!')).toBe('sale-text-2.automation.json');
+  });
+
+  it('uses → rather than › in saved-where menu guidance', () => {
+    expect(RECORDED_SHEET_COPY.savedWhere).toContain('⋯ menu → Run Automation…');
+    expect(RECORDED_SHEET_COPY.savedWhere).not.toContain('›');
   });
 
   it('keeps every model call out of the sheet: no provider import in the lazy module', () => {

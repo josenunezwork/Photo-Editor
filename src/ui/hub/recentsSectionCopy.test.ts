@@ -14,6 +14,10 @@ afterEach(() => {
 });
 
 describe('RECENTS_SECTION_COPY', () => {
+  it('uses Open File… for the empty-state primary action', () => {
+    expect(COPY.startAction).toBe('Open File…');
+  });
+
   it('keeps the existing browser file-picker wording on the web', () => {
     installPlatformHost(webPlatformHost);
     expect(COPY.activityDescription).toBe('If a file needs to be chosen again, find it in the file picker.');
