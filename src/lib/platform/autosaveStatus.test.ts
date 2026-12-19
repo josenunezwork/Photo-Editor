@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
   autosaveDocumentProtectionMessage,
   autosaveProtectionMeta,
   autosaveProtectionSnapshot,
@@ -171,6 +172,10 @@ describe('autosaveProtectionMeta', () => {
     expect(tooltip).toContain('storage meter');
     expect(tooltip).toContain('export projects you need to keep');
     expect(tooltip.toLowerCase()).not.toContain('clear site data');
+  });
+
+  it('names the rescue toast action as a file save', () => {
+    expect(AUTOSAVE_SAVE_PROJECT_ACTION_LABEL).toBe('Save Project File');
   });
 
   it('tracks per-document out-of-space outcomes in memory without leaking document names to diagnostics', () => {

@@ -5848,16 +5848,18 @@ export function CanvasView() {
     readDestination: readProjectSaveDestination,
   });
   autosaveSaveProjectActionRef.current = (tabId?: string) => {
+    // Write straight to the opened `.gimpshop` file handle or download a `.gimpshop` file,
+    // bypassing IndexedDB Library storage when browser storage itself is unavailable or failing.
     if (tabId && tabId !== activeDocumentTabIdRef.current && documentTabsRef.current.some((tab) => tab.id === tabId)) {
       void (async () => {
         await switchDocumentTab(tabId);
         if (activeDocumentTabIdRef.current === tabId) {
-          await saveCurrentDocumentRef.current?.();
+          await projectSaveFeedback.save();
         }
       })();
       return;
     }
-    void saveCurrentDocumentRef.current?.();
+    void projectSaveFeedback.save();
   };
   const deferredRecoveryCleanupRef = useRef(createRecoveryDeferredCleanup());
   const runDeferredRecoveryCleanup = useCallback((entry: DeferredRecoveryCleanupEntry) => {
