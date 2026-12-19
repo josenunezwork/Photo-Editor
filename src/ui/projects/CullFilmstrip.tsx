@@ -111,7 +111,7 @@ export function CullFilmstrip({ documents, currentIndex, interactionBlocked, per
               {flag ? (
                 <span
                   className={
-                    'absolute right-1 top-1 rounded border px-1 py-0.5 text-[8px] font-semibold text-primary ' +
+                    'absolute right-1 top-1 rounded border px-1 py-0.5 text-[11px] font-semibold text-primary ' +
                     (flag === 'pick'
                       ? 'border-accent bg-accent-surface'
                       : 'border-danger bg-danger-surface')
@@ -121,7 +121,7 @@ export function CullFilmstrip({ documents, currentIndex, interactionBlocked, per
                 </span>
               ) : null}
               {rating !== null ? (
-                <span className="numeric absolute bottom-1 left-1 rounded bg-black/60 px-1 py-0.5 text-[8px] font-medium text-amber-300">
+                <span className="numeric absolute bottom-1 left-1 rounded bg-black/60 px-1 py-0.5 text-[11px] font-medium text-amber-300">
                   {'★'.repeat(rating)}
                 </span>
               ) : null}

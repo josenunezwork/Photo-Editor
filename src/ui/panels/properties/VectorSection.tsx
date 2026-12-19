@@ -165,8 +165,8 @@ export function VectorSection({ layer }: { layer: Layer }) {
   return (
     <div className="space-y-2 rounded bg-inset p-3" data-inspector-primary="vector">
       <div className="flex items-center justify-between">
-        <span className="text-[10px] uppercase tracking-normal text-muted">{vectorLayerKindLabel(content)}</span>
-        <span className="numeric text-[10px] text-muted">{vectorContentSummary(content)}</span>
+        <span className="text-[11px] uppercase tracking-normal text-muted">{vectorLayerKindLabel(content)}</span>
+        <span className="numeric text-[11px] text-muted">{vectorContentSummary(content)}</span>
       </div>
 
       <VectorShapeStyleSection layer={layer} selection={vectorSelection} />
@@ -191,7 +191,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
 
       <div className="flex items-center justify-between pt-1">
         <span className="text-[11px] text-muted">Anchor</span>
-        <span className="numeric text-[10px] text-muted">{vectorSelectionSummary(content, selection)}</span>
+        <span className="numeric text-[11px] text-muted">{vectorSelectionSummary(content, selection)}</span>
       </div>
 
       <div aria-label="Anchor navigator" className="space-y-1" role="group">

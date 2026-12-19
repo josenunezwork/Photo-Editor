@@ -92,8 +92,11 @@ describe('HostedAccountButton account states', () => {
     const access = accessValue();
     const view = renderAccount(access);
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Hosted account. Free seat.' }));
+    const trigger = screen.getByRole('button', { name: 'Hosted account. Free seat.' });
+    expect(trigger.className).toContain('text-[12px]');
+    await clickWhenEnabled(user, trigger);
     expect(await screen.findByRole('dialog', { name: 'Hosted Account' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Hosted Account' }).innerHTML).not.toMatch(/text-\[(8|9|10)px\]/);
     expect(screen.getByText('Free active seat')).toBeTruthy();
     expect(screen.getByText('4 of 10 free seats active')).toBeTruthy();
     const checkout = screen.getByRole('button', { name: 'Review Pro options' });
