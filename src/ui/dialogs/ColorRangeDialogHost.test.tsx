@@ -26,12 +26,14 @@ const dialogPropsMock = vi.hoisted(() => ({
     documentName?: string | null;
     onOpenChange: (open: boolean) => void;
     onSettingsChange: (patch: Partial<ColorRangeSettings>) => void;
+    onShowOverlayChange?: (show: boolean) => void;
     onSubmit: () => void;
     open: boolean;
     previewBounds: { x: number; y: number; w: number; h: number } | null;
     previewReady?: boolean;
     previewSelection?: import('@/model/Selection').Selection | null;
     settings: ColorRangeSettings;
+    showOverlay?: boolean;
     submitError: string | null;
   },
 }));
@@ -413,6 +415,75 @@ describe('ColorRangeDialogHost', () => {
     expect(sampleMergedPixels.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(useColorRangeDialogStore.getState().open).toBe(false);
     expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ h: 8, w: 16, x: 0, y: 0 });
+  });
+
+  it('hides and restores the live canvas selection overlay when toggling Selection overlay without re-running compute', async () => {
+    const pixels = splitPixels(16, 8);
+    const computeColorRangeSelectionAsync = vi.fn(
+      async (nextSettings: ColorRangeSettings, _signal: AbortSignal) => colorRangeSelectionFromPixels(pixels, nextSettings),
+    );
+    const previewSelectionOverlay = vi.fn();
+    canvasActionsMock.current = {
+      computeColorRangeSelectionAsync,
+      previewSelectionOverlay,
+      sampleMergedPixels: vi.fn(() => pixels),
+      showToast: vi.fn(),
+    };
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Overlay toggle') });
+    useEditorStore.getState().setForegroundColor('#ff0000');
+    render(<ColorRangeDialogHost />);
+
+    act(() => {
+      openColorRangeDialog();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+      await Promise.resolve();
+    });
+
+    const initialSelection = dialogPropsMock.current?.previewSelection ?? null;
+    const initialSettings = dialogPropsMock.current?.settings;
+    expect(initialSelection?.bounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
+    expect(dialogPropsMock.current?.showOverlay).toBe(true);
+    expect(previewSelectionOverlay).toHaveBeenLastCalledWith(initialSelection);
+    expect(computeColorRangeSelectionAsync).toHaveBeenCalledTimes(1);
+
+    // Hide the overlay: live canvas marching ants clear while previewBounds and settings remain untouched.
+    act(() => {
+      dialogPropsMock.current?.onShowOverlayChange?.(false);
+    });
+    expect(dialogPropsMock.current?.showOverlay).toBe(false);
+    expect(previewSelectionOverlay).toHaveBeenLastCalledWith(null);
+    expect(dialogPropsMock.current?.previewBounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
+    expect(dialogPropsMock.current?.settings).toEqual(initialSettings);
+    expect(computeColorRangeSelectionAsync).toHaveBeenCalledTimes(1);
+
+    // Restoring the overlay puts the exact selection back on the canvas without re-running the worker.
+    act(() => {
+      dialogPropsMock.current?.onShowOverlayChange?.(true);
+    });
+    expect(dialogPropsMock.current?.showOverlay).toBe(true);
+    expect(previewSelectionOverlay).toHaveBeenLastCalledWith(initialSelection);
+    expect(computeColorRangeSelectionAsync).toHaveBeenCalledTimes(1);
+
+    // Recomputing while hidden must not flash the canvas overlay back on; reopening resets overlay to visible.
+    act(() => {
+      dialogPropsMock.current?.onShowOverlayChange?.(false);
+    });
+    act(() => {
+      dialogPropsMock.current?.onSettingsChange({ threshold: 24 });
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+      await Promise.resolve();
+    });
+    expect(computeColorRangeSelectionAsync).toHaveBeenCalledTimes(2);
+    expect(previewSelectionOverlay).toHaveBeenLastCalledWith(null);
+
+    act(() => {
+      openColorRangeDialog();
+    });
+    expect(dialogPropsMock.current?.showOverlay).toBe(true);
   });
 });
 

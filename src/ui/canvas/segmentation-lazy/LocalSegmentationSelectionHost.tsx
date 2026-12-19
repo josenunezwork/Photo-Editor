@@ -7,7 +7,7 @@ import type { SubjectPartsChoice } from './subjectSelectionCanvas';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalSegmentationSourceBinding } from '@/lib/automation/spatial/localSegmentation';
 import { Dialog } from '@/ui/primitives';
-import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { LocalSegmentationSelectionDialog } from './LocalSegmentationSelectionDialog';
 
@@ -77,17 +77,31 @@ export function LocalSegmentationSelectionHost({
   const preparationFailureRef = useRef(onPreparationFailure);
   const digestSourceRef = useRef(digestSource);
   const runtimeRef = useRef<LocalSegmentationRuntime | null>(null);
+  const cancelAttemptRef = useRef<(() => void) | null>(null);
   captureSourceRef.current = captureSource;
   publishRef.current = publishAcceptedSelection;
   closeRef.current = onClose;
   preparationFailureRef.current = onPreparationFailure;
   digestSourceRef.current = digestSource;
 
+  const handleClose = () => {
+    cancelAttemptRef.current?.();
+    closeRef.current();
+  };
+
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
     const runtime = createRuntime ? createRuntime() : new LocalSegmentationRuntime();
     runtimeRef.current = runtime;
+    const cancelAttempt = () => {
+      if (cancelled) return;
+      cancelled = true;
+      controller.abort();
+      runtime.dispose();
+      if (runtimeRef.current === runtime) runtimeRef.current = null;
+    };
+    cancelAttemptRef.current = cancelAttempt;
     setPrepared(null);
     setLoadFailed(false);
     void runtime.initialize(controller.signal).then(() => {
@@ -118,20 +132,35 @@ export function LocalSegmentationSelectionHost({
     }).catch((error: unknown) => {
       if (!cancelled && !(error instanceof LocalSegmentationCancelledError)) setLoadFailed(true);
     });
-    return () => { cancelled = true; controller.abort(); runtime.dispose(); if (runtimeRef.current === runtime) runtimeRef.current = null; };
+    return () => {
+      if (cancelAttemptRef.current === cancelAttempt) cancelAttemptRef.current = null;
+      cancelAttempt();
+    };
   }, [attempt, createRuntime]);
 
   if (loadFailed) return (
-    <Dialog description="The optional model and its local runtime must be ready before GIMPshop Web can read a composite for review." onOpenChange={(open) => { if (!open) closeRef.current(); }} open title="Load Local Selection">
+    <Dialog description="The optional model and its local runtime must be ready before GIMPshop Web can read a composite for review." onOpenChange={(open) => { if (!open) handleClose(); }} open title="Load Local Selection">
       <p className="text-[12px] leading-5 text-secondary">{`${MODEL_START_COPY.needsConnection} ${MODEL_START_COPY.nothingRead} ${MODEL_START_COPY.tryAgain}`}</p>
       <div className={DIALOG_FOOTER_CLASS}>
-        <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={() => closeRef.current()} type="button">Use Manual Selection</button>
+        <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={handleClose} type="button">Use Manual Selection</button>
         <button className="btn btn-solid focus-ring mo-press min-h-8 rounded bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11" onClick={() => setAttempt((value) => value + 1)} type="button">Try Again</button>
       </div>
     </Dialog>
   );
 
-  if (!prepared) return null;
+  if (!prepared) return (
+    <Dialog
+      description="Preparing the local selection model before reading the photo."
+      onOpenChange={(open) => { if (!open) handleClose(); }}
+      open
+      title={initialKind === 'sky-estimate' ? 'Select Sky' : 'Local Selection'}
+    >
+      <p className="text-[12px] leading-5 text-secondary" role="status">Preparing local selection…</p>
+      <div className={DIALOG_FOOTER_CLASS}>
+        <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={handleClose} type="button">Cancel</button>
+      </div>
+    </Dialog>
+  );
   return (
     <LocalSegmentationSelectionDialog
       binding={prepared.binding}

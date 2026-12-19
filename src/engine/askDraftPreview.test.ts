@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { createAdjustmentNode } from './ops/registry';
 import {
   ASK_STARTER_THUMBNAIL_CSS_PX,
   askDraftPreviewScale,
   askStarterThumbnailScale,
+  isWindowCroppedLayer,
   resolveAskDraftPreviewWindow,
   scaleAskDraftDocument,
+  shouldPreviewAtViewport,
   windowAskDraftDocument,
   type AskDraftSelectionCache,
 } from './askDraftPreview';
@@ -148,5 +150,102 @@ describe('Ask preview graph', () => {
       cropped: false,
     });
     expect(fitScaled.layers[0]?.sourceSize.w).toBeGreaterThanOrEqual(896);
+  });
+
+  it('keeps 100% zoomed preview windowed with a Contact Shadow, repositioned cutout, or hidden off-size layer', () => {
+    const W = 6000;
+    const H = 4000;
+    const canvas = { width: 1440, height: 900, dpr: 1 };
+    const viewport = { zoom: 1, panX: -2280, panY: -1550 };
+
+    const photo = createRasterLayer({ id: 'photo', name: 'Photo', width: W, height: H });
+    photo.effects = [
+      { ...createAdjustmentNode('exposure'), id: 'exp', params: { exposure: 0.4, blackLevel: 0 } },
+      { ...createAdjustmentNode('sharpen'), id: 'shp', params: { stdDev: 2, scale: 0.5 } },
+    ];
+    const shadow = createRasterLayer({
+      id: 'shadow',
+      name: 'Contact Shadow',
+      width: 1200,
+      height: 300,
+      offset: { x: 2400, y: 2100 },
+      opacity: 0.35,
+    });
+    shadow.effects = [{ ...createAdjustmentNode('gaussian-blur'), id: 'blur', params: { stdDevX: 12, stdDevY: 12 } }];
+    const cutout = createRasterLayer({
+      id: 'cutout',
+      name: 'Cutout',
+      width: 2000,
+      height: 2500,
+      offset: { x: 2000, y: 750 },
+    });
+    cutout.effects = [{ ...createAdjustmentNode('shadows-highlights'), id: 'sh', params: { shadows: 0.2, highlights: 0, radius: 0 } }];
+    const hiddenRotated = createRasterLayer({
+      id: 'hidden-ref',
+      name: 'Hidden Ref',
+      width: 1200,
+      height: 900,
+      offset: { x: 40, y: 60 },
+      rotation: 0.25,
+      visible: false,
+    });
+
+    // Hidden rotated/off-size layer must not disable windowing or inflate the window.
+    const controlDoc = createDocument({ name: 'control', width: W, height: H, layers: [photo] });
+    const hiddenDoc = createDocument({ name: 'hidden', width: W, height: H, layers: [photo, hiddenRotated] });
+    const controlWindow = resolveAskDraftPreviewWindow(controlDoc, 1, viewport, canvas);
+    const hiddenWindow = resolveAskDraftPreviewWindow(hiddenDoc, 1, viewport, canvas);
+    expect(hiddenWindow).toEqual(controlWindow);
+    expect(hiddenWindow.cropped).toBe(true);
+    expect(shouldPreviewAtViewport(hiddenDoc, viewport, canvas, 16384)).toBe(true);
+
+    // Visible Contact Shadow + repositioned cutout stays windowed with translated offsets and own sourceSize.
+    const shadowDoc = createDocument({ name: 'shadow-doc', width: W, height: H, layers: [photo, shadow, cutout, hiddenRotated] });
+    const shadowWindow = resolveAskDraftPreviewWindow(shadowDoc, 1, viewport, canvas);
+    expect(shadowWindow.cropped).toBe(true);
+    expect(shadowWindow.width * shadowWindow.height).toBeLessThan(W * H * 0.2);
+    expect(shouldPreviewAtViewport(shadowDoc, viewport, canvas, 16384)).toBe(true);
+    expect(isWindowCroppedLayer(photo, shadowDoc)).toBe(true);
+    expect(isWindowCroppedLayer(shadow, shadowDoc)).toBe(false);
+    expect(isWindowCroppedLayer(cutout, shadowDoc)).toBe(false);
+
+    const windowed = windowAskDraftDocument(shadowDoc, shadowWindow, undefined, true);
+    expect(windowed.layers[0]?.offset).toEqual({ x: 0, y: 0 });
+    expect(windowed.layers[0]?.size).toEqual({ w: shadowWindow.width, h: shadowWindow.height });
+    expect(windowed.layers[0]?.sourceSize).toEqual({ w: shadowWindow.width, h: shadowWindow.height });
+
+    expect(windowed.layers[1]?.offset).toEqual({ x: 2400 - shadowWindow.x, y: 2100 - shadowWindow.y });
+    expect(windowed.layers[1]?.size).toEqual({ w: 1200, h: 300 });
+    expect(windowed.layers[1]?.sourceSize).toEqual({ w: 1200, h: 300 });
+
+    expect(windowed.layers[2]?.offset).toEqual({ x: 2000 - shadowWindow.x, y: 750 - shadowWindow.y });
+    expect(windowed.layers[2]?.size).toEqual({ w: 2000, h: 2500 });
+    expect(windowed.layers[2]?.sourceSize).toEqual({ w: 2000, h: 2500 });
+    // Non-cropped layer keeps its own auto-radius (0), not the 6000x4000 document's radius.
+    expect(windowed.layers[2]?.effects[0]?.params.radius).toBe(0);
+
+    // Visible rotated layers and offset masked adjustment layers still fall back conservatively to full frame.
+    const rotatedDoc = createDocument({
+      name: 'rotated',
+      width: W,
+      height: H,
+      layers: [photo, { ...cutout, rotation: 0.1 }],
+    });
+    expect(resolveAskDraftPreviewWindow(rotatedDoc, 1, viewport, canvas).cropped).toBe(false);
+
+    const offsetMaskedAdj = {
+      ...createAdjustmentLayer({
+        id: 'adj-masked',
+        name: 'Masked Adj',
+        width: W,
+        height: H,
+        effects: [],
+      }),
+      offset: { x: 20, y: 0 },
+      hasMask: true,
+      maskEnabled: true,
+    };
+    const maskedAdjDoc = createDocument({ name: 'adj-masked', width: W, height: H, layers: [photo, offsetMaskedAdj] });
+    expect(resolveAskDraftPreviewWindow(maskedAdjDoc, 1, viewport, canvas).cropped).toBe(false);
   });
 });
