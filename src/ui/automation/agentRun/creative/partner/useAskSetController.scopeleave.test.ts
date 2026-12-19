@@ -337,11 +337,14 @@ describe('useAskSetController scope transitions (set-leak)', () => {
     releaseLoosePhoto();
     await act(() => pendingLoosePhoto);
 
-    // Verify all closed-reason sentences including kept-photos suffix.
+    // Verify all closed-reason sentences including kept-photo counts.
     expect(COPY.retiredByMove('project-gone', 0)).toBe('Stopped the set run because the project was removed.');
     expect(COPY.retiredByMove('seated-on-project', 0)).toBe('Stopped the open-tabs set because you switched to a project.');
+    expect(COPY.retiredByMove('other-project-page', 1)).toBe(
+      'Stopped the set run because you opened another project. 1 kept photo stays saved.',
+    );
     expect(COPY.retiredByMove('other-project-page', 2)).toBe(
-      'Stopped the set run because you opened another project. Already-kept photos stay saved.',
+      'Stopped the set run because you opened another project. 2 kept photos stay saved.',
     );
   });
 });

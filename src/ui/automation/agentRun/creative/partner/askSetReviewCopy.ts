@@ -246,7 +246,8 @@ export const ASK_SET_REVIEW_COPY = {
         base = 'Stopped the open-tabs set because you switched to a project.';
         break;
     }
-    return keptCount > 0 ? `${base} Already-kept photos stay saved.` : base;
+    if (keptCount <= 0) return base;
+    return `${base} ${countNoun(keptCount, 'kept photo')} ${keptCount === 1 ? 'stays' : 'stay'} saved.`;
   },
 };
 
