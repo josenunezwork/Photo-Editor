@@ -1339,6 +1339,10 @@ function ColorSpectrumControl({
       <Tooltip content={saturationValueMeta.tooltip} side="bottom">
         <button
           aria-label={saturationValueMeta.ariaLabel}
+          aria-valuemax={100}
+          aria-valuemin={0}
+          aria-valuenow={saturationPercent}
+          aria-valuetext={`Saturation ${saturationPercent}%, brightness ${valuePercent}%`}
           className="focus-ring relative h-[clamp(24px,calc(17.78vh-104px),56px)] w-full cursor-crosshair overflow-hidden rounded border border-strong touch-none"
           onKeyDown={adjustSaturationValueWithKeyboard}
           onKeyUp={scheduleKeyRunEnd}
@@ -1348,6 +1352,7 @@ function ColorSpectrumControl({
           onPointerCancel={cancelDrag}
           onLostPointerCapture={cancelDrag}
           onPointerUp={endDrag}
+          role="slider"
           style={{
             background:
               'linear-gradient(to top, #000 0%, rgba(0,0,0,0) 100%), linear-gradient(to right, #fff 0%, rgba(255,255,255,0) 100%), ' +

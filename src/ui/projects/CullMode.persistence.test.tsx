@@ -887,7 +887,7 @@ describe('CullMode persistence', () => {
 
     const readout = document.querySelector<HTMLElement>('[data-cull-readout="true"]');
     expect(readout?.className).toContain('sr-only');
-    expect(readout?.textContent).toBe('★★★★ · Pick');
+    expect(readout?.textContent).toBe('4 stars · Pick');
 
     const close = screen.getByRole('button', { name: 'Close cull mode' });
     expect(close.className).not.toContain('bg-input');
@@ -954,5 +954,40 @@ describe('CullMode persistence', () => {
     expect(document.querySelector('[data-cull-key-legend="true"]')).toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 350));
     expect(document.querySelector('[data-gimpshop-tooltip="true"]')).toBeNull();
+  });
+
+  it('traps Tab and Shift+Tab across links and inputs while skipping hidden and inert subtrees', () => {
+    open(vi.fn(async () => changed()));
+    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+
+    const extraContainer = document.createElement('div');
+    extraContainer.innerHTML = `
+      <a id="cull-trap-link" href="#help">Help</a>
+      <input id="cull-trap-input" type="text" />
+      <div hidden><button id="cull-trap-hidden" type="button">Hidden</button></div>
+      <div inert><input id="cull-trap-inert" type="text" /></div>
+    `;
+    root.append(extraContainer);
+
+    const firstButton = root.querySelector<HTMLButtonElement>('button:not([disabled])')!;
+    const lastInput = root.querySelector<HTMLInputElement>('#cull-trap-input')!;
+
+    lastInput.focus();
+    fireEvent.keyDown(lastInput, { key: 'Tab' });
+    expect(document.activeElement).toBe(firstButton);
+
+    fireEvent.keyDown(firstButton, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(lastInput);
+  });
+
+  it('announces singular star and unrated states in plain words', () => {
+    open(vi.fn(async () => changed()), vi.fn(async () => changed()), [
+      { ...documentRef('one-star'), rating: 1 },
+      { ...documentRef('none'), flag: 'reject' },
+    ]);
+    const readout = () => document.querySelector<HTMLElement>('[data-cull-readout="true"]')?.textContent;
+    expect(readout()).toBe('1 star');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(readout()).toBe('Unrated · Reject');
   });
 });

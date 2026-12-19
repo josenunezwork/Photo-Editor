@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import * as Popover from '@radix-ui/react-popover';
 import { Check, ChevronLeft, ChevronRight, Columns2, Flag, Keyboard, Lock, Pin, Star, X } from 'lucide-react';
 
+import { countNoun } from '@/lib/shell/copyFormat';
 import { cullActionAdvances, cullKeyAction, type CullAction } from '@/lib/shell/cullKeys';
 import { isTextEntryTarget } from '@/lib/shell/keymap';
 import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
@@ -15,6 +16,7 @@ import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile, DialogStatRow } from '@/ui/primitives/dialogParts';
+import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 
 import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
@@ -1354,30 +1356,7 @@ export function CullMode() {
 
   // Simple focus trap: wrap Tab / Shift+Tab within the overlay's focusables.
   const handleTrapKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Tab') {
-      return;
-    }
-    const root = rootRef.current;
-    if (!root) {
-      return;
-    }
-    const focusables = Array.from(
-      root.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
-    ).filter((element) => element !== root && element.tabIndex !== -1);
-    if (focusables.length === 0) {
-      return;
-    }
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    const activeElement = document.activeElement as HTMLElement | null;
-    const onNonTabbableInterior = activeElement !== null && root.contains(activeElement) && !focusables.includes(activeElement);
-    if (event.shiftKey && (activeElement === first || onNonTabbableInterior)) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && (activeElement === last || (onNonTabbableInterior && activeElement !== root))) {
-      event.preventDefault();
-      first.focus();
-    }
+    trapModalTabKey(event, rootRef.current);
   };
 
   // The counter keeps its byte-identical "N of M" text (a wave-1 e2e contract);
@@ -1388,7 +1367,7 @@ export function CullMode() {
   );
   const ratingFlagReadout = useMemo(() => {
     const parts: string[] = [];
-    parts.push(rating !== null ? '★'.repeat(rating) : 'Unrated');
+    parts.push(rating !== null ? countNoun(rating, 'star') : 'Unrated');
     if (flag === 'pick') {
       parts.push('Pick');
     } else if (flag === 'reject') {

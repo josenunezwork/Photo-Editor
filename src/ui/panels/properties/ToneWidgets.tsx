@@ -423,6 +423,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
   const { channel, points, selectedIndex, selectedPoint } = editing;
   const svgRef = useRef<SVGSVGElement | null>(null);
   const feedbackId = useId();
+  const pointHelpId = useId();
   const addedPointerPoint = useRef<string | null>(null);
   const path = curvePath(curves[channel]);
   const graphStroke = graphColorForChannel(channel);
@@ -521,7 +522,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         tabIndex={-1}
         viewBox="0 0 256 178"
       >
-        <g aria-label={CURVE_EDIT_COPY.inputHistogram}><HistogramSvg channel={channel} histogram={channel === 'alpha' ? null : (nodeId ? input.histogram : histogram)} height={178} /></g>
+        <g aria-label={CURVE_EDIT_COPY.inputHistogram} role="img"><HistogramSvg channel={channel} histogram={channel === 'alpha' ? null : (nodeId ? input.histogram : histogram)} height={178} /></g>
         <path d="M0 178 L256 0" stroke="var(--graph-guide)" strokeDasharray="4 4" />
         {TONE_CHANNELS.filter(entry => entry !== channel).map(entry => (
           <path key={entry} data-curve-reference={entry} d={curvePath(curves[entry])}
@@ -563,7 +564,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
               deleteWithFocus(pointId);
             }}
             aria-label={curvePointLabel(index, formatToneLevel(point.x), formatToneLevel(point.y))}
-            aria-description={CURVE_EDIT_COPY.pointHelp}
+            aria-describedby={pointHelpId}
             role="button"
             r={pointId === selectedPoint?.id ? 6 : 5}
             stroke={graphStroke}
@@ -572,6 +573,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
           />;
         })}
       </svg>
+      <p className="sr-only" id={pointHelpId}>{CURVE_EDIT_COPY.pointHelp}</p>
       {/* aria-disabled, not disabled, as Add point: text, shape and fill layers (and a layer still loading)
           have no sample to pick from, and a disabled button could not be focused to learn why. */}
       <Tooltip content={pickerAvailable ? CURVE_EDIT_COPY.picker : pickerUnavailableLabel} side="left">

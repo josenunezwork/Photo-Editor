@@ -106,7 +106,7 @@ describe('ColorPanel entry feel', () => {
     vi.useFakeTimers();
     useEditorStore.setState({ foregroundColor: '#ff0000', recentColors: ['#010203'] });
     renderPanel();
-    const control = screen.getByRole<HTMLButtonElement>('button', { name: /^Set saturation and value\./ });
+    const control = screen.getByRole<HTMLButtonElement>('slider', { name: /^Set saturation and value\./ });
 
     for (let index = 0; index < 4; index++) {
       fireEvent.keyDown(control, { key: 'ArrowDown' });
