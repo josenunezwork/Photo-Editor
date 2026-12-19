@@ -327,7 +327,8 @@ it('settles only the head of the queue and leaves pending rows untouched after P
 it('resumes only proven pending photos after a safe pause', async () => {
   const s = await setup();
   const read = s.publication.readSource.getMockImplementation()!;
-  s.publication.readSource.mockImplementationOnce(async (project, id) => {
+  // Paused while photo 1 is being made: its result is refused at its write, so it stays pending with photo 2.
+  s.publication.readSource.mockImplementationOnce(read).mockImplementationOnce(async (project, id) => {
     await s.database.requestControl('method-job', 'pause', 'person'); return read(project, id);
   });
   await s.coordinator.runNext();
@@ -335,7 +336,8 @@ it('resumes only proven pending photos after a safe pause', async () => {
   expect((await s.database.listItems('method-job')).items.map(row => row.status)).toEqual(['succeeded', 'pending', 'pending']);
   expect(await s.database.requestControl('method-job', 'resume', 'person')).toMatchObject({ status: 'updated' });
   await s.coordinator.runNext();
-  expect(s.publication.readSource).toHaveBeenCalledTimes(3);
+  expect(s.publication.readSource).toHaveBeenCalledTimes(4);
+  expect(s.publication.readSource.mock.calls.slice(2).map(call => call[1])).toEqual([s.sources[1]!.identity, s.sources[2]!.identity]);
   expect((await s.database.load('method-job')).job?.status).toBe('succeeded');
 });
 it('blocks duplicate concurrent Keep and refuses Undo over a later head', async () => {

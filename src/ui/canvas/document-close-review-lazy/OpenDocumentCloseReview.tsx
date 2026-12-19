@@ -61,7 +61,7 @@ export interface OpenDocumentCloseReviewProps {
 
 /** Filled destructive primary matching dialogParts contrast in both light and dark themes. */
 const DANGER_PRIMARY_BUTTON_CLASS =
-  `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-danger bg-danger-action px-3 text-[12px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] hover:bg-danger-action-hover hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
+  `btn btn-solid btn-danger focus-ring-danger mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-danger-action-hover`;
 
 function TabThumbnail({ preview }: { preview?: string }) {
   return (

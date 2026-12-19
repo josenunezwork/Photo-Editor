@@ -105,7 +105,7 @@ function BillingReturnToast({ message, onDismiss }: { message: string; onDismiss
   return (
     <div aria-live="polite" className={EDITOR_NOTICE_CLASS + ' border-accent-muted bg-panel-raised'} role="status">
       <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{message}</span>
-      <button aria-label="Dismiss billing notice" className="focus-ring pointer-events-auto shrink-0 rounded px-2 text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11" onClick={onDismiss} type="button">Dismiss</button>
+      <button aria-label="Dismiss billing notice" className="btn btn-ghost focus-ring mo-press pointer-events-auto shrink-0 rounded px-2 font-medium text-secondary hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11" onClick={onDismiss} type="button">Dismiss</button>
     </div>
   );
 }
@@ -870,10 +870,10 @@ const SIGN_OUT_CHOICES = [
 ] as const;
 
 const SIGN_OUT_DANGER_BUTTON_CLASS =
-  `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center justify-center rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
+  `btn btn-solid btn-danger focus-ring-danger mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center justify-center rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-danger-action-hover`;
 
 const HOSTED_PRIMARY_BUTTON_CLASS =
-  `focus-ring inline-flex h-10 w-full items-center justify-center gap-2 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] hover:bg-action-hover disabled:cursor-wait disabled:opacity-40 disabled:active:scale-100`;
+  `btn btn-solid focus-ring mo-press inline-flex h-10 w-full items-center justify-center gap-2 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-on-action ${DIALOG_PRIMARY_LIFT_CLASS} transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-action-hover`;
 
 const PRO_ACCESS_FACTS = [
   { label: 'Guaranteed access when free seats are full', tone: 'success' as const },
@@ -1456,7 +1456,7 @@ function TurnstileChallenge({ onTokenChange, siteKey }: {
       {loadError ? (
         <div className="px-1 py-2 text-center">
           <p className="rounded border border-danger bg-danger-surface px-2.5 py-1.5 text-[11px] leading-4 text-primary" role="alert">{loadError}</p>
-          <button className="focus-ring mt-1.5 rounded px-2.5 py-1 text-[11px] font-medium text-accent-hover transition-colors duration-150 ease-pro hover:bg-control-fill-hover" onClick={() => setRetryGeneration((value) => value + 1)} type="button">Retry security check</button>
+          <button className="btn btn-ghost focus-ring mo-press mt-1.5 rounded px-2.5 py-1 text-[11px] font-medium text-accent-hover transition-colors duration-150 ease-pro hover:bg-button-fill" onClick={() => setRetryGeneration((value) => value + 1)} type="button">Retry security check</button>
         </div>
       ) : null}
     </div>

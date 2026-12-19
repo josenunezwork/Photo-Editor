@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
@@ -25,6 +25,7 @@ import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/p
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
+import { renderStrict } from '@/ui/automation/agentRun/creative/partner/testing/renderStrict';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 
 // Ask beside a project page, on a held photo no editor tab shows: an engine request must reach the engine's send card
@@ -158,7 +159,7 @@ function registerPage(result: 'opened' | 'reported' | 'failed' | 'gone' = 'opene
 }
 
 async function send(text: string) {
-  render(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
+  renderStrict(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   fireEvent.change(composer, { target: { value: text } });
   // Its label says where Send goes, and that follows whether an earlier test left the engine connected.

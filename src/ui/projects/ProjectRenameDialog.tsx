@@ -14,9 +14,9 @@ const TEXT_FIELD_CLASS =
   + 'read-only:opacity-70 [@media(pointer:coarse)]:min-h-11';
 
 const RECOVERY_BUTTON_CLASS =
-  'focus-ring inline-flex min-h-7 shrink-0 items-center justify-center rounded border-0 bg-control-fill px-3 '
-  + 'text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover '
-  + 'aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
+  'btn btn-quiet focus-ring mo-press inline-flex min-h-7 shrink-0 items-center justify-center rounded border-0 bg-button-fill px-3 '
+  + 'text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover '
+  + '[@media(pointer:coarse)]:min-h-11';
 
 /**
  * Rename recovery buttons unmount when they act. When focus was inside `from`, hand it to `target` on the next
@@ -121,6 +121,7 @@ export function ProjectRenameOutcome({ workflow, id, returnFocusRef }: {
           </button>
           {shown.phase === 'different' ? (
             <button
+              aria-busy={workflow.busy || undefined}
               aria-disabled={workflow.busy || undefined}
               className={RECOVERY_BUTTON_CLASS}
               onClick={run(workflow.renameAgain)}

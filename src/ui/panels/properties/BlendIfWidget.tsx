@@ -383,7 +383,7 @@ export function BlendIfWidget({ layer, active = false, documentId = null, previe
       ))}
       <BlendIfReviewLauncher active={active} documentId={documentId} layerId={layer.id} previewConflict={previewConflict} sectionRef={sectionRef} />
       <button
-        className="focus-ring min-h-9 w-full rounded border border-control bg-input px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
+        className="btn btn-quiet focus-ring mo-press min-h-9 w-full rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
         disabled={isDefaultBlendIf(layer.blendIf)}
         onClick={() => write(DEFAULT_BLEND_IF, null)}
         type="button"

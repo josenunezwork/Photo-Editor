@@ -2,6 +2,7 @@ import { AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ChevronLeft
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { createPortal } from 'react-dom';
+import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import { ASK_ARIA_KEYS, askKeyAction, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortenName } from '@/lib/shell/copyFormat';
@@ -17,6 +18,7 @@ import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectMo
 import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
+import { BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
 import { AskTip } from './AskTip';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY } from './askSetCopy';
@@ -71,9 +73,50 @@ export interface AskSetReviewSurfaceProps {
   readonly groupCard?: ReactNode;
   /** Queued tiles held back by a running group while waiting their turn (shown as Waiting without Skip / Include). */
   readonly waitingTurnTileIds?: ReadonlySet<string>;
+  /** Dispatched tiles of a stopped group run that ended without a result or failure. */
+  readonly stoppedWithEngineTileIds?: ReadonlySet<string>;
+  /** Un-dispatched tiles of a stopped group run that were never sent to the image engine. */
+  readonly notSentTileIds?: ReadonlySet<string>;
   /** True while the governing group run is locked, even when no queued tiles are waiting their turn. */
   readonly groupLocked?: boolean;
 }
+
+/**
+ * Header status line shared by the review surface and AskSetRuntime. After a group run stops, active queued tiles
+ * belonging to the stopped run read as stopped / not sent instead of waiting for the image engine; in every other
+ * state this delegates unchanged to `askSetProgress`.
+ */
+export function askSetStoppedGroupStatus(
+  view: Pick<AskSetSessionView, 'preparing' | 'keepingAll' | 'keepProgress' | 'engineRunning' | 'engineStarted' | 'tiles'>,
+  modelDownload: ObjectModelDownload | null = null,
+  stoppedWithEngineTileIds?: ReadonlySet<string>,
+  notSentTileIds?: ReadonlySet<string>,
+): string {
+  const hasStoppedOrNotSent = Boolean(stoppedWithEngineTileIds?.size || notSentTileIds?.size);
+  if (!hasStoppedOrNotSent || view.preparing || view.keepingAll || view.engineRunning) {
+    return askSetProgress(view, modelDownload);
+  }
+  const counts = countAskSetOutcomes(view.tiles);
+  if (counts.drafts === 0) return askSetProgress(view, modelDownload);
+  let stoppedWithEngine = 0;
+  let notSent = 0;
+  for (const tile of view.tiles) {
+    if (tile.status !== 'needs-engine' || tile.skipped || tile.engineTaskOpen) continue;
+    if (stoppedWithEngineTileIds?.has(tile.id)) stoppedWithEngine += 1;
+    else if (notSentTileIds?.has(tile.id)) notSent += 1;
+  }
+  if (stoppedWithEngine === 0 && notSent === 0) return askSetProgress(view, modelDownload);
+  const remainingEngine = Math.max(0, counts.withEngine - stoppedWithEngine - notSent);
+  const engineBusy = Boolean(view.engineStarted)
+    && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && tile.engineTaskOpen);
+  return COPY.stoppedEngineCounts(counts, stoppedWithEngine, notSent, remainingEngine, engineBusy);
+}
+
+/**
+ * Matches `GENERAL_IMAGE_LAYER_PROGRAM_COPY.stoppedDraftRetained` (`src/lib/automation/generalImage/layerProgramCopy.ts`)
+ * by value so `agent-ask-set` does not add a cross-chunk runtime import into `agent-pixel-math`.
+ */
+const STOPPED_DRAFT_RETAINED_NOTE = 'The task stopped. The previous draft is ready to keep.';
 
 type PhotoPoint = { readonly x: number; readonly y: number };
 
@@ -310,7 +353,8 @@ function SetTileCard({
   groupLocked,
   hasRunEngineAbove,
   waitingTurn,
-  showToneReview,
+  stoppedWithEngine,
+  notSent,
   onToggleChecked,
   onKeep,
   onToggleSkip,
@@ -335,7 +379,10 @@ function SetTileCard({
   readonly hasRunEngineAbove?: boolean;
   /** True while a group run is holding this queued photo until a later batch (not skipped by the person). */
   readonly waitingTurn?: boolean;
-  readonly showToneReview: boolean;
+  /** True when a stopped group run had already sent this photo and stopped before a result came back. */
+  readonly stoppedWithEngine?: boolean;
+  /** True when a stopped group run never sent this photo to the image engine. */
+  readonly notSent?: boolean;
   readonly onToggleChecked: (checked: boolean) => void;
   readonly onKeep: () => void;
   readonly onToggleSkip: () => void;
@@ -361,13 +408,23 @@ function SetTileCard({
   // Pointing cannot pick a product here; the engine can try the whole request on this photo.
   const sendableToEngine = isSendableToEngine(tile) && !tile.skipped && tile.busyAction === null;
   const isWaitingTurn = Boolean(waitingTurn) && needsEngine && !tile.engineTaskOpen && !tile.skipped;
+  const isStoppedWithEngine = Boolean(stoppedWithEngine) && needsEngine && !tile.engineTaskOpen && !tile.skipped;
+  const isNotSent = Boolean(notSent) && needsEngine && !tile.engineTaskOpen && !tile.skipped;
+  const isReadyEngineDraft = Boolean(tile.engineDraft) && tile.status === 'ready' && Boolean(tile.afterUrl)
+    && !tile.skipped && !tile.engineQuestion && !tile.engineWholePhotoQuestion;
   // A photo waiting for the engine with no task open yet can be skipped before the run, and included again.
   const queuedSkippable = needsEngine && !tile.engineTaskOpen && !tile.isReferenceSource && !isWaitingTurn;
   const displayNote = isWaitingTurn
     ? COPY.noteWaitingTurn
-    : needsEngine && !tile.engineTaskOpen && tile.note === COPY.noteWaitingForEngine && !hasRunEngineAbove
-      ? COPY.noteNotSentYet
-      : tile.note;
+    : isStoppedWithEngine
+      ? COPY.noteStoppedWithEngine
+      : isNotSent
+        ? COPY.noteNotSentYet
+        : isReadyEngineDraft && tile.note === STOPPED_DRAFT_RETAINED_NOTE
+          ? COPY.noteEngineDraftReady
+          : needsEngine && !tile.engineTaskOpen && tile.note === COPY.noteWaitingForEngine && !hasRunEngineAbove
+            ? COPY.noteNotSentYet
+            : tile.note;
   const skipLockedByGroup = Boolean(groupLocked);
   const groupSkipReason = skipLockedByGroup ? (tile.skipped ? COPY.groupIncludeLocked : COPY.groupSkipLocked) : null;
   const queuedSkipReason = groupSkipReason ?? (queueLocked && tile.skipped ? COPY.engineIncludeLocked : null);
@@ -510,7 +567,7 @@ function SetTileCard({
 
       {displayNote ? <p
         data-ask-set-note={tile.ordinal}
-        className={`${tile.smallerVersionAvailable || showToneReview || originalOnly || needsEngine ? 'whitespace-normal' : 'truncate'} text-[11px] leading-4 text-secondary`}
+        className="whitespace-normal break-words text-[11px] leading-4 text-secondary"
         title={displayNote}
       >
         {displayNote}
@@ -571,7 +628,7 @@ function SetTileCard({
               aria-label={COPY.sendToEngineLabel(tile.ordinal, tile.name)}
               disabled={disabled || keepLocked}
               onClick={onSendToEngine}
-              className={ASK_CONTROL_CLASS}
+              className={BUTTON_GHOST_WRAPPING}
             >
               {COPY.sendToEngine}
             </button> : null}
@@ -583,7 +640,7 @@ function SetTileCard({
               // aria-disabled, not disabled: native disabled drops focus when the group locks mid-run.
               aria-disabled={skipUnavailable || undefined}
               onClick={() => { if (!skipUnavailable) onToggleSkip(); }}
-              className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+              className={BUTTON_GHOST_WRAPPING}
             >
               {tile.skipped ? COPY.includeOne : COPY.skipOne}
             </button>
@@ -598,7 +655,7 @@ function SetTileCard({
           aria-describedby={queuedSkipReason ? skipLockReasonId : undefined}
           aria-disabled={queuedSkipUnavailable || undefined}
           onClick={() => { if (!queuedSkipUnavailable) onToggleSkip(); }}
-          className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+          className={BUTTON_GHOST_WRAPPING}
         >
           {tile.skipped ? COPY.includeOne : COPY.skipOne}
         </button>
@@ -633,6 +690,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     onClose,
     groupCard,
     waitingTurnTileIds,
+    stoppedWithEngineTileIds,
+    notSentTileIds,
     groupLocked: groupLockedProp,
   } = props;
   const headingId = useId();
@@ -758,7 +817,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             <p className="min-w-0 break-words text-[12px] text-secondary" data-ask-set-target="true"
               data-ask-set-photo-count={waitingForTiles ? undefined : 'true'}>{scopeLine}</p>
           </div>
-          <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">{askSetProgress(view, modelDownload)}</p>
+          <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">{askSetStoppedGroupStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds)}</p>
           {view.toneReviewLine ? <p className="text-[11px] leading-4 text-secondary">{view.toneReviewLine}</p> : null}
         </div>
 
@@ -797,7 +856,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 type="button"
                 aria-pressed={mode === option}
                 onClick={() => setMode(option)}
-                className={`${ASK_CONTROL_CLASS} ${index === 0 ? 'rounded-r-none' : '-ml-px rounded-l-none'} ${mode === option ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+                className={`${mode === option ? ASK_CONTROL_CLASS : BUTTON_GHOST_WRAPPING}${index === 0 ? '' : ' ml-0.5'}`}
               >
                 {ASK_SET_COMPARE_COPY[option]}
               </button>
@@ -822,7 +881,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           )}
 
           {view.projectLook && !view.preparing && !view.keepingAll ? (
-            <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
+            <button type="button" className={BUTTON_GHOST_WRAPPING} onClick={() => {
               if (view.projectLook?.isCurrent()) setLookOffer(view.projectLook);
             }}>{LOOK_COPY.action}</button>
           ) : null}
@@ -831,7 +890,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             data-ask-set-close="true"
             disabled={view.keepingAll}
             onClick={onClose}
-            className={ASK_CONTROL_CLASS}
+            className={BUTTON_GHOST_WRAPPING}
           >
             {COPY.closeSurface}
           </button>
@@ -853,8 +912,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         </div>
       ) : null}
 
-      {/* The group card is its own strip (border, fill and padding), so it sits here bare rather than inside the cost strip. */}
-      {groupCard ?? null}
+      {/* The group card draws no frame of its own; this strip gives it the fill, rule and inset the other strips have,
+          over the canvas and in Ask's column alike. It is not the cost strip, which doubled them. */}
+      {groupCard ? <div data-ask-set-group-strip="true" className="shrink-0 border-b border-border bg-panel-raised px-3 py-2 empty:hidden">{groupCard}</div> : null}
       {/* The live spend line shows whenever there is spend; only the pre-run notice, estimate and Run need engineWords. */}
       {(!groupCard && engineWords && !view.engineStarted) || view.engineSpend || view.engineSpendUnavailable ? (
         <div
@@ -937,7 +997,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 groupLocked={groupLocked}
                 hasRunEngineAbove={hasRunEngineAbove}
                 waitingTurn={Boolean(waitingTurnTileIds?.has(tile.id))}
-                showToneReview={Boolean(view.toneReviewLine)}
+                stoppedWithEngine={Boolean(stoppedWithEngineTileIds?.has(tile.id))}
+                notSent={Boolean(notSentTileIds?.has(tile.id))}
                 onToggleChecked={checked => onToggleChecked(tile.id, checked)}
                 onKeep={() => onKeepTile(tile.id)}
                 onToggleSkip={() => onToggleSkipTile(tile.id)}

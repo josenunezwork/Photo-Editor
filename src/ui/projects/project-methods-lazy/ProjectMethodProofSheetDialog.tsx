@@ -47,7 +47,7 @@ export interface ProjectMethodProofSheetDialogProps {
 }
 
 const PAGER_BUTTON_CLASS =
-  `focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center gap-1 whitespace-nowrap rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
+  `btn btn-quiet focus-ring mo-press inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center gap-1 whitespace-nowrap rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
 
 const RETRY_BUTTON_CLASS =
   `focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center justify-center rounded bg-control-fill-hover px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-hover active:scale-[.98]`;

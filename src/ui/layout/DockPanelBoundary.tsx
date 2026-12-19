@@ -24,7 +24,7 @@ export class DockPanelBoundary extends Component<DockPanelBoundaryProps, { error
     if (!this.state.error) return <Fragment key={this.state.attempt}>{this.props.children}</Fragment>;
     return <div className="space-y-2 p-3 text-[12px]">
       <p role="alert" className="leading-5 text-secondary">{COPY.message(this.props.name)}</p>
-      <button type="button" className="focus-ring rounded border border-border bg-input px-3 py-1.5 text-[12px] text-primary hover:bg-hover" onClick={this.retry}>{COPY.retry}</button>
+      <button type="button" className="btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-3 py-1.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover" onClick={this.retry}>{COPY.retry}</button>
     </div>;
   }
 }

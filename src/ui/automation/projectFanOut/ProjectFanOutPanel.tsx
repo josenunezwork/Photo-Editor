@@ -255,7 +255,7 @@ export function ProjectFanOutPanel({
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <button
-                      className="focus-ring min-h-8 rounded bg-action px-3 text-[11px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                      className="btn btn-solid focus-ring mo-press min-h-8 rounded bg-action px-3 text-[11px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked}
                       onClick={() => void decide({
                         kind: 'canary-accept',
@@ -268,7 +268,7 @@ export function ProjectFanOutPanel({
                       Accept this result
                     </button>
                     <button
-                      className="focus-ring min-h-8 rounded bg-control-fill px-3 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                      className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked}
                       onClick={() => void decide({
                         kind: 'canary-reject',
@@ -288,7 +288,7 @@ export function ProjectFanOutPanel({
                 <div className="flex flex-wrap gap-2 border-t border-border pt-2">
                   {canReviewTarget ? (
                     <button
-                      className="focus-ring min-h-8 rounded bg-action px-3 text-[11px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                      className="btn btn-solid focus-ring mo-press min-h-8 rounded bg-action px-3 text-[11px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked}
                       onClick={() => void decide({
                         kind: 'reviewed-continue',
@@ -303,7 +303,7 @@ export function ProjectFanOutPanel({
                   ) : null}
                   {showSkip ? (
                     <button
-                      className="focus-ring min-h-8 rounded bg-control-fill px-3 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                      className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked}
                       onClick={() => setSkipEditor({ fanOutId: record.id, ordinal: item.ordinal, reason: '' })}
                       ref={isCurrent ? skipButtonRef : undefined}
@@ -314,7 +314,7 @@ export function ProjectFanOutPanel({
                   ) : null}
                   {showStop ? (
                     <button
-                      className="focus-ring min-h-8 rounded bg-control-fill px-3 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                      className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked}
                       onClick={() => void decide({
                         kind: 'stop',
@@ -350,7 +350,7 @@ export function ProjectFanOutPanel({
                   />
                   <div className="flex flex-wrap gap-2">
                     <button
-                      className="focus-ring min-h-8 rounded bg-action px-3 text-[11px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                      className="btn btn-solid focus-ring mo-press min-h-8 rounded bg-action px-3 text-[11px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked || trimmedSkipReason.length === 0}
                       onClick={() => void (async () => {
                         const saved = await decide({
@@ -370,7 +370,7 @@ export function ProjectFanOutPanel({
                       Confirm skip
                     </button>
                     <button
-                      className="focus-ring min-h-8 rounded bg-control-fill px-3 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                      className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked}
                       onClick={() => {
                         setSkipEditor(null);

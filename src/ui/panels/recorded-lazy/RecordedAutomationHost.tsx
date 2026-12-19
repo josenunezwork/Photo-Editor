@@ -43,7 +43,7 @@ async function pixelsOfDataUrl(dataUrl: string): Promise<RecordedRasterV1 | null
   }
 }
 
-const BUTTON_CLASS = 'focus-ring shrink-0 whitespace-nowrap rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary';
+const BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press shrink-0 whitespace-nowrap rounded border border-transparent bg-button-fill px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-button-fill-hover';
 
 /** The recording bar (red dot, step count, Stop) and, after Stop, the Automation sheet. */
 export default function RecordedAutomationHost({ session, onEnd }: RecordedAutomationHostProps) {

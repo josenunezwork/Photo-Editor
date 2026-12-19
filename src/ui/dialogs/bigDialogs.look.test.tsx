@@ -76,7 +76,7 @@ it('Activity, Looks and Accounts keep the redesigned header and controls', () =>
 it('Brand Kits: secondary buttons are filled on the elevated surface, never the white lifted fill', () => {
   render(<TooltipProvider><BrandKitsDialog onOpenChange={vi.fn()} open readLooks={async () => []} storage={memoryStorage()} /></TooltipProvider>);
   const open = screen.getByRole('button', { name: COPY.openFile });
-  expect(open.className).toContain('bg-control-fill');
+  expect(open.className).toContain('bg-button-fill');
   expect(open.className).not.toContain('control-button-fill-on-panel');
 });
 

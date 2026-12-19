@@ -1,0 +1,137 @@
+import { readFileSync } from 'node:fs';
+
+import { describe, expect, it } from 'vitest';
+
+import * as styles from './buttonStyles';
+
+const tokens = readFileSync(new URL('../../theme/tokens.css', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
+
+type Rgb = [number, number, number];
+
+/** One theme's declarations; the light block inherits what it does not override. */
+function theme(light: boolean): Map<string, string> {
+  const values = new Map<string, string>();
+  const blocks = [...tokens.matchAll(/^:root(\[data-theme='light'\])?\s*\{([^}]+)\}/gm)];
+  for (const block of blocks) {
+    if (block[1] && !light) continue;
+    for (const match of block[2]!.matchAll(/--([\w-]+):\s*([^;]+);/g)) values.set(match[1]!, match[2]!.trim());
+  }
+  return values;
+}
+
+const hex = (value: string): Rgb => [1, 3, 5].map(at => parseInt(value.slice(at, at + 2), 16)) as Rgb;
+
+/** A translucent black or white token painted on an opaque surface. */
+function over(token: string, surface: Rgb): Rgb {
+  const parts = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(token);
+  if (!parts) throw new Error(`not an rgba token: ${token}`);
+  const alpha = Number(parts[4]);
+  return surface.map((channel, at) => Number(parts[at + 1]) * alpha + channel * (1 - alpha)) as Rgb;
+}
+
+function luminance(rgb: Rgb): number {
+  const [r, g, b] = rgb.map(channel => {
+    const unit = channel / 255;
+    return unit <= 0.04045 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
+  }) as Rgb;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(a: Rgb, b: Rgb): number {
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (high + 0.05) / (low + 0.05);
+}
+
+const SURFACES = ['bg-app', 'bg-panel', 'bg-panel-raised', 'bg-input', 'bg-elevated'] as const;
+const recipes = Object.entries(styles).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
+
+describe('the button system', () => {
+  it('gives every recipe the state class, a keyboard ring and the press dip, with no class twice', () => {
+    expect(recipes.length).toBeGreaterThanOrEqual(16);
+    for (const [name, recipe] of recipes) {
+      const classes = recipe.split(' ');
+      expect(new Set(classes).size, name).toBe(classes.length);
+      expect(classes, name).toContain('btn');
+      expect(classes, name).toContain('mo-press');
+      expect(classes.some(token => token === 'focus-ring' || token === 'focus-ring-danger'), name).toBe(true);
+      expect(classes, name).toContain('font-medium');
+      expect(classes, name).toContain('rounded');
+    }
+  });
+
+  it('leaves pressed, disabled and busy to `.btn`, so no recipe can drift from the others', () => {
+    for (const [name, recipe] of recipes) expect(recipe, name).not.toMatch(/(?:disabled|active):|cursor-not-allowed|opacity-/);
+    expect(css).toContain(":root .btn.btn:active:not(:disabled, [aria-disabled='true']) {");
+    expect(css).toContain(":root .btn.btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {");
+    expect(css).toContain(":root .btn.btn[aria-busy='true'] {");
+  });
+
+  it('fixes two heights, and keeps the 44 px floor on a coarse pointer', () => {
+    for (const name of ['BUTTON_PRIMARY', 'BUTTON_ASK', 'BUTTON_SECONDARY', 'BUTTON_GHOST', 'BUTTON_DANGER', 'BUTTON_SELECT'] as const) {
+      expect(styles[name].split(' '), name).toEqual(expect.arrayContaining(['min-h-7', 'text-[12px]', '[@media(pointer:coarse)]:min-h-11']));
+    }
+    for (const name of ['BUTTON_PRIMARY_LARGE', 'BUTTON_SECONDARY_LARGE', 'BUTTON_GHOST_LARGE'] as const) {
+      expect(styles[name].split(' '), name).toEqual(expect.arrayContaining(['min-h-8', 'text-[13px]', '[@media(pointer:coarse)]:min-h-11']));
+    }
+  });
+
+  it('puts primary text on the quiet fill: secondary text fails 4.5:1 on the hover fill', () => {
+    expect(styles.BUTTON_FILL.secondary.split(' ')).toContain('text-primary');
+    expect(styles.BUTTON_FILL.secondary).not.toContain('border-control');
+  });
+
+  for (const light of [false, true]) {
+    const name = light ? 'light' : 'dark';
+    const value = theme(light);
+    const token = (key: string): string => {
+      const found = value.get(key);
+      if (!found) throw new Error(`missing token ${key}`);
+      return found;
+    };
+
+    it(`${name}: the quiet fill clears the 1.30:1 floor on every surface and carries primary text at 4.5:1, hover included`, () => {
+      for (const surface of SURFACES) {
+        const host = hex(token(surface));
+        const fill = over(token('button-fill'), host);
+        const hover = over(token('button-fill-hover'), host);
+        expect(contrast(fill, host), `${surface} fill`).toBeGreaterThanOrEqual(1.3);
+        expect(contrast(hover, fill), `${surface} hover step`).toBeGreaterThan(1.1);
+        expect(contrast(hex(token('text-primary')), fill), `${surface} label`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(hex(token('text-primary')), hover), `${surface} hover label`).toBeGreaterThanOrEqual(4.5);
+        // A ghost's secondary label sits on the bare surface at rest and turns primary on the hover fill.
+        expect(contrast(hex(token('text-secondary')), host), `${surface} ghost label`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+
+    it(`${name}: a refused button is flat and dim, yet its words stay readable (2:1 or more)`, () => {
+      for (const surface of SURFACES) {
+        const host = hex(token(surface));
+        const fill = over(token('button-disabled-fill'), host);
+        const words = contrast(hex(token('button-disabled-text')), fill);
+        expect(contrast(fill, host), `${surface} disabled fill`).toBeLessThan(contrast(over(token('button-fill'), host), host));
+        expect(words, `${surface} disabled words`).toBeGreaterThanOrEqual(2);
+        expect(words, `${surface} disabled words`).toBeLessThan(contrast(hex(token('text-secondary')), host));
+      }
+    });
+
+    it(`${name}: solid actions carry their labels at 4.5:1, and the increased-contrast outline clears 3:1 on the quiet fill`, () => {
+      expect(contrast(hex(token('on-action')), hex(token('action')))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(hex(token('on-action')), hex(token('action-hover')))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(hex(token('on-ask-action')), hex(token('ask-action')))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(hex('#ffffff'), hex(token('danger-action')))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(hex('#ffffff'), hex(token('danger-action-hover')))).toBeGreaterThanOrEqual(4.5);
+      for (const surface of SURFACES) {
+        const host = hex(token(surface));
+        expect(contrast(hex(token('action')), host), `${surface} ink fill`).toBeGreaterThanOrEqual(3);
+        expect(contrast(hex(token('border-control')), host), `${surface} outline`).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+
+  it('light: the coral action is edged in the Ask ink, which clears 3:1 on every light surface', () => {
+    const value = theme(true);
+    expect(styles.BUTTON_FILL.ask.split(' ')).toContain('border-ask');
+    for (const surface of SURFACES) expect(contrast(hex(value.get('ask')!), hex(value.get(surface)!)), surface).toBeGreaterThanOrEqual(3);
+  });
+});

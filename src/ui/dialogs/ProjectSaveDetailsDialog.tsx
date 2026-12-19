@@ -113,7 +113,7 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
   />;
 
   // One filled primary; the copy action is a footer link on the left. Close is the header × (and Escape).
-  const linkButtonClass = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto rounded px-2 text-[12px] font-medium text-accent transition-colors duration-150 ease-pro hover:underline aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:no-underline`;
+  const linkButtonClass = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto rounded px-2 text-[12px] font-medium text-primary underline underline-offset-2 transition-colors duration-150 ease-pro hover:decoration-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:no-underline`;
   const primaryButtonClass = `${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100`;
   if (collectionStatus) {
     const projectName = projectSavePresentationText(collectionStatus.projectName, 256);

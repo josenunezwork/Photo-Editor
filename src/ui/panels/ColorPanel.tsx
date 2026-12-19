@@ -1662,7 +1662,7 @@ function RecentColorGrid({
           <Tooltip content={emptyState.saveTooltip} side="bottom">
             <button
               aria-label={emptyState.saveTooltip}
-              className="focus-ring mx-auto mt-3 inline-flex h-7 items-center gap-1.5 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+              className="btn btn-quiet focus-ring mo-press mx-auto mt-3 inline-flex h-7 items-center gap-1.5 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               onClick={onSaveActive}
               type="button"
             >
@@ -1920,7 +1920,7 @@ function SavedColorGrid({
           <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
           <div className="mt-3 flex flex-wrap justify-center gap-1.5">
             <button
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+              className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               onClick={(event) => {
                 pendingAddFocus.current = event.currentTarget.ownerDocument.activeElement === event.currentTarget ? event.currentTarget : null;
                 onAdd();
@@ -1931,7 +1931,7 @@ function SavedColorGrid({
               {emptyState.saveLabel}
             </button>
             <button
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+              className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               onClick={onPaste}
               type="button"
             >
