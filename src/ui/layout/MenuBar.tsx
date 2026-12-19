@@ -1063,6 +1063,16 @@ export function MenuBar() {
     }
     goToPanel('properties', { kind: 'disclosure', id: 'histogram', documentId: document.id, layerId: layer.id });
   }, [goToPanel]);
+  const openLooks = useCallback(() => {
+    const { document, hubOpen, zenMode } = useEditorStore.getState();
+    const layer = activeLayerOf(document);
+    if (!document || !layer) return;
+    if (__AGENT_RUNS__ && !hubOpen && !zenMode) {
+      const ask = useAgentWorkspaceStore.getState();
+      if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
+    }
+    goToPanel('properties', { kind: 'disclosure', id: 'looks', documentId: document.id, layerId: layer.id });
+  }, [goToPanel]);
   const menuRowViewportRef = useRef<HTMLElement>(null);
 
   // Mount gate for the lazy `menuBarDialogs` group. The union
@@ -4256,6 +4266,18 @@ export function MenuBar() {
       run: openHistogram,
     });
 
+    paletteCommands.push({
+      id: 'human:inspector:looks',
+      title: 'Browse Looks',
+      group: 'Look Presets',
+      keywords: 'looks presets styles filter gallery preview audition',
+      humanOnly: true,
+      managesFocusOnClose: true,
+      enabled: hasActiveLayer,
+      ...(hasActiveLayer ? {} : { disabledReason: hasDocument ? 'Select a layer to browse Looks' : menuCommandsCopy.openOrCreateDocument }),
+      run: openLooks,
+    });
+
     for (const toolId of Object.keys(TOOL_LABELS) as ToolId[]) {
       paletteCommands.push({
         id: `tool:${toolId}`,
@@ -4316,7 +4338,7 @@ export function MenuBar() {
   }, [
     applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
     canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
-    hasActiveLayer, menusWithDisabledReasons, openHistogram, setActiveTool, updateToolOptions, actions, hasDocument,
+    hasActiveLayer, menusWithDisabledReasons, openHistogram, openLooks, setActiveTool, updateToolOptions, actions, hasDocument,
   ]);
 
   const hubScopedPaletteCommands = useMemo(() => (hubOpen

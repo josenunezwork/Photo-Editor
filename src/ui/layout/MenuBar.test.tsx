@@ -2084,3 +2084,43 @@ describe('application menubar roving focus', () => {
     expect(document.activeElement).toBe(triggers[0]);
   });
 });
+
+describe('Browse Looks command search entry', () => {
+  it('focuses Inspector on the Looks disclosure and reveals the dock even while Ask hides it', async () => {
+    const doc = createBlankDocument(16, 8, 'Looks');
+    const layerId = doc.activeLayerId!;
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.setState({
+      activeEssentialPanel: 'layers', experienceMode: 'essentials', hubOpen: false, showPanels: true, zenMode: false,
+    });
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask', editorPanelsVisible: false, sharedRowAvailable: false, askDockExpanded: false });
+    const user = userEvent.setup();
+    render(<MenuBar />);
+
+    await user.keyboard('{Meta>}k{/Meta}');
+    await screen.findByRole('textbox', { name: 'Command palette search' });
+
+    const matches = rankPaletteCommands(searchCommands.current, 'looks');
+    const browseLooks = matches.find((match) => match.command.id === 'human:inspector:looks')?.command;
+    expect(browseLooks).toMatchObject({
+      title: 'Browse Looks',
+      group: 'Look Presets',
+      humanOnly: true,
+      managesFocusOnClose: true,
+      enabled: true,
+    });
+    expect(registeredCommands.current.some((command) => command.id === 'human:inspector:looks')).toBe(false);
+
+    act(() => { browseLooks?.run(); });
+
+    expect(useAgentWorkspaceStore.getState().editorPanelsVisible).toBe(true);
+    expect(useEditorStore.getState()).toMatchObject({
+      activeEssentialPanel: 'properties',
+      showPanels: true,
+      panelDockFocusRequest: {
+        panel: 'properties',
+        target: { kind: 'disclosure', id: 'looks', documentId: doc.id, layerId },
+      },
+    });
+  });
+});

@@ -63,9 +63,9 @@ it('does not clear a look audition it did not start when the canvas authority re
 
 it('keeps its own focused Look preview through a thumbnail refresh and ends it on port replacement', () => {
   const preview = vi.fn(() => true);
-  persistInspectorDisclosurePrefs({ ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS, looks: true });
   const actions = fakeActions(preview);
   render(<CanvasActionsProvider><Publisher initial={actions} /><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
+  // Looks renders expanded by default without an extra disclosure click.
   const preset = document.querySelector<HTMLButtonElement>('button[data-look-preset-id]');
   expect(preset).not.toBeNull();
   fireEvent.focus(preset!);
