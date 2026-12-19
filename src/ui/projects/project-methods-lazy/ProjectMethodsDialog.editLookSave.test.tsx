@@ -1,19 +1,20 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_METHOD_LIMITS } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
 import { savedLookOnlyRenamed } from '@/lib/automation/project/jobs/projectMethodKeep';
-import type { ProjectSampleTrial } from './projectMethodFlow';
+import { successorProjectMethod, type ProjectSampleTrial } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
 // Edit Look save gate: after Edit Look, Save stays disabled until every sample is accepted and a
 // non-blank name is entered. Saving persists exactly once with the edited name.
-const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(),
+const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), deleteVersion: vi.fn(), readVersionUse: vi.fn(),
   learnBrandMarks: vi.fn(), runSubmission: vi.fn(), submit: vi.fn(), connection: { phase: 'absent' } }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => mocks.connection, subscribe: () => () => undefined, discover: vi.fn(), connect: vi.fn(),
@@ -24,9 +25,10 @@ vi.mock('./projectMethodBrandMarks', async importOriginal => ({
 }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(), readSavedProjectMethods: mocks.readSaved, tryProjectMethodOnSamples: mocks.tryOnSamples,
-  acceptProjectSample: mocks.accept, proveProjectMethod: mocks.prove, saveProvenProjectMethod: mocks.save,
+  acceptProjectSample: mocks.accept, proveProjectMethod: mocks.prove, saveProvenProjectMethod: mocks.save, deleteProjectMethodVersion: mocks.deleteVersion,
   projectMethodRunSubmission: mocks.runSubmission,
 }));
+vi.mock('@/ui/projects/look-versions/lookVersionUse', () => ({ readLookVersionUse: mocks.readVersionUse }));
 vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodSourceReader')>(),
   readProjectMethodSource: mocks.readSource,
@@ -193,4 +195,76 @@ it('routes Look rename to Samples when fewer than 3 original sample photos remai
   await screen.findByText(COPY.chooseSamplesToRename);
   expect(document.querySelector('[data-project-methods-view]')?.getAttribute('data-project-methods-view')).toBe('samples');
   expect(mocks.tryOnSamples).not.toHaveBeenCalled();
+});
+
+it('warns about the 12-version limit before trials and lets the person free a slot inline on Proof without losing accepted samples', async () => {
+  const settings = { ...HAND_BUILT_DEFAULTS, name: 'Full look', request: 'Full look' };
+  const proof = { trials: ids.slice(0, 3).map(id => ({ sample: { id } })), parameters: {} };
+  const firstVersion = await handBuiltMethodVersion({ ...settings, margin: 0.05 });
+  const builtVersions = [firstVersion];
+  for (let index = 1; index < GENERAL_IMAGE_METHOD_LIMITS.projectVersions; index++) {
+    const candidate = await handBuiltMethodVersion({ ...settings, margin: 0.05 + index * 0.005 });
+    const next = await successorProjectMethod(builtVersions.at(-1)!, builtVersions, candidate);
+    if (!next) throw new Error(`Failed to build version ${index + 1}`);
+    builtVersions.push(next);
+  }
+  const versions = builtVersions.map(version => ({ version, proof, stale: false }));
+  let currentVersions = [...versions];
+  const makeMethod = () => ({ methodId: firstVersion.methodId, name: settings.name, versions: currentVersions });
+  mocks.readSaved.mockImplementation(async () => ({ methods: [makeMethod()] }));
+  mocks.prove.mockImplementation(async (version, parameters, _trials, name?: string) => ({
+    context: { parameters, version: name ? { ...version, definition: { ...version.definition, name } } : version } as never,
+    proof,
+  }));
+  mocks.accept.mockResolvedValue(true);
+  mocks.save.mockResolvedValueOnce('quota').mockResolvedValueOnce('saved');
+  mocks.readVersionUse.mockResolvedValue(new Map());
+  mocks.deleteVersion.mockImplementation(async (_projectId, target) => {
+    currentVersions = currentVersions.filter(entry => entry.version.contentDigest !== target.contentDigest);
+    return true;
+  });
+
+  const user = userEvent.setup();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  await user.click(await screen.findByRole('button', { name: EDIT_COPY.editLook }));
+
+  // Before trials start, Settings warns that all 12 version slots are occupied.
+  const preWarning = await screen.findByText(COPY.versionSlotWarning(12, GENERAL_IMAGE_METHOD_LIMITS.projectVersions));
+  expect(preWarning).toBeTruthy();
+
+  // Change a setting so successorProjectMethod produces a distinct v13 candidate, then run trials.
+  await user.click(screen.getByRole('radio', { name: COPY.lightGrey }));
+  await user.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+  await waitFor(() => expect(cards()).toHaveLength(3));
+  await user.click(screen.getByRole('button', { name: COPY.acceptRemaining }));
+  const saveButton = screen.getByRole('button', { name: COPY.saveVersion }) as HTMLButtonElement;
+  await waitFor(() => expect(saveButton.disabled).toBe(false));
+
+  // Hitting quota keeps the person on Proof with accepted samples intact and offers inline Manage Versions.
+  await user.click(saveButton);
+  await screen.findByText(COPY.saveQuota);
+  const manageBtn = await screen.findByRole('button', { name: COPY.manageVersions });
+  await user.click(manageBtn);
+
+  // Only the 11 older versions are deletable here; Version 12 (the parent of Version 13) is protected.
+  const deleteButtons = screen.getAllByRole('button', { name: COPY.deleteVersion });
+  expect(deleteButtons).toHaveLength(11);
+  expect(screen.queryByText(new RegExp(`Version 12\\b`))).toBeNull();
+
+  // Delete Version 1 via the existing confirmation alertdialog.
+  await user.click(deleteButtons[0]!);
+  const confirmDialog = await screen.findByRole('alertdialog');
+  const confirmDeleteBtn = within(confirmDialog).getByRole('button', { name: COPY.deleteAction }) as HTMLButtonElement;
+  await waitFor(() => expect(confirmDeleteBtn.disabled).toBe(false));
+  await user.click(confirmDeleteBtn);
+
+  await waitFor(() => expect(mocks.deleteVersion).toHaveBeenCalledWith(project.id, versions[0]!.version));
+  // Quota notice clears and all 3 accepted samples remain intact without re-running trials.
+  await waitFor(() => expect(screen.queryByText(COPY.saveQuota)).toBeNull());
+  expect(screen.getByText(COPY.acceptedCount(3, 3))).toBeTruthy();
+
+  // Save New Version now succeeds immediately without re-running sample trials.
+  await user.click(screen.getByRole('button', { name: COPY.saveVersion }));
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+  expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1);
 });

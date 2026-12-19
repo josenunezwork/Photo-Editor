@@ -343,10 +343,13 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   referenceToneSaved: 'Saved lighting reference',
   referenceToneExposureOnly: 'This reference can match brightness. Its white balance couldn’t be measured.',
   tryOnSamples: 'Try on Samples',
+  checkingLogosBeforeTry: 'Checking logos…',
   // Proof
   proofTitle: 'Check the Samples',
   proofHelp: 'Compare Before and After. Accept the results you’d be happy to keep.',
   trying: (done: number, total: number) => `Trying the look on this device… ${done} of ${total}`,
+  stopTrial: 'Stop',
+  trialStopped: 'Sample check stopped.',
   before: 'Before', after: 'After',
   whole: 'Whole Photo', actual: '100%', draftDetail: 'Detail', logoDetail: 'Logo Detail',
   sectionLogoDetail: 'Logo Detail for This Section',
@@ -403,6 +406,12 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   saveRefused: 'The look or samples changed. Try the samples again before saving.',
   saveFailed: 'The look couldn’t be saved on this device. Try saving again.',
   saveQuota: 'There’s no room for another version of this look. Delete an old version first.',
+  manageVersions: 'Manage Versions…',
+  manageVersionsHide: 'Hide Versions',
+  versionSlotWarning: (count: number, limit: number) =>
+    `This look already has ${count} of ${limit} saved versions. If every version is still used by a past run, delete an older version before saving a new one.`,
+  manageVersionsOlderNote: 'Delete an older version to free a slot. The current version stays as the base for your new version.',
+  manageVersionsNoneDeletable: 'No older versions can be deleted here.',
   saved: (name: string, version: number) => `Saved ${name}, version ${version}`,
   // Run
   runTitle: 'Apply the Saved Look',

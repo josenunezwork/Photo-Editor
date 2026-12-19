@@ -76,6 +76,7 @@ import { filterSampleOptionsByTitle } from './projectMethodSampleFilter';
 import { PROJECT_METHOD_SAMPLE_FILTER_COPY as FIND_COPY } from './projectMethodSampleFilterCopy';
 import { ProjectMethodMiddleName } from './ProjectMethodMiddleName';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
+import { isLookAtVersionLimit, ProjectMethodVersionQuotaNotice } from './ProjectMethodVersionQuotaNotice';
 import { PROJECT_METHOD_STEP_TRAIL_COPY as TRAIL_COPY } from './projectMethodStepTrailCopy';
 import { sampleReadinessText, sharedSampleReason } from './projectMethodSampleNotes';
 import { affectedRunIds, defaultRunScope } from './projectMethodAffectedScope';
@@ -338,9 +339,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     setLookName,
     accepting,
     saving,
+    startingTrial,
+    waitingForLogos,
+    quotaBlocked,
+    setQuotaBlocked,
     savingNow,
     live,
-    sampleTrial,
     brandMarksReady,
     markSet,
     livePreview,
@@ -374,6 +378,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     allAccepted,
     remaining,
     tryVersion,
+    stopTrial,
+    cancelPendingTrial,
     measuringMargin,
     requestBlockedReason,
     usePhotoSize: followPhotoSize,
@@ -724,7 +730,19 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       const now = use?.get(target.contentDigest);
       if (now?.running) { setDeleteUse(now); return undefined; }
       setDeleting(null);
-      return deleteProjectMethodVersion(project.id, target).then(() => { onLooksChanged?.(); return reload(); });
+      return deleteProjectMethodVersion(project.id, target).then(async () => {
+        onLooksChanged?.();
+        if (view === 'list') {
+          await reload();
+          return;
+        }
+        const refreshed = await rereadSaved(true);
+        if (!live.current || !base || target.methodId !== base.methodId) return;
+        const updatedBase = refreshed?.methods.find(method => method.methodId === base.methodId) ?? null;
+        setBase(updatedBase);
+        setQuotaBlocked(false);
+        setMessage(current => current === COPY.saveQuota ? null : current);
+      });
     });
   };
   const [proofSheetMethod, setProofSheetMethod] = useState<SavedProjectMethod | null>(null);
@@ -1367,6 +1385,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     </div>
     {proofStatus ? <p className="w-full text-[11px] text-secondary" id="project-method-save-help"
       data-project-methods-message={message ? 'true' : undefined} role="status">{proofStatus}</p> : null}
+    {quotaBlocked && base ? (
+      <ProjectMethodVersionQuotaNotice
+        base={base}
+        disabled={proofBusy}
+        mode="quota-blocked"
+        onDeleteVersion={setDeleting}
+        protectedDigest={version?.parentDigest ?? base.versions.at(-1)?.version.contentDigest}
+      />
+    ) : null}
   </div>;
 
   const samplesFooter = view === 'samples' && !choosingSizeGroup && scopeIds.length >= 3 ? <div className="flex w-full flex-wrap items-center justify-between gap-3">
@@ -1417,7 +1444,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const backInTitleBar = view === 'review';
   const backControl = back ? <button aria-describedby={noSpareSample ? 'project-method-no-spare-sample' : undefined} className={GHOST}
         disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} ref={backButton} onClick={() => {
-        sampleTrial.current?.abort();
+        cancelPendingTrial();
         otherReadController.current?.abort();
         setMessage(null);
         setReplacing(null);
@@ -1454,7 +1481,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     surfaceClassName={view === 'list' ? LIST_FRAME_BODY_FILL_CLASS : backInTitleBar ? `${FRAME_BODY_FILL_CLASS} ${FRAME_BODY_TIGHT_CLASS}` : FRAME_BODY_FILL_CLASS} surfaceWidthClass={view === 'list' ? LIST_FRAME_SIZE_CLASS : FRAME_SIZE_CLASS} titleLeading={backInTitleBar ? backControl : undefined}
     returnFocusFallback={reviewSection ? () => document.querySelector<HTMLButtonElement>('[data-project-detail-back]') : undefined}
     footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : view === 'request' ? <div className="w-full" ref={setRequestFooterHost} /> : view === 'run' ? runFooter : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
-    onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); otherReadController.current?.abort(); if (lookProposal && lookEdits.current.knobs) onLookSettings?.({ ...settings, marginSetByPerson: lookEdits.current.margin }); onClose(); } }}>
+    onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { cancelPendingTrial(); otherReadController.current?.abort(); if (lookProposal && lookEdits.current.knobs) onLookSettings?.({ ...settings, marginSetByPerson: lookEdits.current.margin }); onClose(); } }}>
     <div className={`focus-ring grid min-w-0 grid-cols-1 gap-3 rounded ${backInTitleBar ? '' : 'py-3'} ${narrowColumn}`}
       data-project-methods-view={view} ref={stepContent} tabIndex={-1}>
       {__AGENTIC_PROVIDERS__ && lastEngineRun && !staleLookId && !reproof && !runTarget?.stale && !runTarget?.browserOnly && view !== 'review' && !scoped ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
@@ -1705,7 +1732,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             {projectMethodSettingsSummary(settings)}
           </p> : null}
           {importedLook ? <ProjectMethodImportedBanner canShowActions={!keptTrials.length && scopeIds.length >= 3}
-            canTry={Boolean(selection?.canTry)} canTryDirectly={canTryImportedDirectly}
+            canTry={Boolean(selection?.canTry) && !startingTrial} canTryDirectly={canTryImportedDirectly}
             maxEnlargementDefaulted={importedLook.maxEnlargementDefaulted} name={importedLook.name}
             onChangeSettings={() => { pinSamples(); setImportedLook({ ...importedLook, editedSettings: true }); setView('request'); }}
             onTry={continueFromSamples} settingsSummary={projectMethodSettingsSummary(settings)}
@@ -1714,16 +1741,24 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             <p className="text-[12px] text-primary">
               {COPY.chooseSamplesToRename}
             </p>
-            {!keptTrials.length && scopeIds.length >= 3 ? <button className={PRIMARY} disabled={!selection?.canTry}
-              onClick={() => void tryPendingCandidate()} type="button">{COPY.tryOnSamples}</button> : null}
+            {!keptTrials.length && scopeIds.length >= 3 ? <button className={PRIMARY} disabled={!selection?.canTry || startingTrial}
+              onClick={() => void tryPendingCandidate()} type="button">{waitingForLogos ? COPY.checkingLogosBeforeTry : COPY.tryOnSamples}</button> : null}
           </div> : null}
           {reproof ? <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[12px] text-primary">{reproof.next
               ? reproof.next.provenance.model === 'on-device' ? projectMethodSettingsSummary(reproof.settings) : COPY.retrySavedSettings(reproof.settings.name)
               : COPY.retryNeedsSetup}</p>
-            {!keptTrials.length && scopeIds.length >= 3 ? <button className={PRIMARY} disabled={!selection?.canTry}
-              onClick={continueFromSamples} type="button">{reproof.next ? COPY.tryOnSamples : COPY.retrySetUp}</button> : null}
+            {!keptTrials.length && scopeIds.length >= 3 ? <button className={PRIMARY} disabled={!selection?.canTry || startingTrial}
+              onClick={continueFromSamples} type="button">{reproof.next ? (waitingForLogos ? COPY.checkingLogosBeforeTry : COPY.tryOnSamples) : COPY.retrySetUp}</button> : null}
           </div> : null}
+          {base && isLookAtVersionLimit(base) ? (
+            <ProjectMethodVersionQuotaNotice
+              base={base}
+              disabled={proofBusy || startingTrial}
+              mode="before-trial"
+              onDeleteVersion={setDeleting}
+            />
+          ) : null}
           {sampleSizeMix || logosNotChecked || smallerShown || shrunkShown || sizeChoice?.kind === 'all' || fewFindable || sharedReason
             ? <ul aria-label={COPY.sampleNotesLabel} className="grid gap-1.5" data-project-method-sample-notes="true">
               {sampleSizeMix ? <SampleNote>{sampleSizeMix}</SampleNote> : null}
@@ -1809,8 +1844,17 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       </section> : null}
 
       {view === 'request' ? <div className={liveStageShown ? 'grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(320px,440px)]' : 'contents'}>
+      {base && isLookAtVersionLimit(base) ? (
+        <ProjectMethodVersionQuotaNotice
+          base={base}
+          className={liveStageShown ? 'lg:col-span-2' : ''}
+          disabled={engineBusy || startingTrial}
+          mode="before-trial"
+          onDeleteVersion={setDeleting}
+        />
+      ) : null}
       <ProjectMethodRequest project={project} samples={samples} readSource={readSource} readSourceQuietly={readSourceWithoutPrompt}
-        settings={settings} engineBusy={engineBusy} blockedReason={requestBlockedReason} localOnly={Boolean(reproof || fixedScope || (base && settingsFromTeach))}
+        settings={settings} engineBusy={engineBusy} startingTrial={startingTrial} waitingForLogos={waitingForLogos} blockedReason={requestBlockedReason} localOnly={Boolean(reproof || fixedScope || (base && settingsFromTeach))}
         showLogoSettings={Boolean(base && settingsFromTeach)}
         capabilityProofs={reproof?.capabilityProofs ?? importedLook?.capabilityProofs ?? base?.versions.at(-1)?.capabilityProofs}
         capabilityUpdatedAt={base?.versions.at(-1)?.capabilityUpdatedAt}
@@ -1855,7 +1899,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           {COPY.noSpareSample}{back === 'samples' ? ` ${COPY.noSpareSampleFixedLook}` : ''}
         </p> : null}
         {sampleCheckStatus ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" role="status">{sampleCheckStatus}</p> : null}
-        {trialProgress !== null ? <p className="text-[12px] text-primary" data-project-method-sample-progress="true" role="status">{COPY.trying(trialProgress, samples.length)}</p> : null}
+        {trialProgress !== null ? <div className="flex flex-wrap items-center gap-2">
+          <p className="text-[12px] text-primary" data-project-method-sample-progress="true" role="status">{COPY.trying(trialProgress, samples.length)}</p>
+          <button className={BUTTON} data-project-method-stop-trial="true" onClick={() => {
+            stopTrial();
+            const heading = Array.from(stepContent.current?.querySelectorAll<HTMLElement>('[data-project-method-step-heading]') ?? [])
+              .find(node => !node.closest('[hidden]'));
+            (heading ?? stepContent.current)?.focus({ preventScroll: true });
+          }} type="button">{COPY.stopTrial}</button>
+        </div> : null}
         {version && previousTrials.length && trialProgress === null ? <button className={`${PRIMARY} w-fit`} disabled={proofBusy}
           onClick={() => void tryVersion(version, samples, readSource, engineSpend, trials.filter(t => !previousTrials.includes(t.refId)), [])}
           type="button">{COPY.tryOtherSamples}</button> : null}
