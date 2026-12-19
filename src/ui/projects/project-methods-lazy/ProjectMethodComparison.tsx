@@ -62,7 +62,7 @@ export function prepareMethodComparison(candidate: LocalMethodCandidate, maxEdge
 }
 
 // A square frame that fills its column; the photo sits on the panel tone with no letterbox fill.
-const IMAGE_FRAME = 'relative flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded-lg';
+const IMAGE_FRAME = 'relative flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded';
 // The canvas is sized to the picture, so `bg-inset` shows only behind transparent pixels.
 const FITTED_IMAGE = 'max-h-full max-w-full bg-inset';
 const THUMBNAIL_IMAGE = 'absolute inset-0 m-auto h-full w-full object-contain';

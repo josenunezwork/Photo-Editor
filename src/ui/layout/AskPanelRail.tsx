@@ -92,7 +92,7 @@ export function AskPanelRail() {
           }}>
           <Icon aria-hidden="true" className="h-4 w-4" />
           {panel === 'history' ? <span aria-hidden="true" data-ask-panel-rail-dot="true"
-            className={`pointer-events-none absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[var(--ask)] transition-opacity duration-[160ms] ease-[var(--ease-out)] motion-reduce:transition-none ${isNew ? 'opacity-100' : 'opacity-0'}`} /> : null}
+            className={`pointer-events-none absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-ask transition-opacity duration-150 ease-pro motion-reduce:transition-none ${isNew ? 'opacity-100' : 'opacity-0'}`} /> : null}
         </button>
       </Tooltip>;
     })}

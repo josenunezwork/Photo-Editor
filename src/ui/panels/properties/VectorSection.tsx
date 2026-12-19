@@ -163,7 +163,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
   };
 
   return (
-    <div className="space-y-2 rounded border border-border bg-input p-3" data-inspector-primary="vector">
+    <div className="space-y-2 rounded bg-inset p-3" data-inspector-primary="vector">
       <div className="flex items-center justify-between">
         <span className="text-[10px] uppercase tracking-normal text-muted">{vectorLayerKindLabel(content)}</span>
         <span className="numeric text-[10px] text-muted">{vectorContentSummary(content)}</span>
@@ -235,9 +235,9 @@ export function VectorSection({ layer }: { layer: Layer }) {
                   aria-current={selected ? 'true' : undefined}
                   aria-label={label}
                   className={clsx(
-                    'focus-ring flex w-full items-center rounded border px-2 text-[11px] transition-colors duration-150 ease-pro',
+                    'focus-ring flex w-full items-center rounded px-2 text-[12px] transition-colors duration-150 ease-pro',
                     multiShape ? 'min-h-9 gap-2 py-1' : 'h-7 justify-between',
-                    selected ? 'border-accent bg-active text-primary' : 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary',
+                    selected ? 'bg-accent-surface font-medium text-primary' : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
                   )}
                   data-vector-anchor-index={index}
                   onClick={() => setVectorSelection(ref)}

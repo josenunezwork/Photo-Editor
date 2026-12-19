@@ -37,7 +37,7 @@ export function AskSelectedAreaAction({ session, isCurrent, onInput }: {
   };
   return <>
     {/* aria-disabled, not disabled: a natively disabled button drops focus to the page, so a refusal would be read by nobody. */}
-    <button type="button" className={`${ASK_CONTROL_CLASS} mt-2 w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={pending || undefined}
+    <button type="button" className={`${ASK_CONTROL_CLASS} mt-2 w-fit`} aria-disabled={pending || undefined}
       aria-describedby={message ? messageId : undefined}
       onClick={() => { void accept(); }}>{ASK_COPY.keepToSelectedArea}</button>
     {message ? <p id={messageId} role="status" className="mt-1 text-xs">{message}</p> : null}

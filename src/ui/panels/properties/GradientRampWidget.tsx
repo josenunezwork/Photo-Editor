@@ -168,7 +168,7 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
   };
 
   return (
-    <div className="space-y-2 rounded border border-border bg-inset p-2" ref={container}>
+    <div className="space-y-2 rounded bg-inset p-2" ref={container}>
       {/* The strip is decorative (a roleless div is role=generic, where ARIA 1.2 prohibits naming);
           every stop on it is a labelled slider below it and a labelled row underneath. Double-click adds. */}
       <div
@@ -280,9 +280,7 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
       <Tooltip content={gradientStopAddLimitReason} open={atLimit ? undefined : false} side="top">
         <button
           aria-disabled={atLimit ? 'true' : undefined}
-          className={atLimit
-            ? 'focus-ring h-7 cursor-not-allowed rounded border border-border bg-input px-2 text-[11px] text-secondary opacity-50'
-            : 'focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary'}
+          className="btn btn-quiet focus-ring mo-press h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           onClick={() => {
             if (atLimit) return;
             addStopAt(0.5);

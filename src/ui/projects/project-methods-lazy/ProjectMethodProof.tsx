@@ -9,7 +9,7 @@ import { isMuchSmallerProjectMethodResult } from './projectMethodSizing';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY, projectMethodSampleCheckText } from './projectMethodsCopy';
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
-import { BUTTON, GHOST_TOGGLE, TINTED, TOGGLE } from './projectMethodsStyles';
+import { BUTTON, GHOST_TOGGLE, TINTED } from './projectMethodsStyles';
 import { RgbaView } from './RgbaView';
 import { hasNativeSamplePixels, ProjectMethodSampleInspector } from './ProjectMethodSampleInspector';
 
@@ -81,7 +81,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
       .catch(() => setMaskState({ status: 'unavailable' }));
   };
 
-  return <li className="grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-sample={trial.refId}
+  return <li className="grid min-w-0 grid-cols-1 content-start gap-2 rounded bg-panel-raised p-3" data-project-method-sample={trial.refId}
     data-project-method-sample-state={previousSettings ? 'previous-settings' : accepted ? 'accepted' : rejected ? 'rejected' : passed ? 'checks-passed' : 'needs-check'}>
     {!passed && maskInspector ? (
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -89,7 +89,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
         <div aria-label={COPY.viewLabel(title)} className="flex shrink-0 items-center gap-1" data-project-method-mask-toggle={trial.refId} role="group">
           <button
             aria-pressed={maskView === 'original'}
-            className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
+            className="btn btn-ghost focus-ring mo-press min-h-6 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary"
             onClick={() => setMaskView('original')}
             type="button"
           >
@@ -97,7 +97,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
           </button>
           <button
             aria-pressed={maskView === 'mask'}
-            className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
+            className="btn btn-ghost focus-ring mo-press min-h-6 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary"
             onClick={openMaskView}
             type="button"
           >
@@ -108,7 +108,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
     ) : null}
     {!passed && maskInspector && maskView === 'mask' ? (
       <figure className="grid min-w-0 grid-cols-1 gap-1" data-project-method-mask-frame={trial.refId}>
-        <div className="flex h-36 items-center justify-center overflow-hidden rounded border border-border bg-input">
+        <div className="flex h-36 items-center justify-center overflow-hidden rounded bg-inset">
           {maskState.status === 'ready' ? (
             <RgbaView className="max-h-full max-w-full object-contain" label={`${title} ${maskInspector.toggleLabel}`} pixels={maskState.preview.pixels} />
           ) : (
@@ -149,7 +149,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
       {issues.map(check => <li key={check.metric}>{projectMethodSampleCheckText(check.metric, check.label, check.status === 'fail' ? 'fail' : 'unavailable')}</li>)}
     </ul> : !passed ? <p className="text-[12px] text-primary" data-project-method-sample-reason="true">{reason}</p> : null}
     {previousSettings ? <p className="text-[11px] text-secondary">{COPY.previousSampleSettings}</p> : passed ? <div className="flex flex-wrap items-center gap-2">
-      <button aria-pressed={accepted} className={`${TINTED} aria-pressed:border-accent`} disabled={busy} onClick={event => onAccept(event.currentTarget)} type="button">{accepted ? COPY.accepted : COPY.accept}</button>
+      <button aria-pressed={accepted} className={`${TINTED} aria-pressed:bg-accent-surface aria-pressed:text-primary`} disabled={busy} onClick={event => onAccept(event.currentTarget)} type="button">{accepted ? COPY.accepted : COPY.accept}</button>
       <button aria-pressed={rejected} className={GHOST_TOGGLE} disabled={busy} onClick={onReject} type="button">{rejected ? COPY.rejected : COPY.reject}</button>
       {rejected ? replaceButton : null}
     </div> : <>

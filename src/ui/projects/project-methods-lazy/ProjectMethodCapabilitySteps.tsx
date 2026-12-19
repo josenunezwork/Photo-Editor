@@ -115,7 +115,7 @@ function SwitchVisual({ enabled }: { readonly enabled: boolean }) {
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 ${enabled ? 'bg-action' : 'bg-border'}`}
+      className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 ${enabled ? 'bg-action' : 'bg-control-track'}`}
       data-project-method-switch-track={enabled ? 'on' : 'off'}
       style={track}
     >
@@ -198,7 +198,7 @@ export function ProjectMethodCapabilitySteps({
 
               return (
                 <li
-                  className={`relative grid gap-1 rounded border px-2.5 py-2 ${enabled ? 'border-border bg-input' : 'border-dashed border-border bg-panel'}`}
+                  className={`relative grid gap-1 rounded px-2.5 py-2 ${enabled ? 'bg-control-fill' : 'border border-dashed border-hairline bg-panel'}`}
                   data-project-method-step={binding.capabilityId}
                   data-project-method-step-enabled={enabled ? 'true' : 'false'}
                   key={binding.capabilityId}
@@ -216,14 +216,14 @@ export function ProjectMethodCapabilitySteps({
                       <span className={enabled ? 'font-medium text-primary' : 'text-secondary'}>{binding.name}</span>
                       {!enabled && !(editableSteps && onToggleCapability) ? (
                         <span
-                          className="rounded border border-border bg-panel px-1.5 py-0.5 text-[11px] font-medium text-secondary"
+                          className="rounded bg-elevated px-1.5 py-0.5 text-[11px] font-medium text-secondary"
                           data-project-method-step-off="true"
                         >
                           {COPY.stepOffBadge}
                         </span>
                       ) : null}
                       {binding.inputKind === 'photo-and-set-summary' ? (
-                        <span className="rounded border border-border bg-panel px-1.5 py-0.5 text-[11px] text-secondary">
+                        <span className="rounded bg-elevated px-1.5 py-0.5 text-[11px] text-secondary">
                           {COPY.stepUsesSetSummary}
                         </span>
                       ) : null}
@@ -248,7 +248,7 @@ export function ProjectMethodCapabilitySteps({
                             aria-checked={enabled}
                             aria-describedby={versionEffectId}
                             aria-label={COPY.stepSwitchLabel(binding.name)}
-                            className="focus-ring inline-flex min-h-7 items-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+                            className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                             data-project-method-step-toggle={binding.capabilityId}
                             disabled={isAnyBusy}
                             onClick={() => onToggleCapability(binding.capabilityId, !enabled)}
@@ -300,11 +300,11 @@ export function ProjectMethodCapabilitySteps({
               const isRemoving = busyKey === `remove-mark:${mark.sha256}`;
               return (
                 <li
-                  className="flex items-center gap-2 rounded border border-border bg-panel px-2 py-1"
+                  className="flex items-center gap-2 rounded bg-control-fill px-2 py-1"
                   data-project-method-approved-margin-mark={mark.sha256}
                   key={mark.sha256}
                 >
-                  <span className="flex h-12 max-w-52 min-w-12 items-center justify-center overflow-hidden rounded border border-border bg-input p-1">
+                  <span className="flex h-12 max-w-52 min-w-12 items-center justify-center overflow-hidden rounded bg-inset p-1">
                     <img
                       alt={COPY.approvedMarginMarkAlt(index, mark.width, mark.height)}
                       className="max-h-full max-w-full object-contain"

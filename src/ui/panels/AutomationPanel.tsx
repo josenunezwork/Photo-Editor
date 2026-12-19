@@ -2232,7 +2232,7 @@ export function AutomationPanel() {
             </div>
           ) : null}
           <button
-            className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+            className="btn btn-quiet focus-ring mo-press mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
             aria-disabled={!automationExecution.available || !hasDocument || running}
             disabled={!automationExecution.available || !hasDocument}
@@ -2248,7 +2248,7 @@ export function AutomationPanel() {
 
       <div>
         <button
-          className={DIALOG_SUBMIT_BUTTON_CLASS + ' inline-flex w-full min-w-0 items-center justify-center gap-1.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-40'}
+          className={DIALOG_SUBMIT_BUTTON_CLASS + ' inline-flex w-full min-w-0 items-center justify-center gap-1.5'}
           aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
           aria-disabled={!automationExecution.available || !hasDocument || running}
           disabled={!automationExecution.available || !hasDocument}
@@ -2290,10 +2290,10 @@ export function AutomationPanel() {
               <button
                 aria-pressed={batchSource === source}
                 className={
-                  'focus-ring inline-flex h-7 min-w-0 items-center justify-center rounded px-2 text-[11px] transition-colors duration-150 ease-pro '
+                  'focus-ring inline-flex h-7 min-w-0 items-center justify-center rounded px-2 text-[12px] transition-colors duration-150 ease-pro '
                   + (batchSource === source
-                    ? 'bg-accent-surface font-medium text-accent'
-                    : 'bg-inset text-secondary hover:bg-hover hover:text-primary')
+                    ? 'bg-accent-surface font-medium text-primary'
+                    : 'text-secondary hover:bg-hover hover:text-primary')
                 }
                 data-automation-batch-source-option={source}
                 key={source}
@@ -2335,7 +2335,7 @@ export function AutomationPanel() {
               Project runs continue locally in Jobs. Snapshot documents run as flattened PNGs; file-handle documents re-open losslessly.
             </div>
             <button
-              className="focus-ring inline-flex h-8 w-full min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+              className="btn btn-quiet focus-ring mo-press inline-flex h-8 w-full min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               data-automation-batch-run-project="ready"
               aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
               aria-disabled={!automationExecution.available || batchProjectDocumentCount === 0 || running}
@@ -2350,7 +2350,7 @@ export function AutomationPanel() {
         ) : (
           <div className="grid grid-cols-2 gap-1.5">
             <button
-              className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2.5 py-1 text-center text-[12px] font-medium leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               onClick={() => batchInputRef.current?.click()}
               type="button"
             >
@@ -2358,7 +2358,7 @@ export function AutomationPanel() {
               <span className="truncate">Choose</span>
             </button>
             <button
-              className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+              className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2.5 py-1 text-center text-[12px] font-medium leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               data-automation-batch-run-picked="ready"
               aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
               aria-disabled={!automationExecution.available || batchFiles.length === 0 || running}
@@ -2451,7 +2451,7 @@ export function AutomationPanel() {
           </div>
         ) : null}
         <button
-          className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+          className="btn btn-quiet focus-ring mo-press mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           disabled={importText.trim().length === 0}
           onClick={saveImportedRecipe}
           type="button"
@@ -2585,7 +2585,7 @@ export function AutomationPanel() {
               </div>
               <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                 <button
-                  className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2.5 py-1 text-center text-[12px] font-medium leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                   aria-disabled={running}
                   onClick={() => { if (!runningRef.current) void runTaskPack(pack); }}
                   type="button"
@@ -2594,7 +2594,7 @@ export function AutomationPanel() {
                   <span className="truncate">Run</span>
                 </button>
                 <button
-                  className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2.5 py-1 text-center text-[12px] font-medium leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                   onClick={() => loadTaskPackCommand(pack)}
                   type="button"
                 >
@@ -2602,7 +2602,7 @@ export function AutomationPanel() {
                   <span className="truncate">Load</span>
                 </button>
                 <button
-                  className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2.5 py-1 text-center text-[12px] font-medium leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                   onClick={() => copyTaskPackCommand(pack)}
                   type="button"
                 >
@@ -2629,10 +2629,10 @@ export function AutomationPanel() {
           </div>
           <span
             className={[
-              'numeric shrink-0 rounded-full px-2 py-0.5 text-[11px]',
+              'numeric inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-[12px] font-medium',
               bridgeHealth.status === 'offline'
                 ? 'bg-danger-surface text-danger'
-                : 'bg-accent-surface text-accent',
+                : 'bg-accent-surface text-primary',
             ].join(' ')}
           >
             {bridgeHealth.status}
@@ -2718,7 +2718,7 @@ export function AutomationPanel() {
           </div>
           <button
             aria-label="Choose OpenAI source image"
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+            className="btn btn-quiet focus-ring mo-press inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             data-automation-openai-source-file-button="ready"
             aria-disabled={running}
             onClick={() => { if (!runningRef.current) aiSourceInputRef.current?.click(); }}
@@ -2729,7 +2729,7 @@ export function AutomationPanel() {
           </button>
           <button
             aria-label="Clear OpenAI source image"
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+            className="btn btn-quiet focus-ring mo-press inline-flex h-8 min-w-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             data-automation-openai-source-file-clear="ready"
             aria-disabled={running}
             disabled={!aiSourceImageFile}
@@ -2765,7 +2765,7 @@ export function AutomationPanel() {
         <div className="mt-1.5 grid grid-cols-3 gap-1.5">
           <button
             aria-label="Run OpenAI mock edit"
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+            className="btn btn-quiet focus-ring mo-press inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             data-automation-openai-mock-edit="ready"
             data-automation-openai-mock-edit-state={runningAiMockEdit ? 'running' : 'idle'}
             aria-disabled={running}
@@ -2780,7 +2780,7 @@ export function AutomationPanel() {
           </button>
           <button
             aria-label="Run OpenAI mock smoke"
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+            className="btn btn-quiet focus-ring mo-press inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             data-automation-openai-mock-smoke="ready"
             data-automation-openai-mock-smoke-state={runningAiSmoke ? 'running' : 'idle'}
             aria-disabled={running}
@@ -2794,7 +2794,7 @@ export function AutomationPanel() {
           </button>
           <button
             aria-label="Run OpenAI mock source image smoke"
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+            className="btn btn-quiet focus-ring mo-press inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             data-automation-openai-mock-source-smoke="ready"
             data-automation-openai-mock-source-smoke-state={runningAiSmoke ? 'running' : 'idle'}
             aria-disabled={running}
@@ -2821,7 +2821,7 @@ export function AutomationPanel() {
             <div className="mt-1.5 grid grid-cols-2 gap-1.5">
               <button
                 aria-label="Copy Report, the AI edit report"
-                className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+                className="btn btn-quiet focus-ring mo-press inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                 data-automation-openai-report-copy="ready"
                 disabled={aiHarnessReportText.length === 0}
                 onClick={() => {
@@ -2834,7 +2834,7 @@ export function AutomationPanel() {
               </button>
               <button
                 aria-label="Download Report, the AI edit report"
-                className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+                className="btn btn-quiet focus-ring mo-press inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                 data-automation-openai-report-download="ready"
                 disabled={aiHarnessReportText.length === 0}
                 onClick={downloadAiHarnessReport}
@@ -2947,7 +2947,7 @@ export function AutomationPanel() {
           </div>
         ) : null}
         <button
-          className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+          className="btn btn-quiet focus-ring mo-press mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           aria-disabled={running}
           onClick={() => { if (!runningRef.current) void runAgentCommandGesture(); }}
           type="button"

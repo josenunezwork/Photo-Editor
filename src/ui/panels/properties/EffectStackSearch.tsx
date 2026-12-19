@@ -19,7 +19,7 @@ export function EffectStackSearch({ activeAnnouncement, inputRef, matching, onCh
   const filtering = value.trim() !== '';
   return (
     <div className="space-y-1 border-b border-border px-3 py-2">
-      <label className="focus-ring-within flex h-7 items-center gap-2 rounded border border-control bg-input px-2 text-secondary [@media(pointer:coarse)]:h-11">
+      <label className="control-field focus-ring-within flex h-7 items-center gap-2 rounded bg-control-fill px-2 text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:h-11">
         <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
         <input
           aria-describedby="inspector-effect-stack-results"
@@ -35,7 +35,7 @@ export function EffectStackSearch({ activeAnnouncement, inputRef, matching, onCh
         <button
           aria-disabled={!value}
           aria-label={EFFECT_WORKSPACE_COPY.clearSearch}
-          className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-muted hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+          className="btn btn-ghost focus-ring mo-press grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
           onClick={() => { if (value) onChange(''); }}
           type="button"
         ><X aria-hidden="true" className="h-3.5 w-3.5" /></button>

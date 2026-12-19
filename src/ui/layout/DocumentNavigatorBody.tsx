@@ -153,7 +153,7 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
         {/* aria-disabled, not disabled: a natively disabled button under the caret drops focus. */}
         {onReviewTabsToClose ? <button aria-describedby={reviewUnavailable ? listId + '-review-reason' : undefined}
           aria-disabled={reviewUnavailable ? 'true' : undefined}
-          className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary'}
+          className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-default aria-disabled:bg-transparent aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--button-disabled-text)]'}
           onClick={(event) => {
             if (composingRef.current || requestRef.current || latestRef.current.busy || documentCount === 0) return;
             changeOpen(false);
@@ -222,7 +222,7 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
                           <span className="block break-words text-[12px]">{tab.title}</span>
                           <span className="mt-1 block text-[11px] text-secondary">{tab.dirty ? copy.editedState : copy.savedState}{tab.width && tab.height ? ' · ' + dimensionText(tab.width, tab.height) : ''}</span>
                         </span>
-                        {tab.id === activeTabId ? <span className="shrink-0 rounded-full bg-accent-surface px-2 py-0.5 text-[11px] font-medium text-accent">{copy.current}</span> : null}
+                        {tab.id === activeTabId ? <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-accent-surface px-2.5 text-[12px] font-medium text-primary">{copy.current}</span> : null}
                       </button>
                     </li>
                   ))}

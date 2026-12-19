@@ -25,7 +25,7 @@ import {
 } from './capturedColorComparisonModel';
 
 /** Copy Comparison is the one primary; until both roles hold a capture it stays focusable and reads as unavailable. */
-const PRIMARY_UNAVAILABLE_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+const PRIMARY_UNAVAILABLE_CLASS = 'aria-disabled:hover:ring-0';
 const EMPTY_PAIR: CapturedComparisonPair = { text: null, background: null };
 
 /** One caption line: the pick's name when it says more than its kind ("Saved pick 1"), else the kind. */
@@ -216,7 +216,7 @@ export function CapturedColorComparison() {
         <span className="text-[11px] text-muted">{COPY.contrastStat}</span>
         <span className="text-[20px] font-semibold leading-6 tabular-nums text-primary" data-comparison-ratio="">{summary ? summary.ratioText : '—'}</span>
         {summary ? <span className={'rounded-full px-2 py-0.5 text-[11px] font-medium ' + (passes ? 'bg-success-surface text-success' : 'bg-warn-surface text-warn')}>{summary.rating}</span> : null}
-        <IconButton aria-disabled={(!pair.text && !pair.background) || undefined} className="mt-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-40" label={COPY.swap}
+        <IconButton aria-disabled={(!pair.text && !pair.background) || undefined} className="btn btn-ghost mt-1" label={COPY.swap}
           onClick={swap} size="sm"><ArrowLeftRight aria-hidden="true" className="h-4 w-4" /></IconButton>
       </div>
       {slot('background')}

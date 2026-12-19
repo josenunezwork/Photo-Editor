@@ -75,10 +75,10 @@ export function ProjectMethodGroupDecision({ snapshot, busy, onConfirm, onClose,
           {error ? <p className="mt-2 text-[12px] text-primary" role="alert">{COPY[error]}</p> : null}
         </div>
         <div aria-busy={working} className={`${DIALOG_PINNED_FOOTER_CLASS} flex-wrap`}>
-          <button aria-disabled={working || undefined} className={`${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} onClick={() => { if (!working) onClose(); }} ref={cancel} type="button">
+          <button aria-disabled={working || undefined} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => { if (!working) onClose(); }} ref={cancel} type="button">
             {COPY.cancel}
           </button>
-          <button aria-describedby={busy && !working && !error ? waitingId : undefined} aria-disabled={working || busy || error === 'stale' || undefined} className={`${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0`} onClick={() => { if (!working && !busy && error !== 'stale') void confirm(); }} style={{ minWidth: `${label.length + 2}ch` }} type="button">
+          <button aria-describedby={busy && !working && !error ? waitingId : undefined} aria-disabled={working || busy || error === 'stale' || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => { if (!working && !busy && error !== 'stale') void confirm(); }} style={{ minWidth: `${label.length + 2}ch` }} type="button">
             {working ? COPY.saving : label}
           </button>
         </div>

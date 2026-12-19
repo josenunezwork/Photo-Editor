@@ -25,7 +25,7 @@ export const PROJECT_METHOD_LIVE_PREVIEW_DEBOUNCE_MS = 250;
 const STAGE_EDGE = 760;
 // The pairs' language (ProjectMethodComparison): a square frame on the panel tone, `bg-inset` only behind the picture.
 const OVERLAY = 'bg-[var(--bg-floating)] backdrop-blur-sm';
-const THUMB = 'focus-ring relative grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-inset transition-shadow duration-150 ease-pro hover:ring-1 hover:ring-border aria-pressed:ring-2 aria-pressed:ring-accent';
+const THUMB = 'focus-ring relative grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded bg-inset transition-shadow duration-150 ease-pro hover:ring-1 hover:ring-border aria-pressed:ring-2 aria-pressed:ring-accent';
 
 const PILL = `absolute bottom-2 left-2 max-w-[calc(100%-1rem)] rounded-full px-2 py-0.5 text-[11px] leading-4 text-secondary ${OVERLAY}`;
 const THUMB_MARK = 'pointer-events-none absolute bottom-0.5 right-0.5 grid size-4 place-items-center rounded-full bg-[var(--bg-floating)]';
@@ -136,7 +136,7 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
       })}
     </div>
     <div className="relative w-full min-w-0">
-      <div className={`relative flex aspect-square w-full min-w-0 items-center justify-center overflow-hidden rounded-lg${pixels ? '' : ' bg-inset'}`}
+      <div className={`relative flex aspect-square w-full min-w-0 items-center justify-center overflow-hidden rounded${pixels ? '' : ' bg-inset'}`}
         data-project-method-live-frame="true">
         {pixels ? <SettleIn identity={pixelsId}>
           <RgbaView className="max-h-full max-w-full bg-inset" fit

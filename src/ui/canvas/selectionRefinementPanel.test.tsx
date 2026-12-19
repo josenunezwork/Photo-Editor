@@ -70,8 +70,8 @@ describe('Refine Selection panel', () => {
     const pressed = Array.from(group.querySelectorAll('button[aria-pressed="true"]'));
     expect(pressed.map((node) => node.textContent)).toEqual([COPY.operations.shrink]);
     for (const node of group.querySelectorAll('button')) {
-      expect(node.className).toContain('aria-pressed:border-accent');
-      expect(node.className).toContain('aria-pressed:bg-accent-surface');
+      expect(node.className).toContain('aria-pressed:bg-elevated');
+      expect(node.className).toContain('aria-pressed:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]');
     }
   });
 });

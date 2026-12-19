@@ -182,7 +182,7 @@ export function LayerSelectionWorkspace({
     if (witness) setOutcome((previous) => ({ text: COPY.retired, witness, filterKey, sequence: (previous?.sequence ?? 0) + 1 }));
   };
 
-  const buttonClass = 'btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
+  const buttonClass = 'btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
   const collectionUnavailable = !filterActive || matchingLayerIds.size === 0;
   // An open review stays until collapsed, so removing a member down to one does not pull the list from under focus.
   const showReview = context.selectedLayerIds.length > 1 || expanded;
@@ -207,7 +207,7 @@ export function LayerSelectionWorkspace({
         {filterActive ? <span className="text-[11px] text-secondary">{layerSelectionMatchCount(matchingLayerIds.size)}</span> : null}
       </div> : null}
       {showReview ? <button aria-controls={expanded ? listId : undefined} aria-expanded={expanded}
-        className={'focus-ring flex min-h-7 w-full items-center gap-1 px-2 text-left text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover' + (showMatches ? ' border-t border-border' : '')}
+        className={'focus-ring flex min-h-7 w-full items-center gap-1 px-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover' + (showMatches ? ' border-t border-border' : '')}
         data-selection-disclosure="true" onClick={() => {
           retireFocus();
           const removesControl = expanded && context.selectedLayerIds.length <= 1;
@@ -224,7 +224,7 @@ export function LayerSelectionWorkspace({
           {!projection.scopeResolved ? <p className="mx-2 mt-1 rounded border border-warn-border bg-warn-surface p-1.5 text-[11px] text-primary">{COPY.unresolvedScope}</p> : null}
           <ul aria-label={COPY.list} className="max-h-40 overflow-y-auto overscroll-contain p-2">
             {projection.members.map((member) => (
-              <li className="mb-1 flex items-start gap-1 rounded border border-border bg-panel py-1.5 pl-2 pr-1 last:mb-0" data-selection-member-id={member.id} key={member.id}>
+              <li className="mb-1 flex items-start gap-1 rounded bg-control-fill py-1.5 pl-2 pr-1 last:mb-0" data-selection-member-id={member.id} key={member.id}>
                 <div className="min-w-0 flex-1">
                   <div className="break-words text-[12px] font-medium text-primary">{member.name}</div>
                   <div className="break-words text-[11px] leading-4 text-secondary">{member.path}</div>
@@ -238,7 +238,7 @@ export function LayerSelectionWorkspace({
                 </div>
                 {/* Not `disabled`: the last member's Remove stays a focusable button, so its tooltip reaches the keyboard. */}
                 <TooltipIconButton aria-disabled={projection.members.length <= 1}
-                  className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary aria-disabled:active:scale-100"
+                  className="btn btn-ghost aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary"
                   data-selection-remove-id={member.id} label={layerSelectionRemoveLabel(member.name, member.path)}
                   onClick={(event) => runSelection({ kind: 'remove', layerId: member.id }, event.currentTarget)} side="left" size="sm"
                   tooltip={projection.members.length <= 1 ? COPY.lastMember : COPY.remove}>

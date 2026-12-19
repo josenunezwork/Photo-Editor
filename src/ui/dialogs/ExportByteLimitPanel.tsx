@@ -27,13 +27,13 @@ export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, pr
     </span>
     {draft.enabled ? <>
       <div className="grid grid-cols-2 gap-2">
-        <label className="min-w-0 text-[11px] text-secondary">
+        <label className="min-w-0 text-[12px] text-secondary">
           <span className="mb-1 block">{COPY.value}</span>
           <input type="text" inputMode="numeric" maxLength={EXPORT_BYTE_LIMIT_DRAFT_LENGTH}
             value={draft.value} disabled={disabled} title={COPY.hint} aria-invalid={error !== null && !draft.composing}
             aria-describedby="export-byte-limit-error export-byte-limit-summary export-byte-limit-hint"
             {...{ [DRAFT_ACTIVE_ATTRIBUTE]: draft.editing || draft.composing ? 'true' : undefined }}
-            className="focus-ring numeric h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:opacity-40"
+            className="focus-ring numeric h-7 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)] [@media(pointer:coarse)]:h-11"
             onChange={(event) => {
               const value = event.currentTarget.value.slice(0, EXPORT_BYTE_LIMIT_DRAFT_LENGTH);
               onDraftChange((current) => ({ ...current, value, editing: true }));
@@ -56,7 +56,7 @@ export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, pr
               }
             }} />
         </label>
-        <div className="min-w-0 text-[11px] text-secondary">
+        <div className="min-w-0 text-[12px] text-secondary">
           <span className="mb-1 block">{COPY.unit}</span>
           <Select className="w-full" disabled={disabled} label={COPY.unit} value={draft.unit}
             options={[

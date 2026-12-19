@@ -43,10 +43,10 @@ export function ProjectMethodOtherProjectsView({
             {looks.map(look => {
               const key = `${look.projectId}:${look.methodId}`;
               const itemId = `project-method-other-look-${look.projectId}-${look.methodId}`;
-              return <li className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-panel-raised p-3"
+              return <li className="flex flex-wrap items-center justify-between gap-3 rounded bg-panel-raised p-3"
                 data-project-method-other-look={key} key={key}>
                 <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-input">
+                  <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded bg-input">
                     {look.samplePreviewDataUrl
                       ? <img alt={COPY.otherLookSampleAlt(look.name, look.projectName)} className="max-h-full max-w-full object-contain" src={look.samplePreviewDataUrl} />
                       : <img alt={COPY.otherLookPlaceholderAlt(look.name, look.projectName)} className="h-full w-full object-contain" data-project-method-other-placeholder="true" src={placeholderTileDataUrl(look.name)} />}
@@ -87,7 +87,7 @@ export function ProjectMethodImportedBanner({
   readonly onChangeSettings: () => void;
   readonly onTry: () => void;
 }) {
-  return <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-panel-raised p-3" data-project-method-imported="true">
+  return <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-panel-raised p-3" data-project-method-imported="true">
     <div className="grid min-w-0 gap-0.5">
       <p className="truncate text-[12px] font-medium text-primary">{COPY.importedLookBanner(name, sourceProjectName)}</p>
       <p className="text-[11px] text-secondary">{settingsSummary}</p>

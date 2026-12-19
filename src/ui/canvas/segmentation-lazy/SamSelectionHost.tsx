@@ -42,7 +42,7 @@ type Route = 'web' | 'probing' | 'desktop';
 const MASK_THUMB_MAX_SIDE = 32;
 
 const FIELD_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} w-full rounded bg-control-fill px-2.5 text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40`;
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} w-full rounded bg-control-fill px-2.5 text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)]`;
 const NUMERIC_FIELD_CLASS = `${FIELD_CLASS} text-right tabular-nums`;
 const INLINE_ACTION_CLASS =
   `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
@@ -194,11 +194,11 @@ function SamCandidateCards({
               aria-disabled={disabled || undefined}
               className={
                 'focus-ring flex min-w-0 flex-col items-start gap-1.5 rounded-floating p-2.5 text-left ' +
-                'transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] ' +
+                'transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] ' +
                 (isSelected
-                  ? 'bg-accent-surface [&:not(:focus-visible)]:shadow-[inset_0_0_0_1.5px_var(--accent)]'
-                  : 'bg-control-fill hover:bg-control-fill-hover [&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--hairline)]') +
-                (disabled ? ' cursor-not-allowed opacity-40 active:scale-100' : '')
+                  ? 'bg-accent-surface'
+                  : 'bg-control-fill hover:bg-control-fill-hover') +
+                (disabled ? ' cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)] hover:bg-[var(--button-disabled-fill)] active:scale-100' : '')
               }
               key={index}
               onClick={() => {

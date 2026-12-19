@@ -64,7 +64,7 @@ function receiptStats(counts: ExportDeliveryReceiptCounts): readonly { label: st
 const DISCLOSURE_BUTTON_CLASS =
   'focus-ring inline-flex min-h-11 md:min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2 text-[12px] font-medium text-secondary '
   + 'transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98] '
-  + 'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:active:scale-100';
+  + 'aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--button-disabled-text)] aria-disabled:active:scale-100';
 
 /** Details load on a gesture; visit, replacement and closing retire every pending request. */
 export function ExportDeliveryReceiptOwner({ receipt, open, visit, busy, onClear }: ReceiptContext & {
@@ -188,7 +188,7 @@ export function ExportDeliveryReceiptOwner({ receipt, open, visit, busy, onClear
       <button
         aria-description={COPY.lifetime}
         aria-disabled={busy}
-        className={`${DIALOG_CANCEL_BUTTON_CLASS} px-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:active:scale-100`}
+        className={`${DIALOG_CANCEL_BUTTON_CLASS} px-2`}
         data-export-receipt-clear
         onClick={() => {
           const context = contextRef.current;

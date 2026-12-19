@@ -25,7 +25,7 @@ export interface LayerGroupingDialogProps {
   readonly onClose: () => void;
 }
 
-const FIELD = 'focus-ring h-9 w-full rounded border-0 bg-control-fill px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:opacity-40 [@media(pointer:coarse)]:h-11';
+const FIELD = 'focus-ring h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:text-muted disabled:hover:bg-control-fill [@media(pointer:coarse)]:h-11';
 
 function Chip({ icon: Icon, children }: { icon: LucideIcon; children: string }) {
   return <span className="inline-flex items-center gap-1 rounded-full bg-control-fill px-2 py-0.5 text-[11px] text-secondary">

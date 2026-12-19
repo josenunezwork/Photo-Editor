@@ -617,8 +617,8 @@ describe('AskComposer reference thumbnail and drop light', () => {
     expect(thumbnail()!.getAttribute('src')).toBe('blob:ask-reference-1');
     expect(thumbnail()!.alt).toBe('northwind-badge.png');
     expect(thumbnail()!.parentElement!.className).toContain('h-9 w-9');
-    // Inner radius nests inside the 10px pill with its 2px padding.
-    expect(thumbnail()!.parentElement!.className).toContain('rounded-[8px]');
+    // Inner radius (8px token) nests inside the 10px pill with its 2px padding.
+    expect(thumbnail()!.parentElement!.className.split(/\s+/u)).toContain('rounded');
     expect(thumbnail()!.parentElement!.getAttribute('title')).toBe('northwind-badge.png');
     expect(document.querySelector('[data-ask-reference-remove]')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ASK_REFERENCE_ATTACHMENT_COPY.remove('northwind-badge.png') }));

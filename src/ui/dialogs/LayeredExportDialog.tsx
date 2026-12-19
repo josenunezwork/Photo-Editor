@@ -21,10 +21,10 @@ const FIELD_CLASS =
   'focus-ring h-9 w-full rounded border-0 bg-control-fill px-3 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover read-only:cursor-default read-only:opacity-70 read-only:hover:bg-control-fill [@media(pointer:coarse)]:min-h-[44px]';
 
 const QUIET_ACTION_CLASS =
-  `${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary aria-disabled:active:scale-100`;
+  `${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-default aria-disabled:hover:bg-transparent aria-disabled:active:scale-100`;
 
 const PRIMARY_ACTION_CLASS =
-  `${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100`;
+  `${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100`;
 
 const INLINE_ACTION_CLASS =
   'btn btn-ghost focus-ring mo-press inline-flex items-center rounded px-2 py-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';

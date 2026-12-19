@@ -183,7 +183,7 @@ export function ScopesPanel() {
   return (
     <div className="flex flex-col gap-2 p-2">
       <ToggleGroup coarse="floor" items={MODE_ITEMS} label="Scope type" onValueChange={(value) => setMode(value as ScopeMode)} value={mode} />
-      <div className="overflow-hidden rounded border border-border bg-canvas">
+      <div className="overflow-hidden rounded bg-canvas">
         {hasDocument ? (
           <>
             <canvas
@@ -192,13 +192,13 @@ export function ScopesPanel() {
               ref={canvasRef}
             />
             {noSample ? (
-              <div className="flex h-32 items-center justify-center px-3 text-center text-[11px] text-on-canvas">
+              <div className="flex h-32 items-center justify-center px-3 text-center text-[12px] text-on-canvas">
                 Nothing visible to measure. Show a layer to see its scope.
               </div>
             ) : null}
           </>
         ) : (
-          <div className="flex h-32 items-center justify-center px-3 text-center text-[11px] text-on-canvas">
+          <div className="flex h-32 items-center justify-center px-3 text-center text-[12px] text-on-canvas">
             Open a document to read its waveform, parade, and vectorscope.
           </div>
         )}
@@ -213,7 +213,7 @@ export function ScopesPanel() {
             */}
             <div
               aria-label={sampleMeta.ariaLabel}
-              className="focus-ring flex h-7 items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[11px] text-secondary"
+              className="focus-ring flex h-7 items-center justify-between gap-2 rounded bg-control-fill px-2 text-[12px] text-secondary"
               role="group"
               tabIndex={0}
             >

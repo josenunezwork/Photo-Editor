@@ -82,7 +82,7 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           align="end"
-          className="z-50 min-w-[240px] max-w-[320px] rounded border border-border bg-panel-raised p-1 text-[12px] shadow-xl shadow-black/30"
+          className="z-50 min-w-[240px] max-w-[320px] rounded-floating bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
           onCloseAutoFocus={(event) => {
             if (!renameRequestedRef.current) return;
             renameRequestedRef.current = false;

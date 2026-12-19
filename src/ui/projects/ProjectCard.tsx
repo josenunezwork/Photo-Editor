@@ -253,7 +253,7 @@ const CARD_RENAME_INPUT_CLASS =
   + 'read-only:opacity-70 [@media(pointer:coarse)]:min-h-11';
 
 const CARD_RENAME_SUBMIT_DISABLED_CLASS =
-  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+  'aria-disabled:cursor-default aria-disabled:border-transparent aria-disabled:bg-[var(--button-disabled-fill)] aria-disabled:text-[var(--button-disabled-text)] aria-disabled:shadow-none aria-disabled:hover:bg-[var(--button-disabled-fill)] aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
 type CardRenameSave = (name: string) => Promise<string | null>;
 
@@ -628,7 +628,7 @@ export function ProjectCard({
         <DropdownMenu.Portal>
           <DropdownMenu.Content
             align={pointerAt ? 'start' : 'end'}
-            className="z-50 min-w-[160px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-hidden floating-material rounded-floating border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+            className="z-50 min-w-[160px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-hidden floating-material rounded-floating bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
             data-project-card-menu-anchor={pointerAt ? 'pointer' : 'button'}
             sideOffset={pointerAt ? 0 : 4}
             onCloseAutoFocus={event => {

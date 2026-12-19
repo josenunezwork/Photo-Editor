@@ -17,7 +17,7 @@ function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[
   const pages = Math.max(1, Math.ceil(items.length / 50));
   const page = navigation?.items === items ? Math.min(navigation.page, pages - 1) : 0;
   return <>
-    <ul aria-label={COPY.targets} className="mt-3 max-h-60 space-y-2 overflow-y-auto rounded border border-border bg-input p-3 text-[11px] text-secondary">
+    <ul aria-label={COPY.targets} className="mt-3 max-h-60 space-y-2 overflow-y-auto rounded bg-control-fill p-3 text-[11px] text-secondary">
       {items.slice(page * 50, (page + 1) * 50).map(target => <li key={target.id}>{render(target)}</li>)}
     </ul>
     {pages > 1 ? <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
@@ -128,7 +128,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
         <button className="btn btn-quiet focus-ring mo-press inline-flex h-6 items-center rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
           disabled={busy} onClick={dismissResults} type="button">{COPY.dismiss}</button>
       </div>
-    </section> : result ? <section aria-label={COPY.results} className="mt-2 rounded border border-border bg-panel p-3">
+    </section> : result ? <section aria-label={COPY.results} className="mt-2 rounded-floating bg-panel p-3">
       <h3 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h3>
       <p className="mt-1 text-[11px] text-secondary">{COPY.resultKinds[result.operation.kind]}
         {result.operation.kind === 'rating' ? ' · ' + (result.operation.value === null ? COPY.unrated : COPY.ratingValue(result.operation.value)) : null}

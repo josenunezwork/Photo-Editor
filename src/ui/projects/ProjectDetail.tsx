@@ -552,7 +552,7 @@ function AskSetGridBar({ set, results, before }: { set: AskSetGridPublication; r
       {results.drafts > 0 || set.preparing ? <>
         <button type="button" className={ASK_GRID_GHOST} aria-disabled={keeping || undefined} title={ASK_SET_GRID_COPY.discardMeaning}
           data-ask-set-grid-discard="true" onClick={() => { if (!keeping) set.onDiscard(); }}>{ASK_SET_GRID_COPY.discard}</button>
-        <button type="button" className={`${ASK_GRID_PRIMARY} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={keepRefused || undefined}
+        <button type="button" className={ASK_GRID_PRIMARY} aria-disabled={keepRefused || undefined}
           title={keep.meaning} data-ask-set-grid-keep-all={keep.count}
           onClick={() => { if (keepRefused) return; for (const id of keep.tickFirst) set.onToggle(id, true); set.onKeepAll(); }}>{keep.label}</button>
       </> : <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-done="true" onClick={set.onDiscard}>{ASK_SET_GRID_COPY.done}</button>}
@@ -3204,7 +3204,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   <Popover.Content
                     align="end"
                     aria-label={versionHistoryLabel(ref.title)}
-                    className="z-50 max-h-[70vh] w-[248px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+                    className="z-50 max-h-[70vh] w-[248px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-floating bg-elevated p-2 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
                     data-doc-versions-popover={ref.id}
                     onCloseAutoFocus={event => { if (restoreVisitRef.current?.active || versionReview.view !== null) event.preventDefault(); }}
                     onPointerDown={(event) => event.stopPropagation()}
@@ -3588,7 +3588,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             </>}
             {canContinueProject ? <button type="button" data-project-continue={continueInOptions ? undefined : 'true'}
               aria-disabled={openSessionBlocked}
-              className={`${HEADER_SECONDARY} aria-disabled:opacity-40${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}
+              className={`${HEADER_SECONDARY}${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}
               onClick={event => continueProject(event.currentTarget)}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button> : null}
             {hasPhotos && !bandOffersExport ? (
               <Tooltip content={exportPhotosRefusal} open={exportPhotosRefusal === null ? false : undefined} side="bottom">

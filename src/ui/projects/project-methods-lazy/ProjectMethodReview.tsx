@@ -103,7 +103,7 @@ import { resolveAndRecordChoice } from '@/ui/projects/remember/catalogueResolveG
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Module Constants and Props ────────────────────────────────────────────
-const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
+const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded bg-panel-raised p-3';
 const NONE_MARK_SET_DIGEST = '0'.repeat(64);
 const isPrepared = ({ state }: ProjectMethodResultRow) => state === 'changed' || state === 'kept' || state === 'undone';
 const comparisonKey = (row: ProjectMethodResultRow) => JSON.stringify([row.documentRefId, row.candidateDigest]);
@@ -1960,7 +1960,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     <div className={`${HEADER_FADE} ${runBanner ? 'sticky -top-4 z-10 grid gap-2 border-b border-border bg-panel py-2'
       : 'sticky -top-4 z-10 flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-panel py-2'}`}
       data-project-method-review-header="true" data-project-method-run-banner={runBanner ?? undefined} ref={reviewHeader}>
-    <div className={runBanner ? 'flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2' : 'flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1'}>
+    <div className={runBanner ? 'flex flex-wrap items-center gap-2 rounded bg-panel-raised px-3 py-2' : 'flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1'}>
       <h3 className="focus-ring rounded text-[15px] font-semibold text-primary" data-project-method-step-heading id="project-method-review-title" ref={initialSection === 'progress' ? setSectionTarget : undefined} tabIndex={-1}>{REVIEW_COPY.title}</h3>
       {sizeMeta ? <p className="text-[11px] tabular-nums text-secondary" data-project-method-result-size="true">{sizeMeta}</p> : null}
       {!showSmallerToggleInBanner ? smallerResultsToggle : null}
@@ -2006,7 +2006,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     ) : null}
     {noSharedLogoLearned ? <p className="text-[12px] text-secondary" data-project-method-no-shared-logo="true" role="status">{COPY.reviewNoSharedLogoLearned}</p> : null}
     {groupResolveNotice ? (
-      <div className="scroll-mt-16 flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2 text-[12px]" data-project-method-group-resolve-banner="true" role="status"
+      <div className="scroll-mt-16 flex flex-wrap items-center gap-2 rounded bg-panel-raised px-3 py-2 text-[12px]" data-project-method-group-resolve-banner="true" role="status"
         ref={smallerResultsNotice} tabIndex={groupResolveNotice.override === 'smaller-result' ? -1 : undefined}>
         <span className="text-primary">
           {isMarginTextReviewOverride(groupResolveNotice.override)
@@ -2037,7 +2037,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       </div>
     ) : null}
     {staleLook ? <div
-      className="flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2"
+      className="flex flex-wrap items-center gap-2 rounded bg-panel-raised px-3 py-2"
       data-project-method-stale-banner={staleBecauseStepsChanged ? 'steps-changed' : 'look-stale'}
       ref={initialSection === 'checks' && !checks.length ? setSectionTarget : undefined}
       tabIndex={-1}
@@ -2055,14 +2055,14 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         <p className="text-[12px] text-secondary">{COPY.retryUnavailable}</p>
       ) : null}
     </div> : null}
-    {earlierLookRefused && !staleLook ? <div className="flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2"
+    {earlierLookRefused && !staleLook ? <div className="flex flex-wrap items-center gap-2 rounded bg-panel-raised px-3 py-2"
       data-project-method-earlier-look="true">
       <p className="text-[12px] text-secondary" role="status">{COPY.earlierLookBanner}</p>
       {allowRerun && onApplyUpdatedLook ? <button className={PRIMARY} disabled={busy} onClick={onApplyUpdatedLook} type="button">
         {COPY.applyUpdatedLook}</button> : null}
     </div> : null}
     {terminal && !actions && (changed.length > 0 || kept > 0) ? <p className="text-[12px] text-secondary">{COPY.keepUnavailable}</p> : null}
-    {undoAllSummary ? <div className="scroll-mt-16 flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2" data-project-method-undo-all-summary="true">
+    {undoAllSummary ? <div className="scroll-mt-16 flex flex-wrap items-center gap-2 rounded bg-panel-raised px-3 py-2" data-project-method-undo-all-summary="true">
         <p className="focus-ring scroll-mt-12 rounded text-[12px] tabular-nums text-primary" ref={undoAllSummaryFocus} role="status" tabIndex={-1}>{COPY.undoAllSummary(putBackCount, undoAllSummary.ordinals.length - putBackCount)}</p>
         {showingUndoLeftKept ? <button className={BUTTON} onClick={() => setShowOnly(null)} type="button">{COPY.undoAllShowAll}</button>
           : undoAllSummary.leftKept.size > 0 && putBackCount < undoAllSummary.ordinals.length

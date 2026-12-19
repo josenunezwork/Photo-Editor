@@ -201,7 +201,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
       <div className="space-y-4 text-[12px] text-primary">
         {selected && (hasSwatches || feedback === COPY.reading) && (
           <div
-            className="flex flex-col gap-2 rounded-floating bg-control-fill p-3 shadow-[inset_0_0_0_1px_var(--hairline)]"
+            className="flex flex-col gap-2 rounded-floating bg-control-fill p-3"
             data-match-color-swatch={hasSwatches ? 'ready' : 'loading'}
           >
             <div className="flex items-center justify-between gap-2">

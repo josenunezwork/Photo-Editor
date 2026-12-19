@@ -532,7 +532,7 @@ export function CircleItCandidateHost({
         ) : null}
         {status === 'idle' ? (
           <button
-            className="btn btn-quiet focus-ring mo-press flex min-h-11 w-full items-center justify-center gap-2 rounded-floating bg-button-fill px-3 py-2 text-[13px] font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover md:min-h-9 [@media(pointer:coarse)]:min-h-11"
+            className="btn btn-quiet focus-ring mo-press flex min-h-11 w-full items-center justify-center gap-2 rounded-floating bg-button-fill px-3 py-2 text-[13px] font-medium text-primary transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover md:min-h-9 [@media(pointer:coarse)]:min-h-11"
             onClick={findMatch}
             type="button"
           >
@@ -553,9 +553,9 @@ export function CircleItCandidateHost({
                 return (
                   <label
                     className={
-                      'mt-0.5 flex min-h-11 cursor-pointer items-center gap-2.5 rounded-floating px-2.5 py-1.5 transition-[background-color,box-shadow,color] duration-150 ease-pro has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent md:min-h-9 [@media(pointer:coarse)]:min-h-11 ' +
+                      'mt-0.5 flex min-h-11 cursor-pointer items-center gap-2.5 rounded-floating px-2.5 py-1.5 transition-[background-color,color] duration-150 ease-pro has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent md:min-h-9 [@media(pointer:coarse)]:min-h-11 ' +
                       (selected
-                        ? 'bg-accent-surface text-primary shadow-[inset_0_0_0_1.5px_var(--accent)]'
+                        ? 'bg-accent-surface text-primary'
                         : 'text-secondary hover:bg-control-fill hover:text-primary')
                     }
                     data-circle-it-option="ring"
@@ -600,10 +600,10 @@ export function CircleItCandidateHost({
               return (
                 <label
                   className={
-                    'flex min-h-11 cursor-pointer items-center gap-2.5 rounded-floating px-2.5 py-2 transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.99] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ' +
+                    'flex min-h-11 cursor-pointer items-center gap-2.5 rounded-floating px-2.5 py-2 transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.99] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ' +
                     (selected
-                      ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]'
-                      : 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover')
+                      ? 'bg-accent-surface'
+                      : 'bg-control-fill hover:bg-control-fill-hover')
                   }
                   data-circle-it-option={row.kind}
                   key={row.kind}

@@ -31,7 +31,7 @@ export function HistoryTimelineReturnNotice({ outcome, clearsFilters, onShow, on
       {outcome ? (
         <div className="mt-2 flex items-start gap-1" data-history-timeline-return-notice="true">
           <button
-            className="btn btn-quiet focus-ring mo-press min-h-6 flex-1 rounded border border-transparent bg-button-fill px-2 py-1 text-left text-[11px] font-medium text-primary transition-colors hover:bg-button-fill-hover"
+            className="btn btn-quiet focus-ring mo-press min-h-7 flex-1 rounded bg-button-fill px-2.5 py-1 text-left text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             onClick={(event) => onShow(outcome, event.currentTarget, clearsFilters)}
             type="button"
           >
@@ -39,7 +39,7 @@ export function HistoryTimelineReturnNotice({ outcome, clearsFilters, onShow, on
           </button>
           <button
             aria-label={HISTORY_TIMELINE_RETURN_DISMISS}
-            className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors hover:bg-hover hover:text-primary"
+            className="btn btn-ghost focus-ring mo-press flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
             onClick={(event) => onDismiss(outcome, event.currentTarget)}
             type="button"
           >

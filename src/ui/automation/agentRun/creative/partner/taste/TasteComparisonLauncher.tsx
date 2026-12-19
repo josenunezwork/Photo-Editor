@@ -3,9 +3,9 @@ import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { eligibleTasteCoordinatesV1, tasteCoordinateValueV1, type TasteAxisV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
-import { ASK_MENU_ROW_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { useCloseAskOptions } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
-import { TASTE_BUTTON, TASTE_COPY as copy } from './tasteCopy';
+import { TASTE_COPY as copy } from './tasteCopy';
 
 export interface TasteComparisonBinding {
   readonly sessionId: string;
@@ -112,11 +112,11 @@ export function TasteComparisonLauncher({ view, onStart }: Readonly<{
         else setState({ choices: shown, failure: null });
       }}>{choices ? copy.closeChooser : properties.length === 1 ? propertyLabel(properties[0]!.axis) : copy.compare}</button>
     {!choices && properties.length === 1 ? <p id={`${ids}-value`} className="text-[11px] leading-4 text-secondary">{propertyValue(properties[0]!)}</p> : null}
-    {choices ? <div id={`${ids}-choices`} className="grid min-w-0 gap-2 rounded border border-border p-2"
+    {choices ? <div id={`${ids}-choices`} className="grid min-w-0 gap-2 rounded bg-panel-raised p-2.5"
       role="group" aria-label={copy.chooseProperty}>
       <p className="text-[12px] leading-5 text-secondary">{copy.propertyMeaning}</p>
       {choices.properties.map(property => <div key={property.instanceId} className="grid min-w-0 gap-1">
-        <button type="button" className={`${TASTE_BUTTON} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+        <button type="button" className={ASK_CONTROL_CLASS}
           aria-disabled={stale || !available} aria-describedby={`${ids}-${property.axis}-value${message ? ` ${ids}-status` : ''}`}
           onClick={event => { if (!stale && available) start(choices, property, event.currentTarget); }}>{propertyLabel(property.axis)}</button>
         <p id={`${ids}-${property.axis}-value`} className="text-[11px] leading-4 text-secondary">{propertyValue(property)}</p>

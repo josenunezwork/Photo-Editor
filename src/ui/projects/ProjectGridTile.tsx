@@ -287,7 +287,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
         <ProjectGridName name={productLabel ?? photo.title} skuOf={productLabel ? photo.id : undefined} />
       </button>
       <span aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-full z-10 hidden break-words rounded border border-border bg-panel-raised px-2 py-1 text-[11px] text-primary shadow-lg peer-focus-visible:block">
+        className="pointer-events-none absolute inset-x-0 bottom-full z-10 hidden break-words rounded-floating bg-elevated px-2 py-1 text-[11px] text-primary [box-shadow:var(--shadow-dialog)] peer-focus-visible:block">
         {identity}
       </span>
       <div className="flex h-3 min-w-0 flex-wrap items-center gap-x-1.5 overflow-hidden text-[11px] leading-3 text-muted">
@@ -450,7 +450,7 @@ function ProjectGridTileView({
         {/* Only unavailable sources need a warning over the photo itself. */}
         {shouldShowSourceBadge(ref) && ref.source.kind === 'placeholder' ? (
           <span
-            className="pointer-events-none absolute left-1.5 top-1.5 rounded-full border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] shadow-sm font-medium text-primary"
+            className="pointer-events-none absolute left-1.5 top-1.5 rounded-full bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary shadow-sm"
             data-project-doc-badge={ref.source.kind}
           >
             {ref.source.kind === 'placeholder' && ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudBadge : documentSourceBadge(ref)}
@@ -460,7 +460,7 @@ function ProjectGridTileView({
           <div className="pointer-events-none absolute bottom-1.5 right-1.5 flex items-center gap-1">
             {showEditedBadge ? (
               <span
-                className="rounded-full border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] shadow-sm font-medium text-secondary"
+                className="rounded-full bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-secondary shadow-sm"
                 data-project-edited={edited ? ref.id : undefined}
                 data-project-doc-edits-badge={edits !== null && edits > 0 ? ref.id : undefined}
               >
@@ -518,7 +518,7 @@ function ProjectGridTileView({
             onOpenAutoFocus={event => { if (call(actions => actions.versionsOpen(ref))) event.preventDefault(); }}
             onCloseAutoFocus={event => { if (call(actions => actions.otherDetailsOpen(ref))) event.preventDefault(); }}
             data-project-doc-details={ref.id} align="end" sideOffset={6} aria-label={PROJECT_GRID_COPY.details(ref.title)}
-            className="z-40 max-h-[65vh] w-72 overflow-y-auto rounded border border-border bg-panel-raised p-3 shadow-xl">
+            className="z-40 max-h-[65vh] w-72 overflow-y-auto rounded-floating bg-elevated p-3 [box-shadow:var(--shadow-dialog)]">
             {details}
           </Popover.Content></Popover.Portal> : null}
         </Popover.Root>

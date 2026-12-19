@@ -55,7 +55,7 @@ export function RememberLine({ choice, photos, runs, state, onRemember, onForget
           <input aria-describedby={sentence} aria-disabled={saving ? 'true' : undefined} checked={saving} data-remember-control="remember"
             onBlur={() => { boxHasFocus.current = false; }} onChange={() => { if (!saving) onRemember(); }}
             onFocus={() => { boxHasFocus.current = true; }} type="checkbox" />
-          <span className={saving ? 'leading-tight opacity-40' : 'leading-tight'}>{COPY.rememberThis}</span>
+          <span className={saving ? 'leading-tight text-muted' : 'leading-tight'}>{COPY.rememberThis}</span>
         </label>}
     </div>
   </div>;

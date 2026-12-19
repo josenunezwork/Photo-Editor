@@ -61,14 +61,13 @@ const CHECKER_STYLE: CSSProperties = {
 
 const FIELD_CLASS =
   'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary placeholder:text-muted '
-  + 'transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40';
+  + 'transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)]';
 
 const SELECT_SINGLE_LINE_CLASS =
   'w-full min-w-0 [&>span:first-child]:min-w-0 [&>span:first-child]:truncate [&>span:first-child]:text-left [&>svg]:shrink-0';
 
 /** The shared confirmation danger primary (borderless fill), keeping this dialog's disabled look. */
-const DANGER_SUBMIT_BUTTON_CLASS =
-  `${CONFIRM_DANGER_BUTTON_CLASS} disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
+const DANGER_SUBMIT_BUTTON_CLASS = CONFIRM_DANGER_BUTTON_CLASS;
 
 function fitRect(sourceW: number, sourceH: number, boxW: number, boxH: number) {
   const safeW = Math.max(1, sourceW);
@@ -612,7 +611,7 @@ function SavedSelectionCompactDialog() {
                   <div className="flex min-w-0 items-center gap-2">
                     <span className="min-w-0 truncate text-[13px] font-medium text-primary">{selected.name}</span>
                     {mode === 'load' && invert ? (
-                      <span className="shrink-0 rounded-full bg-accent-surface px-2 py-0.5 text-[11px] font-medium text-accent">
+                      <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-accent-surface px-2.5 text-[12px] font-medium text-primary">
                         Inverted
                       </span>
                     ) : null}

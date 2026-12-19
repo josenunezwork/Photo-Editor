@@ -124,8 +124,8 @@ describe('LayersPanel workflow launchers', () => {
       const button = within(group as HTMLElement).getByRole('button', { name: copy.launcher });
       const tokens = classTokens(button);
       expect(tokens).toContain('rounded');
-      expect(tokens).toContain('bg-control-fill');
-      expect(tokens).toContain('hover:bg-control-fill-hover');
+      expect(tokens).toContain('bg-button-fill');
+      expect(tokens).toContain('hover:bg-button-fill-hover');
       expect(tokens).not.toContain('border');
       expect(tokens).not.toContain('border-control');
       expect(tokens).not.toContain('bg-input');

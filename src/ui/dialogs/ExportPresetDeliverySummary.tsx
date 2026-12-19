@@ -7,7 +7,7 @@ import {
 
 export function ExportPresetDeliverySummary({ preset }: { preset: ExportWorkspacePreset }) {
   const delivery = exportPresetDelivery(preset);
-  return <div className="space-y-1 text-[10px] leading-4 text-secondary">
+  return <div className="space-y-1 text-[11px] leading-4 text-secondary">
     <p>{exportPresetDeliveryFormatSummary(preset)}</p>
     <p>{exportPresetDeliveryCountSummary(preset)}</p>
     <p>{exportPresetDeliveryLimitSummary(preset)}</p>

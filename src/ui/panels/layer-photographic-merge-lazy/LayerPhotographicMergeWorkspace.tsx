@@ -150,7 +150,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
         <div className={DIALOG_PINNED_FOOTER_CLASS}>
           {refreshable ? <button className={DIALOG_CANCEL_BUTTON_CLASS + ' mr-auto text-accent hover:text-accent'} onClick={() => { if (!composingRef.current) onRefresh(); }} type="button">{WORKFLOW.fresh}</button> : null}
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} type="button">{closeLabel}</button>
-          <button aria-disabled={blocked} className={DIALOG_SUBMIT_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40'}
+          <button aria-disabled={blocked} className={DIALOG_SUBMIT_BUTTON_CLASS}
             onClick={() => { if (!blocked && !composingRef.current) onApply(kind); }} type="button">{COPY.create}</button>
         </div>
       </DialogPrimitive.Content>

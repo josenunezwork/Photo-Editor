@@ -188,7 +188,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.queueTitle}</h3>
-            <span className="numeric rounded-full bg-control-fill px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-secondary">
+            <span className="numeric inline-flex h-6 items-center rounded-full bg-control-fill px-2.5 text-[12px] font-medium tabular-nums text-secondary">
               {deepColor ? 1 : queue.items.length}/{MAX_EXPORT_QUEUE_ITEMS}
             </span>
           </div>
@@ -197,7 +197,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
               <button
                 aria-disabled={addRefusal ? 'true' : undefined}
                 aria-label={addRefusal ? COPY.addSize + '. ' + addRefusal : undefined}
-                className="btn btn-quiet focus-ring mo-press inline-flex h-6 items-center gap-1 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-9"
+                className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-9"
                 onClick={() => { if (!addRefusal) onEdit({ type: 'add', scale: nextFreeExportScale(queue.items, savable.maxScale) }); }}
                 type="button"
               ><Plus aria-hidden="true" className="h-3 w-3" />{COPY.addSize}</button>
@@ -292,7 +292,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
               <button
                 aria-description={refusal}
                 aria-disabled={refusal ? 'true' : undefined}
-                className="focus-ring inline-flex h-6 items-center gap-1 rounded-full bg-control-fill px-2.5 text-[11px] font-medium tabular-nums text-secondary transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98] aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-control-fill aria-disabled:hover:text-secondary aria-disabled:active:scale-100 [@media(pointer:coarse)]:h-9"
+                className="focus-ring inline-flex h-6 items-center gap-1 rounded-full bg-control-fill px-2.5 text-[12px] font-medium tabular-nums text-secondary transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98] aria-disabled:cursor-default aria-disabled:bg-[var(--button-disabled-fill)] aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-[var(--button-disabled-fill)] aria-disabled:hover:text-[var(--button-disabled-text)] aria-disabled:active:scale-100 [@media(pointer:coarse)]:h-9"
                 key={scale}
                 onClick={() => { if (!refusal) onEdit({ type: 'add', scale }); }}
                 title={refusal}
@@ -317,9 +317,9 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
                 className={clsx(
                   'px-2.5 py-2 transition-colors duration-150 ease-pro first:rounded-t-floating last:rounded-b-floating',
                   row.error
-                    ? 'bg-danger-surface shadow-[inset_0_0_0_1px_var(--danger)]'
+                    ? 'bg-danger-surface'
                     : selected
-                      ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]'
+                      ? 'bg-accent-surface'
                       : 'hover:bg-control-fill-hover',
                 )}
                 data-export-row-selected={selected ? 'true' : undefined}
@@ -357,7 +357,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
                     aria-describedby={descriptionId}
                     aria-invalid={Boolean(row.error)}
                     aria-label={exportQueueSuffixLabel(index)}
-                    className="focus-ring h-7 min-w-0 w-full rounded border-0 bg-elevated px-2 font-mono text-[11px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-150 ease-pro hover:bg-control-fill-hover placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-9"
+                    className="focus-ring h-7 min-w-0 w-full rounded border-0 bg-elevated px-2 font-mono text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover placeholder:text-muted disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)] [@media(pointer:coarse)]:h-9"
                     disabled={deepColor}
                     maxLength={32}
                     onChange={(event) => onEdit({ type: 'suffix', id: row.id, suffix: event.currentTarget.value })}
@@ -397,7 +397,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
       </>}
       {error ? (
         <div
-          className="rounded-floating bg-danger-surface px-3 py-2 text-[11px] leading-4 text-primary shadow-[inset_0_0_0_1px_var(--danger)]"
+          className="rounded-floating bg-danger-surface px-3 py-2 text-[11px] leading-4 text-primary"
           role="alert"
         >
           {error}

@@ -3,7 +3,9 @@ import { ProjectMethodGuideLines, type ProjectMethodGuides } from './projectMeth
 import { PROJECT_METHOD_INSPECTOR_COPY as INSPECTOR_COPY } from './projectMethodInspectorCopy';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { TOGGLE } from './projectMethodsStyles';
+import { GHOST } from './projectMethodsStyles';
+
+const TILE_TOGGLE = `${GHOST} aria-pressed:bg-accent-surface aria-pressed:text-primary`;
 
 /**
  * One finished photo as it would sit in a shop grid: the After only, on the Look's backdrop, at the output's shape.
@@ -29,7 +31,7 @@ export function ProjectMethodStorefrontTile({ title, after, fallback, backdrop, 
   readonly onPin?: () => void;
 }) {
   return <div className="grid min-w-0 gap-1" data-project-method-storefront-tile="true">
-    <div className="relative w-full overflow-hidden rounded border border-border bg-input"
+    <div className="relative w-full overflow-hidden rounded bg-inset"
       style={{ aspectRatio: after ? `${after.width} / ${after.height}` : '1 / 1', ...(backdrop ? { background: backdrop } : {}) }}>
       {after ? <RgbaView className="absolute inset-0 block h-full w-full" label={`${title} ${COPY.after}`} pixels={after} />
         : <p className="flex h-full items-center justify-center px-1 text-center text-[11px] text-secondary">{fallback}</p>}
@@ -40,9 +42,9 @@ export function ProjectMethodStorefrontTile({ title, after, fallback, backdrop, 
     <p className="truncate text-[11px] text-secondary" title={title}>{title}</p>
     {difference ? <p className="text-[11px] font-medium text-primary" data-project-method-difference="true">{difference}</p> : null}
     {onInspect || onHold || onPin ? <div className="flex flex-wrap gap-1">
-      {onInspect ? <button className={TOGGLE} onClick={event => onInspect(event.currentTarget)} tabIndex={tabIndex} type="button">{INSPECTOR_COPY.inspect}</button> : null}
-      {onHold ? <button aria-pressed={held} className={TOGGLE} disabled={holdDisabled} onClick={onHold} tabIndex={tabIndex} type="button">{held ? REVIEW_COPY.held : REVIEW_COPY.hold}</button> : null}
-      {onPin ? <button aria-pressed={pinned} className={TOGGLE} onClick={onPin} tabIndex={tabIndex} title={REVIEW_COPY.pinReferenceTip} type="button">{pinned ? REVIEW_COPY.unpinReference : REVIEW_COPY.pinReference}</button> : null}
+      {onInspect ? <button className={GHOST} onClick={event => onInspect(event.currentTarget)} tabIndex={tabIndex} type="button">{INSPECTOR_COPY.inspect}</button> : null}
+      {onHold ? <button aria-pressed={held} className={TILE_TOGGLE} disabled={holdDisabled} onClick={onHold} tabIndex={tabIndex} type="button">{held ? REVIEW_COPY.held : REVIEW_COPY.hold}</button> : null}
+      {onPin ? <button aria-pressed={pinned} className={TILE_TOGGLE} onClick={onPin} tabIndex={tabIndex} title={REVIEW_COPY.pinReferenceTip} type="button">{pinned ? REVIEW_COPY.unpinReference : REVIEW_COPY.pinReference}</button> : null}
     </div> : null}
   </div>;
 }

@@ -185,7 +185,7 @@ export function SubjectPartsReview({ mode, choice, actionLabel, choose, keep, ca
 
   return (
     <section ref={panel} aria-labelledby="subject-parts-title" data-subject-parts-review
-      className="absolute right-3 top-14 z-30 max-w-[calc(100%-24px)] rounded border border-border bg-panel p-3 text-[12px] text-primary shadow-xl shadow-black/30"
+      className="absolute right-3 top-14 z-30 max-w-[calc(100%-24px)] rounded-floating bg-elevated p-3 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
       onPointerDown={event => event.stopPropagation()} onPointerMove={event => event.stopPropagation()}
       onPointerUp={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
       onDrop={event => { event.preventDefault(); event.stopPropagation(); }}
@@ -198,7 +198,7 @@ export function SubjectPartsReview({ mode, choice, actionLabel, choose, keep, ca
       <div className="mt-3 flex flex-wrap gap-1.5">
         {(['all', 'largest'] as const).map(part => (
           <button key={part} type="button" aria-pressed={part === choice}
-            className="focus-ring min-h-8 rounded border border-border bg-input px-2 hover:bg-hover aria-pressed:border-accent aria-pressed:font-semibold [@media(pointer:coarse)]:min-h-11"
+            className="focus-ring min-h-7 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11"
             onClick={() => choose(part)}>
             {part === 'all' ? COPY.allParts : COPY.largestPart}
           </button>

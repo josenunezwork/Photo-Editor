@@ -264,14 +264,13 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
   const reviewIndex = useRef(0);
   const visibleNotice = notice && (notice.documentId === null || notice.documentId === id) ? notice : null;
   const refusedLine = refused ? <p role="status">{COPY.stillWorking}</p> : null;
-  const busyClass = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
   const controls = batch ? <section data-ask-open-photo-drafts="true" className="grid gap-2 border-b border-border p-3 text-[12px]">
     <p role="status">{batch.message}</p>
     {refusedLine}
     <div className="flex flex-wrap gap-2">
-      {batch.keepable ? <button type="button" className={`${ASK_PRIMARY_CLASS} ${busyClass} aria-disabled:hover:bg-ask-action`} aria-disabled={working || undefined}
+      {batch.keepable ? <button type="button" className={ASK_PRIMARY_CLASS} aria-disabled={working || undefined}
         onClick={() => { if (!working) void run(true); }}>{COPY.keepAll}</button> : null}
-      {batch.ids.length > 0 ? <button type="button" className={`${ASK_CONTROL_CLASS} ${busyClass}`} aria-disabled={working || undefined} onClick={() => {
+      {batch.ids.length > 0 ? <button type="button" className={ASK_CONTROL_CLASS} aria-disabled={working || undefined} onClick={() => {
         if (working) return;
         const target = batch.ids[reviewIndex.current++ % batch.ids.length];
         if (target) void visit(target);

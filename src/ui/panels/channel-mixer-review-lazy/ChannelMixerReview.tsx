@@ -44,7 +44,7 @@ const CHANNEL_DOT_CLASS: Record<ChannelMixerOutput, string> = {
 };
 
 const FIELD_CLASS =
-  'focus-ring h-8 w-full rounded bg-elevated px-2 text-right text-[12px] text-primary tabular-nums shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40 aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)] [@media(pointer:coarse)]:min-h-11';
+  'focus-ring h-8 w-full rounded bg-elevated px-2 text-right text-[12px] text-primary tabular-nums transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:text-muted disabled:hover:bg-elevated aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)] [@media(pointer:coarse)]:min-h-11';
 
 /** The row's weights as one percent figure, so float noise such as 1.0999999999999999 never reaches the screen. */
 const rowTotalText = (values: readonly number[]): string =>
@@ -188,8 +188,8 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
                     <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.outputs[row.name]}</span>
                     {draft.monochrome ? (
                       <span className={row.name === 'red'
-                        ? 'rounded-full bg-accent-surface px-2 py-0.5 text-[10px] font-medium text-accent'
-                        : 'rounded-full bg-control-fill-hover px-2 py-0.5 text-[10px] font-medium text-muted'}>
+                        ? 'inline-flex h-6 items-center rounded-full bg-accent-surface px-2.5 text-[12px] font-medium text-primary'
+                        : 'inline-flex h-6 items-center rounded-full bg-control-fill-hover px-2.5 text-[12px] font-medium text-muted'}>
                         {row.name === 'red' ? COPY.grayscale : COPY.retained}
                       </span>
                     ) : null}

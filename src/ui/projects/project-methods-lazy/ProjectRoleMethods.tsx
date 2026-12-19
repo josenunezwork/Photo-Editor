@@ -149,7 +149,7 @@ function SummaryChips({ full }: { full: string }) {
   return <p className="sr-only" data-run-summary="">{full}</p>;
 }
 /** Icon-only row action: the old label is its accessible name and tooltip. */
-const ICON_BUTTON = 'focus-ring inline-grid h-8 w-8 shrink-0 place-items-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+const ICON_BUTTON = 'btn btn-quiet focus-ring mo-press inline-grid h-8 w-8 shrink-0 place-items-center rounded bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 
 interface RoleRuntime {
   readonly library: typeof RoleMethodLibrary;
@@ -440,8 +440,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   const rowThumbPair = (photoId: string, pair = rowThumbs.get(photoId) as RowThumbs | undefined) => {
     const name = title(photoId);
     const cell = (src: string | null | undefined, label: string) => src
-      ? <img alt={label} className="h-10 w-10 shrink-0 rounded-sm object-contain" src={src} />
-      : <span role="img" aria-label={label} className="grid h-10 w-10 shrink-0 place-items-center rounded-sm bg-control-fill text-secondary"
+      ? <img alt={label} className="h-10 w-10 shrink-0 rounded-[4px] object-contain" src={src} />
+      : <span role="img" aria-label={label} className="grid h-10 w-10 shrink-0 place-items-center rounded-[4px] bg-control-fill text-secondary"
         aria-busy={!pair} title={pair ? COPY.noResult : undefined}>{pair ? NO_RESULT_TILE : ''}</span>;
     return <span className="flex gap-1">{cell(pair?.before, COPY.rowBefore(name))}{cell(pair?.after, COPY.rowAfter(name))}</span>;
   };

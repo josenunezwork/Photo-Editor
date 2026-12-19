@@ -50,8 +50,8 @@ function useElementSize(element: HTMLElement | null): Readonly<{ width: number; 
   return size;
 }
 
-const ITEM = 'focus-ring ask-focus-ring inline-flex h-[18px] items-center rounded-full px-1.5 hover:bg-hover aria-disabled:opacity-50';
-const ICON = 'focus-ring ask-focus-ring inline-flex h-[18px] w-[18px] items-center justify-center rounded-full text-secondary hover:bg-hover hover:text-primary aria-disabled:opacity-50 aria-pressed:bg-ask-muted aria-pressed:text-primary';
+const ITEM = 'btn btn-ghost focus-ring ask-focus-ring inline-flex h-[18px] items-center rounded-full px-1.5 transition-colors duration-150 ease-pro hover:bg-button-fill';
+const ICON = 'btn btn-ghost focus-ring ask-focus-ring inline-flex h-[18px] w-[18px] items-center justify-center rounded-full text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-ask-muted aria-pressed:text-primary';
 
 function SignGlyph({ sign }: { readonly sign: AskAreaBrushSign }) {
   return (

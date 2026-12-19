@@ -23,5 +23,5 @@ export function CollectionRepairActivity({ snapshot, activities, store }: Readon
   }, [activities, snapshot, store]);
   if (!active.length) return null;
   const names = labels && sameCollectionUiContext(labels.snapshot, snapshot) ? labels.names : {};
-  return <section aria-label={COPY.activity} className="grid gap-2"><h4 className="font-medium">{COPY.activity}</h4>{active.map(activity => <article key={activity.memberId} className="grid gap-1 rounded border border-border p-2"><h5 className="break-words">{names[activity.memberId] ?? COPY.photoInProgress}</h5><p role="status" className="text-secondary">{COPY.stages[activity.phase]}</p></article>)}</section>;
+  return <section aria-label={COPY.activity} className="grid gap-2"><h4 className="font-medium">{COPY.activity}</h4>{active.map(activity => <article key={activity.memberId} className="grid gap-1 rounded bg-panel-raised p-3"><h5 className="break-words">{names[activity.memberId] ?? COPY.photoInProgress}</h5><p role="status" className="text-secondary">{COPY.stages[activity.phase]}</p></article>)}</section>;
 }

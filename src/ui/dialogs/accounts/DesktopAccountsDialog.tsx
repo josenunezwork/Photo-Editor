@@ -150,7 +150,7 @@ export default DesktopAccountsDialog;
 function Section({ heading, id, glyph, children }: Readonly<{ heading: string; id: string; glyph?: ReactNode; children: ReactNode }>) {
   return <section aria-labelledby={id} className="grid gap-1.5" data-accounts-section={id}>
     <h3 id={id} className={clsx('flex items-center gap-1.5', DIALOG_SECTION_LABEL_CLASS)}>{glyph}{heading}</h3>
-    <div className="grid rounded-floating bg-control-fill px-3 ring-1 ring-inset ring-hairline">{children}</div>
+    <div className="grid rounded-floating bg-control-fill px-3">{children}</div>
   </section>;
 }
 
@@ -316,7 +316,7 @@ function CliRow({ cli, checking, actions, onCheck }: Readonly<{
       <span className="w-28 shrink-0 text-primary">{CLI_NAMES[cli.id]}</span>
       <Glyph icon={cliIcon} name={cliIconName} />
       <ShortStatus full={cliStatusLine(cli)} lead={cliShortStatus(cli) === cliStatusLine(cli) ? '' : `${COPY.installed} · `} shown={cliShortStatus(cli)} />
-      {cli.installed && cli.signedIn === 'no' ? <button type="button" className={clsx(BUTTON, 'inline-flex items-center gap-1.5 aria-disabled:cursor-wait aria-disabled:opacity-60')} aria-disabled={signingIn || undefined} aria-busy={signingIn || undefined}
+      {cli.installed && cli.signedIn === 'no' ? <button type="button" className={clsx(BUTTON, 'inline-flex items-center gap-1.5 aria-disabled:cursor-wait')} aria-disabled={signingIn || undefined} aria-busy={signingIn || undefined}
         onClick={event => void signIn(event)}>{signingIn ? <span data-accounts-icon="signing-in" aria-hidden="true" className="inline-flex shrink-0"><BusyMark size={14} /></span> : null}{COPY.signIn}</button> : null}
       {cli.installed && cli.signedIn === 'unknown' ? <button type="button" className={BUTTON} disabled={checking} onClick={() => void onCheck()}>
         {checking ? COPY.checking : COPY.checkAgain}</button> : null}
@@ -427,12 +427,12 @@ function PlannerNotice({ readiness, clis, canCheck, checking, actions, onCheck, 
   };
   const reason = readiness.kind === 'unconfirmed' ? readiness.reason : 'none';
   return <div role="status" data-planner-notice={reason}
-    className="grid gap-2 rounded-floating bg-warn-surface px-3 py-2.5 text-primary ring-1 ring-inset ring-warn-border">
+    className="grid gap-2 rounded-floating bg-warn-surface px-3 py-2.5 text-primary">
     <p className="flex items-start gap-1.5"><Glyph icon={CircleAlert} name="planner-unconfirmed" className="mt-0.5 text-[var(--warn)]" />
       <span className="min-w-0 flex-1">{line}</span></p>
     <div className="flex flex-wrap items-center gap-2">
       {reason === 'not-signed-in' && cli?.installed ? <button type="button"
-        className={clsx(BUTTON, 'aria-disabled:cursor-wait aria-disabled:opacity-60')} aria-disabled={signingIn || undefined} aria-busy={signingIn || undefined}
+        className={clsx(BUTTON, 'aria-disabled:cursor-wait')} aria-disabled={signingIn || undefined} aria-busy={signingIn || undefined}
         onClick={event => void signIn(event)}>{COPY.signIn}</button> : null}
       {reason === 'cant-tell' && canCheck ? <button type="button" className={BUTTON} disabled={checking} onClick={() => void onCheck()}>
         {checking ? COPY.checking : COPY.checkAgain}</button> : null}

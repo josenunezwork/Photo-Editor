@@ -11,7 +11,7 @@ export function CollectionLearningOption({ census, selected, disabled, opening, 
 }>) {
   const choices = collectionLearningChoices(census);
   if (!choices.length) return null;
-  return <section aria-label={COPY.title} className="grid gap-2 rounded border border-border p-2"><h4 className="font-medium">{COPY.title}</h4><p className="text-secondary">{COPY.meaning}</p>
+  return <section aria-label={COPY.title} className="grid gap-2 rounded bg-panel-raised p-3"><h4 className="font-medium">{COPY.title}</h4><p className="text-secondary">{COPY.meaning}</p>
     <div className="grid gap-1">{COPY.photo}<Select label={COPY.photo} className="min-h-11" disabled={disabled || opening} value={selected || NONE}
       options={[{ value: NONE, label: COPY.placeholder }, ...choices.map(entry => ({ value: entry.memberId, label: entry.name }))]}
       onChange={memberId => onSelect(memberId === NONE ? '' : memberId)} /></div>

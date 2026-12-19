@@ -9,8 +9,8 @@ import type { CatalogueLookResult } from './catalogueLookResults';
 
 const IMAGE = 'h-full w-full object-contain';
 const STAGE = 'aspect-square w-full overflow-hidden bg-app';
-const TILE_STOREFRONT = 'flex min-w-0 flex-col overflow-hidden rounded-floating bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)]';
-const TILE_COMPACT = 'flex w-[124px] shrink-0 flex-col overflow-hidden rounded bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)]';
+const TILE_STOREFRONT = 'flex min-w-0 flex-col overflow-hidden rounded-floating bg-control-fill';
+const TILE_COMPACT = 'flex w-[124px] shrink-0 flex-col overflow-hidden rounded bg-elevated';
 type Preview = { readonly thumbnail: string } | Blob | null;
 export type CataloguePreviewCache = Map<string, Preview>;
 

@@ -211,7 +211,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           <Tooltip content={cropActionStripCopy.applyHint} side="top">
             <button
               aria-label={cropActionStripCopy.apply}
-              className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
+              className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
               onClick={() => applyPreview(true)}
               type="button"
             >
@@ -221,7 +221,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           <Tooltip content={cropActionStripCopy.cancelHint} side="top">
             <button
               aria-label={cropActionStripCopy.cancel}
-              className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
+              className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
               onClick={cancelPreview}
               type="button"
             >
@@ -240,7 +240,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
         </div>
         <Tooltip content={cropActionStripCopy.autoHint} side="top">
           {/* aria-disabled, not disabled: a disabled button never opens its tooltip. */}
-          <button aria-disabled={analysing || undefined} className="btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-2 py-1 font-medium text-primary hover:bg-button-fill-hover" onClick={() => {
+          <button aria-disabled={analysing || undefined} className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover" onClick={() => {
             if (!onAuto || analysing) return;
             setAnalysing(true);
             const run = ++autoRunRef.current;
@@ -248,7 +248,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
             void onAuto().then(result => report(result === null ? '' : result ? cropActionStripCopy.autoProposed : cropActionStripCopy.autoNone)).catch(() => report(cropActionStripCopy.autoFailed)).finally(() => setAnalysing(false));
           }} type="button">{cropActionStripCopy.auto}</button>
         </Tooltip>
-        <button aria-pressed={drawing} className="focus-ring rounded border border-border px-2 py-1" onClick={() => { clearAutoMessage(); onDrawHorizon?.(); }} type="button">{cropActionStripCopy.draw}</button>
+        <button aria-pressed={drawing} className={`focus-ring inline-flex h-7 items-center rounded px-3 text-[12px] font-medium transition-colors duration-150 ease-pro ${drawing ? 'bg-accent-surface-strong text-primary' : 'text-secondary hover:bg-button-fill hover:text-primary'}`} onClick={() => { clearAutoMessage(); onDrawHorizon?.(); }} type="button">{cropActionStripCopy.draw}</button>
         <Checkbox checked={constrain} label={cropActionStripCopy.constrain} onChange={event => onConstrainChange?.(event.target.checked)} rowClassName="min-h-6" />
       </div> : null}
       {/* Reserve prompt space so entering and finishing horizon mode leaves the photo under the pointer. */}

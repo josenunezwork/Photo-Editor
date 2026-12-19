@@ -64,14 +64,14 @@ export function ExportPresetPanel({ picker, candidate, selectedPreset, retainedR
       </div> : null}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1">
         {/* No form owner: composition cannot implicitly submit an export. */}
-        <input ref={nameInputRef} aria-label={COPY.presetName} className="focus-ring h-8 min-w-0 rounded bg-elevated px-2.5 text-[12px] text-primary placeholder:text-muted [@media(pointer:coarse)]:h-11"
+        <input ref={nameInputRef} aria-label={COPY.presetName} className="focus-ring h-8 min-w-0 rounded bg-elevated px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted [@media(pointer:coarse)]:h-11"
           form="" maxLength={40} onChange={(event) => actions.name(event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
             if (event.key === 'Enter') { event.preventDefault(); actions.save(); }
           }} placeholder={COPY.presetPlaceholder} value={name} />
         <button aria-describedby="export-preset-details" aria-label={saveRefusal ? exportActionLabel(COPY.save, saveRefusal) : undefined}
-          className="focus-ring inline-flex h-8 items-center gap-1 rounded bg-control-fill-hover px-2.5 text-[12px] font-medium text-primary hover:bg-control-fill disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-11"
+          className="btn btn-quiet focus-ring mo-press inline-flex h-8 items-center gap-1 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
           disabled={saveRefusal !== null} onClick={actions.save} title={saveRefusal ?? COPY.presetExclusions} type="button"><Save aria-hidden="true" className="h-3.5 w-3.5" />{COPY.save}</button>
       </div>
       {/* What a preset stores is longer than one sentence, so it describes Save rather than standing beside it. */}

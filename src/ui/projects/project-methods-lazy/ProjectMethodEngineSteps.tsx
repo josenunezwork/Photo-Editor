@@ -123,7 +123,7 @@ function Segment({ state, still, pips = 0, over = false }: Readonly<{ state: Pro
   </span>;
 }
 
-const STOP_BUTTON = 'btn btn-quiet focus-ring group inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium leading-4 text-primary mo-press ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11';
+const STOP_BUTTON = 'btn btn-quiet focus-ring group inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium leading-4 text-primary mo-press transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11';
 
 /**
  * Stop for the card's header row, while writing can be stopped. It wears Ask's Stop drawing (the shared ring with the
@@ -190,7 +190,7 @@ export function ProjectMethodEngineSteps({ activity, call, failed, done, ready =
 export function ProjectMethodSampleSkeletons({ titles }: Readonly<{ titles: readonly string[] }>) {
   return <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5" data-project-engine-sample-skeletons="true">
     {titles.map((title, index) => <li className="grid min-w-0 gap-1 text-[11px] text-primary" key={`${String(index)}-${title}`}>
-      <span className="relative block aspect-square w-full overflow-hidden rounded bg-input"><SkeletonSheen index={index} /></span>
+      <span className="relative block aspect-square w-full overflow-hidden rounded bg-control-fill"><SkeletonSheen index={index} /></span>
       <span className="truncate" title={title}>{title}</span>
     </li>)}
   </ul>;

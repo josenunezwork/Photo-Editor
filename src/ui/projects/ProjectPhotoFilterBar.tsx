@@ -41,9 +41,9 @@ const CAPTURE_OPTIONS = [
   { value: 'any', label: COPY.anyCapture }, { value: 'known', label: COPY.knownCapture },
   { value: 'unknown', label: COPY.unknownCapture },
 ];
-const FIELD_CLASS = 'focus-ring h-8 min-w-0 w-full rounded border border-border bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
-/** The search field in the grid toolbar: a quiet visible field, so its left edge can be seen to line up with Back and the photos. */
-const SEARCH_CLASS = 'focus-ring h-7 w-full min-w-0 rounded border border-control bg-input pl-8 pr-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-hover focus:bg-hover [@media(pointer:coarse)]:min-h-11';
+const FIELD_CLASS = 'control-field focus-ring h-7 min-w-0 w-full rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
+/** The search field in the grid toolbar: the same quiet filled well as SearchInput, lined up with Back and the photos. */
+const SEARCH_CLASS = 'control-field focus-ring h-7 w-full min-w-0 rounded bg-control-fill pl-8 pr-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
 
 interface ProjectPhotoFilterBarProps {
   query: ProjectPhotoQuery;
@@ -143,7 +143,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
         </div>
         <div hidden={!advanced} id={advancedId}>
           {/* Remount only on explicit clearing so native date segments with an empty value cannot retain a partial entry. */}
-          <div aria-label={COPY.group} className="mt-2 rounded border border-border bg-input p-2.5" key={resetVersion} role="group">
+          <div aria-label={COPY.group} className="mt-2 rounded-panel bg-panel p-3" key={resetVersion} role="group">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
               <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.flag}</span>
                 <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.flag} options={FLAG_OPTIONS}

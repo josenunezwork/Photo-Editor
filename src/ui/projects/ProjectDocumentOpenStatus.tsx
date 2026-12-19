@@ -27,7 +27,7 @@ export function ProjectDocumentOpenStatus({ status, busy, onRetry, onDismiss }: 
   return (
     <div
       aria-live="polite"
-      className={`mt-2 flex flex-wrap items-center gap-2 rounded border px-3 py-2 text-[12px] text-primary ${phase === 'refused' ? 'border-danger bg-danger-surface' : 'border-border bg-panel'}`}
+      className={`mt-2 flex flex-wrap items-center gap-2 rounded-floating px-3 py-2 text-[12px] text-primary ${phase === 'refused' ? 'border border-danger bg-danger-surface' : 'bg-panel'}`}
       data-project-document-open-status={phase ?? undefined}
       role="status"
     >

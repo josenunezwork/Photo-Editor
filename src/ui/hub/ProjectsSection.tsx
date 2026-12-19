@@ -1312,7 +1312,7 @@ export function ProjectsSection() {
           <div className="flex items-center gap-1 text-[12px] text-secondary" data-project-sort={sortOrder}>
             <span aria-hidden="true">{PROJECTS_SECTION_COPY.sortLabel}</span>
             <Select
-              className="w-32 border-transparent bg-transparent"
+              className="w-32"
               label="Sort projects"
               onChange={(value) => setChosenSortOrder(value as ProjectSortOrder)}
               options={PROJECT_SORT_OPTIONS}
@@ -1322,7 +1322,7 @@ export function ProjectsSection() {
           <BrandKitsButton />
           <button
             aria-busy={creation.pending}
-            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-[var(--control-fill)] px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[var(--control-hover)] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
+            className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
             data-project-create="true"
             disabled={creation.busy}
             onClick={event => creation.begin(event.currentTarget)}
@@ -1396,7 +1396,7 @@ export function ProjectsSection() {
           ) : null}
           <p className={landingInView.phase === 'adding' ? 'sr-only' : 'min-w-0 flex-1 text-primary'} role="status">{dropLandingStatus(landingInView)}</p>
           {landingInView.phase === 'adding' || landingInView.phase === 'stopping' ? (
-            <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+            <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:no-underline [@media(pointer:coarse)]:min-h-11"
               disabled={landingInView.phase === 'stopping'} onClick={landingInView.stop} type="button">{START_SECTION_COPY.dropProjectStop}</button>
           ) : null}
           {landingInView.projectId === null && queuedDrops > 0 ? (
@@ -1440,7 +1440,7 @@ export function ProjectsSection() {
               explanation by keyboard. `group` is a role that may carry a name. */}
           <div
             aria-labelledby={LOAD_ERROR_TITLE_ID}
-            className="max-w-sm rounded border border-border bg-panel-raised p-5 text-center"
+            className="max-w-sm rounded-panel bg-panel-raised p-5 text-center"
             role="group"
             tabIndex={canRetryLoad ? undefined : 0}
           >
@@ -1452,7 +1452,7 @@ export function ProjectsSection() {
             </p>
             {canRetryLoad ? (
               <button
-                className="focus-ring mt-4 inline-flex h-8 items-center rounded bg-[var(--control-fill)] px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[var(--control-hover)]"
+                className="btn btn-quiet focus-ring mo-press mt-4 inline-flex h-8 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                 data-projects-retry="true"
                 onClick={() => void hydrateLibrary()}
                 type="button"
@@ -1512,10 +1512,10 @@ export function ProjectsSection() {
                       <button
                         aria-pressed={active}
                         className={
-                          'focus-ring inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 ' +
+                          'focus-ring inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 ' +
                           (active
-                            ? 'border-accent-muted bg-accent-muted text-primary'
-                            : 'border-border bg-[var(--control-fill)] text-secondary hover:bg-hover hover:text-primary')
+                            ? 'bg-accent-surface text-primary'
+                            : 'bg-transparent text-secondary hover:bg-hover hover:text-primary')
                         }
                         data-project-status-chip={kind}
                         key={kind}
@@ -1551,10 +1551,10 @@ export function ProjectsSection() {
                     aria-label="Show all project colors"
                     aria-pressed={!colorFilterActive}
                     className={
-                      'focus-ring h-6 rounded border px-1.5 text-[11px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 ' +
+                      'focus-ring h-6 rounded-full px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 ' +
                       (colorFilterActive
-                        ? 'border-border text-muted hover:bg-hover hover:text-primary'
-                        : 'border-accent-muted bg-accent-muted text-primary')
+                        ? 'text-secondary hover:bg-hover hover:text-primary'
+                        : 'bg-accent-surface text-primary')
                     }
                     data-project-color-all="true"
                     onClick={() => setColorFilter(new Set())}
@@ -1579,8 +1579,8 @@ export function ProjectsSection() {
                         <span
                           aria-hidden="true"
                           className={
-                            'h-4 w-4 rounded-full border ' +
-                            (active ? 'border-primary ring-2 ring-accent' : 'border-border')
+                            'h-4 w-4 rounded-full ' +
+                            (active ? 'ring-2 ring-accent ring-offset-1 ring-offset-app' : 'ring-1 ring-inset ring-hairline')
                           }
                           style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }}
                         />
@@ -1648,7 +1648,7 @@ export function ProjectsSection() {
                   ))}
                 </div>
               ) : projects.length > 0 ? (
-                <div className="rounded border border-border bg-panel-raised p-4 text-[12px] text-secondary" data-project-filter-empty="true">
+                <div className="rounded-panel bg-panel-raised p-4 text-[12px] text-secondary" data-project-filter-empty="true">
                   <p>{colorFilterActive || statusFilterActive
                     ? PROJECTS_SECTION_COPY.filteredEmpty(
                       usedColorTags.filter((tag) => colorFilter.has(tag)),
@@ -1656,7 +1656,7 @@ export function ProjectsSection() {
                     )
                     : 'No projects match the current filters.'}</p>
                   <button
-                    className="focus-ring mt-3 inline-flex h-8 items-center rounded bg-[var(--control-fill)] px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+                    className="btn btn-quiet focus-ring mo-press mt-3 inline-flex h-8 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                     data-project-filter-reset="true"
                     onClick={(event) => { claimFilterFocus(event.currentTarget); clearAllFilters(); }}
                     type="button"

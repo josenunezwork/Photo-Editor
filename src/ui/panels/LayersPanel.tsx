@@ -2398,7 +2398,7 @@ export function LayersPanel() {
             // 102x15 on a fine pointer before `h-6` (round 7, G14): see the
             // stack-status group above for why the `h-7 items-center` row alone
             // does not give either control a target height.
-            'focus-ring inline-flex h-6 min-w-0 flex-1 items-center gap-1 rounded px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40',
+            'focus-ring inline-flex h-6 min-w-0 flex-1 items-center gap-1 rounded px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-default disabled:text-muted',
             activeFacetFilterCount > 0 && 'bg-accent-surface text-primary',
           )}
           disabled={!document}
@@ -2430,7 +2430,7 @@ export function LayersPanel() {
         >
           <span className="min-w-0 leading-4">{filteredViewNotice.message}</span>
           <button
-            className="btn btn-quiet focus-ring mo-press min-h-8 [@media(pointer:coarse)]:min-h-11 shrink-0 rounded px-2 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+            className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 shrink-0 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             onClick={clearLayerFilters}
             type="button"
           >
@@ -2747,7 +2747,7 @@ export function LayersPanel() {
 
       {showSelectionMaskAction ? (
         <button
-          className="btn btn-quiet focus-ring mo-press min-h-8 [@media(pointer:coarse)]:min-h-11 self-start rounded px-2 text-[11px] font-medium bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+          className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 self-start rounded px-2.5 text-[12px] font-medium bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           onClick={() => {
             const state = useEditorStore.getState();
             if (state.document !== document || !activeLayer || state.activeLayerId !== activeLayer.id) return;
@@ -2809,12 +2809,12 @@ export function LayersPanel() {
             <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
             <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
             {emptyState.kind === 'no-document' && actions ? <button type="button"
-              className="btn btn-solid focus-ring mo-press mt-3 h-7 rounded bg-action px-3 text-[11px] font-medium text-on-action hover:bg-action-hover"
+              className="btn btn-solid focus-ring mo-press mt-3 h-7 rounded bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover"
               onClick={() => void actions.openFilePicker()}>{FIRST_RUN_EMPTY_COPY.openPhoto}</button> : null}
             {emptyState.kind === 'create-stack' ? (
               <div className="mt-3 flex flex-wrap justify-center gap-1.5">
                 <button
-                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                   onClick={() => addFromEmptyStack(() => addLayer())}
                   type="button"
                 >
@@ -2822,7 +2822,7 @@ export function LayersPanel() {
                   Add layer
                 </button>
                 <button
-                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                   onClick={() => addFromEmptyStack(() => addGroup())}
                   type="button"
                 >
@@ -2833,7 +2833,7 @@ export function LayersPanel() {
             ) : null}
             {emptyState.kind === 'clear-filters' ? (
               <button
-                className="btn btn-quiet focus-ring mo-press mt-3 min-h-8 [@media(pointer:coarse)]:min-h-11 rounded px-2 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                className="btn btn-quiet focus-ring mo-press mt-3 min-h-7 [@media(pointer:coarse)]:min-h-11 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                 onClick={clearLayerFilters}
                 type="button"
               >
@@ -3708,7 +3708,7 @@ function LayerWorkflowLauncher({ disabled, icon: Icon, label, launcherRef, onOpe
     <Tooltip content={tooltip}>
       <button
         aria-disabled={disabled || undefined}
-        className="focus-ring flex min-h-8 w-full items-center gap-2 rounded bg-control-fill px-2.5 py-1.5 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] aria-disabled:cursor-not-allowed aria-disabled:opacity-45 aria-disabled:hover:bg-control-fill aria-disabled:active:scale-100 [@media(pointer:coarse)]:min-h-11"
+        className="btn btn-quiet focus-ring mo-press flex min-h-8 w-full items-center justify-start gap-2 rounded bg-button-fill px-2.5 py-1.5 text-left text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
         onClick={() => { if (!disabled) onOpen(); }}
         ref={launcherRef}
         type="button"
@@ -3739,7 +3739,7 @@ function LayerWorkflowFallback({ bindContent, closeLabel, loadFailed, message, o
         aria-hidden="true"
         className={clsx(
           'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
-          loadFailed ? 'bg-warn-surface text-warn' : 'bg-accent-surface text-accent',
+          loadFailed ? 'bg-warn-surface text-warn' : 'bg-accent-surface text-primary',
         )}
       >
         {loadFailed

@@ -267,12 +267,12 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
                       <label
                         className={
                           'relative flex items-start gap-3 rounded-floating p-3 text-[12px] text-primary ' +
-                          'transition-[background-color,box-shadow] duration-[var(--motion-fast)] ease-pro ' +
+                          'transition-colors duration-[var(--motion-fast)] ease-pro ' +
                           'has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ' +
-                          (choice.eligible ? 'cursor-pointer ' : 'cursor-not-allowed ') +
+                          (choice.eligible ? 'cursor-pointer ' : 'cursor-default ') +
                           (selected
-                            ? 'bg-accent-surface [&:not(:focus-visible)]:shadow-[inset_0_0_0_1.5px_var(--accent)]'
-                            : 'bg-control-fill [&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--hairline)]' +
+                            ? 'bg-accent-surface-strong'
+                            : 'bg-control-fill' +
                               (choice.eligible ? ' hover:bg-control-fill-hover' : ''))
                         }
                         data-collection-destination={choice.id}
@@ -305,7 +305,7 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
                               ? 'bg-action text-on-action'
                               : choice.eligible
                                 ? 'bg-control-fill-hover text-secondary'
-                                : 'bg-control-fill-hover text-muted opacity-60')
+                                : 'bg-control-fill text-muted')
                           }
                         >
                           {choice.eligible ? (
@@ -316,12 +316,12 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
                         </span>
                         <span className="min-w-0 flex-1 space-y-0.5 [overflow-wrap:anywhere]">
                           <span
-                            className={`block text-[13px] font-medium leading-5 ${choice.eligible ? 'text-primary' : 'opacity-60'}`}
+                            className={`block text-[13px] font-medium leading-5 ${choice.eligible ? 'text-primary' : 'text-muted'}`}
                           >
                             {choice.name}
                           </span>
                           <span
-                            className={`block tabular-nums text-[12px] text-secondary ${choice.eligible ? '' : 'opacity-60'}`}
+                            className={`block tabular-nums text-[12px] ${choice.eligible ? 'text-secondary' : 'text-muted'}`}
                           >
                             {selected
                               ? `${COPY.documents(choice.count)} → ${COPY.documents(projectedTotal)} · ${COPY.local}`

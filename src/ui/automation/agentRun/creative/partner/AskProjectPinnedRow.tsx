@@ -3,8 +3,8 @@ import { ASK_MENU_ROW_CLASS } from './askCopy';
 import type { AskProjectPinnedRowModel } from './askProjectPinnedRowModel';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 
-/** Bordered like a control so it reads as the way back, not as a turn; one line at full width, wrapping, never clipped. */
-const PINNED_ROW_CLASS = 'focus-ring mb-2 flex min-h-7 w-full items-start justify-start gap-1.5 rounded border border-border bg-panel px-2 py-1 text-left text-[12px] leading-5 text-primary mo-press ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
+/** Raised fill so it reads as the way back, not as a turn; one line at full width, wrapping, never clipped. */
+const PINNED_ROW_CLASS = 'focus-ring mb-2 flex min-h-7 w-full items-start justify-start gap-1.5 rounded bg-panel-raised px-2 py-1 text-left text-[12px] leading-5 text-primary transition-colors duration-150 mo-press ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
 
 /**
  * The project, pinned above a project photo's own turns: name, look words and what is left. The click goes back to the

@@ -350,7 +350,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
               </p>
               <div className="min-h-0 overflow-y-auto px-2 pb-2">
                 {[...history].reverse().map((notification) => (
-                  <div className="flex items-start gap-2 rounded-floating px-2 py-2 hover:bg-control-fill" key={notification.id}>
+                  <div className="flex items-start gap-2 rounded-floating px-2 py-2 transition-colors duration-150 ease-pro hover:bg-control-fill" key={notification.id}>
                     {toneIcon(notification.tone)}
                     <div className="min-w-0 flex-1">
                       <div className="break-words text-[12px] leading-4 text-primary">{notification.message}</div>
@@ -372,7 +372,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                     {notification.action && ((notification.ending.kind !== 'condition' && !notification.undoCommand) || active.some((item) => item.id === notification.id))
                       && (notification.subject.kind === 'application' || notification.subject.documentId === activeDocumentId) ? (
                       <button
-                        className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded bg-button-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+                        className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                         onClick={() => notification.action?.run()}
                         type="button"
                       >
@@ -416,7 +416,7 @@ function NotificationToast({ notification, onDismiss }: { notification: EditorNo
       {notification.count !== undefined && notification.count > 1 ? <span className="shrink-0 text-[11px]"><span aria-hidden="true">×{notification.count}</span><span className="sr-only">{NOTIFICATION_CENTER_COPY.repeated(notification.count)}</span></span> : null}
       {notification.action ? (
         <button
-          className="btn btn-quiet focus-ring mo-press pointer-events-auto min-h-8 shrink-0 rounded bg-button-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+          className="btn btn-quiet focus-ring mo-press pointer-events-auto min-h-8 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
           onClick={() => {
             onDismiss(notification.id);
             notification.action?.run();

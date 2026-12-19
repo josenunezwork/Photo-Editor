@@ -266,7 +266,7 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
               // Stays mounted while loading so the pressed button keeps focus.
               <button
                 aria-disabled={discovery.status === 'loading' ? true : undefined}
-                className="focus-ring inline-flex h-7 shrink-0 items-center justify-center rounded bg-elevated px-2.5 text-[12px] font-medium text-primary [box-shadow:0_1px_2px_rgba(0,0,0,0.16),0_0_0_1px_var(--hairline)] transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-hover active:scale-[.98] aria-disabled:cursor-wait aria-disabled:opacity-60 aria-disabled:hover:bg-elevated aria-disabled:active:scale-100"
+                className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                 onClick={() => void loadLocalFonts()}
                 ref={loadButtonRef}
                 type="button"

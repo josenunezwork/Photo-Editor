@@ -341,7 +341,7 @@ function focusIsVisible(element: HTMLElement): boolean {
   try { return element.matches(':focus-visible'); } catch { return false; }
 }
 
-const STEP_BUTTON_CLASS = 'focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-panel text-[14px] leading-none text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
+const STEP_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-transparent bg-button-fill text-[14px] leading-none text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
 
 export function AskSquareCropChoice({ choice, disabled, onChoose }: Readonly<{
   choice: SquareCropChoiceV1;

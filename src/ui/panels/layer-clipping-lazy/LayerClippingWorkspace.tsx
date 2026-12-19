@@ -106,11 +106,11 @@ export function LayerClippingWorkspace({ review, documentName, documentNameShort
           <p className="text-[12px] leading-5 text-secondary">{COPY.description}</p>
           <fieldset className="min-w-0 space-y-2" disabled={!enabled}>
             <legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.choose}</legend>
-            <div className="flex max-h-44 flex-col gap-0.5 overflow-y-auto rounded-floating bg-control-fill p-1 shadow-[inset_0_0_0_1px_var(--hairline)]">
+            <div className="flex max-h-44 flex-col gap-0.5 overflow-y-auto rounded-floating bg-control-fill p-1">
               {review.rows.filter((row) => row.selectable).map((row) => {
                 const selected = row.id === review.targetId;
                 return <ChoiceControl checked={selected}
-                  className={'focus-ring-within !flex w-full rounded px-2 transition-colors duration-150 ease-pro ' + (selected ? 'bg-accent-surface shadow-[inset_0_0_0_1px_var(--accent)]' : 'hover:bg-control-fill-hover')} form="" key={row.id}
+                  className={'focus-ring-within !flex w-full rounded px-2 transition-colors duration-150 ease-pro ' + (selected ? 'bg-accent-surface' : 'hover:bg-control-fill-hover')} form="" key={row.id}
                   label={<span className="block min-w-0 break-words text-[13px] font-medium text-primary">{row.path}
                     <span className="block text-[11px] font-normal text-secondary" title={COPY.identity(row.id)}>{COPY.position(row.ordinal)}</span>
                     {row.locked ? <span className="block text-[11px] font-normal text-secondary">{COPY.locked}</span> : null}

@@ -26,14 +26,14 @@ export function ExtractedPaletteLauncher({ workflow, onOutcome }: {
       </p>
       {Surface && snapshot?.review ? <Surface editable={snapshot.phase === 'ready'} onSelection={controller.select} review={snapshot.review} /> : null}
       <div className={DIALOG_FOOTER_CLASS + ' mt-4 flex-wrap items-center'}>
-        {snapshot?.review ? <button aria-disabled={!canRecalculate || undefined} className={DIALOG_CANCEL_BUTTON_CLASS + ' mr-auto aria-disabled:cursor-not-allowed aria-disabled:opacity-40'}
+        {snapshot?.review ? <button aria-disabled={!canRecalculate || undefined} className={DIALOG_CANCEL_BUTTON_CLASS + ' mr-auto'}
           onClick={() => { if (canRecalculate) controller.recalculate(); }} type="button">{COPY.recalculate}</button> : null}
         <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={controller.close} ref={cancelRef} type="button">
           {snapshot?.phase === 'settled' ? COPY.close : COPY.cancel}
         </button>
         {snapshot?.review ? <>
           <button aria-disabled={!canAdd || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS
-            + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100'}
+            + ' aria-disabled:hover:ring-0'}
             onClick={() => { if (canAdd) { const outcome = controller.apply(); if (outcome) onOutcome(outcome); } }} type="button">{COPY.add}</button>
         </> : null}
       </div>

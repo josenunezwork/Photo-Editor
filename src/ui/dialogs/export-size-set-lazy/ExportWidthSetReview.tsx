@@ -21,7 +21,7 @@ type WidthSetReview = { phase: 'reviewed'; plan: ExportWidthSetPlan }
 
 const CHECK_BUTTON_CLASS = `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
 
-const TEXTAREA_CLASS = 'focus-ring min-h-14 w-full resize-y rounded-floating border-0 bg-control-fill px-3 py-2 font-mono text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:opacity-40';
+const TEXTAREA_CLASS = 'focus-ring min-h-14 w-full resize-y rounded-floating border-0 bg-control-fill px-3 py-2 font-mono text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)]';
 
 /** Detached text and native metadata stay inert until one reviewed replacement gesture. */
 export function ExportWidthSetReview({ context, expected, getCurrent, onApply, onReturn }: ExportWidthSetReviewProps) {
@@ -190,7 +190,7 @@ export function ExportWidthSetReview({ context, expected, getCurrent, onApply, o
               </div>
             ) : null}
             <DialogDetails summary={exportWidthSetChangesSummary(plan.before.length, plan.rows.length)}>
-              <div className="overflow-hidden rounded-floating bg-control-fill ring-1 ring-inset ring-hairline">
+              <div className="overflow-hidden rounded-floating bg-control-fill">
                 <table className="w-full border-collapse text-left text-[11px] leading-4">
                   <thead>
                     <tr className="border-b border-hairline text-muted">
