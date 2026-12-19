@@ -1,4 +1,4 @@
-# ADR draft — An Ask set belongs to the project on screen, and closes only when the person is in another project
+# ADR 0310 — An Ask set belongs to the project on screen, and closes only when the person is in another project
 
 Status: draft (lane mb-g2-cells, 2026-12-18). Decided by the owner, who approved replacing the set scope rule Ask
 shipped with the place rule below, and approved that how a set was started stops mattering. Builds on

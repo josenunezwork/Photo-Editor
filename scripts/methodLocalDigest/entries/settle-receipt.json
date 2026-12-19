@@ -1,26 +1,27 @@
 {
-  "base": "682a5c12d49ee8c148d87e56c63f94a7c8cddbde481ffdd92ac535b14ec2b27e",
-  "accepted": "80dce96ef994e79d4aabc6619bf7d04b7854478019e86d74c3331aac92f00061",
+  "base": "80dce96ef994e79d4aabc6619bf7d04b7854478019e86d74c3331aac92f00061",
+  "accepted": "19bbf9d1acf3f556bdcb88460ee9119578da08440fb7a199b24d8123fe9f8a85",
   "declarations": [
     {
-      "lane": "mb-found-f1b",
-      "files": [
-        "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
-        "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "A move. The worker's per-photo prepare step now lives in projectMethodPhotoPrepare.ts as prepareProjectMethodPhoto, and the worker passes its request proxies, snapshot cache, plan cache and model port in as services; the statements run in the same order with the same arguments, and the job configuration is still read at the same three points. Replies now go through the scope captured when the worker module loads, which is self in every worker. No rule, threshold, read, pack, check or compression changed. projectMethodBatch.worker.real.test.ts and projectMethodRunPath.parity.test.ts pass unchanged against the real worker module, with the same records, payload digests, compressed rows, holds and notes, and an unchanged DRIVER_DIFFERENCES list; projectMethodPhotoPrepare.test.ts drives the moved procedure with direct services."
-    },
-    {
-      "lane": "mb-found-f1c",
+      "lane": "mb-g1-driver",
       "files": [
         "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
-        "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
-        "src/lib/automation/project/jobs/projectMethodRunCommit.ts",
+        "src/lib/automation/project/jobs/projectMethodExecutor.ts",
+        "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
         "src/lib/automation/project/jobs/projectMethodRunDriver.ts"
       ],
       "kind": "equivalent",
-      "reason": "A move. The worker path's stored-write rules (stage, skip, mark-error write and tail, storage pause, uncertain, consecutive-failure rule, control handling) moved from projectMethodApplyParallel.ts into projectMethodRunCommit.ts with the same statements in the same order; projectMethodRunDriver.ts declares an interface only; runOrderedProjectMethodWindow gains a lookAhead option whose default (workers) keeps today's window of 2 x workers. No photo is prepared differently and no output, record or hold can change: the real-worker test (projectMethodBatch.worker.real.test.ts) and the serial-versus-worker parity test (projectMethodRunPath.parity.test.ts, stored candidates hashed plane by plane, its difference list unedited) pass unchanged, as do the existing projectMethodApplyParallel.*, projectMethodBatchPool.* and projectMethodStorageLimit tests."
+      "reason": "The worker path every browser takes is unchanged: same messages, same per-photo procedure (its changes are two optional host services a worker never sets: a subject port, and waits between compression slices, which change scheduling, not bytes), same commit rules; projectMethodBatch.worker.real.test.ts passes unchanged. A host without Worker or OffscreenCanvas now runs that same procedure and committer on its own thread instead of the deleted serial loop, so its output moves onto the worker path's proven output (README: a non-default driver converging on the default path is equivalent). projectMethodRunPath.parity.test.ts proves it for all 12 scenarios, review drafts included: every item row, every decoded candidate and every compressed candidate row as IndexedDB holds it are equal between the two drivers, plane by plane; the remaining driver differences touch only port call counts."
+    },
+    {
+      "lane": "mb-g1-notes",
+      "files": [
+        "src/lib/automation/project/jobs/projectMethodExecutor.ts",
+        "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
+        "src/lib/automation/project/jobs/projectMethodRunCommit.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Shadow notes only. A run that pauses or is cancelled now waits (bounded, as a finished run already did) for its queued notes before it writes the pause or cancel, and a linked file whose bytes changed returns its hold context beside the same stale-source skip it returned before. Notes are written to the context shadow and never reach a status, receipt, candidate or hold; the pause and cancel writes themselves and every stored row and skip reason are unchanged (projectMethodExecutor.notesOnStop.test.ts on both drivers; the parity test compares every item row and stored candidate between drivers; the real-worker, run-commit and executor tests pass unchanged)."
     }
   ],
   "legacyIdentity": []

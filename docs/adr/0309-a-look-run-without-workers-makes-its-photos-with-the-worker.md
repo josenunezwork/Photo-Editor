@@ -1,4 +1,4 @@
-# ADR draft — A look run without workers makes its photos with the worker's own procedure and rules
+# ADR 0309 — A look run without workers makes its photos with the worker's own procedure and rules
 
 Status: draft (lane mb-g1-driver, 2026-12-18). The owner approved the three changes to what such a run stores
 (review drafts, no claimed photo, the retry and its label); the lane decided the rest under the owner's delegation
