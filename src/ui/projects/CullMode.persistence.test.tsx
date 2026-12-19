@@ -660,9 +660,9 @@ describe('CullMode persistence', () => {
   it.each([
     ['something else closes Cull', () => useLibraryStore.setState({ cullRequest: null })],
     ['the project is gone', () => useLibraryStore.setState({ cullRequest: null, projects: [] })],
-  ])('says how many waiting marks were not saved when %s', async (_name, interrupt) => {
+  ])('still saves every waiting mark when %s', async (_name, interrupt) => {
     const first = deferred<ProjectMutationResult>();
-    const setDocumentRating = vi.fn(() => first.promise);
+    const setDocumentRating = vi.fn((..._write: unknown[]) => first.promise);
     const showToast = vi.fn();
     canvasActions.current = { showToast };
     const view = open(setDocumentRating, undefined, ['first', 'second', 'third', 'fourth'].map(documentRef));
@@ -670,8 +670,9 @@ describe('CullMode persistence', () => {
     act(interrupt);
     if (useLibraryStore.getState().cullRequest === null) view.unmount();
     await act(async () => first.resolve(changed()));
-    expect(showToast.mock.calls).toEqual([[cullPersistenceWaitingLost(2), 'error']]);
-    expect(setDocumentRating).toHaveBeenCalledOnce();
+    await waitFor(() => expect(setDocumentRating).toHaveBeenCalledTimes(3));
+    expect(setDocumentRating.mock.calls.map(([, id, value]) => [id, value])).toEqual([['first', 5], ['second', 4], ['fourth', 3]]);
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -734,7 +735,7 @@ describe('CullMode persistence', () => {
     expect(setDocumentRating.mock.calls.map(([, id, value]) => [id, value])).toEqual([['first', 1], ['second', 2], ['fourth', 3]]);
   });
 
-  it('does not count presses made after the last photo as marks that were not saved', async () => {
+  it('reports no marks as lost when something else closes Cull while they are still saving', async () => {
     const showToast = vi.fn();
     canvasActions.current = { showToast };
     const view = open(vi.fn(() => new Promise<ProjectMutationResult>(() => undefined)));
@@ -742,17 +743,23 @@ describe('CullMode persistence', () => {
     expect(screen.getByText(cullPersistenceCloseNowDrops(1))).toBeTruthy();
     act(() => useLibraryStore.setState({ cullRequest: null }));
     view.unmount();
-    expect(showToast.mock.calls).toEqual([[cullPersistenceWaitingLost(1), 'error']]);
+    expect(showToast).not.toHaveBeenCalled();
   });
 
-  it('names the failed photo and counts the waiting marks when something else closes Cull on a failed save', async () => {
+  it('names the failed photo and still tries the waiting marks when something else closes Cull on a failed save', async () => {
     const showToast = vi.fn();
     canvasActions.current = { showToast };
-    const view = open(vi.fn(async () => { throw new Error('offline'); }), undefined, ['first', 'second', 'third'].map(documentRef));
+    const setDocumentRating = vi.fn(async (..._write: unknown[]): Promise<ProjectMutationResult> => { throw new Error('offline'); });
+    const view = open(setDocumentRating, undefined, ['first', 'second', 'third'].map(documentRef));
     await act(async () => { for (const key of ['5', '4']) fireEvent.keyDown(window, { key }); });
     act(() => useLibraryStore.setState({ cullRequest: null }));
     view.unmount();
-    expect(showToast.mock.calls).toEqual([[`Could not save the rating for “First photo”. ${cullPersistenceWaitingLost(1)}`, 'error']]);
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(2));
+    expect(showToast.mock.calls).toEqual([
+      ['Could not save the rating for “First photo”.', 'error'],
+      ['Could not save the rating for “Second photo”.', 'error'],
+    ]);
+    expect(setDocumentRating.mock.calls.map(([, id, value]) => [id, value])).toEqual([['first', 5], ['second', 4]]);
   });
 
   it('stays silent about waiting marks after Close Now, which already said it leaves them', async () => {

@@ -9,7 +9,7 @@ import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
 import type { ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore, type CullExitAction, type CullRequest } from '@/state/libraryStore';
-import { retireProjectChange } from '@/state/projectChangeOrder';
+import { inProjectTurn } from '@/state/projectChangeOrder';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -24,6 +24,8 @@ import { CullPreviewPane } from './CullPreviewPane';
 import { CullFilmstrip } from './CullFilmstrip';
 import { useCullPaneZoom } from './useCullPaneZoom';
 import { useCullArrivalHighlight } from './useCullArrivalHighlight';
+import { undoProjectGridChange } from './projectGridUndo';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import {
   CULL_COMPARE,
   CULL_COMPARE_CHALLENGER,
@@ -322,6 +324,28 @@ function isCullInteractiveTarget(target: EventTarget | null, root: HTMLElement |
     && target.closest(CULL_INTERACTIVE_SELECTOR) !== null;
 }
 
+/**
+ * Cull marks still on their way to storage, from every Cull overlay, including one that has already closed.
+ * A single page-level listener asks the browser to confirm leaving while any of them is unsaved.
+ */
+const unsavedCullWrites = new Set<() => boolean>();
+let unloadGuardInstalled = false;
+
+function guardUnloadWhileUnsaved(unsaved: () => boolean): void {
+  unsavedCullWrites.add(unsaved);
+  if (unloadGuardInstalled) return;
+  unloadGuardInstalled = true;
+  window.addEventListener('beforeunload', (event) => {
+    for (const pending of unsavedCullWrites) {
+      if (pending()) {
+        event.preventDefault();
+        event.returnValue = '';
+        return;
+      }
+    }
+  });
+}
+
 function hasOpenModalAboveCull(root: HTMLElement | null): boolean {
   return Array.from(document.querySelectorAll<HTMLElement>(OPEN_MODAL_SELECTOR)).some(
     (modal) => modal !== root && modal.getAttribute('data-cull-key-legend') !== 'true',
@@ -351,7 +375,6 @@ export function CullMode() {
   const closeCull = useLibraryStore((state) => state.closeCull);
   const setDocumentRating = useLibraryStore((state) => state.setDocumentRating);
   const setDocumentFlag = useLibraryStore((state) => state.setDocumentFlag);
-  const undoProjectChange = useLibraryStore((state) => state.undoProjectChange);
   const actions = useOptionalCanvasActions();
 
   const projectId = cullRequest?.projectId ?? null;
@@ -561,25 +584,39 @@ export function CullMode() {
     closeCull(exitAction ?? undefined);
   }, [clearSlowTimer, closeCull, flushCullPosition]);
 
-  // Warn before unloading the page while any Cull mark is still draining to IndexedDB.
+  // Marks keep saving after Cull closes or unmounts, so the page asks before unloading until the last one is stored.
+  // The queue itself needs no flush on pagehide or a hidden tab: it waits on no timer, only on each write.
   useEffect(() => {
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      flushCullPosition();
-      if (activeWriteRef.current !== null || writeQueueRef.current.length > 0 || persistenceFailureRef.current !== null) {
-        event.preventDefault();
-        event.returnValue = '';
-      }
+    guardUnloadWhileUnsaved(() => activeWriteRef.current !== null
+      || writeQueueRef.current.some((entry) => entry.kind === 'undo' || !entry.cancelled)
+      || persistenceFailureRef.current !== null);
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flushCullPosition();
     };
-    const onPageHide = () => {
-      flushCullPosition();
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('beforeunload', flushCullPosition);
+    window.addEventListener('pagehide', flushCullPosition);
+    document.addEventListener('visibilitychange', onHide);
     return () => {
-      window.removeEventListener('beforeunload', onBeforeUnload);
-      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('beforeunload', flushCullPosition);
+      window.removeEventListener('pagehide', flushCullPosition);
+      document.removeEventListener('visibilitychange', onHide);
     };
   }, [flushCullPosition]);
+
+  /**
+   * Cull is going away (unmount) or now shows another request: marks already pressed still go to storage.
+   * A write that failed and waits on Retry is reported instead, since nobody is left to choose.
+   */
+  const drainWriteQueueRef = useRef<() => Promise<void>>(async () => {});
+  const handOffWaitingWrites = useCallback(() => {
+    const failed = persistenceFailureRef.current;
+    persistenceFailureRef.current = null;
+    if (failed) {
+      failed.sessionMark.failed = true;
+      actionsRef.current?.showToast(cullPersistenceFailure(failed.action, failed.documentTitle), 'error');
+    }
+    if (writeQueueRef.current.length > 0) void drainWriteQueueRef.current();
+  }, []);
 
   // A close waits for the running write and every press queued behind it; a failed write keeps the
   // Retry/Continue choice, while Close Now is the explicit way to leave early.
@@ -619,7 +656,7 @@ export function CullMode() {
     finishClose(pendingExitActionRef.current);
   }, [finishClose, onClose]);
 
-  useLayoutEffect(() => {
+  useLayoutEffect(function focusRetryAfterQueuedFailure() {
     if (persistenceFailure && focusQueuedFailureRef.current) {
       focusQueuedFailureRef.current = false;
       retrySaveRef.current?.focus();
@@ -631,20 +668,18 @@ export function CullMode() {
     return () => {
       mountedRef.current = false;
       clearSlowTimer();
-      dropWaiting(persistenceFailureRef.current);
-      persistenceFailureRef.current = null;
+      handOffWaitingWrites();
       closingRef.current = false;
       pendingExitActionRef.current = null;
       focusQueuedFailureRef.current = false;
       sessionUndoStackRef.current = [];
     };
-  }, [clearSlowTimer, dropWaiting]);
+  }, [clearSlowTimer, handOffWaitingWrites]);
 
   useEffect(() => {
-    // A new overlay request owns a different selection and session undo stack.
+    // A new overlay request owns a different selection and session undo stack; earlier marks still save.
     clearSlowTimer();
-    dropWaiting(persistenceFailureRef.current);
-    persistenceFailureRef.current = null;
+    handOffWaitingWrites();
     returnSelectionAfterFailureRef.current = null;
     returnCompletedAfterFailureRef.current = null;
     sessionUndoStackRef.current = [];
@@ -654,12 +689,12 @@ export function CullMode() {
     setSlowSave(false);
     setActiveSavingMark(null);
     setWaitingMarkCount(0);
-    setOptimisticMarks(EMPTY_OPTIMISTIC_MARKS);
+    syncOptimisticMarks();
     closeAfterSaves(false);
     pendingExitActionRef.current = null;
     focusQueuedFailureRef.current = false;
     setShortcutsOpen(false);
-  }, [clearSlowTimer, closeAfterSaves, cullRequest, dropWaiting]);
+  }, [clearSlowTimer, closeAfterSaves, cullRequest, handOffWaitingWrites, syncOptimisticMarks]);
 
   const commitSelection = useCallback((next: CullSelection) => {
     const visibleDocuments = documentsRef.current;
@@ -755,20 +790,23 @@ export function CullMode() {
     try {
       while (writeQueueRef.current.length > 0 && persistenceFailureRef.current === null) {
         const entry = writeQueueRef.current.shift()!;
-        if (entry.request !== cullRequestRef.current || useLibraryStore.getState().cullRequest !== entry.request) {
-          continue;
-        }
         if (entry.kind === 'mark' && entry.cancelled) {
           continue;
         }
-        if (entry.kind === 'mark' && !documentsRef.current.some(({ id }) => id === entry.documentId)) {
+        // Writes for a closed or replaced Cull still run; only the overlay that owns them shows their progress.
+        const owned = mountedRef.current
+          && entry.request === cullRequestRef.current
+          && useLibraryStore.getState().cullRequest === entry.request;
+        if (owned && entry.kind === 'mark' && !documentsRef.current.some(({ id }) => id === entry.documentId)) {
           sessionUndoStackRef.current = sessionUndoStackRef.current.filter((mark) => mark !== entry.sessionMark);
           actionsRef.current?.showToast(cullPersistenceWaitingLost(1), 'error');
           continue;
         }
 
         activeWriteRef.current = entry;
-        if (closingRef.current) {
+        if (!owned) {
+          // Nothing on screen to update.
+        } else if (closingRef.current) {
           setActiveSavingMark(entry);
           setWaitingMarkCount(countWaitingMarks(writeQueueRef.current));
         } else if (slowTimerRef.current === null) {
@@ -809,38 +847,40 @@ export function CullMode() {
             const stillOwned = mountedRef.current
               && cullRequestRef.current === entry.request
               && useLibraryStore.getState().cullRequest === entry.request;
-            if (stillOwned) {
-              returnSelectionAfterFailureRef.current = selectionRef.current;
-              returnCompletedAfterFailureRef.current = completedRef.current;
-              completedRef.current = null;
-              setCompletedDocumentId(null);
-              focusPhotoById(entry.documentId);
-              focusQueuedFailureRef.current = closingRef.current;
-              closeAfterSaves(false);
-              setSlowSave(false);
-              setActiveSavingMark(null);
-              persistenceFailureRef.current = entry;
-              setPersistenceFailure(entry);
-              syncOptimisticMarks();
-            } else {
+            if (!stillOwned) {
+              // Nobody can choose Retry here: report it and keep saving the marks behind it.
               actionsRef.current?.showToast(cullPersistenceFailure(entry.action, entry.documentTitle), 'error');
+              continue;
             }
+            returnSelectionAfterFailureRef.current = selectionRef.current;
+            returnCompletedAfterFailureRef.current = completedRef.current;
+            completedRef.current = null;
+            setCompletedDocumentId(null);
+            focusPhotoById(entry.documentId);
+            focusQueuedFailureRef.current = closingRef.current;
+            closeAfterSaves(false);
+            setSlowSave(false);
+            setActiveSavingMark(null);
+            persistenceFailureRef.current = entry;
+            setPersistenceFailure(entry);
+            syncOptimisticMarks();
             return;
           } finally {
             if (activeWriteRef.current === entry) activeWriteRef.current = null;
           }
         } else {
           // Session-scoped Cull mark Undo: never touches photo edits, Keep, saved results, deletions, or pre-Cull changes.
+          // Holds the project's turn like the grid's Undo, and puts a value back only where the mark is still there.
           try {
             const receipt = entry.sessionMark.receipt;
             if (receipt) {
-              await undoProjectChange(receipt);
-              retireProjectChange(receipt);
+              const message = await inProjectTurn(receipt.projectId, () => undoProjectGridChange(receipt));
+              if (message !== PROJECT_DOCUMENT_SELECTION_COPY.marksUndone) {
+                actionsRef.current?.showToast(message, 'error');
+              }
             }
           } catch {
-            if (mountedRef.current) {
-              actionsRef.current?.showToast(cullUndoFailed(entry.documentTitle), 'error');
-            }
+            actionsRef.current?.showToast(cullUndoFailed(entry.documentTitle), 'error');
           } finally {
             if (activeWriteRef.current === entry) activeWriteRef.current = null;
           }
@@ -864,15 +904,12 @@ export function CullMode() {
       }
     } finally {
       drainingRef.current = false;
-      if (
-        mountedRef.current
-        && writeQueueRef.current.length > 0
-        && persistenceFailureRef.current === null
-      ) {
+      if (writeQueueRef.current.length > 0 && persistenceFailureRef.current === null) {
         void drainWriteQueue();
       }
     }
-  }, [clearSlowTimer, closeAfterSaves, finishClose, focusPhotoById, setDocumentFlag, setDocumentRating, syncOptimisticMarks, undoProjectChange]);
+  }, [clearSlowTimer, closeAfterSaves, finishClose, focusPhotoById, setDocumentFlag, setDocumentRating, syncOptimisticMarks]);
+  drainWriteQueueRef.current = drainWriteQueue;
 
   const selectionBlocked = useCallback(
     () => persistenceFailureRef.current !== null || closingRef.current,
@@ -1159,9 +1196,7 @@ export function CullMode() {
   }, [activeZoom, applyFlag, applyRating, navigate, selectionBlocked, toggleCompare, toggleZoomLock, undoLastSessionMark]);
 
   const keyHandlersRef = useRef({ executeKeyboardAction, onClose, shortcutsOpen });
-  useLayoutEffect(() => {
-    keyHandlersRef.current = { executeKeyboardAction, onClose, shortcutsOpen };
-  });
+  useLayoutEffect(() => { keyHandlersRef.current = { executeKeyboardAction, onClose, shortcutsOpen }; });
 
   // --- Scoped keyboard listener (mounted lifetime only) ---
   useEffect(() => {
@@ -1308,9 +1343,7 @@ export function CullMode() {
   const completeTally = completeCounts ? cullTallySummary(completeCounts) : '';
 
   // Done is the next step once every photo is sorted, so it takes focus.
-  useLayoutEffect(() => {
-    if (isComplete) doneRef.current?.focus();
-  }, [isComplete]);
+  useLayoutEffect(() => { if (isComplete) doneRef.current?.focus(); }, [isComplete]);
 
   const reenterFinalPhoto = useCallback(() => {
     completedRef.current = null;

@@ -108,21 +108,7 @@ export type ProjectCollectionAppendOutcome =
       insertedIds: readonly string[]; cached: boolean; recovered: boolean }
   | Exclude<import('@/lib/library/organization-lazy/projectCollectionAppendActions').ProjectCollectionAppendResult, { status: 'added' }>;
 
-/**
- * CR9 § 3D — what the cull lightbox was opened *for*.
- *
- * The overlay has one job today (walk a project's documents) and gains a second
- * (walk one rollout job's results the next morning). Those are different rows,
- * different keys, and different buttons, so they are different requests rather
- * than one shape with optional fields: a `source` a reader must branch on cannot
- * be forgotten, while an optional `jobId` can.
- *
- * Both arms carry `initialIndex` deliberately. `CullMode` reads
- * `cullRequest?.initialIndex` directly, so a member without it would be a type
- * error in a file this change does not otherwise touch. In the `review` arm it
- * is the starting row of the review projection, never a project-order index —
- * the ordinal a person sees comes from the job item.
- */
+/** Photos removed per storage transaction by `removeDocumentsFromProject`. */
 export const REMOVE_DOCUMENTS_CHUNK_SIZE = 25;
 
 export interface RemoveDocumentsBatchOptions {
@@ -144,6 +130,21 @@ export type CullExitAction =
   | { readonly projectId: string; readonly kind: 'reveal'; readonly photoId: string }
   | { readonly projectId: string; readonly kind: 'filter-flag'; readonly flag: 'pick' | 'reject' };
 
+/**
+ * CR9 § 3D — what the cull lightbox was opened *for*.
+ *
+ * The overlay has one job today (walk a project's documents) and gains a second
+ * (walk one rollout job's results the next morning). Those are different rows,
+ * different keys, and different buttons, so they are different requests rather
+ * than one shape with optional fields: a `source` a reader must branch on cannot
+ * be forgotten, while an optional `jobId` can.
+ *
+ * Both arms carry `initialIndex` deliberately. `CullMode` reads
+ * `cullRequest?.initialIndex` directly, so a member without it would be a type
+ * error in a file this change does not otherwise touch. In the `review` arm it
+ * is the starting row of the review projection, never a project-order index —
+ * the ordinal a person sees comes from the job item.
+ */
 export type CullRequest =
   | {
       readonly source: 'library';

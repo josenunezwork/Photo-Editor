@@ -4,7 +4,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
+import { loadProjectStrict, mutateProject, saveProject } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -12,7 +12,8 @@ import { PROJECT_GRID_VIEW_STORAGE_PREFIX } from './projectGridScrollState';
 import { readProjectGridView } from './projectGridViewState';
 
 vi.mock('@/lib/library/projectDocuments', () => ({ loadProjectDocumentComposite: vi.fn(async () => null) }));
-vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: () => null }));
+const showToast = vi.fn();
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: () => ({ showToast }) }));
 
 import { CullMode } from './CullMode';
 
@@ -48,6 +49,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  showToast.mockClear();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -203,7 +205,7 @@ describe('CullMode instant marking at 500 photos and session-only Cmd+Z Undo', (
     // Cmd+Z reverts Gamma's 4-star rating and steps back to Gamma.
     await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
     expect(currentId()).toBe('c');
-    expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe('Undid 4 stars rating on “Gamma”.');
+    expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe('Undid the 4-star rating on “Gamma”.');
     await waitFor(async () => {
       const stored = (await loadProjectStrict('proj-undo'))!;
       expect(stored.documents[2]?.rating).toBeUndefined();
@@ -212,7 +214,7 @@ describe('CullMode instant marking at 500 photos and session-only Cmd+Z Undo', (
     // Ctrl+Z reverts Beta's reject and steps back to Beta.
     await act(async () => { fireEvent.keyDown(window, { key: 'z', ctrlKey: true }); });
     expect(currentId()).toBe('b');
-    expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe('Undid reject on “Beta”.');
+    expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe('Undid the reject on “Beta”.');
     await waitFor(async () => {
       const stored = (await loadProjectStrict('proj-undo'))!;
       expect(stored.documents[1]?.flag).toBeUndefined();
@@ -221,7 +223,7 @@ describe('CullMode instant marking at 500 photos and session-only Cmd+Z Undo', (
     // Cmd+Z reverts Alpha's pick and steps back to Alpha.
     await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
     expect(currentId()).toBe('a');
-    expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe('Undid pick on “Alpha”.');
+    expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe('Undid the pick on “Alpha”.');
     await waitFor(async () => {
       const stored = (await loadProjectStrict('proj-undo'))!;
       expect(stored.documents[0]?.flag).toBeUndefined();
@@ -356,5 +358,132 @@ describe('CullMode instant marking at 500 photos and session-only Cmd+Z Undo', (
     const unloadAfterSave = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(unloadAfterSave);
     expect(unloadAfterSave.defaultPrevented).toBe(false);
+  });
+
+  it('keeps saving marks pressed right before Cull unmounts, and asks before the page unloads until they are stored', async () => {
+    const docs = [makeDoc('a', 'Alpha'), makeDoc('b', 'Beta'), makeDoc('c', 'Gamma')];
+    const proj = await saveProject(makeProject('proj-unmount', docs));
+    const realFlag = useLibraryStore.getState().setDocumentFlag;
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    useLibraryStore.setState({
+      hydrated: true,
+      projects: [proj],
+      cullRequest: { source: 'library', projectId: 'proj-unmount', initialIndex: 0, documentIds: ['a', 'b', 'c'] },
+      setDocumentFlag: async (pid, refId, flag) => {
+        if (refId === 'a') await firstGate;
+        return realFlag(pid, refId, flag);
+      },
+    });
+    const view = render(<CullMode />);
+    fireEvent.keyDown(window, { key: 'p' });
+    fireEvent.keyDown(window, { key: 'x' });
+
+    // The project is left at once: the overlay unmounts with one write running and one waiting.
+    view.unmount();
+    const unloadWhileSaving = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unloadWhileSaving);
+    expect(unloadWhileSaving.defaultPrevented).toBe(true);
+
+    await act(async () => { releaseFirst(); });
+    await waitFor(async () => {
+      const stored = (await loadProjectStrict('proj-unmount'))!;
+      expect(stored.documents.map((d) => d.flag ?? null)).toEqual(['pick', 'reject', null]);
+    });
+    const unloadAfterSave = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unloadAfterSave);
+    expect(unloadAfterSave.defaultPrevented).toBe(false);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('reports a write that fails after Cull has gone and still saves the marks behind it', async () => {
+    const docs = [makeDoc('a', 'Alpha'), makeDoc('b', 'Beta'), makeDoc('c', 'Gamma')];
+    const proj = await saveProject(makeProject('proj-unmount-fail', docs));
+    const realFlag = useLibraryStore.getState().setDocumentFlag;
+    let failFirst!: () => void;
+    const firstGate = new Promise<void>((_resolve, reject) => { failFirst = () => reject(new Error('disk full')); });
+    useLibraryStore.setState({
+      hydrated: true,
+      projects: [proj],
+      cullRequest: { source: 'library', projectId: 'proj-unmount-fail', initialIndex: 0, documentIds: ['a', 'b', 'c'] },
+      setDocumentFlag: async (pid, refId, flag) => {
+        if (refId === 'a') await firstGate;
+        return realFlag(pid, refId, flag);
+      },
+    });
+    const view = render(<CullMode />);
+    fireEvent.keyDown(window, { key: 'p' });
+    fireEvent.keyDown(window, { key: 'x' });
+    view.unmount();
+
+    await act(async () => { failFirst(); });
+    await waitFor(async () => {
+      const stored = (await loadProjectStrict('proj-unmount-fail'))!;
+      expect(stored.documents.map((d) => d.flag ?? null)).toEqual([null, 'reject', null]);
+    });
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast.mock.calls[0]?.[0]).toContain('Alpha');
+    expect(showToast.mock.calls[0]?.[1]).toBe('error');
+  });
+
+  it('leaves a mark changed since elsewhere and says so instead of announcing a silent undo', async () => {
+    const docs = [makeDoc('a', 'Alpha'), makeDoc('b', 'Beta')];
+    const proj = await saveProject(makeProject('proj-changed-since', docs));
+    useLibraryStore.setState({
+      hydrated: true,
+      projects: [proj],
+      cullRequest: { source: 'library', projectId: 'proj-changed-since', initialIndex: 0, documentIds: ['a', 'b'] },
+    });
+    render(<CullMode />);
+    await act(async () => { fireEvent.keyDown(window, { key: 'p' }); });
+    await waitFor(async () => {
+      expect((await loadProjectStrict('proj-changed-since'))!.documents[0]?.flag).toBe('pick');
+    });
+
+    // Another tab rejects Alpha after this tab picked it.
+    await mutateProject('proj-changed-since', (stored) => ({
+      ...stored,
+      updatedAt: stored.updatedAt + 1,
+      documents: stored.documents.map((d) => (d.id === 'a' ? { ...d, flag: 'reject' as const } : d)),
+    }));
+
+    await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    expect(showToast.mock.calls[0]?.[1]).toBe('error');
+    expect((await loadProjectStrict('proj-changed-since'))!.documents[0]?.flag).toBe('reject');
+  });
+
+  it('leaves Cmd+Z to a text field and to a dialog open above Cull', async () => {
+    const docs = [makeDoc('a', 'Alpha'), makeDoc('b', 'Beta')];
+    const proj = await saveProject(makeProject('proj-text-undo', docs));
+    useLibraryStore.setState({
+      hydrated: true,
+      projects: [proj],
+      cullRequest: { source: 'library', projectId: 'proj-text-undo', initialIndex: 0, documentIds: ['a', 'b'] },
+    });
+    render(<CullMode />);
+    await act(async () => { fireEvent.keyDown(window, { key: 'p' }); });
+    await waitFor(async () => {
+      expect((await loadProjectStrict('proj-text-undo'))!.documents[0]?.flag).toBe('pick');
+    });
+
+    const field = document.createElement('input');
+    document.body.append(field);
+    const inField = new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true, cancelable: true });
+    await act(async () => { field.dispatchEvent(inField); });
+    expect(inField.defaultPrevented).toBe(false);
+    field.remove();
+
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    document.body.append(dialog);
+    const inDialog = new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true, cancelable: true });
+    await act(async () => { dialog.dispatchEvent(inDialog); });
+    expect(inDialog.defaultPrevented).toBe(false);
+    dialog.remove();
+
+    expect(currentId()).toBe('b');
+    expect((await loadProjectStrict('proj-text-undo'))!.documents[0]?.flag).toBe('pick');
   });
 });

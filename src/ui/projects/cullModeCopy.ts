@@ -94,16 +94,16 @@ export function cullUndoStatus(
 ): string {
   if (field === 'rating') {
     return undoneValue === null
-      ? `Undid cleared rating on “${title}”.`
-      : `Undid ${countNoun(undoneValue as number, 'star')} rating on “${title}”.`;
+      ? `Undid clearing the rating on “${title}”.`
+      : `Undid the ${(undoneValue as number).toString()}-star rating on “${title}”.`;
   }
-  if (undoneValue === 'pick') return `Undid pick on “${title}”.`;
-  if (undoneValue === 'reject') return `Undid reject on “${title}”.`;
-  return `Undid cleared flag on “${title}”.`;
+  if (undoneValue === 'pick') return `Undid the pick on “${title}”.`;
+  if (undoneValue === 'reject') return `Undid the reject on “${title}”.`;
+  return `Undid clearing the flag on “${title}”.`;
 }
 
 export function cullUndoFailed(title: string): string {
-  return `Could not undo the last mark on “${title}”.`;
+  return `Could not undo the last mark on “${title}”. Its mark is unchanged; mark it again to change it.`;
 }
 
 export const CULL_COMPACT_KEY_LEGEND = '← → navigate · Space next · 1–5 rate & next · P pick & next · X reject & next · Z zoom · Esc close';
