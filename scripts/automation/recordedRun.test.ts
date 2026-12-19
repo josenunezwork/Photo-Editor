@@ -175,8 +175,10 @@ describe('automation:run', () => {
     expect(text).not.toBeNull();
     const autoPath = await write('f1a.automation.json', text!);
     const logs: string[] = [];
-    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line));
+    const errs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line), line => errs.push(line));
     expect({ code, logs }).toEqual({ code: 0, logs: ['Released 1 of 1 photos.'] });
+    expect(errs).toContain('[1/1] released "item.png"');
     expect((await readdir(outDir)).sort()).toEqual(['item-result.png', 'report.json']);
   });
 
@@ -460,8 +462,10 @@ describe('automation:run', () => {
       }],
     }))!);
     const logs: string[] = [];
-    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line));
+    const errs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line), line => errs.push(line));
     expect({ code, logs }).toEqual({ code: 0, logs: ['Released 1 of 1 photos.'] });
+    expect(errs).toContain('[1/1] released "offcenter.png"');
   });
 
   it('refuses to overwrite an output folder left with partial staging after an interrupted run', async () => {
@@ -972,4 +976,71 @@ describe('automation:run', () => {
     }
     expect(code).toBe(held ? 2 : 0);
   }, 180_000);
+
+  it('prints usage to stdout on --help and -h and routes invalid flags to stderr', async () => {
+    for (const flag of ['--help', '-h']) {
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await runRecordedAutomation([flag], line => out.push(line), line => err.push(line));
+      expect(code).toBe(0);
+      expect(out.join('\n')).toContain('npm run automation:run -- --automation FILE --in DIR --out DIR [--recursive]');
+      expect(out.join('\n')).toMatch(/Exit codes:/u);
+      expect(err).toEqual([]);
+    }
+    const badOut: string[] = [];
+    const badErr: string[] = [];
+    const badCode = await runRecordedAutomation(['--bogus'], line => badOut.push(line), line => badErr.push(line));
+    expect(badCode).toBe(1);
+    expect(badOut).toEqual([]);
+    expect(badErr.join('\n')).toContain('Unknown option --bogus');
+  });
+
+  it('accepts bare -- and emits per-photo progress to stderr while keeping byte-identical outputs', async () => {
+    const file = await write('progress-role.json', automationJson(false));
+    const plainOut = join(dir, 'progress-plain-out');
+    const bareOut = join(dir, 'progress-bare-out');
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    expect(await runRecordedAutomation(
+      ['--automation', file, '--in', join(dir, 'photos'), '--out', plainOut],
+      () => undefined,
+      () => undefined,
+    )).toBe(0);
+    const code = await runRecordedAutomation(
+      ['--', '--automation', file, '--in', join(dir, 'photos'), '--out', bareOut],
+      line => stdout.push(line),
+      line => stderr.push(line),
+    );
+    expect(code).toBe(0);
+    expect(stdout).toEqual(['Released 3 of 3 photos.']);
+    expect(stderr).toEqual(expect.arrayContaining([
+      'Rendered [1/3] "a.png"',
+      'Rendered [2/3] "b.png"',
+      'Rendered [3/3] "c.png"',
+      '[1/3] released "a.png"',
+      '[2/3] released "b.png"',
+      '[3/3] released "c.png"',
+    ]));
+    const names = (await readdir(plainOut)).sort();
+    expect((await readdir(bareOut)).sort()).toEqual(names);
+    for (const name of names) {
+      expect((await readFile(join(bareOut, name))).equals(await readFile(join(plainOut, name)))).toBe(true);
+    }
+
+    const textFile = await write('progress-text.json', automationJson(true));
+    const heldOut: string[] = [];
+    const heldErr: string[] = [];
+    const heldCode = await runRecordedAutomation(
+      ['--', '--automation', textFile, '--in', join(dir, 'photos'), '--out', join(dir, 'progress-held-out')],
+      line => heldOut.push(line),
+      line => heldErr.push(line),
+    );
+    expect(heldCode).toBe(2);
+    expect(heldOut).toEqual(['Released 0 of 3 photos; held 3 (see report.json).']);
+    expect(heldErr).toEqual([
+      '[1/3] held "a.png" (needs-the-app)',
+      '[2/3] held "b.png" (needs-the-app)',
+      '[3/3] held "c.png" (needs-the-app)',
+    ]);
+  }, 120_000);
 });
