@@ -7,6 +7,8 @@ import { AlertCircle, ChevronDown, Download, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
+import { openProjectsForStorage } from '@/lib/shell/projectHub';
+import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
 import { EXPORT_DELIVERY_COPY, exportDeliveryReason } from '@/lib/export/exportDeliveryOutcome';
 import { exportPresetDelivery, parseExportDeliveryPreset, sameExportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
@@ -284,6 +286,7 @@ export function ExportDialog({
   const [primaryTooltipOpen, setPrimaryTooltipOpen] = useState(false);
   const [metadataStatusMessage, setMetadataStatusMessage] = useState('');
   const [exportError, setExportError] = useState<string | null>(null);
+  const [exportErrorStorageFull, setExportErrorStorageFull] = useState(false);
   const [exportScope, setExportScope] = useState<ExportScope>('document');
   const [scopeFallbackNotice, setScopeFallbackNotice] = useState<string | null>(null);
   const [avifSupported, setAvifSupported] = useState<boolean | null>(null);
@@ -803,6 +806,7 @@ export function ExportDialog({
     setPresetSaveNotice('');
     setPreviewBackdrop('transparent');
     setExportError(null);
+    setExportErrorStorageFull(false);
     setPreviewAt100(false);
     // Open ready: the last-used settings, else the Web preset — never an empty "Choose a preset".
     const last = loadLastExportPreset();
@@ -1195,6 +1199,7 @@ export function ExportDialog({
 
     setExportScope(resolution.scope);
     setExportError(null);
+    setExportErrorStorageFull(false);
     setPreview((current) => ({
       ...current,
       byteSize: null,
@@ -1335,6 +1340,7 @@ export function ExportDialog({
     setCompletionDetailsOpen(false);
     setExporting(true);
     setExportError(null);
+    setExportErrorStorageFull(false);
     setExportProgress({ completed: completedBeforeRun, total, activeIndex: runIndices[0] ?? null, singleFileName, stopRequested: false });
     setRunRecord(admitted);
 
@@ -1375,14 +1381,18 @@ export function ExportDialog({
       });
       if (!ownsRun()) return;
 
+      const storageFullFile = admitted.files.find(
+        (file) => file.storageFull && file.decision !== 'omit' && file.status !== 'download-requested',
+      );
       const sourceChanged = admitted.files.some((file) => file.sourceChanged);
       const outstanding = exportRemainingIndices(admitted).length > 0;
       const warning = admitted.files.some((file) => file.reason || file.hadUnconfirmedRequest || file.decision === 'omit');
       if (outstanding || warning) {
         const reason = sourceChanged ? EXPORT_SOURCE_REVIEW_COPY.stopped
-          : exportNeedsDecision(admitted) ? EXPORT_WORKSPACE_COPY.chooseRecovery
-            : admitted.files.some((file) => file.status === 'download-requested' && file.reason) ? EXPORT_WORKSPACE_COPY.publicationHint
-              : EXPORT_WORKSPACE_COPY.retainedHint;
+          : storageFullFile?.reason ? storageFullFile.reason
+            : exportNeedsDecision(admitted) ? EXPORT_WORKSPACE_COPY.chooseRecovery
+              : admitted.files.some((file) => file.status === 'download-requested' && file.reason) ? EXPORT_WORKSPACE_COPY.publicationHint
+                : EXPORT_WORKSPACE_COPY.retainedHint;
         // A plain failure leads with what happened; a stop, a recovery choice or a source change keeps its own reason.
         const plainFailure = reason === EXPORT_WORKSPACE_COPY.retainedHint && !controller.signal.aborted;
         const message = plainFailure
@@ -1391,6 +1401,7 @@ export function ExportDialog({
             admitted.files.some((file) => file.reason === EXPORT_DELIVERY_COPY.stalled))
           : exportBatchOutcomeMessage(admitted.completed, total, reason);
         setExportError(message);
+        setExportErrorStorageFull(!sourceChanged && storageFullFile !== undefined);
         admitted = { ...admitted, activeIndex: null, outcome: sourceChanged ? 'source-changed'
           : controller.signal.aborted && outstanding ? 'stopped' : outstanding ? 'failed' : 'finished',
           announcement: message };
@@ -1403,6 +1414,7 @@ export function ExportDialog({
     } catch (error) {
       if (!ownsRun()) return;
       const sourceChanged = error instanceof ExportSourceChangedError;
+      const storageFull = !sourceChanged && error instanceof StorageFullError;
       // A throw outside the typed native adapter cannot establish browser delivery.
       const index = admitted.activeIndex;
       if (index !== null && admitted.files[index]?.status !== 'download-requested') {
@@ -1411,10 +1423,12 @@ export function ExportDialog({
           fileName: admitted.targets[index]!.fileName,
           reason: exportDeliveryReason(error),
           ...(sourceChanged ? { sourceChanged: true as const } : {}),
+          ...(storageFull ? { storageFull: true as const } : {}),
         });
       }
       const reason = sourceChanged ? EXPORT_SOURCE_REVIEW_COPY.stopped : exportDeliveryReason(error);
       setExportError(exportBatchOutcomeMessage(admitted.completed, total, reason));
+      setExportErrorStorageFull(storageFull);
       admitted = { ...admitted, activeIndex: null, outcome: sourceChanged ? 'source-changed' : 'failed',
         announcement: exportBatchOutcomeMessage(admitted.completed, total, reason) };
       setRunRecord(admitted);
@@ -1440,6 +1454,7 @@ export function ExportDialog({
       announcement: exportRecoveryAnnouncement(file.fileName, decision),
     } : current);
     setExportError(null);
+    setExportErrorStorageFull(false);
   };
   // Every export owns a worker that Stop can terminate before its download request.
   const canStopExportBatch = exporting;
@@ -1506,6 +1521,7 @@ export function ExportDialog({
       && document.activeElement === origin && origin.isConnected;
     setRunRecord(null);
     setExportError(null);
+    setExportErrorStorageFull(false);
     setExportProgress(null);
     if (ownsFocus && target?.isConnected && !target.disabled
       && target.closest('[role="dialog"]') === origin.closest('[role="dialog"]')
@@ -2201,7 +2217,27 @@ export function ExportDialog({
                     user has to read in full; `truncate` cut it to a handful of
                     characters at the dialog's phone width. The file-name preview
                     above stays truncated — shortening a name is correct. */}
-                {exportError ? <div className="mt-0.5 break-words rounded bg-danger-surface px-2.5 py-1 text-[11px] leading-4 text-primary" role="alert">{exportError}</div> : null}
+                {exportError ? (
+                  <div className="mt-0.5 max-h-28 overflow-y-auto break-words rounded bg-danger-surface px-2.5 py-1 text-[11px] leading-4 text-primary" role="alert">
+                    {exportError}
+                    {exportErrorStorageFull ? (
+                      <div className="mt-1.5">
+                        <button
+                          className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                          onClick={() => {
+                            if (!exportAbortRef.current && visit.active) {
+                              onOpenChange(false);
+                              openProjectsForStorage();
+                            }
+                          }}
+                          type="button"
+                        >
+                          {OPEN_PROJECTS_FOR_STORAGE}
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 {partialBatch && !settledComplete ? (
                   <div className="mt-1 text-[11px] leading-4 text-secondary" role="status">
                     {partialSourceInvalid ? EXPORT_SOURCE_REVIEW_COPY.remaining : remainingRevision

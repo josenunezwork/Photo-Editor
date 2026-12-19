@@ -11,7 +11,9 @@ import { documentTabHasUnsavedWork, useProjectCollectionSaveStore, useSavedProje
 import { getProjectDocumentLink, projectDocumentLink, projectPhotoIsStale, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
-import { isProjectPhotoConflictMessage, PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { isProjectPhotoConflictMessage, PROJECT_LINKED_COPY, projectLinkedFailureMessage } from '@/ui/projects/projectLinkedCopy';
+import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError } from '@/lib/platform/storageFullCopy';
+import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_QUIET_ACTION_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
@@ -46,6 +48,7 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
   const [pressed, setPressed] = useState<'save' | 'next' | 'retry' | null>(null);
   const [nextFailed, setNextFailed] = useState<{ refId: string; title: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [storageFull, setStorageFull] = useState(false);
   const owner = useRef(0);
   const running = useRef(false);
   // Buttons use aria-disabled (not native disabled) so the pressed one keeps focus while busy. A save that
@@ -61,7 +64,7 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
   });
   useEffect(() => {
     const generation = owner; // Counter, not a DOM node: cleanup must bump the same live value.
-    generation.current++; setNotice(null); setNextFailed(null);
+    generation.current++; setNotice(null); setStorageFull(false); setNextFailed(null);
     return () => { generation.current++; };
   }, [document, active]);
   // The project page is not the photo: its save line stays with the photo it saves.
@@ -98,7 +101,7 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
   };
   const save = async (expectedHead?: ProjectPhotoHead, openNextRefId?: string) => {
     if (running.current) return;
-    running.current = true; setBusy(true); setNotice(null); setNextFailed(null);
+    running.current = true; setBusy(true); setNotice(null); setStorageFull(false); setNextFailed(null);
     setPressed(openNextRefId ? 'next' : 'save');
     const ticket = owner.current;
     const mayPublish = () => owner.current === ticket && !useEditorStore.getState().hubOpen;
@@ -122,8 +125,8 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
       if (owner.current === ticket) { setNotice(PROJECT_LINKED_COPY.saved); focusStatusAfterSave.current = true; }
     } catch (error) {
       if (owner.current !== ticket) return;
-      const message = error instanceof Error ? error.message : '';
-      setNotice(isProjectPhotoConflictMessage(message) || message === PROJECT_LINKED_COPY.full || message === PROJECT_LINKED_COPY.changed ? message : PROJECT_LINKED_COPY.failed);
+      setStorageFull(error instanceof StorageFullError);
+      setNotice(projectLinkedFailureMessage(error));
     } finally { running.current = false; setBusy(false); setPressed(null); }
   };
   const retryNext = async (refId: string) => {
@@ -150,6 +153,11 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
     {nextFailed ? <div data-ask-save-next-failed="true" className="flex flex-wrap items-center gap-1.5">
       <p key={noticeKey} ref={statusRef} tabIndex={-1} role="status">{notice}</p>
       <button type="button" className={SECONDARY_SAVE_CLASS} aria-disabled={busy || undefined} onClick={() => { void retryNext(nextFailed.refId); }}>{COPY.openNext}</button>
-    </div> : notice && !isProjectPhotoConflictMessage(notice) ? <p ref={statusRef} tabIndex={-1} role="status">{notice}</p> : null}
+    </div> : notice && !isProjectPhotoConflictMessage(notice) ? (
+      storageFull ? <div data-ask-save-storage-full="true" className="flex flex-wrap items-center gap-1.5">
+        <p ref={statusRef} tabIndex={-1} role="status">{notice}</p>
+        <button type="button" className={SECONDARY_SAVE_CLASS} onClick={() => { openProjectsForStorage(); }}>{OPEN_PROJECTS_FOR_STORAGE}</button>
+      </div> : <p ref={statusRef} tabIndex={-1} role="status">{notice}</p>
+    ) : null}
   </section>;
 }
