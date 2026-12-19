@@ -532,11 +532,11 @@ export function CircleItCandidateHost({
         ) : null}
         {status === 'idle' ? (
           <button
-            className="btn btn-quiet focus-ring mo-press flex min-h-11 w-full items-center justify-center gap-2 rounded-floating bg-button-fill px-3 py-2 text-[13px] font-medium text-primary transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover md:min-h-9 [@media(pointer:coarse)]:min-h-11"
+            className="btn btn-quiet focus-ring mo-press flex min-h-11 w-full items-center justify-center gap-1.5 rounded-floating bg-button-fill px-3 py-2 text-[13px] font-medium text-primary transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover md:min-h-9 [@media(pointer:coarse)]:min-h-11"
             onClick={findMatch}
             type="button"
           >
-            <ScanSearch aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" strokeWidth={2} />
+            <ScanSearch aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2} />
             {fromRing ? CIRCLE_IT_FIND_MATCH_LABEL : CIRCLE_IT_MATCH_SELECTION_LABEL}
           </button>
         ) : null}
@@ -575,7 +575,7 @@ export function CircleItCandidateHost({
                     >
                       <CircleDashed className="h-3.5 w-3.5" strokeWidth={2} />
                     </span>
-                    <span className={'min-w-0 flex-1 truncate text-[12px] leading-4 ' + (selected ? 'font-medium text-primary' : 'text-secondary')}>
+                    <span className={'min-w-0 flex-1 text-[12px] leading-4 ' + (selected ? 'font-medium text-primary' : 'text-secondary')}>
                       {CIRCLE_IT_CANDIDATE_LABELS[row.kind]}
                     </span>
                     {selected ? (
@@ -619,7 +619,7 @@ export function CircleItCandidateHost({
                   {row.maskThumb ? <CandidateMaskPreview selected={selected} thumb={row.maskThumb} /> : null}
                   <span className="flex min-w-0 flex-1 flex-col gap-1.5">
                     <span className="flex items-baseline justify-between gap-2">
-                      <span className="min-w-0 truncate text-[13px] font-medium leading-4 text-primary">
+                      <span className="min-w-0 text-[13px] font-medium leading-4 text-primary">
                         {CIRCLE_IT_CANDIDATE_LABELS[row.kind]}
                       </span>
                       {row.score ? (

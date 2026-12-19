@@ -59,8 +59,8 @@ export class LazySurfaceBoundary extends Component<LazySurfaceBoundaryProps, { e
   }
 }
 
-const SURFACE_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-3 py-2 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
-const SURFACE_PRIMARY_BUTTON_CLASS = 'btn btn-solid focus-ring mo-press rounded border border-action-border bg-action px-3 py-2 text-[12px] font-medium text-on-action hover:bg-action-hover';
+const SURFACE_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center justify-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
+const SURFACE_PRIMARY_BUTTON_CLASS = 'btn btn-solid focus-ring mo-press inline-flex min-h-7 items-center justify-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover';
 
 function SurfaceFrame({ name, onClose, presentation = 'inline', children }: Pick<LazySurfaceBoundaryProps, 'name' | 'onClose' | 'presentation' | 'children'>) {
   return presentation === 'dialog'

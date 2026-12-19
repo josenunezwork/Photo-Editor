@@ -706,7 +706,7 @@ export function CommandPalette({
                           : 'Based on the current document. Choose one, or describe a different outcome above.'}
                       </p>
                     </div>
-                    <span className="shrink-0 rounded-full bg-accent-surface px-2 py-0.5 text-[11px] text-accent">
+                    <span className="numeric shrink-0 rounded-full bg-accent-surface px-2 py-0.5 text-[11px] text-accent">
                       {contextualSuggestions.length} ready
                     </span>
                   </div>
@@ -964,7 +964,7 @@ export function CommandPalette({
                       <div
                         aria-hidden="true"
                         className={clsx(
-                          'flex min-h-9 min-w-0 flex-1 items-center justify-between gap-4 rounded px-2.5 py-2 text-left',
+                          'flex min-h-9 min-w-0 flex-1 items-center justify-between gap-4 rounded px-2 py-2 text-left',
                           active ? 'text-primary' : 'text-secondary',
                         )}
                       >
@@ -1035,7 +1035,7 @@ export function CommandPalette({
                     <div
                       aria-hidden="true"
                       className={clsx(
-                        'flex min-h-9 min-w-0 flex-1 items-center justify-between gap-4 rounded px-2.5 py-2 text-left',
+                        'flex min-h-9 min-w-0 flex-1 items-center justify-between gap-4 rounded px-2 py-2 text-left',
                         active ? 'text-primary' : 'text-secondary',
                       )}
                     >

@@ -443,7 +443,7 @@ export function AgentWorkspaceLoadingSurface({
         </Tooltip>
       </header>
       <div
-        className="flex min-h-0 flex-1 items-center justify-center gap-2 px-4 text-[12px] text-secondary"
+        className="flex min-h-0 flex-1 items-center justify-center gap-2 p-6 text-[12px] text-secondary"
         role="status"
       >
         <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
@@ -489,7 +489,7 @@ export function CreativeStudioLoadingSurface({ onClose }: { onClose: () => void 
         </Tooltip>
       </header>
       <div
-        className="flex min-h-0 flex-1 items-center justify-center gap-2 px-4 text-[12px] text-secondary"
+        className="flex min-h-0 flex-1 items-center justify-center gap-2 p-6 text-[12px] text-secondary"
         role="status"
       >
         <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
@@ -2235,7 +2235,7 @@ function NarrowPanelDockSheet({
               onClick={onClose}
               size="lg"
             >
-              <X aria-hidden="true" className="h-3.5 w-3.5" />
+              <X aria-hidden="true" className="h-4 w-4" />
             </IconButton>
           </Tooltip>
         </header>

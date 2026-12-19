@@ -28,7 +28,7 @@ export function DocumentNavigator(props: DocumentNavigatorProps) {
   }, [open, onOpenChange]);
   return <>
     {props.showTrigger !== false ? <Tooltip content={copy.open} side="bottom">
-      <button aria-label={copy.open} className="focus-ring grid h-7 w-8 shrink-0 place-items-center rounded text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+      <button aria-label={copy.open} className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
         onClick={() => changeOpen(true)} type="button"><Files aria-hidden="true" className="h-4 w-4" /></button>
     </Tooltip> : null}
     {open ? <Suspense fallback={<span className="sr-only" role="status">{copy.loading}</span>}>
