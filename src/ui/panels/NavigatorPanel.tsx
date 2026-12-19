@@ -52,7 +52,7 @@ const ARROW_DIRECTIONS: Record<string, NavigatorPanDirection> = {
 
 // Quiet kit controls: borderless fill, hover fill, 32 px tall (44 px on a coarse pointer).
 const ICON_BUTTON_CLASS = 'focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-control-fill aria-disabled:hover:text-secondary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
-const TEXT_BUTTON_CLASS = 'focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-control-fill aria-disabled:hover:text-secondary [@media(pointer:coarse)]:min-h-11';
+const TEXT_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-0 items-center justify-center gap-1 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 // The view rectangle's fallback when the theme token cannot be read (dark --canvas-ink).
 const FALLBACK_ACCENT = '#54a7ff';
 

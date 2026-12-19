@@ -176,7 +176,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
   const destinations = document?.layers.filter(candidate => candidate.id !== layer.id && !candidate.locked) ?? [];
   const destinationId = destinations.some(candidate => candidate.id === copyTarget) ? copyTarget : destinations[0]?.id ?? '';
   const toggleButton = 'focus-ring inline-flex h-7 items-center justify-center rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[pressed=true]:bg-accent-surface aria-[pressed=true]:text-accent aria-[pressed=true]:shadow-[inset_0_0_0_1px_var(--accent)]';
-  const actionButton = 'focus-ring inline-flex h-7 shrink-0 items-center justify-center rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover';
+  const actionButton = 'btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
   const linkLabel = layer.maskLinked ? COPY.linked : COPY.unlinked;
   /** copyLayerMask returns nothing: a published document means it copied; a throw means the upload failed and was rolled back. */
   const copyMask = () => {

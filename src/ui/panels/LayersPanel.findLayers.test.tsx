@@ -58,7 +58,7 @@ describe('Find Layers: Select matches and Add matches', () => {
     renderPanel(['layer-ground']);
     for (const name of ['Select matches', 'Add matches']) {
       const cls = screen.getByRole('button', { name }).className;
-      expect(cls).toContain('bg-control-fill');
+      expect(cls).toContain('bg-button-fill');
       expect(cls).not.toContain('border');
     }
   });

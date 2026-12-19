@@ -7,7 +7,7 @@ export function EffectSettingsReuseLauncher(context: EffectSettingsReuseContext)
   const Body = review.visit && (!review.visit.retired || review.visit.presented) ? review.Body : null;
   return <div className="space-y-2">
     <button aria-disabled={review.visit !== null || undefined}
-      className="focus-ring min-h-9 w-full rounded border border-control bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+      className="btn btn-quiet focus-ring mo-press min-h-9 w-full rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
       disabled={!context.active} onClick={(event) => {
         if (review.visit) return;
         event.currentTarget.focus({ preventScroll: true });
@@ -15,7 +15,7 @@ export function EffectSettingsReuseLauncher(context: EffectSettingsReuseContext)
       }} type="button">{COPY.launch}</button>
     {!Body && review.message ? <p className="text-[12px] text-secondary" role="status">{review.message}</p> : null}
     {review.visit && !Body ? <button ref={review.closeLoadingRef} data-effect-settings-reuse-loading-visit={review.visit.owner.token}
-      className="focus-ring rounded border border-border px-2 py-1 text-[12px] text-primary hover:bg-hover"
+      className="btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-2 py-1 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
       onClick={review.close} type="button">{COPY.closeLoading}</button> : null}
     {Body && review.visit ? <Body available={review.available} dispatch={review.dispatch} message={review.message}
       onClose={review.close} onPresent={review.present} opener={review.visit.opener} owner={review.visit.owner} /> : null}

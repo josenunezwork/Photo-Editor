@@ -2430,7 +2430,7 @@ export function LayersPanel() {
         >
           <span className="min-w-0 leading-4">{filteredViewNotice.message}</span>
           <button
-            className="focus-ring min-h-8 [@media(pointer:coarse)]:min-h-11 shrink-0 rounded px-2 text-[11px] bg-control-fill text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+            className="btn btn-quiet focus-ring mo-press min-h-8 [@media(pointer:coarse)]:min-h-11 shrink-0 rounded px-2 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             onClick={clearLayerFilters}
             type="button"
           >
@@ -2747,7 +2747,7 @@ export function LayersPanel() {
 
       {showSelectionMaskAction ? (
         <button
-          className="focus-ring min-h-8 [@media(pointer:coarse)]:min-h-11 self-start rounded px-2 text-[11px] font-medium bg-control-fill text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+          className="btn btn-quiet focus-ring mo-press min-h-8 [@media(pointer:coarse)]:min-h-11 self-start rounded px-2 text-[11px] font-medium bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           onClick={() => {
             const state = useEditorStore.getState();
             if (state.document !== document || !activeLayer || state.activeLayerId !== activeLayer.id) return;
@@ -2809,12 +2809,12 @@ export function LayersPanel() {
             <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
             <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
             {emptyState.kind === 'no-document' && actions ? <button type="button"
-              className="focus-ring mt-3 h-7 rounded bg-action px-3 text-[11px] text-on-action hover:bg-action-hover"
+              className="btn btn-solid focus-ring mo-press mt-3 h-7 rounded bg-action px-3 text-[11px] font-medium text-on-action hover:bg-action-hover"
               onClick={() => void actions.openFilePicker()}>{FIRST_RUN_EMPTY_COPY.openPhoto}</button> : null}
             {emptyState.kind === 'create-stack' ? (
               <div className="mt-3 flex flex-wrap justify-center gap-1.5">
                 <button
-                  className="focus-ring inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2 text-[11px] bg-control-fill text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                   onClick={() => addFromEmptyStack(() => addLayer())}
                   type="button"
                 >
@@ -2822,7 +2822,7 @@ export function LayersPanel() {
                   Add layer
                 </button>
                 <button
-                  className="focus-ring inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2 text-[11px] bg-control-fill text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                   onClick={() => addFromEmptyStack(() => addGroup())}
                   type="button"
                 >
@@ -2833,7 +2833,7 @@ export function LayersPanel() {
             ) : null}
             {emptyState.kind === 'clear-filters' ? (
               <button
-                className="focus-ring mt-3 min-h-8 [@media(pointer:coarse)]:min-h-11 rounded px-2 text-[11px] bg-control-fill text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+                className="btn btn-quiet focus-ring mo-press mt-3 min-h-8 [@media(pointer:coarse)]:min-h-11 rounded px-2 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                 onClick={clearLayerFilters}
                 type="button"
               >
@@ -3748,7 +3748,7 @@ function LayerWorkflowFallback({ bindContent, closeLabel, loadFailed, message, o
       </span>
       <p className="text-[12px] leading-4 text-secondary" role="status">{message}</p>
       <button
-        className="focus-ring min-h-8 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98] [@media(pointer:coarse)]:min-h-11"
+        className="btn btn-ghost focus-ring mo-press min-h-8 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11"
         onClick={onClose}
         type="button"
       >
