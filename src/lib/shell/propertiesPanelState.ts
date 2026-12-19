@@ -21,7 +21,7 @@ export function propertiesPanelEmptyState(hasDocument: boolean): PropertiesPanel
   if (!hasDocument) {
     return {
       actions: [
-        { kind: 'open-file', label: 'Open photo' },
+        { kind: 'open-file', label: 'Open File…' },
         { kind: 'try-sample', label: 'Try a sample' },
       ],
       body: COPY.propertiesPhotoBody,
