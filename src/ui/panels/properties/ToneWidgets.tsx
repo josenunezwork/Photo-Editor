@@ -60,7 +60,7 @@ export function LevelsWidget({ createGesture, histogram, levels, onSet }: Levels
     const fieldGesture = level ? mapEffectGesture(gesture, storedToneValue) : gesture;
     return <div className="grid grid-cols-[minmax(0,1fr)_4rem] items-end gap-x-2" key={name}>
       <div className="min-w-0">
-        <span className="block text-[10px] text-muted">{label}</span>
+        <span className="block text-[11px] text-muted">{label}</span>
         <EffectDraftSlider createGesture={gesture} constrain={next => clampFinite(next, min, max)}
           label={label} min={name === 'gamma' ? 0.1 : 0} max={name === 'gamma' ? 10 : 1} step={step} value={current[name]} />
       </div>

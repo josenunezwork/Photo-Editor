@@ -3166,7 +3166,7 @@ function LayerContextMenuEntries({
           </ContextMenu.ItemIndicator>
           {disabledMeta.reasonLabel ? (
             <span
-              className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[10px] leading-none text-muted"
+              className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-muted"
               title={disabledMeta.reasonLabel}
             >
               {disabledMeta.reasonLabel}
@@ -3189,7 +3189,7 @@ function LayerContextMenuEntries({
           <span className="flex min-w-0 shrink items-center gap-2">
             {disabledMeta.reasonLabel ? (
               <span
-                className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[10px] leading-none text-muted"
+                className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-muted"
                 title={disabledMeta.reasonLabel}
               >
                 {disabledMeta.reasonLabel}
