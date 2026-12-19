@@ -2,14 +2,14 @@
 export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE] [--concurrency N] [--jobs N] [--dry-run] [--recursive] [--no-smaller]
     [--paid-outline --spend-cap USD [--paid-outline-max N]]
 Runs Prepare, then Method on the held originals, entirely on device unless --paid-outline is given.
-Input is a flat folder of PNG, JPEG, WebP or HEIC originals. --recursive also reads subfolders: each folder that holds
+Input is a flat folder of PNG, JPEG, WebP, HEIC or DNG originals. --recursive also reads subfolders: each folder that holds
   originals is released into the same relative folder under --out (with its own report.json), all with one canvas
   size, and release-tree.json sums them up. --recursive cannot be combined with --paid-outline. Without --look the fallback Look is a white square, 7.5% margin, keep shadow,
   sized from the folder: the largest of 1000, 1200, 1600 or 2000 px that is no longer than the 25th-percentile long
   edge of the originals (originals under 800 px count only when none reach it). It stays 2000 px only when that
   edge is 2000 or more, or when no original's size can be read from its header (unreadable ones are left out of
   the count). \`audit-set\` shows the same size.
-Other files are not processed but are listed under "skipped" in the plan and report: TIFF, HEIC, AVIF and other
+Other files are not processed but are listed under "skipped" in the plan and report: TIFF, AVIF and other
   photo formats, and subfolders without --recursive, count as not released (exit 2); dotfiles are ignored.
 The fallback Look enlarges a product by at most 1.5x to fill the frame. A photo that needs more is released on a
   smaller frame of the same shape (no larger than the original), as long as its shorter edge is at least 1000 px,
@@ -32,7 +32,7 @@ Method learns shared marks and captions from every original in the folder; relea
   the real cost is read from the reply, and no call starts that could pass the cap. The cap is in US dollars, has no
   default, and counts every earlier run of the same --out. --paid-outline-max N also limits how many photos one
   run sends (a call usually costs less than its reservation, so the dollar cap alone is not a photo count). Answers are saved, so a rerun sends nothing twice.
---help  Print this text from anywhere on the command line.
+--help, -h  Print this text from anywhere on the command line.
 Rerun the same command to verify and resume. Keep sources and Look unchanged.
 Writes report.json with released paths, grouped holds and unsafe logo-removal advisories.
 Exit 0: all released; 2: completed with holds or skipped photos; 1: invalid or incomplete run.`;

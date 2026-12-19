@@ -24,6 +24,13 @@ describe('headless coding-agent kit', () => {
     expect(rules).toContain('logo kept: removal unsafe');
     expect(rules).toMatch(/Rerun the same command to verify and resume/);
     expect(rules).toContain('- Optional catalogue correction');
+    expect(rules).not.toMatch(/default is a 2000 px square/iu);
+    expect(rules).toContain('1000, 1200, 1600, or 2000 px');
+    expect(rules).toContain('--dry-run');
+    expect(rules).toContain('--recursive');
+    expect(rules).toContain('audit-set');
+    expect(rules).toContain('npm run method');
+    expect(rules).toContain('npm run automation:run');
     expect(headlessRules(false)).not.toContain('--sources @FILE.json');
   });
 

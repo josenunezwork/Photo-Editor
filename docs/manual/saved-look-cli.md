@@ -29,7 +29,7 @@ before the look is written.
 
 Use `--when-too-small keep-size` to retain native product scale when the Look would
 enlarge it past its limit. `--keep-size-min-fill` sets the minimum share of the span
-inside the requested margins, from 0.1 to 1 with a default of 0.5. The default policy
+inside the requested margins, from 0.1 to 1 with a default of 0.9. The default policy
 is `needs-check`.
 
 Use a folder containing only the source photos.

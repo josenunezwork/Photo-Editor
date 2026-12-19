@@ -16,14 +16,26 @@ import { dirname } from 'node:path';
 import { AGY_CLI_DEFAULT_EXECUTABLE } from './agyCliProcess';
 import { CODEX_CLI_DEFAULT_EXECUTABLE } from './codexCliProcess';
 import {
-  INSTALLED_PROFILE, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile,
+  ENGINE_SETTINGS_FLAGS, INSTALLED_PROFILE, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile,
   installedPythonTools, mergeEngineSettings, readEngineSettings, writeEngineSettings,
   prepareEngineLaunch,
 } from './engineSettings';
 import { GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER } from './launcherBackend';
 
 const given = process.argv.slice(2);
-if (given.includes('--bench-dry-run')) {
+if (given.includes('--help') || given.includes('-h')) {
+  process.stdout.write([
+    'Usage:',
+    '  npm run engine                           Start the local image engine with saved settings.',
+    '  npm run engine -- --save-settings ...    Save the flags that follow as the settings, then exit.',
+    '  npm run engine -- --smoke                Run the offline replay smoke check, then exit.',
+    '  npm run engine:doctor                    Check what a start would need, then exit.',
+    '',
+    'Settings flags:',
+    ...ENGINE_SETTINGS_FLAGS.map(flag => `  --${flag} VALUE`),
+  ].join('\n') + '\n');
+  process.exit(0);
+} else if (given.includes('--bench-dry-run')) {
   const { runOfflineEvalWorker } = await import('../engine-eval/dryRunWorker');
   await runOfflineEvalWorker(given);
 } else if (given.includes('--smoke')) {

@@ -32,4 +32,10 @@ describe('release usage text', () => {
     expect(RELEASE_USAGE).toMatch(/no original's size can be read/u);
     expect(RELEASE_USAGE).not.toMatch(/any original's size cannot be read/u);
   });
+
+  it('lists HEIC and DNG as admitted inputs and does not list HEIC as skipped', () => {
+    expect(RELEASE_USAGE).toMatch(/PNG, JPEG, WebP, HEIC or DNG originals/u);
+    const skippedLine = RELEASE_USAGE.split('\n').find(line => line.includes('listed under "skipped"')) ?? '';
+    expect(skippedLine).not.toContain('HEIC');
+  });
 });
