@@ -35,7 +35,7 @@ async function eightPhotos(now: () => number = () => 1_000) {
   const [sample] = await sampleTestSources(1);
   const extra = Array.from({ length: TOTAL - 3 }, (_, index) => ({ ...sample!, identity: `catalogue-photo-${index + 3}` }));
   const s = await methodJobTestSetup(now, false, extra);
-  const skips = vi.spyOn(s.database, 'skipItem');
+  const skips = vi.spyOn(s.database, 'skipNextMethodItem');
   return { s, skips };
 }
 
@@ -48,9 +48,9 @@ async function run(s: Setup, ports: Partial<ProjectMethodExecutionPorts> = {}) {
 
 /** Photos 0..FULL_AT-1 fit. Before the next one, another run's results arrive and leave no room. */
 function fillBeforeFullAt(s: Setup) {
-  const stage = s.database.stageMethodCandidate.bind(s.database);
+  const stage = s.database.stageNextMethodItem.bind(s.database);
   const state = { ownBytes: 0, staged: [] as number[] };
-  vi.spyOn(s.database, 'stageMethodCandidate').mockImplementation(async (...args) => {
+  vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
     state.staged.push(args[2].ordinal);
     if (args[2].ordinal === FULL_AT && !state.ownBytes) {
       state.ownBytes = (await s.database.load('method-job')).job!.batchSummary!.candidateStorageBytes!;
@@ -83,11 +83,11 @@ it('records the hold the worker path returns on the paused job', async () => {
     return stage(...args);
   });
   const recorded = vi.spyOn(s.database, 'recordProjectMethodHold');
-  const serialClaims = vi.spyOn(s.database, 'beginItem');
+  const claims = vi.spyOn(s.database, 'beginItem');
 
   await run(s, { browserWorker: { ensureReadPermission: async () => false } });
 
-  expect(serialClaims).not.toHaveBeenCalled();
+  expect(claims).not.toHaveBeenCalled();
   expect(recorded).toHaveBeenCalledTimes(1);
   expect(ownBytes).toBeGreaterThan(0);
   const { job } = await s.database.load('method-job');
@@ -134,9 +134,9 @@ it('pauses the no-Worker path at the refused photo, records why, and reads no la
 
 it('pauses the no-Worker path the same way when the device itself has no room', async () => {
   const { s, skips } = await eightPhotos();
-  const stage = s.database.stageMethodCandidate.bind(s.database);
+  const stage = s.database.stageNextMethodItem.bind(s.database);
   const full = new StorageFullError(STORAGE_FULL_OPERATION.draft, 4_096);
-  vi.spyOn(s.database, 'stageMethodCandidate').mockImplementation(async (...args) => {
+  vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
     if (args[2].ordinal === FULL_AT) throw full;
     return stage(...args);
   });
@@ -153,9 +153,9 @@ it('pauses the no-Worker path the same way when the device itself has no room', 
 
 it('fails with the storage error, leaving the photo pending, when the pause itself cannot be written', async () => {
   const { s, skips } = await eightPhotos();
-  const stage = s.database.stageMethodCandidate.bind(s.database);
+  const stage = s.database.stageNextMethodItem.bind(s.database);
   const full = new StorageFullError(STORAGE_FULL_OPERATION.draft, 4_096);
-  vi.spyOn(s.database, 'stageMethodCandidate').mockImplementation(async (...args) => {
+  vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
     if (args[2].ordinal === FULL_AT) throw full;
     return stage(...args);
   });
@@ -210,9 +210,9 @@ it('stays paused and resumable when only the note of the reason cannot be writte
 
 it('still skips on the no-Worker path a result too large for this run to ever store, and finishes', async () => {
   const { s, skips } = await eightPhotos();
-  const stage = s.database.stageMethodCandidate.bind(s.database);
+  const stage = s.database.stageNextMethodItem.bind(s.database);
   const held = 1024 ** 3;
-  vi.spyOn(s.database, 'stageMethodCandidate').mockImplementation(async (...args) => {
+  vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
     // Freeing every other run's results would still leave no room for a result of this size.
     if (args[2].ordinal === FULL_AT) return { status: 'storage-full', neededBytes: LIMIT, heldByOtherJobs: held };
     return stage(...args);
@@ -231,8 +231,8 @@ it('still skips on the no-Worker path a result too large for this run to ever st
 
 it('ends the no-Worker path cancelled, with no warning and no hold, when a cancel was already waiting', async () => {
   const { s, skips } = await eightPhotos();
-  const stage = s.database.stageMethodCandidate.bind(s.database);
-  vi.spyOn(s.database, 'stageMethodCandidate').mockImplementation(async (...args) => {
+  const stage = s.database.stageNextMethodItem.bind(s.database);
+  vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
     if (args[2].ordinal !== FULL_AT) return stage(...args);
     await holdElsewhere(s, LIMIT - 1);
     const result = await stage(...args);

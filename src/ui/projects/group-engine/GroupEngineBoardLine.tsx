@@ -1,5 +1,8 @@
 import type { ReactElement } from 'react';
 import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
+import { openHubProjectAskEntry } from '@/lib/shell/askEntryRouting';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { GHOST } from '@/ui/projects/projectButtonStyles';
 import { useGroupEngineBoard, type GroupEngineBoardPublication } from './groupEngineBoard';
@@ -25,14 +28,27 @@ function liveSentence(live: GroupEngineBoardPublication): string {
 }
 
 /**
+ * Open Ask the way the hub's Ask chip does while the hub shows this project's page: seated beside it. Plain
+ * `openAgentWorkspace` there changes nothing on screen (an Ask already open in the editor stays un-seated behind the
+ * hub), so the line's Open Ask did nothing.
+ */
+function openAskForProject(projectId: string): boolean {
+  const library = useLibraryStore.getState();
+  if (useEditorStore.getState().hubOpen && library.hubSection === 'projects' && library.hubProjectId === projectId) {
+    return openHubProjectAskEntry(__AGENT_RUNS__, projectId);
+  }
+  return openAgentWorkspace();
+}
+
+/**
  * The project page's one line about a group sent to the image engine, under the run's "need you" row. It points:
- * its buttons open Ask, or the first result that is already back. The approval and every send stay on the card in
- * Ask, so there is one place that can start a send.
+ * its buttons open Ask, or the first result that is already back, and stop a run that is sending. The approval and
+ * every send stay on the card in Ask, so there is one place that can start a send.
  */
 export function GroupEngineBoardLine({ projectId, jobId, onOpenAsk, lastSend }: GroupEngineBoardLineProps): ReactElement | null {
   const live = useGroupEngineBoard(projectId, jobId);
   if (live === null && !lastSend) return null;
-  const openAsk = onOpenAsk ?? openAgentWorkspace;
+  const openAsk = onOpenAsk ?? (() => openAskForProject(projectId));
   const openFirst = live?.phase === 'done' ? live.onOpenFirst : undefined;
   // The mark breathes only in the two phases where photos are with the image engine; waiting on the person, done,
   // stopped and the record of an earlier send keep the still mark.
@@ -46,5 +62,9 @@ export function GroupEngineBoardLine({ projectId, jobId, onOpenAsk, lastSend }: 
       // The result opens in Ask, so Ask is opened first: it may be closed while its group is still published.
       ? <button type="button" className={GHOST} onClick={() => { openAsk(); openFirst(); }}>{COPY.openFirst}</button>
       : <button type="button" className={GHOST} onClick={() => { openAsk(); }}>{COPY.openAsk}</button>}
+    {/* While photos are with the image engine the run is stopped from here too, so a Stop is in reach on this page. */}
+    {working && live.onStop ? <button type="button" className={GHOST} onClick={() => {
+      live.onStop?.(live.phase === 'first-sending' ? 'person' : 'not-right');
+    }}>{live.phase === 'first-sending' ? COPY.stop : COPY.stopRest}</button> : null}
   </div>;
 }
