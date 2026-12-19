@@ -1164,6 +1164,186 @@ export function overlayRepaintIsRedundant(
     && painted.pressBlocked === live.pressBlocked;
 }
 
+const DEFAULT_IDLE_RETIREMENT_MS = 15_000;
+
+/**
+ * Wraps a boolean dirty ref's `.current` property so every `dirtyRef.current = true`
+ * (in `CanvasView` or any hook handed the ref) wakes the on-demand render scheduler
+ * without requiring a perpetual idle animation-frame loop.
+ */
+export function installObservedDirtyRef(
+  ref: { current: boolean },
+  onDirty: () => void,
+): void {
+  let value = ref.current;
+  Object.defineProperty(ref, 'current', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      return value;
+    },
+    set(next: boolean) {
+      value = next;
+      if (next) onDirty();
+    },
+  });
+}
+
+/**
+ * Wraps a nullable ref's `.current` property so null <-> non-null transitions
+ * (such as starting or ending a Quick Mask paint stroke) wake the on-demand render loop.
+ */
+export function installObservedPresenceRef<T>(
+  ref: { current: T | null },
+  onToggle: () => void,
+): void {
+  let value = ref.current;
+  Object.defineProperty(ref, 'current', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      return value;
+    },
+    set(next: T | null) {
+      const toggled = (value === null) !== (next === null);
+      value = next;
+      if (toggled) onToggle();
+    },
+  });
+}
+
+export interface IdleRetirablePool {
+  readonly idleRetirementMs?: number;
+  retireIdle(nowMs: number): void;
+  nextIdleRetirementDelayMs?(nowMs: number): number | null;
+}
+
+export interface CanvasIdleRenderControllerOptions {
+  readonly onFrame: (nowMs: number) => void;
+  readonly canWake: () => boolean;
+  readonly needsAnotherFrame: () => boolean;
+  readonly requestFrame?: (callback: FrameRequestCallback) => number;
+  readonly cancelFrame?: (id: number) => void;
+  readonly setTimer?: (callback: () => void, delayMs: number) => number;
+  readonly clearTimer?: (id: number) => void;
+  readonly now?: () => number;
+}
+
+export interface CanvasIdleRenderController {
+  schedule(): void;
+  beginPass(): boolean;
+  endPass(): void;
+  armIdleRetirement(
+    pool: IdleRetirablePool,
+    isLive: () => boolean,
+    runRetire: (nowMs: number) => boolean,
+  ): void;
+  cancelIdleRetirement(): void;
+  dispose(): void;
+}
+
+/**
+ * Coordinates on-demand `requestAnimationFrame` scheduling and cancellable
+ * idle FBO retirement so `CanvasView` stops waking the main thread while idle.
+ */
+export function createCanvasIdleRenderController(
+  options: CanvasIdleRenderControllerOptions,
+): CanvasIdleRenderController {
+  const requestFrame = options.requestFrame ?? ((cb) => window.requestAnimationFrame(cb));
+  const cancelFrame = options.cancelFrame ?? ((id) => window.cancelAnimationFrame(id));
+  const setTimer = options.setTimer ?? ((cb, delayMs) => window.setTimeout(cb, delayMs));
+  const clearTimer = options.clearTimer ?? ((id) => window.clearTimeout(id));
+  const now = options.now ?? (() => performance.now());
+
+  let frame = 0;
+  let renderDepth = 0;
+  let disposed = false;
+  let idleRetirementTimer: number | null = null;
+
+  const cancelIdleRetirement = () => {
+    if (idleRetirementTimer !== null) {
+      clearTimer(idleRetirementTimer);
+      idleRetirementTimer = null;
+    }
+  };
+
+  const schedule = () => {
+    if (disposed || renderDepth > 0 || frame !== 0 || !options.canWake()) return;
+    frame = requestFrame((nowMs) => {
+      frame = 0;
+      if (disposed) return;
+      options.onFrame(nowMs);
+    });
+  };
+
+  const beginPass = () => {
+    if (disposed) return false;
+    renderDepth += 1;
+    return true;
+  };
+
+  const endPass = () => {
+    renderDepth -= 1;
+    if (disposed || renderDepth > 0) return;
+    if (options.needsAnotherFrame()) {
+      schedule();
+    } else if (frame !== 0) {
+      cancelFrame(frame);
+      frame = 0;
+    }
+  };
+
+  const scheduleRetirementTick = (
+    pool: IdleRetirablePool,
+    isLive: () => boolean,
+    runRetire: (nowMs: number) => boolean,
+    armedAt: number,
+    targetDurationMs: number,
+    delayMs: number,
+  ) => {
+    idleRetirementTimer = setTimer(() => {
+      idleRetirementTimer = null;
+      if (disposed || !isLive()) return;
+      const fireNow = now();
+      const remainingMs = targetDurationMs - (fireNow - armedAt);
+      if (remainingMs > 0) {
+        scheduleRetirementTick(pool, isLive, runRetire, armedAt, targetDurationMs, Math.ceil(remainingMs));
+        return;
+      }
+      if (!runRetire(fireNow)) return;
+      const followUpMs = pool.nextIdleRetirementDelayMs?.(fireNow) ?? null;
+      if (followUpMs !== null) {
+        const nextDelayMs = Math.max(1, Math.ceil(followUpMs));
+        scheduleRetirementTick(pool, isLive, runRetire, fireNow, nextDelayMs, nextDelayMs);
+      }
+    }, delayMs);
+  };
+
+  const armIdleRetirement = (
+    pool: IdleRetirablePool,
+    isLive: () => boolean,
+    runRetire: (nowMs: number) => boolean,
+  ) => {
+    cancelIdleRetirement();
+    if (disposed || !isLive()) return;
+    const retirementMs = pool.idleRetirementMs ?? DEFAULT_IDLE_RETIREMENT_MS;
+    const armedAt = now();
+    if (!runRetire(armedAt)) return;
+    scheduleRetirementTick(pool, isLive, runRetire, armedAt, retirementMs, retirementMs);
+  };
+
+  const dispose = () => {
+    disposed = true;
+    cancelIdleRetirement();
+    if (frame !== 0) {
+      cancelFrame(frame);
+      frame = 0;
+    }
+  };
+
+  return { schedule, beginPass, endPass, armIdleRetirement, cancelIdleRetirement, dispose };
+}
+
 const CanvasZoomReadout = memo(function CanvasZoomReadout({
   controllerRef,
 }: {
@@ -1611,7 +1791,15 @@ export function CanvasView() {
   const lastViewportActivityAtRef = useRef(-Infinity);
   const previousViewportRef = useRef<ContextViewportSample | null>(null);
   const toastIdRef = useRef(0);
+  const scheduleRenderRef = useRef<() => void>(() => {});
+  const cancelIdleRetirementRef = useRef<() => void>(() => {});
   const dirtyRef = useRef(true);
+  const dirtyObserverInstalledRef = useRef(false);
+  if (!dirtyObserverInstalledRef.current) {
+    dirtyObserverInstalledRef.current = true;
+    installObservedDirtyRef(dirtyRef, () => scheduleRenderRef.current());
+    installObservedPresenceRef(quickMaskStrokeRef, () => scheduleRenderRef.current());
+  }
   const pendingPaintFlushRef = useRef<(() => void) | null>(null);
   const renderNowRef = useRef<((nowMs: number) => void) | null>(null);
   const lastPresentAtRef = useRef(0);
@@ -1622,6 +1810,7 @@ export function CanvasView() {
   }, []);
   const schedulePaintFrameFlush = useCallback((flush: () => void) => {
     pendingPaintFlushRef.current = flush;
+    scheduleRenderRef.current();
   }, []);
   // Mid-stroke quick-mask tint, cached per (selection identity, viewport,
   // canvas size, stroke session) and refreshed in place while a stroke is live.
@@ -1927,6 +2116,7 @@ export function CanvasView() {
   // open menu or keyboard command cannot mutate the captured source session.
   useEffect(() => {
     publishDocumentTabsBusyToEditorChrome(documentTabsBusy);
+    if (!documentTabsBusy && dirtyRef.current) scheduleRenderRef.current();
   }, [documentTabsBusy]);
 
   useEffect(() => {
@@ -2078,10 +2268,34 @@ export function CanvasView() {
       quickMaskActive,
     };
     dirtyRef.current = true;
-    // The rAF loop only redraws when `dirtyRef` is set, so a channel or Quick Mask toggle that
-    // reached the store but not this effect would appear to do nothing until some unrelated edit
-    // dirtied the canvas.
+    // The on-demand render loop only redraws when `dirtyRef` is set, so a channel or Quick Mask
+    // toggle that reached the store but not this effect would appear to do nothing until some
+    // unrelated edit dirtied the canvas.
   }, [adjustmentBefore, canvasSize, channelTarget, channelView, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, effectDraft, quickMaskActive, viewport]);
+
+  const renderCropAngle = interaction?.type === 'crop' ? (interaction.angle ?? 0) : 0;
+  const renderResizingLayerId = interaction?.type === 'transform'
+    && interaction.mode !== 'rotate'
+    && interaction.mode !== 'quad-move'
+    ? interaction.layerId
+    : null;
+  const previousRenderInteractionRef = useRef<{ cropAngle: number; resizingLayerId: string | null }>({
+    cropAngle: renderCropAngle,
+    resizingLayerId: renderResizingLayerId,
+  });
+  useLayoutEffect(() => {
+    const previous = previousRenderInteractionRef.current;
+    if (
+      previous.cropAngle !== renderCropAngle
+      || (previous.resizingLayerId !== null && renderResizingLayerId === null)
+    ) {
+      dirtyRef.current = true;
+    }
+    previousRenderInteractionRef.current = {
+      cropAngle: renderCropAngle,
+      resizingLayerId: renderResizingLayerId,
+    };
+  }, [renderCropAngle, renderResizingLayerId]);
 
   useEffect(() => {
     if (hubOpen || !document) {
@@ -3006,6 +3220,7 @@ export function CanvasView() {
     const handleContextLost = (event: Event) => {
       event.preventDefault();
       renderHaltedRef.current = true;
+      cancelIdleRetirementRef.current();
       // Halts, marks the restore pending and keeps the page owner right: a loss
       // while a restore is pending never replaces it (contextRestoreSettle.ts).
       noteContextLost(contextRestoreRefs, compositorRef.current?.resources ?? null);
@@ -3134,6 +3349,7 @@ export function CanvasView() {
       compositorRef.current = compositor;
 
       if (restoreSettled) {
+        dirtyRef.current = true;
         setEngineError(null);
       } else if (!reopening) {
         setEngineError(engineDegradedState());
@@ -3282,6 +3498,7 @@ export function CanvasView() {
       compositorRef.current = null;
       setResourceBridge(null);
       renderHaltedRef.current = true;
+      cancelIdleRetirementRef.current();
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       setRenderPrecision(null);
@@ -3296,6 +3513,7 @@ export function CanvasView() {
     return () => {
       if (initializeRendererRef.current === initialize) initializeRendererRef.current = null;
       renderHaltedRef.current = true;
+      cancelIdleRetirementRef.current();
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       canvas.removeEventListener('webglcontextlost', handleContextLost);
@@ -3408,7 +3626,6 @@ export function CanvasView() {
   }, []);
 
   useEffect(() => {
-    let frame = 0;
     let warmStrokeFrame = 0;
     let warmedStrokeTargetKey: string | null = null;
     let interactiveSettleTimer: number | null = null;
@@ -3429,7 +3646,64 @@ export function CanvasView() {
     let presentedQuickMaskCompositor: Compositor | null = null;
 
     let resizingLayerDrawn = false;
+    const runIdleRetirement = (compositor: Compositor, retireNowMs: number): boolean => {
+      if (compositorRef.current !== compositor || renderHaltedRef.current || compositor.isContextLost() || retirementFailed) {
+        return false;
+      }
+      try {
+        compositor.pool.retireIdle(retireNowMs);
+        return true;
+      } catch {
+        // Reclaiming memory must never disrupt canvas rendering. Latched off
+        // rather than retried, because a throwing trim does not re-stamp its
+        // deadline and would otherwise raise again on every subsequent timer.
+        retirementFailed = true;
+        setEngineError(engineFailureState('idle-cleanup'));
+        return false;
+      }
+    };
+    const canWake = () => Boolean(
+      pendingPaintFlushRef.current !== null
+      || (
+        compositorRef.current
+        && !renderHaltedRef.current
+        && !compositorRef.current.isContextLost()
+        && !canvasPresentationHeld()
+      ),
+    );
+    const needsAnotherFrame = () => {
+      if (pendingPaintFlushRef.current !== null) return true;
+      const compositor = compositorRef.current;
+      if (
+        !compositor
+        || renderHaltedRef.current
+        || compositor.isContextLost()
+        || canvasPresentationHeld()
+        || latestRef.current.document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))
+      ) {
+        return false;
+      }
+      const wantQuickMaskGpu = Boolean(
+        latestRef.current.document
+        && latestRef.current.quickMaskActive
+        && quickMaskStrokeRef.current === null,
+      );
+      const transforming = interactionRef.current;
+      const resizingLayerId = transforming?.type === 'transform' && transforming.mode !== 'rotate' && transforming.mode !== 'quad-move'
+        ? transforming.layerId : null;
+      return dirtyRef.current
+        || wantQuickMaskGpu !== presentedQuickMaskGpu
+        || compositor !== presentedQuickMaskCompositor
+        || (resizingLayerId === null && resizingLayerDrawn);
+    };
+    const controller = createCanvasIdleRenderController({
+      onFrame: (nowMs) => renderFrame(nowMs),
+      canWake,
+      needsAnotherFrame,
+    });
     const renderFrame = (nowMs: number) => {
+      if (!controller.beginPass()) return;
+      try {
       const pendingPaintFlush = pendingPaintFlushRef.current;
       if (pendingPaintFlush) {
         pendingPaintFlushRef.current = null;
@@ -3565,6 +3839,7 @@ export function CanvasView() {
                 // its queued event arrives. That is terminal for every proof
                 // held by this renderer, even if this tick did not mint one.
                 renderHaltedRef.current = true;
+                controller.cancelIdleRetirement();
                 presentedQuickMaskGpu = false;
                 presentedQuickMaskCompositor = null;
                 revokeAllDisplayedTransientFrames();
@@ -3594,6 +3869,13 @@ export function CanvasView() {
           dirtyRef.current = false;
           resizingLayerDrawn = resizingLayerId !== null;
           lastPresentAtRef.current = nowMs;
+          if (!renderHaltedRef.current && !compositor.isContextLost() && !retirementFailed) {
+            controller.armIdleRetirement(
+              compositor.pool,
+              () => compositorRef.current === compositor && !renderHaltedRef.current && !compositor.isContextLost() && !retirementFailed,
+              (retireNowMs) => runIdleRetirement(compositor, retireNowMs),
+            );
+          }
           if (
             latest.document
             && !useEditorStore.getState().hubOpen
@@ -3653,50 +3935,31 @@ export function CanvasView() {
           presentedQuickMaskCompositor = null;
           revokeAllDisplayedTransientFrames();
           clearActiveTransientDocumentPreview('renderer-unavailable');
+          controller.cancelIdleRetirement();
           setEngineError(engineFailureState());
         }
-      } else if (compositor && !renderHaltedRef.current && !compositor.isContextLost() && !retirementFailed) {
-        // This tick is the only clock still running once `dirtyRef` goes false,
-        // and the FBO pool's reuse window is counted in acquisitions — so a
-        // pool that has stopped being acquired from can never age its idle set
-        // out on its own. Closing every document leaves this component mounted
-        // (the Hub is rendered by it), so without this drive the idle targets
-        // of a document that no longer exists are retained until the compositor
-        // is disposed. The pool's own guards decide whether anything is due;
-        // this is a cheap early return on all but one frame in ~900.
-        try {
-          compositor.pool.retireIdle(nowMs);
-        } catch {
-          // Reclaiming memory must never cost the canvas its loop. The
-          // reschedule below is outside the composite's own try/catch, so an
-          // escape here would stop every future frame — a far worse outcome
-          // than an over-budget idle set, which is a cost and not a corruption.
-          // Latched off rather than retried, because the trim does not re-stamp
-          // its deadline when it throws and would otherwise raise this on every
-          // subsequent tick.
-          retirementFailed = true;
-          setEngineError(engineFailureState('idle-cleanup'));
-        }
+      }
+      } finally {
+        controller.endPass();
       }
     };
 
     renderNowRef.current = renderFrame;
-    const render = (nowMs: number) => {
-      renderFrame(nowMs);
-      frame = window.requestAnimationFrame(render);
-    };
-
-    frame = window.requestAnimationFrame(render);
+    scheduleRenderRef.current = () => controller.schedule();
+    cancelIdleRetirementRef.current = () => controller.cancelIdleRetirement();
+    if (needsAnotherFrame()) controller.schedule();
 
     return () => {
       renderNowRef.current = null;
+      scheduleRenderRef.current = () => {};
+      cancelIdleRetirementRef.current = () => {};
       if (interactiveSettleTimer !== null) {
         window.clearTimeout(interactiveSettleTimer);
       }
       if (warmStrokeFrame !== 0) {
         window.cancelAnimationFrame(warmStrokeFrame);
       }
-      window.cancelAnimationFrame(frame);
+      controller.dispose();
     };
   }, [clearActiveTransientDocumentPreview, dragPreviewDocumentRef, interactionRef, notePresentedTransientFrame, quickMaskStrokeRef, revokeAllDisplayedTransientFrames, tabTransitionRef]);
 
