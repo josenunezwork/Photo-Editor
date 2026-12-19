@@ -31,12 +31,14 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'try sample': 'demo example layered sample showcase tour',
   'try sample: editable type': 'editable type demo text typography properties headline sample tour',
   'try sample: live stack': 'live stack mask demo layers group effects styles sample tour',
-  'try sample: handoff': 'text as code handoff css sample demo text html svg export code tour',
+  'try sample: handoff': 'try sample: try sample text as code handoff css sample demo text html svg export code tour',
   'open recent': 'history previous files',
+  'open folder': 'directory batch photos catalogue catalog browse folder',
   'save project': 'store gimpshop archive',
-  'save project as': 'store gimpshop archive rename',
+  'save project as': 'save project store gimpshop archive rename',
+  'quick export': 'fast download last format image render publish',
   'quick export png': 'save download image png render export for web publish share social fast',
-  'export for web': 'save download render image png jpg jpeg webp export for web publish optimize quality share social',
+  'export for web': 'save download render image png jpg jpeg webp avif tiff pdf bmp export for web publish optimize quality share social',
   'copy to clipboard': 'clipboard copy composite',
 
   // Edit
@@ -58,7 +60,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'copy active layer status': 'active layer status state summary geometry opacity blend effects styles handoff copy clipboard',
   'copy selection status': 'selection status bounds feather coverage mask handoff copy clipboard',
   'free transform': 'scale rotate skew distort resize warp straighten level horizon',
-  preferences: 'settings options configuration config',
+  preferences: 'settings options configuration config accounts api key sign in providers',
 
   // Image — auto enhance
   'auto levels': 'enhance automatic correct tone',
@@ -75,6 +77,8 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'flip vertical': 'mirror reflect',
   'rotate 90° cw': 'turn orientation clockwise',
   'rotate 90° ccw': 'turn orientation counterclockwise',
+  'rotate 180°': 'turn upside down half turn 180 degrees',
+  'content-aware scale': 'seam carving smart stretch liquid rescale protect subject',
   'crop to selection': 'trim cut frame crop photo framing selected area',
   'flatten image': 'merge combine collapse single',
 
@@ -101,13 +105,21 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'color fill': 'solid overlay flood',
   clarity: 'midtone contrast sharpen punch local',
   'split toning': 'shadows highlights tone color grade',
+  'shadows-highlights': 'lift shadows recover highlights fill light dynamic range',
+  'selective color': 'color shift cmyk reds yellows greens cyans blues magentas tint',
+  dehaze: 'haze fog mist atmosphere',
+  'match color to reference': 'color match consistent color match look sample color',
 
   // Layer workflows
   'new layer': 'create add raster pixel blank transparent layer',
   'new group': 'create folder group layers organize',
   'add text layer': 'create type font caption label text add headline title overlay words',
+  'add contact shadow': 'drop shadow ground shadow floor shadow product shadow',
   'new curves adjustment layer': 'create adjustment layer curves tone contrast nondestructive',
   'new levels adjustment layer': 'histogram adjustment create adjustment layer levels black white point nondestructive',
+  'new exposure adjustment layer': 'create adjustment layer exposure brightness stops nondestructive',
+  'new hue-saturation adjustment layer': 'create adjustment layer hsl saturation lightness color nondestructive',
+  'new white balance adjustment layer': 'create adjustment layer temperature tint warm cool kelvin color cast nondestructive',
   'duplicate layer': 'copy clone layer repeat',
   'delete layer': 'remove trash discard layer',
   'rename layer': 'name label title layer',
@@ -130,8 +142,8 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'crop layer to canvas': 'crop trim pixel layer canvas bounds clip layer visible image size',
   'crop layer to selection': 'crop trim pixel layer selection bounds clip layer',
   'reset layer transform': 'reset layer position rotation offset zero restore default clear transform',
-  'rotate layer 90° ccw': 'rotate layer counterclockwise anticlockwise left negative ninety 90 degrees transform',
-  'rotate layer 90° cw': 'rotate layer clockwise right positive ninety 90 degrees transform',
+  'rotate layer 90° ccw': 'rotate layer counterclockwise anticlockwise left negative ninety 90 90° degrees transform',
+  'rotate layer 90° cw': 'rotate layer clockwise right positive ninety 90 90° degrees transform',
   'flip layer horizontal': 'mirror layer horizontal reflect left right flip pixels transform',
   'flip layer vertical': 'mirror layer vertical reflect top bottom flip pixels transform',
   'align layer left': 'align layer position canvas left edge',
@@ -221,7 +233,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   glow: 'bloom soft light dreamy',
   halftone: 'dots print comic newspaper',
   'oil paint': 'painterly artistic brush',
-  'scanlines (crt)': 'retro tv monitor screen',
+  'scanlines (crt)': 'crt scanlines retro tv monitor screen',
   comic: 'cartoon posterize ink toon',
   sketch: 'pencil drawing line hand',
   dither: 'retro reduce pixel bayer',
@@ -271,6 +283,11 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'save selection': 'store keep remember named selection channel park stash reuse selection library save to channel',
   'load selection': 'restore recall reuse stored saved selection channel replace add subtract intersect invert combine from channel',
   'delete saved selection': 'remove discard drop stored saved selection channel free slot purge selection library',
+  luminosity: 'brightness mask highlights shadows tone selection luma',
+  'toggle quick mask': 'quick mask paint selection ruby red overlay',
+  'replace background': 'remove background white background transparent background cutout cut out backdrop change background',
+  'sam 3.1 object': 'select object click to select smart select',
+  'refine edge': 'hair fringe matte decontaminate cutout edge',
   // Remove-background wording finds Subject and Background; their ordinary selections can create a layer mask.
   // Gaussian Blur owns background-blur wording. Bare words also match ("blur" would list Background), so
   // `commandPaletteRanking.magic2.test.ts` pins ordinary searches as well as complete request phrases.
@@ -295,10 +312,13 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'show performance hud': 'run benchmark fps performance frame timing profiler overlay',
   'hide performance hud': 'run benchmark fps performance frame timing profiler overlay',
   'show before and after': 'before after effects compare edit split preview preview without effects peek before original view live adjustments styles',
+  'zen mode': 'fullscreen full screen focus distraction free hide chrome',
   'use essentials workspace': 'simple focused beginner normal easy clean minimal workspace mode experience mode',
   'use pro workspace': 'advanced expert professional full precision automation workspace mode experience mode',
 
   // Window / Help
+  'project hub': 'projects home library gallery start screen workspace',
+  'open documents': 'tabs switcher open files window list',
   'focus layers panel': 'dock layer stack reveal panels',
   'focus inspector panel': 'dock inspector settings controls text handoff solo reveal panels',
   'focus history panel': 'dock undo timeline edits solo reveal panels',
@@ -330,9 +350,13 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   // Both labels are spoken with "and" and written with a slash, so the spelled-out
   // phrase leads the value: it is the only route from what a user types to the tool.
   'dodge / burn': 'dodge and burn lighten darken exposure range highlights midtones shadows',
+  sponge: 'saturate desaturate color intensity brush',
   'blur / sharpen brush': 'blur and sharpen brush local soften crisp detail rate',
+  smudge: 'blend smear finger paint push pixels brush',
+  liquify: 'push warp bulge bloat pucker reshape distort sculpt',
   text: 'type font label caption write',
   pen: 'pen path bezier vector shape rectangle ellipse polygon anchor curve outline draw',
+  'direct selection': 'path anchor node handles bezier vector edit points',
   shape: 'pen path bezier vector shape rectangle ellipse polygon square circle line star primitive draw',
   'rasterize vector layer': 'pen path bezier vector shape rectangle ellipse polygon flatten bake pixels detach convert',
   'vector path to selection': 'pen path bezier vector shape rectangle ellipse polygon selection marching ants convert outline alpha',

@@ -68,6 +68,7 @@ vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BA
 
 import { MenuBar } from './MenuBar';
 import { commandAliasKeywords } from '@/lib/command/commandAliases';
+import { rankPaletteCommands, type PaletteCommand } from '@/lib/command/commandPalette';
 import { useEditorStore } from '@/state/editorStore';
 
 // A word that exists ONLY in the curated table, so its presence cannot come
@@ -141,5 +142,26 @@ describe('command palette aliases for rows that left the menu', () => {
     const theme = sources.find((source) => source.automation?.id === 'editor.view.toggle-theme');
     expect(theme?.group).toBe('View');
     expect(theme?.title).toMatch(/^Switch to (Light|Dark) Theme$/);
+    const asPalette = sources as readonly PaletteCommand[];
+    for (const query of ['dark mode', 'light mode', 'appearance']) {
+      expect(rankPaletteCommands(asPalette, query).map((m) => m.command.automation?.id), query).toContain('editor.view.toggle-theme');
+    }
+  });
+
+  it('attaches ai/assistant keywords to Ask and save-project aliases to Save Project As', async () => {
+    useEditorStore.setState({ document: null, experienceMode: 'pro', hubOpen: false, showPanels: true });
+    registrations.length = 0;
+    render(<MenuBar />);
+
+    await waitFor(() => {
+      const latest = registrations[registrations.length - 1] ?? [];
+      expect(latest.find((source) => source.automation?.id === 'editor.file.save-project-as')?.keywords).toContain('gimpshop');
+    }, { timeout: 3000 });
+
+    const asPalette = (registrations[registrations.length - 1] ?? []) as readonly PaletteCommand[];
+    for (const query of ['ai', 'assistant', 'prompt', 'engine']) {
+      expect(rankPaletteCommands(asPalette, query).map((m) => m.command.automation?.id), query).toContain('editor.window.agent-run');
+    }
+    expect(rankPaletteCommands(asPalette, 'gimpshop').map((m) => m.command.automation?.id)).toContain('editor.file.save-project-as');
   });
 });

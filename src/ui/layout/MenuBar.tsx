@@ -2863,9 +2863,9 @@ export function MenuBar() {
             commandId: 'editor.file.save-project', commandAliasTitle: PROJECT_LINKED_COPY.saveOpenedProjectFile, sideEffect: 'external',
             shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => (actions?.saveCurrentDocument ?? actions?.saveProject)?.() },
           ...(!hasOpenedProjectFile ? [{ label: PROJECT_LINKED_COPY.saveProjectFile, humanOnly: true,
-            sideEffect: 'external' as const, disabled: !hasDocument, onSelect: () => actions?.saveProject() }] : []),
+            commandAliasTitle: 'Save Project', sideEffect: 'external' as const, disabled: !hasDocument, onSelect: () => actions?.saveProject() }] : []),
           { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveCopy : 'Save Project As…', commandId: 'editor.file.save-project-as',
-            sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: openSaveAsDialog },
+            commandAliasTitle: 'Save Project As', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: openSaveAsDialog },
           { label: '-' },
           {
             label: 'Layered Interchange',
@@ -4262,7 +4262,8 @@ export function MenuBar() {
           group: menu.label,
           shortcut: item.shortcut,
           keywords: joinCommandKeywords(
-            item.commandId === 'editor.window.agent-run' ? 'agent run local automation'
+            item.commandId === 'editor.window.agent-run' ? 'agent run local automation ai assistant prompt engine'
+              : item.commandId === 'editor.view.toggle-theme' ? 'dark mode light mode theme appearance'
               : item.commandAliasTitle ? commandAliasKeywords?.(item.commandAliasTitle) : undefined,
             commandAliasKeywords?.(title),
           ),
