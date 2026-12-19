@@ -1,10 +1,48 @@
-import { readFile, mkdir, stat, writeFile, open, unlink } from 'node:fs/promises';
+import { readFile, mkdir, rmdir, stat, writeFile, open, unlink } from 'node:fs/promises';
 import { basename, extname, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Page } from '@playwright/test';
 import { isRecord } from '@/lib/guards';
 import { parseAutomationCommand } from '@/lib/automation/recipe/commands';
 import { PROJECT_MANAGEMENT_METHODS, isProjectManagementCommand } from '@/lib/automation/recipe/projectManagement';
+import { refuseHeldOutPath } from './catalogue/batchJournal';
+
+const PROJECT_CLI_FLAGS = new Set(['--url', '--profile', '--command', '--out', '--timeout-seconds']);
+
+export interface ParsedProjectCliArgs {
+  readonly url: string;
+  readonly profile: string;
+  readonly command: string;
+  readonly out: string;
+  readonly timeoutSeconds?: string;
+}
+
+/** Parses `automation:project` CLI flags, naming bad/duplicate/missing flags and refusing held-out paths. */
+export function parseProjectCliArgs(argv: readonly string[]): ParsedProjectCliArgs | 'help' {
+  if (argv.includes('--help') || argv.includes('-h')) return 'help';
+  const options: Record<string, string> = {};
+  for (let index = 0; index < argv.length; index++) {
+    const key = argv[index]!;
+    if (key === '--') continue;
+    if (!PROJECT_CLI_FLAGS.has(key)) throw new Error(`Unknown CLI argument: ${key}.`);
+    if (Object.hasOwn(options, key)) throw new Error(`Duplicate CLI argument: ${key}.`);
+    const value = argv[++index];
+    if (!value || value.startsWith('--')) throw new Error(`Missing value for CLI argument: ${key}.`);
+    options[key] = value;
+  }
+  const missingFlags = ['--url', '--profile', '--command', '--out'].filter(flag => !options[flag]);
+  if (missingFlags.length) throw new Error(`Missing required CLI argument(s): ${missingFlags.join(', ')}.`);
+  const profile = refuseHeldOutPath(resolve(refuseHeldOutPath(options['--profile']!)));
+  const command = refuseHeldOutPath(resolve(refuseHeldOutPath(options['--command']!)));
+  const out = refuseHeldOutPath(resolve(refuseHeldOutPath(options['--out']!)));
+  return {
+    url: options['--url']!,
+    profile,
+    command,
+    out,
+    ...(options['--timeout-seconds'] !== undefined ? { timeoutSeconds: options['--timeout-seconds'] } : {}),
+  };
+}
 
 /** Paths exist only in this explicitly invoked Node adapter; the browser admits image bytes, never file authority. */
 export async function prepareProjectCliCommand(input: unknown) {
@@ -19,6 +57,8 @@ export async function prepareProjectCliCommand(input: unknown) {
     if (Object.hasOwn(payload, 'photos')) throw new Error('Choose paths or photos, not both.');
     const photos: { name: string; dataUrl: string; storage?: 'snapshot' | 'local-original' }[] = [];
     for (const path of paths) {
+      refuseHeldOutPath(path);
+      refuseHeldOutPath(resolve(path));
       const extension = extname(path).toLowerCase();
       const mime = extension === '.png' ? 'image/png' : extension === '.webp' ? 'image/webp' : ['.jpg', '.jpeg'].includes(extension) ? 'image/jpeg' : null;
       if (!mime) throw new Error('Local photo paths must name PNG, JPEG or WebP files.');
@@ -43,8 +83,7 @@ export async function prepareProjectCliCommand(input: unknown) {
 /** Pipeline callers may reuse their existing page. Results come from the bridge, never panel scraping. */
 export async function runProjectCliCommand(page: Page, input: unknown, outputDirectory: string) {
   const command = await prepareProjectCliCommand(input);
-  const output = resolve(outputDirectory);
-  await mkdir(output, { recursive: true });
+  const output = refuseHeldOutPath(resolve(refuseHeldOutPath(outputDirectory)));
   const downloads: import('@playwright/test').Download[] = [];
   let changed = () => {};
   const waitForDownloads = async (count: number) => {
@@ -59,7 +98,7 @@ export async function runProjectCliCommand(page: Page, input: unknown, outputDir
   if (command.command === 'export-documents') page.on('download', receiveDownload);
   const started = performance.now();
   try {
-    await page.waitForFunction(() => Boolean(window.gimpshopAutomation), undefined, { timeout: 90000 });
+    await page.waitForFunction(() => window.gimpshopAutomation?.readiness?.state === 'ready', undefined, { timeout: 90000 });
     const result = await page.evaluate(async ({ command, methods }) => {
       const api = window.gimpshopAutomation;
       if (!api) throw new Error('The automation bridge is unavailable.');
@@ -91,16 +130,24 @@ export async function runProjectCliCommand(page: Page, input: unknown, outputDir
         if (!isRecord(file) || typeof file.fileName !== 'string') throw new Error('The export receipt has no filename.');
         return file.fileName;
       });
-      for (const download of downloads) {
-        const name = download.suggestedFilename();
-        const index = names.indexOf(name);
-        if (index < 0 || basename(name) !== name) throw new Error('An unexpected download cannot be attributed to this export.');
-        names.splice(index, 1);
-        const path = resolve(output, name);
-        const reservation = await open(path, 'wx');
-        await reservation.close();
-        try { await download.saveAs(path); filesWritten.push(path); }
-        catch (error) { await unlink(path); throw error; }
+      if (downloads.length > 0) {
+        const created = await mkdir(output, { recursive: true });
+        try {
+          for (const download of downloads) {
+            const name = download.suggestedFilename();
+            const index = names.indexOf(name);
+            if (index < 0 || basename(name) !== name) throw new Error('An unexpected download cannot be attributed to this export.');
+            names.splice(index, 1);
+            const path = resolve(output, name);
+            const reservation = await open(path, 'wx');
+            await reservation.close();
+            try { await download.saveAs(path); filesWritten.push(path); }
+            catch (error) { await unlink(path); throw error; }
+          }
+        } catch (error) {
+          if (created && filesWritten.length === 0) await rmdir(output).catch(() => undefined);
+          throw error;
+        }
       }
     }
     return { command: command.command, elapsedMs: Math.round(performance.now() - started), result, filesWritten };
@@ -114,10 +161,14 @@ export class ProjectCliError extends Error {
   constructor(message: string, readonly exitCode: 2 | 3 | 124 | 130) { super(message); }
 }
 
-type LookWaitOptions = { timeoutSeconds: number; signal: AbortSignal };
+type LookWaitOptions = {
+  timeoutSeconds: number;
+  signal: AbortSignal;
+  onProgress?: (line: string) => void;
+};
 
 export async function waitForProjectLookJob(page: Page, request: { projectId: string; jobId: string },
-  { timeoutSeconds, signal }: LookWaitOptions): Promise<void> {
+  { timeoutSeconds, signal, onProgress }: LookWaitOptions): Promise<void> {
   const stop = new AbortController();
   const interrupt = () => stop.abort(new ProjectCliError('Stopped waiting. The CLI did not pause or cancel the saved look job. Check Jobs to see its state.', 130));
   signal.addEventListener('abort', interrupt, { once: true });
@@ -129,6 +180,7 @@ export async function waitForProjectLookJob(page: Page, request: { projectId: st
     else stop.signal.addEventListener('abort', () => reject(stop.signal.reason), { once: true });
   });
 
+  let lastProgressKey = '';
   const poll = async () => {
     while (true) {
       stop.signal.throwIfAborted();
@@ -139,8 +191,19 @@ export async function waitForProjectLookJob(page: Page, request: { projectId: st
       stop.signal.throwIfAborted();
       if (!job) throw new Error('The saved look job could not be read.');
       const { status } = job;
+      const items = Array.isArray(job.items) ? job.items : [];
+      const succeeded = items.filter(item => item.status === 'succeeded').length;
+      const skipped = items.filter(item => item.status === 'skipped').length;
+      const failed = items.filter(item => item.status === 'failed').length;
+      const done = succeeded + skipped + failed;
+      const total = items.length;
+      const progressKey = `${status}:${done}/${total}:${succeeded}:${skipped}:${failed}`;
+      if (onProgress && progressKey !== lastProgressKey) {
+        lastProgressKey = progressKey;
+        onProgress(`Look job ${status}: ${done}/${total} (${succeeded} prepared, ${skipped} skipped, ${failed} failed)`);
+      }
       if (status === 'succeeded') {
-        if (job.items.some(item => item.status === 'succeeded')) return;
+        if (succeeded > 0) return;
         throw new ProjectCliError('The saved look job finished without any prepared results. Read the results to see why.', 2);
       }
       if (status !== 'queued' && status !== 'running') {
@@ -158,9 +221,11 @@ export async function waitForProjectLookJob(page: Page, request: { projectId: st
 
 export async function runProjectCliWithReceipt(page: Page, input: unknown, output: string, wait: LookWaitOptions,
   printReceipt: (json: string) => void): Promise<void> {
-  const receipt = await runProjectCliCommand(page, input, output);
+  const resolvedOutput = refuseHeldOutPath(resolve(refuseHeldOutPath(output)));
+  const receipt = await runProjectCliCommand(page, input, resolvedOutput);
   const json = JSON.stringify(receipt, null, 2) + '\n';
-  await writeFile(resolve(output, 'receipt.json'), json, { flag: 'wx' });
+  await mkdir(resolvedOutput, { recursive: true });
+  await writeFile(resolve(resolvedOutput, 'receipt.json'), json, { flag: 'wx' });
   printReceipt(json);
   if (receipt.command === 'run-project-look') {
     const { result } = receipt;

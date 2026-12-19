@@ -1,10 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Download, Page } from '@playwright/test';
 import { describe, expect, it, vi } from 'vitest';
-import { prepareProjectCliCommand, runProjectCliCommand, runProjectCliWithReceipt, waitForProjectLookJob } from './automation-project-adapter';
+import {
+  parseProjectCliArgs, prepareProjectCliCommand, runProjectCliCommand, runProjectCliWithReceipt, waitForProjectLookJob,
+} from './automation-project-adapter';
 
 const lookRequest = { projectId: 'p', jobId: 'job' };
 const wait = () => ({ timeoutSeconds: 3, signal: new AbortController().signal });
@@ -90,10 +92,96 @@ describe('closed project CLI adapter', () => {
     await expect(prepareProjectCliCommand({ command: 'run-editor-command', payload: { id: 'anything' } })).rejects.toThrow(/only closed project commands/);
     await expect(prepareProjectCliCommand({ command: 'evaluate', payload: { script: 'anything' } })).rejects.toThrow(/Unsupported/);
   });
-  it('refuses malformed path inputs before filesystem reads', async () => {
+  it('refuses malformed and held-out path inputs before filesystem reads', async () => {
     await expect(prepareProjectCliCommand({ command: 'add-photos-to-project', payload: { projectId: 'p', paths: [] } })).rejects.toThrow(/paths/);
     await expect(prepareProjectCliCommand({ command: 'add-photos-to-project', payload: { projectId: 'p', paths: ['/not/read'], storage: 'remote' } })).rejects.toThrow(/storage/);
+    await expect(prepareProjectCliCommand({ command: 'add-photos-to-project', payload: { projectId: 'p', paths: ['/tmp/holdout/item.png'] } })).rejects.toThrow(/held-out/u);
+    await expect(prepareProjectCliCommand({ command: 'add-photos-to-project', payload: { projectId: 'p', paths: ['/tmp/heldout/item.jpg'] } })).rejects.toThrow(/held-out/u);
   });
+
+  it('leaves no created --out directory behind when run-project-look is refused', async () => {
+    const parent = await mkdtemp(join(tmpdir(), 'project-cli-noref-'));
+    const output = join(parent, 'fresh-out');
+    const evaluate = vi.fn().mockResolvedValue({ lookRefusal: 'No readable photos.' });
+    const waitForFunction = vi.fn().mockResolvedValue(undefined);
+    const page = { evaluate, waitForFunction, off: vi.fn() } as unknown as Page;
+    const print = vi.fn();
+    try {
+      await expect(runProjectCliWithReceipt(page, { command: 'run-project-look', payload: { projectId: 'p', methodId: 'm' } },
+        output, wait(), print)).rejects.toMatchObject({ exitCode: 3, message: 'No readable photos.' });
+      expect(print).not.toHaveBeenCalled();
+      await expect(access(output)).rejects.toMatchObject({ code: 'ENOENT' });
+
+      // Bridge wait checks readiness.state === 'ready', not merely presence of window.gimpshopAutomation.
+      const predicate = waitForFunction.mock.calls[0]?.[0] as (() => boolean) | undefined;
+      expect(typeof predicate).toBe('function');
+      const prevWindow = (globalThis as { window?: unknown }).window;
+      try {
+        (globalThis as { window?: unknown }).window = {};
+        expect(predicate!()).toBe(false);
+        (globalThis as { window?: unknown }).window = { gimpshopAutomation: {} };
+        expect(predicate!()).toBe(false);
+        (globalThis as { window?: unknown }).window = { gimpshopAutomation: { readiness: { state: 'booting' } } };
+        expect(predicate!()).toBe(false);
+        (globalThis as { window?: unknown }).window = { gimpshopAutomation: { readiness: { state: 'ready' } } };
+        expect(predicate!()).toBe(true);
+      } finally {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    } finally { await rm(parent, { recursive: true, force: true }); }
+  });
+
+  it('emits look job progress lines only when status or item counts advance', async () => {
+    const evaluate = vi.fn()
+      .mockResolvedValueOnce({ status: 'queued', items: [{ status: 'queued' }, { status: 'queued' }] })
+      .mockResolvedValueOnce({ status: 'queued', items: [{ status: 'queued' }, { status: 'queued' }] })
+      .mockResolvedValueOnce({ status: 'running', items: [{ status: 'succeeded' }, { status: 'running' }] })
+      .mockResolvedValueOnce({ status: 'running', items: [{ status: 'succeeded' }, { status: 'running' }] })
+      .mockResolvedValueOnce({ status: 'succeeded', items: [{ status: 'succeeded' }, { status: 'skipped' }] });
+    const progress: string[] = [];
+    await waitForProjectLookJob({ evaluate } as unknown as Page, lookRequest, { ...wait(), onProgress: line => progress.push(line) });
+    expect(evaluate).toHaveBeenCalledTimes(5);
+    expect(progress).toEqual([
+      'Look job queued: 0/2 (0 prepared, 0 skipped, 0 failed)',
+      'Look job running: 1/2 (1 prepared, 0 skipped, 0 failed)',
+      'Look job succeeded: 2/2 (1 prepared, 1 skipped, 0 failed)',
+    ]);
+  });
+
+  it('parses flags cleanly, accepts -h and bare --, names bad flags, and refuses held-out paths', () => {
+    expect(parseProjectCliArgs(['-h'])).toBe('help');
+    expect(parseProjectCliArgs(['--', '--help'])).toBe('help');
+    expect(parseProjectCliArgs([
+      '--', '--url', 'http://127.0.0.1:4190/', '--profile', '/tmp/p', '--command', '/tmp/c.json', '--out', '/tmp/o',
+    ])).toMatchObject({ url: 'http://127.0.0.1:4190/' });
+    expect(() => parseProjectCliArgs(['--bogus', '1'])).toThrow('Unknown CLI argument: --bogus.');
+    expect(() => parseProjectCliArgs(['--url', 'http://127.0.0.1:4190/', '--url', 'http://127.0.0.1:4190/'])).toThrow('Duplicate CLI argument: --url.');
+    expect(() => parseProjectCliArgs(['--url'])).toThrow('Missing value for CLI argument: --url.');
+    expect(() => parseProjectCliArgs(['--url', 'http://127.0.0.1:4190/'])).toThrow('--profile');
+    expect(() => parseProjectCliArgs([
+      '--url', 'http://127.0.0.1:4190/', '--profile', '/tmp/holdout/p', '--command', '/tmp/c.json', '--out', '/tmp/o',
+    ])).toThrow(/held-out/u);
+    expect(() => parseProjectCliArgs([
+      '--url', 'http://127.0.0.1:4190/', '--profile', '/tmp/p', '--command', '/tmp/heldout/c.json', '--out', '/tmp/o',
+    ])).toThrow(/held-out/u);
+    expect(() => parseProjectCliArgs([
+      '--url', 'http://127.0.0.1:4190/', '--profile', '/tmp/p', '--command', '/tmp/c.json', '--out', '/tmp/holdout/o',
+    ])).toThrow(/held-out/u);
+
+    const help = spawnSync(process.execPath,
+      [resolve('node_modules/vite-node/vite-node.mjs'), 'scripts/automation-project.ts', '-h'],
+      { encoding: 'utf8', timeout: 20_000 });
+    expect(help.error).toBeUndefined();
+    expect(help.status).toBe(0);
+    expect(help.stdout).toContain('Usage: npm run automation:project --');
+
+    const bad = spawnSync(process.execPath,
+      [resolve('node_modules/vite-node/vite-node.mjs'), 'scripts/automation-project.ts', '--bogus', 'x'],
+      { encoding: 'utf8', timeout: 20_000 });
+    expect(bad.error).toBeUndefined();
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toContain('Unknown CLI argument: --bogus.');
+  }, 30_000);
 });
 
 describe('project CLI download receipts', () => {
