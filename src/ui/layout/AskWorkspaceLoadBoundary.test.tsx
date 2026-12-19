@@ -135,4 +135,48 @@ describe('Ask optional workspace load recovery', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('invalid document state');
     expect(screen.queryByRole('button', { name: COPY.returnToEditor })).toBeNull();
   });
+
+  it('keeps offline retries on Try Again and resets automatically when hidden and reopened after reconnect', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let online = false;
+    vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online);
+    const load = vi.fn(() => (
+      online
+        ? Promise.resolve({ default: () => <p>Ask back online</p> })
+        : Promise.reject(new TypeError('Failed to fetch dynamically imported module: /agent-lazy/ask.js'))
+    ));
+    const Workspace = retryableLazy(load);
+
+    function PreservedAskHarness() {
+      const [visible, setVisible] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setVisible((v) => !v)}>Toggle Ask</button>
+          <AskWorkspaceLoadBoundary onRetry={Workspace.retry} onReturnToEditor={() => setVisible(false)} visible={visible}>
+            <Suspense fallback={<p>Loading</p>}><Workspace /></Suspense>
+          </AskWorkspaceLoadBoundary>
+        </>
+      );
+    }
+
+    render(<PreservedAskHarness />);
+    expect((await screen.findByRole('alert')).textContent).toBe(LAZY_SURFACE_COPY.offline('Ask'));
+    expect(screen.queryByRole('button', { name: LAZY_SURFACE_COPY.unsafeReload })).toBeNull();
+
+    // Clicking Try Again while still offline must not escalate to Reload.
+    fireEvent.click(screen.getByRole('button', { name: COPY.retry }));
+    expect((await screen.findByRole('alert')).textContent).toBe(LAZY_SURFACE_COPY.offline('Ask'));
+    expect(screen.queryByRole('button', { name: LAZY_SURFACE_COPY.unsafeReload })).toBeNull();
+
+    // Close Ask while keeping the boundary mounted, reconnect, then reopen Ask.
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Ask' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    online = true;
+    fireEvent(window, new Event('online'));
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Ask' }));
+
+    expect(await screen.findByText('Ask back online')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });

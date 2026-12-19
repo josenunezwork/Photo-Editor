@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { Component, type ReactNode } from 'react';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearDiagnostics, DIAGNOSTIC_MESSAGES, getDiagnostics } from '@/lib/platform/errorLog';
-import { LazyBoundary, LAZY_BOUNDARY_COPY } from '@/ui/LazyBoundary';
+import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
+import { LazyBoundary, LAZY_BOUNDARY_CHECKPOINT_TIMEOUT_MS, LAZY_BOUNDARY_COPY } from '@/ui/LazyBoundary';
 
 /** Stands in for the outer AppErrorBoundary so a re-throw has somewhere to land. */
 class CatchAll extends Component<{ children: ReactNode }, { caught: Error | null }> {
@@ -139,5 +140,60 @@ describe('LazyBoundary', () => {
     // The outer boundary owns that error, including recording it — this one
     // must not double-record.
     expect(getDiagnostics()).toHaveLength(0);
+  });
+
+  it('awaits flushRecoveryCheckpoint and shows Saving… before reloading', async () => {
+    let resolveFlush = null as ((result: RecoveryCheckpointResult) => void) | null;
+    const flush = vi.fn(() => new Promise<RecoveryCheckpointResult>((resolve) => {
+      resolveFlush = resolve;
+    }));
+    const unregister = registerRecoveryCheckpointWriter(flush);
+    const reload = vi.fn();
+    try {
+      render(
+        <CatchAll>
+          <LazyBoundary reload={reload}><Thrower error={chunkError()} /></LazyBoundary>
+        </CatchAll>,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+      expect(flush).toHaveBeenCalledTimes(1);
+      expect(reload).not.toHaveBeenCalled();
+
+      const savingButton = screen.getByRole('button', { name: 'Saving…' }) as HTMLButtonElement;
+      expect(savingButton.disabled).toBe(true);
+
+      act(() => {
+        resolveFlush?.({ ok: true, saved: 1, failed: [] });
+      });
+
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    } finally {
+      unregister();
+    }
+  });
+
+  it('reloads after the 10-second timeout if flushRecoveryCheckpoint hangs', async () => {
+    const unregister = registerRecoveryCheckpointWriter(() => new Promise<RecoveryCheckpointResult>(() => {}));
+    const reload = vi.fn();
+    try {
+      vi.useFakeTimers();
+      render(
+        <CatchAll>
+          <LazyBoundary reload={reload}><Thrower error={chunkError()} /></LazyBoundary>
+        </CatchAll>,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+      expect(reload).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LAZY_BOUNDARY_CHECKPOINT_TIMEOUT_MS);
+      });
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      unregister();
+    }
   });
 });

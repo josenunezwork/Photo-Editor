@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import type { AutomationJobPlan } from '@/lib/automation/project/jobs/types';
@@ -8,6 +8,7 @@ import { ProjectMethodInspectorDraft, type ProjectMethodInspectorDraftReader } f
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
 import { ChevronLeft } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
@@ -86,7 +87,11 @@ const INTERACTIVE = 'button, a[href], summary, [role="button"], [role="link"]';
 const subscribeUnavailable = () => () => undefined;
 const unavailableSnapshot = () => 0;
 // The shared keyboard sheet is only fetched when someone presses "?" inside the inspector.
-const ShortcutsDialog = lazy(async () => ({ default: (await import('@/ui/dialogs/ShortcutsDialog')).ShortcutsDialog }));
+const ShortcutsDialog = retryableSurface(
+  async () => ({ default: (await import('@/ui/dialogs/ShortcutsDialog')).ShortcutsDialog }),
+  'Keyboard Shortcuts',
+  'dialog',
+);
 
 export function ProjectMethodInspector(props: InspectorProps) {
   const {

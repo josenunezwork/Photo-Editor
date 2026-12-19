@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
 import { isModulePreloadError, recordDiagnostic } from '@/lib/platform/errorLog';
+import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
 
 /*
  * The boundary for lazily loaded chunks.
@@ -25,13 +26,18 @@ import { isModulePreloadError, recordDiagnostic } from '@/lib/platform/errorLog'
  * may well be the module those would come from.
  */
 
+/** Maximum wait for the recovery checkpoint before LazyBoundary reloads anyway. */
+export const LAZY_BOUNDARY_CHECKPOINT_TIMEOUT_MS = 10_000;
+
 interface LazyBoundaryProps {
   children: ReactNode;
+  reload?: () => void;
 }
 
 interface LazyBoundaryState {
   error: Error | null;
   online: boolean;
+  reloading: boolean;
 }
 
 function isNavigatorOnline(): boolean {
@@ -57,22 +63,26 @@ export const LAZY_BOUNDARY_COPY = {
 } as const;
 
 export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState> {
+  private mounted = false;
+
   constructor(props: LazyBoundaryProps) {
     super(props);
-    this.state = { error: null, online: isNavigatorOnline() };
+    this.state = { error: null, online: isNavigatorOnline(), reloading: false };
   }
 
-  static getDerivedStateFromError(error: Error): LazyBoundaryState {
+  static getDerivedStateFromError(error: Error): Partial<LazyBoundaryState> {
     return { error, online: isNavigatorOnline() };
   }
 
   componentDidMount(): void {
+    this.mounted = true;
     if (typeof window === 'undefined') return;
     window.addEventListener('online', this.handleOnline);
     window.addEventListener('offline', this.handleOffline);
   }
 
   componentWillUnmount(): void {
+    this.mounted = false;
     if (typeof window === 'undefined') return;
     window.removeEventListener('online', this.handleOnline);
     window.removeEventListener('offline', this.handleOffline);
@@ -104,13 +114,28 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
   }
 
   private handleReload = (): void => {
-    if (typeof window !== 'undefined') {
-      window.location.reload();
-    }
+    if (this.state.reloading) return;
+    this.setState({ reloading: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void Promise.race([
+      flushRecoveryCheckpoint(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, LAZY_BOUNDARY_CHECKPOINT_TIMEOUT_MS);
+      }),
+    ]).finally(() => {
+      if (timer !== undefined) clearTimeout(timer);
+      if (!this.mounted) return;
+      this.setState({ reloading: false });
+      if (this.props.reload) {
+        this.props.reload();
+      } else if (typeof window !== 'undefined') {
+        window.location.reload();
+      }
+    });
   };
 
   render(): ReactNode {
-    const { error, online } = this.state;
+    const { error, online, reloading } = this.state;
 
     if (!error) {
       return this.props.children;
@@ -137,10 +162,11 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
           <div className="mt-4 flex items-center justify-end">
             <button
               className={online ? RELOAD_PRIMARY_BUTTON_CLASS : RELOAD_QUIET_BUTTON_CLASS}
+              disabled={reloading}
               onClick={this.handleReload}
               type="button"
             >
-              Reload
+              {reloading ? 'Saving…' : 'Reload'}
             </button>
           </div>
         </div>

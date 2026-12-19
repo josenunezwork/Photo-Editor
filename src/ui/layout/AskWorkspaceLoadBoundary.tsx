@@ -14,26 +14,74 @@ export interface AskWorkspaceLoadBoundaryProps {
   readonly returnFocusRef?: RefObject<HTMLElement | null>;
   readonly checkpoint?: LazySurfaceBoundaryProps['checkpoint'];
   readonly reload?: () => void;
+  readonly visible?: boolean;
+}
+
+function isNavigatorOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
 }
 
 /** Ask keeps its dock or sheet while a fresh lazy identity retries the import. */
-export class AskWorkspaceLoadBoundary extends Component<AskWorkspaceLoadBoundaryProps, { error: Error | null; attempts: number }> {
-  state = { error: null as Error | null, attempts: 0 };
-  static getDerivedStateFromError(error: Error) { return { error }; }
+export class AskWorkspaceLoadBoundary extends Component<
+  AskWorkspaceLoadBoundaryProps,
+  { error: Error | null; attempts: number; failedOffline: boolean }
+> {
+  state = { error: null as Error | null, attempts: 0, failedOffline: false };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error, failedOffline: isNavigatorOffline() && !isStaleChunkError(error) };
+  }
+
+  componentDidUpdate(previous: AskWorkspaceLoadBoundaryProps): void {
+    // Ask stays mounted behind `hidden` when closed; reopening after a failure
+    // should start a fresh attempt instead of leaving the stale error card up.
+    if (this.state.error && previous.visible === false && this.props.visible === true) {
+      this.props.onRetry?.();
+      this.setState({ error: null, failedOffline: false });
+    }
+  }
+
   private retry = () => {
     this.props.onRetry?.();
-    this.setState(({ attempts }) => ({ error: null, attempts: attempts + 1 }));
+    this.setState(({ attempts, failedOffline }) => ({
+      error: null,
+      // Offline clicks cannot resolve a missing chunk; do not count them toward escalating to a full reload.
+      attempts: failedOffline || isNavigatorOffline() ? attempts : attempts + 1,
+      failedOffline: false,
+    }));
   };
+
   render(): ReactNode {
-    const { error, attempts } = this.state;
+    const { error, attempts, failedOffline } = this.state;
     if (!error) return this.props.children;
     if (!isModulePreloadError(error)) throw error;
-    return <AskWorkspaceLoadFailure {...this.props} onRetry={this.props.onRetry ? this.retry : undefined}
-      offerReload={attempts > 0 || isStaleChunkError(error)} stale={isStaleChunkError(error)} />;
+    if (this.props.visible === false) return null;
+    const stale = isStaleChunkError(error);
+    const offline = failedOffline || (!stale && isNavigatorOffline());
+    return (
+      <AskWorkspaceLoadFailure
+        {...this.props}
+        offline={offline}
+        offerReload={!offline && (attempts > 0 || stale)}
+        onRetry={this.props.onRetry ? this.retry : undefined}
+        stale={stale}
+      />
+    );
   }
 }
 
-function AskWorkspaceLoadFailure({ onReturnToEditor, onOpenHub, presentation, returnFocusRef, onRetry, checkpoint, reload, offerReload, stale }: AskWorkspaceLoadBoundaryProps & { offerReload: boolean; stale: boolean }) {
+function AskWorkspaceLoadFailure({
+  onReturnToEditor,
+  onOpenHub,
+  presentation,
+  returnFocusRef,
+  onRetry,
+  checkpoint,
+  reload,
+  offerReload,
+  stale,
+  offline,
+}: AskWorkspaceLoadBoundaryProps & { offerReload: boolean; stale: boolean; offline: boolean }) {
   const root = useRef<HTMLElement>(null);
   useEffect(() => { root.current?.querySelector('button')?.focus({ preventScroll: true }); }, []);
   function returnToEditor() {
@@ -53,7 +101,7 @@ function AskWorkspaceLoadFailure({ onReturnToEditor, onOpenHub, presentation, re
     className="grid min-h-0 content-start gap-3 overflow-y-auto bg-panel p-4 text-[12px] text-primary"
     onKeyDown={(event) => { if (presentation === 'sheet' && event.key === 'Escape') { event.preventDefault(); returnToEditor(); } }}>
     <h2 id="agent-workspace-modal-title" className="text-[13px] font-medium">{COPY.title}</h2>
-    <LazySurfaceFailure name="Ask" onRetry={onRetry} offerReload={offerReload} stale={stale} checkpoint={checkpoint} reload={reload} />
+    <LazySurfaceFailure name="Ask" onRetry={onRetry} offerReload={offerReload} stale={stale} offline={offline} checkpoint={checkpoint} reload={reload} />
     <div className="flex flex-wrap gap-2">
       <button type="button" className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center justify-center rounded border border-transparent bg-button-fill px-3 font-medium text-primary hover:bg-button-fill-hover" onClick={returnToEditor}>{COPY.returnToEditor}</button>
       {onOpenHub ? <button type="button" className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center justify-center rounded border border-transparent bg-button-fill px-3 font-medium text-primary hover:bg-button-fill-hover" onClick={onOpenHub}>{COPY.openHub}</button> : null}

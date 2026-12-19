@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import { Activity, BriefcaseBusiness, Loader2 } from 'lucide-react';
 
@@ -19,6 +19,7 @@ import { automationJobDisplayName, automationJobSections } from '@/ui/automation
 import { ACTIVITY_COPY } from '@/ui/automation/jobs/automationJobsCopy';
 import { requestProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 
 export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-40 inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-floating border border-border floating-material px-3 [@media(pointer:fine)]:h-9 [@media(pointer:fine)]:min-h-9 [@media(pointer:fine)]:min-w-9 [@media(pointer:fine)]:px-2 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-colors hover:bg-hover';
 
@@ -139,12 +140,12 @@ export function hubActivityLine(jobs: Parameters<typeof automationJobSections>[0
   return ACTIVITY_COPY.progress(job.status, lookName, job.batchSummary);
 }
 
-const ProjectAutomationWorkspace = lazy(async () => ({
+const ProjectAutomationWorkspace = retryableSurface(async () => ({
   default: (await import('@/ui/automation/projectMission/ProjectAutomationWorkspace')).ProjectAutomationWorkspace,
-}));
-const AutomationJobsDialog = lazy(async () => ({
+}), 'Run Recipe', 'dialog');
+const AutomationJobsDialog = retryableSurface(async () => ({
   default: (await import('@/ui/automation/jobs/AutomationJobsDialog')).AutomationJobsDialog,
-}));
+}), 'Jobs', 'dialog');
 
 type ProjectOptionsReturn = { readonly projectId: string; readonly jobId?: string };
 

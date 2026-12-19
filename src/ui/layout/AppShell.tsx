@@ -1431,6 +1431,7 @@ export function AppShell() {
                       onReturnToEditor={closeAgentWorkspace}
                       presentation={agentWorkspacePresentation}
                       returnFocusRef={agentWorkspaceReturnFocusRef}
+                      visible={agentWorkspaceVisible}
                     >
                       <Suspense
                         fallback={
