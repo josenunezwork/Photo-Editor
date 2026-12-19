@@ -1052,6 +1052,13 @@ describe('project archives at catalogue scale', () => {
       const badThumbZip = zipSync({ 'manifest.json': strToU8(JSON.stringify(badThumbManifest)) });
       await expect(openBytes(badThumbZip)).rejects.toThrow(/document\.thumbnail.*unsafe archive path/);
     }
+
+    const tabbedManifest = {
+      ...baseManifest,
+      documents: [{ ...baseManifest.documents[0], entry: 'files/doc-1/Photo\tcopy.png' }],
+    };
+    const tabbedZip = zipSync({ 'manifest.json': strToU8(JSON.stringify(tabbedManifest)) });
+    await expect(openBytes(tabbedZip)).resolves.toBeTruthy();
   });
 });
 

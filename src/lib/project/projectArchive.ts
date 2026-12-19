@@ -753,7 +753,9 @@ function parseDocumentEntry(value: unknown): ProjectArchiveDocumentEntry {
 }
 
 function safeArchiveEntryPath(value: string, label: string): string {
-  if (value.startsWith('/') || value.includes('\\') || hasControlCharacter(value)) {
+  // Only NUL is refused among control characters: sanitizePathSegment keeps other control characters in a handle
+  // file's name, so archives this app already wrote can hold a tab in an entry name.
+  if (value.startsWith('/') || value.includes('\\') || value.includes('\u0000')) {
     throw new Error(`This .gimpshoproj manifest field "${label}" contains an unsafe archive path.`);
   }
   const segments = value.split('/');
@@ -761,14 +763,6 @@ function safeArchiveEntryPath(value: string, label: string): string {
     throw new Error(`This .gimpshoproj manifest field "${label}" contains an unsafe archive path.`);
   }
   return value;
-}
-
-function hasControlCharacter(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code <= 0x1f || code === 0x7f) return true;
-  }
-  return false;
 }
 
 function parseExclusion(value: unknown): ProjectArchiveExclusion {
