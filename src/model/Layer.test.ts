@@ -16,6 +16,8 @@ import {
   parseTextTypographyDefaults,
   resolveParagraphStyle,
   resolveRunStyle,
+  sanitizeCssColor,
+  sanitizeCssFontFamily,
   textCarriesParagraphTypography,
   textCarriesRunDecoration,
   textLayerNameDraft,
@@ -852,5 +854,157 @@ describe('normalizeLayerTextStyles', () => {
     // contracted only for the run- and paragraph-free layers the case above
     // covers. What must not happen is a value moving on the way through.
     expect(normalizeLayerTextStyles([layer])[0]).toEqual(layer);
+  });
+
+  it('sanitizes hostile layer and run CSS color and fontFamily on restore', () => {
+    const layer = createRasterLayer({ height: 10, id: 'g', name: 'G', width: 10 });
+    layer.text = textFixture({
+      content: 'Hello world',
+      color: 'red; background:url(https://evil.example)',
+      fontFamily: '</style><script>alert(1)</script>',
+      runs: [
+        { start: 0, end: 5, style: { color: '#ff0000; background:url(x)', fontFamily: 'Inter; background:url(x)' } },
+      ],
+    });
+    const [normalized] = normalizeLayerTextStyles([layer]);
+
+    expect(normalized?.text?.color).toBe('#ffffff');
+    expect(normalized?.text?.fontFamily).toBe('"\\3c /style>\\3c script>alert(1)\\3c /script>"');
+    expect(normalized?.text?.runs).toEqual([
+      { start: 0, end: 5, style: { fontFamily: '"Inter; background:url(x)"' } },
+    ]);
+  });
+
+  it('leaves stored colour and font values written before the sanitizer exactly as they were', () => {
+    const layer = createRasterLayer({ height: 10, id: 'h', name: 'H', width: 10 });
+    layer.text = textFixture({
+      content: 'Legacy',
+      color: 'rgb(0 0 0 / 50%)',
+      fontFamily: 'Font Awesome 5.0,"AC/DC Sans",serif',
+    });
+
+    expect(normalizeLayerTextStyles([layer])[0]).toBe(layer);
+  });
+});
+
+describe('CSS color and font-family sanitizers', () => {
+  it('round-trips legitimate CSS colors unchanged and rejects injection payloads', () => {
+    const valid = [
+      '#fff',
+      '#ffff',
+      '#aabbcc',
+      '#12345680',
+      '#ABC',
+      'rgb(10, 20, 30)',
+      'rgba(10, 20, 30, 0.5)',
+      'rgb(100%, 0%, 50%)',
+      'rgb(10 20 30)',
+      'hsl(210, 50%, 40%)',
+      'hsla(210deg, 50%, 40%, 0.75)',
+      'hsl(210 50% 40%)',
+      'rgb(255 0 0 / 0.5)',
+      'rgb(0 0 0 / 50%)',
+      'hsl(210deg 50% 40% / 0.25)',
+      'hwb(120 10% 20%)',
+      'oklch(70% 0.1 200 / 0.8)',
+      'lab(52% 40 -20)',
+      'rgb(none 0 0)',
+      ' #fff',
+      'red',
+      'rebeccapurple',
+      'RebeccaPurple',
+      'transparent',
+      'currentColor',
+    ];
+    for (const color of valid) {
+      expect(sanitizeCssColor(color), color).toBe(color);
+    }
+
+    const hostile = [
+      '',
+      '   ',
+      'red; background:url(x)',
+      '#fff; background-image: url(https://evil.example)',
+      '</style><script>alert(1)</script>',
+      '#ffffff}body{display:none',
+      'url(javascript:alert(1))',
+      'expression(alert(1))',
+      'rgb(0, 0, 0); color: red',
+      'rgb(0 0 0 /* x */)',
+      'rgb(0 0 0 / 1) /* x',
+      '/* x */ red',
+      'rgb(0 0 0 / 1 / 1)',
+      'rgb(0 0 0 / url(x))',
+      'notacolorname',
+      null,
+      123,
+    ];
+    for (const value of hostile) {
+      expect(sanitizeCssColor(value), String(value)).toBeUndefined();
+    }
+  });
+
+  it('round-trips legitimate font stacks byte-identically and neutralizes breakout attempts idempotently', () => {
+    const valid = [
+      'Inter, system-ui, sans-serif',
+      'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      '"Helvetica Neue", Helvetica, Arial, sans-serif',
+      '"Times New Roman", Times, serif',
+      'Georgia, "Times New Roman", serif',
+      '"JetBrains Mono", ui-monospace, monospace',
+      'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      'Source Sans 3',
+      "'Helvetica Neue', Arial, sans-serif",
+      '"A, Display", fantasy',
+      '"Studio \\"Wide\\" \\\\ Pro", sans-serif',
+      '"x}body{display:none", sans-serif',
+      'Élan Studio',
+      'E\u0301lan Studio',
+      '游ゴシック, sans-serif',
+      '"ヒラギノ角ゴ ProN", sans-serif',
+      '맑은 고딕, sans-serif',
+      '微软雅黑, sans-serif',
+      'العربية, sans-serif',
+      'ПТ Санс, sans-serif',
+      'हिन्दी, sans-serif',
+      'ภาษาไทย, sans-serif',
+      // Stored values written before the sanitizer existed stay exactly as written.
+      'Inter,system-ui,sans-serif',
+      'Font Awesome 5.0',
+      'Source  Sans',
+      '"AC/DC Sans", sans-serif',
+      "'AC/DC Sans', serif",
+      '"A\\22 B", serif',
+      "'A \"quoted\" font'",
+    ];
+    for (const family of valid) {
+      expect(sanitizeCssFontFamily(family), family).toBe(family);
+      expect(sanitizeCssFontFamily(sanitizeCssFontFamily(family)), `idempotent ${family}`).toBe(family);
+    }
+
+    const hostile = [
+      '</style><script>alert(1)</script>',
+      '"</style><script>alert(1)</script>", sans-serif',
+      'Inter; background-image: url(https://evil.example)',
+      'Inter } body { display: none',
+      '"foo\\\\"; background: url(https://evil.example)',
+      "'</style><script>alert(1)</script>'",
+      'Inter /* swallow',
+      'Inter (',
+      'Inter\\; color: red',
+      '"x"/* y */, serif',
+      'Inter, \u0000serif',
+    ];
+    for (const family of hostile) {
+      const sanitized = sanitizeCssFontFamily(family);
+      expect(sanitized, family).toBeDefined();
+      expect(sanitized, family).not.toContain('<');
+      expect(sanitized!.replace(/"(?:\\.|[^"\\])*"/g, '""'), family).not.toMatch(/[/\\()]/);
+      expect(sanitized!.replace(/"(?:\\.|[^"\\])*"/g, '""'), family).not.toMatch(/[;{}]/);
+      expect(sanitizeCssFontFamily(sanitized), `idempotent ${family}`).toBe(sanitized);
+    }
+
+    expect(sanitizeCssFontFamily('')).toBeUndefined();
+    expect(sanitizeCssFontFamily('  ,  ')).toBeUndefined();
   });
 });

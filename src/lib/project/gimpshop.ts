@@ -23,7 +23,7 @@ import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { DOCUMENT_LUT_MAX_ASSETS, DOCUMENT_LUT_MAX_BYTES, DOCUMENT_LUT_MAX_SIZE, documentLutAssetBytes, isLutAssetId, lutPayloadDigest, type LutAsset } from '@/model/LutAsset';
-import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, isDefaultBlendIf, normalizeBlendIf, normalizeSmartObject, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextTypographyDefaults, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, isDefaultBlendIf, normalizeBlendIf, normalizeSmartObject, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextTypographyDefaults, sanitizeCssColor, sanitizeCssFontFamily, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
 import { validateVectorContent } from '@/model/VectorContent';
 import type { SelectionBounds } from '@/model/Selection';
@@ -1264,9 +1264,9 @@ export function parseTextContent(value: unknown): TextContent | undefined {
   const typography = parseTextTypographyDefaults(value);
   return {
     content: value.content,
-    fontFamily: typeof value.fontFamily === 'string' ? value.fontFamily : 'Inter, system-ui, sans-serif',
+    fontFamily: sanitizeCssFontFamily(value.fontFamily) ?? 'Inter, system-ui, sans-serif',
     fontSize: typeof value.fontSize === 'number' ? value.fontSize : 48,
-    color: typeof value.color === 'string' ? value.color : '#ffffff',
+    color: sanitizeCssColor(value.color) ?? '#ffffff',
     align,
     bold: typeof value.bold === 'boolean' ? value.bold : false,
     italic: typeof value.italic === 'boolean' ? value.italic : false,
