@@ -12,6 +12,7 @@ import type { Attempt, Layer, LayerProgram, MatteExpr, PartAtlas, PartAtlasPartM
 import {
   LOCAL_REMOVAL_MAX_SOLID_PRODUCT_SHARE,
   intentRemovesLettering,
+  intentRemovesLogo,
   intentRemovesMark,
   isLocalProductRemovalRefusal,
   removalTargetHead,
@@ -216,6 +217,19 @@ describe('product cover across layers and gaps (review of the first guard)', () 
       expect(removalTargetHead(`Remove the red 'Sale Today' text ${verb} on the unit.`)).toBe('text');
       expect(intentRemovesLettering(`Remove the red 'Sale Today' text ${verb} on the unit.`)).toBe(true);
     }
+    // Before the noun the same participle is an adjective, and the phrase runs on to the noun (review 5, M2): main read
+    // "the red stamped logo" as a logo, and the lettering route reads "the big overlaid text" as text.
+    expect(removalTargetHead('Remove the red stamped logo')).toBe('logo');
+    expect(intentRemovesLogo('Remove the red stamped logo')).toBe(true);
+    expect(intentRemovesMark('Remove the red stamped logo')).toBe(true);
+    expect(intentRemovesLettering('Remove the red stamped logo')).toBe(true);
+    expect(removalTargetHead('Remove the big overlaid text')).toBe('text');
+    expect(intentRemovesLettering('Remove the big overlaid text')).toBe(true);
+    expect(removalTargetHead('Remove the red overlaid SALE text on the unit')).toBe('text');
+    expect(removalTargetHead('Remove the red printed caption across the door')).toBe('caption');
+    expect(removalTargetHead('Remove the logo stamped on the door')).toBe('logo');
+    expect(removalTargetHead('Remove the scuff stamped into the door')).toBe('scuff');
+    expect(intentRemovesLettering('Remove the scuff stamped into the door')).toBe(false);
     for (const say of ['Remove the extra mailbox and its logo', 'Remove the extra mailbox and its door numbers', 'Remove the dust bin',
       'Remove the label printer', 'Remove the badge reader']) {
       expect(intentRemovesMark(say)).toBe(false);
