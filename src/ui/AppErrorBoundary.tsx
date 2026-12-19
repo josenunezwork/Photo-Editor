@@ -20,7 +20,11 @@ interface AppErrorBoundaryProps {
   children: ReactNode;
 }
 
+type DiagnosticCopyStatus = 'idle' | 'copied' | 'downloaded' | 'failed';
+
 interface AppErrorBoundaryState {
+  copyGeneration: number;
+  copyStatus: DiagnosticCopyStatus;
   hasError: boolean;
 }
 
@@ -37,22 +41,25 @@ interface AppErrorBoundaryState {
  */
 export const APP_ERROR_BOUNDARY_COPY = {
   body: 'The editor stopped working, but your saved files are unchanged. Reload checks for a crash-recovery copy; tabs marked Not protected may have none, and restored tabs start with no Undo history.',
+  copyCopied: 'Copied diagnostic details.',
+  copyDownloaded: 'Downloaded gimpshop-diagnostics.json.',
+  copyFailed: 'Could not copy or download diagnostics.',
   heading: 'Something went wrong',
 } as const;
 
-async function copyDiagnostics(): Promise<void> {
+async function copyDiagnostics(): Promise<Exclude<DiagnosticCopyStatus, 'idle'>> {
   const text = serializeDiagnostics();
 
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
-      return;
+      return 'copied';
     } catch {
-      /* fall through to the textarea fallback below */
+      /* fall through to the legacy copy and download fallbacks below */
     }
   }
 
-  if (typeof document !== 'undefined') {
+  if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
     const textarea = document.createElement('textarea');
     textarea.value = text;
     textarea.setAttribute('readonly', '');
@@ -61,21 +68,71 @@ async function copyDiagnostics(): Promise<void> {
     document.body.appendChild(textarea);
     textarea.select();
     try {
-      document.execCommand('copy');
+      if (document.execCommand('copy')) {
+        return 'copied';
+      }
+    } catch {
+      /* fall through to the download fallback below */
     } finally {
-      document.body.removeChild(textarea);
+      if (textarea.isConnected) {
+        document.body.removeChild(textarea);
+      }
     }
   }
+
+  if (typeof document !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    let anchor: HTMLAnchorElement | null = null;
+    let href: string | null = null;
+    try {
+      const blob = new Blob([text], { type: 'application/json' });
+      href = URL.createObjectURL(blob);
+      anchor = document.createElement('a');
+      anchor.href = href;
+      anchor.download = 'gimpshop-diagnostics.json';
+      document.body.appendChild(anchor);
+      anchor.click();
+      return 'downloaded';
+    } catch {
+      return 'failed';
+    } finally {
+      if (anchor?.isConnected) {
+        try {
+          document.body.removeChild(anchor);
+        } catch {
+          // The fallback has already settled. Cleanup cannot change its outcome.
+        }
+      }
+      if (href) {
+        try {
+          URL.revokeObjectURL(href);
+        } catch {
+          // A browser may revoke the temporary URL itself after download.
+        }
+      }
+    }
+  }
+
+  return 'failed';
 }
 
 export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundaryState> {
+  private mounted = false;
+
   constructor(props: AppErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { copyGeneration: 0, copyStatus: 'idle', hasError: false };
   }
 
   static getDerivedStateFromError(): AppErrorBoundaryState {
-    return { hasError: true };
+    return { copyGeneration: 0, copyStatus: 'idle', hasError: true };
+  }
+
+  componentDidMount(): void {
+    this.mounted = true;
+  }
+
+  componentWillUnmount(): void {
+    this.mounted = false;
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
@@ -99,13 +156,30 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
   };
 
   private handleCopy = (): void => {
-    void copyDiagnostics();
+    void copyDiagnostics()
+      .catch((): Exclude<DiagnosticCopyStatus, 'idle'> => 'failed')
+      .then((copyStatus) => {
+        if (!this.mounted) return;
+        this.setState((current) => ({
+          copyGeneration: current.copyGeneration + 1,
+          copyStatus,
+        }));
+      });
   };
 
   render(): ReactNode {
     if (!this.state.hasError) {
       return this.props.children;
     }
+
+    const copyMessage =
+      this.state.copyStatus === 'copied'
+        ? APP_ERROR_BOUNDARY_COPY.copyCopied
+        : this.state.copyStatus === 'downloaded'
+          ? APP_ERROR_BOUNDARY_COPY.copyDownloaded
+          : this.state.copyStatus === 'failed'
+            ? APP_ERROR_BOUNDARY_COPY.copyFailed
+            : '';
 
     return (
       <div
@@ -115,6 +189,16 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
         <div className="w-[min(480px,100%)] rounded border border-border bg-panel-raised p-5 shadow-xl shadow-black/40">
           <h1 className="text-[14px] font-semibold text-primary">{APP_ERROR_BOUNDARY_COPY.heading}</h1>
           <p className="mt-2 text-[12px] leading-5 text-secondary">{APP_ERROR_BOUNDARY_COPY.body}</p>
+          <p
+            aria-atomic="true"
+            aria-live="polite"
+            className={copyMessage ? 'mt-3 text-[12px] leading-4 text-secondary' : 'sr-only'}
+            role="status"
+          >
+            <span data-diagnostic-copy-generation={this.state.copyGeneration} key={this.state.copyGeneration}>
+              {copyMessage}
+            </span>
+          </p>
           <div className="mt-4 flex items-center justify-end gap-2">
             <button
               className="btn btn-quiet focus-ring mo-press min-h-11 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
