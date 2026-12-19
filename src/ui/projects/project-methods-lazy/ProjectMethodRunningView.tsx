@@ -104,7 +104,7 @@ export function RunFinishNoticeOptIn({ permission = BROWSER_NOTICE_PERMISSION }:
   const [asking, setAsking] = useState(false);
   if (state === 'granted') return <p className="text-[11px] text-secondary" data-run-finish-notice="on">{COPY.notifyOn}</p>;
   if (state !== 'default') return <p className="text-[11px] text-secondary" data-run-finish-notice="unavailable">{COPY.notifyUnavailable}</p>;
-  return <button aria-disabled={asking || undefined} className="focus-ring h-6 rounded px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+  return <button aria-disabled={asking || undefined} className="btn btn-ghost focus-ring mo-press h-6 rounded px-2 text-[11px] font-medium text-secondary hover:bg-button-fill hover:text-primary"
     data-run-finish-notice="ask" type="button"
     onClick={() => {
       if (asking) return;

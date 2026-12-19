@@ -3033,7 +3033,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               {shouldShowSourceBadge(ref) ? <span className="text-[11px] text-muted">{documentSourceBadge(ref)}</span> : null}
               <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_GRID_COPY.renameOne} side="top">
                 <button type="button" aria-disabled={working || undefined} aria-label={refusedProjectControlName(PROJECT_GRID_COPY.renameOne, working ? PROJECT_BUSY_REFUSAL : null)}
-                  className="focus-ring mb-1 rounded bg-control-fill px-2 py-1 hover:bg-control-fill-hover text-[12px] text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                  className="btn btn-quiet focus-ring mo-press mb-1 rounded bg-button-fill px-2 py-1 hover:bg-button-fill-hover text-[12px] font-medium text-primary"
                   onClick={() => { if (!working) grid.beginRename(ref, [ref]); }}>{PROJECT_GRID_COPY.renameOne}</button>
               </Tooltip>
               {productLabel ? (
@@ -3124,7 +3124,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             <Tooltip content={ref.source.kind === 'placeholder' ? (ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudCopy : PROJECT_SOURCE_RECOVERY_COPY.remoteHandle) : hasSessionAbove ? PROJECT_OPEN_SESSION_COPY.savedVersionTooltip : PROJECT_OPEN_SESSION_COPY.savedSourceTooltip} side="top">
               <button
                 aria-label={refusedProjectControlName(hasSessionAbove ? PROJECT_OPEN_SESSION_COPY.savedVersionLabel(ref.title) : PROJECT_OPEN_SESSION_COPY.savedSourceLabel(ref.title), working ? PROJECT_BUSY_REFUSAL : (isPlaceholder ? PROJECT_PLACEHOLDER_REFUSAL : null))}
-                className="focus-ring inline-flex min-h-6 items-center justify-center gap-1 rounded px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                className="btn btn-ghost focus-ring mo-press inline-flex min-h-6 items-center justify-center gap-1 rounded px-1 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                 data-project-doc-open={ref.id}
                 aria-disabled={working || isPlaceholder || undefined}
                 onClick={() => { if (!working && !isPlaceholder) void handleOpenDocument(ref); }}
@@ -3154,7 +3154,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               </Tooltip>
             ) : null}
             {session && unsavedEdit ? <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_LINKED_COPY.save} side="top">
-              <button type="button" className="focus-ring rounded bg-control-fill px-2 py-1 text-[11px] hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40" aria-disabled={working || undefined}
+              <button type="button" className="btn btn-quiet focus-ring mo-press rounded bg-button-fill px-2 py-1 text-[11px] font-medium text-primary hover:bg-button-fill-hover" aria-disabled={working || undefined}
                 aria-label={refusedProjectControlName(PROJECT_LINKED_COPY.save, working ? PROJECT_BUSY_REFUSAL : null)}
                 onClick={() => { if (!working) setSaveEditRefId(ref.id); }}>{PROJECT_LINKED_COPY.save}</button></Tooltip> : null}
             {isSnapshot ? (
@@ -3169,7 +3169,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                     <button
                       aria-disabled={working}
                       aria-label={refusedProjectControlName(`Versions of ${ref.title} (${reviewSourceCount.toString()})`, working ? PROJECT_BUSY_REFUSAL : null)}
-                      className="focus-ring inline-flex h-6 items-center gap-1 rounded px-1.5 text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                      className="btn btn-ghost focus-ring mo-press inline-flex h-6 items-center gap-1 rounded px-1.5 font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                       data-doc-versions={ref.id}
                       onClick={event => { versionsTriggerRef.current = event.currentTarget; }}
                       ref={element => {
@@ -3768,7 +3768,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {savedResults.length > 0 ? <section aria-label={PROJECT_DETAIL_COPY.savedRegion} className="mt-1.5 space-y-1 text-[11px]" data-project-saved-result="true">
         {savedResults.map(result => <div key={result.key} className="flex flex-wrap items-center gap-2">
           <p className="text-primary" role="status">{result.line}</p>
-          {result.reveal ? <button className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2 text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+          {result.reveal ? <button className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center rounded bg-button-fill px-2 font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
             onClick={result.reveal.run} type="button">{result.reveal.label}</button> : null}
         </div>)}
       </section> : null}
@@ -3776,13 +3776,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {/* Only once the look is known to be there, so an unavailable look never flashes the line. */}
       {lookHiddenForSelection && lookProposalAvailable === true ? <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px] text-secondary" data-project-look-hidden="true">
         <p>{PROJECT_DETAIL_COPY.lookHiddenWhileSelecting}</p>
-        <button className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2 text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+        <button className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center rounded bg-button-fill px-2 font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
           onClick={() => { focusLookOnReveal.current = true; setLookRevealedForSelection(true); }} ref={showLookRef} type="button">{PROJECT_DETAIL_COPY.showLook}</button>
       </div> : null}
       {/* Once the person asks Ask for something the proposal folds to its title row; it stays mounted, so Show brings it back as it was. */}
       {lookProposalShown && lookFolded ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
         <p className="min-w-0 truncate">{CATALOGUE_LOOK_PROPOSAL_COPY.title}</p>
-        <button className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2 text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+        <button className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center rounded bg-button-fill px-2 font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
           onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>
       </div> : null}
       {lookProposalShown && !lookFolded && !lookHiddenForSelection && modelAsking ? <div className="px-3"><Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} /></Suspense></div> : null}
@@ -3817,7 +3817,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">
         <ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} workflow={rename} />
         {rename.readOnly && !rename.busy ? <button
-          className="focus-ring min-h-8 rounded bg-control-fill px-3 py-1.5 text-[12px] text-primary hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
+          className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 py-1.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
           onClick={event => { handRenameFocus(event.currentTarget, detailTitleRef); rename.close(); }} type="button">{PROJECT_RENAME_COPY.close}</button> : null}
       </div> : null}
 
@@ -3848,7 +3848,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 <button
                   aria-disabled={exportShownRefusal !== null || undefined}
                   aria-label={refusedProjectControlName(photoQueryBatchExportLabel(photoQuery.query), exportShownRefusal)}
-                  className="focus-ring inline-flex min-h-8 items-center gap-1.5 rounded bg-control-fill px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center gap-1.5 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                   data-doc-batch-export="true"
                   onClick={() => { if (exportShownRefusal === null) beginShownExportReview(); }}
                   type="button"
@@ -3885,7 +3885,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
       {hosted.enabled && hosted.grant ? <button
         ref={sourceRecoveryTriggerRef}
-        className="focus-ring mt-3 min-h-8 [@media(pointer:coarse)]:min-h-11 rounded bg-control-fill px-3 text-[12px] text-primary hover:bg-control-fill-hover aria-disabled:opacity-40"
+        className="btn btn-quiet focus-ring mo-press mt-3 min-h-8 [@media(pointer:coarse)]:min-h-11 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
         aria-disabled={working || versionInspectionBlocked || restoreTarget !== null || !getProjectSyncBackend()}
         onClick={event => {
           if (!documentWorkRef.current && !versionInspectionBlocked && restoreTarget === null) sourceRecovery.begin(event.currentTarget);
@@ -3898,7 +3898,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           ? <SourceRecoveryBody controller={sourceRecovery.presentation.controller} />
           : <div className="space-y-3 py-3">
             <p role="status" className="text-[12px] text-primary">{sourceRecovery.presentation.loading ? PROJECT_SOURCE_RECOVERY_COPY.loading : PROJECT_SOURCE_RECOVERY_COPY.loadFailed}</p>
-            {!sourceRecovery.presentation.loading ? <button className="focus-ring min-h-8 [@media(pointer:coarse)]:min-h-11 rounded bg-control-fill px-3 text-[12px] text-primary hover:bg-control-fill-hover"
+            {!sourceRecovery.presentation.loading ? <button className="btn btn-quiet focus-ring mo-press min-h-8 [@media(pointer:coarse)]:min-h-11 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
               onClick={sourceRecovery.retry} type="button">{PROJECT_SOURCE_RECOVERY_COPY.retryLoad}</button> : null}
           </div>}
       </Dialog> : null}
@@ -3968,7 +3968,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       ) : visibleDocuments.length === 0 ? (
         <div className="mt-2 rounded bg-input px-3 py-4 text-[12px] text-secondary" data-doc-filter-empty="true">
           <p>{triageResult ? PHOTO_TRIAGE_COPY.empty : projectPhotoQueryEmptyMessage(photoQuery.query, photosOnly)}</p>
-          <button className="focus-ring mt-2 inline-flex min-h-8 items-center rounded bg-control-fill px-2.5 text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
+          <button className="btn btn-quiet focus-ring mo-press mt-2 inline-flex min-h-8 items-center rounded bg-button-fill px-2.5 font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
             onClick={() => { photoQuery.titleInputRef.current?.focus(); photoQuery.clear(); if (triageResult) clearProjectTriage(); }} type="button">
             {PROJECT_PHOTO_QUERY_COPY.clear}
           </button>
@@ -4105,7 +4105,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <button
             aria-controls={projectDetailsId}
             aria-expanded={projectDetailsOpen}
-            className="focus-ring inline-flex min-h-7 items-center gap-1 rounded px-1.5 text-[11px] text-secondary hover:bg-hover hover:text-primary"
+            className="btn btn-ghost focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-secondary hover:bg-button-fill hover:text-primary"
             onClick={() => {
               const open = !projectDetailsOpen;
               setProjectDetailsOpen(open);
@@ -4273,7 +4273,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 </span>
                 {notesSession.status === 'failed' ? (
                   <button
-                    className="focus-ring min-h-8 rounded bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
+                    className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                     onClick={() => {
                       notesInputRef.current?.focus();
                       retryProjectNotesDraft(project.id, setProjectNotes, reportNotesFailure);
@@ -4395,9 +4395,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <p className="mt-3 text-[12px] text-primary" role={archive.presentation.loading ? 'status' : 'alert'}>
             {archive.presentation.loading ? PROJECT_ARCHIVE_RECEIPT_COPY.loading : PROJECT_ARCHIVE_RECEIPT_COPY.loadFailed}
           </p>
-          {!archive.presentation.loading ? <button className="focus-ring mt-3 min-h-8 [@media(pointer:coarse)]:min-h-11 rounded bg-control-fill px-3 text-[12px] text-primary hover:bg-control-fill-hover"
+          {!archive.presentation.loading ? <button className="btn btn-quiet focus-ring mo-press mt-3 min-h-8 [@media(pointer:coarse)]:min-h-11 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
             onClick={archive.retryDetails} type="button">{PROJECT_ARCHIVE_RECEIPT_COPY.retryDetails}</button> : null}
-          <button className="focus-ring mt-3 min-h-8 [@media(pointer:coarse)]:min-h-11 rounded bg-control-fill px-3 text-[12px] text-primary hover:bg-control-fill-hover"
+          <button className="btn btn-quiet focus-ring mo-press mt-3 min-h-8 [@media(pointer:coarse)]:min-h-11 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
             onClick={archive.close} type="button">{PROJECT_ARCHIVE_RECEIPT_COPY.close}</button>
         </>}
       </Dialog> : null}

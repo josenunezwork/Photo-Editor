@@ -432,7 +432,7 @@ export function ProjectImportUpgradeStrip({ result, shown, workflow }: ProjectIm
             {upgrade.actionLabel}
           </button>
           <button
-            className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+            className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
             data-project-import-upgrade-keep-separate
             disabled={shown?.phase === 'ready'}
             onClick={() => workflow.dismissUpgrade?.(result.id)}
@@ -455,7 +455,7 @@ export function ProjectImportUpgradeStrip({ result, shown, workflow }: ProjectIm
           </span>
           {retryPairs.length > 0 ? (
             <button
-              className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2 text-[11px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+              className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
               data-project-import-upgrade-retry
               disabled={stillOpenInCurrentTab || retrying || upgrade.undoing || shown?.phase === 'ready'}
               onClick={() => workflow.retryUpgrade?.(result.id)}
@@ -469,7 +469,7 @@ export function ProjectImportUpgradeStrip({ result, shown, workflow }: ProjectIm
             <>
               <span className="text-secondary">{PROJECT_IMPORT_UPGRADE_COPY.undoLifetime}</span>
               <button
-                className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                 data-project-import-upgrade-undo
                 disabled={upgrade.undoing || retrying || shown?.phase === 'ready'}
                 onClick={() => workflow.undoUpgrade?.(result.id)}

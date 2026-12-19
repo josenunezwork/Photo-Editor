@@ -1010,7 +1010,7 @@ export function ProjectHub(props: ProjectHubProps) {
                     </p>
                     <button
                       aria-controls={HUB_SEARCH_LIST_ID}
-                      className="focus-ring mt-1 min-h-7 min-w-11 rounded px-2 text-[11px] text-accent-hover hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+                      className="btn btn-ghost focus-ring mo-press mt-1 min-h-7 min-w-11 rounded px-2 text-[11px] font-medium text-accent-hover hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
                       data-hub-search-more
                       onClick={() => {
                         setSearchResultLimit((limit) => limit + HUB_SEARCH_PAGE_SIZE);
@@ -1028,7 +1028,7 @@ export function ProjectHub(props: ProjectHubProps) {
                   <div className="border-t border-border px-3 py-1.5">
                     <button
                       aria-controls={HUB_SEARCH_LIST_ID}
-                      className="focus-ring min-h-7 min-w-11 rounded px-2 text-[11px] text-accent-hover hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+                      className="btn btn-ghost focus-ring mo-press min-h-7 min-w-11 rounded px-2 text-[11px] font-medium text-accent-hover hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
                       data-hub-search-show-all
                       onClick={() => {
                         setSearchKind('all');
@@ -1090,7 +1090,7 @@ export function ProjectHub(props: ProjectHubProps) {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <RecoveryStartupNotice notice={props.recoveryNotice ?? null} />
           {props.onReviewRecovery && recoverable && !props.recoveryReviewOpen && !props.recoveryNotice ? (
-            <button className="focus-ring mx-3 my-1 min-h-9 self-start rounded border border-control bg-input px-3 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+            <button className="btn btn-quiet focus-ring mo-press mx-3 my-1 min-h-9 self-start rounded border border-transparent bg-button-fill px-3 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
               onClick={props.onReviewRecovery} type="button">{RECOVERY_REVIEW_LABEL}</button>
           ) : null}
           <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={visibleContinueTabs} />

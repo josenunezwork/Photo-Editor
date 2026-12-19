@@ -27,7 +27,7 @@ import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 const SECTION = 'grid gap-3 rounded-floating bg-control-fill p-3 ring-1 ring-inset ring-hairline';
 const INPUT = 'focus-ring min-h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
 /** Secondary on the dialog surface: the field fill, which stays visible on white (the lifted fill is white in light). */
-const BUTTON = 'focus-ring inline-flex min-h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const BUTTON = 'btn btn-quiet focus-ring mo-press inline-flex min-h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 const KEEP_CURRENT = '__keep__';
 /** Where focus goes once the form or a delete leaves the list: a kit's Edit button, or New Brand Kit…. */
 type FocusReturn = { readonly kitId: string } | 'new';

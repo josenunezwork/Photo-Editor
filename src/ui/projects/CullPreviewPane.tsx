@@ -162,7 +162,7 @@ export function CullPreviewPane({
           <button
             aria-disabled={preview.loading || preview.pixels !== null}
             aria-label={CULL_PREVIEW_RETRY_LABEL}
-            className="focus-ring rounded border border-border bg-panel-raised px-2.5 py-1 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11"
+            className="btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-2.5 py-1 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
             data-cull-retry-preview="true"
             onClick={() => { if (!preview.loading && !preview.pixels) preview.retrySnapshot(); }}
             ref={bindPreviewControl}

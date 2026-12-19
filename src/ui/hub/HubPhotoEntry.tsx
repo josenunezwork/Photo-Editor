@@ -34,7 +34,7 @@ export interface HubPhotoEntryProps {
 const HUB_ENTRY_MORE_ID = 'empty-start-more-options';
 const SAMPLE_PHOTO_FILE = 'Citrus still life.jpg';
 const WARM = { onFocus: warmEditorEntry, onPointerDown: warmEditorEntry, onPointerEnter: warmEditorEntry } as const;
-const QUIET_BUTTON = 'focus-ring inline-flex h-7 items-center gap-2 rounded px-3 text-[12px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11';
+const QUIET_BUTTON = 'btn btn-ghost focus-ring mo-press inline-flex h-7 items-center gap-2 rounded px-3 text-[12px] font-medium text-secondary hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11';
 
 /**
  * Start's one door: a drop target with Choose…, one row to try a sample (one photo, one project),
