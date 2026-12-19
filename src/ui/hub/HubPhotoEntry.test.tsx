@@ -10,12 +10,14 @@ import { FIRST_RUN_COPY } from './firstRunCopy';
 import { HubPhotoEntry, type HubPhotoEntryProps } from './HubPhotoEntry';
 import { START_SECTION_COPY } from './startSectionCopy';
 
-const { requestDropProject, createSampleProductFiles, openFileByMode, showToast } = vi.hoisted(() => ({
+const { requestDropProject, createSampleProductFiles, openFileByMode, showToast, warmImageOpen, releaseWarmedImageOpen } = vi.hoisted(() => ({
   requestDropProject: vi.fn(), createSampleProductFiles: vi.fn(), openFileByMode: vi.fn(), showToast: vi.fn(),
+  warmImageOpen: vi.fn(), releaseWarmedImageOpen: vi.fn(),
 }));
 vi.mock('./hubDropProject', () => ({ requestDropProject }));
 vi.mock('./hubSampleProducts', async (importOriginal) => ({ ...await importOriginal<typeof import('./hubSampleProducts')>(), createSampleProductFiles }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: () => ({ openFileByMode, showToast, openFileList: vi.fn() }) }));
+vi.mock('@/lib/image/open', () => ({ warmImageOpen, releaseWarmedImageOpen }));
 
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => { clearHubOpenTransitionFrame(); cleanup(); vi.unstubAllGlobals(); });
@@ -211,6 +213,16 @@ describe('a sample tile answers the click at once', () => {
     expect(document.activeElement).toBe(tile('photo'));
     expect(getHubOpenTransitionFrame()).toBeNull();
     expect(openFileByMode).not.toHaveBeenCalled();
+  });
+
+  it('releases an unconsumed warmed sample bitmap when Start unmounts without opening it', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob(['sample'], { type: 'image/jpeg' }) }));
+    const { unmount } = renderEntry();
+    await userEvent.setup().hover(tile('photo'));
+    await waitFor(() => expect(warmImageOpen).toHaveBeenCalledOnce());
+    const warmedFile = warmImageOpen.mock.calls[0]![0];
+    unmount();
+    await waitFor(() => expect(releaseWarmedImageOpen).toHaveBeenCalledExactlyOnceWith(warmedFile));
   });
 });
 

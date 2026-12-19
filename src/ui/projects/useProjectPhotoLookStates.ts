@@ -152,9 +152,85 @@ export function useProjectPhotoLookSnapshot(project: LibraryProject): {
   return { states, resolvedStates, fixedPhotoIds, status };
 }
 
-/** Drafts kept as object URLs; the oldest is revoked past this count, so scrolling a large run holds a bounded set. */
+/** Drafts kept as object URLs; the oldest unheld entry is revoked past this count, so scrolling a large run holds a bounded set. */
 const DRAFT_URL_LIMIT = 200;
-const draftUrls = new Map<string, Promise<string | null>>();
+export const PROJECT_READY_DRAFT_HIDDEN_TRIM_MS = 15_000;
+
+interface DraftUrlEntry {
+  readonly projectId: string;
+  readonly promise: Promise<string | null>;
+}
+
+const draftUrls = new Map<string, DraftUrlEntry>();
+const draftHolds = new Map<string, number>();
+let activeDraftProjectId: string | null = null;
+let draftHiddenTrimTimer: ReturnType<typeof setTimeout> | null = null;
+let draftTrimmedWhileHidden = false;
+let draftVisibilityAttached = false;
+
+function revokeDraftUrl(url: string): void {
+  if (url.startsWith('blob:') && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url);
+}
+
+function cancelDraftHiddenTrim(): void {
+  if (draftHiddenTrimTimer !== null) {
+    clearTimeout(draftHiddenTrimTimer);
+    draftHiddenTrimTimer = null;
+  }
+}
+
+function evictDraftUrls(limit = draftTrimmedWhileHidden ? 0 : DRAFT_URL_LIMIT): void {
+  if (activeDraftProjectId !== null) {
+    for (const [oldKey, old] of draftUrls) {
+      if (old.projectId === activeDraftProjectId || draftHolds.has(oldKey)) continue;
+      draftUrls.delete(oldKey);
+      void old.promise.then(url => { if (url) revokeDraftUrl(url); });
+    }
+  }
+  if (draftUrls.size <= limit) return;
+  for (const [oldKey, old] of draftUrls) {
+    if (draftUrls.size <= limit) break;
+    if (draftHolds.has(oldKey)) continue;
+    draftUrls.delete(oldKey);
+    void old.promise.then(url => { if (url) revokeDraftUrl(url); });
+  }
+}
+
+function onDraftVisibilityChange(): void {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    if (draftHiddenTrimTimer === null && !draftTrimmedWhileHidden && draftUrls.size > 0) {
+      draftHiddenTrimTimer = setTimeout(() => {
+        draftHiddenTrimTimer = null;
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+          draftTrimmedWhileHidden = true;
+          evictDraftUrls(0);
+        }
+      }, PROJECT_READY_DRAFT_HIDDEN_TRIM_MS);
+    }
+    return;
+  }
+  cancelDraftHiddenTrim();
+  draftTrimmedWhileHidden = false;
+}
+
+function ensureDraftVisibilityListener(): void {
+  if (draftVisibilityAttached || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+  draftVisibilityAttached = true;
+  document.addEventListener('visibilitychange', onDraftVisibilityChange);
+}
+
+function holdDraftUrl(key: string): () => void {
+  draftHolds.set(key, (draftHolds.get(key) ?? 0) + 1);
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    const count = (draftHolds.get(key) ?? 1) - 1;
+    if (count > 0) draftHolds.set(key, count);
+    else draftHolds.delete(key);
+    evictDraftUrls();
+  };
+}
 
 async function draftObjectUrl(jobId: string, ordinal: number): Promise<string | null> {
   const stored = await automationJobsDatabase.readMethodCandidate(jobId, ordinal);
@@ -162,29 +238,60 @@ async function draftObjectUrl(jobId: string, ordinal: number): Promise<string | 
   if (!preview || typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = preview.width; canvas.height = preview.height;
-  const context = canvas.getContext('2d');
-  if (!context) return null;
-  context.putImageData(new ImageData(new Uint8ClampedArray(preview.rgba), preview.width, preview.height), 0, 0);
-  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
-  return blob ? URL.createObjectURL(blob) : null;
+  try {
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.putImageData(new ImageData(new Uint8ClampedArray(preview.rgba), preview.width, preview.height), 0, 0);
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', 0.85))
+      ?? await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
+    return blob ? URL.createObjectURL(blob) : null;
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }
 
-function readDraftUrl(jobId: string, ordinal: number): Promise<string | null> {
+function readDraftUrl(projectId: string, jobId: string, ordinal: number): Promise<string | null> {
+  ensureDraftVisibilityListener();
   const key = `${jobId}\u0000${ordinal}`;
   const hit = draftUrls.get(key);
-  if (hit) { draftUrls.delete(key); draftUrls.set(key, hit); return hit; }
+  if (hit) { draftUrls.delete(key); draftUrls.set(key, hit); return hit.promise; }
   // A failed or empty read is not remembered, so a tile that mounts again tries once more.
-  const read = draftObjectUrl(jobId, ordinal).catch(() => null).then(url => {
-    if (!url && draftUrls.get(key) === read) draftUrls.delete(key);
+  const promise = draftObjectUrl(jobId, ordinal).catch(() => null).then(url => {
+    if (!url && draftUrls.get(key)?.promise === promise) draftUrls.delete(key);
     return url;
   });
-  draftUrls.set(key, read);
-  for (const [oldKey, old] of draftUrls) {
-    if (draftUrls.size <= DRAFT_URL_LIMIT) break;
-    draftUrls.delete(oldKey);
-    void old.then(url => { if (url) URL.revokeObjectURL(url); });
+  draftUrls.set(key, { projectId, promise });
+  evictDraftUrls();
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') onDraftVisibilityChange();
+  return promise;
+}
+
+/** Evicts and revokes all unheld Look draft preview URLs while preserving mounted tiles. */
+export function trimProjectReadyDraftUrls(): void {
+  cancelDraftHiddenTrim();
+  evictDraftUrls(0);
+}
+
+/** Test seam: how many Look draft URLs are cached now. */
+export function projectReadyDraftUrlCount(): number {
+  return draftUrls.size;
+}
+
+/** Test seam: revoke every cached Look draft URL and clear listeners and holds. */
+export function resetProjectReadyDraftUrlsForTests(): void {
+  cancelDraftHiddenTrim();
+  if (draftVisibilityAttached && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+    document.removeEventListener('visibilitychange', onDraftVisibilityChange);
   }
-  return read;
+  draftVisibilityAttached = false;
+  draftTrimmedWhileHidden = false;
+  activeDraftProjectId = null;
+  for (const entry of draftUrls.values()) {
+    void entry.promise.then(url => { if (url) revokeDraftUrl(url); });
+  }
+  draftUrls.clear();
+  draftHolds.clear();
 }
 
 /** The newest Look run in this project that targets the photo, as `jobId` NUL `ordinal`, or null. */
@@ -207,12 +314,22 @@ export function useProjectReadyDraft(projectId: string, photoId: string, ready: 
   const key = useAutomationJobsStore(state => ready ? readyDraftKey(state.jobs, projectId, photoId) : null);
   const [draft, setDraft] = useState<{ key: string; url: string } | null>(null);
   useEffect(() => {
+    if (activeDraftProjectId !== projectId) {
+      activeDraftProjectId = projectId;
+      evictDraftUrls();
+    }
+  }, [projectId]);
+  useEffect(() => {
     if (!key) return;
     const [jobId, ordinal] = key.split('\u0000') as [string, string];
     let active = true;
-    void readDraftUrl(jobId, Number(ordinal)).then(url => { if (active && url) setDraft({ key, url }); });
-    return () => { active = false; };
-  }, [key]);
+    const releaseHold = holdDraftUrl(key);
+    void readDraftUrl(projectId, jobId, Number(ordinal)).then(url => { if (active && url) setDraft({ key, url }); });
+    return () => {
+      active = false;
+      releaseHold();
+    };
+  }, [key, projectId]);
   return key && draft?.key === key ? draft.url : null;
 }
 

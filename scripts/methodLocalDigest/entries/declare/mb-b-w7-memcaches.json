@@ -1,0 +1,8 @@
+{
+  "lane": "mb-b-w7-memcaches",
+  "files": [
+    "src/lib/image/open.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Adds releaseWarmedImageOpen and canvas-surface zeroing in closeBitmap for unconsumed Hub sample warmups; saved Look runners do not call releaseWarmedImageOpen and decoded pixel outputs and holds are unchanged."
+}

@@ -129,6 +129,17 @@ export function warmImageOpen(file: File): void {
   });
 }
 
+/** Drops an unconsumed warmed open and closes its decoded surface once ready. */
+export function releaseWarmedImageOpen(file: File): void {
+  const cached = warmedOpens.get(file);
+  if (!cached) return;
+  warmedOpens.delete(file);
+  void cached.then(
+    warmed => { closeBitmap(warmed.bitmap); },
+    () => undefined,
+  );
+}
+
 export async function openImageFile(
   file: File,
   options: OpenImageOptions = {},
@@ -602,6 +613,12 @@ function uploadLayerSource(resources: ResourceManager, layerId: string, source: 
 function closeBitmap(source: TexImageSource): void {
   if (typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap) {
     source.close();
+  } else if (
+    (typeof HTMLCanvasElement !== 'undefined' && source instanceof HTMLCanvasElement)
+    || (typeof OffscreenCanvas !== 'undefined' && source instanceof OffscreenCanvas)
+  ) {
+    source.width = 0;
+    source.height = 0;
   }
 }
 

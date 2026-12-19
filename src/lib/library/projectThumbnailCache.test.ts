@@ -1,11 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   clearProjectThumbnailCacheForTests,
   MAX_PROJECT_THUMBNAIL_CACHE_CHARS,
   MAX_PROJECT_THUMBNAIL_CACHE_ENTRIES,
+  PROJECT_THUMBNAIL_HIDDEN_TRIM_MS,
   projectThumbnailCacheKey,
   readCachedProjectThumbnail,
+  trimProjectThumbnailCache,
   writeCachedProjectThumbnail,
 } from './projectThumbnailCache';
 import type { LibraryDocumentRef } from './types';
@@ -23,7 +25,11 @@ function snapshotRef(id: string, tileDocumentId: string, width = 6000, height = 
   };
 }
 
-afterEach(clearProjectThumbnailCacheForTests);
+afterEach(() => {
+  clearProjectThumbnailCacheForTests();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('projectThumbnailCache', () => {
   it('serves cached DPR thumbnails at or below the rendered edge and misses when a larger size is needed', () => {
@@ -101,5 +107,40 @@ describe('projectThumbnailCache', () => {
     writeCachedProjectThumbnail(hashedV1, 512, 'data:image/webp;base64,UklGRhA=');
     expect(readCachedProjectThumbnail(hashedV1, 480)).toBe('data:image/webp;base64,UklGRhA=');
     expect(readCachedProjectThumbnail(hashedV2, 480)).toBeNull();
+  });
+
+  it('evicts cached data URLs on explicit trim and after 15 s hidden, cancelling if visible again', () => {
+    const listeners = new Set<() => void>();
+    const fakeDocument = {
+      visibilityState: 'visible',
+      addEventListener: (_type: string, listener: () => void) => { listeners.add(listener); },
+      removeEventListener: (_type: string, listener: () => void) => { listeners.delete(listener); },
+      dispatchVisibility: (state: 'visible' | 'hidden') => {
+        fakeDocument.visibilityState = state;
+        for (const listener of listeners) listener();
+      },
+    };
+    vi.stubGlobal('document', fakeDocument);
+    vi.useFakeTimers();
+
+    const ref = snapshotRef('hidden-1', 'tile-h1');
+    writeCachedProjectThumbnail(ref, 400, 'data:image/webp;base64,UklGRg==');
+    trimProjectThumbnailCache();
+    expect(readCachedProjectThumbnail(ref)).toBeNull();
+
+    writeCachedProjectThumbnail(ref, 400, 'data:image/webp;base64,UklGRg==');
+    fakeDocument.dispatchVisibility('hidden');
+    vi.advanceTimersByTime(PROJECT_THUMBNAIL_HIDDEN_TRIM_MS - 1_000);
+    expect(readCachedProjectThumbnail(ref)).toBe('data:image/webp;base64,UklGRg==');
+
+    // Returning before 15 s cancels the trim.
+    fakeDocument.dispatchVisibility('visible');
+    vi.advanceTimersByTime(PROJECT_THUMBNAIL_HIDDEN_TRIM_MS);
+    expect(readCachedProjectThumbnail(ref)).toBe('data:image/webp;base64,UklGRg==');
+
+    // Staying hidden for 15 s clears the cache.
+    fakeDocument.dispatchVisibility('hidden');
+    vi.advanceTimersByTime(PROJECT_THUMBNAIL_HIDDEN_TRIM_MS);
+    expect(readCachedProjectThumbnail(ref)).toBeNull();
   });
 });
