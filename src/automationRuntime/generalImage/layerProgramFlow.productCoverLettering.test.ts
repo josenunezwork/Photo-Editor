@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import type { PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import { COLOURS, H, W, makeScene, PRODUCT } from '@/lib/automation/generalImage/overlayCaption.fixture';
+import { extractOverlayStrokes } from '@/lib/automation/generalImage/overlayStrokeMatte';
+import { letteringDropShadow, letteringStrokes, measureLetteringLeft, PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK } from './layerProgramFlow';
+
+// The product-cover edit's lettering reads, on the synthetic caption scene (overlayCaption.fixture.ts): which strokes are
+// the request's lettering, how much of it an answer still shows, and where the letters' drop shadow lies.
+
+const roiOf = (box: { x0: number; y0: number; x1: number; y1: number }, pad: number): PixelRect => ({
+  x: Math.max(0, box.x0 - pad), y: Math.max(0, box.y0 - pad),
+  width: Math.min(W, box.x1 + pad) - Math.max(0, box.x0 - pad), height: Math.min(H, box.y1 + pad) - Math.max(0, box.y0 - pad),
+});
+
+/** `mask` (full frame) on the `roi` grid. */
+function onRoi(mask: Uint8Array, roi: PixelRect): Uint8Array {
+  const out = new Uint8Array(roi.width * roi.height);
+  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) out[y * roi.width + x] = mask[(y + roi.y) * W + x + roi.x]!;
+  return out;
+}
+
+const raster = (data: Uint8Array): Raster => ({ width: W, height: H, data });
+
+/** A block inside the caption's padded box, right of its last letters and more than 20 px from any of them. */
+const MARK = { x0: 336, y0: 140, x1: 358, y1: 184 };
+
+describe('the lettering a product-cover edit reads is the layer\'s own', () => {
+  it('a product mark in the lettering\'s colour beside the lettering is not lettering left (review 3, H1)', () => {
+    const scene = makeScene(COLOURS.red!, 12, 212, false);
+    const roi = roiOf(scene.extent, 8);
+    // A mark in the lettering's colour inside the box (a printed logo), more than two stroke widths from every letter.
+    const clean = scene.clean.slice(), marked = scene.marked.slice();
+    for (let y = MARK.y0; y < MARK.y1; y++) for (let x = MARK.x0; x < MARK.x1; x++) {
+      // An outlined ring, five pixels thick: a stroke like the letters' own.
+      if (x >= MARK.x0 + 5 && x < MARK.x1 - 5 && y >= MARK.y0 + 5 && y < MARK.y1 - 5) continue;
+      clean.set([...COLOURS.red!, 255], (y * W + x) * 4);
+      marked.set([...COLOURS.red!, 255], (y * W + x) * 4);
+    }
+    const photo = raster(marked), strokes = extractOverlayStrokes(photo, roi);
+    if (strokes.status !== 'found') throw new Error('no strokes');
+    // The box's strokes take the mark in: it is the ink's colour.
+    expect(strokes.core[(MARK.y0 + 10) * W + MARK.x0 + 1]).toBeTruthy();
+    // A clean removal of the lettering that keeps the product's own mark.
+    const left = measureLetteringLeft(photo, raster(clean), roi, onRoi(scene.ink, roi), strokes)!;
+    expect(left.ink).toBeGreaterThan(0);
+    expect(left.kept).toBeLessThanOrEqual(PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK * left.ink);
+  });
+
+  it('letters the strokes missed where the caption crosses a dark part keep the ink\'s colour cast and are lettering', () => {
+    const scene = makeScene(COLOURS.red!, 12, 212, false);
+    const roi = roiOf(scene.extent, 8);
+    // The caption is translucent: over a dark slot across the product its letters are 50 levels darker, cast unchanged.
+    const marked = scene.marked.slice(), slot = new Uint8Array(W * H);
+    for (let y = 150; y < 170; y++) for (let x = PRODUCT.x0; x < PRODUCT.x1; x++) {
+      const i = y * W + x;
+      slot[i] = 255;
+      for (let c = 0; c < 3; c++) marked[i * 4 + c] = Math.max(0, marked[i * 4 + c]! - 50);
+    }
+    const photo = raster(marked), found = extractOverlayStrokes(photo, roi);
+    if (found.status !== 'found') throw new Error('no strokes');
+    // The strokes miss the darker letters (live: three letters over an open door), and the grounding with them.
+    const core = found.core.map((value, i) => slot[i] ? 0 : value), mask = found.mask.map((value, i) => slot[i] ? 0 : value);
+    const strokes = { ...found, core, mask };
+    const lettering = onRoi(scene.ink.map((value, i) => value && !slot[i] ? 255 : 0), roi);
+    const darkInk = onRoi(scene.ink.map((value, i) => value && slot[i] ? 255 : 0), roi);
+    const darkCount = darkInk.reduce((n, value) => n + (value ? 1 : 0), 0);
+    expect(darkCount).toBeGreaterThan(100);
+    // The lettering's own strokes take them back by their colour cast (their level is 50 from the ink's), and not the
+    // dark slot around them.
+    const own = letteringStrokes(strokes, photo, roi, lettering);
+    const taken = darkInk.reduce((n, value, at) => n + (value && own.core[at] ? 1 : 0), 0);
+    expect(taken).toBeGreaterThan(0.9 * darkCount);
+    const slotOnly = onRoi(slot.map((value, i) => value && !scene.ink[i] ? 255 : 0), roi);
+    expect(slotOnly.reduce((n, value, at) => n + (value && own.core[at] ? 1 : 0), 0)).toBe(0);
+  });
+
+  it('the drop shadow an answer lifted is the letters at one offset, and a dark product detail it erased is not', () => {
+    const scene = makeScene(COLOURS.red!, 12, 212, false);
+    const roi = roiOf(scene.extent, 8);
+    // A dark product detail inside the box, away from the letters, that the answer paints over with the lettering.
+    const photo = scene.marked.slice(), answer = scene.clean.slice();
+    for (let y = MARK.y0; y < MARK.y1; y++) for (let x = MARK.x0; x < MARK.x1; x++) photo.set([40, 40, 42, 255], (y * W + x) * 4);
+    const core = onRoi(scene.ink, roi);
+    const shadow = letteringDropShadow(raster(photo), raster(answer), roi, core, 8, 3);
+    const shaded = onRoi(scene.shade.map((value, i) => value > 0.3 && !scene.ink[i] ? 255 : 0), roi);
+    const shadedCount = shaded.reduce((n, value) => n + (value ? 1 : 0), 0);
+    // Where the caption's shadow darkens the photo most, the shadow region holds it.
+    expect(shaded.reduce((n, value, at) => n + (value && shadow[at] ? 1 : 0), 0)).toBeGreaterThan(0.95 * shadedCount);
+    // The erased detail is not shadow.
+    for (let y = MARK.y0; y < MARK.y1; y++) for (let x = MARK.x0; x < MARK.x1; x++) expect(shadow[(y - roi.y) * roi.width + x - roi.x]).toBe(0);
+  });
+
+  it('an answer that lifts nothing has no drop shadow', () => {
+    const scene = makeScene(COLOURS.red!, 12, 212, false);
+    const roi = roiOf(scene.extent, 8);
+    const shadow = letteringDropShadow(raster(scene.marked), raster(scene.marked), roi, onRoi(scene.ink, roi), 8, 3);
+    expect(shadow.some(Boolean)).toBe(false);
+  });
+});

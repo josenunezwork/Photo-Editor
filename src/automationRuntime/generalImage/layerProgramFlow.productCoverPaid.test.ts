@@ -409,6 +409,20 @@ describe('lettering over a product the local fill leaves visible takes the paid 
     expect(run.paid).toHaveLength(0);
   });
 
+  it('a corner logo another layer removes outside the box is not the paid answer\'s write', async () => {
+    const band = bandScene(makeScene(COLOURS.red!, 12, 212, false), BAND);
+    // A dark corner logo on the white sweep, well outside the lettering box, that an earlier layer fills away.
+    const corner: PixelRect = { x: W - 40, y: H - 30, width: 30, height: 20 }, logo = band.marked.slice();
+    for (let y = corner.y + 6; y < corner.y + 14; y++) for (let x = corner.x + 6; x < corner.x + 24; x++) logo.set([30, 30, 30, 255], (y * W + x) * 4);
+    const scene: Scene = { ...band, marked: logo };
+    const run = await runTextRemoval(scene, {
+      extraParts: { corner }, earlier: [{ id: 'remove-logo', kind: 'patch', where: { part: 'corner' }, source: { fill: 'match-ring' }, detail: 'none' }],
+    });
+    expect(run.paid).toHaveLength(1);
+    expect(run.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', stage: 'comparison', admitted: true }));
+    expect(run.outcome.status).toBe('completed');
+  });
+
   it('a removal that is not lettering keeps main\'s path when its local fill leaves a ghost', async () => {
     const scene = bandScene(makeScene(COLOURS.red!, 12, 212, false), STRIP);
     const run = await runTextRemoval(scene, { area: STRIP, source: { inpaint: 'lama' }, localFill: 'ghost', confirmed: false,

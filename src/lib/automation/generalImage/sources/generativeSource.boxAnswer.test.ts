@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import { BOX_ANSWER_FEATHER_PX, boxAnswerArea, boxAnswerWriteArea, registerPaidRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { generativeSourcePlugin } from './generativeSource';
+
+// A lettering box answer (`PaidRemovalZone.box`) is written only where it changed the photo: the letter and its soft
+// shadow are, a product edge the answer redrew two pixels off is not, and the rest of the box stays the photo's bytes.
+
+const W = 48, H = 40, EDGE_X = 34, LETTER = { x0: 8, y0: 10, x1: 20, y1: 22 }, SHADOW = 4;
+
+const inLetterOrShadow = (x: number, y: number) => [0, SHADOW].some(d => x >= LETTER.x0 + d && x < LETTER.x1 + d
+  && y >= LETTER.y0 + d && y < LETTER.y1 + d);
+
+function grey(data: Uint8Array, i: number, v: number) { data.set([v, v, v, 255], i * 4); }
+
+/** A light panel with a dark product edge at `EDGE_X`, a red letter, and the letter's soft shadow below and right. */
+function photo(): RgbCrop {
+  const data = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x;
+    grey(data, i, x >= EDGE_X ? 90 : 210);
+    if (inLetterOrShadow(x, y) && x < EDGE_X) grey(data, i, 180);
+    if (x >= LETTER.x0 && x < LETTER.x1 && y >= LETTER.y0 && y < LETTER.y1) data.set([222, 62, 52, 255], i * 4);
+  }
+  return { width: W, height: H, roi: { x: 0, y: 0, width: W, height: H }, data };
+}
+
+/** The clean answer: no letter, no shadow, the panel's grain a few levels off, and the product edge redrawn 2 px right. */
+function answer(): RgbCrop {
+  const data = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) grey(data, y * W + x, x >= EDGE_X + 2 ? 90 : 210 + ((x + y) % 3) * 2);
+  return { width: W, height: H, roi: { x: 0, y: 0, width: W, height: H }, data };
+}
+
+describe('a lettering box answer is written where it changed the photo', () => {
+  it('takes the letter and its shadow, grown by the feather, and leaves a two-pixel redraw of a product edge out', () => {
+    const area = boxAnswerWriteArea(photo(), answer(), new Uint8Array(W * H).fill(255));
+    const at = (x: number, y: number) => area[y * W + x]!;
+    // The letter and its shadow are written whole.
+    for (let y = 0; y < H; y++) for (let x = 0; x < EDGE_X; x++) if (inLetterOrShadow(x, y)) expect(at(x, y)).toBe(255);
+    // Grown past them (their rim pixel matches its photo neighbour, so it counts from the next one in), and no further
+    // than the feather.
+    expect(at(LETTER.x0 - 1, LETTER.y0)).toBe(255);
+    expect(at(LETTER.x0 - BOX_ANSWER_FEATHER_PX - 1, LETTER.y0)).toBe(0);
+    // The product edge the answer moved two pixels stays the photo's, along its whole length away from the shadow.
+    for (let y = 0; y < LETTER.y0; y++) for (let x = EDGE_X - 1; x <= EDGE_X + 2; x++) expect(at(x, y)).toBe(0);
+    // Grain a few levels off is not a change.
+    expect(at(2, 36)).toBe(0);
+  });
+
+  it('never leaves the zone', () => {
+    const zone = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) zone.fill(255, y * W, y * W + 14);
+    const area = boxAnswerWriteArea(photo(), answer(), zone);
+    expect(area.every((value, i) => !value || zone[i])).toBe(true);
+    expect(area.some(Boolean)).toBe(true);
+  });
+
+  it('the generative source returns the photo outside that area and records it for the comparison', async () => {
+    const crop = photo(), reply = answer(), alpha = new Uint8Array(W * H).fill(255);
+    const source: Source = { generative: { kind: 'remove', prompt: 'the surface', refs: [] } };
+    const core = new Uint8Array(W * H);
+    for (let y = LETTER.y0; y < LETTER.y1; y++) core.fill(255, y * W + LETTER.x0, y * W + LETTER.x1);
+    registerPaidRemovalZone(source, { roi: crop.roi, frameSize: { width: W, height: H }, core, zone: alpha,
+      protect: new Uint8Array(W * H), bounds: crop.roi, haloPx: 0, box: true });
+    const out = await generativeSourcePlugin.execute(source, crop, alpha, new Uint8Array(W * H), { runGenerative: async () => reply });
+    const area = boxAnswerArea(source)!;
+    expect(area).toEqual(boxAnswerWriteArea(crop, reply, alpha));
+    for (let i = 0; i < W * H; i++) {
+      const from = area[i] ? reply : crop;
+      expect([...out.data.subarray(i * 4, i * 4 + 3)]).toEqual([...from.data.subarray(i * 4, i * 4 + 3)]);
+    }
+    // The redrawn edge did not land: the photo's edge column is still dark and its neighbour still light.
+    expect(out.data[(2 * W + EDGE_X) * 4]).toBe(90);
+    expect(out.data[(2 * W + EDGE_X - 1) * 4]).toBe(210);
+  });
+});
