@@ -79,38 +79,56 @@ function* worlds(): Generator<World> {
 // combination of facts.
 // ---------------------------------------------------------------------------------------------------------------------
 
+type Verdict = 'keep' | 'close';
+/** The hub: closed, on Start or another section, on the set's own project page, or on another project's page. */
+type HubSpot = 'closed' | 'section' | 'own-page' | 'other-page';
+/** The editor's photo (covered by the hub or not): none, the set's project, no project, or another project. */
+type PhotoSpot = 'nothing' | 'own' | 'no-project' | 'other';
+
 /**
- * A set belongs to one project, or to the open tabs. It stays while the person is in its project: the hub shows that
- * project's page, the editor shows any photo of it, or nothing is shown. It closes for another project's page or
- * photo, a photo of no project, or a deleted project. While Ask's own work holds the editor only a deleted project, or
- * another project's page or photo, closes it. A tabs set closes when Ask is seated on another project.
+ * The place rule as a table of where the person is, written by hand rather than from the module's code. A set stays
+ * while the person is in its project and closes when they are plainly somewhere else: another project's page or
+ * photo, or a photo of no project, in the editor or waiting behind a hub that is not on a project page.
  */
-function placeRule(w: World, binding: AskSetBinding): 'keep' | 'close' {
+const PLACE: Readonly<Record<HubSpot, Readonly<Record<PhotoSpot, Verdict>>>> = {
+  closed: { nothing: 'keep', own: 'keep', 'no-project': 'close', other: 'close' },
+  section: { nothing: 'keep', own: 'keep', 'no-project': 'close', other: 'close' },
+  'own-page': { nothing: 'keep', own: 'keep', 'no-project': 'keep', other: 'keep' },
+  'other-page': { nothing: 'close', own: 'close', 'no-project': 'close', other: 'close' },
+};
+/**
+ * The same while Ask's own work holds the editor: that work only shows the set's own project, so only another project
+ * on screen (its page, or its photo in the editor) is the person's move. A photo of no project may be the work's own.
+ */
+const DURING_OWN_WORK: Readonly<Record<HubSpot, Readonly<Record<PhotoSpot, Verdict>>>> = {
+  closed: { nothing: 'keep', own: 'keep', 'no-project': 'keep', other: 'close' },
+  section: { nothing: 'keep', own: 'keep', 'no-project': 'keep', other: 'keep' },
+  'own-page': { nothing: 'keep', own: 'keep', 'no-project': 'keep', other: 'keep' },
+  'other-page': { nothing: 'close', own: 'close', 'no-project': 'close', other: 'close' },
+};
+
+/** A tabs set closes when Ask is seated on another project than at its start; a project set by the tables above. */
+function placeRule(w: World, binding: AskSetBinding): Verdict {
   if (binding.kind === 'tabs') return w.seated === null || w.seated === binding.seatedProjectId ? 'keep' : 'close';
-  if (!(w.pLive || binding.projectId !== P)) return 'close';
-  const shownProject = w.shown === null ? null : PHOTO_PROJECT[w.shown];
-  if (w.ownLease || w.storeHold) {
-    if (w.hubOpen && w.hubPage !== null) return w.hubPage === binding.projectId ? 'keep' : 'close';
-    return !w.hubOpen && shownProject !== null && shownProject !== binding.projectId ? 'close' : 'keep';
-  }
-  if (!w.hubOpen && w.shown !== null) {
-    return shownProject === binding.projectId ? 'keep' : 'close';
-  }
-  if (w.hubOpen && w.hubPage !== null) return w.hubPage === binding.projectId ? 'keep' : 'close';
-  return 'keep';
+  const set = binding.projectId;
+  if (set === P && !w.pLive) return 'close';
+  const hub: HubSpot = !w.hubOpen ? 'closed' : w.hubPage === null ? 'section' : w.hubPage === set ? 'own-page' : 'other-page';
+  const photoProject = w.shown === null ? undefined : PHOTO_PROJECT[w.shown];
+  const photo: PhotoSpot = photoProject === undefined ? 'nothing' : photoProject === set ? 'own' : photoProject === null ? 'no-project' : 'other';
+  return (w.ownLease || w.storeHold ? DURING_OWN_WORK : PLACE)[hub][photo];
 }
 
 /**
- * The binding from what is on screen: the offer's project, else the photo in the editor's project (a photo of no
- * project means the tabs), else the hub's project page, else Ask's seat, a photo behind the hub, or the hub's
- * remembered project. A set started with a photo in the editor is recorded as started beside it, for words only.
+ * The binding from what is on screen: the offer's project, else the hub's project page, else the editor's photo,
+ * covered by the hub or not (a photo of no project means the tabs), else Ask's seat, else the hub's remembered
+ * project. A set started with a photo in the editor is recorded as started beside it, for words only.
  */
 function placeBinding(w: World, request: AskSetRequest): AskSetBinding {
   const live = (id: string | null) => (id !== null && (id !== P || w.pLive) ? id : null);
-  const shownProject = w.shown === null ? null : PHOTO_PROJECT[w.shown];
   const photoInEditor = !w.hubOpen && w.shown !== null;
+  const onPage = w.hubOpen && w.hubPage !== null;
   const projectId = request.scope === 'tabs' ? null : live(request.offerProjectId
-    ?? (photoInEditor ? shownProject : w.hubOpen && w.hubPage !== null ? w.hubPage : w.seated ?? shownProject ?? w.remembered));
+    ?? (onPage ? w.hubPage : w.shown !== null ? PHOTO_PROJECT[w.shown] : w.seated ?? w.remembered));
   if (projectId === null) return { kind: 'tabs', seatedProjectId: w.seated };
   return { kind: 'project', projectId, origin: photoInEditor ? 'beside-photo' : 'hub', via: request.via };
 }
@@ -157,12 +175,6 @@ describe('the place rule, on every combination of facts', () => {
       if (JSON.stringify(binding) !== JSON.stringify(placeBinding(w, request))) disagreements.push(`${JSON.stringify(request)} ${describeWorld(w)}`);
     }
     expect(disagreements.slice(0, 5)).toEqual([]);
-  });
-
-  it('accepts the third argument the scope hook still passes, and ignores it', () => {
-    for (const w of worlds()) for (const binding of LIVE_BINDINGS) for (const reader of ['live', 'unshown', 'action'] as const) {
-      expect(judgeAskSet(binding, factsOf(w), 'as-shipped', reader)).toEqual(judgeAskSet(binding, factsOf(w), reader));
-    }
   });
 });
 
@@ -228,7 +240,7 @@ interface Row {
   readonly expect: Expect;
   readonly status: Status;
   /** A cell the place rule changed: the fix (the scope design's W number) and what the set did before it. */
-  readonly fixed?: { readonly by: 'W1' | 'W2' | 'W3' | 'W6' | 'W7' | 'W8'; readonly before: { readonly action: 'keep' | 'close'; readonly reason: string } };
+  readonly fixed?: { readonly by: 'W1' | 'W2' | 'W3' | 'W6' | 'W7' | 'W8' | 'tabs'; readonly before: { readonly action: 'keep' | 'close'; readonly reason: string } };
 }
 
 const typed: AskSetRequest = { via: 'typed', scope: 'project' };
@@ -252,6 +264,10 @@ const ROWS: readonly Row[] = [
   { id: 'row1-typed', world: ROW1, start: { request: typed, binding: hubOn(P) }, expect: { action: 'keep', reason: 'project-page' }, status: 'ok' },
   { id: 'row1-hub', world: ROW1, live: HUB_SET, expect: { action: 'keep', reason: 'project-page' }, status: 'ok' },
   { id: 'row1-beside', world: { ...ROW1, shown: 'd1' }, live: BESIDE_SET, expect: { action: 'keep', reason: 'project-page' }, status: 'untested' },
+  // The set's own project page decides, whatever photo waits behind the hub; the review is drawn there (a set is live).
+  { id: 'row1-hub-q-photo-behind', world: at({ hubOpen: true, hubPage: P, remembered: P, shown: 'q1' }), live: HUB_SET, expect: { action: 'keep', reason: 'project-page' }, status: 'ok',
+    fixed: { by: 'W2', before: { action: 'close', reason: 'photo-of-other-project' } } },
+  { id: 'row1-hub-unlinked-behind', world: at({ hubOpen: true, hubPage: P, remembered: P, shown: 'u1' }), live: HUB_SET, expect: { action: 'keep', reason: 'project-page' }, status: 'ok' },
 
   { id: 'row2-typed', world: ROW2, start: { request: typed, binding: besideOn(P, 'typed') }, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'untested' },
   { id: 'row2-offer', world: ROW2, start: { request: { via: 'offer', scope: 'project', offerProjectId: P }, binding: besideOn(P, 'offer') }, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'untested' },
@@ -289,11 +305,22 @@ const ROWS: readonly Row[] = [
   { id: 'row8-typed', world: ROW8, start: { request: typed, binding: hubOn(P) }, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
   { id: 'row8-hub', world: ROW8, live: HUB_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
   { id: 'row8-beside', world: ROW8, live: BESIDE_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
-  // The hub on Start or another section is not another project, whatever sits behind it or Ask's seat says.
+  // The hub on Start or another section is not another project, whatever Ask's seat or the hub's memory says.
   { id: 'row8-hub-other-seat', world: { ...ROW8, seated: Q }, live: HUB_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok',
     fixed: { by: 'W8', before: { action: 'close', reason: 'seated-on-other-project' } } },
-  { id: 'row8-hub-q-photo-behind', world: at({ hubOpen: true, remembered: P, shown: 'q1' }), live: HUB_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok',
-    fixed: { by: 'W8', before: { action: 'close', reason: 'photo-of-other-project' } } },
+  { id: 'row8-hub-remembered-q', world: at({ hubOpen: true, remembered: Q }), live: HUB_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok',
+    fixed: { by: 'W8', before: { action: 'close', reason: 'other-project-page' } } },
+  { id: 'row8-hub-remembered-none', world: at({ hubOpen: true }), live: HUB_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok',
+    fixed: { by: 'W8', before: { action: 'close', reason: 'nothing-names-project' } } },
+  { id: 'row8-hub-p-photo-behind', world: at({ hubOpen: true, remembered: P, shown: 'd1' }), live: HUB_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
+  // But a photo of another project or of none behind it closes the set at once: closing the hub would show that photo
+  // and close the set then, after its engine sends had gone on. (As before W8 for another project's photo; new for none.)
+  { id: 'row8-hub-q-photo-behind', world: at({ hubOpen: true, remembered: P, shown: 'q1' }), live: HUB_SET, expect: { action: 'close', reason: 'photo-of-other-project' }, status: 'ok' },
+  { id: 'row8-hub-unlinked-behind', world: at({ hubOpen: true, remembered: P, shown: 'u1' }), live: HUB_SET, expect: { action: 'close', reason: 'photo-of-no-project' }, status: 'ok',
+    fixed: { by: 'W8', before: { action: 'keep', reason: 'nothing-shown' } } },
+  // A set started there is about the photo behind the hub, so it binds that photo's project and stays (it bound Ask's
+  // seat, P, before; that set would now close at once).
+  { id: 'row8-typed-q-photo-behind', world: at({ hubOpen: true, remembered: P, seated: P, shown: 'q1' }), start: { request: typed, binding: hubOn(Q) }, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
 
   { id: 'row9-typed', world: ROW9, start: { request: typed, binding: hubOn(P) }, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'undefined' },
   { id: 'row9-tabs', world: ROW9, live: { kind: 'tabs', seatedProjectId: null }, expect: { action: 'keep', reason: 'tabs' }, status: 'undefined' },
@@ -324,6 +351,8 @@ const ROWS: readonly Row[] = [
 
   { id: 'row13-hub', world: at({ hubOpen: true, hubPage: P, remembered: P, pLive: false }), live: HUB_SET, expect: { action: 'close', reason: 'project-gone' }, status: 'ok' },
   { id: 'row13-beside', world: at({ shown: 'd1', pLive: false }), live: BESIDE_SET, expect: { action: 'close', reason: 'project-gone' }, status: 'ok' },
+  // Deleting the project closes the set even while Ask's own work holds the editor.
+  { id: 'row13-beside-during-hold', world: { ...ROW15, pLive: false }, live: BESIDE_SET, expect: { action: 'close', reason: 'project-gone' }, status: 'ok' },
 
   { id: 'row14-hub', world: ROW3, live: HUB_SET, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'ok',
     fixed: { by: 'W7', before: { action: 'close', reason: 'photo-opened-over-hub-set' } } },
@@ -344,6 +373,9 @@ const ROWS: readonly Row[] = [
   // A photo of no project during the hold may be the work's own photo before its link is written: the set stays.
   { id: 'row15-beside-own-lease-unlinked', world: at({ shown: 'u1', ownLease: true, settledLinked: P }), live: BESIDE_SET, expect: { action: 'keep', reason: 'own-work' }, status: 'ok',
     fixed: { by: 'W6', before: { action: 'close', reason: 'nothing-names-project' } } },
+  // Another project's page reached during the hold is the person's move too.
+  { id: 'row15-hub-own-lease-q-page', world: at({ hubOpen: true, hubPage: Q, remembered: Q, seated: P, ownLease: true }), live: HUB_SET, expect: { action: 'close', reason: 'other-project-page' }, status: 'ok',
+    fixed: { by: 'W6', before: { action: 'keep', reason: 'own-work' } } },
   // The review's busy tiles are not a hold: the controller's place rule applies.
   { id: 'row15-beside-view-busy-q-photo', world: at({ shown: 'q1', viewBusy: true }), live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-other-project' }, status: 'ok' },
 
@@ -351,6 +383,14 @@ const ROWS: readonly Row[] = [
   { id: 'extra-tabs-under-a-seat', world: ROW3, start: { request: { via: 'typed', scope: 'tabs' }, binding: { kind: 'tabs', seatedProjectId: P } }, expect: { action: 'keep', reason: 'tabs' }, status: 'ok',
     fixed: { by: 'W1', before: { action: 'close', reason: 'seated-on-project' } } },
   { id: 'extra-tabs-reseated', world: { ...ROW3, seated: Q }, live: { kind: 'tabs', seatedProjectId: P }, expect: { action: 'close', reason: 'seated-on-project' }, status: 'ok' },
+  // A tabs set started under P's seat is about the open tabs: a Q photo, Q's page or P's deletion leaves it, while the
+  // seat stays on P.
+  { id: 'extra-tabs-seated-q-photo', world: { ...ROW6 }, live: { kind: 'tabs', seatedProjectId: P }, expect: { action: 'keep', reason: 'tabs' }, status: 'ok',
+    fixed: { by: 'tabs', before: { action: 'close', reason: 'seated-on-project' } } },
+  { id: 'extra-tabs-seated-q-page', world: { ...ROW11, seated: P }, live: { kind: 'tabs', seatedProjectId: P }, expect: { action: 'keep', reason: 'tabs' }, status: 'ok',
+    fixed: { by: 'tabs', before: { action: 'close', reason: 'seated-on-project' } } },
+  { id: 'extra-tabs-seated-p-gone', world: { ...ROW5, pLive: false }, live: { kind: 'tabs', seatedProjectId: P }, expect: { action: 'keep', reason: 'tabs' }, status: 'ok',
+    fixed: { by: 'tabs', before: { action: 'close', reason: 'seated-on-project' } } },
 ];
 
 /** Cells of the design's table the pure rule does not decide: the host, the remount or the group run decides them. */

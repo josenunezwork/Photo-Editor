@@ -14,12 +14,16 @@ The person saw sets bind a project they had left, vanish as they appeared, or st
 ## Decision
 
 1. A set belongs to one project, or to the open tabs. A new set's project comes from what is on screen: the offer's
-   own project, else the hub's project page, else the project of the photo in the editor. A photo of no project
-   makes a set request about the open tabs. Ask's remembered scope never outranks what is on screen.
+   own project, else the hub's project page, else the project of the photo in the editor, or behind the hub when it
+   shows Start or another section. A photo of no project makes a set request about the open tabs. Ask's remembered
+   scope never outranks what is on screen.
 2. A set stays while the person is in its project, or while Ask's own work holds the editor. It closes only for
-   another project's page or photo, a photo of no project, or a deleted project.
+   another project's page or photo, a photo of no project, or a deleted project. A photo waiting behind the hub on
+   Start or another section counts as shown: closing the hub would show it.
 3. A set is never closed by the facts it was opened under.
-4. Closing only stops work. It sends nothing, spends nothing, keeps nothing and undoes nothing. Nothing about what is
+4. Wherever a set stays, its review is on screen, the open hub included, so a group run's card and Stop are in reach.
+   An approved run never goes on sending with no Stop on screen, and is never stopped later, out of sight.
+5. Closing only stops work. It sends nothing, spends nothing, keeps nothing and undoes nothing. Nothing about what is
    sent to the image engine, the approval before a group run, Stop, spend limits, Keep or Undo changes.
 
 ## What changed for the person, one fix at a time
@@ -32,10 +36,15 @@ The person saw sets bind a project they had left, vanish as they appeared, or st
   project's page belongs to that page's project, even if Ask still carried another one.
 - W3: closing the last photo tab no longer closes a set; before, it closed whenever the hub happened to remember
   another project, or none, stopping any engine run on it.
-- W8: the hub showing Start or another section no longer closes a set; before, it closed if Ask's seat or a photo
-  behind the hub named another project. The set still closes once another project's page or photo is shown.
+- W8: the hub showing Start or another section no longer closes a set because Ask's seat or the hub's memory names
+  another project, or none; before, it did. A photo of another project, or of none, waiting behind the hub still
+  closes it, at once: before W8 that photo closed it too, except a photo of no project, which kept it live and hidden
+  until the hub closed and then stopped any engine run on it without a word. The set's review, with a group run's
+  card and Stop, is now drawn in the hub wherever the set stays; before, the hub hid it unless Ask was seated on a
+  project.
 - W6: while Ask's own work holds the editor (a Keep, the 100% view, the engine reading a source), a set no longer
-  closes because the hub remembers another project, or because a photo of no project is shown for a moment. It
+  closes because the hub remembers another project, or because a photo of no project is shown for a moment; when
+  the work lets go, the set is judged again at once, so that photo still closes it then. It
   still closes if the person opens another project's page or photo then, including during a hub-held Keep, where
   before it stayed: the engine must not go on sending the first project's photos unseen. Busy tiles in the review
   no longer count as Ask's own work; there is one definition of it.
@@ -45,8 +54,7 @@ The person saw sets bind a project they had left, vanish as they appeared, or st
 
 The old rules, and the copy of them the tests compared against, are gone: the state table in
 `scope/askSetScope.test.ts` is the specification, and the place rule is also written out there on its own and checked
-on every combination of facts. `useAskSetScope.ts` still passes a third argument naming the old rules; the module
-accepts and ignores it until that file next changes.
+on every combination of facts.
 
 ## What still may not happen
 

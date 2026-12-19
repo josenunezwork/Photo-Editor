@@ -83,6 +83,17 @@ export const askApp = {
     });
     return photo;
   },
+  /**
+   * The open photo's tab closes and the editor falls back to `photo`, opened earlier (by `openPhoto`). The hub stays
+   * as it is: closed, or open with `photo` behind it.
+   */
+  showTab(photo: AskTestPhoto) {
+    act(() => {
+      useEditorStore.setState({ document: photo });
+      useDocumentTabsStore.setState({ tabs: [{ ...createEmptyDocumentTab(`tab-${photo.id}`), kind: 'document', title: photo.name,
+        session: { ...useEditorStore.getState().captureDocumentSession(), document: photo } }], activeTabId: `tab-${photo.id}` });
+    });
+  },
   /** The last photo tab closes: nothing is shown in the editor. */
   closePhoto() {
     act(() => {

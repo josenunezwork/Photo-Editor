@@ -8,7 +8,8 @@
  * The place rule: a set belongs to one project, or to the open tabs. It binds from what is on screen, never from
  * Ask's remembered scope, and stays while the person is in its project or Ask's own work holds the editor. It closes
  * only for another project's page or photo, a photo of no project, or a deleted project, and never for the facts it
- * was opened under. How it was started does not matter. The test file's state table is the specification, cell by
+ * was opened under. A photo waiting behind the hub on Start or another section counts as shown, since closing the hub
+ * shows it; a project page in the hub decides over it. How it was started does not matter. The test file's state table is the specification, cell by
  * cell; the place rule is also written out there on its own and checked on every combination of facts.
  *
  * `askScopeFacts` gathers the facts from the stores; `useAskSetScope` holds the set's one binding and its one watcher.
@@ -108,11 +109,7 @@ export function askActiveScope(facts: AskScopeFacts, last: 'tabs' | 'project' | 
   return 'photo';
 }
 
-function shownProjectId(facts: AskScopeFacts): string | null {
-  return facts.shown.kind === 'photo' ? facts.shown.projectId : null;
-}
-
-/** A photo in the editor with the hub closed: a photo behind the open hub is not where the person is looking. */
+/** A photo in the editor with the hub closed. A photo behind the open hub counts only where no project page shows. */
 function photoInEditor(facts: AskScopeFacts): boolean {
   return facts.shown.kind === 'photo' && !facts.hubOpen;
 }
@@ -124,14 +121,16 @@ function projectPageShown(facts: AskScopeFacts): boolean {
 /**
  * The project a new set binds to, or null for the tabs. The offer names its own project. A photo in the editor names
  * its project, or none (the tabs), and the hub's project page names its project: Ask's seated scope never outranks
- * what is on screen, or a set about what the person is looking at would bind a project they left.
+ * what is on screen, or a set about what the person is looking at would bind a project they left. With the hub on
+ * Start or another section, the photo behind the hub decides as if shown (a set on another project would close at
+ * once, see `judgeAskSet`); with nothing behind it, Ask's seat, else the hub's remembered project.
  */
 function boundProjectFor(facts: AskScopeFacts, request: AskSetRequest): string | null {
   if (request.scope === 'tabs') return null;
   const projectId = request.offerProjectId
-    ?? (photoInEditor(facts) ? shownProjectId(facts)
-      : projectPageShown(facts) ? facts.hubPageProjectId
-      : facts.seatedProjectId ?? shownProjectId(facts) ?? facts.hubRememberedProjectId);
+    ?? (projectPageShown(facts) ? facts.hubPageProjectId
+      : facts.shown.kind === 'photo' ? facts.shown.projectId
+      : facts.seatedProjectId ?? facts.hubRememberedProjectId);
   return projectId !== null && facts.liveProjectIds.has(projectId) ? projectId : null;
 }
 
@@ -171,13 +170,7 @@ function judgeDuringOwnWork(projectId: string, facts: AskScopeFacts): AskSetVerd
 }
 
 /** Whether a live set stays where the facts put the person now. */
-export function judgeAskSet(binding: AskSetBinding, facts: AskScopeFacts, reader?: AskSetReader): AskSetVerdict;
-/** The call `useAskSetScope` still makes: its third argument named a rule set that no longer exists, and is ignored. */
-export function judgeAskSet(binding: AskSetBinding, facts: AskScopeFacts, rules: 'as-shipped', reader?: AskSetReader): AskSetVerdict;
-export function judgeAskSet(
-  binding: AskSetBinding, facts: AskScopeFacts, readerOrRules?: AskSetReader | 'as-shipped', lastReader?: AskSetReader,
-): AskSetVerdict {
-  const reader = (readerOrRules === 'as-shipped' ? lastReader : readerOrRules) ?? 'live';
+export function judgeAskSet(binding: AskSetBinding, facts: AskScopeFacts, reader: AskSetReader = 'live'): AskSetVerdict {
   if (binding.kind === 'tabs') return judgeTabs(binding, facts);
   if (reader !== 'action' && !facts.liveProjectIds.has(binding.projectId)) return { action: 'close', reason: 'project-gone' };
   if (facts.transient) return judgeDuringOwnWork(binding.projectId, facts);
@@ -188,7 +181,12 @@ export function judgeAskSet(
     return facts.hubPageProjectId === binding.projectId
       ? { action: 'keep', reason: 'project-page' } : { action: 'close', reason: 'other-project-page' };
   }
-  // Nothing in the editor with the hub closed, or the hub on Start or another section: the person has not gone into
-  // another project, whatever the hub last remembered, a photo behind the hub, or Ask's seat says.
+  // The hub on Start or another section over a photo of another project or of none: closing the hub would show that
+  // photo and close the set then, after any engine run on it had gone on unseen. It closes now instead.
+  if (facts.hubOpen && facts.shown.kind === 'photo' && facts.shown.projectId !== binding.projectId) {
+    return { action: 'close', reason: facts.shown.projectId === null ? 'photo-of-no-project' : 'photo-of-other-project' };
+  }
+  // Nothing in the editor with the hub closed, or the hub on Start or another section over nothing or a photo of the
+  // set's project: the person has not gone into another project, whatever the hub remembered or Ask's seat says.
   return { action: 'keep', reason: 'nothing-shown' };
 }
