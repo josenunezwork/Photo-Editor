@@ -258,6 +258,12 @@ export interface PaidRemovalZone {
    * exclusion still holds (`paidZoneWriteScope` extent 'box'); the mask sent keeps the request scope.
    */
   readonly box?: true;
+  /**
+   * A lettering box only: where the answer may be written (the lettering and the shadow the photo shows for it, grown by
+   * the feather), `roi` grid, inside `zone`. The answer may change more of the box (the mask sent and the crop are the
+   * box's); those changes are not written, so product detail beside the letters stays the photo's own pixels.
+   */
+  readonly letterArea?: Uint8Array;
 }
 
 /**
@@ -496,10 +502,20 @@ export function paidRequestMask(source: Source): Uint8Array | undefined {
 }
 
 const boxAnswerAreas = new WeakMap<Source, Uint8Array>();
+const boxAnswerChangedAreas = new WeakMap<Source, Uint8Array>();
 
-/** Records the area a lettering box answer was written over (`boxAnswerWriteArea`, crop grid), for its comparison. */
-export function registerBoxAnswerArea(source: Source, area: Uint8Array): void {
+/**
+ * Records the area a lettering box answer was written over (`boxAnswerWriteArea` inside `PaidRemovalZone.letterArea`,
+ * crop grid), and everything it changed in the box (`changed`, the same without the lettering limit), for its comparison.
+ */
+export function registerBoxAnswerArea(source: Source, area: Uint8Array, changed: Uint8Array = area): void {
   boxAnswerAreas.set(source, area);
+  boxAnswerChangedAreas.set(source, changed);
+}
+
+/** Everything a lettering box answer for `source` changed in its box, written or not; the removal witness reads it. */
+export function boxAnswerChangedArea(source: Source): Uint8Array | undefined {
+  return boxAnswerChangedAreas.get(source);
 }
 
 /** The area a lettering box answer for `source` was written over, once it was; the comparison reads it as the matte. */

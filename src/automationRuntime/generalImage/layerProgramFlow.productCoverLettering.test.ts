@@ -24,6 +24,15 @@ const raster = (data: Uint8Array): Raster => ({ width: W, height: H, data });
 /** A block inside the caption's padded box, right of its last letters and more than 20 px from any of them. */
 const MARK = { x0: 336, y0: 140, x1: 358, y1: 184 };
 
+/** A 3x3 dark product detail where the letters' shadow falls, off the letters (frame indices). */
+function shadowedDetail(scene: ReturnType<typeof makeScene>): number[] {
+  for (let i = 0; i < W * (H - 3); i++) {
+    const cells = [0, 1, 2].flatMap(dy => [0, 1, 2].map(dx => i + dy * W + dx));
+    if (cells.every(cell => !scene.ink[cell] && scene.shade[cell]! > 0.4)) return cells;
+  }
+  throw new Error('no shadowed spot');
+}
+
 describe('the lettering a product-cover edit reads is the layer\'s own', () => {
   it('a product mark in the lettering\'s colour beside the lettering is not lettering left (review 3, H1)', () => {
     const scene = makeScene(COLOURS.red!, 12, 212, false);
@@ -74,26 +83,33 @@ describe('the lettering a product-cover edit reads is the layer\'s own', () => {
     expect(slotOnly.reduce((n, value, at) => n + (value && own.core[at] ? 1 : 0), 0)).toBe(0);
   });
 
-  it('the drop shadow an answer lifted is the letters at one offset, and a dark product detail it erased is not', () => {
+  it('the drop shadow is read from the photo: the letters at one offset, and a dark product detail beside them is not shadow (review 4, M2)', () => {
     const scene = makeScene(COLOURS.red!, 12, 212, false);
     const roi = roiOf(scene.extent, 8);
-    // A dark product detail inside the box, away from the letters, that the answer paints over with the lettering.
-    const photo = scene.marked.slice(), answer = scene.clean.slice();
+    // A dark product detail inside the box, away from the letters, and another just below a letter where its shadow falls.
+    const photo = scene.marked.slice();
     for (let y = MARK.y0; y < MARK.y1; y++) for (let x = MARK.x0; x < MARK.x1; x++) photo.set([40, 40, 42, 255], (y * W + x) * 4);
+    const below = shadowedDetail(scene);
+    below.forEach(i => photo.set([40, 40, 42, 255], i * 4));
     const core = onRoi(scene.ink, roi);
-    const shadow = letteringDropShadow(raster(photo), raster(answer), roi, core, 8, 3);
-    const shaded = onRoi(Uint8Array.from(scene.shade, (value, i) => value > 0.3 && !scene.ink[i] ? 255 : 0), roi);
+    const shadow = letteringDropShadow(raster(photo), roi, core, 8, 3);
+    const shaded = onRoi(Uint8Array.from(scene.shade, (value, i) => value > 0.3 && !scene.ink[i] && !below.includes(i) ? 255 : 0), roi);
     const shadedCount = shaded.reduce((n, value) => n + (value ? 1 : 0), 0);
     // Where the caption's shadow darkens the photo most, the shadow region holds it.
     expect(shaded.reduce((n, value, at) => n + (value && shadow[at] ? 1 : 0), 0)).toBeGreaterThan(0.95 * shadedCount);
-    // The erased detail is not shadow.
+    // Neither dark detail is shadow, though one lies inside the shifted letters: the photo shows it far darker.
     for (let y = MARK.y0; y < MARK.y1; y++) for (let x = MARK.x0; x < MARK.x1; x++) expect(shadow[(y - roi.y) * roi.width + x - roi.x]).toBe(0);
+    for (const i of below) expect(shadow[(Math.floor(i / W) - roi.y) * roi.width + i % W - roi.x]).toBe(0);
+    // Bounded: no larger than the letters' own area.
+    expect(shadow.reduce((n, value) => n + (value ? 1 : 0), 0)).toBeLessThan(core.reduce((n, value) => n + (value ? 1 : 0), 0));
   });
 
-  it('an answer that lifts nothing has no drop shadow', () => {
+  it('a photo whose letters cast no shadow has none, whatever an answer does', () => {
     const scene = makeScene(COLOURS.red!, 12, 212, false);
     const roi = roiOf(scene.extent, 8);
-    const shadow = letteringDropShadow(raster(scene.marked), raster(scene.marked), roi, onRoi(scene.ink, roi), 8, 3);
-    expect(shadow.some(Boolean)).toBe(false);
+    // The letters printed flat: the clean photo with the ink only.
+    const flat = scene.clean.slice();
+    scene.ink.forEach((value, i) => { if (value) flat.set(scene.marked.subarray(i * 4, i * 4 + 4), i * 4); });
+    expect(letteringDropShadow(raster(flat), roi, onRoi(scene.ink, roi), 8, 3).some(Boolean)).toBe(false);
   });
 });

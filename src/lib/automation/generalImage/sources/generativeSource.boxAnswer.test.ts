@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
-import { BOX_ANSWER_FEATHER_PX, boxAnswerArea, boxAnswerWriteArea, registerPaidRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { BOX_ANSWER_FEATHER_PX, boxAnswerArea, boxAnswerChangedArea, boxAnswerWriteArea, registerPaidRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { generativeSourcePlugin } from './generativeSource';
 
 // A lettering box answer (`PaidRemovalZone.box`) is written only where it changed the photo: the letter and its soft
@@ -73,5 +73,28 @@ describe('a lettering box answer is written where it changed the photo', () => {
     // The redrawn edge did not land: the photo's edge column is still dark and its neighbour still light.
     expect(out.data[(2 * W + EDGE_X) * 4]).toBe(90);
     expect(out.data[(2 * W + EDGE_X - 1) * 4]).toBe(210);
+  });
+
+  it('writes only inside the lettering area when the zone has one, and records everything the answer changed (review 4, M1)', async () => {
+    const crop = photo(), alpha = new Uint8Array(W * H).fill(255);
+    // The answer also paints a block of the panel well away from the letter.
+    const reply = answer();
+    for (let y = 30; y < 36; y++) for (let x = 4; x < 12; x++) grey(reply.data, y * W + x, 120);
+    const source: Source = { generative: { kind: 'remove', prompt: 'the surface', refs: [] } };
+    const core = new Uint8Array(W * H), letterArea = new Uint8Array(W * H);
+    for (let y = LETTER.y0; y < LETTER.y1; y++) core.fill(255, y * W + LETTER.x0, y * W + LETTER.x1);
+    for (let y = LETTER.y0 - 3; y < LETTER.y1 + SHADOW + 3; y++) letterArea.fill(255, y * W + LETTER.x0 - 3, y * W + LETTER.x1 + SHADOW + 3);
+    registerPaidRemovalZone(source, { roi: crop.roi, frameSize: { width: W, height: H }, core, zone: alpha,
+      protect: new Uint8Array(W * H), bounds: crop.roi, haloPx: 0, box: true, letterArea });
+    const out = await generativeSourcePlugin.execute(source, crop, alpha, new Uint8Array(W * H), { runGenerative: async () => reply });
+    const changed = boxAnswerWriteArea(crop, reply, alpha);
+    expect(boxAnswerChangedArea(source)).toEqual(changed);
+    const area = boxAnswerArea(source)!;
+    expect(area.every((value, i) => !value || letterArea[i])).toBe(true);
+    // The painted block changed but is not written: the photo's panel stays.
+    expect(changed[33 * W + 8]).toBe(255);
+    expect(out.data[(33 * W + 8) * 4]).toBe(210);
+    // The letter is written.
+    expect(out.data[(15 * W + 12) * 4]).toBe(reply.data[(15 * W + 12) * 4]);
   });
 });

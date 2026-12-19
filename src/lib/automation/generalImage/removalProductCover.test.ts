@@ -11,6 +11,7 @@ import { proposeLayerCandidates, runLayerCompetition } from './sources';
 import type { Attempt, Layer, LayerProgram, MatteExpr, PartAtlas, PartAtlasPartMeta, ResolveMatteFn, RunSourceFn } from './layerProgramTypes';
 import {
   LOCAL_REMOVAL_MAX_SOLID_PRODUCT_SHARE,
+  intentRemovesLettering,
   intentRemovesMark,
   isLocalProductRemovalRefusal,
   removalTargetHead,
@@ -210,6 +211,11 @@ describe('product cover across layers and gaps (review of the first guard)', () 
     expect(removalTargetHead('Remove the dust bin')).toBe('bin');
     expect(removalTargetHead('Remove the red text printed over the unit')).toBe('text');
     expect(removalTargetHead('erase all the lettering on the product')).toBe('lettering');
+    // A participle after the noun ends the phrase as "printed" does (a planner's wording seen live).
+    for (const verb of ['overlaid', 'overlayed', 'superimposed', 'stamped']) {
+      expect(removalTargetHead(`Remove the red 'Sale Today' text ${verb} on the unit.`)).toBe('text');
+      expect(intentRemovesLettering(`Remove the red 'Sale Today' text ${verb} on the unit.`)).toBe(true);
+    }
     for (const say of ['Remove the extra mailbox and its logo', 'Remove the extra mailbox and its door numbers', 'Remove the dust bin',
       'Remove the label printer', 'Remove the badge reader']) {
       expect(intentRemovesMark(say)).toBe(false);

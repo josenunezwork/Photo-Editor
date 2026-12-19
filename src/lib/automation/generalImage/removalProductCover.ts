@@ -63,11 +63,12 @@ export interface CheckedRemovalWrite {
 
 const REMOVAL_VERB = /^(?:please\s+)?(?:remove|erase|delete|clean(?:\s+up)?|clear(?:\s+away)?|get\s+rid\s+of|take\s+(?:out|away|off)|hide|wipe(?:\s+(?:off|out|away))?|strip|lose|eliminate|cut\s+out|drop)\s+/;
 const DETERMINER = /^(?:the|a|an|all|any|this|that|these|those|its|their|every|each|both)\s+/;
-const PHRASE_END = /\s+(?:and|or|but|on|of|from|in|over|near|at|with|across|along|above|below|under|to|printed|written|that|which|placed|shown|sitting|behind|beside|so)\b|[,.;:!?]/;
+const PHRASE_END = /\s+(?:and|or|but|on|of|from|in|over|near|at|with|across|along|above|below|under|to|printed|written|overlaid|overlayed|superimposed|stamped|that|which|placed|shown|sitting|behind|beside|so)\b|[,.;:!?]/;
 
 /**
  * The head noun of what a layer's intent removes: the last word of its first noun phrase ("Remove the extra mailbox and
- * its logo" is "mailbox", "Remove the dust bin" is "bin", "Remove the red text printed over the unit" is "text").
+ * its logo" is "mailbox", "Remove the dust bin" is "bin", "Remove the red text printed over the unit" is "text", and so is
+ * "Remove the red 'Sale' text overlaid on the unit": a planner's wording seen live 2026-12-19).
  */
 export function removalTargetHead(intent: string): string {
   return removalTargetPhrase(intent).split(/\s+/).at(-1) ?? '';

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Layer, LayerProgram, PixelRect, Raster, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
-import { COLOURS, H, W, inkColourGone, makeScene, productRetained, surroundFill, type Scene } from '@/lib/automation/generalImage/overlayCaption.fixture';
+import { COLOURS, H, W, dilate, inkColourGone, makeScene, productRetained, surroundFill, type Scene } from '@/lib/automation/generalImage/overlayCaption.fixture';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { generativeSourcePlugin } from '@/lib/automation/generalImage/sources/generativeSource';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { buildTier0SceneModel, createScenePartMaskHandle, pixelBoxToNormalizedBox } from '@/lib/automation/generalImage/sceneModel';
 import type { RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
@@ -107,7 +108,7 @@ async function runTextRemoval(scene: Scene, options: Run = {}) {
   const trace: RegionalRepairTraceEvent[] = [];
   const journal: string[] = [];
   const raster: Raster = { width: W, height: H, data: scene.marked };
-  const runSource: RunSourceFn = (source, crop, writeAlpha) => {
+  const runSource: RunSourceFn = (source, crop, writeAlpha, ring) => {
     if ('generative' in source) {
       const scope = paidMarkSourceScope(source)!;
       paid.push({ roi: scope.roi, zone: scope.alpha, kind: source.generative.kind ?? '' });
@@ -115,7 +116,10 @@ async function runTextRemoval(scene: Scene, options: Run = {}) {
         const zx = x - scope.roi.x, zy = y - scope.roi.y;
         return zx >= 0 && zy >= 0 && zx < scope.roi.width && zy < scope.roi.height && scope.alpha[zy * scope.roi.width + zx]! > 0;
       };
-      return { ...crop, data: (options.provider ?? cleanProvider)(scene, crop.roi, inZone, crop) };
+      // Through the editor's own generative Source, as the app runs it: only the provider port is a stand-in.
+      return generativeSourcePlugin.execute(source, crop, writeAlpha, ring, {
+        runGenerative: async () => ({ ...crop, data: (options.provider ?? cleanProvider)(scene, crop.roi, inZone, crop) }),
+      });
     }
     // A local fill takes whatever surrounds its matte (a stand-in for LaMa), or leaves the lettering at half its
     // contrast (the ghost the live fills leave), or restores the clean photo.
@@ -252,7 +256,7 @@ describe('large lettering over a product takes the paid regional edit when the l
     expect([...run.programs.at(-1)!.pre].some(layer => layer.kind === 'patch' && 'generative' in layer.source)).toBe(false);
   });
 
-  it('a paid answer that repaints the product is not used, by the product-cover guard on what it changed', async () => {
+  it('a paid answer that repaints the product is not used: what it repainted outside the letters is never written, and inside them a device check refuses it', async () => {
     // The caption's whole extent: the edit spans the product.
     const scene = makeScene(COLOURS.red!, 12, 212, false);
     const { x0, y0, x1, y1 } = scene.extent;
@@ -270,9 +274,11 @@ describe('large lettering over a product takes the paid regional edit when the l
     };
     const run = await runTextRemoval(scene, { provider: relit, area: extent });
     expect(run.paid).toHaveLength(1);
-    expect(run.journal.some(text => text.startsWith(PRODUCT_COVER_EDIT_COPY.coversProduct(0).split(' 0%')[0]!))).toBe(true);
-    expect(run.trace.find(event => event.route === 'product-cover' && event.stage === 'comparison')?.coverCheck)
-      .toEqual(expect.objectContaining({ check: 'covers-product', numbers: expect.objectContaining({ maxSolidShare: 0.5 }) }));
+    // The trace names the device check that refused it, with its numbers.
+    const refused = run.trace.find(event => event.route === 'product-cover' && event.stage === 'comparison');
+    expect(refused?.admitted).toBe(false);
+    expect(refused?.coverCheck?.check).toBeDefined();
+    expect(Object.keys(refused!.coverCheck!.numbers).length).toBeGreaterThan(0);
     // Development builds keep the run's program, layer kinds and product-cover box on the page for the offline harness.
     const dev = (globalThis as { __giaDevLastRun?: GeneralImageDevLastRun }).__giaDevLastRun;
     expect(dev?.layerKinds).toContain('patch');
@@ -331,7 +337,7 @@ describe('large lettering over a product takes the paid regional edit when the l
     expect([...run.programs.at(-1)!.pre].some(layer => layer.kind === 'patch' && 'generative' in layer.source)).toBe(false);
   });
 
-  it('a paid answer that erases product detail partly inside the box is not used', async () => {
+  it('a paid answer that erases product detail in the box beyond the lettering delivers the photo\'s detail there', async () => {
     const scene = bandScene(makeScene(COLOURS.red!, 12, 212, false), BAND);
     // Clean lettering removal, but the door numbers the box reaches are painted over with the surface grey.
     const erased: Provider = (s, roi, inZone, crop) => {
@@ -344,8 +350,48 @@ describe('large lettering over a product takes the paid regional edit when the l
     };
     const run = await runTextRemoval(scene, { provider: erased });
     expect(run.paid).toHaveLength(1);
-    expect(run.journal.some(text => text.startsWith(PRODUCT_COVER_EDIT_COPY.detail))).toBe(true);
-    expect([...run.programs.at(-1)!.pre].some(layer => layer.kind === 'patch' && 'generative' in layer.source)).toBe(false);
+    // Only the lettering and its shadow are written (review 4, M1): every door-number pixel more than two pixels from
+    // the ink is the photo's own, though the answer painted all of them over.
+    const after = delivered(run)!, roi = run.paid[0]!.roi;
+    const nearInk = dilate(scene.ink, 2);
+    let checked = 0;
+    scene.numbers.forEach((value, i) => {
+      const x = i % W, y = Math.floor(i / W);
+      if (!value || nearInk[i] || x < roi.x || y < roi.y || x >= roi.x + roi.width || y >= roi.y + roi.height) return;
+      checked++;
+      expect([...after.subarray(i * 4, i * 4 + 3)]).toEqual([...scene.marked.subarray(i * 4, i * 4 + 3)]);
+    });
+    expect(checked).toBeGreaterThan(40);
+    expect(inkColourGone(scene, after)).toBeGreaterThan(0.98);
+  });
+
+  it('an answer that fades product detail in the box away from the lettering is written only over the lettering (review 4, M1)', async () => {
+    // A small dark product detail (a door number's stand-in) inside the lettering box, clear of the letters and their shadow.
+    const base = bandScene(makeScene(COLOURS.red!, 12, 212, false), BAND);
+    const detail: number[] = [];
+    for (let y = 262; y < 268; y++) for (let x = 247; x < 253; x++) detail.push(y * W + x);
+    const clean = base.clean.slice(), marked = base.marked.slice();
+    for (const i of detail) { clean.set([40, 40, 42, 255], i * 4); marked.set([40, 40, 42, 255], i * 4); }
+    const scene: Scene = { ...base, clean, marked };
+    // A clean lettering removal that also fades the detail to a light grey: still an edge, but not the product's.
+    const faded: Provider = (s, roi, inZone, crop) => {
+      const out = cleanProvider(s, roi, inZone, crop);
+      for (const i of detail) {
+        const x = i % W - roi.x, y = Math.floor(i / W) - roi.y;
+        if (inZone(i % W, Math.floor(i / W))) out.set([150, 150, 152, 255], (y * crop.width + x) * 4);
+      }
+      return out;
+    };
+    const run = await runTextRemoval(scene, { provider: faded });
+    expect(run.paid).toHaveLength(1);
+    // The detail was inside what the answer could change, and the answer did change it.
+    const roi = run.paid[0]!.roi;
+    expect(detail.every(i => i % W >= roi.x && i % W < roi.x + roi.width && Math.floor(i / W) >= roi.y && Math.floor(i / W) < roi.y + roi.height)).toBe(true);
+    expect(run.outcome.status).toBe('completed');
+    const after = delivered(run)!;
+    expect(inkColourGone(scene, after)).toBeGreaterThan(0.98);
+    // The lettering is gone and the detail is the photo's own pixels, exactly.
+    for (const i of detail) expect([...after.subarray(i * 4, i * 4 + 3)]).toEqual([40, 40, 42]);
   });
 
   it('a second paid try asks for a wider box than the first, as main widens its second halo', async () => {

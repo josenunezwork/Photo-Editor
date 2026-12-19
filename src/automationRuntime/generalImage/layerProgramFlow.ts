@@ -18,6 +18,7 @@ import { PAID_REMOVAL_FALLBACK_TARGET, paidRemovalBrief, paidRemovalBriefFields,
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import {
   boxAnswerArea,
+  boxAnswerChangedArea,
   buildRemovalZone,
   completePaidMarkFootprint,
   PAID_MARK_MAX_PROTECTED_CLIP_RATIO,
@@ -25,6 +26,7 @@ import {
   paidRemovalZone,
   registerPaidMarkSource,
   registerPaidRemovalZone,
+  BOX_ANSWER_FEATHER_PX,
   type PaidRemovalZone,
 } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { MARK_CONTOUR_LIMIT, measureRetainedMarkContour, paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
@@ -1503,46 +1505,93 @@ export function letteringStrokes(
   return { core, mask };
 }
 
-/** The least mean lift (sRGB levels) an answer gives a shifted copy of the letters for that copy to be their drop shadow. */
-const LETTERING_SHADOW_MIN_LIFT = 8;
+/** The least mean darkening (sRGB levels) the photo shows on a shifted copy of the letters for it to be their drop shadow. */
+const LETTERING_SHADOW_MIN_DARKENING = 8;
+/** The least darkening (sRGB levels) a pixel needs to be shadow, and the share of the shifted letters that must show it. */
+const LETTERING_SHADOW_MIN_PIXEL_DARKENING = 4;
+const LETTERING_SHADOW_MIN_SHARE = 0.6;
+/**
+ * A pixel darker than the surface by more than this many times the shadow's own typical (90th percentile) darkening is
+ * product detail under the shadow (a slot, a door gap, a number), not shadow.
+ */
+const LETTERING_SHADOW_MAX_DEPTH_RATIO = 2;
 
 /**
- * The lettering's drop shadow that `answer` lifted, on the `roi` grid: `core` (the letters' own stroke core, `roi` grid)
- * shifted by the offset (up to `reach` px each way) at which the answer brightens the photo most on average outside the
- * letters, grown by `blur` px. Empty when no offset lifts at least `LETTERING_SHADOW_MIN_LIFT`. Only a letter-shaped
- * region at one offset from the letters qualifies, so product detail elsewhere is not taken for shadow.
+ * The lettering's drop shadow as the PHOTO shows it, on the `roi` grid; never read from an answer, so an answer cannot
+ * place it. `core` (the letters' own stroke core, `roi` grid) is shifted by the offset (up to `reach` px each way) at which
+ * the photo is darker than its surface (a box average of the photo outside the letters) most on average, and grown by
+ * `blur` px. It is a shadow only when that offset darkens by `LETTERING_SHADOW_MIN_DARKENING` on average and at least
+ * `LETTERING_SHADOW_MIN_SHARE` of the shifted letters are darker than the surface: the letters at one offset, across most
+ * of them. Then only pixels the photo shows darker than the surface, and not much darker than the shadow itself
+ * (`LETTERING_SHADOW_MAX_DEPTH_RATIO`), are kept: a dark product detail beside the letters stays out of it.
  */
-export function letteringDropShadow(
-  photo: Raster, answer: Raster, roi: PixelRect, core: Uint8Array, reach: number, blur: number,
-): Uint8Array {
+export function letteringDropShadow(photo: Raster, roi: PixelRect, core: Uint8Array, reach: number, blur: number): Uint8Array {
   const { width } = photo;
-  const lift = new Float32Array(roi.width * roi.height);
+  const shadow = new Uint8Array(roi.width * roi.height);
+  const letters = dilateSquare(core, roi.width, roi.height, 1);
+  const grey = new Float32Array(roi.width * roi.height);
   for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
     const i = ((y + roi.y) * width + x + roi.x) * 4;
-    lift[y * roi.width + x] = (answer.data[i]! + answer.data[i + 1]! + answer.data[i + 2]! - photo.data[i]! - photo.data[i + 1]! - photo.data[i + 2]!) / 3;
+    grey[y * roi.width + x] = (photo.data[i]! + photo.data[i + 1]! + photo.data[i + 2]!) / 3;
   }
-  const letters: number[] = [];
-  core.forEach((value, at) => { if (value && at % 3 === 0) letters.push(at); });
+  const radius = Math.max(8, reach + blur);
+  // How much darker each pixel is than the photo's surface around it: a box average of the pixels not `excluded`.
+  const darkeningOutside = (excluded: Uint8Array) => {
+    const rw = roi.width + 1, sums = new Float64Array(rw * (roi.height + 1) * 2);
+    for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+      const at = y * roi.width + x, surface = excluded[at] ? 0 : 1, cell = ((y + 1) * rw + x + 1) * 2, up = (y * rw + x + 1) * 2;
+      const left = ((y + 1) * rw + x) * 2, diagonal = (y * rw + x) * 2;
+      sums[cell] = surface * grey[at]! + sums[up]! + sums[left]! - sums[diagonal]!;
+      sums[cell + 1] = surface + sums[up + 1]! + sums[left + 1]! - sums[diagonal + 1]!;
+    }
+    const darkening = new Float32Array(roi.width * roi.height);
+    for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+      const x0 = Math.max(0, x - radius), y0 = Math.max(0, y - radius);
+      const x1 = Math.min(roi.width, x + radius + 1), y1 = Math.min(roi.height, y + radius + 1);
+      const box = (c: number) => sums[(y1 * rw + x1) * 2 + c]! - sums[(y0 * rw + x1) * 2 + c]! - sums[(y1 * rw + x0) * 2 + c]! + sums[(y0 * rw + x0) * 2 + c]!;
+      const count = box(1);
+      darkening[y * roi.width + x] = count >= 1 ? box(0) / count - grey[y * roi.width + x]! : 0;
+    }
+    return darkening;
+  };
+  const first = darkeningOutside(letters);
+  const samples: number[] = [];
+  core.forEach((value, at) => { if (value && at % 3 === 0) samples.push(at); });
   let best = 0, bestDx = 0, bestDy = 0;
   for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
     if (!dx && !dy) continue;
-    let sum = 0, count = 0;
-    for (const at of letters) {
+    let sum = 0, count = 0, dark = 0;
+    for (const at of samples) {
       const x = at % roi.width + dx, y = Math.floor(at / roi.width) + dy;
-      if (x < 0 || y < 0 || x >= roi.width || y >= roi.height || core[y * roi.width + x]) continue;
-      sum += lift[y * roi.width + x]!;
+      if (x < 0 || y < 0 || x >= roi.width || y >= roi.height || letters[y * roi.width + x]) continue;
+      const value = first[y * roi.width + x]!;
+      sum += value;
       count++;
+      if (value >= LETTERING_SHADOW_MIN_PIXEL_DARKENING) dark++;
     }
-    if (count && sum / count > best) { best = sum / count; bestDx = dx; bestDy = dy; }
+    if (count && dark >= LETTERING_SHADOW_MIN_SHARE * count && sum / count > best) { best = sum / count; bestDx = dx; bestDy = dy; }
   }
-  const shadow = new Uint8Array(roi.width * roi.height);
-  if (best < LETTERING_SHADOW_MIN_LIFT) return shadow;
+  if (best < LETTERING_SHADOW_MIN_DARKENING) return shadow;
   core.forEach((value, at) => {
     if (!value) return;
     const x = at % roi.width + bestDx, y = Math.floor(at / roi.width) + bestDy;
     if (x >= 0 && y >= 0 && x < roi.width && y < roi.height) shadow[y * roi.width + x] = 1;
   });
-  return dilateSquare(shadow, roi.width, roi.height, blur);
+  const reached = dilateSquare(shadow, roi.width, roi.height, blur);
+  // The surface again without the shadow's own pixels, which darkened the first average near dense lettering.
+  const darkening = darkeningOutside(reached.map((value, at) => value || letters[at] ? 1 : 0));
+  const depths: number[] = [];
+  shadow.forEach((value, at) => { if (value && !letters[at]) depths.push(darkening[at]!); });
+  depths.sort((a, b) => a - b);
+  const deepest = LETTERING_SHADOW_MAX_DEPTH_RATIO * Math.max(LETTERING_SHADOW_MIN_DARKENING, depths[Math.floor(0.9 * (depths.length - 1))] ?? 0);
+  return reached.map((value, at) => value && !core[at]
+    && darkening[at]! >= LETTERING_SHADOW_MIN_PIXEL_DARKENING && darkening[at]! <= deepest ? 255 : 0);
+}
+
+/** `letteringDropShadow` at the reach and blur the stroke depth gives (a caption's shadow is offset and blurred with its type). */
+function letteringShadowReach(strokeDepthPx: number): Readonly<{ reach: number; blur: number }> {
+  const depth = Math.ceil(strokeDepthPx);
+  return { reach: 2 + 3 * depth, blur: 2 + depth };
 }
 
 /**
@@ -4282,6 +4331,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     input.onRepairStarted?.();
     return trace(null, 'One regional image call inside the removal matte.');
   };
+  /** The letters' drop shadow on the photo (`letteringDropShadow`) for the layer's own stroke core, `roi` grid. */
+  const letteringShadowOf = (strokes: Extract<ReturnType<typeof extractOverlayStrokes>, { status: 'found' }>, core: Uint8Array, roi: PixelRect) => {
+    const { reach, blur } = letteringShadowReach(strokes.strokeDepthPx);
+    return letteringDropShadow(workingSource, roi, core, reach, blur);
+  };
   /**
    * Why a refused cover's paid draft (route 'product-cover') cannot stand, or null. Its comparison is against the photo
    * as it was, so these hold it on its own, in order: the product-cover guard on what it changed (a pixel moved more
@@ -4289,7 +4343,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
    * removal's writes; the lettering it left unmoved; the removal witness on its zone. They only add refusals. The
    * refusal carries its check's name and numbers for the run diagnostic (`RegionalRepairCoverCheck`).
    */
-  const productCoverPaidRefusal = (evidence: PendingPaidRepair, paid: Raster, matte: ResolvedMatte)
+  const productCoverPaidRefusal = (evidence: PendingPaidRepair, paid: Raster, matte: ResolvedMatte, witnessMatte: ResolvedMatte = matte)
     : Readonly<{ reason: string; check: RegionalRepairCoverCheck }> | null => {
     const refuse = (reason: string, check: RegionalRepairCoverCheck['check'], numbers: Record<string, number>, kinds?: readonly string[]) =>
       Object.freeze({ reason, check: Object.freeze({ check, numbers: Object.freeze(numbers), ...(kinds ? { kinds: Object.freeze([...kinds]) } : {}) }) });
@@ -4332,12 +4386,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (strokes.status === 'found') {
       const own = letteringStrokes(strokes, workingSource, roi, evidence.core);
       near = dilateSquare(own.core, roi.width, roi.height, 2 + Math.ceil(strokes.strokeDepthPx));
-      // The letters' drop shadow, where the answer lifted it: the photo's edges there are the shadow's (a product edge
-      // reads stronger with a shadow darkening one side of it), and a clean answer takes them back to the product's own
-      // (live 2026-12-19: a base edge read 52 levels under the shadow and 21 in a clean answer).
-      const depth = Math.ceil(strokes.strokeDepthPx);
-      letteringDropShadow(workingSource, paid, roi, own.core, 2 + 3 * depth, 2 + depth)
-        .forEach((value, index) => { if (value) near[index] = 255; });
+      // The letters' drop shadow as the photo shows it (`letteringDropShadow`, never the answer's): the photo's edges
+      // there are the shadow's (a product edge reads stronger with a shadow darkening one side of it), and a clean answer
+      // takes them back to the product's own (live 2026-12-19: a base edge read 52 levels under the shadow and 21 in a
+      // clean answer). Dark product detail under it is not shadow and stays checked.
+      letteringShadowOf(strokes, own.core, roi).forEach((value, index) => { if (value) near[index] = 255; });
     } else near = dilateSquare(evidence.core, roi.width, roi.height, 2);
     const edgeAt = (raster: Raster, x: number, y: number) => {
       if (x < 0 || y < 0 || x + 1 >= width || y + 1 >= height) return 0;
@@ -4386,7 +4439,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           strokesFound: strokes.status === 'found' ? 1 : 0 });
       }
     }
-    const defects = measureWitness({ before: workingSource, draft: paid, matte, core: evidence.core });
+    const defects = measureWitness({ before: workingSource, draft: paid, matte: witnessMatte, core: evidence.core });
     const witness = shouldEscalateRemoval(defects);
     if (!witness.escalate) return null;
     const numbers: Record<string, number> = {};
@@ -4530,11 +4583,21 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     // checks read the lettering itself (`core`): a grown outline cuts through product edges and reads as retained.
     const strokes = extractOverlayStrokes(workingSource, roi);
     const letters = Uint8Array.from(lettering);
+    // `inked`: the letters themselves, for the write area: the lettering's own strokes when they are found (a grounding
+    // can be a box around the caption), else the grounded lettering.
+    let inked: Uint8Array = lettering, shadow: Uint8Array | null = null;
     if (strokes.status === 'found') {
       const own = letteringStrokes(strokes, workingSource, roi, lettering);
-      dilateSquare(own.core.map((value, index) => value || own.mask[index]!), roi.width, roi.height, 2)
-        .forEach((value, index) => { if (value) letters[index] = 255; });
+      inked = dilateSquare(own.core.map((value, index) => value || own.mask[index]!), roi.width, roi.height, 2);
+      inked.forEach((value, index) => { if (value) letters[index] = 255; });
+      shadow = letteringShadowOf(strokes, own.core, roi);
     }
+    // The answer is written over the lettering and the shadow the photo shows for it (`letteringDropShadow`, measured on
+    // the photo), grown by the carrier's feather, and nowhere else in the box (`PaidRemovalZone.letterArea`): product
+    // detail beside the letters stays the photo's own pixels whatever the answer did there (a door number it faded or
+    // redrew, or a product edge it redrew a pixel or two off, live 2026-12-19). The mask sent and the crop are unchanged.
+    const lettered = dilateSquare(inked.map((value, index) => value || shadow?.[index] ? 1 : 0), roi.width, roi.height, BOX_ANSWER_FEATHER_PX);
+    const letterArea = written.map((value, index) => lettered[index] ? value : 0);
     // The mask sent covers those letters too, inside the box's write area: letters the strokes missed are still the
     // request's lettering, and an answer not asked to remove them leaves them (the crop sent is the same box).
     admitted = admitted.map((value, index) => letters[index] && written[index] ? 255 : value);
@@ -4567,7 +4630,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     // `box`: the runner writes the answer over the zone without the lettering's own fence, and sends the mask its
     // request scope gives (the lettering), as for every paid zone.
     registerPaidRemovalZone(source, Object.freeze({ roi, frameSize: atlas.workingSize, core: limitWriteAlpha(letters, admitted), zone: written,
-      protect, bounds: roi, haloPx: 0, box: true }));
+      protect, bounds: roi, haloPx: 0, box: true, letterArea }));
     productCoverSourceLayer.set(source, layerId);
     admittedPaidSource = source;
     // Booked before the call as main books it; `restorePaidIncumbent` releases both when the request never goes out.
@@ -5972,11 +6035,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             : evidence.matte;
           const followedAlpha = withFollowedShadow(answerMatte.alpha, paidRemovalZone(evidence.source), retainedPaid?.alpha);
           const comparedMatte = followedAlpha === answerMatte.alpha ? answerMatte : { ...answerMatte, alpha: followedAlpha };
-          const showdownRead = (draft: Raster) => witnessMemo.peek({ before: evidence.before, draft, matte: comparedMatte, core: evidence.core });
+          // The witness reads a lettering box answer on everything it changed (`boxAnswerChangedArea`), as one removal:
+          // read on the letter-shaped area written alone, its surround would be the neighbouring letters in the photo.
+          const changedArea = evidence.regionalRoute === 'product-cover' ? boxAnswerChangedArea(evidence.source) : undefined;
+          const witnessMatte = changedArea && changedArea.length === comparedMatte.alpha.length && changedArea.some(Boolean)
+            ? { ...comparedMatte, alpha: changedArea, band: computeRing(changedArea, roi.width, roi.height, DEFAULT_MATTE_BAND_PX) }
+            : comparedMatte;
+          const showdownRead = (draft: Raster) => witnessMemo.peek({ before: evidence.before, draft, matte: witnessMatte, core: evidence.core });
           const escapedScope = evidence.surgicalScope && !boundedRepairDelta(evidence.localExecution.raster,
             execution.raster, surgicalScopeAt(evidence.surgicalScope, evidence.localExecution.raster));
           const coverRefusal = evidence.regionalRoute === 'product-cover' && !measured.fastFailed && !escapedScope && !vetoed
-            ? productCoverPaidRefusal(evidence, paidAlone, comparedMatte) : null;
+            ? productCoverPaidRefusal(evidence, paidAlone, comparedMatte, witnessMatte) : null;
           const coverCheck = coverRefusal?.reason ?? null;
           const comparison = measured.fastFailed || escapedScope || vetoed || coverCheck
             ? { winner: 'local' as const, rankCalls: 0,

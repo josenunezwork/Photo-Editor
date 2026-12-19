@@ -93,10 +93,13 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
       ring,
       ...(softZone ? { softZone } : {}),
     });
-    // A lettering box answer is written only where it changed the photo; elsewhere the photo stays exact.
+    // A lettering box answer is written only where it changed the photo, and only over the lettering and its shadow
+    // (`letterArea`); elsewhere the photo stays exact.
     if (removalZone?.box && softZone && reply.width === rgbCrop.width && reply.height === rgbCrop.height) {
-      const area = boxAnswerWriteArea(rgbCrop, reply, alpha);
-      registerBoxAnswerArea(source, area);
+      const changed = boxAnswerWriteArea(rgbCrop, reply, alpha);
+      const { letterArea } = removalZone;
+      const area = letterArea?.length === changed.length ? changed.map((value, at) => value && letterArea[at] ? 255 : 0) : changed;
+      registerBoxAnswerArea(source, area, changed);
       const data = rgbCrop.data.slice();
       area.forEach((value, at) => { if (value) data.set(reply.data.subarray(at * 4, at * 4 + 4), at * 4); });
       return { ...reply, data };
