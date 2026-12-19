@@ -615,8 +615,8 @@ export function ProjectHub(props: ProjectHubProps) {
       if (target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"]') && !hubRootRef.current?.contains(target)) return;
       setSearchPopoverOpen(false);
     };
-    window.addEventListener('pointerdown', onPointerDown);
-    return () => window.removeEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => window.removeEventListener('pointerdown', onPointerDown, true);
   }, [searchActive]);
 
   // While the results popover is open, Escape closes it before any other Hub layer

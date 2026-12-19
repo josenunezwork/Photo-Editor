@@ -464,6 +464,31 @@ describe('hub search popover closes on navigation', () => {
     expect(screen.getByRole('listbox')).toBeTruthy();
     expect(search.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getAllByRole('option')).toHaveLength(3);
+
+    // An external alertdialog (e.g. export departure guard) keeps the popover open.
+    const externalDialog = document.createElement('div');
+    externalDialog.setAttribute('role', 'alertdialog');
+    const keepExporting = document.createElement('button');
+    externalDialog.append(keepExporting);
+    document.body.append(externalDialog);
+    try {
+      fireEvent.pointerDown(keepExporting);
+      expect(screen.getByRole('listbox')).toBeTruthy();
+    } finally {
+      externalDialog.remove();
+    }
+
+    // An outside control inside the Hub that stops pointerdown propagation still dismisses the popover.
+    const sealed = document.createElement('div');
+    sealed.addEventListener('pointerdown', (event) => event.stopPropagation());
+    container.querySelector('#project-hub')!.append(sealed);
+    try {
+      fireEvent.pointerDown(sealed);
+      expect(screen.queryByRole('listbox')).toBeNull();
+      expect(search.value).toBe('sunset');
+    } finally {
+      sealed.remove();
+    }
   });
 
   it('keeps the selected kind filter across typing and backspacing and returns focus so Enter activates the first hit', async () => {
