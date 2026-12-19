@@ -32,7 +32,7 @@ export function AgentShiftPanel({
         </div>
         {snapshot.state === 'open' && onEndShift ? (
           <button
-            className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover"
+            className="btn btn-quiet focus-ring mo-press min-h-11 rounded border border-transparent bg-button-fill px-3 text-[11px] font-medium text-primary hover:bg-button-fill-hover"
             onClick={onEndShift}
             type="button"
           >

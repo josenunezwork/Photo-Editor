@@ -113,7 +113,7 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
             <span className="font-mono text-[11px] uppercase text-secondary">{hex}</span>
           </div>
           {openColorReview ? <button aria-label={EFFECT_COLOR_REVIEW_COPY.launchLabel(spec.label)}
-            className="focus-ring min-h-8 w-full rounded-floating bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
+            className="btn btn-quiet focus-ring mo-press min-h-8 w-full rounded-floating bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
             onPointerDown={(event) => { if (isComposing?.()) { event.preventDefault(); event.stopPropagation(); } }}
             onKeyDown={(event) => {
               if (isComposing?.() || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {

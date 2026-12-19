@@ -78,7 +78,7 @@ export function askResultBarReply(name: string, overflow: boolean): string {
 const BAR_BUTTON_BASE = 'focus-ring mo-press inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
 export const ASK_RESULT_BAR_GHOST_CLASS = `${BAR_BUTTON_BASE} text-secondary hover:bg-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary`;
 /** Keep also lifts 1 px under the pointer, as Send does, and clips the ready sheen that crosses it. */
-export const ASK_RESULT_BAR_KEEP_CLASS = `${BAR_BUTTON_BASE} ask-focus-ring relative min-w-16 overflow-hidden bg-ask-action px-3 text-on-ask-action hover:bg-ask-action-hover aria-disabled:hover:bg-ask-action motion-safe:[&:not([aria-disabled=true])]:hover:-translate-y-px`;
+export const ASK_RESULT_BAR_KEEP_CLASS = `btn btn-solid ${BAR_BUTTON_BASE} ask-focus-ring relative min-w-16 overflow-hidden bg-ask-action px-3 text-on-ask-action hover:bg-ask-action-hover motion-safe:[&:not([aria-disabled=true])]:hover:-translate-y-px`;
 
 function useElementWidth(host: HTMLElement | null): number {
   const [width, setWidth] = useState(0);
@@ -391,7 +391,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
                 event.stopPropagation();
                 setMorePartsOpen(false);
               }}
-              className="focus-ring numeric inline-flex h-5 shrink-0 items-center rounded px-1 text-[11px] font-medium leading-4 text-secondary hover:bg-hover hover:text-primary">
+              className="btn btn-ghost focus-ring mo-press numeric inline-flex h-5 shrink-0 items-center rounded px-1 text-[11px] font-medium leading-4 text-secondary hover:bg-button-fill hover:text-primary">
               {PARTS_COPY.moreParts(collapsedMiddle.length)}
             </button>
             {morePartsOpen ? <div id={morePartsId} role="region" aria-label={PARTS_COPY.morePartsRegion} data-ask-result-parts-list="true"

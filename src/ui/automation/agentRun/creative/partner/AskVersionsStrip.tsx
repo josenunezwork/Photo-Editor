@@ -123,7 +123,7 @@ function StripBody({ original, versions, selectedId, newIds = [], previewId = nu
       name={COPY.version(String(ids.indexOf(version.id) + 1), version.label)} caption={version.label} thumbnail={version.thumbnail} thumbnailUrl={version.thumbnailUrl}
       selected={selectedId === version.id} previewed={previewed === version.id} arrived={newIds.includes(version.id)} improving={version.improving === true} busy={busy} onPreview={preview} onSelect={onSelect} />)}
     {hidden > 0 ? <button type="button" data-ask-versions-more="true" aria-label={COPY.showMore(String(hidden))} title={COPY.showMore(String(hidden))}
-      className="focus-ring numeric grid h-12 min-w-8 shrink-0 place-items-center rounded border border-border bg-panel-raised px-1 text-[11px] leading-4 text-secondary hover:text-primary"
+      className="btn btn-quiet focus-ring mo-press numeric grid h-12 min-w-8 shrink-0 place-items-center rounded border border-transparent bg-button-fill px-1 text-[11px] font-medium leading-4 text-primary hover:bg-button-fill-hover"
       onClick={() => setExpanded(true)}>{COPY.more(String(hidden))}</button> : null}
   </div>;
 }

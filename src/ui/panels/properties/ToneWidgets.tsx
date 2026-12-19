@@ -90,7 +90,7 @@ export function LevelsWidget({ createGesture, histogram, levels, onSet }: Levels
         return <Tooltip content={resetLabel} key={label}>
           {/* aria-disabled, not disabled: the press that resets the pair would otherwise disable the focused button and drop focus to the page. */}
           <button aria-disabled={atDefault} aria-label={resetLabel} type="button"
-            className="focus-ring inline-flex h-6 items-center gap-1 rounded px-1.5 transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary [@media(pointer:coarse)]:h-11"
+            className="btn btn-ghost focus-ring mo-press inline-flex h-6 items-center gap-1 rounded px-1.5 transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary font-medium [@media(pointer:coarse)]:h-11"
             data-levels-reset={label.toLowerCase()}
             onClick={() => {
               if (atDefault) return;
@@ -112,7 +112,7 @@ export function LevelsWidget({ createGesture, histogram, levels, onSet }: Levels
   </div>;
 }
 
-const CURVE_GHOST_BUTTON_CLASS = 'focus-ring h-7 whitespace-nowrap rounded bg-control-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:h-11';
+const CURVE_GHOST_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press h-7 whitespace-nowrap rounded bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11';
 
 interface CurvesWidgetProps {
   nodeId?: string;

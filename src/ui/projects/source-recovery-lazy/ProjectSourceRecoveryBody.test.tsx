@@ -41,7 +41,7 @@ describe('ProjectSourceRecoveryBody', () => {
   it('shows Open Local Source as a quiet secondary button with an icon', () => {
     mount(review([row('b', 'confirmed')]));
     const open = screen.getByRole('button', { name: COPY.open });
-    expect(open.className).toContain('bg-control-fill');
+    expect(open.className).toContain('bg-button-fill');
     expect(open.className).not.toContain('bg-action');
     expect(open.className).not.toContain('border');
     expect(open.querySelector('svg')).not.toBeNull();

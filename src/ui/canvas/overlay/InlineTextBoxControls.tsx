@@ -15,7 +15,7 @@ export function InlineTextBoxControls({ host, overflow, fitHeight, onChange }: {
   if (!target) return null;
   return createPortal(<span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-[10px]" onPointerDown={event => event.stopPropagation()}>
     {overflow ? <span className="text-warn" role="status">{inlineTextBoxCopy.overflow}</span> : null}
-    <button className="focus-ring h-6 whitespace-nowrap rounded border border-border bg-input px-2 text-secondary hover:bg-hover hover:text-primary"
+    <button className="btn btn-quiet focus-ring mo-press h-6 whitespace-nowrap rounded border border-transparent bg-button-fill px-2 font-medium text-primary hover:bg-button-fill-hover"
       onClick={() => onChange({ boxHeight: fitHeight })} type="button">{inlineTextBoxCopy.fit}</button>
   </span>, target);
 }

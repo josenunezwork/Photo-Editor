@@ -16,9 +16,9 @@ export function ProjectImportResultNotice({ workflow, extraAction }: { workflow:
           <span className="min-w-0 flex-1 truncate text-primary" title={COPY.retention}>
             {COPY.banner(result)}
           </span>
-          {hasDiagnostics ? <button type="button" data-project-import-review className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2 text-[11px] text-primary hover:bg-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          {hasDiagnostics ? <button type="button" data-project-import-review className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
             aria-disabled={shown !== null} onClick={event => workflow.open(result.id, event.currentTarget)}>{COPY.review}</button> : null}
-          <button type="button" className="focus-ring inline-flex h-7 items-center rounded px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+          <button type="button" className="btn btn-ghost focus-ring mo-press inline-flex h-7 items-center rounded px-2 text-[11px] font-medium text-secondary hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11"
             disabled={shown?.phase === 'ready' || upgrade?.phase === 'replacing'} onClick={event => {
               const button = event.currentTarget;
               const notice = button.closest('[data-project-import-results]');
@@ -34,7 +34,7 @@ export function ProjectImportResultNotice({ workflow, extraAction }: { workflow:
     {shown && shown.phase !== 'ready' ? <div data-project-import-result-pending={shown.id} className="mt-1.5 flex flex-wrap items-center gap-2">
       <p role={shown.phase === 'unavailable' ? 'alert' : 'status'} className="min-w-0 flex-1 text-primary">
         {shown.phase === 'loading' ? (shown.mode === 'upgrade' ? COPY.loadingUpgrade : COPY.loading) : COPY.unavailable}</p>
-      <button type="button" className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+      <button type="button" className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
         onClick={() => workflow.close(shown)}>{COPY.cancel}</button>
     </div> : null}
   </section>;

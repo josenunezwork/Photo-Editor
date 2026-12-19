@@ -45,7 +45,7 @@ const SURFACE_ACTION_CLASS =
   'focus-ring inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-elevated px-3 text-[12px] font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:active:scale-100 [@media(pointer:coarse)]:min-h-11';
 
 const GROUP_TOGGLE_BUTTON_CLASS =
-  'focus-ring rounded px-2 py-0.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+  'btn btn-ghost focus-ring mo-press rounded px-2 py-0.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
 type AmbiguousChoice =
   | { readonly kind: 'pick'; readonly key: string }

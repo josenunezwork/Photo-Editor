@@ -36,7 +36,7 @@ const KBD = 'inline-flex h-5 min-w-5 items-center justify-center rounded border 
 const PICTURE = 'h-[clamp(150px,25vh,250px)] w-[clamp(150px,25vh,250px)] shrink-0';
 const keyLabel = (action: Exclude<CatalogueCheckKeyAction, CatalogueCheckGroupAction>) => CATALOGUE_CHECK_KEYS[action][0]!.toUpperCase();
 /** The group line's buttons: quieter and smaller than the three decisions, so the line adds no height to the strip. */
-const GROUP_ACTION = 'focus-ring inline-flex min-h-6 min-w-0 items-center gap-1.5 rounded px-1 text-left text-[11px] font-medium leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11';
+const GROUP_ACTION = 'btn btn-ghost focus-ring mo-press inline-flex min-h-6 min-w-0 items-center gap-1.5 rounded px-1 text-left text-[11px] font-medium leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
 
 const reducedMotion = () => {
   try { return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }

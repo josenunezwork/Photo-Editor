@@ -119,7 +119,7 @@ function SwitchVisual({ enabled }: { readonly enabled: boolean }) {
       data-project-method-switch-track={enabled ? 'on' : 'off'}
       style={track}
     >
-      <span className="block h-3 w-3 rounded-full bg-white shadow-sm" data-project-method-switch-knob="" style={knob} />
+      <span className={`block h-3 w-3 rounded-full shadow-sm ${enabled ? 'bg-on-action' : 'bg-white'}`} data-project-method-switch-knob="" style={knob} />
     </span>
   );
 }

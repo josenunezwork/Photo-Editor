@@ -182,7 +182,7 @@ export function LayerSelectionWorkspace({
     if (witness) setOutcome((previous) => ({ text: COPY.retired, witness, filterKey, sequence: (previous?.sequence ?? 0) + 1 }));
   };
 
-  const buttonClass = 'focus-ring min-h-7 rounded bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] aria-disabled:opacity-60 aria-disabled:hover:bg-control-fill aria-disabled:active:scale-100';
+  const buttonClass = 'btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
   const collectionUnavailable = !filterActive || matchingLayerIds.size === 0;
   // An open review stays until collapsed, so removing a member down to one does not pull the list from under focus.
   const showReview = context.selectedLayerIds.length > 1 || expanded;

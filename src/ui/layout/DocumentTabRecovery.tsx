@@ -30,7 +30,7 @@ export function DocumentTabRecovery({ view, onRetry, onDismiss }: {
           <div className="mt-2 flex flex-wrap justify-end gap-2">
             {view.disposition === 'refused' ? (
               <button aria-disabled={view.pending || view.blocked}
-                className="focus-ring min-h-7 rounded border border-control px-2 text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                className="btn btn-quiet focus-ring mo-press min-h-7 rounded border border-transparent bg-button-fill px-2 font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={(event) => { if (!view.pending && !view.blocked) onRetry(view, event.currentTarget); }} type="button">
                 {view.pending ? COPY.retrying : COPY.retry}
               </button>

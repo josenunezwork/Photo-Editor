@@ -33,8 +33,8 @@ export function ProjectSeriesContinuationPanel({ loadRemaining }: ProjectSeriesC
     <h3 className="text-[13px] font-medium text-primary">{COPY.heading}</h3>
     <p className="mt-2 text-[12px] leading-5 text-secondary">{COPY.introduction}</p>
     <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.boundary}</p>
-    {state.kind === 'prepared' ? <ProjectSeriesManifest prepared={state.value.prepared} intent={state.value.intent} titles={state.value.titles} onAccept={state.value.accept} /> : <button className="focus-ring mt-3 min-h-11 w-full rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-45" disabled={state.kind === 'preparing'} onClick={() => void prepare()} type="button">{state.kind === 'preparing' ? COPY.preparing : COPY.prepare}</button>}
-    {state.kind === 'preparing' || state.kind === 'prepared' ? <button className="focus-ring mt-2 min-h-11 w-full rounded border border-border px-3 text-[12px] text-primary hover:bg-hover" onClick={() => { stop(); setState({ kind: 'stopped' }); }} type="button">{COPY.stop}</button> : null}
+    {state.kind === 'prepared' ? <ProjectSeriesManifest prepared={state.value.prepared} intent={state.value.intent} titles={state.value.titles} onAccept={state.value.accept} /> : <button className="btn btn-quiet focus-ring mo-press mt-3 min-h-11 w-full rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover" disabled={state.kind === 'preparing'} onClick={() => void prepare()} type="button">{state.kind === 'preparing' ? COPY.preparing : COPY.prepare}</button>}
+    {state.kind === 'preparing' || state.kind === 'prepared' ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-11 w-full rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover" onClick={() => { stop(); setState({ kind: 'stopped' }); }} type="button">{COPY.stop}</button> : null}
     {state.kind === 'failed' || state.kind === 'stopped' ? <p className="mt-2 text-[12px] text-secondary" role="status">{COPY[state.kind]}</p> : null}
   </section>;
 }

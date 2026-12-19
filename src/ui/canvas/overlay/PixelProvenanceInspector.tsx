@@ -94,7 +94,7 @@ function CollapsedRows({ stage }: { readonly stage: Extract<PixelProvenanceDispl
           <button
             aria-controls={expanded ? stage.id : undefined}
             aria-expanded={expanded}
-            className="flex items-center gap-2 rounded px-1 py-1 text-left text-[11px] text-secondary outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent"
+            className="btn btn-ghost mo-press flex items-center gap-2 rounded px-1 py-1 text-left text-[11px] font-medium text-secondary outline-none hover:bg-button-fill focus-visible:ring-2 focus-visible:ring-accent"
             onClick={() => setExpanded((value) => !value)}
             type="button"
           >

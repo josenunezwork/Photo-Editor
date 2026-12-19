@@ -45,7 +45,7 @@ export function LayerMaskReviewLoadFailureNotice() {
   if (review?.phase !== 'load-failed') return null;
   return createPortal(<div className="fixed bottom-10 left-1/2 z-[60] flex w-[min(440px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded border border-border bg-panel px-3 py-2.5 text-[12px] text-primary shadow-xl shadow-black/30">
     <p aria-atomic="true" className="min-w-0 flex-1" role="status">{COPY.loadFailed}</p>
-    <button className="focus-ring min-h-9 shrink-0 rounded border border-control bg-input px-3 py-1 transition-colors hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+    <button className="btn btn-quiet focus-ring mo-press min-h-9 shrink-0 rounded border border-transparent bg-button-fill px-3 py-1 font-medium text-primary transition-colors hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
       type="button" onClick={() => closeLayerMaskReview(review.visit)}>{COPY.close}</button>
   </div>, globalThis.document.body);
 }
