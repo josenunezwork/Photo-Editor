@@ -229,6 +229,39 @@ describe('catalogue release orchestration', () => {
     const report = await runCatalogueRelease(options, { prepare, method: vi.fn() });
     expect(report).toMatchObject({ count: 2, released: 2, held: 0, skippedPhotos: 0, skipped: [], exitCode: 0 });
   });
+  it('names added, removed, or modified photos and Look changes on resume mismatch', async () => {
+    const options = await fixture();
+    const prepare = vi.fn(async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'prepared')]);
+    const runMethod = vi.fn(async () => []);
+    await runCatalogueRelease(options, { prepare, method: runMethod });
+
+    // Modified file
+    await writeFile(join(options.input, 'a.jpg'), 'modified-a');
+    await expect(runCatalogueRelease(options, { prepare, method: runMethod }))
+      .rejects.toThrow(/modified a\.jpg/u);
+    await writeFile(join(options.input, 'a.jpg'), 'a.jpg');
+
+    // Added files (>3 to verify (+N more) summary)
+    for (const name of ['c.jpg', 'd.jpg', 'e.jpg', 'f.jpg']) await writeFile(join(options.input, name), name);
+    await expect(runCatalogueRelease(options, { prepare, method: runMethod }))
+      .rejects.toThrow(/added c\.jpg, d\.jpg, e\.jpg \(\+1 more\)/u);
+    for (const name of ['c.jpg', 'd.jpg', 'e.jpg', 'f.jpg']) await rm(join(options.input, name));
+
+    // Removed file
+    await rm(join(options.input, 'b.jpg'));
+    await expect(runCatalogueRelease(options, { prepare, method: runMethod }))
+      .rejects.toThrow(/removed b\.jpg/u);
+    await writeFile(join(options.input, 'b.jpg'), 'b.jpg');
+
+    // Changed Look
+    const savedLook = JSON.parse(await readFile(join(options.out, 'remove-logo.look.json'), 'utf8'));
+    const otherLook = join(options.root, 'other.look.json');
+    savedLook.artifact.targetProfile.width = 1600;
+    savedLook.artifact.targetProfile.height = 1600;
+    await writeFile(otherLook, JSON.stringify(savedLook));
+    await expect(runCatalogueRelease({ ...options, look: otherLook }, { prepare, method: runMethod }))
+      .rejects.toThrow(/Look or settings changed/u);
+  });
   it('produces an identical report at concurrency 1 and 4', async () => {
     const run = async (n: number) => {
       const options = await fixture();

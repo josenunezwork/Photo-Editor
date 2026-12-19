@@ -437,19 +437,59 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
     frame: { width: target.width, height: target.height } };
 }
 
+function formatChangedSources(label: string, names: readonly string[]): string {
+  const shown = names.slice(0, 3).join(', ');
+  return names.length > 3 ? `${label} ${shown} (+${names.length - 3} more)` : `${label} ${shown}`;
+}
+
 /** A resumed run must be the same release; a run saved before the smaller-frame default (or with --no-smaller) says so. */
-function assertSameRelease(saved: unknown, binding: { readonly allowSmaller?: boolean }): void {
+function assertSameRelease(
+  saved: unknown,
+  binding: {
+    readonly input: string;
+    readonly sources: readonly { readonly source: string; readonly sha256: string }[];
+    readonly method: unknown;
+    readonly spec: unknown;
+    readonly allowSmaller?: boolean;
+  },
+): void {
   if (canonical(saved) === canonical(binding)) return;
   const withoutSmaller = (value: unknown) => {
     const { allowSmaller: _allowSmaller, ...rest } = (value ?? {}) as Record<string, unknown>;
     return canonical(rest);
   };
-  const savedSmaller = (saved as { allowSmaller?: unknown } | null)?.allowSmaller === true;
+  const savedRecord = (saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}) as Record<string, unknown>;
+  const savedSmaller = savedRecord.allowSmaller === true;
   if (withoutSmaller(saved) === withoutSmaller(binding)) {
     throw new Error(`This --out was released ${savedSmaller ? 'with' : 'without'} smaller frames; `
       + `${savedSmaller ? 'drop --no-smaller' : 'pass --no-smaller'} to resume it, or use a fresh --out.`);
   }
-  throw new Error('Release sources or Look changed; use a fresh --out.');
+  const reasons: string[] = [];
+  if (savedRecord.input !== binding.input) reasons.push('--in changed');
+  if (Array.isArray(savedRecord.sources)) {
+    const savedSources = new Map<string, string>();
+    for (const item of savedRecord.sources) {
+      if (item && typeof item === 'object' && typeof (item as { source?: unknown }).source === 'string' && typeof (item as { sha256?: unknown }).sha256 === 'string') {
+        savedSources.set((item as { source: string }).source, (item as { sha256: string }).sha256);
+      }
+    }
+    const currentSources = new Map(binding.sources.map(item => [item.source, item.sha256]));
+    const added = [...currentSources.keys()].filter(name => !savedSources.has(name)).sort();
+    const removed = [...savedSources.keys()].filter(name => !currentSources.has(name)).sort();
+    const modified = [...currentSources.entries()].filter(([name, digest]) => savedSources.has(name) && savedSources.get(name) !== digest).map(([name]) => name).sort();
+    if (added.length) reasons.push(formatChangedSources('added', added));
+    if (removed.length) reasons.push(formatChangedSources('removed', removed));
+    if (modified.length) reasons.push(formatChangedSources('modified', modified));
+  } else {
+    reasons.push('sources changed');
+  }
+  if (canonical(savedRecord.method) !== canonical(binding.method) || canonical(savedRecord.spec) !== canonical(binding.spec)) {
+    reasons.push('Look or settings changed');
+  }
+  if (savedSmaller !== (binding.allowSmaller === true)) reasons.push('smaller-frame setting changed');
+  throw new Error(reasons.length
+    ? `Release sources or Look changed (${reasons.join('; ')}); use a fresh --out.`
+    : 'Release sources or Look changed; use a fresh --out.');
 }
 
 /** Validates everything a release would, writes nothing to the output folder, and returns the plan. */

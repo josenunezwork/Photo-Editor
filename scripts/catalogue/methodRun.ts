@@ -33,7 +33,7 @@ import { assertNewBrandMarkSavePath, readBrandMarkFile, savableBrandMarkSetIssue
 import { legacyMethodExceptionReport, methodExceptionReport } from './report';
 import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
 import { LIFESTYLE_SOURCE_HOLD, lifestyleSourceGroup } from './lifestyleSource';
-import { refuseHeldOutPath } from './batchJournal';
+import { batchLock, refuseHeldOutPath } from './batchJournal';
 
 type RoleMethodOptions = Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal' | 'mattes'>;
 type RolePhotoSummary = Omit<RunRoleProgramFilesResult['photos'][number], 'raster' | 'program'>;
@@ -827,17 +827,31 @@ async function runMethodFilesWithWorkers(
   options.signal?.throwIfAborted();
   const { input, destination, existing } = await resolveMethodPaths(options);
   if (existing && !options.resume) throw new Error('Destination exists. Use --resume to verify and continue.');
+  let unlock: (() => Promise<void>) | undefined = existing ? await batchLock(destination) : undefined;
+  const ensureDestinationLocked = async () => {
+    if (unlock) return;
+    await directory(destination);
+    unlock = await batchLock(destination);
+  };
+  try {
   const bindingPath = join(destination, 'run.json');
   let savedBinding: Uint8Array | undefined;
   if (existing) {
     try { savedBinding = await readOriginal(bindingPath, Number.MAX_SAFE_INTEGER); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      if ((await readdir(destination)).length) throw new MethodSubjectAdmissionError(['run.json is missing']);
+      if ((await readdir(destination)).some(name => name !== '.batch-locks')) throw new MethodSubjectAdmissionError(['run.json is missing']);
     }
   }
+  let savedBindingValue: Record<string, unknown> | undefined;
+  if (savedBinding) {
+    try {
+      const parsed: unknown = JSON.parse(new TextDecoder().decode(savedBinding));
+      if (isRecord(parsed)) savedBindingValue = parsed;
+    } catch { /* Handled by binding validation below. */ }
+  }
   const savedAdmission = savedBinding && readMethodSubjectAdmission(savedBinding);
-  if (savedBinding && (JSON.parse(new TextDecoder().decode(savedBinding)).allowSmaller ?? false) !== (options.allowSmaller ?? false)) {
+  if (savedBinding && (savedBindingValue?.allowSmaller ?? false) !== (options.allowSmaller ?? false)) {
     throw resumeMismatch('The smaller-frame setting changed');
   }
   // Opening support only constructs lazy ports, so checking the binding does not start a model or download one.
@@ -864,14 +878,16 @@ async function runMethodFilesWithWorkers(
     binding => binding.inputKind === 'photo-and-set-summary',
   );
   const learnsCaptions = !options.keepCaptions && invocation.method.artifact.marginText === undefined;
+  const sortedParameters = Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b)));
+  const currentCatalogueRelease = options.catalogueRelease
+    ? { revision: 1, logos: invocation.method.artifact.logos?.policy ?? 'keep', fallback: 'keep-native-only' } : undefined;
   /** The fields of `run.json` in their saved order; the three arguments are the ones that cost a pass over the set. */
   const makeBinding = (prepared: {
     readonly recurringCaptions?: unknown; readonly brandMarksDigest?: string; readonly capabilitySummariesDigest?: string;
   }) => ({ schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
-    ...(options.catalogueRelease ? { catalogueRelease: { revision: 1, logos: invocation.method.artifact.logos?.policy ?? 'keep',
-      fallback: 'keep-native-only' } } : {}),
+    ...(currentCatalogueRelease ? { catalogueRelease: currentCatalogueRelease } : {}),
     ...(prepared.recurringCaptions ? { recurringCaptions: prepared.recurringCaptions } : {}),
-    parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
+    parameters: sortedParameters, input,
     ...(options.sources ? { sources: entries } : {}),
     ...(options.witnessSources ? { witnessSources: witnesses } : {}),
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
@@ -882,6 +898,27 @@ async function runMethodFilesWithWorkers(
         : prepared.brandMarksDigest ? { brandMarksDigest: prepared.brandMarksDigest } : {}),
     ...(prepared.capabilitySummariesDigest ? { capabilitySummariesDigest: prepared.capabilitySummariesDigest } : {}),
     subjectAdmission });
+  if (savedBinding) {
+    if (!savedBindingValue) throw resumeMismatch('The look, settings or prepared inputs changed (run.json is invalid)');
+    const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    const mismatches: string[] = [];
+    if (savedBindingValue.methodDigest !== invocation.methodDigest) mismatches.push('The Look changed');
+    if (savedBindingValue.input !== input) mismatches.push('--in changed');
+    if (!sameJson(savedBindingValue.parameters, sortedParameters)) mismatches.push('--parameters changed');
+    if (!sameJson(savedBindingValue.sources, options.sources ? entries : undefined)) mismatches.push('--sources changed');
+    if (!sameJson(savedBindingValue.witnessSources, options.witnessSources ? witnesses : undefined)) mismatches.push('--witness-sources changed');
+    if (savedBindingValue.baseline !== options.baseline) mismatches.push('--baseline changed');
+    if (!sameJson(savedBindingValue.catalogueRelease, currentCatalogueRelease)) mismatches.push('--catalogue-release changed');
+    if (savedBindingValue.subjectMapDigest !== subjectMapDigest) mismatches.push('--subject-map changed');
+    const savedBrandMode = savedBindingValue.brandMarks === 'off' ? 'off' : savedBindingValue.brandMarks === 'file' ? 'file' : 'auto';
+    const currentBrandMode = options.brandMarks === 'off' ? 'off' : importedMarks ? 'file' : 'auto';
+    if (savedBrandMode !== currentBrandMode) mismatches.push('--brand-marks changed');
+    else if (currentBrandMode === 'file' && savedBindingValue.brandMarksDigest !== importedMarks!.digest) mismatches.push('--brand-marks file changed');
+    if (isRecord(savedBindingValue.recurringCaptions) !== learnsCaptions && savedBindingValue.methodDigest === invocation.methodDigest) {
+      mismatches.push('--keep-captions changed');
+    }
+    if (mismatches.length) throw resumeMismatch(`The look, settings or prepared inputs changed (${mismatches.join('; ')})`);
+  }
   type AutoBrandMarksReceipt = {
     readonly mode: 'auto'; readonly photos: number; readonly distinctPhotos?: number; readonly unreadablePhotos?: number;
     readonly templates: number; readonly checked?: false; readonly notCheckedReason?: 'too-few-photos';
@@ -990,7 +1027,7 @@ async function runMethodFilesWithWorkers(
       keptOwnSize: 0,
       rows: failedRows,
     };
-    await directory(destination);
+    await ensureDestinationLocked();
     const artifacts = await methodReportArtifacts(input, destination, failedReceipt, target);
     if (reports.size) throw resumeMismatch('Brand-mark preparation failed while resuming a completed run');
     await publishMethodReports(destination, artifacts, reports);
@@ -1021,9 +1058,20 @@ async function runMethodFilesWithWorkers(
   const bindingBytes = new TextEncoder().encode(JSON.stringify(binding) + '\n');
   const bindingDigest = hash(bindingBytes);
   if (savedBinding) {
-    if (hash(savedBinding) !== bindingDigest) throw resumeMismatch('The look, settings or prepared inputs changed');
+    if (hash(savedBinding) !== bindingDigest) {
+      const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+      const dynamicMismatches: string[] = [];
+      if (savedBindingValue) {
+        if (!sameJson(savedBindingValue.brandMarksDigest, binding.brandMarksDigest)) dynamicMismatches.push('brandMarksDigest changed');
+        if (!sameJson(savedBindingValue.recurringCaptions, binding.recurringCaptions)) dynamicMismatches.push('recurringCaptions changed');
+        if (!sameJson(savedBindingValue.capabilitySummariesDigest, binding.capabilitySummariesDigest)) dynamicMismatches.push('capabilitySummariesDigest changed');
+      }
+      throw resumeMismatch(dynamicMismatches.length
+        ? `The look, settings or prepared inputs changed (${dynamicMismatches.join('; ')})`
+        : 'The look, settings or prepared inputs changed');
+    }
   } else {
-    await directory(destination);
+    await ensureDestinationLocked();
     await writeVerified(bindingPath, bindingBytes, bindingDigest);
   }
   const markDistinctPhotos = markSet ? (markSet.distinctPhotos ?? markSet.photos) : 0;
@@ -1179,4 +1227,7 @@ async function runMethodFilesWithWorkers(
   // Saved last, so an interrupted or refused run never leaves a set behind for another folder to trust.
   if (saveMarksPath && markSet) await writeBrandMarkFile(saveMarksPath, markSet);
   return receipt;
+  } finally {
+    await unlock?.();
+  }
 }

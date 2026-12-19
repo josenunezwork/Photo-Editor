@@ -226,5 +226,4 @@ a local model being unavailable, can be retried. The receipt and review reports
 reflect the latest verified journal state. `resumed` counts the journaled
 photos reused. A file written before its journal row is reused if its bytes
 match the regenerated output. If bytes conflict, start a new `--out` without
-`--resume`. Use a new directory when changing inputs or settings, too. Run one
-writer at a time against an output directory.
+`--resume`. Use a new directory when changing inputs or settings, too. A writer lock refuses concurrent runs against the same output directory and clears stale locks automatically after a crash.
