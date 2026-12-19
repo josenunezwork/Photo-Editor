@@ -52,7 +52,7 @@ const RELOAD_QUIET_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press min-h-11 ro
  */
 export const LAZY_BOUNDARY_COPY = {
   body: 'A piece of the editor failed to download. This usually means a new version was published while this tab was open, or the connection dropped. Reloading fetches the current version and offers to restore the crash-recovery checkpoint for each edited tab.',
-  offlineBody: 'This device is offline, so part of GIMPshop Web couldn’t download. Reconnect to the internet, then reload. Reloading restores your crash-recovery copy for edited tabs.',
+  offlineBody: 'This device is offline, so part of GIMPshop Web couldn’t download. Reconnect to the internet, then reload. Reloading offers to restore your crash-recovery copy for edited tabs.',
   heading: 'Part of GIMPshop Web Could Not Load',
 } as const;
 

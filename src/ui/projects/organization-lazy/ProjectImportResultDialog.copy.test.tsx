@@ -131,7 +131,7 @@ it('uses plain desktop wording for details, omitted rows, truncated fields, and 
   expect(details.textContent).toContain(COPY.scope);
   expect(details.textContent).toContain(COPY.truncated(1));
   expect(details.textContent).not.toMatch(/durable writes|bounded result|skip diagnostic|retained text field|did not attempt/iu);
-  expect(COPY.omitted(3, 12)).toBe('Showing the first files only (3 more skipped and 12 more not reached not listed).');
-  expect(COPY.omitted(1, 0)).toBe('Showing the first files only (1 more skipped not listed).');
+  expect(COPY.omitted(3, 12)).toBe('Showing the first files only. Not listed: 3 more skipped and 12 more not reached.');
+  expect(COPY.omitted(1, 0)).toBe('Showing the first files only. Not listed: 1 more skipped.');
   expect(COPY.truncated(2)).toBe('2 long names or reasons shortened with “…” to fit.');
 });

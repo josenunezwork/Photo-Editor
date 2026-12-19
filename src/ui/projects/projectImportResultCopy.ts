@@ -115,7 +115,7 @@ export const PROJECT_IMPORT_RESULT_COPY = {
     if (skips > 0) parts.push(countNoun(skips, 'more skipped', 'more skipped'));
     if (tail > 0) parts.push(countNoun(tail, 'more not reached', 'more not reached'));
     return parts.length > 0
-      ? `Showing the first files only (${parts.join(' and ')} not listed).`
+      ? `Showing the first files only. Not listed: ${parts.join(' and ')}.`
       : 'Showing the first files only.';
   },
   truncated: (fields: number) => `${countNoun(fields, 'long name or reason', 'long names or reasons')} shortened with “…” to fit.`,
