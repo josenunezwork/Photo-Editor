@@ -249,6 +249,8 @@ self.addEventListener('message', (event) => {
  */
 async function doRepairInstallFiles(cache) {
   try {
+    // A newer worker is already installed and waiting to take over; never repair or outrank it.
+    if (self.registration?.waiting) return false;
     const paths = Object.keys(BUILD_FILES.install);
     if (paths.length === 0) return false;
     const urls = paths.map((path) => new URL(path, SCOPE).href);
@@ -268,7 +270,12 @@ async function doRepairInstallFiles(cache) {
       if (!await cache.match(url, MATCH)) return false;
     }
     if (!hasOrder) {
-      const newest = await newestComplete([CACHE_NAME, ...await otherBuildCaches()]);
+      if (self.registration?.waiting) return false;
+      const others = await otherBuildCaches();
+      // If another build cache exists and this repair did not just re-verify the live page,
+      // confirm the host still serves this build before writing a higher build order.
+      if (others.length > 0 && !missing.includes(SCOPE)) await fetchPage();
+      const newest = await newestComplete([CACHE_NAME, ...others]);
       await cache.put(ORDER, new Response(String(1 + (newest ? await buildOrder(newest) : 0))));
     }
     return true;

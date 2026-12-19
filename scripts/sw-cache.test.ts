@@ -895,4 +895,18 @@ describe('recovering after Cache Storage eviction', () => {
     expect(cache?.has(`${scope}.build-order`)).toBe(true);
     await expectWholeBuildOffline(browser, 'A');
   });
+
+  it('never lets an older active worker outrank a newer waiting build during cache repair', async () => {
+    const browser = await installed('A');
+    const cacheA = [...browser.storage.values()][0]!;
+    deployed = makeBuild('B');
+    expect(await browser.update({ activate: false })).toBe(true);
+    // Simulate partial eviction on the older build (only .build-order lost while its page stayed).
+    cacheA.delete(`${scope}.build-order`);
+    await browser.warm();
+    expect(cacheA.has(`${scope}.build-order`)).toBe(false);
+    // Reloading still serves the newer waiting build B, never rolling back to A.
+    expect(await browser.text('./', 'navigate')).toBe(deployed.files.get('index.html'));
+    await expectWholeBuildOffline(browser, 'B');
+  });
 });

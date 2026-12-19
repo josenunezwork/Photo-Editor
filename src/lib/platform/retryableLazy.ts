@@ -42,9 +42,11 @@ export function retryableLazy<Props extends object>(load: () => Promise<{ defaul
   return Retryable;
 }
 
-/** Only an explicit HTTP failure for a hashed script establishes a stale deployment. */
+const HASHED_CHUNK_ASSET = /[/-][\w-]+-[\w-]{8,}\.(?:js|mjs|css)\b/;
+
+/** Only an explicit HTTP failure for a hashed chunk asset establishes a stale deployment. */
 export function isStaleChunkError(error: Error): boolean {
-  return /(?:404|410)\b/.test(error.message) && /[/-][\w-]+-[\w-]{8,}\.js\b/.test(error.message);
+  return /(?:404|410)\b/.test(error.message) && HASHED_CHUNK_ASSET.test(error.message);
 }
 
 export async function checkpointThenReload(checkpoint: () => Promise<boolean>, reload: () => void): Promise<boolean> {
@@ -71,16 +73,20 @@ function isAppShellHtml(text: string): boolean {
 export async function describeModuleFailure(error: unknown): Promise<unknown> {
   if (!(error instanceof Error) || !isModulePreloadError(error) || typeof location === 'undefined'
     || navigator.onLine === false || isStaleChunkError(error)) return error;
-  const script = error.message.match(/(?:https?:\/\/[^\s]+|\/(?:assets|[\w-]+-lazy)\/[^\s]+)\.js(?:\?[^\s]*)?/u)?.[0];
-  if (!script || !/[/-][\w-]+-[\w-]{8,}\.js\b/.test(script)) return error;
+  const asset = error.message.match(/(?:https?:\/\/[^\s]+|\/(?:assets|[\w-]+-lazy)\/[^\s]+)\.(?:js|mjs|css)(?:\?[^\s]*)?/u)?.[0];
+  if (!asset || !HASHED_CHUNK_ASSET.test(asset)) return error;
   try {
-    const url = new URL(script, location.href);
+    const url = new URL(asset, location.href);
     if (url.origin !== location.origin) return error;
     const response = await fetch(url, { method: 'HEAD', cache: 'no-store' });
     if (response.status === 404 || response.status === 410) return new TypeError(`Failed to fetch dynamically imported module: ${response.status} ${url.pathname}`, { cause: error });
     // Static SPA hosts without 404.html answer missing hashed chunks with 200 text/html (index.html).
     if (response.status === 200 && isHtmlResponse(response)) {
-      const bodyResponse = await fetch(url, { method: 'GET', cache: 'no-store' });
+      // A query string bypasses the active service worker (public/sw.js skips URLs with search params),
+      // so the GET reaches the same host that answered HEAD instead of getting a 503 integrity refusal.
+      const probeUrl = new URL(url.href);
+      if (!probeUrl.search) probeUrl.search = '?stale-probe=1';
+      const bodyResponse = await fetch(probeUrl, { method: 'GET', cache: 'no-store' });
       if (bodyResponse.status === 404 || bodyResponse.status === 410) {
         return new TypeError(`Failed to fetch dynamically imported module: ${bodyResponse.status} ${url.pathname}`, { cause: error });
       }
