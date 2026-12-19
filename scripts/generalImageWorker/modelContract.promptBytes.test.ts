@@ -242,11 +242,13 @@ describe('LayerProgram operations offer', () => {
 const PINNED = {
   // ag-partialdecline (2026-12-11): plan turns gain the optional declined list (+332 B schema) and its instruction (+224 B).
   // ag-mirrorplan (2026-12-11): the frame reframe offers mirror and keepReadable (+784 B schema on plan, diff and geometry).
-  plan: { total: 20941, schema: 13438, declarations: 1366, metadata: 2830 },
-  'plan-narrow': { total: 19801, schema: 13307, declarations: 517, metadata: 2830 },
-  repair: { total: 11939, schema: 7434, declarations: 517, metadata: 2013 },
-  'repair-findings': { total: 12606, schema: 7622, declarations: 517, metadata: 2188 },
-  diff: { total: 22585, schema: 14961, declarations: 1366, metadata: 3328 },
+  // cx-mb-textoverlay (2026-12-18): the overlay-strokes query variant (+172 B schema) and its local-removal hint
+  // (+296 B on plan turns, +222 B on repair and diff turns); point and review unchanged.
+  plan: { total: 21409, schema: 13610, declarations: 1366, metadata: 2830 },
+  'plan-narrow': { total: 20269, schema: 13479, declarations: 517, metadata: 2830 },
+  repair: { total: 12333, schema: 7606, declarations: 517, metadata: 2013 },
+  'repair-findings': { total: 13000, schema: 7794, declarations: 517, metadata: 2188 },
+  diff: { total: 22979, schema: 15133, declarations: 1366, metadata: 3328 },
   point: { total: 2685, schema: 814, declarations: 0, metadata: 1228 },
   review: { total: 2670, schema: 994, declarations: 0, metadata: 100 },
 };
@@ -273,7 +275,8 @@ const PINNED = {
 // tl11-personselgate (2026-12-08, main 88a6443f5: tone 11909, background 12143): without the person's mark the tone and
 // background repairs leave out person-selection, -177 B each; removal, mark, geometry, unscoped and extension unchanged.
 // es-planprompt (2026-12-11): compact adjust declarations, -206 B on each five-tone-op family, -1156 B unscoped.
-const FAMILY_PINNED = { removal: 11939, tone: 10576, mark: 12932, background: 11760, geometry: 10872, unscoped: 21471, extension: 8368 };
+// cx-mb-textoverlay (2026-12-18): removal, mark and unscoped repairs offer overlay-strokes, +394 B each; others unchanged.
+const FAMILY_PINNED = { removal: 12333, tone: 10576, mark: 13326, background: 11760, geometry: 10872, unscoped: 21865, extension: 8368 };
 
 // tl4-surfacestats (main 23960286c: plan 23664, plan-narrow 21574, diff 23693; tone 13912, background 16076, unscoped
 // 22778): the fixture's locker and backdrop now carry measured luma/rgb (locker also periodic; the corner badge, a mark,
@@ -286,7 +289,8 @@ const FAMILY_PINNED = { removal: 11939, tone: 10576, mark: 12932, background: 11
 // sent: +856 B over `plan` (schema +228, operations menu metadata +379, hint +249). Undetected photos are byte-identical
 // (every pin above unchanged).
 // ag-partialdecline (2026-12-11): +332 B schema, +224 B instruction (the plan's optional declined list).
-const COMPRESSION_MEASURED_PINNED = { total: 21797, schema: 13666, declarations: 1366, metadata: 3209 };
+// cx-mb-textoverlay (2026-12-18): +468 B, as on `plan`.
+const COMPRESSION_MEASURED_PINNED = { total: 22265, schema: 13838, declarations: 1366, metadata: 3209 };
 
 // ag-genadmit2: the needsNewPixels hint and schema field appear only on a plan turn whose generative Source was withheld
 // although the scene has the image service; every pinned turn above stays byte-identical.

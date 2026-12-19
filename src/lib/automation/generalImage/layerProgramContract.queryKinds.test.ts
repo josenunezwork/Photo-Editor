@@ -47,6 +47,7 @@ const repairContext = (targetLayerId: string): GeneralImageLayerProgramContext =
 const QUERIES: Readonly<Record<string, unknown>> = {
   find: { kind: 'find', noun: 'crumb', count: 'all', near: box },
   'mark-stroke': { kind: 'mark-stroke', near: box },
+  'overlay-strokes': { kind: 'overlay-strokes', near: box },
   'auto-people': { kind: 'auto-people' },
   'auto-hardware': { kind: 'auto-hardware', inside: { pick: 1 } },
   'interior-holes': { kind: 'interior-holes', inside: { pick: 1 } },
@@ -104,7 +105,7 @@ describe('LayerProgram query kinds per turn', () => {
       }
     }
     console.info(`[offered-kinds] ${JSON.stringify(offered)}`);
-    const plan = ['find', 'mark-stroke', 'auto-people', 'auto-hardware', 'interior-holes'];
+    const plan = ['find', 'mark-stroke', 'overlay-strokes', 'auto-people', 'auto-hardware', 'interior-holes'];
     const every = [...plan, 'sam-points', 'scattered-defects', 'attached-shadow', 'color-region'];
     const surface = ['find', 'auto-people', 'auto-hardware', 'interior-holes'];
     expect(offered).toEqual({

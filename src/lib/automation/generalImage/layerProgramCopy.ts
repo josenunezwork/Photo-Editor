@@ -18,6 +18,9 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   verdictLook: 'Have a look before keeping',
   protectedContentUnresolved: 'I couldn’t separate what you want to keep from the area to edit.',
   localPersonRemovalRefused: 'I can’t remove a person with a local fill because it would leave a flat silhouette.',
+  localProductRemovalRefused: 'I can’t fill that area locally because it covers most of the product, which would erase it.',
+  /** Names the route a refused cover takes: the `overlay-strokes` query, whose fill rebuilds from the product beside each stroke. */
+  overlayStrokesRoute: 'For lettering or a graphic printed over the product, select only its strokes (an overlay-strokes area over it) so the fill rebuilds from the product beside them.',
   lookExplanation: 'An advisory check flagged something worth inspecting. Keep this draft as it is or choose a fix below.',
   repairDoubtAction: 'Try fixing this',
   /** A fix that puts in the next-best version this device already made and checked; each label says what differs. */
@@ -84,6 +87,8 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   deadlineDraftRetained: 'The task time limit was reached. The selected draft is ready to keep.',
   stoppedDraftRetained: 'The task stopped. The previous draft is ready to keep.',
   cannotMeetSummary: (reason: string) => `Couldn’t complete part of the request: ${reason}`,
+  retryKeptEarlierDraft: (reason: string) => `This try couldn’t finish, so the earlier draft is kept. ${reason}`,
+  retryUnmetRequest: (request: string) => `Not done yet: ${request.trim()}`,
   draftReadyOnArrival: 'Draft ready to keep while the final check finishes.',
   keepPatchLayer: 'Image patch',
   keepPatchEraseLayer: 'Clear replaced pixels',

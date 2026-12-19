@@ -184,6 +184,7 @@ function queryNoun(query: PartQuery): string {
   switch (query.kind) {
     case 'find': return query.noun;
     case 'mark-stroke': return 'marked area';
+    case 'overlay-strokes': return 'overlaid lettering';
     case 'auto-people': return 'people';
     case 'auto-hardware': return 'hardware';
     case 'interior-holes': return 'interior openings';
@@ -540,6 +541,9 @@ export function applyPointDisambiguation(
         }
         if (entry.query.kind === 'mark-stroke') {
           return Object.freeze({ id: entry.id, query: Object.freeze({ kind: 'mark-stroke' as const, near }) });
+        }
+        if (entry.query.kind === 'overlay-strokes') {
+          return Object.freeze({ id: entry.id, query: Object.freeze({ kind: 'overlay-strokes' as const, near }) });
         }
         return entry;
       })),

@@ -254,6 +254,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/studioLightField.ts',
   'src/tools/autoStraighten.ts',
   'src/lib/automation/generalImage/measuredVerificationGeometry.ts',
+  'src/lib/automation/generalImage/overlayStrokeMatte.ts', // overlay-strokes grounding, imported by sceneModelBuilder
 ] as const;
 // Saved Looks bind source decoding and rendering so proof from different input pixels cannot qualify an output.
 export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '66a626b1cdecd75b49d5b274a3ea5fbc340399153bf9987a536d5fdee6054f27';

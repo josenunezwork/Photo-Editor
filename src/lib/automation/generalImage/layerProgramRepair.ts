@@ -42,7 +42,7 @@ import type {
 } from './layerProgramTypes';
 import { GENERAL_IMAGE_LAYER_PROGRAM_LIMITS, parseMatteExpr, type GeneralImageLayerProgramDiffReply } from './layerProgramContract';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY } from './layerProgramCopy';
-import { normalizeMatteExpr, projectWriteScope, resolveGroundedMark } from './matteExpr';
+import { collectMatteRefs, normalizeMatteExpr, projectWriteScope, resolveGroundedMark } from './matteExpr';
 import { MARK_COLLAR_RUNG } from './markCollarRepair';
 import { settleMarkResidue } from './markResidue';
 import { measureOverlayHalo } from './overlayHalo';
@@ -1663,12 +1663,19 @@ function prepareRemovalWitnessContext(
   }
   if (!allowed.some(Boolean)) return null;
   const sigmaFlat = computePhotoPhysicsProfile(source).sigmaFlat ?? 0;
-  // Overlay lettering's measured outline ring and drop shadow are mark, not photographed detail.
-  const halo = explicitMarkRemoval ? measureOverlayHalo(source, markCore, allowed) : null;
+  // Overlay lettering's measured outline ring and drop shadow are mark, not photographed detail: for a typed mark
+  // removal and for any local Source on an overlay-strokes area. Without it the witness copied the source's outline and
+  // shadow back around each removed glyph (a pale, shadowed ghost of the caption, live on a white unit, 2026-12-18).
+  const halo = explicitMarkRemoval || targetsOverlayStrokes(program, layer.where) ? measureOverlayHalo(source, markCore, allowed) : null;
   const witnessCore = halo ? markCore.map((value, p) => value || halo.halo[p] ? 255 : 0) : markCore;
   const sourceExclusion = buildDamageSourceExclusion(source, crop, witnessCore, allowed, sigmaFlat);
   return { layer, patch, workingSource, raster, native, roi, size, shape, source, crop, allowed, markCore: witnessCore,
     inkCore: markCore, explicitMarkRemoval, sigmaFlat, sourceExclusion, reframed };
+}
+
+function targetsOverlayStrokes(program: LayerProgram, where: MatteExpr): boolean {
+  return collectMatteRefs(where).some(ref => 'part' in ref
+    && program.queries.some(entry => entry.id === ref.part && entry.query.kind === 'overlay-strokes'));
 }
 
 /** The frame can be re-applied to a repaired pre-reframe grid: no later layers, and a retained frame recipe. */

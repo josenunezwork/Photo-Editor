@@ -51,9 +51,10 @@ describe('provider-neutral admitted model contract', () => {
     // tl4-surfacestats cut "in one turn" and "(no GoalSpec or checklists)" from the plan copy to pay for the surface-facts hint.
     // q4-reframepad: the crop hint pads with the backdrop when the whole subject must stay, instead of refusing by default.
     // ag-partialdecline added PARTIAL_DECLINE_HINT to the plan copy; without it the copy is unchanged.
+    // cx-mb-textoverlay: the local-removal hint names the overlay-strokes query for lettering printed over a product.
     expect(logo.instructions).toContain(PARTIAL_DECLINE_HINT);
     expect(createHash('sha256').update(logo.instructions.slice(0, -protectGuidance.length).replace(PARTIAL_DECLINE_HINT, '')).digest('hex'))
-      .toBe('af082bbf82c803d58a407225ebac1ecb5386b35c6a2d22f54bc4da6fa38722f4');
+      .toBe('60d6e57c35d665c66c3c482ae537b9e6f47c384ad692512884ed3939294fc041');
     // tl10-defshoist: plan turns share part refs, rects and rgb under $defs; the schema accepts the same values.
     // tl10-offertrim: blend left the patch layer schema.
     // tl11-personselgate: this scene has no hasUserMask, so the person-selection query left the query menu.
@@ -64,6 +65,7 @@ describe('provider-neutral admitted model contract', () => {
     expect(withoutDeclined.length).toBe(JSON.stringify(match.schema).length - declinedSchema.length + 1);
     // ag-mirrorplan: both frame reframes gained the optional mirror and keepReadable keys, pinned in
     // layerProgramContract.mirrorPlan.test.ts; without them the schema is unchanged.
+    // cx-mb-textoverlay: the plan schema gained the overlay-strokes query variant.
     let mirrorFrames = 0;
     const withoutMirror = JSON.stringify(JSON.parse(withoutDeclined, (_key, value: unknown) => {
       if (!value || typeof value !== 'object' || !('mirror' in value) || !('keepReadable' in value)) return value;
@@ -72,7 +74,7 @@ describe('provider-neutral admitted model contract', () => {
       return frame;
     }));
     expect(mirrorFrames).toBe(2);
-    expect(createHash('sha256').update(withoutMirror).digest('hex')).toBe('d481ca06a93849505212ce2dc565a94f824f2d10a2024d82c53e9fc150cec8f1');
+    expect(createHash('sha256').update(withoutMirror).digest('hex')).toBe('94ef1ec82327721fd4c77d4a543a90f056ecdc63888deb4148be867b24a617b8');
     // repair-compression and repair-glare left the schema (no compression or glare wording), as they had already left the menu.
     // tl2-harmonizewire: adjust-tone-colour left the patch menu (adjust nodes keep it editable), -582 B.
     // tl5-vocabtraps: capability-mask left the query menu (-182 B) and corner-inset became its own logo variant (+148 B).
@@ -81,7 +83,8 @@ describe('provider-neutral admitted model contract', () => {
     // tl11-personselgate (2026-12-08): person-selection left the unmarked query menu, -177 B.
     // ag-partialdecline (2026-12-11): the plan's optional declined list, +332 B.
     // ag-mirrorplan (2026-12-11): mirror and keepReadable on the two frame reframes, +392 B each.
-    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(8654 + 332 + 2 * 392);
+    // cx-mb-textoverlay (2026-12-18): the overlay-strokes query variant, +172 B.
+    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(8654 + 332 + 2 * 392 + 172);
     expect(match.instructions).toContain('artwork to place or a look or framing to match');
     expect(match.instructions).not.toContain('Place it with a patch whose source is {asset:"logo"}');
     const preserve = prepareGeneralImageModelContract({ ...attached, goal: 'Match the attached photo. Do not replace the old logo.' }, true);

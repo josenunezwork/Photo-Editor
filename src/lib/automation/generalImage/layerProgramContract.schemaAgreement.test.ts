@@ -354,18 +354,19 @@ describe('LayerProgram shared schema definitions', () => {
 // tl11-personselgate (2026-12-08): this scene has no person's mark, so plan, plan-narrow, plan-starting, tone and shadow
 // (background) repairs leave out the person-selection query; every other turn is identical to main 88a6443f5.
 // ag-mirrorplan (2026-12-11): plan, diff and the reframe repair offer mirror and keepReadable on a frame reframe.
+// cx-mb-textoverlay (2026-12-18): plan, diff and the repairs that offer mark-stroke also offer the overlay-strokes query.
 const INLINED_SCHEMA_SHA256: Record<string, string> = {
-  'plan': '3c5484ac501b4866', 'plan strict': 'cb2d2673ed368840', 'plan no-image': '7762f87b036c51ad', 'plan no-image strict': '9e198eaf04a373bc',
-  'plan-narrow': 'df7c25952f28c827', 'plan-narrow strict': '79bd0bb3d89a7c1c', 'plan-narrow no-image': '46519c375733bfba', 'plan-narrow no-image strict': '567aadc255612dcc',
-  'plan-starting': '01fe2ec3f0e77e65', 'plan-starting strict': '17a946bcda675dd3', 'plan-starting no-image': '2c937f319221663b', 'plan-starting no-image strict': '6298a9e18eca391e',
-  'diff': 'f920981e9385aa6a', 'diff strict': 'e72239063f34d135', 'diff no-image': 'fa463a919100b434', 'diff no-image strict': 'e24a5c4037e811a1',
-  'repair:fix': 'b0329d26fc2c803a', 'repair:fix strict': 'e4a600a96cb1b782', 'repair:fix no-image': 'ea58ace91bda8069', 'repair:fix no-image strict': '5526b0c5d39dc726',
+  'plan': '94c366721794d950', 'plan strict': 'a89481eed06082bc', 'plan no-image': '0928d1fb70996003', 'plan no-image strict': '6212b8287bc5163b',
+  'plan-narrow': '66609cf585e7ea74', 'plan-narrow strict': '91303bd837f0fb66', 'plan-narrow no-image': 'e77eb59b3225b15c', 'plan-narrow no-image strict': '0055defcf5466900',
+  'plan-starting': '6bc3aa01d1dc441d', 'plan-starting strict': 'd4a6db7e6412e2e7', 'plan-starting no-image': '116559a6a09ca524', 'plan-starting no-image strict': 'df81b665c0aa6309',
+  'diff': 'b3917793fa13b836', 'diff strict': 'a46aab60973e418b', 'diff no-image': '973789e0ccbb55cb', 'diff no-image strict': 'f4d32ff968dae6e8',
+  'repair:fix': 'b2dd363944e70ab4', 'repair:fix strict': 'f935ddfa4a6efad2', 'repair:fix no-image': 'bc3943e65123e9a7', 'repair:fix no-image strict': '4bdc50eccd23976b',
   'repair:tone': '01957c95ee526048', 'repair:tone strict': '46a0927fdee57820', 'repair:tone no-image': 'f82261ec7fa37af6', 'repair:tone no-image strict': '0b782b539a72dd40',
-  'repair:logo': '59eb16b46b7010e7', 'repair:logo strict': '770320ad4c1b7476', 'repair:logo no-image': 'a6766d2c51322370', 'repair:logo no-image strict': '79f3a0073e280b16',
+  'repair:logo': 'c4be355e98ec3f5f', 'repair:logo strict': '9bf4a0683595271a', 'repair:logo no-image': '1fa40178502f91b5', 'repair:logo no-image strict': 'd5258c251f2aa76e',
   'repair:shadow': '9867839fd3a60f1e', 'repair:shadow strict': 'fec2236b2336ed6e', 'repair:shadow no-image': 'd13e9418c195e58b', 'repair:shadow no-image strict': '6c0c742a00d99e4e',
-  'repair:gen': '9373fdd8595027ed', 'repair:gen strict': '2f78a9040e9f57f4', 'repair:gen no-image': '40749acc2e98b45f', 'repair:gen no-image strict': 'c75903873d58e892',
+  'repair:gen': '2b0600dd3d7eb6ff', 'repair:gen strict': 'fad3cd3e856288f8', 'repair:gen no-image': '079ab620f8e2688c', 'repair:gen no-image strict': 'b0e3418b27e82c2f',
   'repair:geometry': '20d8aab3f6eb82d9', 'repair:geometry strict': '283956abeea088b3', 'repair:geometry no-image': '1677340f11f0ec65', 'repair:geometry no-image strict': '57284913c5cd983d',
-  'repair-findings': '03788900442f45b4', 'repair-findings strict': 'cc50a26a72b3b725', 'repair-findings no-image': 'dc53ae280bbd4767', 'repair-findings no-image strict': 'd3d1b10302e2b29f',
+  'repair-findings': '50745fd4fb07a0be', 'repair-findings strict': '5fecde9c5b401bb7', 'repair-findings no-image': 'dd36df5a3d371be7', 'repair-findings no-image strict': 'e5aff6c456b30dd5',
   'point': '33e85c97a27803fe', 'point strict': '33e85c97a27803fe', 'point no-image': '33e85c97a27803fe', 'point no-image strict': '33e85c97a27803fe',
   'review': '3b40b5c6ab0eb93c', 'review strict': 'dbb67f0d30cbb958', 'review no-image': '3b40b5c6ab0eb93c', 'review no-image strict': 'dbb67f0d30cbb958',
 };
@@ -646,4 +647,5 @@ describe('LayerProgram schema and admission agreement on reframes, adjust nodes,
 // in-place upsert order, so neither digest may move.
 // ag-mirrorplan (2026-12-11) re-pinned: the frame now offers mirror and keepReadable, which adds 379 mirrored instances and
 // changes which bounded variations are generated; the 1,159 instances both trees generate parse and admit identically.
-const MAIN_SENSIBLE_REPLIES = { sensible: 1538, parsedDigest: 'afe1b2b8607e4894', verdictDigest: '6abe2087a47ef072' };
+// cx-mb-textoverlay (2026-12-18) re-pinned: the schemas carry the new overlay-strokes query variant, 3 more sensible replies.
+const MAIN_SENSIBLE_REPLIES = { sensible: 1541, parsedDigest: '928b60bae986a5f6', verdictDigest: '1dee2497e10b52dc' };

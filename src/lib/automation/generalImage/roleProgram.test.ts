@@ -293,6 +293,7 @@ describe('generalizing kept query ids', () => {
   const samples: Readonly<Record<PartQuery['kind'], Readonly<{ query: PartQuery; lifts: boolean }>>> = {
     find: { query: { kind: 'find', noun: 'logo', count: 'one' }, lifts: true },
     'mark-stroke': { query: { kind: 'mark-stroke', near }, lifts: false },
+    'overlay-strokes': { query: { kind: 'overlay-strokes', near }, lifts: false },
     'auto-people': { query: { kind: 'auto-people' }, lifts: true },
     'auto-hardware': { query: { kind: 'auto-hardware', inside: { pick: 1 } }, lifts: true },
     'interior-holes': { query: { kind: 'interior-holes', inside: { pick: 1 } }, lifts: true },

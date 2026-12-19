@@ -10,6 +10,7 @@ import {
 } from './layerProgramContract';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import type { Attempt, Doubt } from './layerProgramTypes';
+import { isLocalProductRemovalRefusal } from './removalProductCover';
 import {
   DONOR_NO_VERIFIED_PATCH,
   DONOR_PHASE_UNVERIFIED,
@@ -147,6 +148,8 @@ function traceCode(event: FailureBriefTraceEvent): FailureBriefCode | null {
 /** Maps one host reason string to a code; null for anything the table does not know. */
 export function classifyFailureReason(reason: string | undefined): FailureBriefCode | null {
   if (reason === undefined) return null;
+  // The product-cover refusal appends the measured share after its fixed copy; the fix is a tighter matte.
+  if (isLocalProductRemovalRefusal(reason)) return 'outside-matte-drift';
   return EXACT_REASONS.get(reason) ?? null;
 }
 
