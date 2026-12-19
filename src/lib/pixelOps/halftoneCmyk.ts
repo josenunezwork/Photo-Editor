@@ -18,23 +18,32 @@ export interface HalftoneOptions {
   cellSize?: number;
 }
 
-// Standard process-colour screen angles, in radians.
-const ANGLES = {
-  c: (15 * Math.PI) / 180,
-  m: (75 * Math.PI) / 180,
-  y: (0 * Math.PI) / 180,
-  k: (45 * Math.PI) / 180,
-};
+// Precomputed (cos, sin) for the four standard process-colour screen angles (C 15°, M 75°, Y 0°, K 45°),
+// hoisted out of the per-pixel loop to avoid 192M redundant trig calls on a 24 MP photo.
+const SCREEN_C_COS = Math.cos((15 * Math.PI) / 180);
+const SCREEN_C_SIN = Math.sin((15 * Math.PI) / 180);
+const SCREEN_M_COS = Math.cos((75 * Math.PI) / 180);
+const SCREEN_M_SIN = Math.sin((75 * Math.PI) / 180);
+const SCREEN_Y_COS = Math.cos((0 * Math.PI) / 180);
+const SCREEN_Y_SIN = Math.sin((0 * Math.PI) / 180);
+const SCREEN_K_COS = Math.cos((45 * Math.PI) / 180);
+const SCREEN_K_SIN = Math.sin((45 * Math.PI) / 180);
 
 /**
  * Coverage (0..1) of one rotated halftone screen at pixel (x,y) for ink amount
  * `ink` (0..1). The dot radius is dmax·√ink (area ∝ ink); a 1px soft edge keeps it
  * from aliasing.
  */
-function screenCoverage(x: number, y: number, ink: number, angle: number, cell: number, dmax: number): number {
+function screenCoverage(
+  x: number,
+  y: number,
+  ink: number,
+  ca: number,
+  sa: number,
+  cell: number,
+  dmax: number,
+): number {
   if (ink <= 0) return 0;
-  const ca = Math.cos(angle);
-  const sa = Math.sin(angle);
   const u = x * ca + y * sa;
   const v = -x * sa + y * ca;
   const cu = (u / cell - Math.round(u / cell)) * cell;
@@ -84,10 +93,10 @@ export function halftoneCmyk(img: RgbaImage, options: HalftoneOptions = {}): Rgb
         yk = (1 - b - k) * inv;
       }
 
-      const covC = screenCoverage(x, y, c, ANGLES.c, cell, dmax);
-      const covM = screenCoverage(x, y, m, ANGLES.m, cell, dmax);
-      const covY = screenCoverage(x, y, yk, ANGLES.y, cell, dmax);
-      const covK = screenCoverage(x, y, k, ANGLES.k, cell, dmax);
+      const covC = screenCoverage(x, y, c, SCREEN_C_COS, SCREEN_C_SIN, cell, dmax);
+      const covM = screenCoverage(x, y, m, SCREEN_M_COS, SCREEN_M_SIN, cell, dmax);
+      const covY = screenCoverage(x, y, yk, SCREEN_Y_COS, SCREEN_Y_SIN, cell, dmax);
+      const covK = screenCoverage(x, y, k, SCREEN_K_COS, SCREEN_K_SIN, cell, dmax);
 
       // Subtractive composite onto white paper.
       let or = (1 - covC) * (1 - covK);

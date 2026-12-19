@@ -233,6 +233,9 @@ export const LOCAL_BAND_FILTERS: Readonly<Record<string, LocalBandFilterSpec>> =
   medianDenoise: {
     halo: (params) => Math.max(1, Math.floor(finiteNumberParam(params, 'radius', 1))),
   },
+  generateNormalMap: {
+    halo: () => 1,
+  },
 });
 
 /** Pool size: `min(8, hardwareConcurrency - 2)`, clamped to at least 1. */
@@ -882,28 +885,28 @@ export class WholeLayerFilterWorkerHost {
         stageCoverage: SelectionEditCoverage | null,
         onComplete: (filtered: Uint8ClampedArray) => void,
       ): void => {
-        const allBands = planFilterBands(height, plan.bandCount, plan.halo);
-        const activeEntries: {
+        type PlannedBandEntry = {
           readonly band: RowBandSlice;
           readonly bandCoverage: WholeLayerFilterWorkerCoverage | null;
-        }[] = [];
-        for (const band of allBands) {
-          if (!stageCoverage) {
-            activeEntries.push({ band, bandCoverage: null });
-          } else {
-            const bandCov = sliceCoverageForBand(stageCoverage, band.rowStart, band.rowCount);
-            if (bandCov) activeEntries.push({ band, bandCoverage: bandCov });
+        };
+        const collectBandEntries = (bandCount: number): PlannedBandEntry[] => {
+          const entries: PlannedBandEntry[] = [];
+          for (const band of planFilterBands(height, bandCount, plan.halo)) {
+            if (!stageCoverage) {
+              entries.push({ band, bandCoverage: null });
+            } else {
+              const bandCov = sliceCoverageForBand(stageCoverage, band.rowStart, band.rowCount);
+              if (bandCov) entries.push({ band, bandCoverage: bandCov });
+            }
           }
-        }
+          return entries;
+        };
+        const activeEntries = collectBandEntries(plan.bandCount);
         // When `workers` has fewer threads than planned bands (e.g. a capped pool), re-plan directly
         // against `workers.length` so every active entry gets its own worker.
         const plannedEntries = activeEntries.length <= workers.length
           ? activeEntries
-          : planFilterBands(height, workers.length, plan.halo).flatMap((band) => {
-              if (!stageCoverage) return [{ band, bandCoverage: null }];
-              const bandCov = sliceCoverageForBand(stageCoverage, band.rowStart, band.rowCount);
-              return bandCov ? [{ band, bandCoverage: bandCov }] : [];
-            });
+          : collectBandEntries(workers.length);
 
         // Pre-slice every band BEFORE posting so reusing `source` as `destination` on selection-clipped
         // non-resampled runs can never race with a reply writing back into `source`.
