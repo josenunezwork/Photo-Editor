@@ -210,6 +210,7 @@ export const ASK_SET_REVIEW_COPY = {
     return parts.join(' ');
   },
   replyNoAdjustments: 'That request made no changes to the drafts.',
+  replyEngineSetAdjustUnavailable: 'These photos are queued for the image engine. Skip or include photos here, or open one photo to adjust it.',
   replyAreaOnOnePhoto: 'Open a photo and mark an area to edit just that part. Your set drafts are still ready.',
   replyKeepUnavailable: 'Choose the ready drafts to keep in the set review.',
   replyNewSetPreparing: 'The new set is being prepared. Send that again once it shows.',

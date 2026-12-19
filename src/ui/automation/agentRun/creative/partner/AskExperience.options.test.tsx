@@ -7,6 +7,7 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { ASK_COPY } from './askCopy';
 import { ASK_OFFER_COPY } from './askOfferCopy';
+import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import { resetAskAreaState } from './area/askAreaState';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
@@ -96,4 +97,18 @@ it('without the engine’s door, Engine… opens the engine’s status as its ow
   fireEvent.click(within(menu).getByRole('button', { name: ASK_OFFER_COPY.engine }));
   expect(menu.textContent).not.toContain('npm run engine');
   expect(document.querySelector('[data-ask-engine-door]')!.textContent).toContain('npm run engine');
+});
+
+it('Start Fresh in More Options calls onStartFresh, shows the project note with no open photo, and focuses the composer', () => {
+  useEditorStore.setState({ experienceMode: 'essentials' });
+  const base = creativeAssignmentViewFixtureV1({ source: null, sourceStatus: 'unavailable', inputContext: null, brief: null });
+  const onStartFresh = vi.fn();
+  render(<AskExperience {...props({ view: base, onStartFresh, canAdmitProjectSet: true })} />);
+  const menu = openMenu();
+  const row = within(menu).getByRole('button', { name: ASK_PROJECT_COPY.startFreshRow });
+  expect(row.getAttribute('title')).toBe(ASK_PROJECT_COPY.startFreshRowNote);
+  fireEvent.click(row);
+  expect(onStartFresh).toHaveBeenCalledTimes(1);
+  expect(document.querySelector<HTMLDetailsElement>('details[data-ask-header-options]')?.open).toBe(false);
+  expect(document.activeElement).toBe(document.querySelector('[data-ask-composer="true"]'));
 });

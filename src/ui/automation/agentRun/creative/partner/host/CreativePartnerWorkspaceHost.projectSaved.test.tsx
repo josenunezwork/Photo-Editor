@@ -127,7 +127,7 @@ it('clears the project save warning when a later set request in the project thre
   await waitFor(() => expect(localStorage.getItem(key)).toContain('make these consistent'));
   expect(localStorage.getItem(key)).toContain('export everything for my shop');
   expect(screen.queryByText(ASK_PROJECT_COPY.storageFailed)).toBeNull();
-  expect(screen.getByText(ASK_PROJECT_COPY.local)).toBeTruthy();
+  expect(screen.queryByText(ASK_PROJECT_COPY.local)).toBeNull();
 });
 
 it('shows the project save warning when a set request in the project thread fails to save', async () => {

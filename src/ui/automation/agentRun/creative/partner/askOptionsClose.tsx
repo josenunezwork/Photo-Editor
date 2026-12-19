@@ -19,12 +19,12 @@ export function useCloseAskOptions(): () => void {
 }
 
 /** An option that always starts what it names: it closes More Options, then acts. */
-export function AskOptionAction({ onAction, children, tone = 'default', glyph, live = false }: Readonly<{ onAction: () => void; children: ReactNode;
+export function AskOptionAction({ onAction, children, tone = 'default', glyph, live = false, title }: Readonly<{ onAction: () => void; children: ReactNode;
   /** `stop` gives the row the stop shape; it is red only while `live` (a run in flight), never for a settled Stop. */ tone?: 'default' | 'stop';
-  /** A 14 px drawing from `askOptionGlyphs`; Stop brings its own. */ glyph?: ReactNode; live?: boolean }>) {
+  /** A 14 px drawing from `askOptionGlyphs`; Stop brings its own. */ glyph?: ReactNode; live?: boolean; title?: string }>) {
   const closeOptions = useCloseAskOptions();
   const lead = glyph ?? (tone === 'stop' ? <AskStopGlyph /> : null);
-  return <button type="button" data-ask-option-tone={tone === 'stop' ? 'stop' : undefined}
+  return <button type="button" data-ask-option-tone={tone === 'stop' ? 'stop' : undefined} title={title}
     className={tone === 'stop' && live ? `${ASK_MENU_ROW_CLASS} !text-ai-error-raised` : ASK_MENU_ROW_CLASS} onClick={() => { closeOptions(); onAction(); }}>
     {lead ? <span data-ask-option-lead="true" className="mr-2 inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-secondary">{lead}</span> : null}
     <span className="min-w-0">{children}</span></button>;

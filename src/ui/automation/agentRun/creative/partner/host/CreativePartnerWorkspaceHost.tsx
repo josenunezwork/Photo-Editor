@@ -29,7 +29,7 @@ import { readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
-import { ASK_PROJECT_COPY } from './askProjectCopy';
+import { ASK_PROJECT_COPY, askProjectSaveLine } from './askProjectCopy';
 import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
@@ -339,6 +339,9 @@ interface AskProjectWorkspaceBinding {
    * under the project's pinned row; the project still lends it the brief, export routing, triage and its kept fixes.
    */
   readonly thread: ReturnType<typeof useAskProjectConversation> | null;
+  /** Clears the project thread and any open export plan; only set while the project thread is visible. */
+  readonly clearThread: (() => void) | null;
+  readonly hasExportPlan: boolean;
   /** Writes one kept-fix line into the project thread for a Keep on one of its photos. */
   readonly recordKeptFix: (fix: Readonly<{ id: string; photoId: string; request: string }>) => void;
   readonly controls: ReactNode;
@@ -420,10 +423,10 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     useEditorStore.getState().setHubOpen(true);
   };
   const rules = mapProjectBriefRules(project?.brief);
-  const projectControls = project && (projectThreadVisible || project.brief || pinnedRow) ? <div className="mb-3 grid gap-2" data-ask-project={project.id}>
+  const projectSaveLine = projectThreadVisible ? askProjectSaveLine(storageFailed) : null;
+  const projectControls = project && (projectSaveLine || project.brief || pinnedRow) ? <div className="mb-3 grid gap-2" data-ask-project={project.id}>
     <AskProjectPinnedRow row={pinnedRow} onReturnToProject={returnToProject} />
-    {projectThreadVisible ? <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-secondary"><span>{storageFailed ? ASK_PROJECT_COPY.storageFailed : ASK_PROJECT_COPY.local}</span>
-      <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { projectConversation.clear(); setExportPlan(null); }}>{ASK_PROJECT_COPY.startFresh}</button></div> : null}
+    {projectSaveLine ? <p className="text-[11px] text-secondary">{projectSaveLine}</p> : null}
     {project.brief ? <div className="grid gap-1 text-[11px] text-secondary" data-ask-project-brief="true"><span className="inline-flex h-6 w-fit items-center rounded-full bg-control-fill px-2.5 text-[12px] font-medium text-secondary">{ASK_PROJECT_COPY.following}</span>
       {rules.protectLabelColours ? <p>{ASK_PROJECT_COPY.labels}</p> : null}
       {rules.protectWhiteBackground ? <p>{ASK_PROJECT_COPY.white}</p> : null}
@@ -431,7 +434,9 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     </div> : null}
 
   </div> : null;
-  const projectWorkspace: AskProjectWorkspaceBinding | null = project ? { thread: projectThreadVisible ? projectConversation : null, controls: projectControls,
+  const projectWorkspace: AskProjectWorkspaceBinding | null = project ? { thread: projectThreadVisible ? projectConversation : null,
+    clearThread: projectThreadVisible ? () => { projectConversation.clear(); setExportPlan(null); } : null,
+    hasExportPlan: exportPlan !== null, controls: projectControls,
     recordKeptFix: fix => { projectConversation.update(lines => withAskProjectKeptFix(lines, fix)); },
     requestExport: requestProjectExport, photoId: documentId ? getProjectDocumentLink(documentId)?.refId ?? null : null } : null;
   const [kept, setKept] = useState<Readonly<{ look: KeptAskLook | null; receipt: Document | null }>>({ look: null, receipt: null });
@@ -2275,13 +2280,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           return { code: 'accepted' as const };
         }
         void askSet.handleFollowUp(input.text, () => recordSetSubmission(input.text)).then(handled => {
-          if (handled) return;
+          if (handled || !mounted.current) return;
           const fallbackCompiled = explicitCompiled ?? readAskSetRequest(input.text, {
             hasOpenDocument: false,
             availableSetCount: Math.max(1, effectiveSetCount),
           });
           if (fallbackCompiled) {
             void askSet.startSetDraft(fallbackCompiled, recordSetSubmission(input.text));
+          } else {
+            recordSetSubmission(input.text)(ASK_SET_REVIEW_COPY.replySetNotUnderstood, false);
           }
         });
         return { code: 'accepted' as const };
@@ -2813,6 +2820,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!command?.enabled) throw new Error('Export is not available.');
     return command.run();
   };
+  // Start Fresh clears exactly what the old top-of-thread button cleared: the stored project thread and its export plan.
+  const startFreshProjectThread = projectWorkspace?.clearThread && projectWorkspace.thread
+    && (projectWorkspace.thread.messages.length > 0 || projectWorkspace.hasExportPlan)
+    ? projectWorkspace.clearThread
+    : undefined;
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true"
     onFocusCapture={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')
       && !event.target.hasAttribute('data-workspace-opening-focus')) setInteractedPhoto(currentDocumentId); }}
@@ -2880,6 +2892,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         engineDoorOpenRequest={engineDoorOpenRequest}
         onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen && !engineNeedsReconnect && connection.phase === 'connected' ? text => openEngine(text) : undefined}
         onKeep={async review => { await keepPhotoDraft(review); }}
+        onStartFresh={startFreshProjectThread}
         onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision ? askSetLook.open : undefined}
         onApplyLookFromOptions={setLook ? askSetLook.open : undefined}
         photo={photoPorts}
