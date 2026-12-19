@@ -325,4 +325,95 @@ describe('Notification Center drawer surface', () => {
     await user.tab({ shift: true });
     await waitFor(() => expect(screen.getAllByRole('tooltip').length).toBeGreaterThan(0));
   });
+
+  it('opens the recent notifications panel to expanded details from a live toast Details button', async () => {
+    const user = userEvent.setup();
+    const other: EditorNotification = {
+      id: 1,
+      ...operationNotificationPolicy(null, 'info'),
+      createdAt: Date.now() - 1000,
+      message: 'Earlier notice.',
+      tone: 'info',
+      details: [{ layerName: 'Background', message: 'Earlier detail' }],
+    };
+    const withDetails: EditorNotification = {
+      id: 2,
+      ...operationNotificationPolicy(null, 'error'),
+      createdAt: Date.now(),
+      message: 'Opened poster.psd with warnings.',
+      tone: 'error',
+      details: [
+        { layerName: 'Title', message: 'Smart object kept as pixels.' },
+        { layerName: 'Shadow', message: 'Unsupported effect skipped.' },
+      ],
+    };
+    render(
+      <TooltipProvider>
+        <NotificationCenter
+          active={[withDetails]}
+          history={[other, withDetails]}
+          onClearHistory={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+
+    const detailsButton = screen.getByRole('button', {
+      name: NOTIFICATION_CENTER_COPY.showDetailsLabel(2),
+    });
+    expect(detailsButton.textContent).toBe(NOTIFICATION_CENTER_COPY.details);
+    await user.click(detailsButton);
+
+    const panel = screen.getByRole('region', { name: 'Recent notifications' });
+    const targetDetails = panel.querySelector<HTMLDetailsElement>('[data-notification-details="2"] details');
+    const otherDetails = panel.querySelector<HTMLDetailsElement>('[data-notification-details="1"] details');
+    expect(targetDetails?.open).toBe(true);
+    expect(otherDetails?.open).toBe(false);
+    expect(document.activeElement).toBe(targetDetails?.querySelector('summary'));
+    expect(within(panel).getByText('Smart object kept as pixels.', { exact: false })).toBeTruthy();
+    expect(within(panel).getByText('Unsupported effect skipped.', { exact: false })).toBeTruthy();
+  });
+
+  it('omits the live toast Details button when history is hidden or the notice has no details', () => {
+    const withDetails: EditorNotification = {
+      id: 1,
+      ...operationNotificationPolicy(null, 'error'),
+      createdAt: Date.now(),
+      message: 'Opened poster.psd with warnings.',
+      tone: 'error',
+      details: [{ layerName: 'Title', message: 'Smart object kept as pixels.' }],
+    };
+    const withoutDetails: EditorNotification = {
+      id: 2,
+      ...operationNotificationPolicy(null, 'info'),
+      createdAt: Date.now(),
+      message: 'Saved copy.',
+      tone: 'info',
+    };
+    const view = render(
+      <TooltipProvider>
+        <NotificationCenter
+          active={[withDetails, withoutDetails]}
+          history={[withDetails, withoutDetails]}
+          historyVisible={false}
+          onClearHistory={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    expect(screen.queryByRole('button', { name: NOTIFICATION_CENTER_COPY.showDetailsLabel(1) })).toBeNull();
+
+    view.rerender(
+      <TooltipProvider>
+        <NotificationCenter
+          active={[withoutDetails]}
+          history={[withoutDetails]}
+          historyVisible
+          onClearHistory={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    expect(screen.queryByRole('button', { name: /Show .* detail/u })).toBeNull();
+  });
 });

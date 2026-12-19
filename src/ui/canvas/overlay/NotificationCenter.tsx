@@ -176,6 +176,8 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   const [open, setOpen] = useState(false);
   const [tipsArmed, setTipsArmed] = useState(false);
   const [diagnosticExportNotice, setDiagnosticExportNotice] = useState({ generation: 0, message: '' });
+  const [detailsRequest, setDetailsRequest] = useState(0);
+  const detailsFocusRef = useRef<number | null>(null);
   const panelId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -212,11 +214,18 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
     (nextToast ?? document.getElementById('canvas-workspace'))?.focus();
   }, [shownKey]);
   const closePanel = useCallback((restoreFocus = true) => {
+    detailsFocusRef.current = null;
     setOpen(false);
     if (restoreFocus) {
       window.requestAnimationFrame(() => triggerRef.current?.focus());
     }
   }, []);
+  const showDetails = useCallback((id: number) => {
+    if (!historyVisible || !history.some((item) => item.id === id)) return;
+    detailsFocusRef.current = id;
+    setOpen(true);
+    setDetailsRequest((current) => current + 1);
+  }, [history, historyVisible]);
   const exportDiagnosticDetails = async () => {
     const outcome = await exportDiagnostics().catch((): DiagnosticExportOutcome => 'unavailable');
     const message =
@@ -240,7 +249,9 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
 
     // The panel precedes its trigger in DOM order. Enter it when opened so
     // forward Tab reaches the history's actions, including recovery actions.
-    panelRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    if (detailsFocusRef.current === null) {
+      panelRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    }
 
     const ownsHistoryFocus = (target: EventTarget | null) => target instanceof Node
       && (panelRef.current?.contains(target) === true || triggerRef.current?.contains(target) === true);
@@ -269,6 +280,21 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
     };
   }, [closePanel, historyVisible, open]);
 
+  useEffect(() => {
+    if (!open || detailsFocusRef.current === null) return;
+    const id = detailsFocusRef.current;
+    detailsFocusRef.current = null;
+    const details = panelRef.current?.querySelector<HTMLDetailsElement>(
+      `[data-notification-details="${id.toString()}"] details`,
+    );
+    if (details) {
+      details.open = true;
+      details.querySelector<HTMLElement>('summary')?.focus();
+    } else {
+      panelRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    }
+  }, [open, detailsRequest]);
+
   return (
     <>
       {live.shown.length > 0 ? (
@@ -294,7 +320,11 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
           >
             {live.shown.map((notification) => (
               <div aria-live={notification.tone === 'error' ? 'assertive' : 'polite'} className="min-w-0 max-w-[min(100%,29rem)]" key={notification.id} role={notification.tone === 'error' ? 'alert' : 'status'}>
-                <NotificationToast notification={notification} onDismiss={onDismiss} />
+                <NotificationToast
+                  notification={notification}
+                  onDismiss={onDismiss}
+                  onShowDetails={historyVisible && notification.details?.length && history.some((item) => item.id === notification.id) ? showDetails : undefined}
+                />
               </div>
             ))}
           </div>
@@ -355,7 +385,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                     <div className="min-w-0 flex-1">
                       <div className="break-words text-[12px] leading-4 text-primary">{notification.message}</div>
                       {notification.details?.length ? (
-                        <div className="mt-1">
+                        <div className="mt-1" data-notification-details={notification.id}>
                           <DialogDetails summary={NOTIFICATION_CENTER_COPY.details}>
                             <ul className="space-y-1 text-[12px] leading-4">
                               {notification.details.map((detail, index) => (
@@ -408,12 +438,31 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   );
 }
 
-function NotificationToast({ notification, onDismiss }: { notification: EditorNotification; onDismiss: (id: number) => void }) {
+function NotificationToast({
+  notification,
+  onDismiss,
+  onShowDetails,
+}: {
+  notification: EditorNotification;
+  onDismiss: (id: number) => void;
+  onShowDetails?: (id: number) => void;
+}) {
+  const detailCount = notification.details?.length ?? 0;
   return (
     <div className={TOAST_CARD_CLASS + ' ' + TOAST_TONE_CLASS[notification.tone]}>
       {toneIcon(notification.tone)}
       <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{notification.message}</span>
       {notification.count !== undefined && notification.count > 1 ? <span className="numeric shrink-0 text-[11px]"><span aria-hidden="true">×{notification.count}</span><span className="sr-only">{NOTIFICATION_CENTER_COPY.repeated(notification.count)}</span></span> : null}
+      {detailCount > 0 && onShowDetails ? (
+        <button
+          aria-label={NOTIFICATION_CENTER_COPY.showDetailsLabel(detailCount)}
+          className="btn btn-quiet focus-ring mo-press pointer-events-auto min-h-8 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+          onClick={() => onShowDetails(notification.id)}
+          type="button"
+        >
+          {NOTIFICATION_CENTER_COPY.details}
+        </button>
+      ) : null}
       {notification.action ? (
         <button
           className="btn btn-quiet focus-ring mo-press pointer-events-auto min-h-8 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
