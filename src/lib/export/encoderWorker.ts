@@ -6,6 +6,7 @@ export type EncoderRequest = {
   pixels?: PixelBuffer;
   blob?: Blob;
   options: EncodeOptions;
+  exactPng?: boolean;
   previewMaxEdge?: number;
   sample?: import('./previewEstimate').ExportPreviewSample;
   deep?: { pixels: PixelBuffer16; options: DeepEncodeOptions };
@@ -26,6 +27,45 @@ export function exportEncodePool(): ExportEncodePool {
 
 export function encodeInWorker(pixels: PixelBuffer, options: EncodeOptions, transfer = false): Promise<Blob> {
   return send({ pixels, options }, transfer ? [pixels.data.buffer as ArrayBuffer] : []);
+}
+
+/**
+ * Encodes exact straight-alpha RGBA8 PNG bytes (`encodeRgba8Png`) off the main thread via the
+ * bounded export worker pool, falling back inline when `Worker` is unavailable (e.g. Node tests).
+ * Caller buffers are never transferred so shared/retained readbacks stay intact.
+ */
+export async function encodeExactPngInWorker(pixels: PixelBuffer): Promise<Uint8Array> {
+  if (typeof Worker === 'undefined') {
+    const { encodeRgba8Png } = await import('./pngWriter');
+    return encodeRgba8Png(pixels);
+  }
+  const blob = await send({ pixels, options: { format: 'png' }, exactPng: true });
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+/**
+ * Encodes a batch of exact straight-alpha RGBA8 PNGs in parallel through the bounded export pool
+ * (respecting pool concurrency and byte budget), canceling sibling jobs if any encode fails.
+ */
+export async function encodeExactPngsInWorker(items: readonly PixelBuffer[]): Promise<Uint8Array[]> {
+  if (items.length === 0) return [];
+  if (typeof Worker === 'undefined') {
+    const { encodeRgba8Png } = await import('./pngWriter');
+    return items.map((pixels) => encodeRgba8Png(pixels));
+  }
+  if (items.length === 1) return [await encodeExactPngInWorker(items[0]!)];
+  const controller = new AbortController();
+  try {
+    return await Promise.all(
+      items.map(async (pixels) => {
+        const blob = await encodeCancelableRequest({ pixels, options: { format: 'png' }, exactPng: true }, controller.signal);
+        return new Uint8Array(await blob.arrayBuffer());
+      }),
+    );
+  } catch (error) {
+    controller.abort();
+    throw error;
+  }
 }
 
 export function encodeDeepInWorker(pixels: PixelBuffer16, options: DeepEncodeOptions, signal?: AbortSignal): Promise<Blob> {
