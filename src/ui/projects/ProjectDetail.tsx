@@ -1586,7 +1586,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }
   };
 
-  const handleOpenDocument = async (ref: LibraryDocumentRef, requestedProject = project, keepHubOpen = false): Promise<boolean> => {
+  /** `onReported` hears when this open told the person why it failed (a toast or the page's open status). */
+  const handleOpenDocument = async (ref: LibraryDocumentRef, requestedProject = project, keepHubOpen = false, onReported?: () => void): Promise<boolean> => {
     if (!actions || documentWorkRef.current || ref.source.kind === 'placeholder') {
       return false;
     }
@@ -1608,6 +1609,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         if (documentOpenWorkflow.report(attempt, 'refused', PROJECT_DETAIL_COPY.openTabLimit)) {
           actions.showToast(PROJECT_DETAIL_COPY.openTabLimit, 'error');
         }
+        onReported?.();
         return false;
       }
       const guarded = await openProjectPhotoWithGuard({
@@ -1649,6 +1651,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           if (currentView && guarded.failureReported !== true) {
             actions.showToast(guarded.reason, 'error');
           }
+          if (currentView || guarded.failureReported === true) onReported?.();
         } else {
           documentOpenWorkflow.report(attempt, 'not-opened');
         }
@@ -1659,7 +1662,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (!keepHubOpen) documentOpenWorkflow.opened(attempt);
     } catch {
       const message = PROJECT_DETAIL_COPY.openDocumentFailed;
-      if (documentOpenWorkflow.report(attempt, 'refused', message)) actions.showToast(message, 'error');
+      if (documentOpenWorkflow.report(attempt, 'refused', message)) { actions.showToast(message, 'error'); onReported?.(); }
     } finally {
       if (!didOpen && hadTransitionFrame) {
         setHubOpenTransitionFrame(null);
@@ -2488,9 +2491,17 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Ask beside this page sends an engine request's photo here to open, as a double-click on its tile does.
   const openForAskEngine = useRef(handleOpenDocument);
   openForAskEngine.current = handleOpenDocument;
-  useEffect(() => __AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? registerHubAskPhotoOpener(project.id, refId => {
-    const ref = useLibraryStore.getState().projects.find(entry => entry.id === project.id)?.documents.find(doc => doc.id === refId);
-    return ref ? openForAskEngine.current(ref) : Promise.resolve(false);
+  const toastForAskEngine = useRef(actions?.showToast);
+  toastForAskEngine.current = actions?.showToast;
+  useEffect(() => __AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? registerHubAskPhotoOpener(project.id, {
+    open: async refId => {
+      const ref = useLibraryStore.getState().projects.find(entry => entry.id === project.id)?.documents.find(doc => doc.id === refId);
+      if (!ref || ref.source.kind === 'placeholder') return 'gone';
+      let reported = false;
+      const opened = await openForAskEngine.current(ref, undefined, false, () => { reported = true; });
+      return opened ? 'opened' : reported ? 'reported' : 'failed';
+    },
+    say: message => { toastForAskEngine.current?.(message, 'error'); },
   }) : undefined, [project.id]);
   const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
   // Show Files beside the last export: the record's files with each photo's name now.

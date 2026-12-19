@@ -2518,7 +2518,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    */
   const handOffToEngine = (handOff: EngineHandOff, how: EngineHandOffSource, ownsReply = false) => {
     const onDevice = handOff.sink === 'review' && (handOff.localUpscale === true || handOff.localFrameCapture !== undefined);
-    if (projectScopeId && handOff.sink !== 'setup' && !onDevice && openHubAskPhotoForEngine(projectScopeId, handOff.goal)) return;
+    if (how === 'person' && projectScopeId && handOff.sink !== 'setup' && !onDevice && openHubAskPhotoForEngine(projectScopeId, handOff.goal)) return;
     if (how === 'automatic' && !onDevice && engineFailFastGuard.isPaused()) {
       heldHandOffIds.current += 1;
       const held = { id: heldHandOffIds.current, handOff, ownsReply };

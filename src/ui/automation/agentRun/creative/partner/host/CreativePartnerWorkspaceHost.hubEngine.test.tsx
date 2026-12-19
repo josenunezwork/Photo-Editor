@@ -7,6 +7,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort, type GeneralImageW
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { registerHubAskPhotoOpener } from '@/lib/shell/askEntryRouting';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -141,23 +142,31 @@ afterEach(() => {
 });
 
 /** The project page's opener, as `ProjectDetail` registers it: the photo opens in an editor tab and the page closes. */
-function registerPage() {
+function registerPage(result: 'opened' | 'reported' | 'failed' | 'gone' = 'opened') {
   const opened: string[] = [];
+  const said: string[] = [];
   const photo = createBlankDocument(400, 300, 'Held 2');
-  releaseOpener = registerHubAskPhotoOpener(project.id, async refId => {
-    opened.push(refId);
-    useEditorStore.setState({ document: photo, hubOpen: false });
-    return true;
+  releaseOpener = registerHubAskPhotoOpener(project.id, {
+    open: async refId => {
+      opened.push(refId);
+      if (result === 'opened') useEditorStore.setState({ document: photo, hubOpen: false });
+      return result;
+    },
+    say: message => { said.push(message); },
   });
-  return { opened, photo };
+  return { opened, said, photo };
+}
+
+async function send(text: string) {
+  render(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  fireEvent.change(composer, { target: { value: text } });
+  // Its label says where Send goes, and that follows whether an earlier test left the engine connected.
+  fireEvent.click(screen.getByRole('button', { name: name => name === ASK_COPY.submit || name === ASK_COPY.submitEngine }));
 }
 
 async function askForTheEngine() {
-  render(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
-  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-  fireEvent.change(composer, { target: { value: words } });
-  // Its label says where Send goes, and that follows whether an earlier test left the engine connected.
-  fireEvent.click(screen.getByRole('button', { name: name => name === ASK_COPY.submit || name === ASK_COPY.submitEngine }));
+  await send(words);
   fireEvent.click(await screen.findByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton }));
 }
 
@@ -192,4 +201,28 @@ it('keeps the request words for the send card on the opened photo', async () => 
   expect(useEditorStore.getState().document).toBe(photo);
   expect(card.textContent).toContain(words);
   expect(useAskWorkspaceDraftStore.getState().pending).toBeNull();
+});
+
+it('stays beside the page and says why when the photo cannot be opened', async () => {
+  const { opened, said } = registerPage('failed');
+  await askForTheEngine();
+  await waitFor(() => expect(said).toEqual([ASK_ENTRY_COPY.engineOpenFailed]));
+  expect(opened).toEqual(['held-2']);
+  expect(screen.queryByRole('region', { name: CARD.region })).toBeNull();
+  expect(screen.queryAllByText(GENERAL_IMAGE_COPY.noSource)).toHaveLength(0);
+  expect(useAgentWorkspaceStore.getState().hubAskProjectId).toBe(project.id);
+});
+
+// No request typed beside the page was found to reach an automatic hand-off (the set route answers them first); these
+// pin that none of them opens a photo, and the host's `how === 'person'` condition keeps any that do on their old path.
+it.each([
+  ['Put it on a beach'], ['make it look like a watercolor painting'], ['add a soft shadow under the product'],
+  ['Remove the background and put it on marble'],
+])('never opens a photo by itself for a hand-off no click made (%s)', async text => {
+  const { opened } = registerPage();
+  await send(text);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(opened).toEqual([]);
+  expect(useEditorStore.getState().document).toBeNull();
+  expect(useAgentWorkspaceStore.getState().hubAskProjectId).toBe(project.id);
 });

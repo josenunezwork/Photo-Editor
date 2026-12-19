@@ -63,4 +63,16 @@ describe('recipient-specific Ask drafts', () => {
     expect(consumeAskWorkspaceDraft(pending.sequence)).toBe('replace the background');
     expect(useAskWorkspaceDraftStore.getState().pending).toBeNull();
   });
+
+  it('lets a later request replace engine words no Ask took, and never the other way round', () => {
+    expect(publishAskWorkspaceDraft('replace the background', 'engine', 'photo-1')).toBe('published');
+    expect(publishAskWorkspaceDraft('cooler')).toBe('published');
+    expect(useAskWorkspaceDraftStore.getState().pending).toMatchObject({ text: 'cooler', intent: 'draft' });
+    expect(publishAskWorkspaceDraft('add a beach', 'engine', 'photo-2')).toBe('pending');
+    expect(useAskWorkspaceDraftStore.getState().pending?.text).toBe('cooler');
+    useAskWorkspaceDraftStore.setState({ pending: null });
+    publishAskWorkspaceDraft('first engine words', 'engine', 'photo-1');
+    expect(publishAskWorkspaceDraft('newer engine words', 'engine', 'photo-2')).toBe('published');
+    expect(useAskWorkspaceDraftStore.getState().pending).toMatchObject({ text: 'newer engine words', documentId: 'photo-2' });
+  });
 });

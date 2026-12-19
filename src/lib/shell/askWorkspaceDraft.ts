@@ -14,7 +14,7 @@ export type AskWorkspaceDraftIntent = 'draft' | 'send' | 'engine';
  * `engine` is published only by `openHubAskPhotoForEngine` (askEntryRouting.ts), after Ask seated beside a project
  * opened the photo an engine request was for: the photo's Ask opens the engine's review with these words, so the
  * person still presses the card's Send. It names that photo, and any other photo drops it. It goes to the engine's
- * card, not the box, so the box being in use does not refuse it.
+ * card, not the box, so the box being in use does not refuse it, and any later request replaces it if no Ask took it.
  */
 export interface AskWorkspaceDraftPending {
   readonly text: string;
@@ -41,7 +41,8 @@ export const useAskWorkspaceDraftStore = create<AskWorkspaceDraftStore>((set, ge
     if (trimmed.length > ASK_WORKSPACE_DRAFT_CHAR_CAP) return 'too-long';
     const current = get();
     if (current.composerOccupied && intent !== 'engine') return 'occupied';
-    if (current.pending) return 'pending';
+    // Engine words no photo's Ask took (it never opened) never block what comes after: the newest request wins.
+    if (current.pending && current.pending.intent !== 'engine') return 'pending';
     set({ pending: Object.freeze({ text: trimmed, sequence: current.nextSequence, intent, ...(documentId ? { documentId } : {}) }),
       nextSequence: current.nextSequence + 1 });
     return 'published';
