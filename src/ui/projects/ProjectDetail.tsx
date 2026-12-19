@@ -243,7 +243,7 @@ import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from '.
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { openProjectPhotoWithGuard } from './openProjectPhotoGuard';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
-import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY, projectLedgerSavedSummary, projectSavedResult, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
+import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY, linkedReadFailureMessage, projectLedgerSavedSummary, projectSavedResult, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
 import {
   editProjectNotesDraft,
   flushProjectNotesDraft,
@@ -1628,6 +1628,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }
     setWorking(true);
     let didOpen = false;
+    let attemptedSourceKind: LibraryDocumentRef['source']['kind'] = ref.source.kind;
     try {
       if (!actions.canAddDocumentTab) {
         if (documentOpenWorkflow.report(attempt, 'refused', PROJECT_DETAIL_COPY.openTabLimit)) {
@@ -1641,6 +1642,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         ref,
         closeTab: actions.closeDocumentTab,
         openRef: async activeRef => {
+          attemptedSourceKind = activeRef.source.kind;
           if (activeRef.source.kind === 'snapshot') {
             const opened = await actions.openLibrarySnapshotInTab(activeRef.source.tileDocumentId, activeRef.title, { preserveHubOnOpen: true });
             if (!opened.opened) {
@@ -1684,8 +1686,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       didOpen = true;
       void touchProjectOpened(requestedProject.id, guarded.ref.id);
       if (!keepHubOpen) documentOpenWorkflow.opened(attempt);
-    } catch {
-      const message = PROJECT_DETAIL_COPY.openDocumentFailed;
+    } catch (error) {
+      const message = linkedReadFailureMessage(error, attemptedSourceKind) ?? PROJECT_DETAIL_COPY.openDocumentFailed;
       if (documentOpenWorkflow.report(attempt, 'refused', message)) { actions.showToast(message, 'error'); onReported?.(); }
     } finally {
       if (!didOpen && hadTransitionFrame) {

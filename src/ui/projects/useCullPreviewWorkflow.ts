@@ -12,6 +12,7 @@ import {
   CULL_PREVIEW_PERMISSION_DENIED,
   CULL_PREVIEW_UNAVAILABLE,
 } from './cullPreviewCopy';
+import { linkedReadFailureMessage } from './projectDetailCopy';
 
 export const CULL_DISPLAY_MAX_EDGE = 1600;
 
@@ -119,8 +120,9 @@ export function useCullPreviewWorkflow(
       },
       (error: unknown) => {
         if (!owns(owner, attempt)) return;
-        const message = owner.document.source.kind === 'snapshot' ? CULL_PREVIEW_UNAVAILABLE
-          : error instanceof Error && error.message === CULL_PREVIEW_PERMISSION_DENIED ? CULL_PREVIEW_PERMISSION_DENIED : CULL_PREVIEW_LOAD_FAILED;
+        const message = owner.document.source.kind === 'snapshot'
+          ? CULL_PREVIEW_UNAVAILABLE
+          : linkedReadFailureMessage(error, owner.document.source.kind, CULL_PREVIEW_PERMISSION_DENIED) ?? CULL_PREVIEW_LOAD_FAILED;
         setState((previous) => owns(owner, attempt) ? { ...previous, owner, loading: false, error: message, retryOffered: true } : previous);
       },
     ).finally(() => { owner.pending = false; });

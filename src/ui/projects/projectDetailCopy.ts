@@ -1,5 +1,5 @@
 import type { ProjectExportReceipt, ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
-import type { LibraryDocumentVersion } from '@/lib/library/types';
+import type { LibraryDocumentSource, LibraryDocumentVersion } from '@/lib/library/types';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
 import { revealSavedFileAction, savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
@@ -83,6 +83,10 @@ export const PROJECT_DETAIL_COPY = {
   openReplacedWhileOpening: 'This photo was replaced while it was opening.',
   openTabLimit: 'Document tab limit reached — close a tab before opening another.',
   openPixelsUnavailable: 'This document’s pixels are no longer available.',
+  openLinkedFileMissing: 'The linked file could not be found. Restore it to its folder or re-import the photo.',
+  openLinkedPermissionDenied: 'Permission to read the linked file was denied. Click Retry Open and grant access to open it.',
+  openLinkedPanelPermissionDenied: 'Permission to read the linked file was denied. Open it again and grant access.',
+  openLinkedFolderAccessLost: 'GIMPshop Web no longer has access to the linked folder. Re-import the folder or grant access again.',
   openDocumentFailed: 'Could not confirm the document opened. Check your open tabs before trying again.',
   openVersionFailed: 'Could not confirm the version opened. Check your open tabs before trying again.',
   openVersionCopy: (description: string): string => `Open a copy of ${description}`,
@@ -107,6 +111,40 @@ export const PROJECT_DETAIL_COPY = {
   restoreVersionViewBusy: 'Finish the current document work before viewing Versions.',
   restoreVersionViewNotice: 'View the available versions before making another change.',
 } as const;
+
+export const LINKED_FILE_PERMISSION_DENIED_ERROR = 'Permission to read the file was denied.';
+
+function linkedErrorName(error: unknown): string | null {
+  if (error instanceof DOMException || error instanceof Error) return error.name;
+  return typeof error === 'object' && error !== null && 'name' in error && typeof error.name === 'string'
+    ? error.name
+    : null;
+}
+
+/**
+ * Classifies `readLinkedFile` failures (`NotFoundError`, `NotAllowedError`, `SecurityError`,
+ * or an explicit permission-denied error) into plain copy telling the person what happened
+ * and how to restore access. Returns `null` for non-linked sources or unrelated failures.
+ */
+export function linkedReadFailureMessage(
+  error: unknown,
+  sourceKind: LibraryDocumentSource['kind'],
+  permissionDeniedMessage: string = PROJECT_DETAIL_COPY.openLinkedPermissionDenied,
+): string | null {
+  if (sourceKind !== 'handle' && sourceKind !== 'folder') return null;
+  const name = linkedErrorName(error);
+  if (name === 'NotFoundError') return PROJECT_DETAIL_COPY.openLinkedFileMissing;
+  const denied = name === 'NotAllowedError'
+    || name === 'SecurityError'
+    || (error instanceof Error && (
+      error.message === LINKED_FILE_PERMISSION_DENIED_ERROR
+      || error.message === permissionDeniedMessage
+    ));
+  if (!denied) return null;
+  return sourceKind === 'folder'
+    ? PROJECT_DETAIL_COPY.openLinkedFolderAccessLost
+    : permissionDeniedMessage;
+}
 
 /** The page's line after Export Photos or Back Up Project saves into Downloads, with Show in Finder on desktop. */
 export interface ProjectSavedResult {
