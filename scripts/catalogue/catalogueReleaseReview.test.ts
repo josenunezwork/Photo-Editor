@@ -164,19 +164,29 @@ describe('catalogue release review sheet', () => {
     await expect(writeBatchTriage(out, 'x', rows, { ...accounting, fileStem: '../escape' })).rejects.toThrow('Invalid triage file name');
   });
 
-  it('refuses a folder that is not a release and prints usage on --help', async () => {
+  it('refuses a folder that is not a release and prints usage on --help and -h', async () => {
     const { out } = await threePhotoRelease();
     await writeFile(join(out, 'report.json'), JSON.stringify({ schema: 'catalogue-release-tree-v1', rows: [] }));
     await expect(writeReleaseReview(out)).rejects.toThrow('Not a catalogue release report');
-    const lines: string[] = [];
+    const outLines: string[] = [];
+    const errLines: string[] = [];
     const log = console.log, error = console.error;
-    console.log = (line: string) => { lines.push(line); };
-    console.error = (line: string) => { lines.push(line); };
+    console.log = (line: string) => { outLines.push(line); };
+    console.error = (line: string) => { errLines.push(line); };
     try {
       expect(await main(['--help'])).toBe(0);
-      expect(await main(['--release', join(out, 'heldout')])).toBe(64);
+      expect(await main(['-h'])).toBe(0);
+      expect(errLines).toEqual([]);
+      expect(outLines).toHaveLength(2);
+      expect(outLines[0]).toContain('npm run catalogue:review -- --release DIR');
+      expect(outLines[1]).toContain('npm run catalogue:review -- --release DIR');
+
+      outLines.length = 0;
+      expect(await main([])).toBe(1);
+      expect(await main(['--release', join(out, 'heldout')])).toBe(1);
       expect(await main(['--release', out])).toBe(1);
+      expect(outLines).toEqual([]);
+      expect(errLines).toHaveLength(3);
     } finally { console.log = log; console.error = error; }
-    expect(lines[0]).toContain('--release DIR');
   });
 });

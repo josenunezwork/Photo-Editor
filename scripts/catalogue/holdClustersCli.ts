@@ -6,7 +6,7 @@ import { holdClusters, holdClustersText, treeRefusal } from './holdClusters';
 import { RELEASE_TREE_REPORT } from './release';
 import { message } from './storage';
 
-export const HOLD_CLUSTERS_USAGE = 'npx vite-node --script scripts/catalogue/holdClustersCli.ts -- --report REPORT.json|RELEASE_OUT_DIR [--json]\n'
+export const HOLD_CLUSTERS_USAGE = 'npm run catalogue:holds -- --report REPORT.json|RELEASE_OUT_DIR [--json]\n'
   + 'Counts each held photo of one flat release once, by the reasons of the last stage that held it. Reads only; writes nothing.';
 
 const readJson = async (path: string): Promise<unknown> => JSON.parse((await batchRead(path)).toString('utf8'));
@@ -26,7 +26,7 @@ async function readReport(path: string): Promise<unknown> {
 export async function holdClustersCommand(argv: readonly string[],
   io: { out: (text: string) => void; err: (text: string) => void } = { out: text => process.stdout.write(text), err: text => process.stderr.write(text) }): Promise<number> {
   const args = argv.filter(arg => arg !== '--');
-  if (args.includes('--help')) { io.out(HOLD_CLUSTERS_USAGE + '\n'); return 0; }
+  if (args.includes('--help') || args.includes('-h')) { io.out(HOLD_CLUSTERS_USAGE + '\n'); return 0; }
   try {
     const at = args.indexOf('--report');
     const path = at >= 0 ? args[at + 1] : undefined;
@@ -42,6 +42,6 @@ export async function holdClustersCommand(argv: readonly string[],
 }
 
 const entry = process.argv[1];
-if (entry && (resolve(entry) === fileURLToPath(import.meta.url) || /(?:^|[\\/])vite-node(?:\.m?js)?$/u.test(entry))) {
+if (!process.env.VITEST && entry && (resolve(entry) === fileURLToPath(import.meta.url) || /(?:^|[\\/])vite-node(?:\.m?js)?$/u.test(entry))) {
   process.exitCode = await holdClustersCommand(process.argv.slice(2));
 }

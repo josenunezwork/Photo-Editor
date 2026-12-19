@@ -4,7 +4,7 @@ import { batchInput, batchRead, missing, refuseHeldOutPath } from './batchJourna
 import { catalogueReleaseCompareText, compareCatalogueReleases } from './catalogueReleaseCompare';
 import { message } from './storage';
 
-export const RELEASE_COMPARE_USAGE = `npx vite-node --script scripts/catalogue/catalogueReleaseCompareCli.ts -- --a PATH --b PATH [--json]
+export const RELEASE_COMPARE_USAGE = `npm run catalogue:compare -- --a PATH --b PATH [--json]
 Says what changed between two flat catalogue releases. PATH is a release report.json or a flat release --out folder.
 Photos are joined by their original's byte hash, so renamed or renumbered photos still pair.
 It trusts each report's recorded hashes: it reads no image, hashes no output and writes nothing.
@@ -26,10 +26,14 @@ async function readReport(path: string, name: 'A' | 'B'): Promise<unknown> {
   catch { throw new Error(`${name}: ${path} is not JSON.`); }
 }
 
-/** Runs the comparison for `argv`; prints through `print` and returns the exit code. */
-export async function catalogueReleaseCompareCommand(argv: readonly string[], print: (line: string) => void = line => console.log(line)): Promise<number> {
+/** Runs the comparison for `argv`; prints output through `print`, errors through `printError`, and returns the exit code. */
+export async function catalogueReleaseCompareCommand(
+  argv: readonly string[],
+  print: (line: string) => void = line => console.log(line),
+  printError: (line: string) => void = line => console.error(line),
+): Promise<number> {
   const args = argv.filter(arg => arg !== '--');
-  if (args.includes('--help')) { print(RELEASE_COMPARE_USAGE); return 0; }
+  if (args.includes('--help') || args.includes('-h')) { print(RELEASE_COMPARE_USAGE); return 0; }
   try {
     const paths: { a?: string; b?: string } = {};
     let json = false;
@@ -49,11 +53,14 @@ export async function catalogueReleaseCompareCommand(argv: readonly string[], pr
     else for (const line of catalogueReleaseCompareText(result)) print(line);
     return 0;
   } catch (error) {
-    print('Catalogue release compare refused: ' + message(error));
-    print(RELEASE_COMPARE_USAGE.split('\n', 1)[0]!);
+    printError('Catalogue release compare refused: ' + message(error));
+    printError(RELEASE_COMPARE_USAGE.split('\n', 1)[0]!);
     return 1;
   }
 }
 
 const script = process.argv.findIndex(arg => arg.endsWith('catalogueReleaseCompareCli.ts'));
-if (!process.env.VITEST && script >= 0) process.exitCode = await catalogueReleaseCompareCommand(process.argv.slice(script + 1));
+const entry = process.argv[1];
+if (!process.env.VITEST && (script >= 0 || (entry && /(?:^|[\\/])vite-node(?:\.m?js)?$/u.test(entry)))) {
+  process.exitCode = await catalogueReleaseCompareCommand(process.argv.slice(script >= 0 ? script + 1 : 2));
+}

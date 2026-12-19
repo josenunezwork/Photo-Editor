@@ -277,6 +277,24 @@ to the route that ran those stages. Count safe logo removal at either stage as r
 scoring a kept logo, inspect its native size, corner, inset and unchanged ink under
 [ADR 0186](../adr/0186-catalogue-corner-vendor-logo-policy.md).
 
+## Inspect a finished release
+
+Four local commands inspect a finished release:
+
+```sh
+# Build review.html and review.json inside a flat or --recursive release folder
+npm run catalogue:review -- --release "$BATCH_WORK/release"
+
+# Count each held photo once by the last stage that held it (flat release)
+npm run catalogue:holds -- --report "$BATCH_WORK/release"
+
+# Compare two flat releases by original source byte hash
+npm run catalogue:compare -- --a "$BATCH_WORK/release-a" --b "$BATCH_WORK/release-b"
+
+# Audit margins, backdrop and route splits across released images
+npm run catalogue:drift -- --release "$BATCH_WORK/release"
+```
+
 ## Prepare from existing listings
 
 Set `PHOTO_INPUT` to the assets directory and `BATCH_WORK` to a private work directory outside
