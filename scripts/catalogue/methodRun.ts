@@ -33,7 +33,7 @@ import { assertNewBrandMarkSavePath, readBrandMarkFile, savableBrandMarkSetIssue
 import { legacyMethodExceptionReport, methodExceptionReport } from './report';
 import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
 import { LIFESTYLE_SOURCE_HOLD, lifestyleSourceGroup } from './lifestyleSource';
-import { batchLock, refuseHeldOutPath } from './batchJournal';
+import { refuseHeldOutPath } from './batchJournal';
 
 type RoleMethodOptions = Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal' | 'mattes'>;
 type RolePhotoSummary = Omit<RunRoleProgramFilesResult['photos'][number], 'raster' | 'program'>;
@@ -827,20 +827,13 @@ async function runMethodFilesWithWorkers(
   options.signal?.throwIfAborted();
   const { input, destination, existing } = await resolveMethodPaths(options);
   if (existing && !options.resume) throw new Error('Destination exists. Use --resume to verify and continue.');
-  let unlock: (() => Promise<void>) | undefined = existing ? await batchLock(destination) : undefined;
-  const ensureDestinationLocked = async () => {
-    if (unlock) return;
-    await directory(destination);
-    unlock = await batchLock(destination);
-  };
-  try {
   const bindingPath = join(destination, 'run.json');
   let savedBinding: Uint8Array | undefined;
   if (existing) {
     try { savedBinding = await readOriginal(bindingPath, Number.MAX_SAFE_INTEGER); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      if ((await readdir(destination)).some(name => name !== '.batch-locks')) throw new MethodSubjectAdmissionError(['run.json is missing']);
+      if ((await readdir(destination)).length) throw new MethodSubjectAdmissionError(['run.json is missing']);
     }
   }
   let savedBindingValue: Record<string, unknown> | undefined;
@@ -1028,7 +1021,7 @@ async function runMethodFilesWithWorkers(
       keptOwnSize: 0,
       rows: failedRows,
     };
-    await ensureDestinationLocked();
+    await directory(destination);
     const artifacts = await methodReportArtifacts(input, destination, failedReceipt, target);
     if (reports.size) throw resumeMismatch('Brand-mark preparation failed while resuming a completed run');
     await publishMethodReports(destination, artifacts, reports);
@@ -1073,7 +1066,7 @@ async function runMethodFilesWithWorkers(
         : 'The look, settings or prepared inputs changed');
     }
   } else {
-    await ensureDestinationLocked();
+    await directory(destination);
     await writeVerified(bindingPath, bindingBytes, bindingDigest);
   }
   const markDistinctPhotos = markSet ? (markSet.distinctPhotos ?? markSet.photos) : 0;
@@ -1229,7 +1222,4 @@ async function runMethodFilesWithWorkers(
   // Saved last, so an interrupted or refused run never leaves a set behind for another folder to trust.
   if (saveMarksPath && markSet) await writeBrandMarkFile(saveMarksPath, markSet);
   return receipt;
-  } finally {
-    await unlock?.();
-  }
 }

@@ -4,5 +4,5 @@
     "scripts/catalogue/methodRun.ts"
   ],
   "kind": "equivalent",
-  "reason": "Dotfile filtering, held-out path guards, writer lock, and early resume binding diff checks affect only CLI folder discovery, concurrency, and resume diagnostics; saved-Look pixel outputs, mattes, tones, and holds on valid photos are unchanged."
+  "reason": "Dotfile filtering, held-out path guards and early resume binding diff checks affect only CLI folder discovery and resume diagnostics; saved-Look pixel outputs, mattes, tones, and holds on valid photos are unchanged."
 }

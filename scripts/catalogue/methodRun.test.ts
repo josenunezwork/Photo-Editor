@@ -33,7 +33,6 @@ import { assertMethodDestination, openCompletedMethodRun, planMethodFiles, runMe
 import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_LOGO_VISIBILITY_REASON, METHOD_MARGIN_REVIEW_TITLE, methodExceptionReport } from './report';
 import { applyOrientation, decodeSourceSrgb } from '../marketplaceBatch/decode';
 import { LIFESTYLE_SOURCE_ACTION, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
-import { batchLock } from './batchJournal';
 
 const roots: string[] = [];
 afterEach(async () => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
@@ -633,7 +632,7 @@ it('stops when a worker sees different settings from the ones bound by the run',
   try {
     await expect(runMethodFiles({ ...fixture, execute: undefined })).rejects.toThrow(/SAM 3\.1.*enabled state/i);
     expect(await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).toBe('');
-    expect((await readdir(fixture.out)).filter(name => name !== '.batch-locks').sort()).toEqual(['rows.ndjson', 'run.json']);
+    expect((await readdir(fixture.out)).sort()).toEqual(['rows.ndjson', 'run.json']);
   } finally {
     changeSettings.mockRestore();
   }
@@ -1942,22 +1941,6 @@ it('resumes and opens a legacy receipt without an own-size count', async () => {
   expect(await runMethodFiles({ ...fixture, execute, resume: true })).toMatchObject({ rows: first.rows, keptOwnSize: 0 });
   expect(execute).not.toHaveBeenCalled();
   expect(await readFile(receiptPath, 'utf8')).toBe(legacy);
-});
-
-it('refuses a concurrent runMethodFiles --resume while --out holds a live batchLock without touching rows.ndjson', async () => {
-  const fixture = await setup();
-  const options = { ...fixture, brandMarks: 'off' as const };
-  await runMethodFiles(options);
-  const journalBefore = await readFile(join(fixture.out, 'rows.ndjson'), 'utf8');
-  const unlock = await batchLock(fixture.out);
-  const execute = vi.fn(executeMethodWork);
-  try {
-    await expect(runMethodFiles({ ...options, resume: true, execute })).rejects.toThrow(/locked/u);
-    expect(execute).not.toHaveBeenCalled();
-    expect(await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).toBe(journalBefore);
-  } finally {
-    await unlock();
-  }
 });
 
 it('fails fast on static --resume mismatches naming the changed field without spawning workers or running set scans', async () => {
