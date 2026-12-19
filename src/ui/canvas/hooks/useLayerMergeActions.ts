@@ -18,6 +18,7 @@ import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActi
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 
 import type { LayerPhotographicMergeActions, LayerPhotographicMergeBinding, LayerPhotographicMergeOutcome, LayerPhotographicMergeRequest } from '@/lib/layer/layerPhotographicMergeContract';
+import { layerMergeDownLockReason } from '@/lib/layer/layerMerge';
 import { planPushCommand, type HistoryState } from '@/state/history';
 import { setDocumentForLayerMutation } from '@/state/layerStateHelpers';
 
@@ -28,7 +29,8 @@ import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { stampVisibleSummary } from '@/lib/stampVisible';
 import { replaceLayers, type Document as EditorDocument } from '@/model/Document';
-import { createRasterLayer, findLayerById } from '@/model/Layer';
+import { createRasterLayer, findLayerById, isDefaultBlendIf } from '@/model/Layer';
+import { layerCanBeClippingBase } from '@/model/LayerClipping';
 import type { RectShape } from '@/model/Selection';
 import { commandPublishedForDocument, commandPublishedForWitness, normalizeLayerOperationIds, useEditorStore, type CompletedDocumentResourceCommandOptions, type DocumentCommitWitness } from '@/state/editorStore';
 import type { ShowNotification } from '@/lib/platform/notifications';
@@ -530,10 +532,62 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       return;
     }
 
+    const lockReason = layerMergeDownLockReason(lower);
+
+    if (lockReason) {
+      showToast(lockReason + ' to merge down.', 'error');
+      return;
+    }
+
     compositor.invalidate();
+    // Compositor traverses `parentId === null` roots first, so grouped siblings
+    // must be re-rooted for isolated readback. Only keep `active` clipped to
+    // `lower` when `lower` is actually `active`'s clipping base; two siblings
+    // clipped to a base below both must composite freely before the merged
+    // layer re-attaches to that base via `clipToBelow: lower.clipToBelow`.
+    const activeClipsToLower = active.clipToBelow && !lower.clipToBelow && layerCanBeClippingBase(lower);
+    const lowerDraws = lower.visible && lower.opacity > 0;
+    const activeDraws = active.visible && active.opacity > 0;
+    const lowerHasBackdropBlend = lower.blendMode !== 'normal' || !isDefaultBlendIf(lower.blendIf);
+    // When one layer's outer blend mode, opacity, and Blend If sit outside the
+    // merged pair (clipping base, sole visible source, or non-normal layer
+    // beneath an adjustment), strip them during readback over transparent and
+    // preserve them on `mergedLayer` so they still apply against the real
+    // backdrop and remaining clipped siblings keep full base alpha.
+    const inheritFromLower =
+      (activeClipsToLower && lower.visible)
+      || (
+        !activeClipsToLower
+        && lowerDraws
+        && layerCanBeClippingBase(lower)
+        && (!activeDraws || (active.type === 'adjustment' && lowerHasBackdropBlend))
+      );
+    const inheritFromActive =
+      !activeClipsToLower && !lowerDraws && activeDraws && layerCanBeClippingBase(active);
+    const inheritedLayer = inheritFromLower ? lower : inheritFromActive ? active : null;
+    const previewLower = {
+      ...lower,
+      parentId: null,
+      clipToBelow: false,
+      ...(inheritFromLower
+        ? { blendMode: 'normal' as const, opacity: 1, ...(lower.blendIf ? { blendIf: undefined } : {}) }
+        : {}),
+      adjustmentScope: lower.type === 'adjustment' ? ('backdrop' as const) : lower.adjustmentScope,
+    };
+    const previewActive = {
+      ...active,
+      parentId: null,
+      clipToBelow: activeClipsToLower,
+      ...(inheritFromActive
+        ? { blendMode: 'normal' as const, opacity: 1, ...(active.blendIf ? { blendIf: undefined } : {}) }
+        : {}),
+      adjustmentScope: active.type === 'adjustment'
+        ? (activeClipsToLower ? ('clipping-base' as const) : ('backdrop' as const))
+        : active.adjustmentScope,
+    };
     const previewDocument = {
       ...currentDocument,
-      layers: [lower, active],
+      layers: [previewLower, previewActive],
       activeLayerId: active.id,
       selection: null,
       revision: currentDocument.revision + 1000003,
@@ -548,6 +602,14 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       width: currentDocument.width,
       height: currentDocument.height,
       parentId: lower.parentId,
+      clipToBelow: lower.clipToBelow,
+      ...(inheritedLayer
+        ? {
+            blendMode: inheritedLayer.blendMode === 'pass-through' ? 'normal' : inheritedLayer.blendMode,
+            opacity: inheritedLayer.opacity,
+            blendIf: inheritedLayer.blendIf,
+          }
+        : {}),
     });
     compositor.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data);
 
