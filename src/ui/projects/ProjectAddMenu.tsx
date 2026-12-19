@@ -50,7 +50,7 @@ export function ProjectAddMenu({ label, items, triggerClassName, triggerRef }: {
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           align="end"
-          className="z-50 min-w-[220px] max-w-[320px] rounded border border-border bg-panel-raised p-1 text-[12px] shadow-xl shadow-black/30"
+          className="z-50 min-w-[220px] max-w-[320px] rounded-floating bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
           sideOffset={4}
         >
           {items.map(item => (

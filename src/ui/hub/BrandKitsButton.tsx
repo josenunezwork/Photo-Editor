@@ -15,7 +15,7 @@ export function BrandKitsButton() {
   const [mounted, setMounted] = useState(false);
   return <>
     <Tooltip content={BRAND_KITS_COPY.openHint} side="bottom"><button
-      className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-[var(--control-fill)] px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[var(--control-hover)] [@media(pointer:coarse)]:h-11"
+      className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
       data-brand-kits-open="true"
       onClick={() => { setMounted(true); setOpen(true); }}
       type="button"

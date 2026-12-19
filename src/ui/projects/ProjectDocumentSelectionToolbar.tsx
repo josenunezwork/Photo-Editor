@@ -14,7 +14,7 @@ import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
 
 /** Sits in the grid toolbar, so it takes that row's ghost look; its pressed state is a tint, not a border. */
 const SELECTION_TOGGLE = PROJECT_TOOLBAR_GHOST;
-const MENU_CONTENT = 'z-50 min-w-[220px] max-w-[300px] rounded-floating border border-border bg-panel-raised p-1 text-[13px] text-primary shadow-xl shadow-black/30';
+const MENU_CONTENT = 'z-50 min-w-[220px] max-w-[300px] rounded-floating bg-elevated p-1 text-[13px] text-primary [box-shadow:var(--shadow-dialog)]';
 const MENU_ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const MENU_SEPARATOR = 'my-1 h-px bg-border';
 
@@ -71,7 +71,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
     setActionsOpen(false);
     if (actionsTriggerRef.current) action(actionsTriggerRef.current);
   };
-  const clearButton = <button aria-label={COPY.clearSelection} className={ICON_GHOST + ' aria-disabled:opacity-40'} data-project-selection-clear="true"
+  const clearButton = <button aria-label={COPY.clearSelection} className={ICON_GHOST} data-project-selection-clear="true"
     {...refusedProps(selectionRefusal)}
     onClick={event => {
       if (busy || selectionRefusal !== null) return;
@@ -83,7 +83,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   const active = enabled || total > 0;
   // The inset leaves room for the bar when revealing a photo. Cancel it for focus inside the bar itself.
   return <div className="sticky bottom-4 z-20 mx-auto mt-3 w-fit max-w-[calc(100%-2rem)] animate-slide-up-fade [&_button]:scroll-mb-[calc(0px-var(--project-floating-inset,0px))]" data-project-selection-floating="true">
-    <section aria-label={COPY.select} className="floating-material flex min-h-10 flex-wrap items-center gap-1 rounded-floating border border-border px-1.5 py-1 shadow-[0_8px_24px_var(--shadow-floating)]" data-project-selection-bar="true">
+    <section aria-label={COPY.select} className="floating-material flex min-h-10 flex-wrap items-center gap-1 rounded-floating px-1.5 py-1 shadow-[0_8px_24px_var(--shadow-floating)]" data-project-selection-bar="true">
       {active ? <>
         {clearButton}
         <span aria-live="polite" aria-atomic="true" className="numeric px-1 text-[12px] font-medium text-primary" data-project-selection-count="true">{COPY.selected(total, hidden)}</span>
@@ -97,9 +97,9 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
           onInspect();
         }} ref={inspectionTriggerRef} type="button">{COPY.review}</button> : null}
       {active ? <>
-        {onAskSet ? <button className={ASK + ' aria-disabled:opacity-40'} data-project-selection-ask="true" {...refusedProps(selectionRefusal)}
+        {onAskSet ? <button className={ASK} data-project-selection-ask="true" {...refusedProps(selectionRefusal)}
           onClick={() => { if (!busy && selectionRefusal === null) onAskSet(); }} type="button">{COPY.ask}</button> : null}
-        <button aria-label={COPY.export} className={SECONDARY_LIFTED + ' aria-disabled:opacity-40'} data-project-selection-export="true" {...refusedProps(exportRefusal)}
+        <button aria-label={COPY.export} className={SECONDARY_LIFTED} data-project-selection-export="true" {...refusedProps(exportRefusal)}
           onClick={() => { if (!busy && exportRefusal === null) onExport(); }} type="button">{COPY.exportShort}</button>
         <DropdownMenu.Root modal={false} open={actionsOpen && !busy} onOpenChange={setActionsOpen}>
           <DropdownMenu.Trigger asChild>

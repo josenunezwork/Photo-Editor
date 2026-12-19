@@ -55,13 +55,13 @@ function ProjectExportRow({ receipt, projects }: { receipt: ProjectExportReceipt
       <span className="numeric shrink-0 text-[11px] text-muted">{formatRecentRelativeTime(receipt.at)}</span>
     </>
   );
-  const row = 'flex w-full min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-1.5 text-left';
-  if (!project) return <li className={`${row} opacity-70`} data-export-receipt={receipt.id}>{body}</li>;
+  const row = 'flex w-full min-w-0 items-center gap-2 rounded bg-panel px-2.5 py-2 text-left';
+  if (!project) return <li className={`${row} text-secondary`} data-export-receipt={receipt.id}>{body}</li>;
   return (
     <li data-export-receipt={receipt.id}>
       <button
         aria-label={EXPORT_COPY.openLabel(project.name, detail ? `${summary} · ${detail}` : summary)}
-        className={`${row} focus-ring transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover`}
+        className={`${row} focus-ring transition-colors duration-150 ease-pro hover:bg-panel-raised`}
         onClick={() => openProjectHub({ section: 'projects', projectId: project.id })}
         type="button"
       >
@@ -134,14 +134,14 @@ export function RecentsSection({
             <Tooltip content={action} key={entry.id} side="top">
               <button
                 aria-label={action}
-                className="group focus-ring overflow-hidden rounded border border-border bg-input text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover"
+                className="group focus-ring overflow-hidden rounded-floating bg-panel text-left transition-colors duration-150 ease-pro hover:bg-panel-raised"
                 onClick={() => onOpenRecent(entry)}
                 onFocus={warmEditorEntry}
                 onPointerDown={warmEditorEntry}
                 onPointerEnter={warmEditorEntry}
                 type="button"
               >
-                <span className="block aspect-[4/3] w-full overflow-hidden border-b border-border bg-inset">
+                <span className="block aspect-[4/3] w-full overflow-hidden bg-inset">
                   {thumbnail ? (
                     <img alt="" className="h-full w-full object-contain" draggable={false} src={thumbnail} />
                   ) : (
@@ -150,8 +150,8 @@ export function RecentsSection({
                     </span>
                   )}
                 </span>
-                <span className="block px-2 py-1.5">
-                  <span className="block truncate text-[11px] font-medium text-primary">{entry.name}</span>
+                <span className="block p-2">
+                  <span className="block truncate text-[12px] font-medium text-primary">{entry.name}</span>
                   <span className="mt-0.5 flex items-center justify-between gap-2 text-[11px] uppercase tracking-normal text-muted">
                     <span>{recentFileKindLabel(entry.kind)}</span>
                     <span className="numeric normal-case">{formatRecentRelativeTime(entry.timestamp)}</span>

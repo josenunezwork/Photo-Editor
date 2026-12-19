@@ -353,12 +353,12 @@ export function LookPreview({ pixels }: { readonly pixels: { readonly before: Rg
   </div>;
 }
 
-const SEGMENT = 'focus-ring control-segment inline-flex h-7 items-center justify-center border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-active aria-pressed:text-primary';
+const SEGMENT = 'focus-ring control-segment inline-flex h-6 items-center justify-center rounded-[6px] px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent aria-pressed:bg-accent-surface aria-pressed:text-primary';
 // The ways back from a widened margin: small, rounded and quiet, so the status line stays one line high.
-const SUGGESTION = 'focus-ring -my-0.5 inline-flex h-5 items-center rounded-full border border-border px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40';
+const SUGGESTION = 'focus-ring inline-flex h-6 items-center rounded-full bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)]';
 /** A quiet text button: no fill, no border; the strip's one filled button stays the primary. */
-const QUIET_TEXT = 'focus-ring inline-flex min-h-7 items-center rounded px-1 text-[12px] text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
-const TRACK = 'control-track inline-flex overflow-hidden rounded border border-control bg-input';
+const QUIET_TEXT = 'focus-ring inline-flex min-h-7 items-center rounded px-1 text-[12px] text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:no-underline aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:no-underline [@media(pointer:coarse)]:min-h-11';
+const TRACK = 'control-segmented inline-flex gap-0.5 overflow-hidden rounded bg-control-fill p-0.5';
 
 function sizeChipLabel(choice: LookSizeChoice): string {
   if (choice === 'photos') return COPY.originalSizeChip;
@@ -412,7 +412,7 @@ function LookChips({ chips, disabled, onChip }: {
         <button className={SEGMENT} data-catalogue-look-chip="less-room" disabled={disabled || !view.lessRoom}
           onClick={() => onChip({ kind: 'room', direction: -1 })} type="button">{COPY.lessRoom}</button>
         {/* The margin between the two steps, as the dialog's slider shows it; it announces with the look line, not here. */}
-        <span className="inline-flex h-7 items-center border-r border-border px-1 text-[11px] tabular-nums text-secondary" data-catalogue-look-room-value>
+        <span className="inline-flex h-6 items-center px-1.5 text-[11px] tabular-nums text-secondary" data-catalogue-look-room-value>
           {COPY.roomValue(view.marginPercent)}</span>
         <button className={SEGMENT} data-catalogue-look-chip="more-room" disabled={disabled || !view.moreRoom}
           onClick={() => onChip({ kind: 'room', direction: 1 })} type="button">{COPY.moreRoom}</button>

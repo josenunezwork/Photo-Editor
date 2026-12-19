@@ -67,7 +67,7 @@ function PhotoRenameDialog({ targets, busy, message, onClose, onSave }: {
   return <Dialog open title={targets.length === 1 ? COPY.renameOne : COPY.rename} onOpenChange={open => { if (!open) onClose(); }} dismissable={!busy}>
     <form onSubmit={event => { event.preventDefault(); if (changes.length && !busy) onSave(pattern); }}>
       <label className="mt-3 block text-[12px] text-primary">{targets.length === 1 ? COPY.name : COPY.pattern}
-        <input autoFocus className="focus-ring mt-1 h-9 w-full rounded border border-border bg-input px-2" maxLength={256}
+        <input autoFocus className="control-field focus-ring mt-1 h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover" maxLength={256}
           onFocus={event => event.currentTarget.select()} value={pattern} onChange={event => setPattern(event.currentTarget.value)} />
       </label>
       <p className="mt-2 text-[12px] text-secondary">{COPY.patternHelp}</p>
