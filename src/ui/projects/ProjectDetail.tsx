@@ -641,6 +641,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (request.repeatGoal) {
         setMethodReviewVisit(visit => visit + 1);
         setMethodsOpen({ reviewJobId: null, repeatGoal: request.repeatGoal });
+      } else if (request.targetPhotoIds?.length) {
+        setMethodReviewVisit(visit => visit + 1);
+        setMethodsOpen({ reviewJobId: null, targetPhotoIds: request.targetPhotoIds });
       } else openMethods();
     };
     openRequestedMethods();
