@@ -210,6 +210,7 @@ describe('User manual and command docs parity', () => {
         name: 'Default Keep Size',
         size: '1000x1000',
         whenTooSmall: 'keep-size',
+        removeLogo: false,
       });
       const created = JSON.parse(readFileSync(lookFile, 'utf8')) as {
         artifact?: { keepSizeMinFill?: number };
