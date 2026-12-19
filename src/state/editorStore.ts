@@ -6617,7 +6617,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             const finalText = request.layout ? normalizeTextUpdate(replayed.text, {
               ...Object.prototype.hasOwnProperty.call(request.layout, 'boxWidth') ? { boxWidth: request.layout.boxWidth } : {},
               ...Object.prototype.hasOwnProperty.call(request.layout, 'boxHeight') ? { boxHeight: request.layout.boxHeight } : {},
-              overflow: request.layout.overflow, fontSize: request.layout.fontSize,
+              ...(request.layout.overflow !== undefined ? { overflow: request.layout.overflow } : {}),
+              ...(request.layout.fontSize !== undefined ? { fontSize: request.layout.fontSize } : {}),
+              ...(request.layout.fontFamily !== undefined ? { fontFamily: request.layout.fontFamily } : {}),
+              ...(request.layout.bold !== undefined ? { bold: request.layout.bold } : {}),
+              ...(request.layout.fontWeight !== undefined ? { fontWeight: request.layout.fontWeight } : {}),
+              ...(request.layout.italic !== undefined ? { italic: request.layout.italic } : {}),
+              ...(request.layout.align !== undefined ? { align: request.layout.align } : {}),
+              ...(request.layout.lineHeight !== undefined ? { lineHeight: request.layout.lineHeight } : {}),
+              ...(request.layout.letterSpacing !== undefined ? { letterSpacing: request.layout.letterSpacing } : {}),
+              ...(request.layout.color !== undefined ? { color: request.layout.color } : {}),
             }, size.w, size.h) : replayed.text;
             if (textContentEquivalent(finalText, layer.text)) {
               result.status = 'unchanged';

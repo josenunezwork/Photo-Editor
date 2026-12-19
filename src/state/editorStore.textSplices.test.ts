@@ -91,6 +91,62 @@ describe('editorStore.commitTextSplices', () => {
     expect(useEditorStore.getState().document?.layers[0]?.text?.boxWidth).toBe(60);
   });
 
+  it('publishes inline Bold, Italic, Align, and Font changes in one reversible command and preserves omitted style fields', () => {
+    const { document, layer } = installTextDocument('Sale');
+    expect(useEditorStore.getState().commitTextSplices(layer.id, {
+      documentId: document.id,
+      expectedDocument: document,
+      baseRevision: document.revision,
+      baseContent: 'Sale',
+      splices: [],
+      finalContent: 'Sale',
+      layout: {
+        align: 'center',
+        bold: false,
+        fontFamily: 'Georgia, "Times New Roman", serif',
+        fontWeight: 400,
+        italic: true,
+      },
+    })).toBe('committed');
+    const afterStyle = useEditorStore.getState().document!;
+    expect(afterStyle.layers[0]?.text).toMatchObject({
+      align: 'center',
+      bold: false,
+      content: 'Sale',
+      fontFamily: 'Georgia, "Times New Roman", serif',
+      fontWeight: 400,
+      italic: true,
+    });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+
+    // Omitting italic from a later layout-only commit must keep italic: true intact.
+    expect(useEditorStore.getState().commitTextSplices(layer.id, {
+      documentId: afterStyle.id,
+      expectedDocument: afterStyle,
+      baseRevision: afterStyle.revision,
+      baseContent: 'Sale',
+      splices: [],
+      finalContent: 'Sale',
+      layout: { fontSize: 28 },
+    })).toBe('committed');
+    expect(useEditorStore.getState().document?.layers[0]?.text).toMatchObject({
+      fontSize: 28,
+      italic: true,
+    });
+
+    useEditorStore.getState().undo();
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document?.layers[0]?.text).toMatchObject({
+      align: 'center',
+      bold: false,
+      fontFamily: 'Georgia, "Times New Roman", serif',
+      fontWeight: 400,
+      italic: true,
+    });
+  });
+
   it('refuses stale content and a mismatched final string without touching history', () => {
     const { document, layer } = installTextDocument();
     const state = useEditorStore.getState();

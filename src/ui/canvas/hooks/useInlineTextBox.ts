@@ -20,14 +20,26 @@ export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
     const session = sessionRef.current;
     if (!edit || !session || session.composition) return;
     const next = updateTextDraftLayout(session, patch);
+    if (next === session) return;
     sessionRef.current = next;
     setEdit({ ...edit, currentText: next.current.currentText, draft: next.current.currentText.content });
   }, [editRef, sessionRef, setEdit]);
 
   useEffect(() => useEditorStore.subscribe((state, previous) => {
-    if (state.toolOptions.textFontSize !== previous.toolOptions.textFontSize) {
-      changeLayout({ fontSize: state.toolOptions.textFontSize });
+    const next = state.toolOptions;
+    const prev = previous.toolOptions;
+    const patch: TextDraftLayout = {};
+    if (next.textFontSize !== prev.textFontSize) patch.fontSize = next.textFontSize;
+    if (next.textFontFamily !== prev.textFontFamily) patch.fontFamily = next.textFontFamily;
+    if (next.textBold !== prev.textBold) {
+      patch.bold = next.textBold;
+      patch.fontWeight = next.textBold ? 700 : 400;
     }
+    if (next.textItalic !== prev.textItalic) patch.italic = next.textItalic;
+    if (next.textAlign !== prev.textAlign) patch.align = next.textAlign;
+    if (next.textLineHeight !== prev.textLineHeight) patch.lineHeight = next.textLineHeight;
+    if (next.textLetterSpacing !== prev.textLetterSpacing) patch.letterSpacing = next.textLetterSpacing;
+    if (Object.keys(patch).length > 0) changeLayout(patch);
   }), [changeLayout]);
 
   const beginPlacement = useCallback((rect: RectShape, bounded: boolean) => {

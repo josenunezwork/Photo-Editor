@@ -148,11 +148,28 @@ export function redoTextDraft(session: TextDraftSession): TextDraftSession {
   };
 }
 
-export type TextDraftLayout = Partial<Pick<TextContent, 'boxWidth' | 'boxHeight' | 'overflow' | 'fontSize'>>;
+export type TextDraftLayout = Partial<Pick<
+  TextContent,
+  'boxWidth' | 'boxHeight' | 'overflow' | 'fontSize' | 'fontFamily' | 'bold' | 'fontWeight' | 'italic' | 'align' | 'lineHeight' | 'letterSpacing' | 'color'
+>>;
 
-/** Retain layout edits locally so one Commit publishes content and geometry together. */
+/** Retain layout and style edits locally so one Commit publishes content, geometry, and styling together. */
 export function updateTextDraftLayout(session: TextDraftSession, patch: TextDraftLayout): TextDraftSession {
   if (session.composition) return session;
-  return { ...session, current: { ...session.current, currentText: { ...session.current.currentText, ...patch } },
-    future: [], past: boundedPast(session.past, session.current) };
+  const resolvedPatch: TextDraftLayout = {
+    ...patch,
+    ...(patch.bold !== undefined && patch.fontWeight === undefined ? { fontWeight: patch.bold ? 700 : 400 } : {}),
+    ...(patch.fontWeight !== undefined && patch.bold === undefined ? { bold: patch.fontWeight >= 600 } : {}),
+  };
+  const currentText = session.current.currentText;
+  const changed = (Object.keys(resolvedPatch) as Array<keyof TextDraftLayout>).some((key) => (
+    !Object.is(currentText[key], resolvedPatch[key])
+  ));
+  if (!changed) return session;
+  return {
+    ...session,
+    current: { ...session.current, currentText: { ...currentText, ...resolvedPatch } },
+    future: [],
+    past: boundedPast(session.past, session.current),
+  };
 }

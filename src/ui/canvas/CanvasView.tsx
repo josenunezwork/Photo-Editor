@@ -1907,7 +1907,11 @@ export function CanvasView() {
     channelTarget: useEditorStore.getState().channelTarget,
     quickMaskActive: useEditorStore.getState().quickMaskActive,
   });
-  const { setActions: setCanvasActions, publishActionsView: publishCanvasActionsView } = useCanvasActionsRegistry();
+  const {
+    setActions: setCanvasActions,
+    publishActionsView: publishCanvasActionsView,
+    publishInlineTextStyle,
+  } = useCanvasActionsRegistry();
   const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
   const effectDraft = useEditorStore((state) => state.effectDraft);
@@ -2372,6 +2376,11 @@ export function CanvasView() {
     observer.observe(actions);
     return () => observer.disconnect();
   }, [inlineTextEdit, viewport.zoom]);
+
+  useLayoutEffect(() => {
+    publishInlineTextStyle(inlineTextEdit?.currentText ?? null);
+  }, [inlineTextEdit, publishInlineTextStyle]);
+  useEffect(() => () => publishInlineTextStyle(null), [publishInlineTextStyle]);
 
   useEffect(() => {
     if (compareEffectsPeek) {
@@ -10420,6 +10429,7 @@ export function CanvasView() {
       startCropPreview: cropPreviewEntry.start,
       editActiveTextOnCanvas,
       hasInlineTextDraft,
+      updateInlineTextStyle: inlineTextBox.changeLayout,
       openSelectionRefinement: selectionRefinement.open,
       openFilePicker,
       openNewDocumentSetup,
