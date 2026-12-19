@@ -106,8 +106,9 @@ export function intentRemovesMark(intent: string | undefined): boolean {
 }
 
 /**
- * Whether a layer's own intent removes lettering or a logo-style overlay (text, a caption, a watermark, a logo, a badge):
- * its head noun. Narrower than `intentRemovesMark`: dust, a scuff, a stain, a scratch, a dent or a label is not lettering.
+ * Whether a layer's own intent removes lettering or a logo-style overlay: its head noun is an overlay noun (text,
+ * letters, words, a caption, a promo, an overlay, a watermark) or a logo noun (a logo, brand or branding, badge, emblem,
+ * trademark, or a corner, brand, company or maker's mark). Narrower than `intentRemovesMark`: dust, a scuff, a stain, a scratch, a dent or a label is not lettering.
  */
 export function intentRemovesLettering(intent: string | undefined): boolean {
   if (!intent) return false;
