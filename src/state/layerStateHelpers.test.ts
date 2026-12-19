@@ -6,7 +6,7 @@ import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
 
 import { useEditorStore } from './editorStore';
-import { expandAncestorGroups, insertLayer, isolateLayerVisibilityInDocument, parentForNewLayer, reorderLayerSet } from './layerStateHelpers';
+import { expandAncestorGroups, insertLayer, isolateLayerVisibilityInDocument, moveLayerSetOneStep, moveLayerSetToSiblingBoundary, parentForNewLayer, reorderLayerSet } from './layerStateHelpers';
 
 function collapsedStack() {
   const background = createRasterLayer({ height: 40, id: 'background', name: 'Background', width: 40 });
@@ -91,7 +91,26 @@ describe('reorderLayerSet into a collapsed group', () => {
     expect(findLayerById(next.layers, 'background')?.parentId).toBe('inner');
     expect(findLayerById(next.layers, 'inner')?.collapsed).toBe(false);
     expect(findLayerById(next.layers, 'outer')?.collapsed).toBe(false);
-    expect(rowIds(next)).toContain('background');
+    expect(rowIds(next)).toEqual(['outer', 'inner', 'background', 'child']);
+  });
+
+  it('places dropped layers at the top of a non-empty group above existing children', () => {
+    const base = createRasterLayer({ height: 40, id: 'base', name: 'Base', width: 40 });
+    const group = createGroupLayer({ height: 40, id: 'group', name: 'Product', width: 40 });
+    const shadow = createRasterLayer({ height: 40, id: 'shadow', name: 'Shadow', parentId: group.id, width: 40 });
+    const cutout = createRasterLayer({ height: 40, id: 'cutout', name: 'Cutout', parentId: group.id, width: 40 });
+    const document = createDocument({
+      activeLayerId: base.id,
+      height: 40,
+      layers: [base, group, shadow, cutout],
+      name: 'Non-empty group drop',
+      width: 40,
+    });
+
+    const next = reorderLayerSet(document, [base.id], group.id, 'inside');
+
+    expect(rowIds(next)).toEqual(['group', 'base', 'cutout', 'shadow']);
+    expect(next.layers.filter((layer) => layer.parentId === group.id).map((layer) => layer.id)).toEqual(['shadow', 'cutout', 'base']);
   });
 
   it('still refuses a drop that changes nothing', () => {
@@ -99,6 +118,64 @@ describe('reorderLayerSet into a collapsed group', () => {
 
     expect(reorderLayerSet(document, ['inner'], 'inner', 'inside')).toBe(document);
     expect(reorderLayerSet(document, ['outer'], 'child', 'inside')).toBe(document);
+  });
+});
+
+describe('moveLayerSetOneStep and moveLayerSetToSiblingBoundary', () => {
+  function fourSiblingStack() {
+    const size = { height: 40, width: 40 };
+    const a = createRasterLayer({ ...size, id: 'a', name: 'A' });
+    const b = createRasterLayer({ ...size, id: 'b', name: 'B' });
+    const c = createRasterLayer({ ...size, id: 'c', name: 'C' });
+    const d = createRasterLayer({ ...size, id: 'd', name: 'D' });
+    return createDocument({ ...size, activeLayerId: b.id, layers: [a, b, c, d], name: 'Four siblings' });
+  }
+
+  it('moves multi-selected siblings up, down, to top, and to bottom together preserving order in one History entry', () => {
+    const initial = fourSiblingStack();
+    useEditorStore.getState().setDocument(initial);
+    useEditorStore.getState().setLayerSelection(['b', 'c'], 'c');
+
+    useEditorStore.getState().moveActiveLayer(1);
+    expect(useEditorStore.getState().document!.layers.map((layer) => layer.id)).toEqual(['a', 'd', 'b', 'c']);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack[0]?.label).toBe('Move layer up');
+
+    // Already at top: no-op and no extra History entry.
+    useEditorStore.getState().moveActiveLayer(1);
+    expect(useEditorStore.getState().document!.layers.map((layer) => layer.id)).toEqual(['a', 'd', 'b', 'c']);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+
+    useEditorStore.getState().moveActiveLayerToBoundary(-1);
+    expect(useEditorStore.getState().document!.layers.map((layer) => layer.id)).toEqual(['b', 'c', 'a', 'd']);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+    expect(useEditorStore.getState().history.undoStack[1]?.label).toBe('Move layer to bottom');
+
+    useEditorStore.getState().moveActiveLayer(1);
+    expect(useEditorStore.getState().document!.layers.map((layer) => layer.id)).toEqual(['a', 'b', 'c', 'd']);
+
+    useEditorStore.getState().moveActiveLayerToBoundary(1);
+    expect(useEditorStore.getState().document!.layers.map((layer) => layer.id)).toEqual(['a', 'd', 'b', 'c']);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.layers.map((layer) => layer.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('moves non-contiguous multi-selected siblings and ignores descendants of selected groups', () => {
+    const doc = fourSiblingStack();
+    const steppedDown = moveLayerSetOneStep(doc, ['b', 'd'], -1);
+    expect(steppedDown.layers.map((layer) => layer.id)).toEqual(['b', 'a', 'd', 'c']);
+
+    const toTop = moveLayerSetToSiblingBoundary(doc, ['a', 'c'], 1);
+    expect(toTop.layers.map((layer) => layer.id)).toEqual(['b', 'd', 'a', 'c']);
+
+    const group = createGroupLayer({ height: 40, id: 'g', name: 'G', width: 40 });
+    const g1 = createRasterLayer({ height: 40, id: 'g1', name: 'G1', parentId: 'g', width: 40 });
+    const g2 = createRasterLayer({ height: 40, id: 'g2', name: 'G2', parentId: 'g', width: 40 });
+    const base = createRasterLayer({ height: 40, id: 'base', name: 'Base', width: 40 });
+    const groupedDoc = createDocument({ activeLayerId: 'g', height: 40, layers: [base, group, g1, g2], name: 'Grouped', width: 40 });
+    // Group is already at top of root; selecting its bottom child too must not shift the child inside the group.
+    expect(moveLayerSetOneStep(groupedDoc, ['g', 'g1'], 1)).toBe(groupedDoc);
   });
 });
 

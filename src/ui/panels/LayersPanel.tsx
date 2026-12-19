@@ -58,7 +58,7 @@ import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
-import { croppedLayerRefusal, LAYER_STACK_END_REASON, layerAlignTargetBounds, layerMoveEndRefusal, type LayerAlignTarget } from '@/lib/layer/layerAlign';
+import { croppedLayerRefusal, LAYER_STACK_END_REASON, layerAlignTargetBounds, layerSetMoveEndRefusal, type LayerAlignTarget } from '@/lib/layer/layerAlign';
 import { clippingReleaseNoteForRemoval, layerDeleteSummary } from '@/lib/layer/layerDelete';
 import { canCreateLayerMask, hasVisibleLayerBelowMask, LAYER_MASK_TARGET_COPY, layerMaskApplyDisabledReason, layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWorkflowFilterKey, type LayerWorkflowFilters as WorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
@@ -1518,8 +1518,14 @@ export function LayersPanel() {
         tooltip: 'Delete ' + selectionCount.toString() + ' selected layers',
       }
     : layerPanelFooterActionMeta('delete', footerActionContext);
-  const canMoveLayerDown = Boolean(document && activeLayer && !layerMoveEndRefusal(document.layers, activeLayer, -1));
-  const canMoveLayerUp = Boolean(document && activeLayer && !layerMoveEndRefusal(document.layers, activeLayer, 1));
+  const moveTargetLayers = useMemo(() => {
+    if (!document || !activeLayer) return [];
+    return selectedLayerIdSet.has(activeLayer.id)
+      ? document.layers.filter((layer) => selectedLayerIdSet.has(layer.id))
+      : [activeLayer];
+  }, [activeLayer, document, selectedLayerIdSet]);
+  const canMoveLayerDown = Boolean(document && activeLayer && !layerSetMoveEndRefusal(document.layers, moveTargetLayers, -1));
+  const canMoveLayerUp = Boolean(document && activeLayer && !layerSetMoveEndRefusal(document.layers, moveTargetLayers, 1));
   // Reorder controls appear only where there is somewhere to move. Move down/up stay mounted at the ends of the stack,
   // refused with the reason as their name, so a press that reaches the end keeps focus.
   const showMoveControls = Boolean(activeLayer) && ((document?.layers.length ?? 0) > 1 || layerFilterActive);
@@ -3432,11 +3438,14 @@ const LayerRow = memo(function LayerRow({
           ) : null}
           {dropIndicator ? (
             <span
+              data-layer-drop-indicator={dropIndicator}
               className={clsx(
-                'pointer-events-none absolute left-1 right-1 h-[2px] bg-accent',
+                'pointer-events-none absolute',
+                dropIndicator === 'inside'
+                  ? 'inset-0.5 rounded bg-transparent ring-2 ring-inset ring-accent'
+                  : 'left-1 right-1 h-[2px] bg-accent',
                 dropIndicator === 'above' && 'top-0',
                 dropIndicator === 'below' && 'bottom-0',
-                dropIndicator === 'inside' && 'inset-x-2 top-1/2 h-[2px] -translate-y-1/2 rounded bg-accent',
               )}
             />
           ) : null}

@@ -170,7 +170,7 @@ function announcedRaw(): string {
 }
 
 function dropGuide(layerName: string): HTMLElement | null {
-  return row(layerName).querySelector('span.absolute.bg-accent');
+  return row(layerName).querySelector('span[data-layer-drop-indicator]');
 }
 
 function selectedIds(): Set<string> {
@@ -1966,9 +1966,14 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
       toJSON: () => ({}),
     });
 
-    firePositionedDragEvent(groupRow, 'dragover', transfer, 100, 50);
-    await waitFor(() => expect(dropGuide('Retouch Group')?.className).toContain('top-1/2'));
-    firePositionedDragEvent(groupRow, 'drop', transfer, 100, 50);
+    firePositionedDragEvent(groupRow, 'dragover', transfer, 20, 50);
+    await waitFor(() => {
+      const guide = dropGuide('Retouch Group');
+      expect(guide?.getAttribute('data-layer-drop-indicator')).toBe('inside');
+      expect(guide?.className).toContain('ring-accent');
+      expect(guide?.className).not.toContain('top-1/2');
+    });
+    firePositionedDragEvent(groupRow, 'drop', transfer, 20, 50);
 
     expect(layerById(base.id).parentId).toBe(group.id);
     expect(layerById(group.id).collapsed).toBe(false);
@@ -2000,7 +2005,11 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     });
 
     firePositionedDragEvent(groupRow, 'dragover', transfer, 100, 50);
-    await waitFor(() => expect(dropGuide('Retouch Group')?.className).toContain('top-1/2'));
+    await waitFor(() => {
+      const guide = dropGuide('Retouch Group');
+      expect(guide?.getAttribute('data-layer-drop-indicator')).toBe('inside');
+      expect(guide?.className).toContain('ring-accent');
+    });
     firePositionedDragEvent(groupRow, 'drop', transfer, 100, 50);
 
     expect(layerById(base.id).parentId).toBe(group.id);

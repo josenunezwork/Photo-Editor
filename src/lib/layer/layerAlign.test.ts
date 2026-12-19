@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 
-import { alignedLayerOffset, anchoredLayerOffset, centeredLayerOffset, croppedLayerRect, croppedLayerRefusal } from './layerAlign';
+import { alignedLayerOffset, anchoredLayerOffset, centeredLayerOffset, croppedLayerRect, croppedLayerRefusal, LAYER_STACK_END_REASON, layerSetMoveEndRefusal } from './layerAlign';
 
 const BOUNDS = { x: 0, y: 0, w: 100, h: 100 };
 
@@ -57,5 +57,38 @@ describe('crop layer refuses rotated and perspective layers', () => {
       sourceSize: { w: 50, h: 100 },
       sourceRect: { x: 50, y: 0, w: 50, h: 100 },
     });
+  });
+});
+
+describe('layerSetMoveEndRefusal', () => {
+  it('allows moving when any normalized structural root has an unselected sibling in that direction', () => {
+    const a = createRasterLayer({ id: 'a', name: 'A', width: 10, height: 10 });
+    const b = createRasterLayer({ id: 'b', name: 'B', width: 10, height: 10 });
+    const c = createRasterLayer({ id: 'c', name: 'C', width: 10, height: 10 });
+    const layers = [a, b, c];
+
+    // Packed at top -> cannot move up, can move down.
+    expect(layerSetMoveEndRefusal(layers, [b, c], 1)).toEqual({ reason: LAYER_STACK_END_REASON.top, alreadySatisfied: true });
+    expect(layerSetMoveEndRefusal(layers, [b, c], -1)).toBeNull();
+
+    // Non-contiguous with top selected -> bottom sibling can still step up.
+    expect(layerSetMoveEndRefusal(layers, [a, c], 1)).toBeNull();
+    expect(layerSetMoveEndRefusal(layers, [a, c], -1)).toBeNull();
+
+    // Packed at bottom -> cannot move down, can move up.
+    expect(layerSetMoveEndRefusal(layers, [a, b], -1)).toEqual({ reason: LAYER_STACK_END_REASON.bottom, alreadySatisfied: true });
+    expect(layerSetMoveEndRefusal(layers, [a, b], 1)).toBeNull();
+  });
+
+  it('normalizes descendants out when their ancestor group is also selected', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
+    const childA = createRasterLayer({ id: 'child-a', name: 'Child A', parentId: group.id, width: 10, height: 10 });
+    const childB = createRasterLayer({ id: 'child-b', name: 'Child B', parentId: group.id, width: 10, height: 10 });
+    const layers = [base, group, childA, childB];
+
+    // Group is at the top of root; childA is only a descendant so the selection cannot move up.
+    expect(layerSetMoveEndRefusal(layers, [group, childA], 1)).toEqual({ reason: LAYER_STACK_END_REASON.top, alreadySatisfied: true });
+    expect(layerSetMoveEndRefusal(layers, [group, childA], -1)).toBeNull();
   });
 });
