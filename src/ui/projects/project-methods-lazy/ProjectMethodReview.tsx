@@ -145,6 +145,8 @@ interface ProjectMethodReviewProps {
   readonly onExportReviewed?: ExportReviewedSelection;
   readonly onExportKept?: (photoIds: readonly string[], lookName: string, hasTransparency: boolean) => void;
   readonly onTryGroupAgain?: (photoIds: readonly string[]) => void;
+  /** Opens Run for a check group with the same saved Look. */
+  readonly onRetryGroupSameLook?: (photoIds: readonly string[]) => void;
   /** Opens Run for the photos a stopped run never reached. */
   readonly onRunRest?: (photoIds: readonly string[]) => void;
   readonly onSelectInProject?: (photoIds: readonly string[]) => void;
@@ -798,7 +800,7 @@ function stepReadyCard(
 }
 
 // ── 3. ReviewJob State and Subscriptions ─────────────────────────────────────
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, focusRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onRunRest, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, focusRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryGroupSameLook, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onRunRest, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   // A Keep All Ready the band started: a second one is refused, so Review shows that one's progress instead.
   const bandKeeping = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(project.id));
@@ -2729,6 +2731,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         onOpenInEditor={onOpenInEditor}
         renderFixMenu={fixMenu}
         onRetryChangedPhoto={allowRerun && jobVersion && !staleLook && !checkingLookVersion ? onRetryChangedPhoto : undefined}
+        onRetryGroupSameLook={allowRerun && jobVersion && !staleLook && !checkingLookVersion ? onRetryGroupSameLook : undefined}
         onSelectInProject={onSelectInProject}
         onTeachStep={__AGENTIC_PROVIDERS__ && onTeachStep ? (group, opener) => onTeachStep({ group, opener, readyPhotoIds: prepared.map(row => row.documentRefId) }) : undefined}
         onTryGroupAgain={onTryGroupAgain}

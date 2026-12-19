@@ -2079,6 +2079,18 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             setView('teach-step');
           } : undefined}
           onTryGroupAgain={!newPhotos ? tryGroupWithOtherSettings : undefined}
+          onRetryGroupSameLook={reviewedVersion && !reviewedVersion.stale ? ids => {
+            pendingAutoNewScope.current = false;
+            setRunTarget({
+              ...reviewedVersion,
+              ...(reviewedPlan?.projectMethod?.browserOnly ? { browserOnly: true } : {}),
+              ...(reviewedPlan?.projectMethod?.offlineOnly ? { offlineOnly: true } : {}),
+              newPhotoIds: ids,
+            });
+            setMessage(null);
+            setView('run');
+            onReviewJob?.(null);
+          } : undefined}
           onRunRest={!fixedScope && !newPhotos && !reviewedPlan?.projectMethod?.offlineOnly && reviewedVersion && !reviewedVersion.stale ? ids => {
             pendingAutoNewScope.current = false; setRunTarget({ ...reviewedVersion, browserOnly: reviewedPlan?.projectMethod?.browserOnly, newPhotoIds: ids });
             setMessage(null); setView('run'); onReviewJob?.(null);
