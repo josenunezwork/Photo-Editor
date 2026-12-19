@@ -63,7 +63,7 @@ import { documentStatusCopyText } from '@/lib/document/documentStats';
 import { emptyCanvasSampleTourItems, type EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { OP_PRESETS } from '@/engine/ops/presets';
-import { croppedLayerRefusal, layerAlignTargetBounds, layerMoveEndRefusal, type LayerCommandBlock } from '@/lib/layer/layerAlign';
+import { croppedLayerRefusal, layerAlignTargetBounds, layerSetMoveEndRefusal, type LayerCommandBlock } from '@/lib/layer/layerAlign';
 import { layerDeleteSummary } from '@/lib/layer/layerDelete';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
@@ -1233,9 +1233,13 @@ export function MenuBar() {
     const crop = (target: LayerAlignTarget) => document && activeLayer && canFitPixelLayer
       ? croppedLayerRefusal(activeLayer, layerAlignTargetBounds(document, target), target)
       : null;
-    const move = (direction: -1 | 1) => document && activeLayer ? layerMoveEndRefusal(document.layers, activeLayer, direction) : null;
+    // Arrange moves the whole selection when the active layer is in it (`moveActiveLayer`), so refuse only when none of it can move.
+    const moving = activeLayer && selectedLayerIds.includes(activeLayer.id)
+      ? (document?.layers ?? []).filter((layer) => selectedLayerIds.includes(layer.id))
+      : activeLayer ? [activeLayer] : [];
+    const move = (direction: -1 | 1) => document && activeLayer ? layerSetMoveEndRefusal(document.layers, moving, direction) : null;
     return { cropCanvas: crop('canvas'), cropSelection: crop('selection'), moveDown: move(-1), moveUp: move(1) };
-  }, [activeLayer, canFitPixelLayer, document]);
+  }, [activeLayer, canFitPixelLayer, document, selectedLayerIds]);
   const canFitViewToSelection = hasDocument && hasSelection;
   const canFitViewToActiveLayer = activeLayer !== null && activeLayer.type !== 'group';
   const canCombineTextWithSelection = canTextToSelection && hasSelection;

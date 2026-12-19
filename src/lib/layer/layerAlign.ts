@@ -168,18 +168,9 @@ export const LAYER_STACK_END_REASON = {
   bottom: 'Already at the bottom of this stack',
 } as const;
 
-/** Why a step up (1) or down (-1), or a move to that end, would leave the layer where it is; null when it can move. */
-export function layerMoveEndRefusal(layers: readonly Layer[], layer: Layer, direction: -1 | 1): LayerCommandBlock | null {
-  const siblings = layers.filter((candidate) => candidate.parentId === layer.parentId);
-  const end = direction > 0 ? siblings[siblings.length - 1] : siblings[0];
-  return end?.id === layer.id
-    ? { reason: LAYER_STACK_END_REASON[direction > 0 ? 'top' : 'bottom'], alreadySatisfied: true }
-    : null;
-}
-
 /**
- * Why stepping a layer selection up (1) or down (-1) would leave every normalized structural root
- * unchanged, or null when at least one selected sibling can move in that direction.
+ * Why stepping a layer selection up (1) or down (-1), or moving it to that end, would leave every
+ * normalized structural root unchanged, or null when at least one selected sibling can move that way.
  */
 export function layerSetMoveEndRefusal(
   layers: readonly Layer[],

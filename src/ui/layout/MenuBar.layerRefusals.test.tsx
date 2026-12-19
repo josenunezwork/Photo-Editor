@@ -49,12 +49,13 @@ const raster = (id: string, overrides: Partial<Layer> = {}): Layer => ({
   ...createRasterLayer({ id, name: id, width: 80, height: 60, offset: { x: -10, y: -5 } }), ...overrides,
 });
 
-function show(layers: Layer[], activeLayerId: string, selected = false): void {
+// Arrange moves the whole layer selection, so each render starts from the selection a click on the active row makes.
+function show(layers: Layer[], activeLayerId: string, selected = false, selectedLayerIds = [activeLayerId]): void {
   const data = new Float32Array(100 * 80);
   for (let y = 20; y < 50; y += 1) data.fill(1, y * 100 + 30, y * 100 + 50);
   const base = createDocument({ name: 'Rows', width: 100, height: 80, layers, activeLayerId });
   const document = selected ? { ...base, selection: createSelectionFromMask(100, 80, data) } : base;
-  useEditorStore.setState({ document, activeLayerId, experienceMode: 'pro', hubOpen: false, showPanels: true });
+  useEditorStore.setState({ document, activeLayerId, selectedLayerIds, experienceMode: 'pro', hubOpen: false, showPanels: true });
   render(<MenuBar />);
 }
 
@@ -146,6 +147,16 @@ describe('Layer menu rows that cannot act', () => {
     show([raster('low', { parentId: 'group' }), raster('high', { parentId: 'group' }), group, raster('above')], 'high');
     expect(row('Move Layer Up')).toMatchObject({ disabled: true, disabledReason: 'Already at the top of this stack' });
     expect(row('Move Layer Down').disabled).toBe(false);
+  });
+
+  it('judges the end of the stack for the whole selection that Arrange moves', () => {
+    const layers = [raster('bottom'), raster('middle'), raster('gap'), raster('top')];
+    show(layers, 'top', false, ['middle', 'top']);
+    expect(row('Move Layer Up').disabled).toBe(false);
+    expect(row('Move Layer to Top').disabled).toBe(false);
+    cleanup();
+    show(layers, 'top', false, ['gap', 'top']);
+    expectRefused('Move Layer Up', 'editor.layer.move-layer-up', 'Already at the top of this stack');
   });
 });
 
