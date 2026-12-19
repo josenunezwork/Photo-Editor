@@ -113,6 +113,7 @@ import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { recentFilesClearSummary } from '@/lib/recent/recent';
+import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import { RECENT_FILES_COPY } from '@/ui/layout/menuBar/recentFilesCopy';
 import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, savedPaletteCssTokensText, savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
 import { type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
@@ -370,6 +371,14 @@ function checkedToggleCommandTitle(item: Pick<DropdownItem, 'checked' | 'command
  */
 function menuCommandTitle(item: DropdownItem): string {
   return checkedToggleCommandTitle(item) ?? stripMenuCommandTitle((item.menuOnly ? plainRowOriginalLabel(item.label) : undefined) ?? item.label);
+}
+
+/** Canonical palette command ID for a menu leaf, resolving plain-label `menuOnly` rows back to their registered ID. */
+function menuLeafPaletteId(menuLabel: string, item: DropdownItem, automationId?: string): string {
+  if (automationId) return automationId;
+  const title = menuCommandTitle(item);
+  if (item.humanOnly) return item.commandId ?? `human:${menuLabel}:${title}`;
+  return editorCommandAutomationMeta(menuLabel, title, { id: item.commandId }).id;
 }
 
 function commandNeedsFullPhoto(group: string, id: string, sideEffect?: ReturnType<typeof editorCommandAutomationMeta>['sideEffect']): boolean {
@@ -4256,7 +4265,7 @@ export function MenuBar() {
           ...(automation ? { automation } : {}),
           ...(item.humanOnly ? { humanOnly: true } : {}),
           ...(item.managesFocusOnClose ? { managesFocusOnClose: true } : {}),
-          id: automation?.id ?? item.commandId ?? `human:${menu.label}:${title}`,
+          id: menuLeafPaletteId(menu.label, item, automation?.id),
           title,
           ...(menu.label === 'Edit' && title === 'Free Transform' ? { actionKey: 'tool:transform' } : {}),
           group: menu.label,
@@ -4433,10 +4442,21 @@ export function MenuBar() {
     actions?.showToast(blocked, 'info');
     return false;
   };
-  const admitMenuItem = (group: string, item: DropdownItem) => admitPhotoCommand(() => {
-    const command = editorCommandAutomationMeta(group, menuCommandTitle(item), { id: item.commandId, sideEffect: item.sideEffect });
-    return commandNeedsFullPhoto(group, command.id, command.sideEffect);
-  });
+  const admitMenuItem = (group: string, item: DropdownItem) => {
+    if (!admitPhotoCommand(() => {
+      const command = editorCommandAutomationMeta(group, menuCommandTitle(item), { id: item.commandId, sideEffect: item.sideEffect });
+      return commandNeedsFullPhoto(group, command.id, command.sideEffect);
+    })) {
+      return false;
+    }
+    if (item.onSelect) {
+      const id = menuLeafPaletteId(group, item);
+      if (id !== 'editor.edit.command-palette') {
+        persistRecentCommands(recentCommandsWith(loadRecentCommands(), id));
+      }
+    }
+    return true;
+  };
   const admitPaletteCommand = (command: PaletteCommand) => admitPhotoCommand(
     () => commandNeedsFullPhoto(command.group, command.id, command.automation?.sideEffect),
   );

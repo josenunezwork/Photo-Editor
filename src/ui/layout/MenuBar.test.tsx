@@ -19,6 +19,8 @@ import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/pro
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
+import { clearRecentCommands, loadRecentCommands, RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
+import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 
 const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
@@ -37,6 +39,7 @@ const canvasActionsMock = vi.hoisted(() => ({
     commitSmartObjectContents?: () => Promise<'parent-source-changed' | void>;
     hasInlineTextDraft?: (documentId: string) => boolean;
     openFilePicker?: () => Promise<void>;
+    openSamSelection?: () => void;
     previewSelectionOverlay?: (selection: unknown) => void;
     previewLookPreset?: (request: unknown) => boolean;
     readProjectSaveDestination?: () => Pick<ProjectSaveDestination, 'kind'>;
@@ -89,7 +92,15 @@ function menuRowShape(item: TestDropdownItem): string {
   return item.children ? `${item.label} ▸${item.children.length}` : item.label;
 }
 
-function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: React.ReactNode }) {
+function TestDropdown({
+  beforeSelect,
+  items,
+  trigger,
+}: {
+  beforeSelect?: (item: TestDropdownItem) => boolean;
+  items: TestDropdownItem[];
+  trigger: React.ReactNode;
+}) {
   capturedMenus.set(menuTriggerLabel(trigger), items);
 
   const renderItems = (entries: TestDropdownItem[]): React.ReactNode => entries.map((item, index) => (
@@ -101,7 +112,10 @@ function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: 
           data-manages-focus-on-close={item.managesFocusOnClose}
           data-shortcut={item.shortcut}
           disabled={item.disabled}
-          onClick={() => item.onSelect?.()}
+          onClick={() => {
+            if (beforeSelect?.(item) === false) return;
+            item.onSelect?.();
+          }}
           type="button"
         >
           {item.label}
@@ -330,6 +344,7 @@ afterEach(() => {
   useLibraryStore.setState({ hubSection: 'start', hubProjectId: null });
   useCreativeStudioLayoutStore.setState({ open: false, returnFocus: null });
   cleanup();
+  clearRecentCommands();
   vi.clearAllMocks();
 });
 
@@ -2146,5 +2161,43 @@ describe('Browse Looks command search entry', () => {
         target: { kind: 'disclosure', id: 'looks', documentId: doc.id, layerId },
       },
     });
+  });
+});
+
+describe('menu clicks populate recent commands', () => {
+  it('records canonical palette IDs for admitted menu items including plain-label menuOnly rows, skips blocked and palette items', () => {
+    clearRecentCommands();
+    const doc = createBlankDocument(32, 32, 'Recent test');
+    const showToast = vi.fn();
+    const openSamSelection = vi.fn();
+    canvasActionsMock.current = { openSamSelection, showToast };
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.setState({ experienceMode: 'essentials', hubOpen: false, showPanels: true, zenMode: false });
+
+    render(<MenuBar />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Image Size…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Denoise…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Local Contrast…' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Select Object…/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Command Palette…' }));
+
+    expect(loadRecentCommands()).toEqual([
+      'editor.select.sam2',
+      'editor.image.adaptive-equalize-clahe',
+      'editor.image.denoise-non-local-means',
+      'editor.image.image-size',
+    ]);
+    expect(JSON.parse(localStorage.getItem(RECENT_COMMANDS_STORAGE_KEY) ?? '[]')).not.toContain('editor.edit.command-palette');
+
+    // A full-resolution-blocked menu command must not run or enter Recent commands.
+    registerPendingFullResolutionUpgrade(doc.id, new Promise<void>(() => {}));
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Canvas Size…' }));
+      expect(loadRecentCommands()).not.toContain('editor.image.canvas-size');
+      expect(showToast).toHaveBeenCalled();
+    } finally {
+      forgetFullResolutionUpgrade(doc.id);
+    }
   });
 });
