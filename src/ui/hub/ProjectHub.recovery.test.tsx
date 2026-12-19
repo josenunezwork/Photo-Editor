@@ -278,4 +278,53 @@ describe('the startup recovery notice on the Hub', () => {
     expect(screen.getByText(RECOVERY_STARTUP_NOTICE_COPY.unconfirmed)).toBeTruthy();
     expect(screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.review })).toBeTruthy();
   });
+
+  it('frames the banner with a warning cue and renders Restore, Review…, and Dismiss on single-copy notices', () => {
+    const onReview = vi.fn();
+    const shown = notice({
+      message: RECOVERY_STARTUP_NOTICE_COPY.single('Tote bag', '5 min ago'),
+      onReview,
+    });
+    render(hub(shown));
+    const region = screen.getByRole('region', { name: RECOVERY_STARTUP_NOTICE_COPY.region });
+    expect(region.className).toContain('border-warn-border');
+    expect(region.className).toContain('bg-warn-surface');
+    const icon = region.querySelector('svg');
+    expect(icon).toBeTruthy();
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+
+    const buttons = Array.from(region.querySelectorAll('button'));
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      RECOVERY_STARTUP_NOTICE_COPY.restore,
+      RECOVERY_STARTUP_NOTICE_COPY.reviewCopy,
+      RECOVERY_STARTUP_NOTICE_COPY.dismiss,
+    ]);
+    const review = screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.reviewCopy });
+    expect(review.tabIndex).toBe(0);
+    review.click();
+    expect(onReview).toHaveBeenCalledTimes(1);
+    expect(shown.onRestore).not.toHaveBeenCalled();
+    expect(shown.onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('omits Review… when onReview is absent and ignores Review… while busy', () => {
+    const rendered = render(hub(notice()));
+    expect(screen.queryByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.reviewCopy })).toBeNull();
+
+    const onReview = vi.fn();
+    rendered.rerender(hub(notice({ busy: true, message: RECOVERY_STARTUP_NOTICE_COPY.restoring('Tote bag'), onReview })));
+    screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.reviewCopy }).click();
+    expect(onReview).not.toHaveBeenCalled();
+  });
+
+  it('renders the post-Dismiss fallback button as a quiet ghost control with a History icon', async () => {
+    render(hub(null));
+    const fallback = await screen.findByRole('button', { name: RECOVERY_REVIEW_LABEL });
+    const classes = fallback.className.split(/\s+/u);
+    expect(classes).toContain('btn-ghost');
+    expect(classes).not.toContain('bg-button-fill');
+    const icon = fallback.querySelector('svg');
+    expect(icon).toBeTruthy();
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+  });
 });

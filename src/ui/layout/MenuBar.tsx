@@ -164,12 +164,14 @@ import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
 import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
+import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
-import type { SmartObjectContentsEdit } from '@/lib/document/documentTabs';
+import type { DocumentTabSummary, SmartObjectContentsEdit } from '@/lib/document/documentTabs';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
@@ -752,6 +754,8 @@ const MenuBarLaunchers = memo(function MenuBarLaunchers({
   );
 });
 
+const NO_DOCUMENT_TABS: readonly DocumentTabSummary[] = [];
+
 export function MenuBar() {
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
   const actions = useCanvasActions();
@@ -1052,6 +1056,10 @@ export function MenuBar() {
   const [openMenuLabel, setOpenMenuLabel] = useState<string | null>(null);
   const openMenuLabelRef = useRef<string | null>(null);
   openMenuLabelRef.current = openMenuLabel;
+  // Read only while File or Command Search is open: an always-on read would rerun on every autosave.
+  const recoveryCheckpointsWaiting = useRecoveryCheckpointsWaiting(
+    actions?.reviewRecoveryCheckpoints !== undefined && (openMenuLabel === 'File' || commandPaletteOpen),
+    actions?.documentTabs ?? NO_DOCUMENT_TABS);
   const goToPanel = usePanelNavigation(actions?.showToast, windowMenuTriggerRef);
   const openHistogram = useCallback(() => {
     const { document, hubOpen, zenMode } = useEditorStore.getState();
@@ -2840,6 +2848,7 @@ export function MenuBar() {
           })),
           { label: '-' },
           { label: 'Open Recent…', sideEffect: 'external', opensDialog: true, onSelect: () => setRecentDialogOpen(true) },
+          { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Checkpoints…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
           { label: IMAGE_SIZE_PACK_ENTRY.menu, commandId: 'editor.file.prepare-image-sizes', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => setImageSizePackOpen(true) },
           { label: START_SECTION_COPY.marketplace + '…', commandId: 'editor.file.make-marketplace-ready-images', sideEffect: 'external', opensDialog: true, onSelect: () => setMarketplaceBatchOpen(true) },
           { label: 'Open Folder…', sideEffect: 'external', opensDialog: true, commandId: 'editor.file.open-folder', onSelect: () => actions?.openFolderPicker() },
@@ -4153,7 +4162,7 @@ export function MenuBar() {
     openDocumentNavigator,
     maskClipboard, quickMaskActive,
     convertToSmartObject, editingSmartObjectContents, rasterizeSmartObject,
-    rasterizeTextLayer, rasterizeVectorLayer, recentColors, redo, redoLabel, resetLayerTransform,
+    rasterizeTextLayer, rasterizeVectorLayer, recentColors, recoveryCheckpointsWaiting, redo, redoLabel, resetLayerTransform,
     rotateDocument, rotateLayerByDegrees, sampleTourItems, saveContrastPair, saveLastPickedColor,
     saveRecentColors, savedColors, savedPaletteUndo, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,
     sendLastPickedColorToOppositeSwatch, setAboutDialogOpen, setActiveTool, setAdjustmentScope,
@@ -4271,6 +4280,7 @@ export function MenuBar() {
           shortcut: item.shortcut,
           keywords: joinCommandKeywords(
             item.commandId === 'editor.window.agent-run' ? 'agent run local automation'
+              : item.commandId === 'editor.file.review-recovery-checkpoints' ? 'recovery autosave crash restore checkpoints'
               : item.commandAliasTitle ? commandAliasKeywords?.(item.commandAliasTitle) : undefined,
             commandAliasKeywords?.(title),
           ),

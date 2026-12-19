@@ -19,6 +19,7 @@ import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/pro
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
+import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 
 const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
@@ -40,6 +41,7 @@ const canvasActionsMock = vi.hoisted(() => ({
     previewSelectionOverlay?: (selection: unknown) => void;
     previewLookPreset?: (request: unknown) => boolean;
     readProjectSaveDestination?: () => Pick<ProjectSaveDestination, 'kind'>;
+    reviewRecoveryCheckpoints?: () => void;
     saveProject?: () => Promise<boolean>;
     saveCurrentDocument?: () => Promise<boolean>;
     showToast?: (message: string, tone?: string) => void;
@@ -175,6 +177,11 @@ vi.mock('@/ui/primitives', async (importOriginal) => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => canvasActionsMock.current }));
+const recoveryInventory = vi.hoisted(() => ({ read: vi.fn(async (): Promise<unknown> => ({ status: 'read', sessions: [] })) }));
+vi.mock('@/lib/platform/sessionRecovery', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/platform/sessionRecovery')>()),
+  readRecoveryInventory: recoveryInventory.read,
+}));
 vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
   useEditorCommandRegistry: () => ({
     clearCommands: vi.fn(),
@@ -2171,5 +2178,83 @@ describe('Browse Looks command search entry', () => {
         target: { kind: 'disclosure', id: 'looks', documentId: doc.id, layerId },
       },
     });
+  });
+});
+
+describe('Review Recovery Checkpoints in File menu and Command Search', () => {
+  afterEach(() => { recoveryInventory.read.mockImplementation(async () => ({ status: 'read', sessions: [] })); });
+
+  function reviewEntry(): PaletteCommand | undefined {
+    return searchCommands.current.find((command) => command.id === 'editor.file.review-recovery-checkpoints');
+  }
+
+  it.each([
+    ['editor', false],
+    ['Project Hub', true],
+  ] as const)('exposes File → Review Recovery Checkpoints… and finds it via "recovery" on the %s when a copy waits', async (_surface, hubOpen) => {
+    recoveryInventory.read.mockImplementation(async () => ({ status: 'read', sessions: [{ tabId: 'closed-tab' }] }));
+    const reviewRecoveryCheckpoints = vi.fn();
+    canvasActionsMock.current = { reviewRecoveryCheckpoints };
+    useEditorStore.setState({
+      document: hubOpen ? null : createBlankDocument(16, 8, 'Recovery'),
+      experienceMode: 'essentials',
+      hubOpen,
+      showPanels: true,
+      zenMode: false,
+    });
+    const user = userEvent.setup();
+    render(<MenuBar />);
+
+    const fileItems = capturedMenu('File');
+    const recentIndex = fileItems.findIndex((item) => item.label === 'Open Recent…');
+    expect(recentIndex).toBeGreaterThanOrEqual(0);
+    expect(fileItems[recentIndex + 1]).toMatchObject({
+      commandId: 'editor.file.review-recovery-checkpoints',
+      label: 'Review Recovery Checkpoints…',
+      sideEffect: 'view',
+    });
+
+    // Human-only: stays out of the agent-facing command catalog.
+    expect(registeredCommands.current.some((command) => command.id === 'editor.file.review-recovery-checkpoints')).toBe(false);
+
+    await user.keyboard('{Meta>}k{/Meta}');
+    await screen.findByRole('textbox', { name: 'Command palette search' });
+    await waitFor(() => expect(reviewEntry()?.enabled).toBe(true));
+
+    for (const query of ['recovery', 'autosave', 'crash']) {
+      const match = rankPaletteCommands(searchCommands.current, query).find(
+        (entry) => entry.command.id === 'editor.file.review-recovery-checkpoints',
+      )?.command;
+      expect(match, query).toMatchObject({
+        title: 'Review Recovery Checkpoints',
+        group: 'File',
+        humanOnly: true,
+        enabled: true,
+      });
+    }
+
+    act(() => { reviewEntry()!.run(); });
+    expect(reviewRecoveryCheckpoints).toHaveBeenCalledTimes(1);
+    expect(capturedMenu('File')[recentIndex + 1]!.disabled).toBe(false);
+    await user.click(screen.getByRole('button', { name: /^Review Recovery Checkpoints…/ }));
+    expect(reviewRecoveryCheckpoints).toHaveBeenCalledTimes(2);
+  });
+
+  it('is disabled with a reason when no copy waits outside the open tabs, and does not read storage while closed', async () => {
+    recoveryInventory.read.mockClear();
+    const reviewRecoveryCheckpoints = vi.fn();
+    canvasActionsMock.current = { reviewRecoveryCheckpoints };
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Recovery'), hubOpen: false, showPanels: true, zenMode: false });
+    const user = userEvent.setup();
+    render(<MenuBar />);
+    expect(recoveryInventory.read).not.toHaveBeenCalled();
+
+    await user.keyboard('{Meta>}k{/Meta}');
+    await screen.findByRole('textbox', { name: 'Command palette search' });
+    await waitFor(() => expect(recoveryInventory.read).toHaveBeenCalled());
+    await act(async () => { await Promise.resolve(); });
+    expect(reviewEntry()).toMatchObject({ enabled: false, disabledReason: RECOVERY_NONE_WAITING });
+    expect(capturedMenu('File').find((item) => item.commandId === 'editor.file.review-recovery-checkpoints'))
+      .toMatchObject({ disabled: true, disabledReason: RECOVERY_NONE_WAITING });
   });
 });

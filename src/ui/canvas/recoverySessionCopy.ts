@@ -69,6 +69,8 @@ export const recoveryDiscardRetryLabel = 'Retry Discard';
 
 export const RECOVERY_REVIEW_LABEL = 'Review Recovery Checkpoints';
 export const RECOVERY_REVIEW_EMPTY = 'There are no recovery checkpoints to restore.';
+/** Why File → Review Recovery Checkpoints… is unavailable: nothing waits outside the open tabs. */
+export const RECOVERY_NONE_WAITING = 'No unsaved work from an earlier session is waiting';
 export const RECOVERY_REVIEW_NONE_AVAILABLE = 'The checkpoints found belong to open tabs or were already restored in this session.';
 export const RECOVERY_REVIEW_LOADING = 'Reading recovery checkpoints…';
 export const RECOVERY_REVIEW_RESTORING = 'Restoring recovery checkpoints…';
@@ -167,6 +169,7 @@ export const RECOVERY_STARTUP_NOTICE_COPY = {
   unavailable: 'Recovery storage is unavailable, so unsaved work from an earlier session cannot be checked.',
   restore: 'Restore',
   review: 'Review Checkpoints',
+  reviewCopy: 'Review…',
   dismiss: 'Dismiss',
   region: 'Recovery copies from an earlier session',
 } as const;
