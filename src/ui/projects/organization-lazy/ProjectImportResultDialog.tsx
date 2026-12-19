@@ -79,7 +79,7 @@ function ImportAttentionRow({ row }: { row: ProjectImportResultRow }) {
       <span
         className={
           'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ' +
-          (skipped ? 'bg-warn-surface text-primary' : 'bg-control-fill-hover text-secondary')
+          (skipped ? 'bg-warn-surface text-warn' : 'bg-control-fill-hover text-secondary')
         }
       >
         {skipped ? COPY.skipRow : COPY.tailRow}

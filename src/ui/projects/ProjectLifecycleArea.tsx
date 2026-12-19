@@ -88,7 +88,7 @@ function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; pro
 }
 
 /** The current view reads as selected: the app's selected-surface fill, primary ink and a semibold label; unselected hover changes ink only so only the current view is filled. */
-export const LIFECYCLE_SEGMENT_CLASS = 'focus-ring inline-flex h-6 items-center whitespace-nowrap rounded px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary aria-[current=page]:bg-accent-surface aria-[current=page]:font-semibold aria-[current=page]:text-primary [@media(pointer:coarse)]:h-9';
+export const LIFECYCLE_SEGMENT_CLASS = 'focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-[6px] px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary aria-[current=page]:bg-elevated aria-[current=page]:text-primary aria-[current=page]:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)] [@media(pointer:coarse)]:h-9';
 
 /** The scope switch: one segmented control, the current view marked with `aria-current`. */
 export function ProjectLifecycleNavigation({ view, onChange }: { view: ProjectLifecycleView; onChange: (view: ProjectLifecycleView) => void }) {

@@ -949,6 +949,13 @@
       box-shadow: inset 0 0 0 1px var(--border-control);
     }
 
+    /* A borderless filled card (the polish look separates cards by fill) gets an edge back under increased contrast.
+       Outline, not border or shadow, so no layout moves and a card's own shadow or keyboard ring is left alone. */
+    :root :is(div, section, article, li, fieldset, details, p, ul, ol, figure, blockquote, pre).is(.bg-panel, .bg-panel-raised, .bg-elevated, .bg-inset, .bg-control-fill):is(.rounded, .rounded-floating, .rounded-panel, [class*='rounded-[']):not([class*='border'], [class*='shadow'], [class*='ring-'], .focus-ring, .btn, .control-field) {
+      outline: 1px solid var(--border-control);
+      outline-offset: -1px;
+    }
+
     :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track):is(.bg-input, .bg-panel, .border-control):not(:is(.bg-action, .bg-danger-action, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])),
     :root:not([data-theme='light']) .control-track .control-segment[data-state='on'] {
       border-color: var(--border-control);

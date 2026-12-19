@@ -706,7 +706,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         onClick={() => void exportReady(rows, row => reproduceApprovedRoleOutput(method, row, read), EDITED_PHOTOS_FOLDER)}>
         <FolderDown {...GLYPH} className={`${GLYPH.className} mr-1`} />{COPY.exportReady}</button></div> : null}
       {held.length ? <div className="grid gap-2">
-        <h4 className="flex items-center gap-1 text-xs font-medium text-primary"><CirclePause data-glyph="held" {...GLYPH} className={`${GLYPH.className} text-warn`} /><Short full={COPY.held}>{SHORT.heldTitle} · {held.length}</Short></h4>
+        <h4 className="flex items-center gap-1 text-xs font-medium text-warn"><CirclePause data-glyph="held" {...GLYPH} /><Short full={COPY.held}>{SHORT.heldTitle} · {held.length}</Short></h4>
         <ul className="grid max-h-48 gap-1 overflow-y-auto text-xs">{held.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
           {rowThumbPair(row.photoId)}
           <strong>{title(row.photoId)}</strong> · {(() => {

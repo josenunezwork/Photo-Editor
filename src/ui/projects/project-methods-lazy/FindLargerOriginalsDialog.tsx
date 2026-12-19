@@ -72,7 +72,7 @@ function LargerOriginalRow({
         {file.title}
       </span>
       {file.width > 0 && file.height > 0 ? (
-        <span className="shrink-0 rounded-full bg-warn-surface px-2 py-0.5 text-[11px] font-medium tabular-nums text-primary">
+        <span className="shrink-0 rounded-full bg-warn-surface px-2 py-0.5 text-[11px] font-medium tabular-nums text-warn">
           {dimensionText(file.width, file.height)}
         </span>
       ) : null}

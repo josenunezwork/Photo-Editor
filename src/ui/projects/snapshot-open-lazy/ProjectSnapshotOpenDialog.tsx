@@ -60,7 +60,6 @@ function rowStatusMeta(status: SnapshotOpenRow['status']): {
   label: string;
   pillClass: string;
   icon: 'check' | 'warn' | null;
-  iconClass?: string;
 } {
   switch (status) {
     case 'opened':
@@ -78,9 +77,8 @@ function rowStatusMeta(status: SnapshotOpenRow['status']): {
     case 'refused':
       return {
         label: COPY.refusedLabel,
-        pillClass: 'bg-danger-surface text-primary',
+        pillClass: 'bg-danger-surface text-danger',
         icon: 'warn',
-        iconClass: 'text-danger',
       };
     case 'unconfirmed':
       return {
@@ -328,7 +326,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
                     <p
                       className={
                         'mt-0.5 break-words text-[12px] leading-4 ' +
-                        (row.status === 'refused' ? 'text-ai-error-raised' : 'text-warn')
+                        (row.status === 'refused' ? 'text-danger' : 'text-warn')
                       }
                     >
                       {row.reason}
@@ -341,7 +339,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
                   {status.icon === 'check' ? (
                     <Check aria-hidden="true" className="h-3 w-3" strokeWidth={2.5} />
                   ) : status.icon === 'warn' ? (
-                    <TriangleAlert aria-hidden="true" className={`h-3 w-3${status.iconClass ? ` ${status.iconClass}` : ''}`} strokeWidth={2} />
+                    <TriangleAlert aria-hidden="true" className="h-3 w-3" strokeWidth={2} />
                   ) : null}
                   {status.label}
                 </span>
