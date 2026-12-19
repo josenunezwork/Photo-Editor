@@ -788,7 +788,7 @@ export function ProjectHub(props: ProjectHubProps) {
       return;
     }
     if (openAskEntry(__AGENT_RUNS__)) {
-      rememberAskTriageProject(library.hubProjectId, useEditorStore.getState().document?.id ?? null);
+      rememberAskTriageProject(null, useEditorStore.getState().document?.id ?? null);
       useEditorStore.getState().leaveHubForAsk();
     }
   };

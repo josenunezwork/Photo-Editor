@@ -4,7 +4,7 @@ import { createBlankDocument } from '@/model/Document';
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useAgentWorkspaceStore } from './agentWorkspaceLayout';
-import { openAskEntry, openAskOnEngineLinkArrival, openHubAskPhotoForEngine, registerHubAskPhotoOpener, type HubAskPhotoOpenResult } from './askEntryRouting';
+import { openAskEntry, openAskOnEngineLinkArrival, openHubAskEntry, openHubAskPhotoForEngine, registerHubAskPhotoOpener, type HubAskPhotoOpenResult } from './askEntryRouting';
 import { ASK_ENTRY_COPY } from './askEntryCopy';
 import { useAskWorkspaceDraftStore } from './askWorkspaceDraft';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
@@ -13,7 +13,7 @@ import { consumeEngineOfferFromLocation, takeEngineLinkArrival } from './engineO
 beforeEach(() => {
   useAgentWorkspaceStore.setState({ open: false, surface: 'legacy', liveRunGuard: false, editorPanelsVisible: false, projectScopeId: null, hubAskProjectId: null, editorAskBeforeHub: null });
   useEditorStore.setState({ document: null, hubOpen: false });
-  useLibraryStore.setState({ hubProjectId: null });
+  useLibraryStore.setState({ hubSection: 'projects', hubProjectId: null });
 });
 
 describe('Ask entry routing', () => {
@@ -35,6 +35,31 @@ describe('Ask entry routing', () => {
     useAgentWorkspaceStore.setState({ projectScopeId: 'selected-project' });
     useAgentWorkspaceStore.getState().reservePhoto(photo.id);
     expect(useAgentWorkspaceStore.getState().projectScopeId).toBeNull();
+  });
+
+  it.each(['start', 'recents'] as const)('ignores a remembered hubProjectId when the Hub is on %s', (hubSection) => {
+    const photo = createBlankDocument(8, 8, 'Open editor photo');
+    useEditorStore.setState({ document: photo, hubOpen: true });
+    useLibraryStore.setState({ hubSection, hubProjectId: 'p1' });
+
+    expect(openHubAskEntry(true, 'p1')).toBe(false);
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, surface: 'legacy', hubAskProjectId: null, projectScopeId: null });
+
+    expect(openAskEntry(true)).toBe(true);
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', hubAskProjectId: null, projectScopeId: null });
+    expect(useEditorStore.getState().document).toBe(photo);
+  });
+
+  it('refuses openHubAskEntry when the Hub is closed or showing a different project', () => {
+    useEditorStore.setState({ hubOpen: false });
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'p1' });
+    expect(openHubAskEntry(true, 'p1')).toBe(false);
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, hubAskProjectId: null, projectScopeId: null });
+
+    useEditorStore.setState({ hubOpen: true });
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'p2' });
+    expect(openHubAskEntry(true, 'p1')).toBe(false);
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, hubAskProjectId: null, projectScopeId: null });
   });
 
   it('leaves the current surface intact for absent artifacts or a live legacy run', () => {

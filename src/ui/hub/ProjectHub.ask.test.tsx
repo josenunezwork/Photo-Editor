@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { askTriageProjectForDocument, rememberAskTriageProject } from '@/lib/library/askProjectTriageContext';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
@@ -49,6 +50,20 @@ describe('Project Hub Ask entry', () => {
     fireEvent.click(entry);
     expect(useEditorStore.getState().hubOpen).toBe(true);
     expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
+  });
+
+  it('does not bind Ask or triage to a hidden hubProjectId when opened from Start', () => {
+    const photo = createBlankDocument(8, 8, 'Open editor photo');
+    useEditorStore.setState({ hubOpen: true, document: photo });
+    useLibraryStore.setState({ hydrated: true, projects: [], hubSection: 'start', hubProjectId: 'p1' });
+    rememberAskTriageProject('p1', photo.id);
+
+    render(<TooltipProvider><ProjectHub {...props()} hasLiveDocument /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: ASK_ENTRY_COPY.open }));
+
+    expect(useEditorStore.getState()).toMatchObject({ hubOpen: false, document: photo });
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', hubAskProjectId: null, projectScopeId: null });
+    expect(askTriageProjectForDocument(photo.id)).toBeNull();
   });
 });
 
