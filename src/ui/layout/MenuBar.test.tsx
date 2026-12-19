@@ -950,7 +950,7 @@ describe('Creative Studio menu behavior', () => {
     const user = userEvent.setup();
     render(<MenuBar />);
 
-    const windowTrigger = screen.getByRole('button', { name: /^Window$/ });
+    const windowTrigger = screen.getByRole('menuitem', { name: /^Window$/ });
     await user.click(screen.getByRole('button', { name: 'Creative Studio' }));
 
     const studio = useCreativeStudioLayoutStore.getState();
@@ -2045,5 +2045,42 @@ describe('menu tidy: transform reasons, one theme control, one panel submenu', (
     const walk = (items: readonly TestDropdownItem[]) => items.forEach(item => (item.children ? walk(item.children) : leaves.push(item)));
     walk(window);
     expect(leaves.filter(item => item.commandId?.startsWith('editor.window.focus-'))).toEqual([]);
+  });
+});
+
+describe('application menubar roving focus', () => {
+  it('exposes one Tab stop across the menubar and moves focus with Left/Right/Home/End', () => {
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Menubar'), experienceMode: 'pro', hubOpen: false });
+    render(<MenuBar />);
+
+    const bar = screen.getByRole('menubar', { name: 'Application menus' });
+    const triggers = Array.from(bar.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+    expect(triggers.length).toBeGreaterThanOrEqual(8);
+    expect(triggers.filter((trigger) => trigger.tabIndex === 0)).toHaveLength(1);
+    expect(triggers[0]?.textContent).toBe('File');
+    expect(triggers[0]?.tabIndex).toBe(0);
+
+    triggers[0]!.focus();
+    fireEvent.keyDown(triggers[0]!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(triggers[1]);
+    expect(triggers[1]?.tabIndex).toBe(0);
+    expect(triggers[0]?.tabIndex).toBe(-1);
+
+    fireEvent.keyDown(triggers[1]!, { key: 'End' });
+    const last = triggers[triggers.length - 1]!;
+    expect(document.activeElement).toBe(last);
+    expect(last.tabIndex).toBe(0);
+
+    // Wraps from last back to first.
+    fireEvent.keyDown(last, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(triggers[0]);
+    expect(triggers[0]?.tabIndex).toBe(0);
+
+    // Wraps from first back to last.
+    fireEvent.keyDown(triggers[0]!, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(last);
+
+    fireEvent.keyDown(last, { key: 'Home' });
+    expect(document.activeElement).toBe(triggers[0]);
   });
 });

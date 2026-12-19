@@ -11,7 +11,7 @@ import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
 import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWorkflow';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
-import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 
 import { ArrowLeft, ArrowRight, Box, Search } from 'lucide-react';
@@ -35,6 +35,7 @@ import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { historySummaryPayload } from '@/lib/history/historySummary';
 import { guidePositionInBounds } from '@/lib/shell/guides';
+import { nextMenuBarIndex } from '@/lib/shell/menuBarNav';
 import {
   SHORTCUTS,
   shortcutDisplayLabel,
@@ -633,23 +634,69 @@ function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | nul
  * closed menu's Radix tree skips the bar's re-renders (see Dropdown) and only
  * an open menu reads the rebuilt items.
  */
-const MenuBarMenu = memo(function MenuBarMenu({ admit, items, label, triggerRef }: {
+const MenuBarMenu = memo(function MenuBarMenu({
+  admit,
+  index,
+  isActive,
+  isOpen,
+  items,
+  label,
+  onHorizontalExit,
+  onOpenChange,
+  onTriggerFocus,
+  onTriggerKeyDown,
+  onTriggerPointerEnter,
+  registerTrigger,
+}: {
   admit: (group: string, item: DropdownItem) => boolean;
+  index: number;
+  isActive: boolean;
+  isOpen: boolean;
   items: DropdownItem[];
   label: string;
-  triggerRef: RefObject<HTMLButtonElement> | undefined;
+  onHorizontalExit: (index: number, direction: -1 | 1) => void;
+  onOpenChange: (label: string, index: number, open: boolean) => void;
+  onTriggerFocus: (index: number) => void;
+  onTriggerKeyDown: (index: number, event: ReactKeyboardEvent<HTMLButtonElement>) => void;
+  onTriggerPointerEnter: (label: string, index: number) => void;
+  registerTrigger: (label: string, node: HTMLButtonElement | null) => void;
 }) {
+  const triggerRef = useCallback((node: HTMLButtonElement | null) => {
+    registerTrigger(label, node);
+  }, [label, registerTrigger]);
+  const handleOpenChange = useCallback((open: boolean) => {
+    onOpenChange(label, index, open);
+  }, [index, label, onOpenChange]);
+  const handleHorizontalExit = useCallback((direction: -1 | 1) => {
+    onHorizontalExit(index, direction);
+  }, [index, onHorizontalExit]);
   const trigger = useMemo(() => (
     <button
       className="btn btn-ghost focus-ring mo-press h-7 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
+      onFocus={() => onTriggerFocus(index)}
+      onKeyDown={(event) => onTriggerKeyDown(index, event)}
+      onPointerEnter={(event) => { if (event.pointerType !== 'touch') onTriggerPointerEnter(label, index); }}
       ref={triggerRef}
+      role="menuitem"
+      tabIndex={isActive ? 0 : -1}
       type="button"
     >
       {label}
     </button>
-  ), [label, triggerRef]);
+  ), [index, isActive, label, onTriggerFocus, onTriggerKeyDown, onTriggerPointerEnter, triggerRef]);
   const beforeSelect = useCallback((item: DropdownItem) => admit(label, item), [admit, label]);
-  return <Dropdown beforeSelect={beforeSelect} items={items} trigger={trigger} />;
+  return (
+    <Dropdown
+      beforeSelect={beforeSelect}
+      items={items}
+      modal={false}
+      onHorizontalExit={handleHorizontalExit}
+      onOpenChange={handleOpenChange}
+      open={isOpen}
+      trigger={trigger}
+      triggerRole="menuitem"
+    />
+  );
 });
 
 /**
@@ -999,7 +1046,12 @@ export function MenuBar() {
   const [textLayerColor, setTextLayerColor] = useState('#f2f2f4');
   const [saveAsName, setSaveAsName] = useState('Untitled.gimpshop');
   const commandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
-  const windowMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const windowMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuTriggerElementsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const [activeMenuIndex, setActiveMenuIndex] = useState(0);
+  const [openMenuLabel, setOpenMenuLabel] = useState<string | null>(null);
+  const openMenuLabelRef = useRef<string | null>(null);
+  openMenuLabelRef.current = openMenuLabel;
   const goToPanel = usePanelNavigation(actions?.showToast, windowMenuTriggerRef);
   const openHistogram = useCallback(() => {
     const { document, hubOpen, zenMode } = useEditorStore.getState();
@@ -2313,7 +2365,7 @@ export function MenuBar() {
    */
   const openAgentRunWorkspace = useCallback((): void => {
     const focusMountedComposer = () => {
-      const composer = document.querySelector<HTMLElement>('[data-ask-composer="true"]');
+      const composer = globalThis.document.querySelector<HTMLElement>('[data-ask-composer="true"]');
       if (composer && composer.isConnected && !composer.closest('[inert], [hidden]')) {
         composer.focus({ preventScroll: true });
       }
@@ -4086,6 +4138,63 @@ export function MenuBar() {
         .filter((menu) => menu.items.length > 0)
     : menusWithDisabledReasons), [hubOpen, menusWithDisabledReasons]);
 
+  const visibleMenusRef = useRef(visibleMenus);
+  visibleMenusRef.current = visibleMenus;
+  const effectiveActiveMenuIndex = visibleMenus.length > 0
+    ? Math.min(activeMenuIndex, visibleMenus.length - 1)
+    : 0;
+
+  const registerMenuTrigger = useCallback((label: string, node: HTMLButtonElement | null) => {
+    if (node) menuTriggerElementsRef.current.set(label, node);
+    else menuTriggerElementsRef.current.delete(label);
+    if (label === 'Window') windowMenuTriggerRef.current = node;
+  }, []);
+
+  const handleMenuOpenChange = useCallback((label: string, index: number, open: boolean) => {
+    if (open) {
+      setActiveMenuIndex(index);
+      setOpenMenuLabel(label);
+    } else {
+      setOpenMenuLabel((current) => (current === label ? null : current));
+    }
+  }, []);
+
+  const handleMenuHorizontalExit = useCallback((index: number, direction: -1 | 1) => {
+    const menus = visibleMenusRef.current;
+    const nextIndex = nextMenuBarIndex(direction === 1 ? 'ArrowRight' : 'ArrowLeft', index, menus.length);
+    if (nextIndex === null) return;
+    const nextLabel = menus[nextIndex]?.label;
+    if (!nextLabel) return;
+    setActiveMenuIndex(nextIndex);
+    setOpenMenuLabel(nextLabel);
+  }, []);
+
+  const handleMenuTriggerFocus = useCallback((index: number) => {
+    setActiveMenuIndex(index);
+  }, []);
+
+  const handleMenuTriggerKeyDown = useCallback((index: number, event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const menus = visibleMenusRef.current;
+    const nextIndex = nextMenuBarIndex(event.key, index, menus.length);
+    if (nextIndex === null) return;
+    const nextLabel = menus[nextIndex]?.label;
+    if (!nextLabel) return;
+    event.preventDefault();
+    setActiveMenuIndex(nextIndex);
+    if (openMenuLabelRef.current !== null) {
+      setOpenMenuLabel(nextLabel);
+    } else {
+      menuTriggerElementsRef.current.get(nextLabel)?.focus();
+    }
+  }, []);
+
+  const handleMenuTriggerPointerEnter = useCallback((label: string, index: number) => {
+    if (openMenuLabelRef.current === null || openMenuLabelRef.current === label) return;
+    setActiveMenuIndex(index);
+    setOpenMenuLabel(label);
+  }, []);
+
   // ~330 commands, every one a fresh object with derived automation metadata.
   // Keyed on the memoized menu tree plus the four preset lists and the
   // eligibility flags the non-menu commands read.
@@ -4499,14 +4608,22 @@ export function MenuBar() {
         >
           {/* One measurable child, so the overflow observer sees the row's own
               width change when a mode switch adds or removes a menu. */}
-          <div className="flex min-w-max items-center">
-            {visibleMenus.map((menu) => (
+          <div aria-label="Application menus" className="flex min-w-max items-center" role="menubar">
+            {visibleMenus.map((menu, index) => (
               <MenuBarMenu
                 admit={menuAdmission.admitMenuItem}
+                index={index}
+                isActive={effectiveActiveMenuIndex === index}
+                isOpen={openMenuLabel === menu.label}
                 items={displayMenuItems(menu.items, isDesktopAccountsHost(getPlatformHost()))}
                 key={menu.label}
                 label={menu.label}
-                triggerRef={menu.label === 'Window' ? windowMenuTriggerRef : undefined}
+                onHorizontalExit={handleMenuHorizontalExit}
+                onOpenChange={handleMenuOpenChange}
+                onTriggerFocus={handleMenuTriggerFocus}
+                onTriggerKeyDown={handleMenuTriggerKeyDown}
+                onTriggerPointerEnter={handleMenuTriggerPointerEnter}
+                registerTrigger={registerMenuTrigger}
               />
             ))}
           </div>

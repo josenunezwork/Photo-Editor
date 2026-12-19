@@ -8,7 +8,9 @@ import { hasOpenModalLayer } from './focusLayer';
 // `isStandardEditableTarget`, `isDocumentNavigationBoundary`, `commandChordSurvivesBoundary`)
 // exist for that dispatch alone; import everything else through `@/lib/shell/keymap`.
 
-const LOCAL_SHORTCUT_BOUNDARY_SELECTOR = '[role="listbox"], [role="option"], [role="treegrid"], [role="row"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
+// A closed menubar trigger (`button[role="menuitem"][aria-expanded="false"]`) receives focus after
+// Escape closes a menu; let global editor shortcuts keep working there, matching closed Select triggers.
+const LOCAL_SHORTCUT_BOUNDARY_SELECTOR = '[role="listbox"], [role="option"], [role="treegrid"], [role="row"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"]:not(button[aria-expanded="false"]), [role="menuitemcheckbox"], [role="menuitemradio"]';
 // Radix restores focus to the closed Select button after a pick. Let editor shortcuts work there.
 const EDITABLE_SHORTCUT_BOUNDARY_SELECTOR = '[role="combobox"]:not(button[aria-expanded="false"]), [data-editor-notice-seat], ' + LOCAL_SHORTCUT_BOUNDARY_SELECTOR;
 const EDITOR_CONTROL_SHORTCUT_BOUNDARY_SELECTOR = '[data-editor-control-shortcuts]';

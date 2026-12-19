@@ -69,12 +69,12 @@ it('a menu opened after a layer click offers what the newly selected layer allow
   const user = userEvent.setup();
   const mergeDown = () => screen.getByRole('menuitem', { name: /^Merge Down/ });
 
-  await user.click(screen.getByRole('button', { name: 'Layer' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Layer' }));
   expect(mergeDown().getAttribute('aria-disabled')).toBeNull();
   await user.keyboard('{Escape}');
 
   act(() => { useEditorStore.getState().setActiveLayer('base'); });
-  await user.click(screen.getByRole('button', { name: 'Layer' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Layer' }));
   expect(mergeDown().getAttribute('aria-disabled')).toBe('true');
 
   // While it stays open, the menu follows a change made elsewhere.
