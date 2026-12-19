@@ -94,6 +94,16 @@ export interface AskSetReviewSurfaceProps {
   readonly groupLocked?: boolean;
 }
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Stopped status and 100% inspection — Group status copy, photo point helpers, and modal 100% InspectionOverlay.
+//   2. Tile card                          — Memoized SetTileCard with preview, engine questions, and tile actions.
+//   3. Virtualized tile grid              — Windowed AskSetTileGrid with row measurement and scroll focus recovery.
+//   4. Review surface                     — AskSetReviewSurface portal host, engine bar, compare view, and inspection restore.
+// Search for "── N." to jump. Readers that parse this file as text: src/ui/automation/agentRun/generalImage/GeneralImageTaskHost.wholePhoto.test.tsx, src/ui/automation/portalKeymapBoundary.contract.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Stopped status and 100% inspection ────────────────────────────────────
+
 /**
  * Header status line shared by the review surface and AskSetRuntime. After a group run stops, active queued tiles
  * belonging to the stopped run read as stopped / not sent instead of waiting for the image engine; in every other
@@ -433,6 +443,8 @@ interface SetTileCardProps {
   readonly setSize?: number;
 }
 
+// ── 2. Tile card ─────────────────────────────────────────────────────────────
+
 const SetTileCard = memo(function SetTileCard({
   tile,
   disabled,
@@ -750,6 +762,8 @@ const SetTileCard = memo(function SetTileCard({
   );
 });
 
+// ── 3. Virtualized tile grid ─────────────────────────────────────────────────
+
 function AskSetTileGrid({
   scrollContainerRef,
   tiles,
@@ -1024,6 +1038,8 @@ function AskSetTileGrid({
     </div> : null}
   </>);
 }
+
+// ── 4. Review surface ────────────────────────────────────────────────────────
 
 export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const {
