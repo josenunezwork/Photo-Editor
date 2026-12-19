@@ -59,9 +59,11 @@ describe('projectDocumentLinkState', () => {
 
   it('detects stale heads and recreated projects, and attributes a peer restore of the same snapshot back to peer', async () => {
     vi.resetModules();
+    const { useEditorStore } = await import('@/state/editorStore');
     const { projectPhotoConflictOrigin, projectPhotoIsStale } = await import('./projectDocumentLinkState');
     const { clearProjectDocumentLinks, projectDocumentLink, recordProjectDocumentCommit, rememberProjectDocumentLink } = await import('./projectDocumentLinkage');
     const document = createBlankDocument(10, 10);
+    const previousDocument = useEditorStore.getState().document;
     const opened: LibraryDocumentRef = {
       ...makeRef('tile-v1', 1),
       versions: [{ id: 'ver-0', tileDocumentId: 'tile-v0', savedAt: 90, estimatedBytes: 100, revisionAtSave: 0 }],
@@ -83,6 +85,8 @@ describe('projectDocumentLinkState', () => {
     };
 
     try {
+      // Mount the live document in editorStore so rememberProjectDocumentLink records its open-head identity.
+      useEditorStore.setState({ document });
       rememberProjectDocumentLink(document.id, projectDocumentLink('proj-1', opened, 1, 100));
 
       // Matching head and projectCreatedAt -> fresh.
@@ -108,6 +112,7 @@ describe('projectDocumentLinkState', () => {
       expect(projectPhotoIsStale(document, makeProject(localSaved), localSaved)).toBe(false);
     } finally {
       clearProjectDocumentLinks();
+      useEditorStore.setState({ document: previousDocument });
     }
   });
 });

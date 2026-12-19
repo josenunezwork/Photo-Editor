@@ -189,36 +189,41 @@ describe('projectPhotoOpenLock (two tabs on one document)', () => {
     vi.stubGlobal('navigator', { locks: tabALocks });
     const releaseFirst = await acquireOpeningProjectPhotoPresence('proj-1', 'photo-1');
     const releaseSecond = await acquireOpeningProjectPhotoPresence('proj-1', 'photo-1');
-    expect(isProjectPhotoOpenInThisTab('proj-1', 'photo-1')).toBe(true);
+    try {
+      expect(isProjectPhotoOpenInThisTab('proj-1', 'photo-1')).toBe(true);
 
-    // Calling the first release twice is idempotent and leaves the second opener holding presence.
-    releaseFirst();
-    releaseFirst();
-    expect(isProjectPhotoOpenInThisTab('proj-1', 'photo-1')).toBe(true);
+      // Calling the first release twice is idempotent and leaves the second opener holding presence.
+      releaseFirst();
+      releaseFirst();
+      expect(isProjectPhotoOpenInThisTab('proj-1', 'photo-1')).toBe(true);
 
-    vi.stubGlobal('navigator', { locks: tabBLocks });
-    const peerWrite = vi.fn(async () => 'peer-ok');
-    expect(await withProjectPhotoWrite('proj-1', 'photo-1', peerWrite)).toBe('open-in-other-tab');
+      vi.stubGlobal('navigator', { locks: tabBLocks });
+      const peerWrite = vi.fn(async () => 'peer-ok');
+      expect(await withProjectPhotoWrite('proj-1', 'photo-1', peerWrite)).toBe('open-in-other-tab');
 
-    // Tab A links the opened tab before releasing the last opening token: no gap in protection.
-    vi.stubGlobal('navigator', { locks: tabALocks });
-    syncOpenProjectPhotoLocks(new Set([key]));
-    releaseSecond();
-    await flushLocks();
-    expect(isProjectPhotoOpenInThisTab('proj-1', 'photo-1')).toBe(true);
+      // Tab A links the opened tab before releasing the last opening token: no gap in protection.
+      vi.stubGlobal('navigator', { locks: tabALocks });
+      syncOpenProjectPhotoLocks(new Set([key]));
+      releaseSecond();
+      await flushLocks();
+      expect(isProjectPhotoOpenInThisTab('proj-1', 'photo-1')).toBe(true);
 
-    vi.stubGlobal('navigator', { locks: tabBLocks });
-    expect(await withProjectPhotoWrite('proj-1', 'photo-1', peerWrite)).toBe('open-in-other-tab');
-    expect(peerWrite).not.toHaveBeenCalled();
+      vi.stubGlobal('navigator', { locks: tabBLocks });
+      expect(await withProjectPhotoWrite('proj-1', 'photo-1', peerWrite)).toBe('open-in-other-tab');
+      expect(peerWrite).not.toHaveBeenCalled();
 
-    // Closing the linked tab drops the shared lock so the peer can now write.
-    vi.stubGlobal('navigator', { locks: tabALocks });
-    syncOpenProjectPhotoLocks(new Set());
-    await flushLocks();
+      // Closing the linked tab drops the shared lock so the peer can now write.
+      vi.stubGlobal('navigator', { locks: tabALocks });
+      syncOpenProjectPhotoLocks(new Set());
+      await flushLocks();
 
-    vi.stubGlobal('navigator', { locks: tabBLocks });
-    expect(await withProjectPhotoWrite('proj-1', 'photo-1', peerWrite)).toBe('peer-ok');
-    expect(peerWrite).toHaveBeenCalledTimes(1);
+      vi.stubGlobal('navigator', { locks: tabBLocks });
+      expect(await withProjectPhotoWrite('proj-1', 'photo-1', peerWrite)).toBe('peer-ok');
+      expect(peerWrite).toHaveBeenCalledTimes(1);
+    } finally {
+      releaseFirst();
+      releaseSecond();
+    }
   });
 
   it('releases only the closed photo lock when multiple photos are open in one tab', async () => {

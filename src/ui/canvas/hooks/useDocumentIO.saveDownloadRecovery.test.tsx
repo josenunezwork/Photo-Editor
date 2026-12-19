@@ -141,6 +141,7 @@ describe('crash recovery savepoint after downloaded vs on-disk project save', ()
     vi.stubGlobal('IDBKeyRange', IDBKeyRange);
     vi.stubGlobal('Blob', NodeBlob);
     vi.mocked(createGimpshopArchive).mockResolvedValue(new Uint8Array([1, 2, 3]));
+    vi.mocked(downloadBlob).mockClear();
     useDocumentTabsStore.setState({
       tabs: [],
       activeTabId: null,
