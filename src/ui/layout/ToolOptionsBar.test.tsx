@@ -506,11 +506,11 @@ describe('ToolOptionsBar overflow into More', () => {
 
       setTool('text');
       expect(screen.queryByRole('dialog')).toBeNull();
-      // Text's own list, measured afresh: the font is the last group to leave.
-      expect(barGroups()).toEqual(['text-font']);
+      // Text's own list, measured afresh: text-color is the last group to leave.
+      expect(barGroups()).toEqual(['text-color']);
       width = 1000;
       act(() => ResizeObserverMock.notify());
-      expect(barGroups()).toEqual(['text-style-preset', 'text-font', 'text-line-height', 'text-tracking', 'text-emphasis', 'text-alignment']);
+      expect(barGroups()).toEqual(['text-style-preset', 'text-font', 'text-color', 'text-line-height', 'text-emphasis', 'text-alignment']);
       expect(screen.getByRole('textbox')).not.toBeNull();
       expect(screen.getByRole('spinbutton', { name: 'Text font size' })).not.toBeNull();
     } finally {
@@ -1605,6 +1605,7 @@ describe('preset and specialist controls', () => {
     const onCommit = vi.fn();
     const onCancel = vi.fn();
     const liveEditRef = { current: null as InlineTextEditState | null };
+    const liveSessionRef = { current: null as TextDraftSession | null };
 
     function InlineHarness() {
       const { publishInlineTextStyle } = useCanvasActionsRegistry();
@@ -1615,6 +1616,7 @@ describe('preset and specialist controls', () => {
       const setEdit = (next: InlineTextEditState) => {
         editRef.current = next;
         liveEditRef.current = next;
+        liveSessionRef.current = sessionRef.current;
         setEditState(next);
       };
       const inlineTextBox = useInlineTextBox({ editRef, sessionRef, setEdit });
@@ -1697,6 +1699,28 @@ describe('preset and specialist controls', () => {
     expect(onCancel).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    // Changing the options-bar Text color swatch updates the live draft and foregroundColor
+    // in one draft undo frame without writing History.
+    const pastBeforeColorPick = liveSessionRef.current!.past.length;
+    const colorSwatch = screen.getByRole('button', { name: 'Text color' });
+    await user.click(colorSwatch);
+    const hexInput = screen.getByRole('textbox', { name: 'Hex' });
+    fireEvent.change(hexInput, { target: { value: '#111111' } });
+    fireEvent.keyDown(hexInput, { key: 'Enter' });
+
+    expect(liveEditRef.current?.currentText.color).toBe('#111111');
+    expect(useEditorStore.getState().foregroundColor).toBe('#111111');
+    expect(liveSessionRef.current!.past.length).toBe(pastBeforeColorPick + 1);
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    // The Justify alignment radio renders a distinct icon from Left.
+    const leftSvg = screen.getByRole('radio', { name: 'Align text left' }).querySelector('svg');
+    const justifySvg = screen.getByRole('radio', { name: 'Justify text' }).querySelector('svg');
+    expect(leftSvg).not.toBeNull();
+    expect(justifySvg).not.toBeNull();
+    expect(justifySvg?.innerHTML).not.toBe(leftSvg?.innerHTML);
   });
 
   it('routes picker targeting and last-sample actions to the intended swatches and palette', async () => {

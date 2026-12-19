@@ -4,7 +4,7 @@ import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/works
 import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Image, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Image, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { clsx } from 'clsx';
 
@@ -995,6 +995,7 @@ export function ToolOptionsBar() {
       {activeTool === 'text' ? textToolControls({
           align: displayedTextOptions.textAlign,
           bold: displayedTextOptions.textBold,
+          color: inlineTextStyle?.color ?? foregroundColor,
           content: options.textContent,
           fontFamily: displayedTextOptions.textFontFamily,
           fontSize: displayedTextOptions.textFontSize,
@@ -1011,6 +1012,10 @@ export function ToolOptionsBar() {
           onBoldChange: (textBold) => {
             actions?.updateInlineTextStyle?.({ bold: textBold, fontWeight: textBold ? 700 : 400 });
             updateToolOptions({ textBold });
+          },
+          onColorChange: (color) => {
+            actions?.updateInlineTextStyle?.({ color });
+            setForegroundColor(color);
           },
           onContentChange: (textContent) => updateToolOptions({ textContent }),
           onFontFamilyChange: (textFontFamily) => {
@@ -1649,6 +1654,7 @@ function GradientRampEditor({
 function textToolControls({
   align,
   bold,
+  color,
   content,
   fontFamily,
   fontSize,
@@ -1660,6 +1666,7 @@ function textToolControls({
   onAlignChange,
   onApplyStylePreset,
   onBoldChange,
+  onColorChange,
   onContentChange,
   onFontFamilyChange,
   onFontSizeChange,
@@ -1671,6 +1678,7 @@ function textToolControls({
 }: {
   align: TextContent['align'];
   bold: boolean;
+  color: string;
   content: string;
   fontFamily: string;
   fontSize: number;
@@ -1682,6 +1690,7 @@ function textToolControls({
   onAlignChange: (align: TextContent['align']) => void;
   onApplyStylePreset: (presetId: string) => void;
   onBoldChange: (bold: boolean) => void;
+  onColorChange: (color: string) => void;
   onContentChange: (content: string) => void;
   onFontFamilyChange: (fontFamily: string) => void;
   onFontSizeChange: (fontSize: number) => void;
@@ -1754,6 +1763,14 @@ function textToolControls({
         onValue={onFontSizeChange}
         value={fontSize}
       />
+      {group('text-color',
+        <ColorSwatch
+          hideLabel
+          label="Text color"
+          onChange={onColorChange}
+          value={color}
+        />,
+      )}
       {group('text-line-height', <CompactNumber
         {...compactToolNumberMeta('text-line-height')}
         max={3}
@@ -1841,6 +1858,10 @@ function textAlignIcon(align: TextContent['align']): ReactNode {
 
   if (align === 'right') {
     return <AlignRight aria-hidden="true" className="h-3.5 w-3.5" />;
+  }
+
+  if (align === 'justify') {
+    return <AlignJustify aria-hidden="true" className="h-3.5 w-3.5" />;
   }
 
   return <AlignLeft aria-hidden="true" className="h-3.5 w-3.5" />;

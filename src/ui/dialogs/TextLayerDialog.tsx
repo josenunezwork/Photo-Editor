@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Type } from 'lucide-react';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, Italic, Type } from 'lucide-react';
 
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { buildFontCatalog, primaryFontFamily } from '@/lib/shell/fontCatalog';
@@ -452,6 +452,10 @@ function textAlignIcon(align: TextContent['align']) {
 
   if (align === 'right') {
     return <AlignRight aria-hidden="true" className={className} />;
+  }
+
+  if (align === 'justify') {
+    return <AlignJustify aria-hidden="true" className={className} />;
   }
 
   return <AlignLeft aria-hidden="true" className={className} />;
