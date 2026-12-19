@@ -12,8 +12,9 @@ export function useAskStageFit(open: boolean, stage: RefObject<HTMLElement | nul
       const state = useEditorStore.getState();
       if (!canvas?.width || !canvas.height || !state.document || state.automationDocumentIsolationActive
         || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine) return;
+      const shouldRefit = state.viewportFollowsCanvas || state.pendingInitialFit;
       state.setCanvasSize({ ...state.canvasSize, width: canvas.width, height: canvas.height });
-      state.fitToWindow();
+      if (shouldRefit) state.fitToWindow();
     });
     return () => cancelAnimationFrame(frame);
   }, [open, stage]);
