@@ -1671,6 +1671,12 @@ describe('CMYK and PSB import (compat corpus classes)', () => {
     expect(warningCodes(parsed.warnings)).toContain('color-mode-converted');
   });
 
+  it('reads a fifth CMYK plane as straight alpha', () => {
+    const parsed = parsePhotoshopBuffer(flatPsd(2, 1, 4, [[255, 255], [255, 255], [255, 255], [255, 128], [0, 200]], false));
+    const layer = parsed.document.layers.find((candidate) => candidate.type === 'raster');
+    expect(Array.from(parsed.layerAssets[layer!.id]!.data)).toEqual([255, 255, 255, 0, 128, 128, 128, 200]);
+  });
+
   it('imports a PackBits-compressed CMYK PSB composite and reports it as composite-only', () => {
     // 3x2 image. Row 0 of each plane is a repeat run (control -2 = 3 copies), row 1 a literal run.
     const width = 3;
@@ -1783,9 +1789,9 @@ describe('CMYK and PSB import (compat corpus classes)', () => {
       new Array(16).fill(255),
       new Array(16).fill(255),
     ], false);
-    // 4 channels + 4 RGBA output = 8 * 16 = 128 bytes required.
-    expect(() => parsePhotoshopBuffer(small, { maxDecodedBytes: 127 })).toThrow(PhotoshopLimitError);
-    expect(parsePhotoshopBuffer(small, { maxDecodedBytes: 128 }).document).toMatchObject({ width: 4, height: 4 });
+    // Planes decode straight into the RGBA output: 4 * 16 output bytes + one 4-byte row buffer = 68 bytes.
+    expect(() => parsePhotoshopBuffer(small, { maxDecodedBytes: 67 })).toThrow(PhotoshopLimitError);
+    expect(parsePhotoshopBuffer(small, { maxDecodedBytes: 68 }).document).toMatchObject({ width: 4, height: 4 });
   });
 
   it('rejects a truncated CMYK PackBits repeat run instead of reading into the next row', () => {

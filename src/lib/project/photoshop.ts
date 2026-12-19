@@ -1129,7 +1129,9 @@ function decodeCmykComposite(bytes: Uint8Array, header: PhotoshopHeader, maxDeco
   if (compression !== 0 && compression !== 1) {
     throw new Error(`PSD CMYK composite compression ${compression.toString()} is not supported.`);
   }
-  const requiredBytes = (channels + 4) * plane;
+  // Planes are decoded straight into the RGBA output (C, M, Y into R, G, B; K multiplied in place; the fifth plane
+  // into alpha), so the only full-frame allocation is the output itself plus one row buffer.
+  const requiredBytes = 4 * plane + width;
   if (!Number.isSafeInteger(requiredBytes) || requiredBytes > maxDecodedBytes) {
     throw new PhotoshopLimitError(`PSD CMYK composite would exceed the ${formatMegabytes(maxDecodedBytes)} decoded-memory limit.`);
   }
@@ -1139,25 +1141,49 @@ function decodeCmykComposite(bytes: Uint8Array, header: PhotoshopHeader, maxDeco
     throw new PhotoshopLimitError(errorMessage(error, 'PSD CMYK composite exceeds the decoded-memory limit.'));
   }
 
-  const planes: Uint8Array[] = [];
+  const data = new Uint8ClampedArray(plane * 4);
+  const applyRow = (channel: number, row: number, source: Uint8Array): void => {
+    const base = row * width * 4;
+    if (channel < 3) {
+      for (let x = 0; x < width; x += 1) data[base + x * 4 + channel] = source[x]!;
+    } else if (channel === 3) {
+      for (let x = 0; x < width; x += 1) {
+        const k = source[x]!;
+        const at = base + x * 4;
+        data[at] = Math.round((data[at]! * k) / 255);
+        data[at + 1] = Math.round((data[at + 1]! * k) / 255);
+        data[at + 2] = Math.round((data[at + 2]! * k) / 255);
+      }
+    } else {
+      for (let x = 0; x < width; x += 1) data[base + x * 4 + 3] = source[x]!;
+    }
+  };
+
   if (compression === 0) {
     if (offset + plane * channels > bytes.byteLength) throw truncated();
-    for (let channel = 0; channel < channels; channel += 1) planes.push(bytes.subarray(offset + plane * channel, offset + plane * (channel + 1)));
+    for (let channel = 0; channel < channels; channel += 1) {
+      for (let row = 0; row < height; row += 1) {
+        const at = offset + plane * channel + row * width;
+        applyRow(channel, row, bytes.subarray(at, at + width));
+      }
+    }
   } else {
     const countSize = large ? 4 : 2;
     const tableBytes = header.channels * height * countSize;
     if (offset + tableBytes > bytes.byteLength) throw truncated();
     let rowStart = offset + tableBytes;
+    const out = new Uint8Array(width);
     for (let channel = 0; channel < channels; channel += 1) {
-      const out = new Uint8Array(plane);
       for (let row = 0; row < height; row += 1) {
         const at = offset + (channel * height + row) * countSize;
         const count = large ? view.getUint32(at, false) : view.getUint16(at, false);
         const end = rowStart + count;
         if (end > bytes.byteLength) throw truncated();
+        // Bytes a short row never writes stay 0, as a zero-filled plane would leave them.
+        out.fill(0);
         let src = rowStart;
-        let dst = row * width;
-        const rowEnd = dst + width;
+        let dst = 0;
+        const rowEnd = width;
         while (src < end && dst < rowEnd) {
           const control = (bytes[src] ?? 0) << 24 >> 24;
           src += 1;
@@ -1175,22 +1201,14 @@ function decodeCmykComposite(bytes: Uint8Array, header: PhotoshopHeader, maxDeco
           }
         }
         rowStart = end;
+        applyRow(channel, row, out);
       }
-      planes.push(out);
     }
     // Channels beyond the five read above are skipped; their row bytes are never visited.
   }
 
-  const [cyan, magenta, yellow, black, alpha] = planes;
-  const data = new Uint8ClampedArray(plane * 4);
-  for (let index = 0; index < plane; index += 1) {
-    const k = black![index]!;
-    data[index * 4] = Math.round((cyan![index]! * k) / 255);
-    data[index * 4 + 1] = Math.round((magenta![index]! * k) / 255);
-    data[index * 4 + 2] = Math.round((yellow![index]! * k) / 255);
-    // A fifth plane is straight alpha (not inverted); without it the composite is opaque.
-    data[index * 4 + 3] = alpha ? alpha[index]! : 255;
-  }
+  // Without a fifth plane the composite is opaque.
+  if (channels < 5) for (let index = 3; index < data.length; index += 4) data[index] = 255;
   return { width, height, data } as PsdPixelData;
 }
 
