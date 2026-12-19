@@ -51,4 +51,31 @@ describe('Ask workspace ingress', () => {
     expect(input.onInput).not.toHaveBeenCalled();
     expect(useAskWorkspaceDraftStore.getState().pending?.text).toBe('new words');
   });
+
+  it('leaves engine words for the opened photo’s Ask, then opens the engine there only for that photo', () => {
+    const photo = createBlankDocument(8, 8);
+    publishAskWorkspaceDraft('replace the background', 'engine', photo.id);
+    const pending = useAskWorkspaceDraftStore.getState().pending;
+    const onEngine = vi.fn();
+    const base = { active: true, pending, document: null, session: null, occupied: true, onInput: vi.fn(), onDraft: vi.fn() };
+    // Ask beside the project page has no photo of its own and no engine seat: the words wait.
+    renderHook(() => useAskWorkspaceIngress(base));
+    expect(useAskWorkspaceDraftStore.getState().pending).toBe(pending);
+    // The opened photo's Ask, with words in its own box, opens the engine with them once and never drafts or sends.
+    const hook = renderHook(props => useAskWorkspaceIngress(props), { initialProps: { ...base, document: photo, onEngine } });
+    expect(onEngine).toHaveBeenCalledExactlyOnceWith('replace the background');
+    hook.rerender({ ...base, document: photo, onEngine });
+    expect(onEngine).toHaveBeenCalledOnce();
+    expect(base.onDraft).not.toHaveBeenCalled();
+    expect(base.onInput).not.toHaveBeenCalled();
+    expect(useAskWorkspaceDraftStore.getState().pending).toBeNull();
+  });
+  it('drops engine words when another photo is open', () => {
+    publishAskWorkspaceDraft('replace the background', 'engine', 'the-held-photo');
+    const onEngine = vi.fn();
+    renderHook(() => useAskWorkspaceIngress({ active: true, pending: useAskWorkspaceDraftStore.getState().pending,
+      document: createBlankDocument(8, 8), session: null, occupied: false, onInput: vi.fn(), onDraft: vi.fn(), onEngine }));
+    expect(onEngine).not.toHaveBeenCalled();
+    expect(useAskWorkspaceDraftStore.getState().pending).toBeNull();
+  });
 });

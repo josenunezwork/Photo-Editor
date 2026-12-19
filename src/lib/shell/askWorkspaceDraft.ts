@@ -9,17 +9,24 @@ export type AskWorkspaceDraftPublishResult = 'published' | 'empty' | 'too-long' 
  * planner serves (`commandPaletteRequestProbe.ts`): the Ask host submits them as if the person pressed Send,
  * through its on-device route, so the draft appears on the photo in one step. Nothing is kept either way.
  */
-export type AskWorkspaceDraftIntent = 'draft' | 'send';
+export type AskWorkspaceDraftIntent = 'draft' | 'send' | 'engine';
+/**
+ * `engine` is published only by `openHubAskPhotoForEngine` (askEntryRouting.ts), after Ask seated beside a project
+ * opened the photo an engine request was for: the photo's Ask opens the engine's review with these words, so the
+ * person still presses the card's Send. It names that photo, and any other photo drops it. It goes to the engine's
+ * card, not the box, so the box being in use does not refuse it, and any later request replaces it if no Ask took it.
+ */
 export interface AskWorkspaceDraftPending {
   readonly text: string;
   readonly sequence: number;
   readonly intent: AskWorkspaceDraftIntent;
+  readonly documentId?: string;
 }
 interface AskWorkspaceDraftStore {
   readonly pending: AskWorkspaceDraftPending | null;
   readonly composerOccupied: boolean;
   readonly nextSequence: number;
-  publish: (text: string, intent?: AskWorkspaceDraftIntent) => AskWorkspaceDraftPublishResult;
+  publish: (text: string, intent?: AskWorkspaceDraftIntent, documentId?: string) => AskWorkspaceDraftPublishResult;
   consume: (sequence: number) => string | null;
   setComposerOccupied: (occupied: boolean) => void;
 }
@@ -28,19 +35,21 @@ export const useAskWorkspaceDraftStore = create<AskWorkspaceDraftStore>((set, ge
   pending: null,
   composerOccupied: false,
   nextSequence: 1,
-  publish: (text, intent = 'draft') => {
+  publish: (text, intent = 'draft', documentId) => {
     const trimmed = text.trim();
     if (!trimmed) return 'empty';
     if (trimmed.length > ASK_WORKSPACE_DRAFT_CHAR_CAP) return 'too-long';
     const current = get();
-    if (current.composerOccupied) return 'occupied';
-    if (current.pending) return 'pending';
-    set({ pending: Object.freeze({ text: trimmed, sequence: current.nextSequence, intent }), nextSequence: current.nextSequence + 1 });
+    if (current.composerOccupied && intent !== 'engine') return 'occupied';
+    // Engine words no photo's Ask took (it never opened) never block what comes after: the newest request wins.
+    if (current.pending && current.pending.intent !== 'engine') return 'pending';
+    set({ pending: Object.freeze({ text: trimmed, sequence: current.nextSequence, intent, ...(documentId ? { documentId } : {}) }),
+      nextSequence: current.nextSequence + 1 });
     return 'published';
   },
   consume: (sequence) => {
     const current = get();
-    if (current.composerOccupied || current.pending?.sequence !== sequence) return null;
+    if ((current.composerOccupied && current.pending?.intent !== 'engine') || current.pending?.sequence !== sequence) return null;
     const text = current.pending.text;
     set({ pending: null });
     return text;
@@ -48,8 +57,8 @@ export const useAskWorkspaceDraftStore = create<AskWorkspaceDraftStore>((set, ge
   setComposerOccupied: (composerOccupied) => set({ composerOccupied }),
 }));
 
-export function publishAskWorkspaceDraft(text: string, intent: AskWorkspaceDraftIntent = 'draft'): AskWorkspaceDraftPublishResult {
-  return useAskWorkspaceDraftStore.getState().publish(text, intent);
+export function publishAskWorkspaceDraft(text: string, intent: AskWorkspaceDraftIntent = 'draft', documentId?: string): AskWorkspaceDraftPublishResult {
+  return useAskWorkspaceDraftStore.getState().publish(text, intent, documentId);
 }
 export function consumeAskWorkspaceDraft(sequence: number): string | null {
   return useAskWorkspaceDraftStore.getState().consume(sequence);

@@ -1,7 +1,10 @@
 import { rememberAskTriageProject } from '@/lib/library/askProjectTriageContext';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { useAgentWorkspaceStore } from './agentWorkspaceLayout';
+import { ASK_ENTRY_COPY } from './askEntryCopy';
+import { publishAskWorkspaceDraft } from './askWorkspaceDraft';
 import { takeEngineLinkArrival } from './engineOffer';
 
 /** Navigation only. Opening Ask captures no photo and submits no request. */
@@ -42,4 +45,56 @@ export function openHubProjectAskEntry(available: boolean, projectId: string): b
  */
 export function openAskOnEngineLinkArrival(available: boolean): boolean {
   return takeEngineLinkArrival() && openAskEntry(available);
+}
+
+/** What became of a project page's open: `reported` means the page already told the person why it failed. */
+export type HubAskPhotoOpenResult = 'opened' | 'reported' | 'failed' | 'gone';
+export interface HubAskPhotoOpener {
+  /** Opens one of the page's photos in the editor, as a double-click on its tile does. */
+  readonly open: (refId: string) => Promise<HubAskPhotoOpenResult>;
+  /** Tells the person, in one plain sentence, why nothing opened. */
+  readonly say: (message: string) => void;
+}
+const hubPhotoOpeners = new Map<string, HubAskPhotoOpener>();
+export function registerHubAskPhotoOpener(projectId: string, opener: HubAskPhotoOpener): () => void {
+  hubPhotoOpeners.set(projectId, opener);
+  return () => { if (hubPhotoOpeners.get(projectId) === opener) hubPhotoOpeners.delete(projectId); };
+}
+
+/**
+ * An engine request the person sent by a click in Ask beside a project page. The engine sends the photo open in the
+ * editor, and beside the page none is open (or another one is, behind the page), so its review there could only
+ * dead-end or send the wrong photo. Instead the one photo Ask sits on opens in the editor as a double-click would, Ask
+ * follows it there, and the photo's Ask opens the engine's review with the same words; the person still presses the
+ * card's Send. That photo is the one selected photo, or the project's only photo when none is selected: with several
+ * selected, none, or a photo gone, nothing opens and the page says why. So does a live run (checked before opening,
+ * so the photo never opens without Ask following) and any failed open. Returns false, changing nothing, only when no
+ * project page is shown to open it, and true whenever the page answered (opening or saying why not).
+ */
+export function openHubAskPhotoForEngine(projectId: string, words: string): boolean {
+  const page = hubPhotoOpeners.get(projectId);
+  if (!page || !words.trim()) return false;
+  const photos = useLibraryStore.getState().projects.find(project => project.id === projectId)?.documents
+    .filter(ref => ref.source.kind !== 'placeholder') ?? [];
+  const selected = projectPhotoSelection(projectId);
+  const live = selected.filter(id => photos.some(ref => ref.id === id));
+  const refId = live.length === 1 ? live[0] : selected.length === 0 && photos.length === 1 ? photos[0]!.id : undefined;
+  if (useAgentWorkspaceStore.getState().liveRunGuard) { page.say(ASK_ENTRY_COPY.engineRunLive); return true; }
+  if (!refId) {
+    page.say(selected.length > 0 && live.length === 0 ? ASK_ENTRY_COPY.enginePhotoGone : ASK_ENTRY_COPY.engineChoosePhoto);
+    return true;
+  }
+  void page.open(refId).then(result => {
+    const document = useEditorStore.getState().document;
+    if (result !== 'opened' || !document) {
+      if (result !== 'reported') page.say(result === 'gone' ? ASK_ENTRY_COPY.enginePhotoGone : ASK_ENTRY_COPY.engineOpenFailed);
+      return;
+    }
+    // Ask beside the page ends here (as leaving the page would end it) and stays open on the photo, without changing
+    // the saved choice of showing Ask when a photo opens.
+    useAgentWorkspaceStore.setState({ hubAskProjectId: null, editorAskBeforeHub: null, projectScopeId: null, pendingPhotoId: null,
+      open: true, retained: true, automatic: false, surface: 'ask', editorPanelsVisible: false, askDockExpanded: false });
+    if (publishAskWorkspaceDraft(words, 'engine', document.id) !== 'published') page.say(ASK_ENTRY_COPY.engineWordsNotCarried);
+  }, () => { page.say(ASK_ENTRY_COPY.engineOpenFailed); });
+  return true;
 }
