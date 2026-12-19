@@ -29,14 +29,15 @@ import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 async function decodeProjectPhoto(
   file: File, signature: Uint8Array, png: boolean, allowPngCopy: boolean,
 ): Promise<{ pixels: PixelBuffer; copyOriginal?: true }> {
+  let sourceBytes = null as Uint8Array | null;
   if (png) {
     const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('@/lib/image/pngDecoder');
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    if (canDecodePngWithoutColorConversion(bytes)) {
-      const pixels = await decodePngPixels(bytes);
+    sourceBytes = new Uint8Array(await file.arrayBuffer());
+    if (canDecodePngWithoutColorConversion(sourceBytes)) {
+      const pixels = await decodePngPixels(sourceBytes);
       // Only the structurally plain PNG allowlist rules out source text,
       // profiles, and unknown ancillary chunks in the copied file.
-      if (allowPngCopy && inspectPlainPngBytes(bytes, { maxBytes: file.size, maxDimension: MAX_IMAGE_DATA_DIMENSION })) {
+      if (allowPngCopy && inspectPlainPngBytes(sourceBytes, { maxBytes: file.size, maxDimension: MAX_IMAGE_DATA_DIMENSION })) {
         return { pixels, copyOriginal: true };
       }
       return { pixels };
@@ -49,8 +50,9 @@ async function decodeProjectPhoto(
     const { width, height, data } = await decodeBlobToImageData(oriented, { colorSpaceConversion: 'default' });
     return { pixels: { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) } };
   }
-  // The browser handles profiles, higher sample depths and EXIF. Read the
-  // straight-alpha bitmap without putting it through premultiplied Canvas2D.
+  // The browser handles profiles, higher sample depths and EXIF. Untagged straight-alpha
+  // sources keep the WebGL2 readback so RGB beneath alpha 0 stays intact; colour-tagged
+  // sources normalize through an explicit sRGB surface before sRGB-tagged encoding.
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file, {
@@ -66,8 +68,14 @@ async function decodeProjectPhoto(
     return { pixels };
   }
   try {
-    const { readExportBitmapPixels } = await import('@/engine/readExportBitmapPixels');
-    return { pixels: readExportBitmapPixels(bitmap) };
+    const { declaresNoColorTransform } = await import('@/lib/image/srgbSource');
+    const bytes = sourceBytes ?? new Uint8Array(await file.arrayBuffer());
+    if (declaresNoColorTransform(bytes)) {
+      const { readExportBitmapPixels } = await import('@/engine/readExportBitmapPixels');
+      return { pixels: readExportBitmapPixels(bitmap) };
+    }
+    const { readSrgbExportBitmapPixels } = await import('@/lib/image/readSrgbExportBitmapPixels');
+    return { pixels: readSrgbExportBitmapPixels(bitmap) };
   } finally {
     bitmap.close();
   }

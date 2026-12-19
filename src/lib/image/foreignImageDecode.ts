@@ -290,7 +290,7 @@ export async function decodeForeignImageToSrgbPixels(
   // Read only now: a partial conversion replaces `image.data` with a fresh decode.
   const plain = { width: image.width, height: image.height, data: image.data };
   if (converted) return plain;
-  if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return plain;
+  if (typeof createImageBitmap !== 'function' || (typeof OffscreenCanvas !== 'function' && typeof document === 'undefined')) return plain;
   try {
     return await srgbPixelsOfTaggedPng(await heicPngFile(image, file), image) ?? plain;
   } catch {
@@ -302,8 +302,8 @@ export async function decodeForeignImageToSrgbPixels(
 async function srgbPixelsOfTaggedPng(png: File, size: { width: number; height: number }): Promise<{ width: number; height: number; data: Uint8Array } | null> {
   const bitmap = await createImageBitmap(png, { colorSpaceConversion: 'default', premultiplyAlpha: 'none' });
   try {
-    const { readExportBitmapPixels } = await import('@/engine/readExportBitmapPixels');
-    const converted = readExportBitmapPixels(bitmap);
+    const { readSrgbExportBitmapPixels } = await import('./readSrgbExportBitmapPixels');
+    const converted = readSrgbExportBitmapPixels(bitmap);
     return converted.width === size.width && converted.height === size.height ? converted : null;
   } finally {
     bitmap.close();
