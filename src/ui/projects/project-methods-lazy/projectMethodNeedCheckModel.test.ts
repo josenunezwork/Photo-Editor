@@ -147,9 +147,9 @@ describe('projectMethodNeedCheckModel', () => {
       // 4. Automation job target results CSVs
       expect(serializeAutomationJobTargetResultsSnapshotCsv({
         jobId: 'job-1',
-        capturedAt: 1,
+        updatedAt: 1,
         rows: [{
-          ordinal: 0, attachmentId: 'att-1', name: payload, status: 'completed',
+          ordinal: 0, name: payload, status: 'succeeded',
           downloadRequestCount: 0, reason: null, evidence: 'matched',
         }],
       }).csv).toContain(expectedPrefix);
@@ -160,7 +160,7 @@ describe('projectMethodNeedCheckModel', () => {
         } as unknown as Parameters<typeof serializeAutomationJobTargetResultsCsv>[0],
         [{
           id: 'item-1', jobId: 'job-1', ordinal: 0, attachmentId: 'att-1',
-          status: 'completed', exportCount: 0, skipReason: null,
+          status: 'succeeded', exportCount: 0, skipReason: null,
         } as unknown as Parameters<typeof serializeAutomationJobTargetResultsCsv>[1][number]],
       ).csv).toContain(expectedPrefix);
     }
