@@ -1,4 +1,5 @@
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
+import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitInlineTextPlacement, useInlineTextBox } from './hooks/useInlineTextBox';
 import { InlineTextInput } from './overlay/InlineTextInput';
 import { MaskViewNotice } from './overlay/MaskViewNotice';
@@ -1776,6 +1777,7 @@ export function CanvasView() {
   // marching ants and never becomes document.selection until the dialog submits.
   const [overlayPreviewSelection, setOverlayPreviewSelection] = useState<Selection | null>(null);
   const [subjectSelectionPreview, setSubjectSelectionPreview] = useState<Selection | null>(null);
+  const backdropPreviewRef = useRef<{ source: EditorDocument; spec: BackdropReplacementPreviewSpec } | null>(null);
   const displayedOverlayPreview = subjectSelectionPreview ?? overlayPreviewSelection;
   const [historyScrubPreview, setHistoryScrubPreview] = useState<HistoryScrubPreview | null>(null);
   const [annotationPlacementActive, setAnnotationPlacementActive] = useState(false);
@@ -3811,6 +3813,9 @@ export function CanvasView() {
                   : latest.viewport;
                 if (presenting.presentation.previewAtViewport) compositor.renderDraftPreview(renderDocument, previewViewport, latest.canvasSize);
                 else compositor.render(renderDocument, previewViewport, latest.canvasSize);
+              } else if (backdropPreviewRef.current?.source === renderDocument && isCompositeChannelView(latest.channelView)) {
+                resetInteractiveEffectPreview();
+                compositor.renderBackdropPreview(renderDocument, latest.viewport, latest.canvasSize, backdropPreviewRef.current.spec);
               } else if (usesAdjustmentDragPreview(latest.effectDraft, latest.document, renderDocument)) {
                 // A slider drag already owns the isolated display-pixel renderer; native textures stay full size for release and Undo.
                 resetInteractiveEffectPreview();
@@ -9636,11 +9641,13 @@ export function CanvasView() {
     beginWandBusyOverlay, setSubjectSelectionPreview);
   const { select: selectSubject } = subjectSelection;
   const [backdropReview, setBackdropReview] = useState<{
-    source: EditorDocument; bridge: LayerResourceBridge; selection: Selection | null; existingMask: boolean;
+    source: EditorDocument; bridge: LayerResourceBridge; layerId: string; selection: Selection | null; existingMask: boolean;
   } | null>(null);
   const closeBackdropReview = useCallback(() => {
+    backdropPreviewRef.current = null;
     setBackdropReview(null);
     setSubjectSelectionPreview(null);
+    dirtyRef.current = true;
   }, []);
   useEffect(() => {
     if (backdropReview && (document !== backdropReview.source || useEditorStore.getState().resourceBridge !== backdropReview.bridge)) closeBackdropReview();
@@ -9650,10 +9657,23 @@ export function CanvasView() {
     const layer = activeRasterLayer(source);
     if (state.document !== source || !state.resourceBridge || !layer || layer.clipToBelow
       || (layer.hasMask ? !layer.maskEnabled : !selection?.bounds)) return false;
-    setBackdropReview({ source, bridge: state.resourceBridge, selection, existingMask: layer.hasMask });
-    setSubjectSelectionPreview(selection);
+    backdropPreviewRef.current = {
+      source,
+      spec: { layerId: layer.id, subjectSelection: selection, color: '#ffffff' },
+    };
+    setBackdropReview({ source, bridge: state.resourceBridge, layerId: layer.id, selection, existingMask: layer.hasMask });
+    setSubjectSelectionPreview(null);
+    dirtyRef.current = true;
     return true;
   }, []);
+  const previewBackdropColor = useCallback((color: string | null) => {
+    if (!backdropReview) return;
+    backdropPreviewRef.current = {
+      source: backdropReview.source,
+      spec: { layerId: backdropReview.layerId, subjectSelection: backdropReview.selection, color },
+    };
+    dirtyRef.current = true;
+  }, [backdropReview]);
   const openBackgroundReplacement = useCallback(() => {
     const { document } = useEditorStore.getState();
     const layer = activeRasterLayer(document);
@@ -11836,7 +11856,7 @@ export function CanvasView() {
       <CloseDocumentDialog request={closeDocumentRequest} />
       {backdropReview && (
         <Suspense fallback={null}>
-          <BackgroundReplacementDialog existingMask={backdropReview.existingMask} keep={keepBackdrop} close={closeBackdropReview} onLoadClose={closeBackdropReview} />
+          <BackgroundReplacementDialog existingMask={backdropReview.existingMask} keep={keepBackdrop} close={closeBackdropReview} onPreviewChange={previewBackdropColor} onLoadClose={closeBackdropReview} />
         </Suspense>
       )}
       {matchColorReview && (
