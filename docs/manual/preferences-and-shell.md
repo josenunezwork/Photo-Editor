@@ -18,11 +18,11 @@ and Linux, **Cmd** reads as **Ctrl** throughout.
 
 ### Opening it
 
-Choose **Edit ▸ Preferences…** from Start or the editor. You can also open **Search Commands**
+Choose **Edit ▸ Preferences…** (**Cmd/Ctrl+,**) from Start or the editor. You can also open **Search Commands**
 (**Cmd/Ctrl+K**) and search for **Preferences** under **Edit**. Search also recognizes *settings*,
 *options*, *configuration*, and *config*.
 
-The dialog is titled **Preferences**. Close it with the **✕** in the header
+The dialog is titled **Preferences**. Close it with **Done** in the footer, the **✕** in the header
 (tooltip *Close Preferences (Esc)*), the **Esc** key, or a click outside it. There is no separate
 "apply" step — every control takes effect the moment you use it.
 
@@ -62,7 +62,7 @@ switching to before you press it — *Switch to Pro workspace*, then **Pro** and
 - **Theme** — a three-way segmented control: **Dark**, **Light**, **System**. On **System** the app
   follows the operating-system preference and re-resolves live when the OS setting changes.
   **View ▸ Appearance** is the same setting, chosen directly.
-- **Accent** — eight named preset swatches, each with a tooltip: **Azure**, **Indigo**, **Violet**,
+- **Accent** — eight named preset swatches, each with a tooltip: **Graphite** (the default), **Indigo**, **Violet**,
   **Magenta**, **Rose**, **Amber**, **Emerald**, **Teal**. Beside them is a colour well labelled
   **Custom accent color** with the current hex printed next to it, so any accent is reachable.
 
@@ -77,18 +77,17 @@ dividers, making editable controls easier to pick out in either theme.
 
 ### Editor
 
-**Window → Go to Panel** moves keyboard focus to a panel header or Essentials tab while preserving
+**Window ▸ Go to Panel** moves keyboard focus to a panel header or Essentials tab while preserving
 the other open panels, Automation, widths and split positions. These same **Go to … Panel** actions
 are available in Search Commands. A hidden destination is revealed; on a narrow screen its drawer
-opens. Destinations available only in Pro say **in Pro Workspace** before switching workspaces.
-The existing **Focus … Panel** actions continue to isolate one panel when that is useful.
+opens. Destinations available only in Pro read **in Pro** in the Essentials menu (and **in Pro Workspace** in Search Commands) before switching workspaces.
+The existing **Focus … Panel** actions stay in Search Commands to isolate one panel when that is useful.
 
-Up to three checkboxes and a button (rulers and the panel dock live in **View ▸ Show Rulers** /
-**Hide Rulers**, **Cmd+R**, and **View ▸ Show Panels** / **Hide Panels** rather than Preferences):
+Up to three checkboxes and a button (rulers and the panel dock live in **View ▸ Rulers**, **Cmd+R**, and **View ▸ Panels** rather than Preferences):
 
 | Control | What it does | Equivalent elsewhere |
 | --- | --- | --- |
-| **Show pixel grid** | Sub-description: *Visible at 800% zoom and higher.* | **View ▸ Show Pixel Grid**, **Cmd+'** |
+| **Show pixel grid** | Sub-description: *Visible at 800% zoom and higher.* | **View ▸ Pixel Grid**, **Cmd+'** |
 | **Show Ask when a photo opens** | Opens Ask beside imported photos on eligible wide desktops; changing this checkbox leaves the current layout alone | Closing Ask turns it off; manually opening Ask turns it on. [Ask](ask.md#opening-ask) explains session and draft retention |
 | **Allow paid image generation in Ask** | Shown in builds with AI providers enabled. Sub-description: *Ask shows which service may receive a photo or crop before you send a request.* | Also adjustable in Ask |
 | **Reset Workspace** | Restores the workspace layout defaults | **Window ▸ Reset Workspace** |
@@ -202,8 +201,8 @@ what you are working on:
 | Situation | What you get |
 | --- | --- |
 | No document | **Open**, **New**, **Try Sample** |
-| A blank canvas with nothing authored on it yet | **Add Text Layer**, **Place as Layer**, the **Brush** tool |
-| A selection on an unlocked raster layer | **Content-Aware Fill**, **Add Mask from Selection**, **Crop to Selection** |
+| A blank canvas with nothing authored on it yet | **Add Text Layer**, **Place an Image**, **Fill** (Bucket Fill tool) |
+| A selection on an unlocked raster layer | **Add Mask from Selection**, **Feather**, **Content-Aware Fill**, **Crop to Selection** |
 | No active layer, or a group is active | **New Layer**, **Add Text Layer**, **Place as Layer** |
 | The active layer is locked | **Unlock Layer**, **Duplicate Layer**, **New Layer** |
 | A plain raster layer | **Auto Contrast**, **Apply Vivid Look**, **Add Text Layer** |
@@ -231,7 +230,7 @@ effective stroke). Undoing that first authored content restores the launchpad, a
 again.
 
 If none of the situational commands are available, the bar falls back to **Add Text Layer**,
-**Export for Web**, **Quick Export PNG**, and **Fit on Screen**.
+**Export Image**, **Quick Export PNG**, and **Fit on Screen**.
 
 ---
 
@@ -244,7 +243,7 @@ not mark the document dirty.
 
 ### Three ways to get it
 
-- **Edit ▸ Share Details ▸ Copy Editor Handoff Pack** (palette searches such as
+- **Edit ▸ Share Details ▸ Copy Full Editor Report** (in the command palette: **Copy Editor Handoff Pack**, or searches such as
   `editor handoff pack` or `review workspace document`)
 - **Shift+Cmd/Ctrl+H**
 - The **clipboard-with-list** button in the top bar — **Pro workspace only**. Its tooltip reads
@@ -335,7 +334,7 @@ also sits below the selection HUD and the zoom readout, so a toast no longer cov
 
 Each toast has a **✕** to dismiss it, whose accessible name includes the message text. Some carry an
 action button — for example an error that could not open the New Document setup offers **Try
-again**. Pressing the action both dismisses the toast and runs the action.
+Again**. Pressing the action both dismisses the toast and runs the action.
 
 ### The bell
 
@@ -399,12 +398,14 @@ reset; the dialog says *Already the default layout.* beside the button.
 **"I turned the pixel grid on in Preferences and nothing happened."** The grid only draws at **800%**
 zoom or higher — the checkbox says so: *Visible at 800% zoom and higher.*
 
-**"My rulers came back after a reload."** Rulers and the pixel grid are session settings by design;
-only the workspace, theme, accent, and panel layout are saved. See the persistence table above.
+**"My guides visibility or Performance HUD reset after a reload."** Rulers and the pixel grid are saved
+locally, while guides visibility, guide snapping, annotations visibility, the Performance HUD, Zen
+mode, and Before/After comparison are session settings and return to their defaults on reload.
 
-**"The contextual action bar vanished."** Six things hide it, and only one of them is a problem: you
+**"The contextual action bar vanished."** Seven things hide it, and only one of them is a problem: you
 switched to **Pro** (where it does not exist), no document is open, Zen mode is on, the command
-center is open, the **Crop** or **Transform** tool is active, or the current state produced no
+center is open, the **Crop** or **Transform** tool is active, an Ask draft or engine result is
+waiting over the photo, or the current state produced no
 suggestions. Press **Hide**'s counterpart — the **3 next actions** pill — if you merely collapsed it.
 
 **"The bar is showing different actions than a minute ago."** That is the design: the suggestions
@@ -412,10 +413,10 @@ are recomputed from the active layer, the selection, the tool, and whether the d
 changes. Once there are unsaved changes, one slot is reserved for **Save Project**.
 
 **"Shift+Cmd/Ctrl+H did nothing."** The global keymap stands down in three places: inside a text
-field or rich editor, inside the Ask / Automation workspace, and while the **Project Hub** is
-open (only the palette, New, the Hub toggle, and the cheat sheet stay live there). Click the canvas
+field or rich editor, inside the Automation workspace, and while the **Project Hub** is
+open (only the palette, Ask, Preferences, New, Open, Save for an open project photo, the Hub toggle, and the cheat sheet stay live there). Click the canvas
 first. The palette entry **Copy Editor Handoff Pack** is still listed while the Hub is open, but
-disabled with *Continue editing before using this command*.
+disabled with *Return to the editor to use this command*.
 
 **"The handoff pack says 'No document open' everywhere."** It does that on purpose rather than
 producing a shorter report — the pack always has the same seven sections. The Workspace section is

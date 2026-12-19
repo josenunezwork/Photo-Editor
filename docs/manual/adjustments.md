@@ -68,8 +68,8 @@ Only a handful of actions turn live nodes into flat pixels, and each of them tel
 - **Image > Flatten Image** — same pattern: *"This captures the current composite from N visible
   layers, including … live effect …, as pixels."*
 - **Layer > Stamp Visible** — writes the current composite into a new raster layer.
-- **Export** — **Quick Export PNG**, **Export for Web…** (PNG, JPEG, WebP, AVIF where the browser
-  supports it, TIFF, BMP, PDF), and **File > Layered Interchange** (PSD, OpenRaster) all write
+- **Export** — **Quick Export**, **Quick Export PNG**, **Export Image…** (PNG, JPEG, WebP, AVIF where the browser
+  supports it, TIFF, BMP, PDF), and **File ▸ Layered Interchange** (PSD, OpenRaster) all write
   rendered pixels. The nodes remain in the open document. **Save Project As…** is *not* an export: it
   writes a `.gimpshop` project and keeps the nodes editable.
 
@@ -83,13 +83,14 @@ The `.gimpshop` native project format is the only save path that keeps the nodes
 The **Image** menu mixes two different kinds of command. The four **Auto** commands at the top and the
 **Tone** and **Color** submenus below them append editable nodes. A second block of destructive
 filters, gathered into the **Repair & Detail** and **Artistic** submenus at the foot of the menu —
-**Adaptive Equalize (CLAHE)**, **Dehaze**, **Surface Blur**, **Pixel Sort**, **Quantize Colors**,
-**Dither (Floyd–Steinberg)**, **Superpixel Mosaic**, **Low Poly**, **Ink Sketch (XDoG)**,
-**Denoise (Non-Local Means)**, **Retinex (MSRCR)**, **Edge-Preserving Smooth (Anisotropic)**,
-**Stipple (Weighted Voronoi)**, **Painterly (Anisotropic Kuwahara)**, **CMYK Halftone**,
-**Total Variation Denoise**, **Crosshatch Sketch**, **Median Filter**, **Pixel Art**, **Equalize**,
-and **Match Color to Layer Below**, plus **Canny Edges** and **Normal Map**, which close the menu as
-top-level rows because they produce a map rather than a treatment — writes pixels
+**Local Contrast…** (palette: **Adaptive Equalize (CLAHE)**), **Dehaze…**, **Match Color to Reference…**,
+**Match Color to Layer Below**, **Surface Blur…**, **Denoise…** (palette: **Denoise (Non-Local Means)**),
+**Even Out Lighting…** (palette: **Retinex (MSRCR)**), **Edge-Preserving Smooth…**, **Flatten Noise…**
+(palette: **Total Variation Denoise**), **Remove Specks…** (palette: **Median Filter**), **Equalize**,
+**Pixel Sort…**, **Reduce Colors…** (palette: **Quantize Colors**), **Cell Mosaic…** (palette: **Superpixel Mosaic**),
+**Low Poly…**, **Ink Sketch…**, **Stipple…**, **Painterly…**, **CMYK Halftone…**, **Crosshatch Sketch…**,
+and **Pixel Art…** (plus **Dither (Floyd–Steinberg)** in the Command Palette, and **Canny Edges…** and
+**Normal Map…**, which close the Pro menu as top-level rows because they produce a map rather than a treatment) — writes pixels
 into the active unlocked raster layer. They are undoable from History, but they are not editable
 afterwards. Twenty-one parameterized actions open a dialog titled with the action's name. The dialog
 shows adjustable values and a preview of the History-entry label; it does not preview pixels on the
@@ -183,8 +184,9 @@ disabled and read *"Select a raster or adjustment layer to add {Operation} direc
 The node is put on a new layer of its own, inserted above the active layer, named after the
 operation. It re-processes whatever is composited beneath it.
 
-- **Layer > New Adjustment Layer** offers **New Curves Adjustment Layer** and **New Levels
-  Adjustment Layer** directly.
+- **Layer ▸ New Adjustment Layer** offers **New Curves Adjustment Layer**, **New Levels
+  Adjustment Layer**, **New Exposure Adjustment Layer**, **New Hue-Saturation Adjustment Layer**,
+  and **New White Balance Adjustment Layer** directly.
 - Any of the 61 operations in the searchable list can become an adjustment layer from the Inspector's
   Add popover — press the layer-stack icon at the right of a row (tooltip *"Add {Operation} as
   adjustment layer"*), or press **Shift+Enter** with the row active. The 62nd registry node, **3D
@@ -276,9 +278,9 @@ does not guess a replacement grade.
 Both menus are generated from the operation registry after excluding 3D LUT, so they match the 61
 searchable entries.
 
-- **Image** menu, bottom section: the **Tone** and **Color** operations.
-- **Filter** menu: **Blur**, **Sharpen**, **Noise**, **Pixel**, **Stylize**, and **Distort**, with a
-  separator between each category group.
+- **Image** menu, below the four Auto corrections: the **Tone** and **Color** submenus.
+- **Filter** menu: **Blur**, **Sharpen**, **Noise**, **Pixel** (inline as **Pixelize**), **Stylize**, and **Distort**, with a
+  separator between each category group. (In **Filter ▸ Stylize**, **Scanlines (CRT)** reads **CRT Scanlines**; Search Commands keeps both names.)
 
 Menu items add to the *active layer*. They are disabled when there is no active layer or the active
 layer is a group.
@@ -338,7 +340,7 @@ random seed so two instances do not look identical.
 | Color Balance | Push shadows, midtones, and highlights along cyan-red, magenta-green, and yellow-blue axes. | Cyan / Red, Magenta / Green, Yellow / Blue (3 bands each, −1..1, default 0); Preserve luminosity (default on) |
 | Selective Color | Shift CMYK ink balance within individual color and tonal ranges, Photoshop-style. | Cyan, Magenta, Yellow, Black (9 ranges each, −1..1, default 0); Method (Relative / Absolute, default Relative) |
 | Vibrance | Boost muted colors while protecting already saturated areas. | Vibrance (−1..1, default 0); Saturation (−1..1, default 0) |
-| Color Temperature | Warm, cool, or tint the image for white-balance correction. | Temperature (−1..1, default 0); Tint (−1..1, default 0) |
+| Color Temperature | Warm, cool, or tint the image for white-balance correction. | Temperature (−1..1, default 0); Tint (−1..1, default 0); **Pick neutral point on photo** white-balance eyedropper (applies Temperature and Tint in one History entry) |
 | Black & White | Build a monochrome mix from individual color-channel contributions. | Reds 0.4, Yellows 0.6, Greens 0.4, Cyans 0.6, Blues 0.2, Magentas 0.8 (each −2..3) |
 | Channel Mixer | Remap RGB channels into each output channel, with optional monochrome output. | Nine `Out ← In` weights (−2..2; identity by default); Monochrome (default off) |
 | Gradient Map | Map shadows and highlights through custom colors for duotone grading. | 2–32 ordered stops (colour, position, opacity). Stop opacity multiplies the source alpha. |
@@ -553,9 +555,10 @@ histogram behind it.
 
 ### The Levels editor
 
-The **Channel** dropdown selects Value, Red, Green, Blue, or Alpha. The histogram sits directly
-above the input black, Gamma and input white number fields, followed by output black and output
-white. Each field is paired with a slider in the same compact group. Exact fields show the complete
+The **Channel** dropdown selects Value, Red, Green, Blue, or Alpha. The pre-Levels input histogram
+sits directly above the input black, Gamma and input white number fields, with shaded clip bands
+outside the input range and draggable, keyboard-steppable black, gamma, and white triangular markers,
+followed by output black and output white. Each field is paired with a slider in the same compact group. Exact fields show the complete
 number on a 0–255 scale (shown to one decimal), while the sliders keep the 0–1 scale.
 
 Typing stays local until Enter or focus moves away; Escape cancels the typed entry. A slider drag
@@ -683,10 +686,10 @@ Solo preview"*.
 
 ### Compare against no effects at all
 
-Press **Y**, use the split-view button in the canvas controls, or choose **View > Show Before/After
-Effects**. The left side is labelled **Before effects** and the right side **After**. Drag the
+Press **Y**, use the split-view button in the canvas controls, or choose **View ▸ Before and
+After**. The left side is labelled **Before effects** and the right side **After**. Drag the
 divider, or focus it and use Arrow keys (1%), Shift+Arrow (10%), or Home/End. Hold **`\`** for a
-momentary full-canvas Before peek. Escape leaves comparison.
+momentary full-canvas Before peek, or hold **`Shift+\`** to peek without the selected adjustment. Escape leaves comparison.
 
 "Before effects" is precise, not a claim about the imported original. Paint, fill, crop, liquify,
 text, masks, transforms, visibility, opacity, and blend modes are present on both sides. Only enabled
@@ -972,16 +975,17 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 | Add one of the 61 searchable operations to the active layer | Inspector **Add**, or the **Image** / **Filter** menus, or Cmd+K |
 | Import a local 3D LUT node | Inspector **Add** → **Import 3D LUT…** with a non-group layer selected |
 | Add a searchable operation as an adjustment layer | The layer-stack button in the Add popover, or **Shift+Enter** |
-| New Curves / Levels adjustment layer | **Layer > New Adjustment Layer** |
-| Change an adjustment layer's reach | **Layer > Clipping & Scope** → Backdrop / Parent Group / Clipping Base |
-| Fade one node | Node editor → **Adjustment/filter opacity** |
+| New adjustment layer | **Layer ▸ New Adjustment Layer** (Curves, Levels, Exposure, Hue-Saturation, White Balance) |
+| Direct Tone / Color shortcuts | **Cmd/Ctrl+L** (Levels), **Cmd/Ctrl+M** (Curves), **Cmd/Ctrl+U** (Hue-Saturation), **Cmd/Ctrl+B** (Color Balance), **Cmd/Ctrl+I** (Invert), **Shift+Cmd/Ctrl+U** (Desaturate) |
+| Change an adjustment layer's reach | **Layer ▸ Clipping & Scope** → Backdrop / Parent Group / Clipping Base |
+| Fade one node | Node editor → **More settings** → **Adjustment/filter opacity** |
 | Reset one node | Selected-effect toolbar → **Effect actions** → **Full Reset** |
 | Reset only effect strength | Selected-effect toolbar → **Effect actions** → **Reset Strength** |
 | Bypass one node | The eye on its row |
 | Bypass every node on the layer | The eye in the Adjustments & Filters header |
 | Reorder | Selected-effect up/down arrows, or drag the row; clear search first |
 | Isolate one node | **Solo** in the header; **Esc** restores |
-| Compare with all effects off | **Y**, or hold **`\`** to peek |
+| Compare with all effects off | **Y** (**View ▸ Before and After**), or hold **`\`** to peek; hold **`Shift+\`** to peek without the selected adjustment |
 | One-click looks | Inspector → **Looks**, or Cmd+K → `Apply {Name} Look` |
 | Save the current portable, non-LUT nodes as a look | Inspector → Looks → **+ Save look** |
 | Histogram-driven corrections | **Image > Auto Levels / Auto Color / Auto Contrast / Auto White Balance** |

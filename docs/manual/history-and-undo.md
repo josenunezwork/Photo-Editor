@@ -40,7 +40,7 @@ It is row 1; the first retained command is row 2.
 
 | Workspace | Where it is | How to open it |
 | --- | --- | --- |
-| Pro | Right dock, in the **Stack, history & color** group, under **Layers** and above **Color** | **Window ▸ Panels ▸ Show History Panel** (the item reads **Hide History Panel** when it is already expanded) |
+| Pro | Right dock, in the **Stack, history & color** group, under **Layers** and above **Color** | **Window ▸ Panels ▸ History Panel** (checkable toggle) |
 | Essentials | The compact **Focus Dock**, as one of four tabs — Layers, Inspector, History, Color | **Window ▸ Panels ▸ Open History Panel**; when it is already the active tab the item is disabled with the reason *History is already open in the Focus Dock* |
 
 To give History the whole dock height, use **Window ▸ Go to Panel ▸ Go to History Panel**. In the
@@ -218,7 +218,7 @@ Canvas annotations are pinned review notes, not pixels. They do not appear in ex
 composites, flattened images, snapshots, **history thumbnails**, or Ask drafts. Adding,
 moving, editing, or deleting an annotation *is* undoable — those actions push the commands **Add
 annotation**, **Move annotation**, **Edit annotation**, and **Delete annotation** — but toggling
-**View ▸ Show/Hide Annotations** changes neither the document nor its history.
+**View ▸ Annotations** changes neither the document nor its history.
 
 ---
 
@@ -540,9 +540,9 @@ Three deliberate boundaries can absorb it:
 - Focus is inside a text field, the inline text editor, or another editable control — that control
   owns its own text-editing undo.
 - The **Project Hub** is open. Editor shortcuts are suspended there; only **Cmd/Ctrl+K**,
-  **Cmd/Ctrl+N**, **Shift+Cmd/Ctrl+P**, and **?** / **F1** stay live.
-- Focus is inside the Automation or Ask surface, which owns its own surfaces so that
-  Cmd/Ctrl+Z there cannot undo the isolated editor document.
+  **Cmd/Ctrl+/**, **Cmd/Ctrl+,**, **Cmd/Ctrl+N**, **Cmd/Ctrl+O**, **Cmd/Ctrl+S** (for an open project photo), **Cmd/Ctrl+Shift+P**, and **?** / **F1** stay live.
+- Focus is inside the Automation or Creative Studio workspace, or an editable field in Ask, which owns its own undo so that
+  Cmd/Ctrl+Z there cannot undo the editor document. (Outside editable fields, Ask shares editor command chords.)
 
 **A history row shows `—` and hovering previews nothing.**
 No thumbnail exists for that state — either it has never been the current state since the document

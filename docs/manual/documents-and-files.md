@@ -87,11 +87,11 @@ The Project Hub is the front door. Its **Start** section is the same in both wor
 
 ### Sample documents
 
-**File ▸ Try Sample** opens a layered demo with masks, effects, and editable pixels. The three
+**File ▸ Try Sample** (in the Pro File menu; in **Search Commands** in Essentials) opens a layered demo with masks, effects, and editable pixels. The three
 guided variants — **Editable type**, **Live stack**, **Handoff ready** — open the same sample and
-focus the relevant panel (Inspector, Layers, Inspector respectively). They also appear in the File
-menu and command palette, where they are titled **Try Sample: Editable Type**, **Try Sample: Live
-Stack**, and **Try Sample: Handoff**. The palette also understands intent phrases such as
+focus the relevant panel (Inspector, Layers, Inspector respectively). In the Pro File menu they are
+titled **Try Sample: Editable Type**, **Try Sample: Live Stack**, and **Try Sample: Text as Code**
+(the third keeps **Try Sample: Handoff** in the command palette). The palette also understands intent phrases such as
 `editable type demo`, `live stack mask`, and `handoff css sample`.
 
 ### Refusals when creating
@@ -354,7 +354,9 @@ Choose **Save a Copy as File…** to download an editable `.gimpshop` copy of th
 
 For documents opened outside a Library project, use these file commands.
 
-- **File ▸ Save Project** (Cmd/Ctrl+S) writes the archive using the current project file name. It
+- **File ▸ Save to Projects** (Cmd/Ctrl+S) saves a standalone image into your local Projects library,
+  while **File ▸ Save Project File** downloads a `.gimpshop` archive.
+- When you opened an existing `.gimpshop` file, **File ▸ Save Project** (Cmd/Ctrl+S) writes the archive using the current project file name. It
   writes back to a retained writable `.gimpshop` handle when one exists and permission is granted;
   otherwise it downloads a copy.
 - **File ▸ Save Project As…** opens the **Save Project As** dialog: a **File name** field with a
@@ -624,8 +626,10 @@ you the unsupported-file-type message.
 
 ## Exporting flat images
 
-### Quick Export PNG
+### Quick Export and Quick Export PNG
 
+**File ▸ Quick Export** (`Alt+Shift+Cmd/Ctrl+E`) repeats your last **Export Image** settings (or
+opens **Export Image** when none are remembered or the remembered scope no longer applies).
 **File ▸ Quick Export PNG** encodes the visible document composite as a lossless PNG at native size
 and downloads it immediately. No dialog, no options.
 
@@ -699,10 +703,9 @@ for live recovery controls and historical-report limits.
 | BMP | flattened | no | 24-bit `BI_RGB`; alpha always flattened because BMP alpha handling is inconsistent across readers; density as pels-per-metre |
 | PDF | yes | yes | One page; page size derives from the document dpi; translucent pixels get an 8-bit DeviceGray `/SMask`; `/ICCBased` when a profile is embedded, `/DeviceRGB` otherwise; no dates or device data inferred |
 
-Only the writers GIMPshop Web owns embed a profile: 8-bit and 16-bit TIFF (tag 34675) and PDF
-(`/ICCBased`) carry the generated sRGB ICC profile. The browser-encoded formats — PNG, JPEG, WebP,
-AVIF — ship untagged; their pixels are already sRGB and browsers treat untagged output as sRGB, so
-the result is unlabelled rather than wrong. Tagging them is recorded as future work in ADR 0017.
+Encoded TIFF (tag 34675), PDF (`/ICCBased`), PNG (`iCCP`), JPEG (`APP2`), and WebP (`ICCP`) embed a
+generated sRGB ICC v2.1 profile by default so every reader interprets the converted sRGB pixels
+consistently. AVIF ships untagged. See [Saving, exporting, and delivery](saving-and-export.md#colour-at-the-output-boundary).
 
 The document's **dpi** is what fixes physical size. Scaling resamples the pixel grid without
 touching the density, so a 2550 × 3300 px document at 300 dpi exported at 50% becomes
@@ -746,11 +749,13 @@ couple of seconds after you pause editing. On the next load, when eligible check
 a one-line notice at the top of the Hub (above the Start drop area) tells you — "Unsaved work from an
 earlier session: 3 documents." — with **Restore** and **Dismiss**. Nothing opens over the app, and the
 notice never takes focus. **Restore** opens **Review Recovery Checkpoints**; with exactly one
-checkpoint the notice names it ("…: “Tote bag”, 23 hr ago.") and **Restore** restores that one
+checkpoint the notice names it ("…: “Tote bag”, 23 hr ago."), offers **Review…** beside **Restore**
+and **Dismiss**, and **Restore** restores that one
 directly, followed by the usual restore message. **Dismiss** hides the notice for this session and
 keeps every checkpoint. If the checkpoint list could not be read, the notice says so and offers
 **Review Checkpoints**, where **Retry Reading** lives. If the editor is on screen when the list is
-read, the same line arrives as a notification. Open the review at any time from **Open Documents** or
+read, the same line arrives as a notification. Open the review at any time from **File ▸ Review
+Recovery Checkpoints…** (in both the editor and Hub, or in Search Commands), **Open Documents**, or
 the Project Hub's **Review Recovery Checkpoints** button, including while another document is open.
 
 Each row names its saved document state and age. The footer is **Not Now · Delete… · Restore**;
@@ -832,9 +837,10 @@ Press **Cmd/Ctrl+K** for the command palette and search for the action rather th
 - `new` → the New Document setup dialog
 - `open` → Open…, `open folder` → Open Folder…, `open recent` → Open Recent…
 - `place` → Place as Layer…, `replace contents` → Replace Contents…
-- `save project` → Save Project and Save Project As…
+- `save project` → Save to Projects / Save Project, Save Project File, and Save Project As…
 - `export image` or `export as` → the Export Image dialog
-- `quick export` → Quick Export PNG
+- `quick export` → Quick Export and Quick Export PNG
+- `recovery` or `autosave` → Review Recovery Checkpoints…
 - `openraster` or `photoshop` → the Layered Interchange exports
 - `close document` → Close Document
 - `sample` → Try Sample and the three guided tours

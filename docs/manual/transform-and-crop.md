@@ -47,13 +47,13 @@ adjustment layers cannot carry one.
 | Move tool | — | `V` | `Move` |
 | Free Transform tool | Edit ▸ Free Transform | `Cmd/Ctrl+T` | `free transform`, or `scale`, `rotate`, `skew`, `distort`, `warp` |
 | Crop tool | — | `C` | `Crop`, or `trim`, `reframe`, `straighten`, `composition` |
-| Image Size… | Image ▸ Image Size… | — | `Image Size`, or `resize`, `resample`, `dimensions`, `shrink`, `enlarge` |
+| Image Size… | Image ▸ Image Size… | `Cmd/Ctrl+Alt+I` | `Image Size`, or `resize`, `resample`, `dimensions`, `shrink`, `enlarge` |
 | Content-Aware Scale… | Image ▸ Content-Aware Scale… | — | `Content-Aware Scale` |
-| Canvas Size… | Image ▸ Canvas Size… | — | `Canvas Size`, or `resize`, `extend`, `border`, `padding` |
+| Canvas Size… | Image ▸ Canvas Size… | `Cmd/Ctrl+Alt+C` | `Canvas Size`, or `resize`, `extend`, `border`, `padding` |
 | Flip Horizontal / Vertical (document) | Image ▸ Flip Horizontal / Flip Vertical | — | `Flip`, or `mirror`, `reflect` |
-| Rotate 90° CW / CCW (document) | Image ▸ Rotate 90° CW / Rotate 90° CCW | — | `Rotate 90`, or `turn`, `orientation` |
+| Rotate 90° CW / CCW / 180° (document) | Image ▸ Rotate 90° CW / Rotate 90° CCW / Rotate 180° | — | `Rotate 90`, `Rotate 180`, or `turn`, `orientation` |
 | Crop to Selection | Image ▸ Crop to Selection | — | `Crop to Selection`, or `trim`, `frame`, `selected area` |
-| Fit / Fill / Crop Layer, Reset Layer Transform, layer flips and quarter turns | Layer ▸ Transform ▸ … | — | `Fit Layer to Canvas`, `Fill Layer to Selection`, `Crop Layer to Canvas`, `Reset Layer Transform`, `Rotate Layer 90° CW`, `Flip Layer Horizontal`, … |
+| Fit / Fill / Crop Layer, Reset Layer Transform, layer flips and quarter turns | Layer ▸ Transform ▸ … | — | `Fit Layer to Canvas`, `Fill Layer to Selection`, `Crop Layer to Canvas`, `Reset Layer Transform`, `Rotate Layer 90° Left` / `Right` (palette: `Rotate Layer 90° CCW` / `CW`), `Flip Layer Horizontal`, … |
 | Center / Align / Snap layer | Layer ▸ Align & Snap ▸ … | — | `Center Layer in Canvas`, `Align Layer Left`, `Align Layer to Selection Bottom`, `Snap Layer to Canvas Top Left`, `Snap Layer to Selection Center Right`, … |
 
 The command palette is `Cmd/Ctrl+K` in both workspaces. Every entry above is also reachable from
@@ -104,7 +104,7 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
   you can pick one directly.
 - **Double-click** with Move over a text layer starts inline text editing instead of a move.
 
-**Guide snapping.** When **View ▸ Show Guides** (`Cmd/Ctrl+;`) is on and **View ▸ Enable Snap to
+**Guide snapping.** When **View ▸ Guides ▸ Show Guides** (`Cmd/Ctrl+;`) is on and **View ▸ Guides ▸ Snap to
 Guides** is on, a raster layer's displayed edges and centre snap to guides within 6 screen pixels.
 Snapping honours the
 rotated shape of a rotated layer. Hold **Alt** to bypass it for one drag. If Shift has locked an
@@ -211,8 +211,8 @@ summary shows `x, y · w×h`. Expanded, it offers:
 - Centre buttons, a 3×3 canvas anchor pad and a 3×3 selection anchor pad, and alignment rows for
   canvas and selection.
 - A **Handoff** preview that shows the CSS, HTML, or HTML+CSS snippet for the layer's geometry
-  before you copy it — the same output as **Layer ▸ Handoff ▸ Copy Layer Position CSS / HTML /
-  HTML and CSS**.
+  before you copy it — the same output as **Layer ▸ Specialist Tools ▸ Handoff ▸ Copy Layer Position CSS / HTML /
+  HTML and CSS** (Pro menu; Command Palette in Essentials).
 
 Disabled controls explain themselves on hover: *"Select a layer first"*, *"Select a raster or text
 layer first"*, *"Unlock the layer to move it"*, *"Make a selection first"*, *"Select a pixel layer
@@ -222,7 +222,7 @@ first"*, *"Use the Text fit controls for editable text"*.
 
 ## Centre, align, and snap a layer
 
-**Menu:** Layer ▸ Transform (centre) and Layer ▸ Align & Snap. Also in the Inspector's
+**Menu:** Layer ▸ Align & Snap. Also in the Inspector's
 **Position & transform** section and the Layers-panel row context menu under **Align & Snap**.
 
 - **Center Layer in Canvas** and **Center Layer in Selection** centre an unlocked raster or text
@@ -268,7 +268,7 @@ target, or is already inside it.
 **Reset Layer Transform** returns the layer to offset `0,0`, rotation `0`, display size equal to
 source size, and no perspective quad. It is a no-op when the layer is already in that state.
 
-**Rotate Layer 90° CW / CCW** and **Flip Layer Horizontal / Vertical** are different from each other
+**Rotate Layer 90° Left / Right** (palette: **Rotate Layer 90° CCW / CW**) and **Flip Layer Horizontal / Vertical** are different from each other
 in an important way:
 
 - The layer **rotations** add ±90° to the layer's rotation *metadata*. They do not swap the layer's
@@ -462,7 +462,7 @@ toast reads `Content-aware scaled to <W> x <H>px` and the history entry is **Con
 
 ## Whole-document flips and quarter turns
 
-**Menu:** Image ▸ Flip Horizontal, Flip Vertical, Rotate 90° CW, Rotate 90° CCW. No confirmation
+**Menu:** Image ▸ Flip Horizontal, Flip Vertical, Rotate 90° CW, Rotate 90° CCW, Rotate 180°. No confirmation
 dialog; each is a single undoable command with a matching history label.
 
 If the renderer is unavailable — a lost WebGL2 context, or a compositor that never started — the

@@ -89,7 +89,8 @@ only opens navigation input. Search there, inspect results with Up/Down, then pr
 the selected tab. A refused switch keeps the finder and your search available.
 
 Type anything. Matching is a **greedy subsequence fuzzy match**, so `nwlyr` finds *New Layer* and
-`expwb` finds *Export for Web*. Scoring rewards, in rough order of weight: a match at the very start
+`expim` finds *Export Image* (the legacy phrase `export for web` also still matches through its
+alias). Scoring rewards, in rough order of weight: a match at the very start
 of the label, a match at the start of a word, and runs of consecutive characters; it penalises large
 gaps and mildly prefers shorter labels.
 
@@ -174,9 +175,9 @@ broaden the search explicitly, or type a new query.
 ### When nothing matches
 
 The list is replaced by **No matching commands** and a **Clear search** button. The body text differs
-by workspace. Pro: *No commands match "<query>". Clear the search to browse every action.* Essentials
-suggests concrete phrasings instead: *No actions match "<query>". Try "remove object", "brighten
-photo", or "export for web".*
+by workspace. Pro: *No commands match “<query>”. Clear the search to browse all commands.* Essentials
+suggests concrete phrasings instead: *No commands match “<query>”. Try “remove object”, “brighten
+photo”, or “export for web”.*
 
 ### Requests in Search Commands
 
@@ -271,28 +272,34 @@ Its tooltip is *Clear recent commands*.
 ## The keyboard-shortcuts cheat sheet
 
 Press **?** (Shift+/) or **F1** from anywhere, or choose **Help ▸ Keyboard Shortcuts**. The dialog
-opens with focus already in a **Search shortcuts** field, and a counter on the right shows how many
-of the **90** rows currently match. Searching checks both the action name and the key chord, so
+detects which screen you are on (**Editor**, **Ask**, **Projects**, **Project Hub**, **Quick Look**,
+**Checking photos**, or **Review**) and opens with focus already in a **Search shortcuts** field. A
+context switcher lets you browse **Editor**, **Ask**, and **Projects** (plus the active screen if
+different), and the subtitle and search counter report how many rows are shown for that context.
+Searching checks both the action name and the key chord, so
 `Cmd+E` and `merge` both find Merge Down; matching a section title shows that whole section.
 Searching also accepts a key's spoken name: `escape` finds the rows the sheet prints as **Esc**, and
 `option` finds the ones it prints as **Alt**.
 
-With no match the dialog shows **No matching shortcuts** — *No shortcut actions or key chords match
-"<query>". Clear search to show the full shortcut map.* — with a **Clear search** button.
+With no match the dialog shows **No matching shortcuts** — *No shortcuts match “<query>”.* — with a
+**Clear search** button. Close it with **Done**, **Esc**, or the **×** button.
 
-Chords are labelled for your platform: every `Cmd` becomes `Ctrl` on non-Apple platforms. Assistive
+Chords are labelled for your platform: every `Cmd` becomes `Ctrl` on non-Apple platforms (and macOS
+renders Apple modifier glyphs in the dialog chips). Assistive
 technology gets both forms, so a screen reader announces primary chords with either modifier.
 
 ---
 
 ## The full keyboard map
 
-These are exactly the sections the cheat sheet publishes.
+These are the sections the cheat sheet publishes across the editor and its screen contexts.
 
 ### General
 
 | Action | Shortcut |
 | --- | --- |
+| Open Ask | Cmd/Ctrl+/ |
+| Preferences | Cmd/Ctrl+, |
 | Keyboard shortcuts | ? |
 | Keyboard shortcuts (alternate) | F1 |
 | Constrain move to axis | Shift+drag |
@@ -307,13 +314,18 @@ Project Hub's under **Project Hub**.
 | Hold to pan the canvas | Space+drag |
 | Nudge the active layer or crop | Arrow keys |
 | Nudge by 10 px | Shift+Arrows |
-| Apply a crop, transform, or path | Enter |
-| Cancel a crop, transform, path, or lasso | Esc |
+| Apply Free Transform | Release drag |
+| Apply a crop, path, or active transform drag | Enter |
+| Cancel a crop, path, lasso, or active transform drag | Esc |
 | Leave Zen mode | Esc |
 | Set the clone or heal source | Alt+click |
 | Sample the opposite color target | Alt+click |
 | Zoom out with the Zoom tool | Alt+click |
 | Zoom and pan the canvas by touch | Pinch or drag with two fingers |
+
+Brush, Pencil, Bucket Fill, and Gradient also support **Alt/Option-click** on the canvas as a
+temporary Eyedropper to sample the foreground colour without changing tools, mutating pixels, or
+writing History.
 
 Brush, Pencil and Eraser also support **Shift-click** with a mouse or pen to connect from the last
 confirmed stroke endpoint. Hold Shift to see the guide; Space-pan hides it. This is a canvas gesture,
@@ -325,29 +337,39 @@ acceptance limits.
 
 | Action | Shortcut |
 | --- | --- |
-| Open or close Project Hub | Shift+Cmd/Ctrl+P |
+| Open or close Project Hub | Cmd/Ctrl+Shift+P |
 | Move between hub sections | Arrow keys |
 | Jump to first or last section | Home / End |
 | Move through search results | ↑ ↓ |
 | Open search result | Enter |
 | Clear or close search | Esc |
 
-Shift+Cmd/Ctrl+P is the "Project" mnemonic because Shift+Cmd/Ctrl+H — the natural "Hub" chord — is
-already taken by **Copy Editor Handoff Pack**. The same route is on **Window ▸ Project Hub**.
+Cmd/Ctrl+Shift+P is the "Project" mnemonic because Shift+Cmd/Ctrl+H — the natural "Hub" chord — is
+already taken by **Copy Full Editor Report** (Command Palette: **Copy Editor Handoff Pack**). The same route is on **Window ▸ Project Hub**.
+
+### Document Tabs
+
+These bare keys apply while focus is inside the document tab strip:
+
+| Action | Shortcut |
+| --- | --- |
+| Switch to the previous or next document tab (wraps) | Left / Right Arrow |
+| Switch to the first or last document tab | Home / End |
+| Close the focused document tab | Delete / Backspace |
 
 ### Command Palette
 
 Cmd/Ctrl+K opens the palette, which owns five keys of its own. Arrow keys walk the results and Enter runs the active one;
-Alt+S pins or unpins it without leaving the keyboard; Cmd+Home and Cmd+End jump to the first and last
+Alt+S pins or unpins it without leaving the keyboard; Cmd/Ctrl+Home and Cmd/Ctrl+End jump to the first and last
 result, while the bare keys stay with the text caret; Esc closes the palette.
 
 | Action | Shortcut |
 | --- | --- |
-| Open the command palette | Cmd/Ctrl+K |
+| Search Commands | Cmd/Ctrl+K |
 | Move through results | ↑ ↓ |
 | Run the active result | Enter |
 | Pin or unpin the active result | Alt+S |
-| Jump to first or last result | Cmd+Home / Cmd+End |
+| Jump to first or last result | Cmd/Ctrl+Home / Cmd/Ctrl+End |
 | Close the palette | Esc |
 
 ### Cull Mode
@@ -359,16 +381,39 @@ Hub. Its keys are its own; the editor keymap does not apply.
 | --- | --- |
 | Previous or next photo | ← → |
 | Keep going to next photo | Space |
-| Set star rating | 1–5 |
+| Set star rating and go to next photo in single view | 1–5 |
 | Clear rating | 0 |
-| Flag as pick | P |
-| Flag as reject | X |
+| Flag as pick and go to next photo in single view | P |
+| Flag as reject and go to next photo in single view | X |
 | Clear flag | U |
+| Undo last mark | Cmd/Ctrl+Z |
+| Toggle 100% zoom | Z |
+| Compare photos side by side (desktop) | C |
+| Lock 100% zoom while browsing (desktop) | L |
 | Close cull mode | Esc |
 
-Setting a rating or a flag **advances** to the next photo; clearing one does not, so you can re-judge
+Setting a rating or a flag **advances** to the next photo in single view; clearing one does not, so you can re-judge
 in place. The digits **6–9** are deliberately swallowed inside Cull Mode so they cannot set a
 background layer's opacity behind the overlay.
+
+### Ask
+
+These keys act while focus is in Ask, its draft bar, or the engine's result review (`/` also focuses
+the request box from anywhere outside typing):
+
+| Action | Shortcut |
+| --- | --- |
+| Open Ask | Cmd/Ctrl+/ |
+| Send the request | Cmd/Ctrl+Enter |
+| Keep the draft or result | K |
+| Keep the draft from the empty request box | Enter |
+| Discard the draft or result | Esc |
+| Hold to see Before | H |
+| Next or previous look, option or set photo | ] [ |
+| Leave the request box | Esc |
+| Go to the request box | / |
+| Show or hide outlines under the pointer | Cmd/Ctrl+Shift+O |
+| Turn Brush on or off | Cmd/Ctrl+Shift+B |
 
 ### File
 
@@ -376,8 +421,9 @@ background layer's opacity behind the overlay.
 | --- | --- |
 | New document | Cmd/Ctrl+N |
 | Open file | Cmd/Ctrl+O |
-| Save project | Cmd/Ctrl+S |
-| Export for Web | Shift+Cmd/Ctrl+E |
+| Save | Cmd/Ctrl+S |
+| Export Image | Shift+Cmd/Ctrl+E |
+| Quick Export | Alt+Shift+Cmd/Ctrl+E |
 
 ### Edit
 
@@ -387,6 +433,9 @@ background layer's opacity behind the overlay.
 | Copy composite | Cmd/Ctrl+C |
 | Copy editor handoff pack | Shift+Cmd/Ctrl+H |
 | Paste or place image | Cmd/Ctrl+V |
+| Clear selected pixels | Delete |
+| Fill selection or layer with foreground color | Alt+Backspace |
+| Fill selection or layer with background color | Cmd/Ctrl+Backspace |
 | Undo | Cmd/Ctrl+Z |
 | Redo | Shift+Cmd/Ctrl+Z |
 | Redo alternate | Ctrl+Y |
@@ -395,19 +444,36 @@ Paste is handled by the browser's own paste event rather than by the keymap: the
 image file on the clipboard and places it as a layer, or opens it when no document exists. A clipboard
 without an image is left alone.
 
+### Image
+
+| Action | Shortcut |
+| --- | --- |
+| Image size | Cmd/Ctrl+Alt+I |
+| Canvas size | Cmd/Ctrl+Alt+C |
+| Levels adjustment | Cmd/Ctrl+L |
+| Curves adjustment | Cmd/Ctrl+M |
+| Hue-Saturation adjustment | Cmd/Ctrl+U |
+| Color Balance adjustment | Cmd/Ctrl+B |
+| Invert colors | Cmd/Ctrl+I |
+| Desaturate | Shift+Cmd/Ctrl+U |
+
 ### Select
 
 | Action | Shortcut |
 | --- | --- |
 | Select all | Cmd/Ctrl+A |
-| Deselect | Cmd/Ctrl+D |
+| Select none (deselect) | Cmd/Ctrl+D |
 | Invert selection | Shift+Cmd/Ctrl+I |
 | Toggle quick mask | Shift+Q |
+| View layer mask alone | Alt+click mask |
+| Enable or disable layer mask | Shift+click mask |
+| Mask to selection (replace / add / subtract / intersect) | Cmd/Ctrl+click / Cmd/Ctrl+Shift+click / Cmd/Ctrl+Alt+click / Cmd/Ctrl+Shift+Alt+click mask |
+| Copy mask to another layer | Alt+drag mask |
 
-Layer-mask gestures: **Alt/Option-click** the thumbnail inspects greyscale; **Shift-click**
-enables or disables it; **Cmd/Ctrl-click** makes a selection (Shift adds, Alt subtracts, both
-intersect); **Alt/Option-drag** copies it to another layer. With the mask targeted, `\` toggles
-rubylith; with pixels targeted it retains the before-effects hold-to-peek behavior.
+**Cmd/Ctrl-click** also works on a **pixel layer thumbnail** in the Layers panel to load that layer's
+alpha as a selection (with the same Shift / Alt / Shift+Alt combine modifiers) without switching the
+active layer. With a layer mask targeted, `\` toggles rubylith; with pixels targeted it retains the
+before-effects hold-to-peek behavior.
 
 Shift+Q is GIMP's own Quick Mask binding and needs an open document.
 
@@ -417,11 +483,20 @@ Shift+Q is GIMP's own Quick Mask binding and needs an open document.
 | --- | --- |
 | New layer | Shift+Cmd/Ctrl+N |
 | Duplicate layer | Cmd/Ctrl+J |
-| Group layer | Cmd/Ctrl+G |
+| Group selected layers | Cmd/Ctrl+G |
+| Ungroup layer | Shift+Cmd/Ctrl+G |
+| Move layer down | Cmd/Ctrl+[ |
+| Move layer up | Cmd/Ctrl+] |
+| Move layer to bottom | Shift+Cmd/Ctrl+[ |
+| Move layer to top | Shift+Cmd/Ctrl+] |
+| Select layer below | Alt+[ |
+| Select layer above | Alt+] |
+| Create or release clipping mask | Cmd/Ctrl+Alt+G |
 | Merge down | Cmd/Ctrl+E |
-| Set layer opacity | 1–9, 0 |
+| Set layer or active paint tool opacity | 1–9, 0 |
 
-Bare digits set the active layer's opacity: **1**–**9** give 10%–90%, **0** gives 100%.
+Bare digits set the active paint or fill tool's opacity when one is active, or the active layer's
+opacity otherwise: **1**–**9** give 10%–90%, **0** gives 100%.
 
 ### View
 
@@ -435,12 +510,31 @@ Bare digits set the active layer's opacity: **1**–**9** give 10%–90%, **0** 
 | Show or hide guides | Cmd/Ctrl+; |
 | Show or hide pixel grid | Cmd/Ctrl+' |
 | Compare effects before and after | Y |
-| Mask overlay (mask targeted); hold to peek before effects (pixels targeted) | \ |
+| Mask overlay when targeting a mask; hold to peek before effects on pixels | \ |
+| Hold to peek without the selected adjustment | Shift+\ |
 | Zen mode (distraction-free) | F |
 
-**Y** toggles a persistent Before/After split; **\\** is held, not toggled — release it and the canvas
-returns. While peeking, a label reads *Before effects · release \ to return*. The peek is also cleared
-if the window loses focus or the tab is hidden, so a chord that steals focus cannot strand you in it.
+**Y** toggles a persistent Before/After split; **\\** (on pixels) and **Shift+\\** (for the selected
+adjustment) are held, not toggled — release to return. While peeking, a label reads *Before effects ·
+release \ to return*. The peek is also cleared if the window loses focus or the tab is hidden, so a
+chord that steals focus cannot strand you in it.
+
+### Project, Quick Look, Checking, and Review contexts
+
+When you press **?** inside a project page, Quick Look, the check strip, or Review, the dialog shows
+the keys that work on that screen:
+
+- **Project photos**: Arrow keys (move), Home / End (first/last), Shift+Arrows (extend selection),
+  Space (Quick Look), Enter (open in editor), F2 (rename), 1–5 (rate), P (pick), X (reject),
+  Cmd/Ctrl+Z (undo last project change).
+- **Quick Look**: Arrow keys (previous/next), B (before/after), Space or Esc (close), ? (shortcuts).
+- **Checking photos**: O (use original), L (leave out), Shift+O / Shift+L (apply to all held for
+  the same reason), A (fix with Ask), Arrow keys / J / K (previous/next), U (undo), Esc (close).
+- **Review photos**: J / K (next/previous), Enter (inspect), H (hold/release), X (fix menu), Space
+  (tick a photo that needs a check).
+- **Review inspector**: Enter (keep), F (fit/actual size), B (before/after), S (split view), G
+  (guides), A (move on after each Hold), J / K (next/previous), H (hold/release), R (swap sides with
+  pinned Reference), E (open in editor), Esc (close).
 
 ### Tools
 
@@ -516,9 +610,10 @@ intentional and worth memorising:
 Note also that **Ctrl+Y** is redo on every platform, but **Cmd+Y** is not — on macOS use
 **Shift+Cmd+Z**.
 
-Bare **Alt/Option** chords are unclaimed by the editor keymap — an Alt keystroke without the command
-modifier is passed over. That is why the palette's pin (Option+S) and other focused controls (Option+R,
-Option+F, Option+P, Option+S, Option+K) can safely live there without shadowing an editor shortcut.
+Aside from **Alt+[** and **Alt+]** (select the layer below or above), bare **Alt/Option** chords are
+unclaimed by the editor keymap — other Alt keystrokes without the command modifier are passed over.
+That is why the palette's pin (Option+S) and other focused controls can safely live there without
+shadowing an editor shortcut.
 
 ---
 
@@ -535,22 +630,23 @@ contenteditable element. That includes **Cmd/Ctrl+K**: the palette shortcut is g
 those surfaces run their own key models. (The combobox does not have to be open: the boundary is the
 role, not its expanded state.)
 
-The Layers list is the one qualified case. It keeps the single-letter tool shortcuts to itself — a
-focused row runs its own model for bare keys — but **command chords** now cross the boundary, so
-**Cmd/Ctrl+Z**, **Cmd/Ctrl+K** and **Cmd/Ctrl+S** work with a layer row focused. Selecting a layer
-used to disarm every chord until you clicked the canvas again.
+The Layers and History lists are qualified cases. Both let **command chords** cross the boundary, so
+**Cmd/Ctrl+Z**, **Cmd/Ctrl+K**, and **Cmd/Ctrl+S** work with a layer or history row focused. Focused
+Layers rows also pass unclaimed single-letter tool shortcuts through (and `\` when targeting a layer
+mask) while keeping row navigation and opacity keys local.
 
 **The Project Hub is open.** The editor surface is unmounted, so hub-focused keystrokes cannot flip
-zen mode, swap colors, pick a tool, or set a layer's opacity behind the hub. Only four things stay
-live: **Cmd/Ctrl+K**, **Cmd/Ctrl+N** (new document, without Shift), **Shift+Cmd/Ctrl+P**, and **?** /
+zen mode, swap colors, pick a tool, or set a layer's opacity behind the hub. Only a small allowlist
+stays live: **Cmd/Ctrl+K**, **Cmd/Ctrl+/**, **Cmd/Ctrl+,**, **Cmd/Ctrl+N** (without Shift),
+**Cmd/Ctrl+O**, **Cmd/Ctrl+S** (when a project photo is open), **Cmd/Ctrl+Shift+P**, and **?** /
 **F1**. Every other editor command remains listed in the palette so it stays discoverable, but shows
-the reason *Continue editing before using this command*.
+the reason *Return to the editor to use this command*.
 
-**Ask or Automation has focus.** These surfaces are fenced off completely: the
-global editor keymap hands the whole event over rather than acting on it. That is what stops a bare
-letter typed into the goal field from switching the editor's tool, and what stops Cmd/Ctrl+Z there
-from undoing the document behind the workspace. It also means Cmd/Ctrl+K does not open the palette
-from inside them.
+**Automation or Ask has focus.** The Automation and Creative Studio workspaces are fenced off
+completely so keys there cannot mutate the editor behind them. While **Ask** sits beside the live
+document, editable fields keep all typing keys, while non-editable controls in Ask share editor
+command chords (such as **Cmd/Ctrl+Z** and **Cmd/Ctrl+K**) and **?** / **F1** alongside Ask's own
+review keys.
 
 ### Escape has an order
 
@@ -558,8 +654,9 @@ When several things could respond to **Esc**, they are resolved outermost-last:
 
 1. An effect **solo preview** exits first.
 2. Then the **Before/After comparison** (whether toggled or peeking).
-3. Then **Zen mode**.
-4. If none of those is active, Esc falls through to the canvas tools' own handling.
+3. Then **Mask View** (when no active canvas gesture claims Esc first).
+4. Then **Zen mode**.
+5. If none of those is active, Esc falls through to the canvas tools' own handling.
 
 Annotation placement and Pixel Provenance placement also cancel on Esc while they are armed.
 
@@ -604,9 +701,9 @@ Read the badge on the row. The reasons are specific sentences — *Open or creat
 footer repeats it for the highlighted row: *<title> unavailable - <reason>*. A disabled command is not
 deferred; it will not run later.
 
-**Every editor command in the palette says "Continue editing before using this command".**
-The Project Hub is open. Return to the editor with **Shift+Cmd/Ctrl+P**, or pick one of the hub-safe
-commands (New, Open, Open Recent, Open Folder, the workspace switches, and Help).
+**Every editor command in the palette says "Return to the editor to use this command".**
+The Project Hub is open. Return to the editor with **Cmd/Ctrl+Shift+P**, or pick one of the hub-safe
+commands (New, Open, Open Recent, Review Recovery Checkpoints, Prepare Image Sizes, Make Marketplace-Ready Images, Open Folder, Preferences, Appearance, and Help).
 
 **Undo did nothing.**
 Same three boundaries: focus is in a text control that owns its own undo, the Project Hub is open, or

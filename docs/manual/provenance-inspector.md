@@ -34,10 +34,9 @@ Automation callers cannot open it or read its values.
 
 1. Open or create a document. The command is disabled without one, and the menu explains why:
    **Open or create a document before inspecting pixel provenance**.
-2. Choose **View > Inspect Pixel Provenance**. There is no keyboard shortcut for this command.
-   From the command palette (`Cmd+K` / `Ctrl+K`), search `inspect pixel` — the palette strips the
-   menu label's trailing ellipsis, so the entry is titled **Inspect Pixel Provenance** and is
-   grouped under **View**.
+2. Choose **View ▸ Inspect Pixel Provenance** in the Pro workspace (or press `Cmd+K` / `Ctrl+K` in
+   either Essentials or Pro and search `inspect pixel` — the entry is titled **Inspect Pixel
+   Provenance** and is grouped under **View**). There is no keyboard shortcut for this command.
 3. The pointer becomes a crosshair over the canvas and a notice appears:
    **Click the image to inspect its pixel provenance.**
 4. Click one pixel with the primary (left) mouse button. The dialog opens with the result.
@@ -247,12 +246,13 @@ These are guarantees of the implementation, not conventions:
 
 ## Availability and boundaries
 
-- **Available in both the Essentials and Pro workspaces.** Opening it does not switch your workspace.
+- **Available in both the Essentials and Pro workspaces.** In Pro it sits in the **View** menu; in
+  Essentials reach it from Search Commands (**Cmd/Ctrl+K**). Opening it does not switch your workspace.
 - **Available in the shipped, hosted build** as an ordinary editor feature. It is not gated behind a
   developer flag, a key, or a companion process.
-- **Not available while the Project Hub covers the editor.** The Hub only exposes its own File and
-  Help actions, so the palette shows the command disabled with the reason **Continue editing before
-  using this command**. Enter a document first.
+- **Not available while the Project Hub covers the editor.** The Hub only exposes its own File,
+  Edit, View (Appearance), and Help actions, so the palette shows the command disabled with the
+  reason **Return to the editor to use this command**. Enter a document first.
 - **Not available to automation callers.** The command is human-only by design.
 - **No keyboard shortcut.** Use the menu or the command palette.
 - **One click, one snapshot.** The dialog does not track later edits. If you change the document,
@@ -263,7 +263,7 @@ These are guarantees of the implementation, not conventions:
 | What you see | What happened | What to do |
 | --- | --- | --- |
 | The menu item is greyed out, with **Open or create a document before inspecting pixel provenance** | No document is open. | Open or create a document. |
-| The palette entry is disabled with **Continue editing before using this command** | The Project Hub is covering the editor. | Return to the editor, then run the command. |
+| The palette entry is disabled with **Return to the editor to use this command** | The Project Hub is covering the editor. | Return to the editor, then run the command. |
 | **Choose a pixel inside the document canvas.** | You clicked inside the canvas viewport but outside the image itself — in the surrounding backdrop, or past an edge. | Reopen the command and click within the image. |
 | **The renderer is unavailable, so this pixel cannot be inspected.** | The WebGL context is lost or was never created. The inspector reports this once and does not retry. | Close the dialog, let the canvas recover (reload if it does not), then try again. |
 | **The renderer has not produced a composite for this document.** | A checkpoint, or the final readback, returned nothing. | Close the dialog and retry after the canvas has drawn. |
