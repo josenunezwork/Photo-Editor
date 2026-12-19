@@ -152,19 +152,19 @@ export function PerfHud() {
   };
 
   return (
-    <div className="pointer-events-auto absolute left-2 top-2 z-30 w-52 select-none rounded border border-border bg-panel p-2 text-[11px] shadow-lg shadow-black/30 backdrop-blur">
-      <div className="mb-1.5 flex items-center justify-between">
+    <div className="pointer-events-auto absolute left-2 top-2 z-30 w-52 select-none rounded-floating border border-border bg-panel p-3 text-[12px] shadow-xl shadow-black/30 backdrop-blur">
+      <div className="mb-2 flex items-center justify-between">
         <span className="text-[12px] font-medium text-primary">Performance</span>
         <button
           aria-label="Hide performance HUD"
-          className="focus-ring rounded p-0.5 text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="focus-ring grid h-6 w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           onClick={togglePerfHud}
           type="button"
         >
           <X aria-hidden="true" className="h-3.5 w-3.5" />
         </button>
       </div>
-      <div className="flex flex-col gap-0.5">
+      <div className="flex flex-col gap-1">
         <StatRow label="Frame" value={hasStats ? formatMs(stats.lastMs) + ' ms' : '—'} />
         <StatRow label="Avg · FPS" value={hasStats ? formatMs(stats.avgMs) + ' ms · ' + formatFps(stats.fps) : '—'} />
         <StatRow label="Document" value={document ? document.width.toString() + '×' + document.height.toString() : '—'} />
@@ -178,7 +178,7 @@ export function PerfHud() {
       <button
         aria-busy={running}
         aria-label="Run a 60-frame composite benchmark"
-        className="btn btn-quiet focus-ring mo-press mt-2 w-full rounded border border-transparent bg-button-fill px-2 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+        className="btn btn-quiet focus-ring mo-press mt-2 inline-flex h-7 w-full items-center justify-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
         disabled={!document || running}
         onClick={runBenchmark}
         title="Measures sustained GPU composite throughput over 60 frames (GPU-synchronized). The live readout above is CPU-submit time only. The UI briefly freezes while it runs."
@@ -187,10 +187,10 @@ export function PerfHud() {
         {running ? 'Running…' : 'Run benchmark (60×)'}
       </button>
       {currentBenchmark ? (
-        <div className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto] gap-1">
+        <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-1">
           <div className="numeric min-w-0 leading-snug text-muted">
             <p>{formatBenchmark(currentBenchmark)}</p>
-            <p className="text-[10px]">{formatBenchmarkDetail(currentBenchmark)}</p>
+            <p className="text-[11px]">{formatBenchmarkDetail(currentBenchmark)}</p>
           </div>
           <TooltipIconButton
             className="mt-0.5 h-6 w-6"

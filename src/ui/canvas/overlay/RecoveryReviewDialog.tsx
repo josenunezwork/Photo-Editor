@@ -41,7 +41,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
   // One row needs no choosing: Restore and Delete… already name it as their whole scope.
   const choosing = rows.length > 1;
   // Controls that stop applying stay focusable (aria-disabled + guard): a native disable drops focus to <body>.
-  const guardedClass = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+  const guardedClass = '';
   const allSelected = !actionable || selectedCount === rows.length;
   const noneSelected = !actionable || selectedCount === 0;
   // An empty, settled list has nothing to act on: Restore and Delete… are natively disabled then.
@@ -67,8 +67,8 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
   // A successful read is the expected case; its limit is an About recovery fact, not news.
   const status = phase === 'loading' ? copy.loading : phase === 'restoring' ? (restoreBatch?.summary ?? copy.restoring) + (restoreBatch?.stopRequested ? ' ' + batchCopy.stoppingHelp : '') : phase === 'deleting' ? deleteCopy.pending : notice === copy.inventoryRead ? null : notice;
   const footer = deletion ? <>
-    <button aria-disabled={busy} className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} onClick={() => { if (!busy) onLeaveDeletion(); }} ref={backRef} type="button">{attempted ? deleteCopy.back : deleteCopy.cancel}</button>
-    <button aria-disabled={busy || !canConfirm} className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-danger-action bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} onClick={() => { if (!busy && canConfirm) onConfirmDeletion(); }} type="button">{attempted ? deleteCopy.retry : deleteCopy.confirm}</button>
+    <button aria-disabled={busy} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => { if (!busy) onLeaveDeletion(); }} ref={backRef} type="button">{attempted ? deleteCopy.back : deleteCopy.cancel}</button>
+    <button aria-disabled={busy || !canConfirm} className={`btn btn-solid btn-danger focus-ring-danger mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover`} onClick={() => { if (!busy && canConfirm) onConfirmDeletion(); }} type="button">{attempted ? deleteCopy.retry : deleteCopy.confirm}</button>
   </> : <>
     {/* No checked row means every offered row, exactly as the former Delete All Offered… and Restore All. */}
     <button aria-describedby={dismissalId} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{copy.notNow}</button>
@@ -109,7 +109,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
             <h3 className="text-[13px] font-semibold text-primary">{batchCopy.title}</h3>
             <button
               aria-disabled={restoreBatch.settled || restoreBatch.stopRequested}
-              className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'}
+              className={DIALOG_CANCEL_BUTTON_CLASS}
               onClick={() => { if (!restoreBatch.settled && !restoreBatch.stopRequested) onStopRestore(); }}
               type="button"
             >{restoreBatch.settled ? batchCopy.finished : restoreBatch.stopRequested ? batchCopy.stopping : batchCopy.stop}</button>
@@ -152,7 +152,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
                     </>
                   );
                   return (
-                    <li className={'rounded-floating border bg-control-fill transition-colors duration-[var(--motion-fast)] ease-pro ' + (row.selected ? 'border-accent bg-accent-surface' : 'border-transparent hover:bg-control-fill-hover')} key={row.key}>
+                    <li className={'rounded-floating transition-colors duration-150 ease-pro ' + (row.selected ? 'bg-accent-surface' : 'bg-control-fill hover:bg-control-fill-hover')} key={row.key}>
                       {choosing ? (
                         <Checkbox
                           aria-disabled={!actionable}

@@ -116,7 +116,7 @@ function AnnotationEditor({
 
   return (
     <div
-      className="absolute flex flex-col overflow-x-hidden overflow-y-auto rounded border border-accent-muted bg-panel p-2 shadow-xl shadow-black/30 transition-[opacity,transform] duration-150 ease-pro motion-reduce:transition-none"
+      className="absolute flex flex-col overflow-x-hidden overflow-y-auto rounded-floating border border-border bg-panel p-3 shadow-xl shadow-black/30 transition-[opacity,transform] duration-150 ease-pro motion-reduce:transition-none"
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}
       ref={editorRef}
@@ -126,7 +126,7 @@ function AnnotationEditor({
         <span className="text-[11px] font-medium text-primary">Annotation</span>
         <button
           aria-label="Close annotation editor"
-          className="focus-ring flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-hover hover:text-primary"
+          className="focus-ring flex h-6 w-6 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           onClick={onClose}
           type="button"
         >
@@ -150,7 +150,7 @@ function AnnotationEditor({
       <div className="mt-1.5 flex shrink-0 justify-end">
         <button
           aria-label="Delete annotation"
-          className="focus-ring inline-flex min-h-8 items-center gap-1 rounded px-1.5 text-[11px] text-primary hover:bg-danger-surface"
+          className="focus-ring inline-flex min-h-7 items-center gap-1 rounded px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-danger-surface"
           onClick={() => onDelete(annotation.id)}
           type="button"
         >

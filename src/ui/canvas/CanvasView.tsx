@@ -1286,9 +1286,9 @@ const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
 
 const EMPTY_LAYER_PICKER_LAYERS: readonly Layer[] = [];
 /** Quiet borderless action for notices and the inline text bar: control fill on hover, no hairline. */
-const QUIET_ACTION_CLASS = 'btn btn-quiet focus-ring mo-press pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
-const LAYER_PICKER_CONTENT_CLASS ='z-50 max-h-[var(--radix-dropdown-menu-content-available-height,calc(100vh-24px))] w-56 overflow-y-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/50 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
-const LAYER_PICKER_ITEM_CLASS = 'focus-ring flex w-full cursor-default select-none items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[11px] text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary';
+const QUIET_ACTION_CLASS = 'btn btn-quiet focus-ring mo-press pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
+const LAYER_PICKER_CONTENT_CLASS ='z-50 max-h-[var(--radix-dropdown-menu-content-available-height,calc(100vh-24px))] w-56 overflow-y-auto rounded-floating border border-border bg-panel p-1 shadow-xl shadow-black/50 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
+const LAYER_PICKER_ITEM_CLASS = 'focus-ring flex w-full cursor-default select-none items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[12px] text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary';
 
 export interface LayerPickerMenuProps {
   /** The open picker — its document point and the stack of layer ids under it — or `null` when closed. */
@@ -1378,7 +1378,7 @@ export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, 
           side="bottom"
           sideOffset={0}
         >
-          <DropdownMenu.Label className="px-2 py-1 text-[10px] font-medium uppercase tracking-normal text-muted" id={labelId}>
+          <DropdownMenu.Label className="px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-muted" id={labelId}>
             Layers under pointer
           </DropdownMenu.Label>
           {entries.map((layer) => (
@@ -1392,7 +1392,7 @@ export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, 
               }}
             >
               <LayerName name={layer.name} />
-              <span className="shrink-0 text-[9px] uppercase text-muted">{layer.text ? 'Text' : 'Layer'}</span>
+              <span className="shrink-0 text-[11px] uppercase text-muted">{layer.text ? 'Text' : 'Layer'}</span>
             </DropdownMenu.Item>
           ))}
         </DropdownMenu.Content>
@@ -10692,7 +10692,7 @@ export function CanvasView() {
             <button
               aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel || cancellableBusyWork.label === wandSelectionBusyLabel ? 'Escape' : undefined}
               aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : cancelBusyWorkLabel(cancellableBusyWork.label)}
-              className="btn btn-quiet focus-ring mo-press pointer-events-auto h-8 rounded shrink-0 bg-button-fill px-2.5 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
+              className="btn btn-quiet focus-ring mo-press pointer-events-auto h-8 rounded shrink-0 bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
               onClick={cancellableBusyWork.cancel}
               type="button"
             >
@@ -10730,7 +10730,7 @@ export function CanvasView() {
           <p className={EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring whitespace-pre-line'} tabIndex={0}>{engineError.body}</p>
           <button
             className={enginePanel.reload === 'primary'
-              ? 'btn btn-solid focus-ring mo-press pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded border border-action-border bg-action px-3 text-[11px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11'
+              ? 'btn btn-solid focus-ring mo-press pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11'
               : QUIET_ACTION_CLASS}
             onClick={() => window.location.reload()}
             type="button"
@@ -10942,8 +10942,8 @@ export function CanvasView() {
               />
             </Suspense>
           </InlineTextInput>
-          <div className="flex w-max items-center justify-between gap-2 whitespace-nowrap rounded bg-panel px-2 py-1 shadow-xl shadow-black/40 ring-1 ring-accent-muted" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
-            <span className="text-[10px] text-muted">{inlineTextEditorKeyHint}</span>
+          <div className="flex w-max items-center justify-between gap-2 whitespace-nowrap rounded-floating bg-panel p-1.5 shadow-xl shadow-black/30 ring-1 ring-inset ring-border" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
+            <span className="text-[11px] text-muted">{inlineTextEditorKeyHint}</span>
             <span className="flex gap-1">
               <button
                 className={QUIET_ACTION_CLASS}
@@ -10953,7 +10953,7 @@ export function CanvasView() {
                 Cancel
               </button>
               <button
-                className="btn btn-solid focus-ring mo-press inline-flex min-h-8 items-center justify-center rounded border border-action-border bg-action px-2.5 text-[11px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
+                className="btn btn-solid focus-ring mo-press inline-flex min-h-8 items-center justify-center rounded border border-action-border bg-action px-2.5 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={commitInlineTextEdit}
                 type="button"
               >
@@ -11329,7 +11329,7 @@ export function CanvasView() {
       </div>
       {document && (selectionBounds || selectionIsEmpty) ? (
         <div
-          className={`absolute left-3 z-20 flex flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20
+          className={`absolute left-3 z-20 flex flex-wrap items-center gap-1 rounded-floating border border-border bg-panel p-1 shadow-xl shadow-black/20
             ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${SELECTION_HUD_JOBS_CLEARANCE_CLASS}
             ${experienceMode === 'essentials'
               ? '[:not(:has(>[data-ask-draft-bar]))>&]:top-14 [:not(:has(>[data-ask-draft-bar]))>&]:bottom-auto [:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-24px)]'
@@ -11337,7 +11337,7 @@ export function CanvasView() {
           data-selection-hud={selectionIsEmpty ? 'empty' : 'active'}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <div className="flex min-h-7 min-w-[min(12rem,100%)] flex-auto items-center gap-2 rounded border border-border bg-input px-2 text-[11px]">
+          <div className="flex min-h-7 min-w-[min(12rem,100%)] flex-auto items-center gap-2 rounded bg-input px-2 text-[12px]">
             <span className="shrink-0 text-muted">Selection</span>
             <span className="numeric min-w-0 break-words text-secondary" role={selectionIsEmpty ? 'status' : undefined}>
               {selectionBounds
@@ -11368,7 +11368,7 @@ export function CanvasView() {
             </Tooltip>
             {selectionBounds ? (
               <button
-                className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
+                className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1 rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
                 onClick={() => void copyCompositeToClipboard(undefined, 'selection')}
                 type="button"
               >
@@ -11470,7 +11470,7 @@ export function CanvasView() {
         <div className={DIALOG_FOOTER_CLASS}>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setRemoveBackgroundReview(null)} type="button">Cancel</button>
           <button
-            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary hover:bg-action hover:text-on-action`}
+            className={DIALOG_SUBMIT_BUTTON_CLASS}
             onClick={() => {
               const binding = removeBackgroundReview;
               const state = useEditorStore.getState();
@@ -11545,7 +11545,7 @@ export function CanvasView() {
               Cancel
             </button>
             <button
-              className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-danger bg-danger-surface-strong px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-danger-action hover:text-white`}
+              className={`btn btn-solid btn-danger focus-ring-danger mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover`}
               onClick={() => {
                 confirmDiscard?.resolve(true);
                 setConfirmDiscard(null);
