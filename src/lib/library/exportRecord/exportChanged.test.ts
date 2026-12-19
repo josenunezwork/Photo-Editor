@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { captureDeliveryHeads, diffProjectDeliveryState, type ProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { lastExportOf, sameContentIds, withoutSameContent } from './exportChanged';
+import { lastExportOf, lastWrittenNamesOf, sameContentIds, withoutSameContent } from './exportChanged';
 
 const H = (n: number) => n.toString(16).padStart(64, '0');
 const refs = (count: number, tile: string): LibraryDocumentRef[] => Array.from({ length: count }, (_, index) => ({
@@ -69,5 +69,38 @@ describe('lastExportOf', () => {
   it('is null with no export-finished row', () => {
     expect(lastExportOf([exported('a', null)], [])).toBeNull();
     expect(lastExportOf([], [{ type: 'export-finished', seq: 1 }])).toBeNull();
+  });
+});
+
+describe('lastWrittenNamesOf', () => {
+  const row = (seqNum: number, refId: string, fileName: string, receiptId = 'r-1') => ({
+    type: 'exported', seq: seqNum, at: seqNum, refId, receiptId, fileName, fileDigest: H(1), fileByteLength: 1, contentKey: null,
+  });
+
+  it('groups newest written names per directory (flat, preset folders, nested subfolders) across multiple exports', () => {
+    const names = lastWrittenNamesOf([
+      row(1, 'p1', 'Summer_001.jpg', 'r-1'),
+      row(2, 'p3', 'Summer_002.jpg', 'r-1'),
+      row(3, 'p1', 'Large/Summer_001.jpg', 'r-2'),
+      row(4, 'p3', 'Large/Summer_002.jpg', 'r-2'),
+      row(5, 'p3', 'Thumb/Summer_002.webp', 'r-2'),
+      row(6, 'p3', 'Large/SKU-1/Summer_002.jpg', 'r-3'),
+      row(7, 'p1', 'Summer_001 (2).jpg', 'r-4'),
+    ]);
+    expect(names.get('')?.byPhoto.get('p1')).toEqual(['Summer_001 (2).jpg', 'Summer_001.jpg']);
+    expect(names.get('')?.byPhoto.get('p3')).toEqual(['Summer_002.jpg']);
+    expect(names.get('large')?.byPhoto.get('p3')).toEqual(['Summer_002.jpg']);
+    expect(names.get('thumb')?.byPhoto.get('p3')).toEqual(['Summer_002.webp']);
+    expect(names.get('large/sku-1')?.byPhoto.get('p3')).toEqual(['Summer_002.jpg']);
+  });
+
+  it('tracks the most recent photo that wrote each filename and ignores sha256 digests', () => {
+    const names = lastWrittenNamesOf([
+      row(5, 'p2', 'Summer_001.jpg', 'r-2'),
+      row(1, 'p1', 'Summer_001.jpg', 'r-1'),
+      row(6, 'p3', `sha256:${H(9)}`, 'r-3'),
+    ]);
+    expect(names.get('')?.latestOwnerByName.get('summer_001.jpg')).toBe('p2');
+    expect(names.get('')?.byPhoto.has('p3')).toBe(false);
   });
 });

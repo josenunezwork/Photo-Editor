@@ -814,6 +814,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const current = [...lookScope.leftAloneIds].filter(id => inProject.has(id) && (photoResolvedStates.get(id) ?? 'none') === 'none');
     return current.length === lookScope.leftAloneIds.size ? lookScope.leftAloneIds : new Set(current);
   }, [lookScope.leftAloneIds, project.documents, photoResolvedStates]);
+  const exportableProjectDocuments = useMemo(
+    () => sortDocuments(project.documents, docSort).filter(ref => ref.source.kind !== 'placeholder'),
+    [project.documents, docSort],
+  );
+  const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
   const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, usualShownIds ?? leftAloneIds);
   const showingUsualChoice = photoQuery.query.lookState === 'usual-choice';
   useEffect(() => {
@@ -2122,10 +2127,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }
   };
   const beginSelectedExportReview = () => reviewSelectedExport(captureSelectedDocuments());
-  const exportableProjectDocuments = useMemo(
-    () => sortDocuments(project.documents, docSort).filter(ref => ref.source.kind !== 'placeholder'),
-    [project.documents, docSort],
-  );
   /** `changed` comes from the delivery receipt bar: those photos lead the scope menu and are chosen. */
   const beginProjectExportReview = (changed?: readonly LibraryDocumentRef[]) => {
     if (!actions || documentWorkRef.current || exportableProjectDocuments.length === 0) return;
@@ -2158,6 +2159,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       scopeOptions,
       // A photo the person fixed by hand counts as finished in the dialog's unfinished count.
       ...(exportFixedPhotoIds.size ? { fixedPhotoIds: exportFixedPhotoIds } : {}),
+      ...(delivery?.writtenNames?.size ? { lastExportedNames: delivery.writtenNames } : {}),
     });
   };
   const retryResult = selection.result;
@@ -2629,7 +2631,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     },
     say: message => { toastForAskEngine.current?.(message, 'error'); },
   }) : undefined, [project.id]);
-  const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
   // Show Files beside the last export: the record's files with each photo's name now.
   const exportFiles = useMemo(() => delivery?.record ? { last: delivery.record, documents: project.documents } : null,
     [delivery?.record, project.documents]);
@@ -2901,6 +2902,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           quickExportRejects?.rejectsLeftOut ?? 0)],
       lookStates: photoLookStates,
       fixKinds: photoFixKinds,
+      ...(kind === 'export-changed' && delivery?.writtenNames?.size ? { lastExportedNames: delivery.writtenNames } : {}),
     });
     if (!selection.isCurrentView()) return;
     // No review: the remembered name template needs a value one click cannot fill; the dialog says which.

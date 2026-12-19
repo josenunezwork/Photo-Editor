@@ -16,7 +16,7 @@ import {
   type ProjectExportReceipt,
   type ProjectExportReceiptStatus,
 } from '@/lib/library/projectExportActivity';
-import { withoutSameContent, type LastExport } from '@/lib/library/exportRecord/exportChanged';
+import { withoutSameContent, type ExportWrittenNames, type LastExport } from '@/lib/library/exportRecord/exportChanged';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useExportRecord } from '@/ui/projects/export-record/useExportRecord';
 
@@ -51,6 +51,8 @@ export interface CatalogueDelivery {
   readonly changed: readonly LibraryDocumentRef[] | null;
   /** The last export's files from this device's record; null while unread or when no export was recorded. */
   readonly record: LastExport | null;
+  /** Each photo's last written file names per export directory from this device's record. */
+  readonly writtenNames?: ExportWrittenNames;
 }
 
 /**
@@ -71,7 +73,8 @@ export function useCatalogueDelivery(
   const changed = useMemo(() => heads ? withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, lookStates, heads), heads).changedOrNew, exportRecord.sameContent) : null,
     [documents, heads, lookStates, exportRecord.sameContent]);
   const record = exportRecord.last;
-  return useMemo(() => receipt ? { receipt, status: projectExportReceiptStatus(receipt), changed, record } : null, [changed, receipt, record]);
+  const writtenNames = exportRecord.writtenNames;
+  return useMemo(() => receipt ? { receipt, status: projectExportReceiptStatus(receipt), changed, record, ...(writtenNames?.size ? { writtenNames } : {}) } : null, [changed, receipt, record, writtenNames]);
 }
 
 // In the export review's chunk: it loads when the person asks for the list, never with the band.
