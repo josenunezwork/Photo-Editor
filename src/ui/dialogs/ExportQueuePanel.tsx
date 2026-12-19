@@ -197,7 +197,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
               <button
                 aria-disabled={addRefusal ? 'true' : undefined}
                 aria-label={addRefusal ? COPY.addSize + '. ' + addRefusal : undefined}
-                className="focus-ring inline-flex h-6 items-center gap-1 rounded bg-control-fill px-2 text-[11px] font-medium text-primary transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98] aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-control-fill aria-disabled:active:scale-100 [@media(pointer:coarse)]:h-9"
+                className="btn btn-quiet focus-ring mo-press inline-flex h-6 items-center gap-1 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-9"
                 onClick={() => { if (!addRefusal) onEdit({ type: 'add', scale: nextFreeExportScale(queue.items, savable.maxScale) }); }}
                 type="button"
               ><Plus aria-hidden="true" className="h-3 w-3" />{COPY.addSize}</button>

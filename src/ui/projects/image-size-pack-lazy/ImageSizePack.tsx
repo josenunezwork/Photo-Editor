@@ -13,7 +13,7 @@ import { Switch } from '@/ui/primitives/Switch';
 import { COPY, heldReason } from './copy';
 import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
 
-const secondary = 'focus-ring min-h-8 rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
+const secondary = 'btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 const button = secondary;
 const input = 'focus-ring mt-1 min-h-8 w-full min-w-0 rounded bg-elevated px-2 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger [@media(pointer:coarse)]:min-h-11';
 const primary = DIALOG_SUBMIT_BUTTON_CLASS;

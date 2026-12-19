@@ -6,7 +6,7 @@ import { REGION_REVIEW_COPY as COPY, regionSupportCopy } from './regionCopy';
 import { RegionRefinementControls } from './RegionRefinementControls';
 import { RegionRectangleDraft, type RegionRectangleDraftHandle } from './RegionRectangleDraft';
 
-const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-border bg-panel px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
 
 /** Controlled decision content. The host owns composer focus and native acceptance. */
 export function RegionReviewPanel({ controller, onAccepted, onCancel, onMark, onCancelMark }: {
@@ -52,7 +52,7 @@ export function RegionReviewPanel({ controller, onAccepted, onCancel, onMark, on
     <RegionRefinementControls controller={controller} view={view} />
     {view.support && view.phase !== 'refining' ? <p className="text-[12px] text-secondary">{regionSupportCopy(view.support.edited, view.support.feathered)}</p> : null}
     <div className="flex flex-wrap gap-2">
-      <button type="button" className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded bg-action px-3 text-[12px] text-white disabled:opacity-50"
+      <button type="button" className="btn btn-solid focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover"
         disabled={!view.canAccept || rectangleDirty} onClick={() => { if (rectangleDirty) return; void controller.accept().then(region => { if (region) onAccepted(region); }); }}>{COPY.useArea}</button>
       {onMark && editable ? <button type="button" className={CONTROL} onClick={onMark}>{COPY.mark}</button> : null}
       {view.phase === 'reviewing' ? <button type="button" className={CONTROL} onClick={() => controller.beginRefinement()}>{COPY.refine}</button> : null}

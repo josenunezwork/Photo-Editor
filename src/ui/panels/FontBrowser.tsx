@@ -217,7 +217,7 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
       <Popover.Trigger asChild>
         <button
           aria-label={'Font: ' + selectedLabel}
-          className="focus-ring flex h-7 min-w-0 items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input"
+          className="btn btn-quiet focus-ring mo-press flex h-7 min-w-0 items-center justify-between gap-2 rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           data-font-browser-trigger="true"
           disabled={disabled}
           type="button"
@@ -298,7 +298,7 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
               <DialogEmptyState
                 action={(
                   <button
-                    className="focus-ring h-7 rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+                    className="btn btn-quiet focus-ring mo-press h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                     onClick={() => {
                       // This button unmounts once the list refills; keep focus in the popover.
                       searchInputRef.current?.focus({ preventScroll: true });

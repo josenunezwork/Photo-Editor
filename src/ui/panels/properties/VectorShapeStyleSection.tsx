@@ -54,7 +54,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
     (clampNotice?.field === field && (field === 'ordinal' || clampNotice.visit === target.visit) ? clampNotice.text : null);
   const clampHandler = (field: 'ordinal' | 'width' | 'dash', label: string) => (typed: number, committed: number) =>
     setClampNotice({ field, visit: target.visit, text: clampNoticeText(label, typed, committed) });
-  const buttonClass = 'focus-ring flex min-h-8 min-w-0 items-center justify-center gap-1 rounded border border-control bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
+  const buttonClass = 'btn btn-quiet focus-ring mo-press flex min-h-8 min-w-0 items-center justify-center gap-1 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 
   return (
     <div className="space-y-2">

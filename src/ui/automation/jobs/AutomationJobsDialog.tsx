@@ -765,7 +765,7 @@ function ArtifactList({
         <div data-automation-artifact-pager="true" className="mt-2 flex items-center justify-between gap-2">
           <button
             data-automation-artifact-action="previous"
-            className="focus-ring min-h-11 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50"
+            className="btn btn-quiet focus-ring mo-press min-h-11 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             disabled={resolvedPage === 0}
             onClick={() => onPageChange(resolvedPage - 1)}
             onFocus={(event) => onPagerFocus(event.currentTarget, 'previous')}
@@ -778,7 +778,7 @@ function ArtifactList({
           </span>
           <button
             data-automation-artifact-action="next"
-            className="focus-ring min-h-11 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50"
+            className="btn btn-quiet focus-ring mo-press min-h-11 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             disabled={resolvedPage === pageCount - 1}
             onClick={() => onPageChange(resolvedPage + 1)}
             onFocus={(event) => onPagerFocus(event.currentTarget, 'next')}
@@ -1208,7 +1208,7 @@ function JobRow({
       <div className="mt-3 flex flex-wrap gap-2" aria-label="Activity actions" role="group">
         {project?.available && onOpenProject ? (
           <button
-            className="focus-ring inline-flex min-h-11 items-center rounded border border-action-border bg-action px-3 text-[11px] font-medium text-white hover:bg-action-hover"
+            className="btn btn-solid focus-ring mo-press inline-flex min-h-11 items-center rounded border border-action-border bg-action px-3 text-[11px] font-medium text-on-action hover:bg-action-hover"
             onClick={() => isLook ? onOpenProject(project.id, job.id) : onOpenProject(project.id)}
             type="button"
           >
@@ -1218,7 +1218,7 @@ function JobRow({
         {interactiveRun.showGenericRunnerControls && job.status === 'queued' ? (
           <button
             aria-busy={controlPending === 'pause'}
-            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+            className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             disabled={pending !== null}
             onClick={() => runJobControl({ kind: 'pause', requested: 'pause' })}
             type="button"
@@ -1230,7 +1230,7 @@ function JobRow({
         {interactiveRun.showGenericRunnerControls && job.status === 'running' ? (
           <button
             aria-busy={controlPending === 'pause'}
-            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+            className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             disabled={pending !== null || job.control.kind !== 'none'}
             onClick={() => runJobControl({ kind: 'pause', requested: 'pause' })}
             type="button"
@@ -1250,7 +1250,7 @@ function JobRow({
                   ? resumeUnavailableDescriptionId
                   : undefined
               }
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+              className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               disabled={pending !== null || resumeAvailability.disabled}
               onClick={(event) => void resume(event.currentTarget)}
               type="button"
@@ -1347,7 +1347,7 @@ function JobRow({
         <AutomationJobCriticDisclosure job={job} />
         {seriesProjectId && automationJobAllowsSeriesReviewV1(job) ? (
           <div className="mt-3">
-            <button type="button" className="focus-ring min-h-11 rounded px-3 py-2 text-[12px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+            <button type="button" className="btn btn-quiet focus-ring mo-press min-h-11 rounded px-3 py-2 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               aria-expanded={seriesReviewOpen} onClick={() => setSeriesReviewOpen((open) => !open)}>
               {AUTOMATION_JOB_SERIES_COPY.review}
             </button>
@@ -1372,7 +1372,7 @@ function JobRow({
         <div className="mt-3 flex flex-wrap gap-2">
           {job.status === 'queued' && job.plan.kind === 'project-batch-v1' ? (
             <button
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+              className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               disabled={pending !== null}
               onClick={(event) => onOpenStartReview(job.id, event.currentTarget)}
               type="button"
@@ -1383,7 +1383,7 @@ function JobRow({
           ) : null}
           {job.plan.kind === 'project-batch-v1' ? (
             <button
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+              className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               disabled={pending !== null}
               onClick={(event) => {
                 onRetireRowGesturePresentation();
@@ -1397,7 +1397,7 @@ function JobRow({
           {job.status === 'queued' && job.notBeforeAt !== undefined ? (
             <button
               aria-busy={pending === 'start-now'}
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+              className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               disabled={pending !== null}
               onClick={() => runJobControl({ kind: 'start-now', requested: null })}
               type="button"
@@ -1412,7 +1412,7 @@ function JobRow({
           ) : null}
           {interactiveRun.isInteractiveAgentRun ? (
             <button
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+              className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               disabled={pending !== null}
               onClick={(event) => {
                 onRetireRowGesturePresentation();
@@ -1425,7 +1425,7 @@ function JobRow({
           ) : null}
           {isLook && project?.available && onOpenProject ? (
             <button
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+              className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               onClick={() => onOpenProject(project.id)}
               type="button"
             >
@@ -1435,7 +1435,7 @@ function JobRow({
           {automationJobNeedsAttention(job) ? (
             <button
               aria-busy={controlPending === 'acknowledge'}
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+              className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               disabled={pending !== null}
               onClick={(event) => void markReviewed(event.currentTarget)}
               type="button"
@@ -1461,7 +1461,7 @@ function JobRow({
             <>
               <button
                 aria-busy={pending === 'copy-report'}
-                className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+                className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                 disabled={pending !== null || clipboardBusy}
                 onClick={() => void copyReport()}
                 type="button"
@@ -1474,7 +1474,7 @@ function JobRow({
                 Copy Report Summary
               </button>
               <button
-                className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+                className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                 disabled={clipboardBusy}
                 onClick={downloadReport}
                 type="button"
@@ -1487,7 +1487,7 @@ function JobRow({
           {job.plan.kind === 'project-batch-v1' || job.plan.kind === 'project-look-rollout-v1' || job.plan.kind === 'creative-series-adaptation-v1' ? (
             <>
             <button
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+              className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               disabled={pending !== null}
               onClick={(event) => {
                 onRetireRowGesturePresentation();
@@ -1499,7 +1499,7 @@ function JobRow({
             </button>
             <button
               aria-busy={pending === 'target-results'}
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+              className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               disabled={pending !== null}
               onClick={(event) => {
                 setFeedback(null);
@@ -1520,7 +1520,7 @@ function JobRow({
           ) : null}
           <button
             aria-busy={controlPending === 'pin'}
-            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+            className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             disabled={pending !== null}
             onClick={() => runJobControl({ kind: 'pin', requested: !job.pinned })}
             type="button"
@@ -1530,7 +1530,7 @@ function JobRow({
           </button>
           <button
             aria-busy={controlPending === 'check'}
-            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+            className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             disabled={pending !== null}
             onClick={() => {
               void onCheckSavedState(job.id, displayName);
@@ -1611,7 +1611,7 @@ function JobRow({
             </div>
             <button
               aria-busy={pending === 'copy-model-activity'}
-              className="focus-ring mt-2 inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+              className="btn btn-quiet focus-ring mo-press mt-2 inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               disabled={pending !== null || clipboardBusy}
               onClick={() => void copyModelActivity()}
               type="button"
@@ -2913,7 +2913,7 @@ export function AutomationJobsDialog({
                     ? exactRequestRetryDescriptionId
                     : undefined
                 }
-                className="focus-ring mt-3 inline-flex h-11 items-center gap-2 rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+                className="btn btn-quiet focus-ring mo-press mt-3 inline-flex h-11 items-center gap-2 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                 aria-disabled={healthRefreshPending || undefined}
                 onClick={(event) => void refreshHealth(event.currentTarget)}
                 type="button"
@@ -2975,7 +2975,7 @@ export function AutomationJobsDialog({
                 </p>
                 {recipeHistoryProjectId === null ? (
                   <button
-                    className="focus-ring mt-4 inline-flex min-h-11 items-center rounded px-4 text-[12px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+                    className="btn btn-quiet focus-ring mo-press mt-4 inline-flex min-h-11 items-center rounded px-4 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                     onClick={handleOpenProjects}
                     type="button"
                   >
@@ -3172,7 +3172,7 @@ export function AutomationJobsDialog({
             </section>
             <Dialog.Close asChild>
               <button
-                className="focus-ring inline-flex h-11 items-center justify-center rounded px-4 text-[13px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]"
+                className="btn btn-ghost focus-ring mo-press inline-flex h-11 items-center justify-center rounded px-4 text-[13px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                 type="button"
               >
                 Close
@@ -3188,7 +3188,7 @@ export function AutomationJobsDialog({
             <div className="shrink-0 space-y-2 border-t border-hairline p-3 text-[12px] text-secondary"
               aria-label={JOB_START_REVIEW_COPY.heading} role="region" ref={startReview.review.owner.bindContent}>
               <p role="status">{startReview.review.failed ? JOB_START_REVIEW_COPY.loadFailed : JOB_START_REVIEW_COPY.loading}</p>
-              <button className="focus-ring min-h-11 rounded px-3 bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+              <button className="btn btn-quiet focus-ring mo-press min-h-11 rounded px-3 bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                 onClick={startReview.review.owner.close} type="button">{JOB_START_REVIEW_COPY.returnToJobs}</button>
             </div>
           ) : null}
@@ -3204,7 +3204,7 @@ export function AutomationJobsDialog({
             <div className="shrink-0 space-y-2 border-t border-hairline p-3 text-[12px] text-secondary"
               key={historyReview.review.owner.key} ref={historyReview.review.owner.bindContent}>
               <p role="status">{historyReview.review.failed ? JOB_HISTORY_REVIEW_COPY.loadFailed : JOB_HISTORY_REVIEW_COPY.loading}</p>
-              <button className="focus-ring min-h-11 rounded px-3 bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
+              <button className="btn btn-quiet focus-ring mo-press min-h-11 rounded px-3 bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                 onClick={() => {
                   const owner = historyReview.review?.owner;
                   owner?.close();

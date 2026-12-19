@@ -734,11 +734,11 @@ describe('NavigatorPanel direct manipulation', () => {
     expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(1.2, 5);
   });
 
-  it('draws the view rectangle in the accent colour with a soft shadow', () => {
+  it('draws the view rectangle in the on-photo blue ink with a soft shadow', () => {
     installDocument();
     render(<NavigatorPanel />);
     const context = canvasContext as unknown as { strokeStyle: string; shadowBlur: number; shadowColor: string };
-    expect(context.strokeStyle).toBe('#0a84ff');
+    expect(context.strokeStyle).toBe('#54a7ff');
     // The shadow is set for the stroke and cleared after it, so nothing else is blurred.
     expect(context.shadowBlur).toBe(0);
     expect(context.shadowColor).toBe('rgba(0, 0, 0, 0)');

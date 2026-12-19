@@ -245,7 +245,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
       </section>
       <fieldset disabled={locked} aria-describedby={unverified.length ? 'marketplace-source-status' : undefined} className="space-y-2"><legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.profiles}</legend>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{ids.map(id => { const on = profiles.includes(id); const Glyph = PROFILE_GLYPHS[id]; return <label className={card(on)} key={id}><input className="sr-only" type="checkbox" checked={on} onChange={event => setProfiles(old => event.target.checked ? [...old, id] : old.filter(value => value !== id))} />
-          <span aria-hidden="true" className={'flex h-7 w-7 items-center justify-center rounded ' + (on ? 'bg-action text-white' : 'bg-control-fill-hover text-secondary')}><Glyph className="h-4 w-4" /></span>
+          <span aria-hidden="true" className={'flex h-7 w-7 items-center justify-center rounded ' + (on ? 'bg-action text-on-action' : 'bg-control-fill-hover text-secondary')}><Glyph className="h-4 w-4" /></span>
           <span className="text-[13px] font-medium leading-tight">{MARKETPLACE_PROFILES[id].label}</span>{on && <CheckBadge />}</label>; })}</div>
         {unverified.length > 0 && <p className="text-[11px] text-muted" id="marketplace-source-status">{COPY.sourceStatus(unverified.length === ids.length ? null : unverified.map(id => MARKETPLACE_PROFILES[id].label))}</p>}
         {profiles.includes('walmart') && <label className="flex items-center gap-2 text-[12px] text-secondary">{COPY.minSide} <input type="number" min="1" step="1" className="focus-ring min-h-8 w-28 rounded bg-control-fill px-2 text-right tabular-nums text-primary hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-[44px]" value={walmart} onChange={event => setWalmart(event.target.value)} /></label>}
@@ -271,7 +271,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
 }
 
 function CheckBadge() {
-  return <span aria-hidden="true" className="absolute right-2 top-2 flex h-4 w-4 animate-pop-in items-center justify-center rounded-full bg-action text-white"><Check className="h-2.5 w-2.5" strokeWidth={3} /></span>;
+  return <span aria-hidden="true" className="absolute right-2 top-2 flex h-4 w-4 animate-pop-in items-center justify-center rounded-full bg-action text-on-action"><Check className="h-2.5 w-2.5" strokeWidth={3} /></span>;
 }
 
 /** A synthetic product (a bottle shape) on white, drawn with the preset's kind of shadow. Not a photo. */

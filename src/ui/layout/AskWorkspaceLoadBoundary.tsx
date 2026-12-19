@@ -55,8 +55,8 @@ function AskWorkspaceLoadFailure({ onReturnToEditor, onOpenHub, presentation, re
     <h2 id="agent-workspace-modal-title" className="text-[13px] font-medium">{COPY.title}</h2>
     <LazySurfaceFailure name="Ask" onRetry={onRetry} offerReload={offerReload} stale={stale} checkpoint={checkpoint} reload={reload} />
     <div className="flex flex-wrap gap-2">
-      <button type="button" className="focus-ring rounded border border-border px-3 py-2 hover:bg-hover" onClick={returnToEditor}>{COPY.returnToEditor}</button>
-      {onOpenHub ? <button type="button" className="focus-ring rounded border border-border px-3 py-2 hover:bg-hover" onClick={onOpenHub}>{COPY.openHub}</button> : null}
+      <button type="button" className="btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-3 py-2 font-medium text-primary hover:bg-button-fill-hover" onClick={returnToEditor}>{COPY.returnToEditor}</button>
+      {onOpenHub ? <button type="button" className="btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-3 py-2 font-medium text-primary hover:bg-button-fill-hover" onClick={onOpenHub}>{COPY.openHub}</button> : null}
     </div>
   </section>;
 }

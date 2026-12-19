@@ -31,7 +31,7 @@ interface AutomationJobTargetResultsProps {
   readonly onRestoreFocus: () => void;
 }
 
-const CONTROL_CLASS = 'focus-ring inline-flex min-h-8 items-center justify-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const CONTROL_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center justify-center gap-2 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 
 /** Readonly, paged presentation of the captured durable ledger metadata. */
 export function AutomationJobTargetResults({

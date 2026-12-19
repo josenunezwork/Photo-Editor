@@ -450,7 +450,7 @@ export function ProjectPanel() {
         <Tooltip content="Create a new project" side="left">
           <button
             aria-busy={creation.pending}
-            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded bg-accent-surface px-2.5 text-[12px] font-medium text-accent transition-colors duration-150 ease-pro hover:bg-action hover:text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:h-11"
+            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded bg-accent-surface px-2.5 text-[12px] font-medium text-accent transition-colors duration-150 ease-pro hover:bg-action hover:text-on-action aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:h-11"
             data-project-create="true"
             aria-disabled={creation.busy || undefined}
             onClick={event => { if (!creation.busy) creation.begin(event.currentTarget); }}

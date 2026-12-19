@@ -52,7 +52,7 @@ export function AutomationJobControlOutcome({ outcome, latest = false, pending =
       </> : null}
       {onCheckSavedState ? <button
         aria-busy={inspection?.phase === 'pending'}
-        className="focus-ring mt-2 inline-flex min-h-11 items-center gap-1 rounded border border-border bg-panel px-3 text-[11px] text-primary hover:bg-hover"
+        className="btn btn-quiet focus-ring mo-press mt-2 inline-flex min-h-11 items-center gap-1 rounded border border-transparent bg-button-fill px-3 text-[11px] font-medium text-primary hover:bg-button-fill-hover"
         disabled={pending}
         onClick={() => void onCheckSavedState(outcome.jobId, outcome.jobName)}
         type="button"

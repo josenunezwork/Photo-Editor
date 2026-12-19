@@ -200,7 +200,7 @@ export function BackgroundReplacementDialog({ existingMask, keep, close }: Props
                   {selected ? (
                     <span
                       aria-hidden="true"
-                      className="absolute right-2 top-2 flex h-4 w-4 animate-pop-in items-center justify-center rounded-full bg-action text-white"
+                      className="absolute right-2 top-2 flex h-4 w-4 animate-pop-in items-center justify-center rounded-full bg-action text-on-action"
                       data-backdrop-choice-check=""
                     >
                       <Check className="h-2.5 w-2.5" strokeWidth={3} />

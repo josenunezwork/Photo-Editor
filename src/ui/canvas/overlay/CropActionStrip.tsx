@@ -211,7 +211,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           <Tooltip content={cropActionStripCopy.applyHint} side="top">
             <button
               aria-label={cropActionStripCopy.apply}
-              className="focus-ring h-7 shrink-0 rounded border border-accent-muted bg-active px-2 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
+              className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
               onClick={() => applyPreview(true)}
               type="button"
             >
@@ -221,7 +221,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           <Tooltip content={cropActionStripCopy.cancelHint} side="top">
             <button
               aria-label={cropActionStripCopy.cancel}
-              className="focus-ring h-7 shrink-0 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
+              className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
               onClick={cancelPreview}
               type="button"
             >
@@ -240,7 +240,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
         </div>
         <Tooltip content={cropActionStripCopy.autoHint} side="top">
           {/* aria-disabled, not disabled: a disabled button never opens its tooltip. */}
-          <button aria-disabled={analysing || undefined} className="focus-ring rounded border border-border px-2 py-1 aria-disabled:opacity-40" onClick={() => {
+          <button aria-disabled={analysing || undefined} className="btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-2 py-1 font-medium text-primary hover:bg-button-fill-hover" onClick={() => {
             if (!onAuto || analysing) return;
             setAnalysing(true);
             const run = ++autoRunRef.current;

@@ -492,7 +492,7 @@ export function AgentProjectBriefEditor({
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
           aria-disabled={draftBusy || closePending || undefined}
-          className="focus-ring inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           data-project-brief-clear="true"
           onClick={() => void clearBrief()}
           type="button"
@@ -582,7 +582,7 @@ export function AgentProjectBriefEditor({
           <button
             aria-disabled={!decisionNote.trim() || decisionBusy || closePending}
             className={
-              'focus-ring inline-flex min-h-11 items-center justify-center rounded border border-border bg-panel px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary ' +
+              'btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center justify-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover ' +
               (!decisionNote.trim() || decisionBusy || closePending ? 'cursor-not-allowed opacity-50' : '')
             }
             data-project-decision-record="true"
@@ -598,7 +598,7 @@ export function AgentProjectBriefEditor({
           <button
             aria-busy={closePending}
             aria-disabled={closePending || draftBusy || decisionBusy || editedDraftUnsaveable}
-            className={`${close.className ?? 'focus-ring inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary'} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+            className={`${close.className ?? 'btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover'} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
             onClick={() => void closeBrief()}
             type="button"
           >
