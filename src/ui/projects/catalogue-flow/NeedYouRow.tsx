@@ -27,6 +27,8 @@ export interface NeedYouRowProps<T extends NeedYouPhotoRef = LibraryDocumentRef>
   readonly renderTile: (ref: T) => ReactNode;
   /** True while a group decision is being applied; decision buttons stay focusable with `aria-disabled`. */
   readonly applying?: boolean;
+  /** Refusal reason for Use Originals and Leave Out while a run is live or paused; keeps Fix with Ask and tiles usable. */
+  readonly decisionsDisabledReason?: string | null;
   /** Optional class for a wrapping tile row so callers can align with their grid's card sizing. */
   readonly tileRowClassName?: string;
   /** A 40 px thumbnail for a line. Absent: the line shows label, count and buttons only. */
@@ -58,15 +60,16 @@ export function NeedYouThumb({ photo }: { readonly photo: Pick<LibraryDocumentRe
   return <LibraryThumbnailImage value={photo.thumbnail} fallback={null} className="h-full w-full object-cover" decoding="async" />;
 }
 
-/** One decision button. While a decision is applying it keeps focus, refuses the click and says why. */
-function Act({ kind, label, className, busy, onClick, children }: {
-  kind: string; label: string; className: string; busy: boolean; onClick: () => void; children?: ReactNode;
+/** One decision button. While refused it keeps focus, refuses the click and says why. */
+function Act({ kind, label, className, busy, reason, onClick, children }: {
+  kind: string; label: string; className: string; busy: boolean; reason?: string | null; onClick: () => void; children?: ReactNode;
 }) {
-  const busyReason = busy ? COPY.busyRefusal : null;
+  const refused = busy || Boolean(reason);
+  const refusalReason = busy ? COPY.busyRefusal : reason ?? null;
   return (
     <button type="button" className={className} data-need-you-action={kind}
-      aria-label={busyReason === null ? undefined : refusedProjectControlName(label, busyReason)}
-      {...busyRefusal(busy, onClick, busyReason ?? undefined)}>
+      aria-label={refusalReason === null ? undefined : refusedProjectControlName(label, refusalReason)}
+      {...busyRefusal(refused, onClick, refusalReason ?? undefined)}>
       {children}{label}
     </button>
   );
@@ -147,7 +150,7 @@ function NeedYouLine<T extends NeedYouPhotoRef>({ id, reason, glyph, text, name,
  * Presentation and grouping only: every decision is a callback and nothing here is stored.
  */
 export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
-  held, onFixWithAsk, onUseOriginals, onLeaveOut, renderTile, applying = false, tileRowClassName,
+  held, onFixWithAsk, onUseOriginals, onLeaveOut, renderTile, applying = false, decisionsDisabledReason = null, tileRowClassName,
   renderThumb, readyCount = 0, setAside = [], onPutBack, onFixSetAsideWithAsk, onLeaveOutSetAside, renderGroupExtras,
 }: NeedYouRowProps<T>) {
   const baseId = useId();
@@ -169,8 +172,8 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
     <Act kind="fix-with-ask" label={COPY.fixWithAsk} className={ASK} busy={applying} onClick={() => onFixWithAsk(group.refs[0]!, group.reason)}>
       <AskMark size={14} tone="current" className="text-ask" />
     </Act>
-    <Act kind="use-originals" label={COPY.originals(group.refs.length)} className={SECONDARY_LIFTED} busy={applying} onClick={() => onUseOriginals(group.refs)} />
-    <Act kind="leave-out" label={COPY.leaveOut(group.refs.length)} className={GHOST} busy={applying} onClick={() => onLeaveOut(group.refs)} />
+    <Act kind="use-originals" label={COPY.originals(group.refs.length)} className={SECONDARY_LIFTED} busy={applying} reason={decisionsDisabledReason} onClick={() => onUseOriginals(group.refs)} />
+    <Act kind="leave-out" label={COPY.leaveOut(group.refs.length)} className={GHOST} busy={applying} reason={decisionsDisabledReason} onClick={() => onLeaveOut(group.refs)} />
   </>;
 
   return (

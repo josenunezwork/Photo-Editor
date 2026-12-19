@@ -182,4 +182,38 @@ describe('NeedYouRow', () => {
     expect(handlers.onUseOriginals).not.toHaveBeenCalled();
     expect(handlers.onLeaveOut).not.toHaveBeenCalled();
   });
+
+  it('refuses Use Originals and Leave Out with decisionsDisabledReason while keeping Fix with Ask and tiles usable', () => {
+    const handlers = makeHandlers();
+    const held: readonly NeedYouHeldPhoto<StubPhoto>[] = [
+      { ref: photo('p1'), reason: 'cropped-at-edge', ordinal: 1 },
+      { ref: photo('p2'), reason: 'cropped-at-edge', ordinal: 2 },
+    ];
+
+    render(<NeedYouRow held={held} decisionsDisabledReason={NEED_YOU_COPY.runningDecisionsRefusal} {...handlers} />);
+
+    const ask = document.querySelector<HTMLButtonElement>('[data-need-you-action="fix-with-ask"]')!;
+    const originals = document.querySelector<HTMLButtonElement>('[data-need-you-action="use-originals"]')!;
+    const leaveOut = document.querySelector<HTMLButtonElement>('[data-need-you-action="leave-out"]')!;
+
+    expect(ask.getAttribute('aria-disabled')).toBeNull();
+    expect(originals.getAttribute('aria-disabled')).toBe('true');
+    expect(originals.disabled).toBe(false);
+    expect(originals.title).toBe(NEED_YOU_COPY.runningDecisionsRefusal);
+    expect(originals.getAttribute('aria-label')).toContain(NEED_YOU_COPY.runningDecisionsRefusal);
+    expect(leaveOut.getAttribute('aria-disabled')).toBe('true');
+    expect(leaveOut.disabled).toBe(false);
+    expect(leaveOut.title).toBe(NEED_YOU_COPY.runningDecisionsRefusal);
+
+    fireEvent.click(originals);
+    fireEvent.click(leaveOut);
+    expect(handlers.onUseOriginals).not.toHaveBeenCalled();
+    expect(handlers.onLeaveOut).not.toHaveBeenCalled();
+
+    fireEvent.click(ask);
+    expect(handlers.onFixWithAsk).toHaveBeenCalledExactlyOnceWith(photo('p1'), 'cropped-at-edge');
+
+    fireEvent.click(screen.getByRole('button', { name: `Show photos: ${NEED_YOU_REASON_COPY['cropped-at-edge'].label}` }));
+    expect(screen.getAllByTestId(/^tile-/)).toHaveLength(2);
+  });
 });

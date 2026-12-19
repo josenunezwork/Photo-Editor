@@ -14,6 +14,8 @@ import { captureGroupDecision, decideOnePhoto, groupDecisionRowKey, holdFailureR
 import { groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { projectMethodReviewIsLive, projectMethodReviewItemUnfinished } from '@/ui/projects/projectMethodReviewModel';
 
+export type CatalogueDeliveryUnavailableReason = 'running' | 'paused' | null;
+
 export interface CatalogueCheckEntry {
   readonly row: ProjectMethodResultRow;
   /** The reason in plain words (`title`) and what usually fixes it (`fix`), as Review groups it. */
@@ -81,20 +83,22 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
   const scope = job?.plan.projectMethod;
   const terminal = job ? !projectMethodReviewIsLive(job) : false;
   const deliveryTerminal = job?.status === 'succeeded' || job?.status === 'failed' || job?.status === 'cancelled';
+  const deliveryUnavailableReason: CatalogueDeliveryUnavailableReason = !job ? null : !terminal ? 'running' : !deliveryTerminal ? 'paused' : null;
   const decisions = useProjectMethodGroupDecisions(project, jobId);
   const fixes = useProjectMethodFixes(project, jobId);
   const [loaded, setLoaded] = useState<Rows | null>(null);
+  const completed = job?.batchSummary?.completed ?? 0;
   const updatedAt = job?.updatedAt;
   const projectRef = useRef(project);
   projectRef.current = project;
   useEffect(() => {
-    if (!scope || !terminal) return;
+    if (!scope) return;
     let active = true;
     void projectMethodResultRows(automationJobsDatabase, jobId, {
-      finishedTargets: scope.targets, project: projectRef.current, projectCreatedAt: scope.projectCreatedAt,
+      finishedTargets: terminal ? scope.targets : undefined, project: projectRef.current, projectCreatedAt: scope.projectCreatedAt,
     }).then(rows => { if (active) setLoaded({ jobId, rows }); }, () => { if (active) setLoaded({ jobId, failed: true }); });
     return () => { active = false; };
-  }, [jobId, scope, terminal, updatedAt]);
+  }, [completed, jobId, scope, terminal, updatedAt]);
 
   const versionJson = scope?.versionJson;
   const proofJson = scope?.proofJson;
@@ -116,7 +120,7 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
   const rawRows = current && 'rows' in current ? current.rows : null;
   const ledgerFixes = fixes.ledger?.fixes;
   const entries = useMemo<readonly CatalogueCheckEntry[] | null>(() => {
-    if (!rawRows || !scope || !terminal) return null;
+    if (!rawRows || !scope) return null;
     const rows = deriveProjectMethodRowFreshness(rawRows, project, scope);
     const checks = rows.filter(row => !isPrepared(row) && !row.staleLook && !projectMethodReviewItemUnfinished(row.state));
     const partition = splitNeedCheckDecisions(checks, decisions.read, { project, scope, terminal: deliveryTerminal && terminal });
@@ -128,7 +132,7 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
         row,
         group: { kind: group.kind, groupKey: group.groupKey, title: group.title, fix: group.fix },
         detail: needCheckCardDetail(row, group, terminal),
-        decidable: partition.eligible.has(row) && Boolean(row.recordedHead) && Boolean(photo && photo.source.kind !== 'placeholder'),
+        decidable: terminal && deliveryTerminal && partition.eligible.has(row) && Boolean(row.recordedHead) && Boolean(photo && photo.source.kind !== 'placeholder'),
       };
     }));
   }, [decisions.read, deliveryTerminal, jobId, ledgerFixes, lookDefinition, parameters, photoSizes, project, rawRows, scope, terminal]);
@@ -214,6 +218,8 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
     entries,
     unavailable: Boolean(current && 'failed' in current) || !job || !scope || fixes.unreadable || !decisions.read.ok,
     live: Boolean(job) && !terminal,
+    /** Why group delivery decisions cannot be recorded yet, or null when the run is finished. */
+    deliveryUnavailableReason,
     /** What the click-the-product rule reads beyond a row (`canPointCutoutFix`): the run's Look and the project's method photos. */
     pointCutout,
     /** The run's Look, or null while unread: the page's Smaller Result count needs its size profile. */

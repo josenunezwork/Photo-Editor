@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
@@ -8,6 +8,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { createProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
+import { NEED_YOU_COPY } from './needYouCopy';
 
 // The project grid's grouped "need you" row with the real queue, Fix ledger and decision store behind it.
 
@@ -191,4 +192,104 @@ it('renders Open in Full Review… on outline-uncertain, margin-text, and storag
   expect(onOpenFullReview).toHaveBeenCalledWith('p0', outlineBtn);
   await userEvent.click(marginBtn);
   expect(onOpenFullReview).toHaveBeenCalledWith('p1', marginBtn);
+});
+
+it('shows real hold reasons while a run is live and disables Use Originals and Leave Out without emitting Nothing was decided', async () => {
+  const liveFailures = ['source-enlargement-required', 'busy-background', 'source-enlargement-required'];
+  const liveDocs = liveFailures.map((_, i) => ({ ...photo(refId(i)), width: 400, height: 400 }));
+  const liveProject = { ...project, documents: liveDocs } as LibraryProject;
+  items.list = [
+    {
+      jobId: JOB, ordinal: 0, attachmentId: 'm:0', documentRefId: 'p0', startedAt: 1, endedAt: 2, exportCount: 0,
+      status: 'skipped', needsCheck: true, skipReason: 'too small', methodFailureSourceHead: head('p0'),
+      methodFailureJson: JSON.stringify({ failures: ['source-enlargement-required'], keepSizeEligible: true, source: { width: 400, height: 400 } }),
+    },
+    {
+      jobId: JOB, ordinal: 1, attachmentId: 'm:1', documentRefId: 'p1', startedAt: 1, endedAt: 2, exportCount: 0,
+      status: 'skipped', needsCheck: true, skipReason: 'busy', methodFailureSourceHead: head('p1'),
+      methodFailureJson: JSON.stringify({ failures: ['busy-background'] }),
+    },
+    {
+      jobId: JOB, ordinal: 2, attachmentId: 'm:2', documentRefId: 'p2', startedAt: 1, endedAt: null, exportCount: 0,
+      status: 'running', needsCheck: false, skipReason: null,
+    },
+  ];
+  const versionJson = JSON.stringify(await sampleTestVersion(1000));
+  useAutomationJobsStore.setState({ jobs: [{
+    id: JOB, status: 'running', lease: { ownerId: 'tab-1', expiresAt: Date.now() + 10_000 }, updatedAt: 1,
+    batchSummary: { total: 3, completed: 2, succeeded: 0, skipped: 2, failed: 0, remaining: 1 },
+    plan: { kind: 'project-method-v1', recipeId: 'look', target: { kind: 'project', projectId: liveProject.id },
+      projectMethod: { versionJson, projectCreatedAt: 1, targets: liveFailures.map((_, i) => ({ documentRefId: refId(i), ...head(refId(i)) })) } },
+  }] as unknown as AutomationJobRecord[] });
+
+  const onOpenInAsk = vi.fn(() => true);
+  const view = render(<CatalogueNeedYou project={liveProject} jobId={JOB} held={liveDocs.slice(0, 2)} runOrdinal={id => Number(id.slice(1))}
+    renderTile={ref => <span data-testid={`tile-${ref.id}`}>{ref.title}</span>} onOpenInAsk={onOpenInAsk} />);
+
+  const smallGroup = await group('would-enlarge');
+  const busyGroup = await group('busy-background');
+  expect(document.querySelector('[data-need-you-group="other-check"]')).toBeNull();
+  // Live runs do not offer Keep Own Size / Smaller Result draft resolution yet.
+  expect(within(smallGroup).queryByRole('button', { name: /Keep Own Size|Smaller Result/ })).toBeNull();
+
+  for (const el of [smallGroup, busyGroup]) {
+    const originals = el.querySelector<HTMLButtonElement>('[data-need-you-action="use-originals"]')!;
+    const leaveOut = el.querySelector<HTMLButtonElement>('[data-need-you-action="leave-out"]')!;
+    expect(originals.getAttribute('aria-disabled')).toBe('true');
+    expect(originals.title).toBe(NEED_YOU_COPY.runningDecisionsRefusal);
+    expect(leaveOut.getAttribute('aria-disabled')).toBe('true');
+    expect(leaveOut.title).toBe(NEED_YOU_COPY.runningDecisionsRefusal);
+    await userEvent.click(originals);
+    await userEvent.click(leaveOut);
+  }
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(document.querySelector('[data-catalogue-need-you-message]')).toBeNull();
+  expect(stored()).toEqual([]);
+
+  // New settled checks arriving during the live run refresh the grouped rows.
+  items.list = [
+    ...items.list.slice(0, 2),
+    {
+      jobId: JOB, ordinal: 2, attachmentId: 'm:2', documentRefId: 'p2', startedAt: 1, endedAt: 3, exportCount: 0,
+      status: 'skipped', needsCheck: true, skipReason: 'too small', methodFailureSourceHead: head('p2'),
+      methodFailureJson: JSON.stringify({ failures: ['source-enlargement-required'], keepSizeEligible: true, source: { width: 400, height: 400 } }),
+    },
+  ];
+  act(() => {
+    const [current] = useAutomationJobsStore.getState().jobs;
+    useAutomationJobsStore.setState({
+      jobs: [{ ...current!, batchSummary: { ...current!.batchSummary!, completed: 3, skipped: 3, remaining: 0 }, updatedAt: 2 }] as AutomationJobRecord[],
+    });
+  });
+  view.rerender(<CatalogueNeedYou project={liveProject} jobId={JOB} held={liveDocs} runOrdinal={id => Number(id.slice(1))}
+    renderTile={ref => <span data-testid={`tile-${ref.id}`}>{ref.title}</span>} onOpenInAsk={onOpenInAsk} />);
+  await waitFor(() => expect(within(document.querySelector<HTMLElement>('[data-need-you-group="would-enlarge"]')!).getByRole('heading', { level: 3 }).textContent).toBe('Too small · 2'));
+
+  // Fix with Ask stays usable while running.
+  const updatedSmallGroup = document.querySelector<HTMLElement>('[data-need-you-group="would-enlarge"]')!;
+  const askButton = updatedSmallGroup.querySelector<HTMLButtonElement>('[data-need-you-action="fix-with-ask"]')!;
+  expect(askButton.getAttribute('aria-disabled')).toBeNull();
+  await userEvent.click(askButton);
+  expect(onOpenInAsk).toHaveBeenCalledExactlyOnceWith('p0');
+});
+
+it.each(['paused', 'interrupted'] as const)('disables Use Originals and Leave Out on a %s run with the paused refusal reason and never alerts Nothing was decided', async status => {
+  const [current] = useAutomationJobsStore.getState().jobs;
+  useAutomationJobsStore.setState({ jobs: [{ ...current!, status, lease: null }] as AutomationJobRecord[] });
+
+  mount();
+  const edge = await group('cropped-at-edge');
+  const originals = edge.querySelector<HTMLButtonElement>('[data-need-you-action="use-originals"]')!;
+  const leaveOut = edge.querySelector<HTMLButtonElement>('[data-need-you-action="leave-out"]')!;
+
+  expect(originals.getAttribute('aria-disabled')).toBe('true');
+  expect(originals.title).toBe(NEED_YOU_COPY.pausedDecisionsRefusal);
+  expect(leaveOut.getAttribute('aria-disabled')).toBe('true');
+  expect(leaveOut.title).toBe(NEED_YOU_COPY.pausedDecisionsRefusal);
+
+  await userEvent.click(originals);
+  await userEvent.click(leaveOut);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(document.querySelector('[data-catalogue-need-you-message]')).toBeNull();
+  expect(stored()).toEqual([]);
 });

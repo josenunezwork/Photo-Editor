@@ -53,6 +53,8 @@ export const NEED_YOU_COPY = {
   leaveOut: (count: number) => `Leave Out (${count})`,
   fallbackReason: NEED_YOU_REASON_COPY['other-check'].label,
   busyRefusal: 'Wait for the last choice to finish',
+  runningDecisionsRefusal: 'Finish or stop the run before deciding groups',
+  pausedDecisionsRefusal: 'Resume or cancel the paused run before deciding groups',
   groupActionsLabel: (reasonLabel: string) => `Actions for ${reasonLabel}`,
   /** One reason's line: its label, then how many photos wait on it. */
   reasonLine: (reasonLabel: string, count: number) => `${reasonLabel} · ${count}`,
