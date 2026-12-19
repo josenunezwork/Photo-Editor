@@ -81,4 +81,24 @@ describe('ended export status', () => {
     const src = readFileSync('src/ui/panels/ProjectPanel.tsx', 'utf8');
     expect(src).toContain('<ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss} />');
   });
+
+  it('keeps firstFailure visible in Details for folder and ZIP exports when failed > 0', () => {
+    const reason = 'First failure: “shoe.jpg”. A folder named “shoe.jpg” is already there, so the photo was not saved.';
+    render(<ProjectBatchExportStatus
+      detailsElsewhere
+      onStop={vi.fn()}
+      view={{ ...base, delivery: 'folder', phase: 'completed', processed: 10, requested: 9, failed: 1, unrequested: 0, firstFailure: reason }}
+    />);
+    expect(screen.getByRole('alert').textContent).toBe(reason);
+  });
+
+  it('uses destination-honest unconfirmed wording for folder and ZIP exports', () => {
+    const { rerender } = render(<ProjectBatchExportStatus onStop={vi.fn()} view={{ ...base, delivery: 'folder', phase: 'unconfirmed' }} />);
+    expect(document.body.textContent).toContain(COPY.unconfirmedFolderDetail);
+    expect(document.body.textContent).not.toContain('Check Downloads');
+
+    rerender(<ProjectBatchExportStatus onStop={vi.fn()} view={{ ...base, delivery: 'zip', phase: 'unconfirmed' }} />);
+    expect(document.body.textContent).toContain(COPY.unconfirmedZipDetail);
+    expect(document.body.textContent).not.toContain('Check Downloads');
+  });
 });

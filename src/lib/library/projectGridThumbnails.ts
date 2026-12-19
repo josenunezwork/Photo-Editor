@@ -1,6 +1,6 @@
 import type { LibraryDocumentRef } from './types';
 import { replaceProjectDocumentThumbnail } from './libraryDb';
-import { readLinkedFile } from './linkedSource';
+import { isAnyLinkedSource, readLinkedFile, sameFolderFile } from './linkedSource';
 import { projectDocumentToFile } from './projectDocuments';
 import { renderProjectThumbnailInWorker } from './projectThumbnailWorkerClient';
 import {
@@ -14,9 +14,9 @@ async function grantedOnly(handle: FileSystemFileHandle): Promise<boolean> {
   return !!handle.queryPermission && await handle.queryPermission({ mode: 'read' }) === 'granted';
 }
 
-/** Reads an already-granted linked handle without prompting or decoding on the UI thread. */
+/** Reads an already-granted linked original without prompting or decoding on the UI thread. */
 async function readGrantedLinkedFile(ref: LibraryDocumentRef): Promise<File | null> {
-  if (ref.source.kind !== 'handle') return null;
+  if (!isAnyLinkedSource(ref.source)) return null;
   const read = await readLinkedFile(ref.source, { prompt: false, permission: grantedOnly });
   if (!read.ok) {
     if (read.reason === 'missing' || read.reason === 'no-access') throw read.error;
@@ -27,7 +27,7 @@ async function readGrantedLinkedFile(ref: LibraryDocumentRef): Promise<File | nu
 
 /** Only already-granted local files are read; browsing must never prompt or contact a provider. */
 export async function projectPhotoPreviewFile(ref: LibraryDocumentRef): Promise<File | null> {
-  if (ref.source.kind === 'handle') {
+  if (isAnyLinkedSource(ref.source)) {
     const file = await readGrantedLinkedFile(ref);
     if (!file) return null;
     if (/^image\/(jpeg|png|webp)$/u.test(file.type)) return file;
@@ -73,7 +73,8 @@ export async function renderSharpGridThumbnail(
 export function replaceGridThumbnail(projectId: string, ref: LibraryDocumentRef, thumbnail: string) {
   return replaceProjectDocumentThumbnail(projectId, ref.id, current => current.thumbnail === ref.thumbnail
     && current.addedAt === ref.addedAt && current.source.kind === ref.source.kind
-    && !(current.source.kind === 'snapshot' && ref.source.kind === 'snapshot' && current.source.tileDocumentId !== ref.source.tileDocumentId), thumbnail);
+    && !(current.source.kind === 'snapshot' && ref.source.kind === 'snapshot' && current.source.tileDocumentId !== ref.source.tileDocumentId)
+    && !(current.source.kind === 'folder' && ref.source.kind === 'folder' && !sameFolderFile(current.source, ref.source)), thumbnail);
 }
 
 export const MAX_ACTIVE_GRID_THUMBNAILS = 2;

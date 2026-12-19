@@ -1,10 +1,11 @@
-import type { ProjectExportDeliveryKind, ProjectExportManifestIssue } from '@/lib/library/batchExport';
-import { PROJECT_EXPORT_DELIVERY_COPY } from '@/lib/library/batchExportCopy';
+import type { BatchExportFailure, ProjectExportDeliveryKind, ProjectExportManifestIssue } from '@/lib/library/batchExport';
+import { batchExportUnconfirmedReason, isAdmittedBatchExportReason, PROJECT_EXPORT_DELIVERY_COPY } from '@/lib/library/batchExportCopy';
 import type { BatchExportNamingPlan, BatchExportResume } from '@/lib/library/batchExportNamePlanner';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExportNames';
 import type { BatchExportDestination, BatchExportSettings } from '@/lib/library/batchExportSettings';
 import type { ProjectDocumentRemovalGuard, ProjectMutationResult } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 
 export interface ProjectDocumentTarget {
@@ -68,11 +69,33 @@ export function captureProjectDocumentTargets(documents: readonly LibraryDocumen
   return documents.map(({ id, title, source }) => ({ id, title, sourceKind: source.kind }));
 }
 
+const MAX_EXPORT_FAILURE_REASON_CHARS = 512;
+
 export function projectDocumentFailureMessage(error: unknown): string {
   if (typeof error === 'string' && Object.values(PROJECT_EXPORT_DELIVERY_COPY).some(message => message === error)) {
     return error;
   }
   return COPY.mutationFailed;
+}
+
+/**
+ * Per-photo failure copy for batch exports: keeps closed authored refusals,
+ * storage-full messages, source-changed notices, and delivery copy intact
+ * (single-line and bounded), and falls back to destination-honest export copy
+ * instead of `mutationFailed` for unrecognized errors.
+ */
+export function projectExportFailureMessage(
+  failure: string | Pick<BatchExportFailure, 'reason' | 'storageFull' | 'authored'>,
+  delivery?: ProjectExportDeliveryKind,
+): string {
+  const reason = typeof failure === 'string' ? failure : failure.reason;
+  const storageFull = typeof failure === 'string' ? false : failure.storageFull === true;
+  const authored = typeof failure === 'string' ? false : failure.authored === true;
+  if (reason === PROJECT_BATCH_EXPORT_COPY.sourceChanged || isAdmittedBatchExportReason(reason, { storageFull, authored })) {
+    const clean = reason.replace(/[\r\n]+/gu, ' ').trim();
+    return clean.length > MAX_EXPORT_FAILURE_REASON_CHARS ? `${clean.slice(0, MAX_EXPORT_FAILURE_REASON_CHARS - 1)}…` : clean;
+  }
+  return batchExportUnconfirmedReason(delivery);
 }
 
 /** Membership checks are best effort; the native transaction owns final commit evidence. */

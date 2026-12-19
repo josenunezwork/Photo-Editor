@@ -2,7 +2,8 @@ import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runControlledProjectExport, type ProjectExportFence } from '@/lib/library/batchExport';
-import { PROJECT_EXPORT_DELIVERY_COPY } from '@/lib/library/batchExportCopy';
+import { BATCH_EXPORT_FAILURE_COPY, BatchExportRefusal, PROJECT_EXPORT_DELIVERY_COPY } from '@/lib/library/batchExportCopy';
+import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { DEFAULT_BATCH_EXPORT_SETTINGS } from '@/lib/library/batchExportSettings';
 import * as encoding from '@/lib/export/encode';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -752,5 +753,84 @@ describe('pooled batch conversion', () => {
     const outcome = await result;
     expect(outcome?.termination).toBe('stopped');
     expect(writes).toEqual(['p0.jpg']);
+  });
+});
+
+describe('authored batch export failure reasons', () => {
+  it('raises BatchExportRefusal for skipped-existing, target-is-directory, and folder NotAllowedError', async () => {
+    const existing = new Set(['taken.jpg', 'folder-clash.jpg']);
+    const dir = {
+      keys: async function* () { for (const name of existing) yield name; },
+      getFileHandle: async (name: string, opts?: { create?: boolean }) => {
+        if (name === 'denied.jpg') throw new DOMException('Denied', 'NotAllowedError');
+        if (name === 'folder-clash.jpg') throw new DOMException('Is a directory', 'TypeMismatchError');
+        if (existing.has(name)) return { createWritable: async () => ({ write: async () => {}, close: async () => {} }) };
+        if (!opts?.create) throw new DOMException('Missing', 'NotFoundError');
+        return { createWritable: async () => ({ write: async () => {}, close: async () => {} }) };
+      },
+    } as unknown as FileSystemDirectoryHandle;
+
+    const skipWriter = await createFolderDelivery(dir, { conflictPolicy: 'skip' });
+    await expect(skipWriter.write(new File(['a'], 'taken.jpg'), 'taken.jpg', () => true))
+      .rejects.toThrow(BatchExportRefusal);
+    await expect(skipWriter.write(new File(['a'], 'taken.jpg'), 'taken.jpg', () => true))
+      .rejects.toThrow(COPY.skippedExisting('taken.jpg'));
+
+    const replaceWriter = await createFolderDelivery(dir, { conflictPolicy: 'replace' });
+    await expect(replaceWriter.write(new File(['a'], 'folder-clash.jpg'), 'folder-clash.jpg', () => true))
+      .rejects.toThrow(COPY.folderTargetIsFolder('folder-clash.jpg'));
+
+    const denied = await replaceWriter.write(new File(['a'], 'denied.jpg'), 'denied.jpg', () => true).catch((e: unknown) => e);
+    expect(denied).toBeInstanceOf(BatchExportRefusal);
+    expect((denied as BatchExportRefusal).fatalDestination).toBe(true);
+    expect((denied as BatchExportRefusal).message).toBe(BATCH_EXPORT_FAILURE_COPY.folderPermissionDenied);
+  });
+
+  it('maps preset subfolder TypeMismatchError and NotAllowedError into authored folder failures instead of null', async () => {
+    const photos: LibraryDocumentRef[] = [{
+      id: 'p1', title: 'Shoe', width: 10, height: 10, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'snap-1', fidelity: 'editable' },
+    }];
+    const presetA = {
+      presetId: 'a', presetName: 'Site', folderName: 'Site',
+      settings: DEFAULT_BATCH_EXPORT_SETTINGS,
+      names: [{ id: 'p1', title: 'Shoe', fileName: 'Shoe.jpg' }],
+    };
+    const presetB = {
+      presetId: 'b', presetName: 'Marketplace', folderName: 'Marketplace',
+      settings: DEFAULT_BATCH_EXPORT_SETTINGS,
+      names: [{ id: 'p1', title: 'Shoe', fileName: 'Shoe.jpg' }],
+    };
+    const directory = {
+      getDirectoryHandle: async (name: string) => {
+        if (name === 'Site') throw new DOMException('File exists', 'TypeMismatchError');
+        throw new DOMException('Denied', 'NotAllowedError');
+      },
+    } as unknown as FileSystemDirectoryHandle;
+
+    const outcome = await runConfiguredBatchExport({
+      project: { id: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1, documents: photos },
+      scope: 'All',
+      refs: photos,
+      names: presetA.names,
+      settings: DEFAULT_BATCH_EXPORT_SETTINGS,
+      destination: { kind: 'folder', directory },
+      presetRuns: [presetA, presetB],
+      resolveDocumentFile: async () => null,
+      runBatch: async (_project, _scope, refs, deps) => ({
+        ...await runControlledProjectExport(refs, deps, {
+          current: () => true, sourceCurrent: () => true, sourceChangedReason: 'Source changed', progress: () => {},
+        }),
+        current: () => true,
+      }),
+      request: { current: () => true },
+    });
+
+    expect(outcome?.summary.failed).toEqual([{
+      id: 'p1',
+      title: 'Shoe',
+      reason: COPY.folderSubfolderIsFile('Site'),
+      authored: true,
+    }]);
   });
 });

@@ -6,6 +6,7 @@ import { ProjectMethodSourceError, projectMethodSourceInput } from '@/lib/automa
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { DEFAULT_AUTOMATION_JOBS_POLICY, type AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { AutomationExecutionUnavailableError } from '@/lib/automation/recipe/executionGate';
+import { sameFolderFile } from '@/lib/library/linkedSource';
 import { loadProjectDocumentSnapshotHeaders } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -44,9 +45,9 @@ function remainingSources(project: LibraryProject | undefined, ids: readonly str
 
 function sameSource(a: LibraryDocumentRef, b: LibraryDocumentRef): boolean {
   if (a.revisionAtAdd !== b.revisionAtAdd) return false;
-  return a.source.kind === 'snapshot'
-    ? b.source.kind === 'snapshot' && a.source.tileDocumentId === b.source.tileDocumentId
-    : a.source.kind === 'handle' && b.source.kind === 'handle' && a.source.handle === b.source.handle;
+  if (a.source.kind === 'snapshot') return b.source.kind === 'snapshot' && a.source.tileDocumentId === b.source.tileDocumentId;
+  if (a.source.kind === 'folder') return sameFolderFile(a.source, b.source);
+  return a.source.kind === 'handle' && b.source.kind === 'handle' && a.source.handle === b.source.handle;
 }
 
 /** A handle gets its own permission query; a snapshot is judged by its header from one batched read. */
@@ -159,7 +160,9 @@ export function useProjectMethodRunControls(job: AutomationJobRecord | null, pro
       setChecking(null);
       // The run skips a photo it cannot read and reports it, so one lost original must not hold back the rest.
       if (refs.length && unreadable.length === refs.length) {
-        return unreadable.every(source => source.state === 'no-access') ? refuse(COPY.lostAccess, true) : refuse(COPY.noneReadable(unreadable));
+        return unreadable.every(source => source.state === 'no-access') && refs.some(ref => ref.source.kind === 'handle')
+          ? refuse(COPY.lostAccess, true)
+          : refuse(COPY.noneReadable(unreadable));
       }
       const latest = latestJob();
       const next = latest && resumeCheckpoint(latest, project);

@@ -3,6 +3,8 @@ import { readProjectGridView, writeProjectGridView } from './projectGridViewStat
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { ControlledProjectExportResult } from '@/lib/library/batchExport';
+import { BatchExportRefusal } from '@/lib/library/batchExportCopy';
+import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import type { ProjectExportReservation } from './useProjectBatchExportWorkflow';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -15,7 +17,7 @@ import { undoProjectGridChange } from './projectGridUndo';
 import { projectTriageFlagging } from './projectTriageActions';
 import type { ProductFamilyUndoPort } from './useProjectGridUndo';
 import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
-import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, projectDocumentFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
+import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, projectDocumentFailureMessage, projectExportFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
   type ProjectDocumentBatchResult, type ProjectDocumentOutcome, type ProjectDocumentTarget } from './projectDocumentBatch';
 
 export type ProjectSelectionExport = (refs: readonly LibraryDocumentRef[], reservation: ProjectExportReservation,
@@ -261,10 +263,10 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
           if (request.current()) setProgress({ projectId, done, total: targets.length });
         });
         if (!exported) return false;
-        const failures = new Map(exported.summary.failed.map(failure => [failure.id, projectDocumentFailureMessage(failure.reason)]));
         const delivery = exported.delivery;
+        const failures = new Map(exported.summary.failed.map(failure => [failure.id, projectExportFailureMessage(failure, delivery?.kind)]));
         const written = new Set(delivery?.written);
-        const skipped = new Map(delivery?.skipped.map(entry => [entry.id, projectDocumentFailureMessage(entry.reason)]));
+        const skipped = new Map(delivery?.skipped.map(entry => [entry.id, projectExportFailureMessage(entry, delivery?.kind)]));
         completed = {
           projectId, operation,
           ...(delivery ? { exportDelivery: delivery.kind } : {}),
@@ -312,8 +314,14 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     } catch (error) {
       if (request.current()) {
         setRemoval(null);
-        setResult({ projectId, operation, outcomes: targets.map<ProjectDocumentOutcome>(target => ({ target, status: 'unconfirmed',
-          reason: projectDocumentFailureMessage(error) })) });
+        const reason = operation.kind === 'export'
+          ? projectExportFailureMessage(
+            error instanceof StorageFullError ? { reason: error.message, storageFull: true }
+              : error instanceof BatchExportRefusal ? { reason: error.message, authored: true } : '',
+            operation.resume?.destination === 'folder' || operation.resume?.destination === 'zip' ? operation.resume.destination : undefined,
+          )
+          : projectDocumentFailureMessage(error);
+        setResult({ projectId, operation, outcomes: targets.map<ProjectDocumentOutcome>(target => ({ target, status: 'unconfirmed', reason })) });
         return true;
       }
     } finally {

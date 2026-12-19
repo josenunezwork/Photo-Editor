@@ -319,6 +319,8 @@ export interface CatalogueBandHandlers {
   readonly onStopExport: () => void;
   readonly onExport: () => void;
   readonly onExportChanged: () => void;
+  /** Retries only the remaining failed/skipped photos from a partial or stopped export. */
+  readonly onRetryExport?: () => void;
   readonly onDismissNewPhotos: () => void;
   /**
    * Keep All Ready for one finished run, from the band. Absent where the page cannot keep. `count` is the number the
@@ -482,6 +484,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     : primary ? <Tooltip content={heldReason} open={heldReason === null ? false : undefined} side="top"><button type="button" className={fill}
     aria-label={refusedProjectControlName(primary.kind === 'export-changed' ? primary.ariaLabel : runView ? PROJECT_CARD_COPY.viewWaiting : primary.label, heldReason)}
     data-catalogue-band-primary={runView ? 'waiting' : primary.kind}
+    data-catalogue-band-retry-export={primary.kind === 'export' && primary.retryRemaining ? 'true' : undefined}
     data-project-method-review-open={(primary.kind === 'waiting' || runView) && waitingDestination?.kind === 'review' ? 'true' : undefined}
     data-project-export-changed={primary.kind === 'export-changed' ? 'true' : undefined}
     data-ingest-stop={primary.kind === 'stop-import' ? 'true' : undefined}
@@ -494,7 +497,10 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
         case 'waiting': handlers.onOpenWaiting(primary.waiting.destination, event.currentTarget); return;
         case 'stop-import': handlers.onStopImport(); return;
         case 'stop-export': handlers.onStopExport(); return;
-        case 'export': handlers.onExport(); return;
+        case 'export':
+          if (primary.retryRemaining && handlers.onRetryExport) handlers.onRetryExport();
+          else handlers.onExport();
+          return;
         case 'export-changed': handlers.onExportChanged(); return;
         case 'keep-ready': handlers.onKeepReady?.(primary.jobId, event.currentTarget, primary.count); return;
         case 'stop-keep': handlers.onStopKeep?.(); return;

@@ -3,19 +3,22 @@ import { useEffect } from 'react';
 import { IDBFactory } from 'fake-indexeddb';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { publishAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
+import type { AutomationJobCoordinatorContextValue } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
 import { replaceProjectImportUpgrades } from '@/lib/library/organization-lazy/projectImportUpgradeActions';
 import { findImportUpgradeMatches } from '@/lib/library/organization-lazy/projectImportUpgradeMatch';
 import { PROJECT_IMPORT_UPGRADE_COPY as UPGRADE_COPY } from '@/lib/library/organization-lazy/projectImportUpgradeCopy';
 import { clearProjectDocumentLinks, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
-import { ProjectDetail } from './ProjectDetail';
+import { ProjectDetail, resolveProjectDocumentFile } from './ProjectDetail';
 
 function InstallActions({ actions }: { actions: CanvasActions }) {
   const { setActions } = useCanvasActionsRegistry();
@@ -161,6 +164,8 @@ describe('ProjectDetail open vs replace Web Locks coordination', () => {
 
   afterEach(() => {
     cleanup();
+    publishAutomationJobCoordinator(null);
+    installPlatformHost(webPlatformHost);
     clearProjectDocumentLinks();
     useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
     useEditorStore.setState({ document: null, hubOpen: true });
@@ -451,5 +456,77 @@ describe('ProjectDetail open vs replace Web Locks coordination', () => {
     await waitFor(() => expect(closedTabIds).toEqual(['tab-1']));
     expect(useEditorStore.getState().document).toBeNull();
     expect(showToast).toHaveBeenCalledWith('This photo was replaced while it was opening.', 'error');
+  });
+
+  it('resolves and opens a desktop folder-linked photo in ProjectDetail without rejecting it as replaced', async () => {
+    const grantId = 'fedcba9876543210fedcba9876543210';
+    publishAutomationJobCoordinator({ submitProjectMethod: vi.fn() } as unknown as AutomationJobCoordinatorContextValue);
+    const read = vi.fn(async () => ({ ok: true as const, value: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]) }));
+    installPlatformHost({
+      ...webPlatformHost,
+      folders: {
+        read,
+        grants: async () => ({ ok: true as const, value: [{ id: grantId, name: 'Catalogue' }] }),
+      } as unknown as PlatformFoldersSection,
+    });
+    const folderRef: LibraryDocumentRef = {
+      id: 'folder-1',
+      title: 'shelf.jpg',
+      width: 1200,
+      height: 900,
+      layerCount: 1,
+      thumbnail: THUMB_LARGE,
+      source: { kind: 'folder', grantId, path: 'shoot/shelf.jpg' },
+      addedAt: 100,
+      revisionAtAdd: 1,
+    };
+    const resolved = await resolveProjectDocumentFile(folderRef);
+    expect(resolved?.name).toBe('shelf.jpg');
+    expect(resolved?.type).toBe('image/jpeg');
+
+    const project: LibraryProject = {
+      id: 'proj-folder-open',
+      name: 'Catalogue',
+      createdAt: 10,
+      updatedAt: 20,
+      documents: [folderRef],
+    };
+    await saveProject(project);
+    const stored = (await loadProjectStrict('proj-folder-open'))!;
+    useLibraryStore.setState({ projects: [stored], hubProjectId: 'proj-folder-open', hubSection: 'projects' });
+
+    const openFileByMode = vi.fn(async (file: File, _mode: string, _opts: unknown, handle?: FileSystemFileHandle) => {
+      const doc = { id: 'doc-folder-1', name: file.name, revision: 1 };
+      useEditorStore.setState({ document: doc as never });
+      useDocumentTabsStore.setState({
+        tabs: [{ id: 'tab-folder-1', title: file.name, dirty: false, createdAt: 1, order: 1, kind: 'document', session: { document: doc } } as never],
+        activeTabId: 'tab-folder-1',
+      });
+      return { opened: true as const, handle };
+    });
+    const showToast = vi.fn();
+    const actions = {
+      canAddDocumentTab: true,
+      openFileByMode,
+      closeDocumentTab: vi.fn(),
+      showToast,
+    } as unknown as CanvasActions;
+
+    const rendered = renderWithActions(stored, actions);
+
+    fireEvent.doubleClick(document.querySelector<HTMLButtonElement>('[data-project-photo-target="folder-1"]')!);
+
+    await waitFor(() => expect(openFileByMode).toHaveBeenCalledTimes(1));
+    expect(openFileByMode.mock.calls[0]?.[0]?.name).toBe('shelf.jpg');
+    expect(openFileByMode.mock.calls[0]?.[3]).toBeUndefined();
+    expect(getProjectDocumentLink('doc-folder-1')).toMatchObject({ projectId: 'proj-folder-open', refId: 'folder-1' });
+    expect(showToast).not.toHaveBeenCalled();
+
+    // On an empty project, Add Folder is exposed directly when the desktop host provides `folders`.
+    rendered.unmount();
+    const emptyProject: LibraryProject = { ...stored, id: 'proj-folder-empty', documents: [] };
+    useLibraryStore.setState({ projects: [emptyProject], hubProjectId: 'proj-folder-empty', hubSection: 'projects' });
+    renderWithActions(emptyProject, actions);
+    expect(document.querySelector('[data-project-ingest-add-folder="true"]')).not.toBeNull();
   });
 });

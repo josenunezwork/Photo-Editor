@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef, LibraryDocumentSource } from '@/lib/library/types';
-import { isLinkedSource, readLinkedFile, sameFolderFile } from '@/lib/library/linkedSource';
+import { isAnyLinkedSource, readLinkedFile, sameFolderFile } from '@/lib/library/linkedSource';
 import { useLibraryStore, type CullRequest } from '@/state/libraryStore';
 
 import { CullPreviewCache, type CullPreviewPixels } from './cullPreviewCache';
@@ -45,7 +45,7 @@ function sameSource(left: LibraryDocumentSource, right: LibraryDocumentSource): 
 
 function previewKey(cache: CullPreviewCache, document: LibraryDocumentRef, fullResolution = false) {
   const key = cache.keyFor(document);
-  return key && fullResolution && document.source.kind === 'handle' ? `${key}:full` : key;
+  return key && fullResolution && isAnyLinkedSource(document.source) ? `${key}:full` : key;
 }
 
 /** Automatic reads use granted permissions only; a retry gesture may renew them. */
@@ -53,7 +53,7 @@ export async function readPreview(document: LibraryDocumentRef, fullResolution: 
   signal.throwIfAborted();
   const source = document.source;
   if (source.kind === 'snapshot') return loadProjectDocumentComposite(source.tileDocumentId);
-  if (!isLinkedSource(source)) return null;
+  if (!isAnyLinkedSource(source)) return null;
   const read = await readLinkedFile(source, { prompt: interactive, stillWanted: () => !signal.aborted });
   // A failed open rejects with its own error, as a direct getFile did.
   if (!read.ok && (read.reason === 'missing' || read.reason === 'no-access')) throw read.error;
@@ -129,6 +129,8 @@ export function useCullPreviewWorkflow(
   const documentId = current?.id ?? null;
   const sourceKind = current?.source.kind ?? null;
   const handle = current?.source.kind === 'handle' ? current.source.handle : null;
+  const folderGrantId = current?.source.kind === 'folder' ? current.source.grantId : null;
+  const folderPath = current?.source.kind === 'folder' ? current.source.path : null;
   const tileId = current?.source.kind === 'snapshot' ? current.source.tileDocumentId : null;
   const placeholderReason = current?.source.kind === 'placeholder' ? current.source.reason : null;
   const retirement = state.retirement;
@@ -152,7 +154,7 @@ export function useCullPreviewWorkflow(
     setState({ ...EMPTY_PREVIEW, owner, retirement, pixels, showingDisplayFallback: !cached && pixels !== null });
     if (!cached) load(owner);
     return () => { if (ownerRef.current === owner) ownerRef.current = null; };
-  }, [cacheRef, documentId, handle, load, placeholderReason, request, retirement, sourceKind, tileId, fullResolution]);
+  }, [cacheRef, documentId, folderGrantId, folderPath, handle, load, placeholderReason, request, retirement, sourceKind, tileId, fullResolution]);
 
   const retire = useCallback(() => {
     ownerRef.current = null;

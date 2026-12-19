@@ -1,24 +1,38 @@
 /**
- * Copy for summarizeProjectExport's first retained failure. Only known producer
- * sentences select specific display copy; arbitrary reasons stay in the export
- * record so exception details do not enter the notification.
+ * Copy for summarizeProjectExport's first retained failure. Only closed authored
+ * refusals and known producer sentences pass into user-facing copy; arbitrary
+ * exceptions stay out of the UI and fall back to destination-honest wording.
  */
 import { shortenName } from '@/lib/shell/copyFormat';
 
-const BATCH_EXPORT_FAILURE_COPY = {
+export type BatchExportDeliveryTarget = 'folder' | 'zip';
+
+/**
+ * Closed authored failure reason raised by batch export producers (delivery,
+ * decode, source read). Only instances of `BatchExportRefusal` (plus
+ * `StorageFullError` and known delivery sentences) pass through verbatim into
+ * export status and per-photo result copy.
+ */
+export class BatchExportRefusal extends Error {
+  readonly authored = true as const;
+  readonly fatalDestination?: true;
+  constructor(message: string, options?: ErrorOptions & { readonly fatalDestination?: true }) {
+    super(message, options);
+    this.name = 'BatchExportRefusal';
+    if (options?.fatalDestination) this.fatalDestination = true;
+  }
+}
+
+export const BATCH_EXPORT_FAILURE_COPY = {
   permissionDenied: 'Permission to read the file was denied.',
+  folderPermissionDenied: 'Permission to write to that folder was denied. Choose the folder again or download a ZIP.',
+  folderNotFound: 'The chosen folder could not be found. Choose the folder again or download a ZIP.',
   unreadablePixels: 'The document’s pixels could not be read.',
   unconfirmed: 'The export request could not be confirmed. Check this document and browser downloads before trying again.',
+  unconfirmedFolder: 'The export request could not be confirmed. Check the chosen folder before trying again.',
+  unconfirmedZip: 'The ZIP was not saved. Try again.',
   untitled: 'Untitled',
 } as const;
-
-export function batchExportFirstFailureDetail(title: string, reason: string, storageFull = false): string {
-  const titleText = shortenName(title.trim() || BATCH_EXPORT_FAILURE_COPY.untitled);
-  const detail = storageFull || reason === BATCH_EXPORT_FAILURE_COPY.permissionDenied || reason === BATCH_EXPORT_FAILURE_COPY.unreadablePixels
-    ? reason : BATCH_EXPORT_FAILURE_COPY.unconfirmed;
-
-  return `First failure: “${titleText}”. ${detail}`;
-}
 
 export const PROJECT_EXPORT_DELIVERY_COPY = {
   unreadable: BATCH_EXPORT_FAILURE_COPY.unreadablePixels,
@@ -26,3 +40,41 @@ export const PROJECT_EXPORT_DELIVERY_COPY = {
   stopped: 'Export was stopped before this photo was saved.',
   zipStopped: 'Export was stopped before the ZIP download started.',
 } as const;
+
+const ADMITTED_REASONS: ReadonlySet<string> = new Set([
+  BATCH_EXPORT_FAILURE_COPY.permissionDenied,
+  BATCH_EXPORT_FAILURE_COPY.folderPermissionDenied,
+  BATCH_EXPORT_FAILURE_COPY.folderNotFound,
+  BATCH_EXPORT_FAILURE_COPY.unreadablePixels,
+  PROJECT_EXPORT_DELIVERY_COPY.failed,
+  PROJECT_EXPORT_DELIVERY_COPY.stopped,
+  PROJECT_EXPORT_DELIVERY_COPY.zipStopped,
+]);
+
+export function batchExportUnconfirmedReason(delivery?: BatchExportDeliveryTarget): string {
+  if (delivery === 'folder') return BATCH_EXPORT_FAILURE_COPY.unconfirmedFolder;
+  if (delivery === 'zip') return BATCH_EXPORT_FAILURE_COPY.unconfirmedZip;
+  return BATCH_EXPORT_FAILURE_COPY.unconfirmed;
+}
+
+export function isAdmittedBatchExportReason(
+  reason: string,
+  options?: { readonly storageFull?: boolean; readonly authored?: boolean },
+): boolean {
+  return Boolean(options?.storageFull || options?.authored || ADMITTED_REASONS.has(reason));
+}
+
+export function batchExportFirstFailureDetail(
+  title: string,
+  reason: string,
+  storageFull = false,
+  delivery?: BatchExportDeliveryTarget,
+  authored = false,
+): string {
+  const titleText = shortenName(title.trim() || BATCH_EXPORT_FAILURE_COPY.untitled);
+  const detail = isAdmittedBatchExportReason(reason, { storageFull, authored })
+    ? reason
+    : batchExportUnconfirmedReason(delivery);
+
+  return `First failure: “${titleText}”. ${detail}`;
+}

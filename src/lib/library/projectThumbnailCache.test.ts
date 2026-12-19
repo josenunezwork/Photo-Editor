@@ -4,6 +4,7 @@ import {
   clearProjectThumbnailCacheForTests,
   MAX_PROJECT_THUMBNAIL_CACHE_CHARS,
   MAX_PROJECT_THUMBNAIL_CACHE_ENTRIES,
+  projectThumbnailCacheKey,
   readCachedProjectThumbnail,
   writeCachedProjectThumbnail,
 } from './projectThumbnailCache';
@@ -75,5 +76,22 @@ describe('projectThumbnailCache', () => {
     writeCachedProjectThumbnail(snapshotRef('huge', 'tile-huge'), 1024, oversized);
     expect(readCachedProjectThumbnail(snapshotRef('huge', 'tile-huge'))).toBeNull();
     expect(readCachedProjectThumbnail(snapshotRef('big3', 'tile-big-3'))).toBe(big);
+  });
+
+  it('caches sharp thumbnails for desktop folder-linked refs by grant, path, and dimensions', () => {
+    const folderA: LibraryDocumentRef = {
+      id: 'f-1', title: 'chair.jpg', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'folder', grantId: 'grant-1', path: 'shoot/chair.jpg' },
+    };
+    const folderB: LibraryDocumentRef = {
+      ...folderA, id: 'f-2', source: { kind: 'folder', grantId: 'grant-1', path: 'shoot/lamp.jpg' },
+    };
+    const folderResized: LibraryDocumentRef = { ...folderA, width: 2000, height: 1500 };
+
+    expect(projectThumbnailCacheKey(folderA)).toBe('folder:grant-1:shoot/chair.jpg:4000:3000');
+    writeCachedProjectThumbnail(folderA, 512, 'data:image/webp;base64,UklGRg==');
+    expect(readCachedProjectThumbnail(folderA, 480)).toBe('data:image/webp;base64,UklGRg==');
+    expect(readCachedProjectThumbnail(folderB, 480)).toBeNull();
+    expect(readCachedProjectThumbnail(folderResized, 480)).toBeNull();
   });
 });

@@ -11,7 +11,11 @@ import {
   type ProjectExportDeps,
   type ProjectExportWriter,
 } from './batchExport';
-import { batchExportFirstFailureDetail } from './batchExportCopy';
+import {
+  BATCH_EXPORT_FAILURE_COPY,
+  BatchExportRefusal,
+  batchExportFirstFailureDetail,
+} from './batchExportCopy';
 import { planConfiguredBatchExportNames } from './batchExportNamePlanner';
 import { DEFAULT_BATCH_EXPORT_SETTINGS } from './batchExportSettings';
 import type { LibraryDocumentRef } from './types';
@@ -412,4 +416,57 @@ it('counts a planned id with no document as processed, so a ZIP quota stop skips
   expect(result.delivery?.skipped.map(item => item.id)).toEqual(['c']);
   expect(result.summary.failed.map(item => item.id).sort()).toEqual(['a', 'b']);
   expect(result.processed).toBe(3);
+});
+
+it('stops early on folder NotAllowedError without resolving remaining photos and preserves the authored reason', async () => {
+  const documents = ['a', 'b', 'c', 'd', 'e'].map(id => docRef({ id, title: `Photo ${id}` }));
+  const resolved: string[] = [];
+  const finish = vi.fn(async () => true);
+  const result = await runControlledProjectExport(documents, {
+    resolveFile: async ref => {
+      resolved.push(ref.id);
+      return new File([ref.id], `${ref.id}.png`);
+    },
+    delivery: {
+      kind: 'folder',
+      open: async () => ({
+        write: async (_file, name) => {
+          if (name === 'Photo b.png') throw new DOMException('Permission revoked', 'NotAllowedError');
+          return true;
+        },
+        finish,
+      }),
+    },
+  }, { current: () => true, sourceCurrent: () => true, sourceChangedReason: 'changed', progress: () => {} });
+
+  expect(resolved).toEqual(['a', 'b']);
+  expect(finish).not.toHaveBeenCalled();
+  expect(result.manifestIssue).toBe('failed');
+  expect(result.delivery?.written).toEqual(['a']);
+  expect(result.summary.succeeded).toBe(1);
+  expect(result.summary.failed).toEqual([{
+    id: 'b',
+    title: 'Photo b',
+    reason: BATCH_EXPORT_FAILURE_COPY.folderPermissionDenied,
+    authored: true,
+  }]);
+  expect(result.delivery?.skipped.map(entry => ({ id: entry.id, reason: entry.reason, authored: entry.authored }))).toEqual([
+    { id: 'c', reason: BATCH_EXPORT_FAILURE_COPY.folderPermissionDenied, authored: true },
+    { id: 'd', reason: BATCH_EXPORT_FAILURE_COPY.folderPermissionDenied, authored: true },
+    { id: 'e', reason: BATCH_EXPORT_FAILURE_COPY.folderPermissionDenied, authored: true },
+  ]);
+  expect(result.processed).toBe(2);
+  expect(result.unrequested).toBe(3);
+});
+
+it('keeps authored refusals in batchExportFirstFailureDetail and uses destination-honest fallbacks for unknown errors', () => {
+  const authored = new BatchExportRefusal('A folder named “a.jpg” is already there, so the photo was not saved.');
+  expect(batchExportFirstFailureDetail('a.jpg', authored.message, false, 'folder', true))
+    .toBe('First failure: “a.jpg”. A folder named “a.jpg” is already there, so the photo was not saved.');
+  expect(batchExportFirstFailureDetail('a.jpg', 'Error: internal stack', false, 'folder', false))
+    .toBe(`First failure: “a.jpg”. ${BATCH_EXPORT_FAILURE_COPY.unconfirmedFolder}`);
+  expect(batchExportFirstFailureDetail('a.jpg', 'Error: internal stack', false, 'zip', false))
+    .toBe(`First failure: “a.jpg”. ${BATCH_EXPORT_FAILURE_COPY.unconfirmedZip}`);
+  expect(batchExportFirstFailureDetail('a.jpg', 'Error: internal stack', false, undefined, false))
+    .toBe(`First failure: “a.jpg”. ${BATCH_EXPORT_FAILURE_COPY.unconfirmed}`);
 });

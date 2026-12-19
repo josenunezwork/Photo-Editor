@@ -15,7 +15,12 @@
 import { planProjectExport, planUniqueExportNames, type BatchExportPlanEntry } from './batchExportNames';
 import { photoReplacementEpoch } from './projectPhotoHead';
 import type { LibraryDocumentRef } from './types';
-import { batchExportFirstFailureDetail, PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from './batchExportCopy';
+import {
+  BATCH_EXPORT_FAILURE_COPY,
+  BatchExportRefusal,
+  batchExportFirstFailureDetail,
+  PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY,
+} from './batchExportCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 
@@ -54,6 +59,8 @@ export interface BatchExportFailure {
   title: string;
   reason: string;
   storageFull?: true;
+  /** True when `reason` came from a closed authored export refusal safe to display verbatim. */
+  authored?: true;
 }
 
 /** Aggregate outcome of a project export run. */
@@ -80,7 +87,7 @@ export function summarizeProjectExport(summary: BatchExportSummary): string {
 
   const firstFailure = summary.failed[0];
   const failureDetail = firstFailure
-    ? ' ' + batchExportFirstFailureDetail(firstFailure.title, firstFailure.reason, firstFailure.storageFull)
+    ? ' ' + batchExportFirstFailureDetail(firstFailure.title, firstFailure.reason, firstFailure.storageFull, undefined, firstFailure.authored)
     : '';
 
   if (summary.succeeded === 0) {
@@ -227,12 +234,27 @@ export async function runControlledProjectExport(
   const skipped: BatchExportFailure[] = [];
   const written: BatchExportPlanEntry[] = [];
   let writer: ProjectExportWriter | undefined;
+  let fatalFolderQuota: StorageFullError | null = null;
+  let fatalFolderDestination = false;
+  const mapFolderWriterError = (error: unknown): unknown => {
+    if (error instanceof BatchExportRefusal) return error;
+    if (error instanceof DOMException) {
+      if (error.name === 'NotAllowedError' || error.name === 'SecurityError') {
+        return new BatchExportRefusal(BATCH_EXPORT_FAILURE_COPY.folderPermissionDenied, { cause: error, fatalDestination: true });
+      }
+      if (error.name === 'NotFoundError') {
+        return new BatchExportRefusal(BATCH_EXPORT_FAILURE_COPY.folderNotFound, { cause: error, fatalDestination: true });
+      }
+    }
+    return error;
+  };
   const failureDetail = (error: unknown) => ({
     reason: error instanceof Error ? error.message : DELIVERY_COPY.failed,
     ...(error instanceof StorageFullError ? { storageFull: true as const } : {}),
+    ...(error instanceof BatchExportRefusal ? { authored: true as const } : {}),
   });
-  const skip = (entry: BatchExportPlanEntry, reason: string) => {
-    skipped.push({ id: entry.id, title: entry.title, reason });
+  const skip = (entry: BatchExportPlanEntry, reason: string, extra?: { storageFull?: true; authored?: true }) => {
+    skipped.push({ id: entry.id, title: entry.title, reason, ...extra });
   };
 
   try {
@@ -283,14 +305,28 @@ export async function runControlledProjectExport(
       } catch (error) {
         // A preparation rejected after revocation has no handoff outcome to report.
         if (!handoffStarted && !current()) { stopped = true; break; }
-        const quota = error instanceof StorageFullError ? error : storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, fileBytes);
-        const detail = failureDetail(quota ?? error);
+        const mapped = handoffStarted && deps.delivery?.kind === 'folder' ? mapFolderWriterError(error) : error;
+        const quota = mapped instanceof StorageFullError
+          ? mapped
+          : storageFullErrorFor(mapped, STORAGE_FULL_OPERATION.exportFile, fileBytes, handoffStarted && deps.delivery?.kind === 'folder' ? 'drive' : undefined);
+        const effective = quota ?? mapped;
+        const detail = failureDetail(effective);
         failed.push({ id: ref.id, title: ref.title, ...detail });
         if (quota && deps.delivery?.kind === 'zip') {
           for (const previous of written) failed.push({ id: previous.id, title: previous.title, ...detail });
           written.length = 0;
           processed += 1;
-          for (const remaining of plan.slice(processed)) skip(remaining, detail.reason);
+          for (const remaining of plan.slice(processed)) skip(remaining, detail.reason, { ...(detail.storageFull ? { storageFull: true } : {}), ...(detail.authored ? { authored: true } : {}) });
+          publish(null);
+          break;
+        }
+        // A destination-wide folder failure (drive full, permission revoked, folder gone) dooms every remaining photo.
+        if (handoffStarted && deps.delivery?.kind === 'folder'
+          && (quota !== null || (effective instanceof BatchExportRefusal && effective.fatalDestination === true))) {
+          fatalFolderDestination = true;
+          fatalFolderQuota = quota;
+          processed += 1;
+          for (const remaining of plan.slice(processed)) skip(remaining, detail.reason, { ...(detail.storageFull ? { storageFull: true } : {}), ...(detail.authored ? { authored: true } : {}) });
           publish(null);
           break;
         }
@@ -300,16 +336,20 @@ export async function runControlledProjectExport(
     }
 
     if (deps.delivery?.kind === 'folder' && writer?.finish && written.length) {
-      // The folder already contains these photos. Only the optional CSV is still pending.
-      try {
-        publish(null, 'folder');
-        if (!current() || !await writer.finish(current)) {
-          manifestIssue = 'stopped';
-          stopped = true;
+      if (fatalFolderDestination) {
+        manifestIssue = fatalFolderQuota ? { storageFull: fatalFolderQuota.message } : 'failed';
+      } else {
+        // The folder already contains these photos. Only the optional CSV is still pending.
+        try {
+          publish(null, 'folder');
+          if (!current() || !await writer.finish(current)) {
+            manifestIssue = 'stopped';
+            stopped = true;
+          }
+        } catch (error) {
+          const quota = storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, undefined, 'drive');
+          manifestIssue = quota ? { storageFull: quota.message } : 'failed';
         }
-      } catch (error) {
-        const quota = storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, undefined, 'drive');
-        manifestIssue = quota ? { storageFull: quota.message } : 'failed';
       }
     } else if (writer?.finish && written.length) {
       const canPublish = async () => {
@@ -343,9 +383,14 @@ export async function runControlledProjectExport(
     }
   } catch (error) {
     if (!deps.delivery) throw error;
+    const mapped = deps.delivery.kind === 'folder' ? mapFolderWriterError(error) : error;
+    const quota = mapped instanceof StorageFullError
+      ? mapped
+      : storageFullErrorFor(mapped, STORAGE_FULL_OPERATION.exportFile, undefined, deps.delivery.kind === 'folder' ? 'drive' : undefined);
+    const detail = failureDetail(quota ?? mapped);
     // A ZIP that was never published delivered nothing; a folder keeps the photos it already holds.
     const unpublished = deps.delivery.kind === 'zip' && writer?.finish ? written.splice(0) : [];
-    for (const entry of [...unpublished, ...plan.slice(processed)]) failed.push({ id: entry.id, title: entry.title, ...failureDetail(error) });
+    for (const entry of [...unpublished, ...plan.slice(processed)]) failed.push({ id: entry.id, title: entry.title, ...detail });
     processed = plan.length;
   } finally {
     // Keep the reservation until already-started reads settle, even when Stop discards them.

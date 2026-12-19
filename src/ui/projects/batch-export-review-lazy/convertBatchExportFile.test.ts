@@ -5,7 +5,9 @@ import { strToU8, zipSync } from 'fflate';
 import { readExportBitmapPixels } from '@/engine/readExportBitmapPixels';
 import * as encoding from '@/lib/export/encode';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
+import { BatchExportRefusal } from '@/lib/library/batchExportCopy';
 import { DEFAULT_BATCH_EXPORT_SETTINGS, normalizeBatchExportSettings, type BatchExportLongEdgePreset } from '@/lib/library/batchExportSettings';
+import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { downsamplePixelBuffer, loadProjectDocumentComposite, loadProjectDocumentFittedComposite } from '@/lib/library/projectDocuments';
@@ -378,5 +380,33 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     expect(result).toMatchObject({ width: saved.width, height: saved.height });
     const decoded = await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()));
     expect(decoded.data).toEqual(saved.data);
+  });
+
+  it('preserves linkedCompositeMissing and StorageFullError instead of overwriting them with couldNotDecode', async () => {
+    const bulkIngest = await import('@/lib/library/bulkIngest');
+    const psdRef: LibraryDocumentRef = {
+      id: 'psd-1', title: 'Layered.psd', width: 100, height: 100, layerCount: 2, thumbnail: null, addedAt: 1,
+      source: { kind: 'handle', handle: { kind: 'file', name: 'Layered.psd' } as FileSystemFileHandle },
+    };
+    const fakeFile = new File([new Uint8Array([0x38, 0x42, 0x50, 0x53])], 'Layered.psd', { type: 'image/vnd.adobe.photoshop' });
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => { throw new Error('unsupported'); }));
+
+    vi.spyOn(bulkIngest, 'readLinkedLayeredFileComposite').mockResolvedValueOnce(null);
+    const missing = await exportConfiguredProjectPhotoDetailed(psdRef, 'Layered.jpg', DEFAULT_BATCH_EXPORT_SETTINGS, async () => fakeFile)
+      .catch((error: unknown) => error);
+    expect(missing).toBeInstanceOf(BatchExportRefusal);
+    expect((missing as Error).message).toBe(COPY.linkedCompositeMissing);
+
+    const quota = new StorageFullError(STORAGE_FULL_OPERATION.exportFile, 1024);
+    vi.spyOn(bulkIngest, 'readLinkedLayeredFileComposite').mockRejectedValueOnce(quota);
+    const quotaResult = await exportConfiguredProjectPhotoDetailed(psdRef, 'Layered.jpg', DEFAULT_BATCH_EXPORT_SETTINGS, async () => fakeFile)
+      .catch((error: unknown) => error);
+    expect(quotaResult).toBe(quota);
+
+    vi.spyOn(bulkIngest, 'readLinkedLayeredFileComposite').mockResolvedValueOnce(undefined);
+    const corrupt = await exportConfiguredProjectPhotoDetailed(psdRef, 'Layered.jpg', DEFAULT_BATCH_EXPORT_SETTINGS, async () => fakeFile)
+      .catch((error: unknown) => error);
+    expect(corrupt).toBeInstanceOf(BatchExportRefusal);
+    expect((corrupt as Error).message).toBe(COPY.couldNotDecode);
   });
 });
