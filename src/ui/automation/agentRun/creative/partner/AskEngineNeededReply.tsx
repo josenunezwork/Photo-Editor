@@ -32,7 +32,7 @@ export function AskEngineNeededReply({ plan, engineOn, onTurnOnEngine, onSendToE
       {/* `data-ask-refusal-starters` gives these the conversation's staggered chip reveal (useAskChipsReveal). */}
       <div role="group" aria-label={ASK_OFFER_COPY.offersLabel} data-ask-offers="true" data-ask-refusal-starters="true" className="flex flex-wrap gap-2">
         {plan.alternatives.map((alternative, index) => <button key={alternative.label} type="button" data-ask-offer={index}
-          className={`${ASK_CHIP_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={pickDisabled || undefined}
+          className={ASK_CHIP_CLASS} aria-disabled={pickDisabled || undefined}
           aria-describedby={pickDisabled ? describedBy : undefined}
           onClick={() => { if (!pickDisabled) onPick(alternative); }}>{alternative.label}</button>)}
       </div>

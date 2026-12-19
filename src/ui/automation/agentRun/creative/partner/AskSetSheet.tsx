@@ -248,10 +248,10 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
         : outcomes ? summary : !ready ? COPY.preparing : COPY.reviewCount(previewCount, targets.length)}</p>
       {/* One footer slot without keys: Keep N, Stop and Done reuse one button element, so focus stays put as it swaps.
           The rest of the press that swapped it (the second click of a double click, a held Enter) must not act on the new label. */}
-      {running ? <button className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={stopping ? true : undefined}
+      {running ? <button className={ASK_CONTROL_CLASS} aria-disabled={stopping ? true : undefined}
           onKeyDown={ignoreHeldEnter} onClick={event => { if (event.detail !== 2) stop(); }}>{stopping ? COPY.stopping : COPY.stop}</button>
         : outcomes ? <button className={ASK_CONTROL_CLASS} onKeyDown={ignoreHeldEnter} onClick={event => { if (event.detail !== 2) onClose(); }}>{COPY.close}</button>
-        : <button className={`${ASK_PRIMARY_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-ask-action`} disabled={!ready || !previewCount} aria-disabled={adding || undefined}
+        : <button className={ASK_PRIMARY_CLASS} disabled={!ready || !previewCount} aria-disabled={adding || undefined}
           onKeyDown={ignoreHeldEnter} onClick={() => { if (!adding) previewTabs.trackRun(apply()); }}>{COPY.keepCount(previewCount)}</button>}
     </>}>
     <div className="grid gap-4" data-ask-set-sheet="true">
@@ -290,7 +290,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
             className="min-w-0"
             rowClassName="relative !grid w-full min-w-0 items-start gap-1 [&_input]:absolute [&_input]:left-1.5 [&_input]:top-1.5 [&_input]:z-10"
             label={<>
-              <span className="block aspect-square overflow-hidden rounded border border-border bg-canvas">
+              <span className="block aspect-square overflow-hidden rounded bg-canvas">
                 {target.preview ? <img alt="" src={target.preview.url} className="h-full w-full object-contain" /> : null}
               </span>
               <span className="mt-1 block break-words [overflow-wrap:anywhere]" title={target.name}>{target.name}</span>
@@ -303,17 +303,17 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       </div>
       {!targets.length ? <p className="text-[12px] text-secondary">{COPY.empty}</p> : null}
       <input hidden ref={picker} type="file" accept="image/*" multiple onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; void add(files); }} />
-      <button type="button" className={`${ASK_CONTROL_CLASS} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} disabled={!!outcomes} aria-disabled={running || adding || preparing || undefined}
+      <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={!!outcomes} aria-disabled={running || adding || preparing || undefined}
         onClick={() => { if (!running && !adding && !preparing) picker.current?.click(); }}>{COPY.add}</button>
       {fileFailures.map((name, index) => <p key={`${name}-${index}`} className="text-[12px] text-secondary">{name}: {COPY.capacity}</p>)}
       {!running && failures.length > 0 ? <ul className="text-[12px] text-secondary">{failures.map(item => <li key={item.id}>{item.name}: {item.reason}</li>)}</ul> : null}
       <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3">
-        <label className="grid gap-1 text-[12px]">{COPY.recipeName}<input value={recipeName} maxLength={120} className="rounded border border-border bg-input px-2 py-1" onChange={event => { setRecipeName(event.target.value); setRecipeMessage(null); setSavedRecipeId(null); }} /></label>
-        <button type="button" disabled={!recipeName.trim()} aria-disabled={running || adding || recipeMessage === COPY.recipeSaved || undefined} className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+        <label className="grid gap-1 text-[12px]">{COPY.recipeName}<input value={recipeName} maxLength={120} className="control-field focus-ring h-7 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover" onChange={event => { setRecipeName(event.target.value); setRecipeMessage(null); setSavedRecipeId(null); }} /></label>
+        <button type="button" disabled={!recipeName.trim()} aria-disabled={running || adding || recipeMessage === COPY.recipeSaved || undefined} className={ASK_CONTROL_CLASS}
           onClick={() => { if (running || adding || recipeMessage === COPY.recipeSaved) return; try { const recipe = saveAskSetRecipe(look, recipeName); setSavedRecipeId(recipe?.id ?? null); setRecipeMessage(recipe ? COPY.recipeSaved : COPY.recipeFailed); } catch { setRecipeMessage(COPY.recipeFailed); } }}>{COPY.recipe}</button>
       </div>
       <p className="text-[12px] text-secondary">{COPY.recipeMeaning}</p>
-      {savedRecipeId ? <label className="grid gap-1 text-[12px]">{COPY.recipeId}<input readOnly value={savedRecipeId} onFocus={event => event.currentTarget.select()} className="w-full rounded border border-border bg-input px-2 py-1" /></label> : null}
+      {savedRecipeId ? <label className="grid gap-1 text-[12px]">{COPY.recipeId}<input readOnly value={savedRecipeId} onFocus={event => event.currentTarget.select()} className="control-field focus-ring h-7 w-full rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro" /></label> : null}
       {recipeMessage ? <p role="status" className="text-[12px] text-secondary">{recipeMessage}</p> : null}
     </div>
   </Dialog>;

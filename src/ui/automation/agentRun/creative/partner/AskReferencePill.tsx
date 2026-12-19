@@ -34,7 +34,7 @@ export interface AskReferencePillProps {
   readonly use?: AskReferenceUse | null;
 }
 
-const TILE = 'relative block h-9 w-9 shrink-0 overflow-hidden rounded-[8px] bg-input after:pointer-events-none after:absolute after:inset-0 after:rounded-[8px] after:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.1)] after:content-[\'\']';
+const TILE = 'relative block h-9 w-9 shrink-0 overflow-hidden rounded bg-input after:pointer-events-none after:absolute after:inset-0 after:rounded after:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.1)] after:content-[\'\']';
 
 /**
  * The attached reference image in Ask's composer. It is one element from the moment a file is handed over: a sheen
@@ -101,7 +101,7 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
     <div ref={rowRef} className={showUses ? 'flex min-w-0 flex-wrap items-center gap-1.5 px-3 pt-2' : 'flex min-w-0 px-3 pt-2'} data-ask-reference-pill-row="true">
       {/* Only the attached pill carries data-ask-reference-pill; a file still being read is not attached yet. */}
       <span ref={pillRef} data-ask-reference-pill={ready ? 'true' : undefined} data-ask-reference-reading={ready ? undefined : 'true'}
-        className="inline-flex min-w-0 items-center gap-1.5 rounded-[10px] border border-border bg-panel p-0.5 pr-1">
+        className="inline-flex min-w-0 items-center gap-1.5 rounded-floating bg-panel p-0.5 pr-1">
         {/* Inner radius = outer 10px minus the 2px padding; the inset hairline keeps a dark photo's edge on the panel. */}
         {ready ? <span data-ask-reference-thumbnail="true" title={name} className={TILE}>
           {fading ? <SkeletonSheen /> : null}
@@ -116,13 +116,13 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
         </span>
         <AskTip content={ASK_REFERENCE_ATTACHMENT_COPY.remove(name)}><button type="button" data-ask-reference-remove="true" aria-label={ASK_REFERENCE_ATTACHMENT_COPY.remove(name)}
           disabled={disabled} onClick={onRemove}
-          className="focus-ring ask-focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"><X size={12} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
+          className="btn btn-ghost focus-ring ask-focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"><X size={12} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
       </span>
       {/* A tap only writes words into the box; while the box is busy the uses refuse the tap but stay in place. */}
       {showUses ? <span role="group" aria-label={ASK_REFERENCE_DROP_COPY.usesLabel} data-ask-reference-uses="true" className="inline-flex min-w-0 flex-wrap items-center gap-1">
         {ASK_REFERENCE_USES.map(option => <button key={option} type="button" data-ask-reference-use={option} aria-pressed={use === option}
           aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onUse?.(option); }}
-          className="focus-ring ask-focus-ring inline-flex h-6 shrink-0 items-center rounded-full border border-border px-2 text-[11px] leading-4 text-secondary hover:bg-hover hover:text-primary aria-pressed:border-ask aria-pressed:text-primary aria-disabled:opacity-50 aria-disabled:hover:bg-transparent">
+          className="btn btn-ghost focus-ring ask-focus-ring inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-[12px] font-medium leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary">
           {ASK_REFERENCE_DROP_COPY.uses[option].label}</button>)}
       </span> : null}
     </div>

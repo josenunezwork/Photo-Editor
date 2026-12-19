@@ -138,7 +138,7 @@ export function AskAreaChip({ mask, width, height, source, disabled = false, onR
         aria-label={ASK_AREA_COPY.removeArea}
         title={ASK_AREA_COPY.removeAreaTooltip}
         disabled={disabled}
-        className="focus-ring ask-focus-ring inline-flex h-5 w-5 items-center justify-center rounded-full text-primary hover:bg-hover disabled:opacity-50"
+        className="btn btn-ghost focus-ring ask-focus-ring inline-flex h-5 w-5 items-center justify-center rounded-full text-primary transition-colors duration-150 ease-pro hover:bg-button-fill"
         onClick={onRemove}
       >
         <AskAreaCrossGlyph />

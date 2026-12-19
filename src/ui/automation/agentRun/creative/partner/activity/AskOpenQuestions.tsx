@@ -14,7 +14,7 @@ export function AskOpenQuestions({ view, onOpen }: Readonly<{
     try { setFailure(onOpen(question, owner)); }
     catch { setFailure('unavailable'); }
   };
-  return <section aria-labelledby={`${id}-title`} className="grid min-w-0 gap-3 rounded border border-border bg-panel p-3">
+  return <section aria-labelledby={`${id}-title`} className="grid min-w-0 gap-3 rounded bg-panel-raised p-3">
     <div className="space-y-1">
       <h4 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.title}</h4>
       {view.project && <p className="break-words text-[12px] text-primary">{view.project.name}</p>}
@@ -28,7 +28,7 @@ export function AskOpenQuestions({ view, onOpen }: Readonly<{
     </p> : view.questions.length === 0 ? <p className="text-[12px] leading-5 text-secondary">{COPY.empty}</p> : <>
       <p className="text-[11px] text-secondary">{COPY.count(view.questions.length)}</p>
       <ul className="grid gap-2">
-        {view.questions.map((question, index) => <li key={question.recordId} className="grid min-w-0 gap-2 rounded border border-border p-3">
+        {view.questions.map((question, index) => <li key={question.recordId} className="grid min-w-0 gap-2 rounded bg-panel p-3">
           <p id={`${id}-question-${index}`} className="whitespace-pre-wrap break-words text-[12px] leading-5 text-primary">{question.text}</p>
           <p className="text-[11px] text-secondary">{COPY.saved}</p>
           <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={view.blocked !== null}

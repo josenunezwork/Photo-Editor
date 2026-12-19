@@ -45,10 +45,10 @@ export interface AskAreaComposerBarProps {
  * as the composer's own ring and focus ring round it, so the control never carries two accents.
  */
 function toggleButtonClass(active: boolean): string {
-  return `focus-ring ask-focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:h-11 ${
+  return `btn focus-ring ask-focus-ring inline-flex h-7 items-center gap-1 rounded border border-transparent px-2 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 ${
     active
       ? 'bg-[color-mix(in_srgb,var(--ask)_14%,transparent)] text-primary shadow-[inset_0_0_0_1px_var(--ask)]'
-      : 'text-secondary hover:bg-hover hover:text-primary'
+      : 'btn-ghost text-secondary hover:bg-button-fill hover:text-primary'
   }`;
 }
 
