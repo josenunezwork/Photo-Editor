@@ -13,6 +13,8 @@ export function useAskWorkspaceIngress(input: {
   occupied: boolean;
   onInput: AskExperienceProps['onInput'];
   onDraft: (text: string) => void;
+  /** Opens the engine's review with the words; absent where no photo of its own is open (Ask beside a project). */
+  onEngine?: ((text: string) => void) | undefined;
 }) {
   const binding = useRef<{ sequence: number; document: Document | null } | null>(null);
   if (input.pending && binding.current?.sequence !== input.pending.sequence) {
@@ -20,9 +22,18 @@ export function useAskWorkspaceIngress(input: {
   }
   const callbacks = useRef(input);
   callbacks.current = input;
+  const engineSeat = input.onEngine !== undefined;
   useEffect(() => {
-    const { active, pending, document, session, occupied, onInput, onDraft } = callbacks.current;
-    if (!active || !pending || occupied) return;
+    const { active, pending, document, session, occupied, onInput, onDraft, onEngine } = callbacks.current;
+    if (!active || !pending) return;
+    // Engine words wait for the photo's own Ask (the host beside the project leaves them), then open only on it.
+    if (pending.intent === 'engine') {
+      if (!onEngine) return;
+      const text = consumeAskWorkspaceDraft(pending.sequence);
+      if (text !== null && document !== null && document.id === pending.documentId) onEngine(text);
+      return;
+    }
+    if (occupied) return;
     if (pending.intent === 'send') {
       if (binding.current?.document !== document || !document) {
         consumeAskWorkspaceDraft(pending.sequence);
@@ -35,5 +46,5 @@ export function useAskWorkspaceIngress(input: {
     if (pending.intent === 'send' && session) {
       onInput({ type: 'submit', text, context: session.client.getView().inputContext });
     } else onDraft(text);
-  }, [input.active, input.pending, input.document, input.session, input.occupied]);
+  }, [input.active, input.pending, input.document, input.session, input.occupied, engineSeat]);
 }

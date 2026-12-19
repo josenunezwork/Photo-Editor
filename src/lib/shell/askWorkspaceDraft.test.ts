@@ -53,4 +53,26 @@ describe('recipient-specific Ask drafts', () => {
     // A send obeys the same guards as a draft: it never overwrites unsent words.
     expect(publishAskWorkspaceDraft('brighter', 'send')).toBe('pending');
   });
+
+  it('hands engine words for an opened photo past a box in use, naming that photo', () => {
+    setAskWorkspaceComposerOccupied(true);
+    expect(publishAskWorkspaceDraft('cooler')).toBe('occupied');
+    expect(publishAskWorkspaceDraft(' replace the background ', 'engine', 'photo-1')).toBe('published');
+    const pending = useAskWorkspaceDraftStore.getState().pending!;
+    expect(pending).toMatchObject({ text: 'replace the background', intent: 'engine', documentId: 'photo-1' });
+    expect(consumeAskWorkspaceDraft(pending.sequence)).toBe('replace the background');
+    expect(useAskWorkspaceDraftStore.getState().pending).toBeNull();
+  });
+
+  it('lets a later request replace engine words no Ask took, and never the other way round', () => {
+    expect(publishAskWorkspaceDraft('replace the background', 'engine', 'photo-1')).toBe('published');
+    expect(publishAskWorkspaceDraft('cooler')).toBe('published');
+    expect(useAskWorkspaceDraftStore.getState().pending).toMatchObject({ text: 'cooler', intent: 'draft' });
+    expect(publishAskWorkspaceDraft('add a beach', 'engine', 'photo-2')).toBe('pending');
+    expect(useAskWorkspaceDraftStore.getState().pending?.text).toBe('cooler');
+    useAskWorkspaceDraftStore.setState({ pending: null });
+    publishAskWorkspaceDraft('first engine words', 'engine', 'photo-1');
+    expect(publishAskWorkspaceDraft('newer engine words', 'engine', 'photo-2')).toBe('published');
+    expect(useAskWorkspaceDraftStore.getState().pending).toMatchObject({ text: 'newer engine words', documentId: 'photo-2' });
+  });
 });
