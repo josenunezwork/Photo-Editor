@@ -5,7 +5,7 @@ import { pickFolderSource } from '@/lib/platform/folderSource';
 import { pickDirectory, PROJECT_DIRECTORY_SCAN_MAX_DEPTH, scanOpenableFilesInDirectory } from '@/lib/platform/fsAccess';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { PROJECT_FOLDER_SCAN_MAX_FILES, folderScanDepthNotice, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
+import { PROJECT_FOLDER_SCAN_MAX_FILES, folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { projectImportFeedback } from '@/ui/projects/projectImportResultModel';
 import { requestDropProject } from './hubDropProject';
 import { HUB_FOLDER_MATCH_COPY } from './hubFolderMatchCopy';
@@ -155,17 +155,31 @@ export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promis
     if (!directory) return 'cancelled';
 
     const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
-    const { entries, skippedDirectoriesAtMaxDepth } = await scanOpenableFilesInDirectory(directory, isIngestableFileName, {
+    const { entries, skippedDirectoriesAtMaxDepth, unreadableFiles, unreadableDirectories } = await scanOpenableFilesInDirectory(directory, isIngestableFileName, {
       maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
       maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
     });
     if (skippedDirectoriesAtMaxDepth > 0) {
       projectImportFeedback(() => deps.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
     }
+    if (unreadableDirectories > 0) {
+      projectImportFeedback(() => deps.showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info'));
+    }
     if (entries.length === 0) {
+      if (unreadableFiles.length > 0) {
+        projectImportFeedback(() => deps.showToast(PROJECTS_SECTION_COPY.importFolderFailed, 'error'));
+        return 'failed';
+      }
       projectImportFeedback(() => deps.showToast(PROJECTS_SECTION_COPY.importFolderEmpty, 'info'));
       return 'empty';
     }
+
+    const preSkipped = unreadableFiles.length > 0
+      ? await (async () => {
+        const { classifyError } = await import('@/lib/library/bulkIngestSummary');
+        return unreadableFiles.map((entry) => ({ name: entry.name, reason: classifyError(entry.error) }));
+      })()
+      : [];
 
     const files = entries.map(entry => entry.file);
     const handles = entries.map(entry => entry.handle);
@@ -179,6 +193,7 @@ export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promis
       handles,
       folderName: directory.name,
       folderScan: { limitReached },
+      ...(preSkipped.length > 0 ? { preSkipped } : {}),
       openInTabs: () => { void deps.openFileList(files, {}, handles); },
       onAlreadyInProject: (match) => {
         const open = () => useLibraryStore.getState().selectHubProject(match.projectId);

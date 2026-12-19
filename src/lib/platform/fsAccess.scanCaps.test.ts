@@ -128,5 +128,82 @@ describe('the exported directory-scan caps', () => {
       'two/three/three-a.png', 'two/three/three-b.png', 'two/three/four/four.png', 'two/three/four/five/six/six.png',
     ]);
     expect(scan.skippedDirectoriesAtMaxDepth).toBe(1);
+    expect(scan.unreadableFiles).toEqual([]);
+    expect(scan.unreadableDirectories).toBe(0);
+  });
+
+  it('isolates unreadable files and subfolders so readable entries still return', async () => {
+    const readError = Object.assign(new Error('Unreadable file'), { name: 'NotReadableError' });
+    const permError = Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' });
+    const badFile = {
+      kind: 'file',
+      name: 'broken.png',
+      getFile: () => Promise.reject(readError),
+    } as unknown as FileSystemFileHandle;
+    const lockedSubfolder = {
+      kind: 'directory',
+      name: 'restricted',
+      values: () => ({
+        [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(permError) }),
+      }),
+    } as unknown as FileSystemDirectoryHandle;
+    const root = dirHandle('root', [
+      fileHandle('first.png'),
+      badFile,
+      lockedSubfolder,
+      dirHandle('sub', [fileHandle('second.png')]),
+    ]);
+
+    const scan = await scanOpenableFilesInDirectory(root, isOpenable);
+    expect(scan.entries.map((entry) => entry.path)).toEqual(['first.png', 'sub/second.png']);
+    expect(scan.unreadableFiles).toEqual([{ name: 'broken.png', path: 'broken.png', error: readError }]);
+    expect(scan.unreadableDirectories).toBe(1);
+  });
+
+  it('still rejects when the root directory itself cannot be read', async () => {
+    const permError = Object.assign(new Error('Root denied'), { name: 'NotAllowedError' });
+    const root = {
+      kind: 'directory',
+      name: 'root',
+      values: () => ({
+        [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(permError) }),
+      }),
+    } as unknown as FileSystemDirectoryHandle;
+
+    await expect(scanOpenableFilesInDirectory(root, isOpenable)).rejects.toBe(permError);
+  });
+
+  it('rethrows immediately when signal aborts during a failing file or subfolder read', async () => {
+    const controller = new AbortController();
+    const badFile = {
+      kind: 'file',
+      name: 'broken.png',
+      getFile: () => {
+        controller.abort();
+        return Promise.reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      },
+    } as unknown as FileSystemFileHandle;
+    const root = dirHandle('root', [badFile, fileHandle('after.png')]);
+
+    await expect(scanOpenableFilesInDirectory(root, isOpenable, {
+      signal: controller.signal,
+    })).rejects.toMatchObject({ name: 'AbortError' });
+
+    const subController = new AbortController();
+    const failingSub = {
+      kind: 'directory',
+      name: 'sub',
+      values: () => ({
+        [Symbol.asyncIterator]: () => ({
+          next: () => {
+            subController.abort();
+            return Promise.reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+          },
+        }),
+      }),
+    } as unknown as FileSystemDirectoryHandle;
+    await expect(scanOpenableFilesInDirectory(dirHandle('root', [failingSub]), isOpenable, {
+      signal: subController.signal,
+    })).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

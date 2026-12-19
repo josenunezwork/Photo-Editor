@@ -97,6 +97,8 @@ export interface DropProjectRequest {
   readonly paths?: readonly string[];
   /** Photos beyond the project limit, left out before the import reads them. */
   readonly omitted?: number;
+  /** Entries skipped during folder scanning (unreadable files, unsupported images) to include in Import Results. */
+  readonly preSkipped?: readonly { readonly name: string; readonly reason: string }[];
   /** Opens the admitted files as editor tabs. */
   readonly openInTabs: () => void;
   /**

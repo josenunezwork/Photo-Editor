@@ -71,6 +71,7 @@ import {
   supportsDirectoryPicker,
   supportsFileSystemAccess,
   getHandleFromDataTransferItem,
+  type UnreadableDirectoryFile,
 } from '@/lib/platform/fsAccess';
 import { canImportFromPhotos, importFromPhotos, type PersonEvent } from '@/lib/platform/photosLibraryImport';
 import type { IngestSource } from '@/lib/library/bulkIngest';
@@ -194,6 +195,7 @@ import {
   addFolderTooltip,
   folderScanDepthNotice,
   folderScanLimitNotice,
+  folderScanUnreadableSubfoldersNotice,
   folderScanWasTruncated,
   projectIngestAdding,
   projectIngestScanning,
@@ -274,7 +276,7 @@ import type { ProjectImportResultPublisher } from './useProjectImportResults';
 import { PROJECT_IMPORT_RESULT_COPY } from './projectImportResultCopy';
 import { FOREIGN_IMAGE_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
-import { projectImportFeedback, type ProjectImportResultTicket, type ProjectImportRoute } from './projectImportResultModel';
+import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportRoute } from './projectImportResultModel';
 
 /** The receipt's scope name for a one-click export of every deliverable photo. */
 const QUICK_EXPORT_SCOPE_NAMES = {
@@ -2234,39 +2236,47 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Every entry point hands its reserved owner here after resolving sources.
   // The heavy ingest module remains lazy and Stop retains file-boundary writes.
   const postImportStageInputsRef = useRef<{ inputs: CatalogueStageInputs; proposalPutAway: boolean } | null>(null);
-  const runIngest = useCallback(async (owner: DetailIngestOwner, sources: IngestSource[]) => {
-    if (!isCurrentIngest(owner) || owner.controller.signal.aborted || sources.length === 0) {
+  const runIngest = useCallback(async (owner: DetailIngestOwner, sources: IngestSource[], preSkipped: readonly PreSkippedImportFile[] = []) => {
+    if (!isCurrentIngest(owner) || owner.controller.signal.aborted || (sources.length === 0 && preSkipped.length === 0)) {
       releaseIngest(owner);
       return;
     }
     try {
       const { ingestFilesToProject, ingestSummaryToast } = await import('@/lib/library/bulkIngest');
       if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
-      owner.phase = 'adding';
-      setIngestPhase('adding');
-      setIngestProgress({ done: 0, total: sources.length });
       const written: { id: string; fileName?: string }[] = [];
-      const existingDocuments = useLibraryStore.getState().projects.find((candidate) => candidate.id === owner.projectId)?.documents;
-      const summary = await ingestFilesToProject(
-        sources,
-        owner.projectId,
-        { addDocumentToProject, addDocumentsToProject },
-        {
-          existingDocuments,
-          onProgress: (done, total) => {
-            if (isCurrentIngest(owner)) setIngestProgress({ done, total });
+      let rawSummary: import('@/lib/library/bulkIngest').IngestSummary;
+      if (sources.length > 0) {
+        owner.phase = 'adding';
+        setIngestPhase('adding');
+        setIngestProgress({ done: 0, total: sources.length });
+        const existingDocuments = useLibraryStore.getState().projects.find((candidate) => candidate.id === owner.projectId)?.documents;
+        rawSummary = await ingestFilesToProject(
+          sources,
+          owner.projectId,
+          { addDocumentToProject, addDocumentsToProject },
+          {
+            existingDocuments,
+            onProgress: (done, total) => {
+              if (isCurrentIngest(owner)) setIngestProgress({ done, total });
+            },
+            onWritten: (entries) => {
+              for (const entry of entries) written.push({ id: entry.ref.id, ...(entry.fileName ? { fileName: entry.fileName } : {}) });
+            },
+            signal: owner.controller.signal,
           },
-          onWritten: (entries) => {
-            for (const entry of entries) written.push({ id: entry.ref.id, ...(entry.fileName ? { fileName: entry.fileName } : {}) });
-          },
-          signal: owner.controller.signal,
-        },
-      );
+        );
+      } else {
+        rawSummary = { added: 0, skipped: [], total: 0, stopped: false };
+      }
+      const summary = mergePreSkippedSummary(rawSummary, preSkipped);
       // A photo already in the project, or one read before a stop or full storage, may have had its stored record set upright, which no store write mirrors.
       if ((summary.alreadyInProject ?? 0) > 0 || summary.stopped) void refreshCachedProjectFromStorage(owner.projectId);
       if (isCurrentIngest(owner)) {
         const published = importResults?.publish(owner.resultTicket, {
-          kind: 'returned', summary, sources, scanLimitReached: owner.scanLimitReached,
+          kind: 'returned', summary, sources,
+          ...(preSkipped.length > 0 ? { preSkippedCount: preSkipped.length } : {}),
+          scanLimitReached: owner.scanLimitReached,
           ...(written.length > 0 ? { written } : {}),
         }) ?? false;
         const cleanImport = !summary.stopped
@@ -2349,6 +2359,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (!owner) return;
     try {
       let skippedDirectoriesAtMaxDepth = 0;
+      let unreadableDirectories = 0;
+      let unreadableFiles: readonly UnreadableDirectoryFile[] = [];
       let limitReached = false;
       let sources: IngestSource[] = [];
       if (folders) {
@@ -2373,7 +2385,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         if (!directory || !isCurrentIngest(owner) || owner.controller.signal.aborted) return;
         const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
         if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
-        const { entries, skippedDirectoriesAtMaxDepth: skipped } = await scanOpenableFilesInDirectory(directory, isIngestableFileName, {
+        const {
+          entries,
+          skippedDirectoriesAtMaxDepth: skipped,
+          unreadableFiles: scanUnreadableFiles,
+          unreadableDirectories: scanUnreadableDirectories,
+        } = await scanOpenableFilesInDirectory(directory, isIngestableFileName, {
           maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
           maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
           signal: owner.controller.signal,
@@ -2381,23 +2398,35 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         });
         if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
         skippedDirectoriesAtMaxDepth = skipped;
+        unreadableDirectories = scanUnreadableDirectories;
+        unreadableFiles = scanUnreadableFiles;
         limitReached = folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES);
         sources = entries.map((entry) => ({ file: entry.file, handle: entry.handle }));
       }
       if (skippedDirectoriesAtMaxDepth > 0) {
         projectImportFeedback(() => actions?.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
       }
+      if (unreadableDirectories > 0) {
+        projectImportFeedback(() => actions?.showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info'));
+      }
       if (limitReached) {
         owner.scanLimitReached = true;
         projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
       }
-      if (sources.length === 0) {
+      const preSkipped: PreSkippedImportFile[] = unreadableFiles.length > 0
+        ? await (async () => {
+          const { classifyError } = await import('@/lib/library/bulkIngestSummary');
+          return unreadableFiles.map((entry) => ({ name: entry.name, reason: classifyError(entry.error) }));
+        })()
+        : [];
+      if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
+      if (sources.length === 0 && preSkipped.length === 0) {
         const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
           reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: owner.scanLimitReached }) ?? false;
         if (!published && !limitReached) projectImportFeedback(() => actions?.showToast('No supported images found in that folder.', 'info'));
         return;
       }
-      await runIngest(owner, sources);
+      await runIngest(owner, sources, preSkipped);
     } catch {
       if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
         const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
@@ -2464,12 +2493,22 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         return;
       }
       void resolveDropSources(files, handlePromises, owner.controller.signal, (found) => reportFolderScanProgress(owner, found)).then(
-        ({ sources, truncated, skippedDirectoriesAtMaxDepth }) => {
+        async ({ sources, truncated, skippedDirectoriesAtMaxDepth, unreadableFiles, unreadableDirectories }) => {
           if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
           if (skippedDirectoriesAtMaxDepth > 0) {
             projectImportFeedback(() => actions?.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
           }
-          if (sources.length === 0) {
+          if (unreadableDirectories > 0) {
+            projectImportFeedback(() => actions?.showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info'));
+          }
+          const preSkipped: PreSkippedImportFile[] = unreadableFiles.length > 0
+            ? await (async () => {
+              const { classifyError } = await import('@/lib/library/bulkIngestSummary');
+              return unreadableFiles.map((entry) => ({ name: entry.name, reason: classifyError(entry.error) }));
+            })()
+            : [];
+          if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
+          if (sources.length === 0 && preSkipped.length === 0) {
             try {
               if (hasFilePayload) {
                 const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
@@ -2485,7 +2524,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             owner.scanLimitReached = true;
             projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
           }
-          void runIngest(owner, sources);
+          void runIngest(owner, sources, preSkipped);
         },
         () => {
           if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
@@ -4696,19 +4735,23 @@ async function resolveDropSources(
 
   if (fileHandles.length === 0 && dirHandles.length === 0) {
     // No File System Access handles (Safari/Firefox) → snapshot path per file.
-    return { sources: files.map((file) => ({ file })), truncated: false, skippedDirectoriesAtMaxDepth: 0 };
+    return { sources: files.map((file) => ({ file })), truncated: false, skippedDirectoriesAtMaxDepth: 0, unreadableFiles: [] as UnreadableDirectoryFile[], unreadableDirectories: 0 };
   }
 
   const sources: IngestSource[] = [];
+  const unreadableFiles: UnreadableDirectoryFile[] = [];
   let truncated = false;
   let skippedDirectoriesAtMaxDepth = 0;
+  let unreadableDirectories = 0;
 
   for (const handle of fileHandles) {
     signal.throwIfAborted();
     try {
       sources.push({ file: await handle.getFile(), handle });
-    } catch {
-      // Handle went stale (moved/denied) — skip it, keep the rest of the batch.
+    } catch (error) {
+      if (signal.aborted) throw error;
+      // Handle went stale (moved/denied) — record it and keep the rest of the batch.
+      unreadableFiles.push({ name: handle.name, path: handle.name, error });
     }
   }
 
@@ -4724,6 +4767,8 @@ async function resolveDropSources(
       });
       const { entries } = scan;
       skippedDirectoriesAtMaxDepth += scan.skippedDirectoriesAtMaxDepth;
+      unreadableDirectories += scan.unreadableDirectories;
+      unreadableFiles.push(...scan.unreadableFiles);
       scanned += entries.length;
       truncated = truncated || folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES);
       for (const entry of entries) {
@@ -4732,7 +4777,7 @@ async function resolveDropSources(
     }
   }
 
-  return { sources, truncated, skippedDirectoriesAtMaxDepth };
+  return { sources, truncated, skippedDirectoriesAtMaxDepth, unreadableFiles, unreadableDirectories };
 }
 
 // ── 5. Summary Primitive ──────────────────────────────────────────────────────
