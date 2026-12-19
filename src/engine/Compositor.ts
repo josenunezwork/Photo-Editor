@@ -7917,10 +7917,10 @@ export class Compositor {
     this.ops.markLayerStale(layerId);
     this.layerStyles?.invalidateLayer(layerId);
     this.contentGeneration += 1;
-    if (kind === 'layer') {
+    if (kind === 'layer' && this.displayPyramid && this.resources) {
       const layerTex = this.resources.getTexture(layerId);
       if (layerTex) {
-        this.displayPyramid?.noteDirtyRegion(layerTex, rect, layerTex.width, layerTex.height, this.contentGeneration);
+        this.displayPyramid.noteDirtyRegion(layerTex, rect, layerTex.width, layerTex.height, this.contentGeneration);
       }
     }
 
