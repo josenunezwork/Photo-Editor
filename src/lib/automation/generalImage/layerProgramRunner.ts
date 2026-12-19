@@ -1892,8 +1892,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           // The zone itself also permits its shadow-follow allowance; a footprint narrowed after the draft stays as narrowed.
           ? paidScope.alpha === paidZone.zone ? removalZoneReach(paidZone) : paidScope.alpha
           : paidZone.zone;
+        // A lettering box zone is written as the zone: the mark's edge fit would cut it back to the letters' coverage.
+        const { edge: _markEdge, ...zoneMatte } = matte;
         matte = {
-          ...matte,
+          ...(paidZone.box ? zoneMatte : matte),
           roi: zoneRoi,
           alpha: zoneAlpha,
           band: computeRing(zoneAlpha, zoneRoi.width, zoneRoi.height, DEFAULT_MATTE_BAND_PX),
@@ -1938,7 +1940,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         ...(preserveCoverage ? { preserveCoverage: true as const } : {}),
       };
       // A paid zone is its own positive extent; the target's grounding box must not cut it (paidZoneWriteScope).
-      const scope = paidZone ? paidZoneWriteScope(layer, sectionAtlas, [writePermission, permission])
+      const scope = paidZone ? paidZoneWriteScope(layer, sectionAtlas, [writePermission, permission], paidZone.box ? 'box' : 'paste-back')
         : paidScope ? paidMarkWriteScope(program, layer, sectionAtlas, [writePermission, permission])
         : extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget);
       const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
@@ -1987,8 +1989,13 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const limited = productLimit ? limitWriteAlpha(asked, productLimit) : asked;
         const request = limitWriteAlpha(permittedMatte.alpha, structuralConstraint
           ? excludeProtectedStructuralLines(limited, permittedMatte.roi, current, structuralConstraint) : limited);
+        // A lettering box asks for its whole lettering (`PaidRemovalZone.core`, inside the zone): letters its strokes
+        // missed are still the request's, and an answer not asked to remove them leaves them. The crop is the same box.
+        const lettering = paidZone.box && paidZone.core.length === request.length
+          && JSON.stringify(paidZone.roi) === JSON.stringify(permittedMatte.roi)
+          ? request.map((value, i) => paidZone.core[i] && permittedMatte.alpha[i] ? 255 : value) : request;
         // Nor may the follow allowance, which is for the reply's lifted shadow alone.
-        registerPaidRequestMask(layer.source, paidZone.follow ? request.map((value, i) => paidZone.follow![i] ? 0 : value) : request);
+        registerPaidRequestMask(layer.source, paidZone.follow ? lettering.map((value, i) => paidZone.follow![i] ? 0 : value) : lettering);
       }
       const assetScopeNarrowed = Boolean(assetPatch && clampedEffectiveAlpha
         && clampedEffectiveAlpha.some((value, i) => value !== permittedMatte.alpha[i]));

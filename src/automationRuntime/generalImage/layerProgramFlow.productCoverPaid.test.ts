@@ -278,7 +278,7 @@ describe('large lettering over a product takes the paid regional edit when the l
     }
   });
 
-  it('a target the grounding has not confirmed gets no paid call; the strokes retry runs, and its confirmed target can', async () => {
+  it('a target the grounding has not confirmed gets no paid call; the strokes retry runs, and main\'s clean-plate judgement of it stands', async () => {
     const scene = bandScene(makeScene(COLOURS.red!, 12, 212, false), BAND);
     const run = await runTextRemoval(scene, { confirmed: false });
     const cover = run.trace.filter(event => event.route === 'product-cover');
@@ -286,9 +286,10 @@ describe('large lettering over a product takes the paid regional edit when the l
     expect(cover[0]).toEqual(expect.objectContaining({ admitted: false, gate: 'target' }));
     const retry = run.attempts.indexOf(`remove-text ${OVERLAY_STROKES_RUNG} applied`);
     expect(retry).toBeGreaterThanOrEqual(0);
-    // The retry's own overlay-strokes target is grounded; the letters it leaves take the leftover entry: one call, after it.
-    expect(run.paid).toHaveLength(1);
-    expect(run.attempts.indexOf('remove-text source:generative applied')).toBeGreaterThan(retry);
+    // The retry leaves some of the strokes by measure, but main's clean-plate pass weighed its draft and found no paid
+    // call needed: that judgement stands, so the leftover entry sends nothing either.
+    expect(run.trace.filter(event => event.route === 'product-cover' && event.admitted)).toEqual([]);
+    expect(run.paid).toHaveLength(0);
   });
 
   it('an edit dispatched but never sent costs nothing: the strokes retry still runs', async () => {

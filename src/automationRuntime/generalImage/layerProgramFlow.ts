@@ -17,6 +17,7 @@ import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneMode
 import { PAID_REMOVAL_FALLBACK_TARGET, paidRemovalBrief, paidRemovalBriefFields, plainPartLabel } from '@/lib/automation/generalImage/paidRemovalBrief';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import {
+  boxAnswerArea,
   buildRemovalZone,
   completePaidMarkFootprint,
   PAID_MARK_MAX_PROTECTED_CLIP_RATIO,
@@ -1386,6 +1387,15 @@ export const PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK = 0.02;
  */
 export const PRODUCT_COVER_EDIT_GHOST_CONTRAST = 0.35;
 /**
+ * Ink whose colour cast (against the surface's) is at least this share of its whole distance from the surface is coloured
+ * ink: a stroke pixel of it is lettering only while the answer keeps `PRODUCT_COVER_EDIT_GHOST_CONTRAST` of that cast.
+ */
+export const PRODUCT_COVER_EDIT_INK_CAST_SHARE = 0.25;
+/** The least colour distance (sRGB levels) from the ink's mean within which a pixel between letters is ink. */
+const LETTERING_INK_MIN_TOLERANCE = 12;
+/** The least colour cast (sRGB levels, the ink's mean less its grey) for which a pixel between letters is ink by cast. */
+const LETTERING_INK_MIN_CAST = 24;
+/**
  * Product detail outside the lettering: a photo edge at least this strong (sRGB levels to a right or lower neighbour)
  * that the paid draft must keep. Fine surface grain stays under it.
  */
@@ -1408,19 +1418,120 @@ export const PRODUCT_COVER_EDIT_COPY = Object.freeze({
 });
 
 /**
+ * The overlay strokes that are the layer's own lettering, on the `roi` grid: the stroke core and stroke mask (edges and
+ * soft shadow) within a stroke's width (and 2 px) of `lettering` (the grounded lettering, `roi` grid), so a product mark
+ * of the ink's colour elsewhere in the box (`extractOverlayStrokes` takes the box's most common far-from-surface colour)
+ * is not the request's lettering. Ink-coloured pixels (within the spread of that core's own colours) between the
+ * lettering's ends on the same row are lettering too: the strokes can miss letters where they cross product edges (live
+ * 2026-12-19: two letters of a word over a door's edge), and those are the answer's to remove. So are pixels there with
+ * the ink's colour cast (each pixel less its grey) when the ink is coloured: a translucent caption over a dark opening
+ * keeps its cast but not its level (live 2026-12-19: three letters over an open door, missed by the strokes and left by
+ * the local fill).
+ */
+export function letteringStrokes(
+  strokes: Extract<ReturnType<typeof extractOverlayStrokes>, { status: 'found' }>, photo: Raster, roi: PixelRect, lettering: Uint8Array,
+): Readonly<{ core: Uint8Array; mask: Uint8Array }> {
+  const { width } = photo;
+  const reach = dilateSquare(lettering, roi.width, roi.height, 2 + Math.ceil(2 * strokes.strokeDepthPx));
+  const core = new Uint8Array(roi.width * roi.height), mask = new Uint8Array(roi.width * roi.height);
+  const ink = [0, 0, 0];
+  let inkPixels = 0;
+  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+    const at = y * roi.width + x, i = (y + roi.y) * width + x + roi.x;
+    if (!reach[at]) continue;
+    core[at] = strokes.core[i]!;
+    mask[at] = strokes.mask[i]!;
+    if (!core[at]) continue;
+    inkPixels++;
+    for (let c = 0; c < 3; c++) ink[c]! += photo.data[i * 4 + c]!;
+  }
+  if (!inkPixels) return { core, mask };
+  for (let c = 0; c < 3; c++) ink[c]! /= inkPixels;
+  const inkGap = (i: number) => Math.hypot(photo.data[i * 4]! - ink[0]!, photo.data[i * 4 + 1]! - ink[1]!, photo.data[i * 4 + 2]! - ink[2]!);
+  const spread: number[] = [];
+  core.forEach((value, at) => { if (value) spread.push(inkGap((Math.floor(at / roi.width) + roi.y) * width + at % roi.width + roi.x)); });
+  spread.sort((a, b) => a - b);
+  const tolerance = Math.max(LETTERING_INK_MIN_TOLERANCE, spread[Math.floor(0.9 * (spread.length - 1))]!);
+  const inkGrey = (ink[0]! + ink[1]! + ink[2]!) / 3;
+  const inkCast = ink.map(value => value - inkGrey);
+  const castGap = (i: number) => {
+    const grey = (photo.data[i * 4]! + photo.data[i * 4 + 1]! + photo.data[i * 4 + 2]!) / 3;
+    return Math.hypot(...[0, 1, 2].map(c => photo.data[i * 4 + c]! - grey - inkCast[c]!));
+  };
+  const casts: number[] = [];
+  core.forEach((value, at) => { if (value) casts.push(castGap((Math.floor(at / roi.width) + roi.y) * width + at % roi.width + roi.x)); });
+  casts.sort((a, b) => a - b);
+  const castTolerance = Math.hypot(...inkCast) >= LETTERING_INK_MIN_CAST
+    ? Math.max(LETTERING_INK_MIN_TOLERANCE, casts[Math.floor(0.9 * (casts.length - 1))]!) : -1;
+  for (let y = 0; y < roi.height; y++) {
+    let first = -1, last = -1;
+    for (let x = 0; x < roi.width; x++) if (lettering[y * roi.width + x]) { if (first < 0) first = x; last = x; }
+    for (let x = first; first >= 0 && x <= last; x++) {
+      const at = y * roi.width + x, i = (y + roi.y) * width + x + roi.x;
+      if (!core[at] && (inkGap(i) <= tolerance || castGap(i) <= castTolerance)) core[at] = mask[at] = 255;
+    }
+  }
+  return { core, mask };
+}
+
+/** The least mean lift (sRGB levels) an answer gives a shifted copy of the letters for that copy to be their drop shadow. */
+const LETTERING_SHADOW_MIN_LIFT = 8;
+
+/**
+ * The lettering's drop shadow that `answer` lifted, on the `roi` grid: `core` (the letters' own stroke core, `roi` grid)
+ * shifted by the offset (up to `reach` px each way) at which the answer brightens the photo most on average outside the
+ * letters, grown by `blur` px. Empty when no offset lifts at least `LETTERING_SHADOW_MIN_LIFT`. Only a letter-shaped
+ * region at one offset from the letters qualifies, so product detail elsewhere is not taken for shadow.
+ */
+export function letteringDropShadow(
+  photo: Raster, answer: Raster, roi: PixelRect, core: Uint8Array, reach: number, blur: number,
+): Uint8Array {
+  const { width } = photo;
+  const lift = new Float32Array(roi.width * roi.height);
+  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+    const i = ((y + roi.y) * width + x + roi.x) * 4;
+    lift[y * roi.width + x] = (answer.data[i]! + answer.data[i + 1]! + answer.data[i + 2]! - photo.data[i]! - photo.data[i + 1]! - photo.data[i + 2]!) / 3;
+  }
+  const letters: number[] = [];
+  core.forEach((value, at) => { if (value && at % 3 === 0) letters.push(at); });
+  let best = 0, bestDx = 0, bestDy = 0;
+  for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
+    if (!dx && !dy) continue;
+    let sum = 0, count = 0;
+    for (const at of letters) {
+      const x = at % roi.width + dx, y = Math.floor(at / roi.width) + dy;
+      if (x < 0 || y < 0 || x >= roi.width || y >= roi.height || core[y * roi.width + x]) continue;
+      sum += lift[y * roi.width + x]!;
+      count++;
+    }
+    if (count && sum / count > best) { best = sum / count; bestDx = dx; bestDy = dy; }
+  }
+  const shadow = new Uint8Array(roi.width * roi.height);
+  if (best < LETTERING_SHADOW_MIN_LIFT) return shadow;
+  core.forEach((value, at) => {
+    if (!value) return;
+    const x = at % roi.width + bestDx, y = Math.floor(at / roi.width) + bestDy;
+    if (x >= 0 && y >= 0 && x < roi.width && y < roi.height) shadow[y * roi.width + x] = 1;
+  });
+  return dilateSquare(shadow, roi.width, roi.height, blur);
+}
+
+/**
  * The overlay lettering inside `roi` of `photo` that `answer` still shows: `ink` stroke core pixels that stand out from
  * the surface around them in the photo, `kept` of them still lettering in the answer. Null when no overlay strokes are
  * found (`extractOverlayStrokes`). A core pixel is gone only when the answer brought it near the surface around it (the
  * answer's own pixels outside the stroke mask, averaged over a few stroke widths: the photo's are not used, since ink the
  * mask missed tints them) or far from the ink (detail the lettering hid, such as a dark number under red letters). A pale
- * ghost, still on the ink's side of that surface, counts as lettering. Judges a paid answer (`productCoverPaidRefusal`)
- * and, with the local draft as the answer, whether the device left lettering (the leftover entry to the paid edit).
+ * ghost, still on the ink's side of that surface, counts as lettering. Only the strokes of `lettering` (the grounded
+ * lettering, `roi` grid) are read (`letteringStrokes`). Judges a paid answer (`productCoverPaidRefusal`) and, with the
+ * local draft as the answer, whether the device left lettering (the leftover entry to the paid edit).
  */
 export function measureLetteringLeft(
-  photo: Raster, answer: Raster, roi: PixelRect, strokes = extractOverlayStrokes(photo, roi),
+  photo: Raster, answer: Raster, roi: PixelRect, lettering: Uint8Array, strokes = extractOverlayStrokes(photo, roi),
 ): Readonly<{ ink: number; kept: number }> | null {
   if (strokes.status !== 'found') return null;
   const { width } = photo;
+  const own = letteringStrokes(strokes, photo, roi, lettering);
   const radius = Math.max(4, Math.ceil(3 * strokes.strokeDepthPx));
   const rw = roi.width + 1, sums = new Float64Array(rw * (roi.height + 1) * 4);
   for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
@@ -1434,23 +1545,34 @@ export function measureLetteringLeft(
   let ink = 0, kept = 0;
   for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
     const i = (y + roi.y) * width + x + roi.x;
-    if (!strokes.core[i]) continue;
+    if (!own.core[y * roi.width + x]) continue;
     const x0 = Math.max(0, x - radius), y0 = Math.max(0, y - radius);
     const x1 = Math.min(roi.width, x + radius + 1), y1 = Math.min(roi.height, y + radius + 1);
     const box = (c: number) => sums[(y1 * rw + x1) * 4 + c]! - sums[(y0 * rw + x1) * 4 + c]!
       - sums[(y1 * rw + x0) * 4 + c]! + sums[(y0 * rw + x0) * 4 + c]!;
     const count = box(3);
     if (count < 1) continue;
-    let inkDistance = 0, answerDistance = 0, fromInk = 0;
+    let inkDistance = 0, answerDistance = 0, fromInk = 0, inkChroma = 0, answerChroma = 0;
+    const grey = (raster: Raster) => (raster.data[i * 4]! + raster.data[i * 4 + 1]! + raster.data[i * 4 + 2]!) / 3;
+    const surfaceGrey = (box(0) + box(1) + box(2)) / (3 * count), photoGrey = grey(photo), answerGrey = grey(answer);
     for (let c = 0; c < 3; c++) {
       const surface = box(c) / count, before = photo.data[i * 4 + c]!, after = answer.data[i * 4 + c]!;
       inkDistance += (before - surface) ** 2;
       answerDistance += (after - surface) ** 2;
       fromInk += (after - before) ** 2;
+      // The colour cast (each pixel less its grey) of the ink and of the answer, both against the surface's cast.
+      const inkCast = before - photoGrey - (surface - surfaceGrey);
+      inkChroma += inkCast ** 2;
+      answerChroma += (after - answerGrey - (surface - surfaceGrey)) * inkCast;
     }
     if (inkDistance < PRODUCT_COVER_EDIT_DETAIL_EDGE ** 2) continue;
     ink++;
-    if (answerDistance > PRODUCT_COVER_EDIT_GHOST_CONTRAST ** 2 * inkDistance
+    // Coloured ink (red letters) is told from the neutral product it hid by its colour cast as well: by level alone a
+    // grey panel, a lock or a door edge under the letters sits as close to dull red ink as to the surface's average
+    // (live 2026-12-19: a clean answer read 8% kept). Uncoloured ink keeps the level test alone.
+    const castLeft = inkChroma < PRODUCT_COVER_EDIT_INK_CAST_SHARE ** 2 * inkDistance
+      || answerChroma > PRODUCT_COVER_EDIT_GHOST_CONTRAST * inkChroma;
+    if (castLeft && answerDistance > PRODUCT_COVER_EDIT_GHOST_CONTRAST ** 2 * inkDistance
       && fromInk < (1 - PRODUCT_COVER_EDIT_GHOST_CONTRAST) ** 2 * inkDistance) kept++;
   }
   return { ink, kept };
@@ -1664,7 +1786,7 @@ function resolveVerificationMattes(
       // A paid removal zone is checked as the runner writes it: the zone, minus every independent exclusion.
       const zone = layer.kind === 'patch' ? paidRemovalZone(layer.source) : undefined;
       const scope = zone
-        ? paidZoneWriteScope(layer, atlas, [writePermissionMask, userPermissionMask])
+        ? paidZoneWriteScope(layer, atlas, [writePermissionMask, userPermissionMask], zone.box ? 'box' : 'paste-back')
         : paidMarkWriteScope(program, layer, atlas, [writePermissionMask, userPermissionMask]);
       const allowed = scope('working', paidScope.roi);
       // Of the shadow-follow allowance only the pixels this draft really followed count as edited: with the whole
@@ -3444,6 +3566,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const areaCappedRemovalLayers = new Set<string>();
   /** Layers the clean-plate admission vetoed (unresolved clipping, protected clipping): no witness fallback takes them. */
   const cleanPlateVetoedLayers = new Set<string>();
+  /**
+   * Layers the clean-plate pass weighed and found needed no paid call (its trigger passed the draft, or a checked local
+   * alternative removes the mark). Only the product-cover leftover entry reads it: that judgement stands there.
+   */
+  const cleanPlateDeclinedLayers = new Set<string>();
   const removalEvidence = async (
     layer: Layer, local: LayerProgram, execution: LayerProgramExecutionResult,
   ): Promise<RemovalEvidence | null> => {
@@ -3484,7 +3611,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       matte: triggerMatte,
       core,
     })).escalate;
-    if (!needsPaid(fullIncumbent)) return null;
+    if (!needsPaid(fullIncumbent)) {
+      cleanPlateDeclinedLayers.add(layer.id);
+      return null;
+    }
     // A visual rank can prefer a worse removal. A checked local alternative is evidence
     // that the task already has a local solution, even when it did not win the rank.
     let incumbentDefects: ReturnType<typeof measureRemovalDraftDefects> | undefined;
@@ -3495,7 +3625,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       incumbentDefects ??= measureWitness({ before: workingSource, draft: fullIncumbent, matte: triggerMatte, core });
       return !interiorBlotchDominates(
         measureWitness({ before: workingSource, draft: raster, matte: triggerMatte, core }), incumbentDefects);
-    })) return null;
+    })) {
+      cleanPlateDeclinedLayers.add(layer.id);
+      return null;
+    }
     if (!(await input.checkPaidPatchPeople?.())) return null;
     if (!isLive()) return null;
     if (!grounded.reliable) return null;
@@ -4141,20 +4274,28 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     // (`measureLetteringLeft`, read on the photo) do not.
     const { roi } = evidence;
     const strokes = extractOverlayStrokes(workingSource, roi);
-    const left = measureLetteringLeft(workingSource, paid, roi, strokes);
+    const left = measureLetteringLeft(workingSource, paid, roi, evidence.core, strokes);
     if (left && left.ink && left.kept > PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK * left.ink) {
       return `${PRODUCT_COVER_EDIT_COPY.leftover} (${left.kept} of ${left.ink} lettering pixels still visible)`;
     }
     // Product detail beside the lettering. Main's detail-retention veto weighs structure a local draft recovered, and
     // from the guard entry the local draft is the photo itself, so it can never fire; this holds the photo's own strong edges outside the
     // lettering to the answer, per tile, so a logo or door number partly in the box cannot be erased under cover of the
-    // rest of the zone. The lettering is the stroke core grown by half a stroke and 2 px (the stroke mask, with its
-    // shadow and dilation, swallows small detail beside the letters), else the layer's core grown 2 px. An edge redrawn a
-    // pixel away counts as kept.
-    const lettering = strokes.status === 'found'
-      ? Uint8Array.from({ length: roi.width * roi.height }, (_, i) => strokes.core[(Math.floor(i / roi.width) + roi.y) * width + i % roi.width + roi.x]!)
-      : Uint8Array.from(evidence.core);
-    const near = dilateSquare(lettering, roi.width, roi.height, 2 + (strokes.status === 'found' ? Math.ceil(strokes.strokeDepthPx) : 0));
+    // rest of the zone. The lettering is the layer's own strokes (`letteringStrokes`): the stroke core grown by half a
+    // stroke and 2 px, and the stroke mask grown 2 px. The mask holds the letters' soft shadow, which a clean answer over
+    // the whole box takes away and which is not product (live 2026-12-19: one tile lost 50% of its edges, all of them a
+    // letter's drop shadow). Without strokes it is the layer's core grown 2 px. An edge redrawn a pixel away counts as kept.
+    let near: Uint8Array;
+    if (strokes.status === 'found') {
+      const own = letteringStrokes(strokes, workingSource, roi, evidence.core);
+      near = dilateSquare(own.core, roi.width, roi.height, 2 + Math.ceil(strokes.strokeDepthPx));
+      // The letters' drop shadow, where the answer lifted it: the photo's edges there are the shadow's (a product edge
+      // reads stronger with a shadow darkening one side of it), and a clean answer takes them back to the product's own
+      // (live 2026-12-19: a base edge read 52 levels under the shadow and 21 in a clean answer).
+      const depth = Math.ceil(strokes.strokeDepthPx);
+      letteringDropShadow(workingSource, paid, roi, own.core, 2 + 3 * depth, 2 + depth)
+        .forEach((value, index) => { if (value) near[index] = 255; });
+    } else near = dilateSquare(evidence.core, roi.width, roi.height, 2);
     const edgeAt = (raster: Raster, x: number, y: number) => {
       if (x < 0 || y < 0 || x + 1 >= width || y + 1 >= height) return 0;
       const at = (y * width + x) * 4;
@@ -4174,7 +4315,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) after = Math.max(after, edgeAt(paid, gx + dx, gy + dy));
       const at = Math.floor(y / tile) * columns + Math.floor(x / tile);
       total[at]! += before;
-      lost[at]! += Math.max(0, before - after);
+      // Erased, not softened: the carrier's resampling leaves a fine line weaker but present (live 2026-12-19: a door's
+      // 1 px edge, 134 levels in the photo, 55 in a clean answer); an erased edge falls below the level it needed to count.
+      if (after < PRODUCT_COVER_EDIT_DETAIL_EDGE) lost[at]! += before;
       strong[at]!++;
     }
     // A tile with too few strong pixels to judge alone (`PRODUCT_COVER_EDIT_DETAIL_MIN_EDGES`: a thin number or a
@@ -4203,8 +4346,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   /**
    * Whether a lettering layer's local draft left lettering on the product (the leftover entry to
    * `dispatchProductCoverEdit`): its grounded lettering lies mostly (`PRODUCT_COVER_LEFTOVER_MIN_ON_PRODUCT`) on the
-   * reliable product, and either the pass-1 witness flagged the draft (`flagged`) or more than
-   * `PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK` of the overlay's stroke core still shows in it (`measureLetteringLeft`).
+   * reliable product, and more than `PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK` of its own strokes' core still shows in the
+   * removal alone (`measureLetteringLeft` on `removalAloneOf`: a later layer's writes are not the removal's). The pass-1
+   * witness (`flagged`) decides only when no overlay strokes are found: a ring or seam of a fill that took every letter
+   * is not lettering left.
    */
   const letteringLeftOnProduct = (
     active: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>, draft: LayerProgramExecutionResult, flagged: boolean,
@@ -4231,10 +4376,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       if (product[index]! >= 128) onProduct++;
     });
     if (!pixels || onProduct < PRODUCT_COVER_LEFTOVER_MIN_ON_PRODUCT * pixels) return false;
-    if (flagged) return true;
     const section = active.pre.some(item => item.id === layer.id) ? 'pre' : 'post';
-    const left = measureLetteringLeft(workingSource, section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster, roi);
-    return left !== null && left.ink > 0 && left.kept > PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK * left.ink;
+    const alone = removalAloneOf(active, draft, [layer.id], section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster);
+    const left = measureLetteringLeft(workingSource, alone, roi, lettering);
+    if (left === null) return flagged;
+    return left.ink > 0 && left.kept > PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK * left.ink;
   };
   /**
    * The paid regional edit for lettering over a product the device cannot remove cleanly (owner 2026-12-19: the
@@ -4284,7 +4430,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const overlap = resolvedMatteWriteAlpha(written, atlas.workingSize, roi);
       if (!overlap || overlap.some(Boolean)) return trace('matte', 'The layer depends on an earlier pixel edit.');
     }
-    let admitted = paidMarkWriteScope(active, layer, atlas, [input.writePermissionMask, userPermissionMask])('working', roi);
+    // Two areas. The mask sent (`admitted`) is the layer's mark scope, as main sends. The area the answer is written
+    // over (`written`) is the whole box minus every independent exclusion (`paidZoneWriteScope`, as the runner writes a
+    // paid zone): written only through the letters, a clean answer left the caption's soft shadow and the stroke core's
+    // gaps around the filled letters as letter-shaped ghosts (live 2026-12-19). The carrier composition takes only the
+    // box pixels the answer really changed, so the photo stays wherever the answer kept it.
+    const permissions = [input.writePermissionMask, userPermissionMask];
+    let written = paidZoneWriteScope(layer, atlas, permissions, 'box')('working', roi);
+    let admitted = limitWriteAlpha(paidMarkWriteScope(active, layer, atlas, permissions)('working', roi), written);
     const people = input.resolvePersonMask?.() ?? personMask;
     if (people) {
       if (people.length !== atlas.workingSize.width * atlas.workingSize.height) return trace('people', 'The people mask does not match the photo.');
@@ -4292,6 +4445,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const markCore = resolveGroundedMark(layer.where, atlas, 'working', roi);
       if (markCore?.some((value, index) => value && excluded[index])) return trace('people', 'The mark overlaps a person.');
       admitted = admitted.map((value, index) => excluded[index] ? 0 : value);
+      written = written.map((value, index) => excluded[index] ? 0 : value);
     }
     if (!admitted.some(Boolean)) return trace('matte', 'No permitted pixels remain in the layer matte.');
     if (!(await input.checkPaidPatchPeople?.())) return trace('people', 'People in the photo were not checked.');
@@ -4315,6 +4469,23 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       resolveGroundedMark(other.where, atlas, 'working', roi)?.forEach((value, index) => { if (value && !lettering[index]) protect[index] = 255; });
     }
     admitted = admitted.map((value, index) => protect[index] ? 0 : value);
+    written = written.map((value, index) => protect[index] ? 0 : value);
+    // Only the box pixels the answer changed are written (`boxAnswerWriteArea`): the photo stays exact elsewhere.
+    admitted = limitWriteAlpha(admitted, written);
+    // `letters`, the core the carrier always takes: the lettering with its own strokes' edges and soft shadow
+    // (`letteringStrokes`), grown 2 px, inside the mask sent. Left in the carrier's soft zone, a letter's thin outline
+    // averages out as quiet surface and stays the photo's: a faint line where the letter was (live 2026-12-19). The
+    // checks read the lettering itself (`core`): a grown outline cuts through product edges and reads as retained.
+    const strokes = extractOverlayStrokes(workingSource, roi);
+    const letters = Uint8Array.from(lettering);
+    if (strokes.status === 'found') {
+      const own = letteringStrokes(strokes, workingSource, roi, lettering);
+      dilateSquare(own.core.map((value, index) => value || own.mask[index]!), roi.width, roi.height, 2)
+        .forEach((value, index) => { if (value) letters[index] = 255; });
+    }
+    // The mask sent covers those letters too, inside the box's write area: letters the strokes missed are still the
+    // request's lettering, and an answer not asked to remove them leaves them (the crop sent is the same box).
+    admitted = admitted.map((value, index) => letters[index] && written[index] ? 255 : value);
     const core = limitWriteAlpha(lettering, admitted);
     if (!core.some(Boolean)) return trace('matte', 'No permitted lettering pixels remain.');
     if (input.allowPaidRemoval?.({ layerId, roi, core, alpha: admitted, canOverride: false }) === false) {
@@ -4341,8 +4512,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const x1 = Math.min(box.x + box.width, roi.x + roi.width), y1 = Math.min(box.y + box.height, roi.y + roi.height);
       return x1 - x0 >= 4 && y1 - y0 >= 4 ? [{ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }] : [];
     });
-    registerPaidRemovalZone(source, Object.freeze({ roi, frameSize: atlas.workingSize, core, zone: admitted,
-      protect, bounds: roi, haloPx: 0 }));
+    // `box`: the runner writes the answer over the zone without the lettering's own fence, and sends the mask its
+    // request scope gives (the lettering), as for every paid zone.
+    registerPaidRemovalZone(source, Object.freeze({ roi, frameSize: atlas.workingSize, core: limitWriteAlpha(letters, admitted), zone: written,
+      protect, bounds: roi, haloPx: 0, box: true }));
     productCoverSourceLayer.set(source, layerId);
     admittedPaidSource = source;
     // Booked before the call as main books it; `restorePaidIncumbent` releases both when the request never goes out.
@@ -4356,7 +4529,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     // From the leftover entry the local draft is what the answer must beat, and what a rejected answer resumes.
     const incumbent = !localDraft ? workingSource : section === 'pre' ? localDraft.preReframeRaster ?? localDraft.raster : localDraft.raster;
     pendingPaidRepair = { layer, section, roi, before: workingSource, landmarks, incumbent, core,
-      matte: { roi, alpha: admitted, reliable: true, band: computeRing(admitted, roi.width, roi.height, DEFAULT_MATTE_BAND_PX) },
+      matte: { roi, alpha: written, reliable: true, band: computeRing(written, roi.width, roi.height, DEFAULT_MATTE_BAND_PX) },
       localProgram: program, localExecution: localDraft ?? asWas, source, regionalRoute: route, instruction: brief };
     repairAttemptId = attempt.attemptId;
     program = repaired;
@@ -5647,9 +5820,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const paidPatch = precedesAsset
             ? execution.retainedPatches.find(item => item.layerId === evidence.layer.id)?.patch
             : undefined;
+          // The product-cover edit is judged as its own layer's write on the photo: the draft also carries other layers'
+          // accepted writes (a corner logo removed by its own layer), which are not the answer's and read as writes
+          // outside its matte (live 2026-12-19). No earlier layer writes in the box (`dispatchProductCoverEdit`).
+          const coverWrite = evidence.regionalRoute === 'product-cover'
+            ? execution.retainedPatches.find(item => item.layerId === evidence.layer.id) : undefined;
           const paid = paidPatch && paidPatch.width === roi.width && paidPatch.height === roi.height
             ? pasteRoiIntoFull(workingSource, paidPatch, roi)
-            : candidate;
+            : coverWrite && coverWrite.patch.width === roi.width && coverWrite.patch.height === roi.height
+              && coverWrite.alpha.length === roi.width * roi.height
+              ? compositePaidPatchOverLocal(workingSource, coverWrite.patch, roi, coverWrite.alpha)
+              : candidate;
           const keepLocal = !!evidence.memberLayerIds || !!evidence.protectedClippedPixels;
           const retainedPaid = execution.retainedPatches.find(patch => patch.layerId === evidence.layer.id);
           const composite = keepLocal && retainedPaid
@@ -5729,8 +5910,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           // goes with it, so paidPatchWins does not measure it again; any other read (another matte or core) stays out.
           // The shadow the paid draft followed past its zone is part of the removal: left out of the matte, the compare
           // reads it as a write outside and hands a clean paid draft to the local one.
-          const followedAlpha = withFollowedShadow(evidence.matte.alpha, paidRemovalZone(evidence.source), retainedPaid?.alpha);
-          const comparedMatte = followedAlpha === evidence.matte.alpha ? evidence.matte : { ...evidence.matte, alpha: followedAlpha };
+          // A lettering box answer is compared on the area it was written over (`boxAnswerArea`), not the whole box:
+          // outside that area it is the photo, and read as matte the box's unchanged product edges lose the exterior
+          // support that explains their continuation under the letters (live 2026-12-19: 82 'invented' edges, all door
+          // frames the letters had hidden).
+          const writtenArea = evidence.regionalRoute === 'product-cover' ? boxAnswerArea(evidence.source) : undefined;
+          const answerMatte = writtenArea && writtenArea.length === evidence.matte.alpha.length && writtenArea.some(Boolean)
+            ? { ...evidence.matte, alpha: writtenArea, band: computeRing(writtenArea, roi.width, roi.height, DEFAULT_MATTE_BAND_PX) }
+            : evidence.matte;
+          const followedAlpha = withFollowedShadow(answerMatte.alpha, paidRemovalZone(evidence.source), retainedPaid?.alpha);
+          const comparedMatte = followedAlpha === answerMatte.alpha ? answerMatte : { ...answerMatte, alpha: followedAlpha };
           const showdownRead = (draft: Raster) => witnessMemo.peek({ before: evidence.before, draft, matte: comparedMatte, core: evidence.core });
           const escapedScope = evidence.surgicalScope && !boundedRepairDelta(evidence.localExecution.raster,
             execution.raster, surgicalScopeAt(evidence.surgicalScope, evidence.localExecution.raster));
@@ -6654,8 +6843,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           continue;
         }
         // Leftover entry to the product-cover edit: lettering over the product that the local draft left visible by measure
-        // (the pass-1 witness flags it, or `measureLetteringLeft` finds its strokes still there) and that no pass-1 route
-        // above paid for takes the one paid call now, unless a checked local alternative removes it ('runner'). Otherwise
+        // (`measureLetteringLeft` finds its own strokes still there; the pass-1 witness only where no strokes are found) and
+        // that no pass-1 route above paid for takes the one paid call now, unless a checked local alternative removes it
+        // ('runner') or the clean-plate pass vetoed, area-capped or declined the layer (main's judgement stands). Otherwise
         // it waits on a critic finding and a planner turn, which live kept trying local drafts until the run ended with
         // nothing spent and the letters still showing. Every dispatch gate applies; a spent layer is refused there.
         if (!candidateWasPaid && !pendingPaidRepair && !evaluatingRepair && !resumedLocal && !measured.fastFailed
@@ -6665,6 +6855,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             if (route === 'runner') continue;
             const layer = [...activeProgram.pre, ...activeProgram.post].find(item => item.id === layerId);
             if (layer?.kind !== 'patch' || !lineageRemovesLettering(activeProgram, layerId)
+              || areaCappedRemovalLayers.has(layerId) || cleanPlateVetoedLayers.has(layerId) || cleanPlateDeclinedLayers.has(layerId)
               || [...repairLayerLineage(activeProgram, layerId)].some(id => productCoverEditDropped.has(id))
               || !letteringLeftOnProduct(activeProgram, layer, execution, witness?.escalate === true)) continue;
             coverDispatched = await dispatchProductCoverEdit(activeProgram, layer, productCoverTargetConfirmed(activeProgram, layerId), execution);

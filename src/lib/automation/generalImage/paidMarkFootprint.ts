@@ -252,6 +252,58 @@ export interface PaidRemovalZone {
   readonly relightPx?: number;
   /** Where a reply's lifted shadow may take the zone further (`removalFollowPlane`); absent when it may not grow. */
   readonly follow?: Uint8Array;
+  /**
+   * A lettering box (the product-cover edit): the reply is written over the whole zone, not inside the target's own
+   * fence (its stroke matte), so the caption's soft shadow and the core's gaps go with the letters. Every independent
+   * exclusion still holds (`paidZoneWriteScope` extent 'box'); the mask sent keeps the request scope.
+   */
+  readonly box?: true;
+}
+
+/**
+ * sRGB levels (largest channel) a lettering box answer (`PaidRemovalZone.box`) must move a pixel away from every photo
+ * pixel within 1 px of it before the pixel counts as changed. Resampling grain stays under it; a caption's soft drop
+ * shadow lifted back to the surface clears it.
+ */
+export const BOX_ANSWER_CHANGE_LEVELS = 8;
+/** How far (px) the changed area of a lettering box answer is grown before it is written, so its rim is the answer's. */
+export const BOX_ANSWER_FEATHER_PX = 3;
+
+/**
+ * The part of a lettering box answer that is written (`PaidRemovalZone.box`), on the crop grid: inside `zone`, the pixels
+ * the answer changed (no photo pixel within 1 px is within `BOX_ANSWER_CHANGE_LEVELS` of it), grown by
+ * `BOX_ANSWER_FEATHER_PX` and kept inside `zone`. The lettering and its shadow are changed; a product edge the answer
+ * redrew a pixel or two off (the carrier's resampling) is not, and stays the photo's: written, it reads as invented
+ * structure (live 2026-12-19). Such a redraw changes a band at most 2 px wide, so the area is opened by one pixel first.
+ */
+export function boxAnswerWriteArea(
+  photo: Readonly<{ width: number; height: number; data: Uint8Array }>, answer: Readonly<{ data: Uint8Array }>, zone: Uint8Array,
+): Uint8Array {
+  const { width, height, data } = photo;
+  const changed = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const at = y * width + x;
+    if (!zone[at]) continue;
+    let nearest = Infinity;
+    for (let dy = -1; dy <= 1 && nearest > BOX_ANSWER_CHANGE_LEVELS; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      const from = (ny * width + nx) * 4;
+      const gap = Math.max(...[0, 1, 2].map(c => Math.abs(answer.data[at * 4 + c]! - data[from + c]!)));
+      if (gap < nearest) nearest = gap;
+    }
+    if (nearest > BOX_ANSWER_CHANGE_LEVELS) changed[at] = 1;
+  }
+  // A change no 3x3 block holds whole is an edge the answer redrew a pixel or two off, not lettering or its shadow.
+  const solid = changed.map((value, at) => {
+    if (!value) return 0;
+    const x = at % width, y = (at - x) / width;
+    if (x < 1 || y < 1 || x + 1 >= width || y + 1 >= height) return 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!changed[at + dy * width + dx]) return 0;
+    return 1;
+  });
+  const grown = dilateSquare(solid, width, height, 1 + BOX_ANSWER_FEATHER_PX);
+  return grown.map((value, at) => value && zone[at] ? 255 : 0);
 }
 
 /** How far past the zone a lifted shadow may be followed, per 1024 px of the crop's long side. */
@@ -441,6 +493,18 @@ export function registerPaidRequestMask(source: Source, mask: Uint8Array): void 
 /** The mask this paid Source sends; undefined when it sends exactly what it may write. */
 export function paidRequestMask(source: Source): Uint8Array | undefined {
   return paidRequestMasks.get(source);
+}
+
+const boxAnswerAreas = new WeakMap<Source, Uint8Array>();
+
+/** Records the area a lettering box answer was written over (`boxAnswerWriteArea`, crop grid), for its comparison. */
+export function registerBoxAnswerArea(source: Source, area: Uint8Array): void {
+  boxAnswerAreas.set(source, area);
+}
+
+/** The area a lettering box answer for `source` was written over, once it was; the comparison reads it as the matte. */
+export function boxAnswerArea(source: Source): Uint8Array | undefined {
+  return boxAnswerAreas.get(source);
 }
 
 /** The zone a paid Source was admitted with; the flow passes it to Keep and to the carrier blend's soft zone. */

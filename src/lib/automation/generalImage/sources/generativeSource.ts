@@ -1,5 +1,7 @@
 import {
+  boxAnswerWriteArea,
   paidFollowAllowance,
+  registerBoxAnswerArea,
   paidMarkSourceScope,
   paidRemovalZone,
   paidRequestMask,
@@ -91,6 +93,14 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
       ring,
       ...(softZone ? { softZone } : {}),
     });
+    // A lettering box answer is written only where it changed the photo; elsewhere the photo stays exact.
+    if (removalZone?.box && softZone && reply.width === rgbCrop.width && reply.height === rgbCrop.height) {
+      const area = boxAnswerWriteArea(rgbCrop, reply, alpha);
+      registerBoxAnswerArea(source, area);
+      const data = rgbCrop.data.slice();
+      area.forEach((value, at) => { if (value) data.set(reply.data.subarray(at * 4, at * 4 + 4), at * 4); });
+      return { ...reply, data };
+    }
     if (!softZone || !follow) return reply;
     // The pixels the reply changed past its zone: the boundary lock drops them from the crop, and the compositor takes
     // them back only inside the allowance it granted.
