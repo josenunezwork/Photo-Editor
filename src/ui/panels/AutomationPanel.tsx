@@ -2648,9 +2648,9 @@ export function AutomationPanel() {
                 ) : (
                   <Radio aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
                 )}
-                <span className="truncate text-secondary">{check.label}</span>
+                <span className="min-w-0 leading-4 text-secondary">{check.label}</span>
               </span>
-              <span className="numeric truncate text-right text-muted">{check.detail}</span>
+              <span className="numeric min-w-0 break-words text-right text-muted">{check.detail}</span>
             </div>
           ))}
         </div>
@@ -2882,7 +2882,7 @@ export function AutomationPanel() {
                 <div className="rounded-floating bg-control-fill p-3" key={arrival.id}>
                   <div className="flex items-baseline justify-between gap-2">
                     <div className="truncate text-[11px] font-medium text-primary">{arrival.command}</div>
-                    <div className="shrink-0 text-[11px] text-muted">{arrival.expiresInLabel}</div>
+                    <div className="numeric shrink-0 text-[11px] text-muted">{arrival.expiresInLabel}</div>
                   </div>
                   <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                     <button

@@ -27,7 +27,7 @@ export interface BlendIfReviewProps {
   readonly dispatch: (owner: BlendIfReviewOwner, candidate: BlendIf) => BlendIfApplyResult;
 }
 
-const FIELD = 'focus-ring block h-8 w-full rounded border-0 bg-control-fill px-2 text-right text-[13px] text-primary tabular-nums hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger [@media(pointer:coarse)]:h-11';
+const FIELD = 'focus-ring block h-8 w-full rounded border-0 bg-control-fill px-2 text-right text-[13px] text-primary tabular-nums transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger [@media(pointer:coarse)]:h-11';
 
 /** The range as a gradient strip with a tick at each endpoint; its numbers sit in the caption, not in a second grid. */
 function RangeStrip({ range, channel, label }: { readonly range: BlendIfRange | null; readonly channel: BlendIfChannel; readonly label: string }) {

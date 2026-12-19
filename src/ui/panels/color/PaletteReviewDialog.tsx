@@ -53,7 +53,7 @@ export function PaletteReviewDialog({ controller, snapshot, hasCanvasActions, on
       {plan.batch.context ? <p className="break-words text-[11px] leading-5 text-secondary">{plan.batch.context}</p> : null}
       <ReviewColors colors={plan.batch.incoming} label={COPY.incoming} />
       {plan.batch.omitted > 0 ? <p className="text-[11px] leading-5 text-secondary">{COPY.omitted(plan.batch.omitted)}</p> : null}
-      <p className="text-[12px] text-primary">{COPY.capacity(plan.result.length)} · {COPY.added(plan.added.length)}</p>
+      <p className="numeric text-[12px] text-primary">{COPY.capacity(plan.result.length)} · {COPY.added(plan.added.length)}</p>
       <ReviewColors colors={plan.result} label={COPY.result} />
       {plan.displaced.length ? <ReviewColors colors={plan.displaced} label={COPY.displaced} />
         : <p className="text-[11px] text-secondary">{COPY.noDisplacement}</p>}

@@ -2809,7 +2809,7 @@ export function LayersPanel() {
             <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
             <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
             {emptyState.kind === 'no-document' && actions ? <button type="button"
-              className="btn btn-solid focus-ring mo-press mt-3 h-7 rounded bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover"
+              className="btn btn-solid focus-ring mo-press mt-3 h-7 rounded bg-action px-3 text-[12px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover"
               onClick={() => void actions.openFilePicker()}>{FIRST_RUN_EMPTY_COPY.openPhoto}</button> : null}
             {emptyState.kind === 'create-stack' ? (
               <div className="mt-3 flex flex-wrap justify-center gap-1.5">
@@ -2933,17 +2933,17 @@ export function LayersPanel() {
               </span>
             </Tooltip>}
             <DropdownMenu.Portal>
-              <DropdownMenu.Content align="start" className="z-50 max-w-[calc(100vw-24px)] min-w-[230px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
+              <DropdownMenu.Content align="start" className="z-50 max-w-[calc(100vw-24px)] min-w-[230px] rounded-floating border border-hairline bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
                 collisionPadding={8} data-gimpshop-focus-layer="true" onCloseAutoFocus={groupingWorkflow.onMenuCloseAutoFocus}
                 onKeyDownCapture={(event) => {
                   if ((event.key === 'Enter' || event.key === 'Escape') && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) {
                     event.preventDefault(); event.stopPropagation();
                   }
                 }} side="top" sideOffset={4}>
-                <DropdownMenu.Item className="focus-ring flex min-h-9 cursor-default items-center rounded px-2 text-primary outline-none data-[highlighted]:bg-hover [@media(pointer:coarse)]:min-h-11"
+                <DropdownMenu.Item className="focus-ring flex min-h-9 cursor-default items-center rounded px-2 py-1 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover [@media(pointer:coarse)]:min-h-11"
                   onSelect={() => addGroup()}>{LAYER_GROUPING_WORKFLOW_COPY.empty}</DropdownMenu.Item>
                 <DropdownMenu.Item aria-label={layerFilterActive ? LAYER_GROUPING_WORKFLOW_COPY.selection + ' — ' + LAYER_GROUPING_WORKFLOW_COPY.filters : LAYER_GROUPING_WORKFLOW_COPY.selection}
-                  className="focus-ring min-h-9 cursor-default rounded px-2 py-1 text-primary outline-none data-[highlighted]:bg-hover data-[disabled]:cursor-not-allowed [@media(pointer:coarse)]:min-h-11"
+                  className="focus-ring min-h-9 cursor-default rounded px-2 py-1 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[disabled]:cursor-not-allowed [@media(pointer:coarse)]:min-h-11"
                   disabled={!activeLayer || layerFilterActive} onSelect={groupingWorkflow.requestFromMenu}>
                   <span className="block">{LAYER_GROUPING_WORKFLOW_COPY.selection}</span>
                   {layerFilterActive || !activeLayer ? <span className="block text-[11px] text-secondary">{layerFilterActive ? LAYER_GROUPING_WORKFLOW_COPY.filters : LAYER_GROUPING_WORKFLOW_COPY.noLayer}</span> : null}
@@ -3115,7 +3115,7 @@ function LayerContextMenuEntries({
 }) {
   return items.map((item, index) => {
     if (item.label === '-') {
-      return <ContextMenu.Separator className="my-1 h-px bg-border" key={'separator-' + index.toString()} />;
+      return <ContextMenu.Separator className="my-1 h-px bg-hairline" key={'separator-' + index.toString()} />;
     }
 
     const disabledMeta = dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason);
@@ -3135,7 +3135,7 @@ function LayerContextMenuEntries({
           <ContextMenu.Portal>
             <ContextMenu.SubContent
               alignOffset={-4}
-              className="z-50 max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))] min-w-[220px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
+              className="z-50 max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))] min-w-[220px] overflow-y-auto rounded-floating border border-hairline bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
               data-gimpshop-focus-layer="true"
               sideOffset={2}
             >
@@ -3635,7 +3635,7 @@ const LayerRow = memo(function LayerRow({
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Content
-          className="z-50 max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))] min-w-[190px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
+          className="z-50 max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))] min-w-[190px] overflow-y-auto rounded-floating border border-hairline bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={(event) => {
             if (ownsLayerMaskReviewMenuClose(event.target)) event.preventDefault();

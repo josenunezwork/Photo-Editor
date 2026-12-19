@@ -21,7 +21,7 @@ export interface GradientRampReviewProps {
   readonly dispatch: (owner: GradientRampReviewOwner, candidate: GradientRamp, presented: () => boolean) => GradientRampApplyResult;
 }
 
-const QUIET_BUTTON = 'btn btn-quiet focus-ring mo-press h-8 shrink-0 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
+const QUIET_BUTTON = 'btn btn-quiet focus-ring mo-press h-8 shrink-0 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
 const STOP_PILL = 'btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover '
   + 'aria-pressed:bg-accent-surface aria-pressed:font-medium aria-pressed:text-primary';
 
@@ -50,7 +50,7 @@ function RampField({ name, label, value, valid, disabled, onCommit }: {
     setInvalid(false);
   };
   return <label className="block space-y-1 text-[12px] text-secondary">{label}
-    <input aria-invalid={invalid || undefined} autoComplete="off" className="focus-ring block h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary tabular-nums hover:bg-control-fill-hover"
+    <input aria-invalid={invalid || undefined} autoComplete="off" className="focus-ring block h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary tabular-nums transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
       data-draft-active={dirty ? 'true' : undefined} defaultValue={value} disabled={disabled} maxLength={name === 'color' ? 7 : 64} name={name}
       onBlur={settle} onCompositionEnd={(event) => {
         composingRef.current = false;

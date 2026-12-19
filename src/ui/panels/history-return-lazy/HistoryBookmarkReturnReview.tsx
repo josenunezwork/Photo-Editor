@@ -6,7 +6,7 @@ import {
 import { RETURN_REVIEW_PAGE_SIZE } from './bookmarkReturnReviewModel';
 import { useBookmarkReturnReview } from './useBookmarkReturnReview';
 
-const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-2 py-1 text-left text-[11px] font-medium text-primary transition-colors hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
+const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-2 py-1 text-left text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 
 export function HistoryBookmarkReturnReview(props: BookmarkReturnReviewProps) {
   const controller = useBookmarkReturnReview(props);
@@ -33,10 +33,10 @@ export function HistoryBookmarkReturnReview(props: BookmarkReturnReviewProps) {
       {interval && !result ? <>
         <p>{interval.direction === 'current' ? COPY.already : returnReviewCount(interval.direction, interval.count)}</p>
         {interval.rows.length ? <>
-          <ol aria-label={COPY.commands} className="max-h-52 list-decimal space-y-1 overflow-y-auto pl-6" start={interval.offset + 1}>
+          <ol aria-label={COPY.commands} className="numeric max-h-52 list-decimal space-y-1 overflow-y-auto pb-1 pl-6" start={interval.offset + 1}>
             {interval.rows.map(row => <li className="break-words" key={row.ordinal}>{row.label}</li>)}
           </ol>
-          <p aria-live="polite">{returnReviewPage(interval.offset, interval.offset + interval.rows.length, interval.count)}</p>
+          <p aria-live="polite" className="numeric">{returnReviewPage(interval.offset, interval.offset + interval.rows.length, interval.count)}</p>
           <div className="flex flex-wrap gap-1">
             <button aria-disabled={!ready || interval.offset === 0} className={CONTROL} onClick={() => {
               if (ready && interval.offset > 0) controller.page(interval.offset - RETURN_REVIEW_PAGE_SIZE);

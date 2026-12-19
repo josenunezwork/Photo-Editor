@@ -1496,13 +1496,13 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       ) : null}
       {hasDocument && !filtering && entries.length === 1 ? <div className="px-3 py-2 text-[11px] leading-4 text-secondary" data-history-first-edit="true">
               <p>{FIRST_RUN_EMPTY_COPY.historyFirstEdit}</p>
-              {__AGENT_RUNS__ ? <button type="button" className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+              {__AGENT_RUNS__ ? <button type="button" className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                 onClick={() => openAskEntry(__AGENT_RUNS__)}>{FIRST_RUN_EMPTY_COPY.historyAsk}</button> : null}
             </div> : null}
       <div
         aria-label={HISTORY_TIMELINE_LABEL}
         aria-orientation={emptyState ? undefined : 'vertical'}
-        className="max-h-[300px] overflow-y-auto rounded-floating bg-control-fill"
+        className="max-h-[300px] overflow-y-auto rounded-floating bg-control-fill pb-1"
         onBlur={(event) => {
           const nextTarget = event.relatedTarget;
           if (nextTarget instanceof Node) {
@@ -1622,7 +1622,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       {recipeWorkflow.review && !RecipeRecorder ? <p className="text-[11px] text-secondary" role="status">{HISTORY_RECIPE_WORKFLOW_COPY.loading}</p> : null}
       {recipeWorkflow.loadFailed ? <div className="space-y-2 rounded-floating border border-warn-border bg-warn-surface p-2.5" role="status">
         <p className="text-[11px] text-primary">{HISTORY_RECIPE_WORKFLOW_COPY.loadFailed}</p>
-        <button className="focus-ring rounded bg-elevated px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-hover" onClick={recipeWorkflow.dismissLoadFailure} type="button">{HISTORY_RECIPE_WORKFLOW_COPY.dismiss}</button>
+        <button className="focus-ring rounded bg-elevated px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover" onClick={recipeWorkflow.dismissLoadFailure} type="button">{HISTORY_RECIPE_WORKFLOW_COPY.dismiss}</button>
       </div> : null}
       {recipeWorkflow.review && RecipeRecorder ? <RecipeRecorder workflow={recipeWorkflow} /> : null}
     </div>
@@ -1738,7 +1738,7 @@ function HistoryBookmarks({
           {retainedCount > 0 ? HISTORY_SNAPSHOT_NO_MATCHES_BODY : HISTORY_SNAPSHOT_EMPTY_BODY}
         </div>
       ) : (
-        <ul aria-label="Named history bookmarks" className="max-h-[144px] divide-y divide-hairline overflow-y-auto border-t border-hairline">
+        <ul aria-label="Named history bookmarks" className="max-h-[144px] divide-y divide-hairline overflow-y-auto border-t border-hairline pb-1">
           {[...bookmarks].reverse().map((bookmark) => (
             <HistoryBookmarkRow
               bookmark={bookmark}
@@ -2071,7 +2071,7 @@ function HistoryEmptyState({
       <div className="text-[12px] font-medium text-secondary">{state.title}</div>
       <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.kind === 'no-document' ? FIRST_RUN_EMPTY_COPY.historyPurpose : state.body}</div>
       {state.kind === 'no-document' && onOpenPhoto ? <button type="button"
-        className="btn btn-solid focus-ring mo-press mt-3 h-7 rounded bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover"
+        className="btn btn-solid focus-ring mo-press mt-3 h-7 rounded bg-action px-3 text-[12px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover"
         onClick={onOpenPhoto}>{FIRST_RUN_EMPTY_COPY.openPhoto}</button> : null}
       {state.kind === 'clear-search' ? (
         <button

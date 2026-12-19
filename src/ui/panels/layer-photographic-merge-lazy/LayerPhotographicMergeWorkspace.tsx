@@ -28,7 +28,7 @@ export interface LayerPhotographicMergeWorkspaceProps {
   readonly onClose: () => void;
   readonly onRefresh: () => void;
 }
-const PAGER_BUTTON = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-2 text-[12px] font-medium text-secondary hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
+const PAGER_BUTTON = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
 const PAGE_SIZE = 50;
 const STRIP_MAX = 6;
 const KIND_ICON = { 'exposure-fusion': SunMedium, 'focus-stack': Aperture } as const;
@@ -103,7 +103,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
                 label={COPY.members(review.members.length)} max={STRIP_MAX} total={review.members.length} />
               : <ul aria-label={COPY.members(review.members.length)} className="flex flex-wrap items-center gap-1.5" data-merge-member-chips="">
                 {review.members.slice(0, STRIP_MAX).map((member) => <li className="max-w-full truncate rounded-full bg-control-fill px-2.5 py-1 text-[12px] text-secondary" key={member.id} title={member.path}>{member.path}</li>)}
-                {review.members.length > STRIP_MAX ? <li className="px-1 text-[12px] text-muted">+{review.members.length - STRIP_MAX}</li> : null}
+                {review.members.length > STRIP_MAX ? <li className="numeric px-1 text-[12px] text-muted">+{review.members.length - STRIP_MAX}</li> : null}
               </ul>}
           </section>
           <DialogChoiceCards choices={choices} label={COPY.operation} onChange={(value) => { if (enabled && !composingRef.current) setKind(value); }} value={kind} />

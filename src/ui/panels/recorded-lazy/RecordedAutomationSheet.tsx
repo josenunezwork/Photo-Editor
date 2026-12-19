@@ -77,9 +77,9 @@ export const RECORDED_SHEET_OVERLAY_CLASS_V1 = '!bg-black/15';
 // The try loads the compiler and pixel code only when the sheet shows it.
 const RecordedTryOnPhotos = lazy(async () => ({ default: (await import('./RecordedTryOnPhotos')).RecordedTryOnPhotos }));
 
-const SMALL_BUTTON = 'btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
+const SMALL_BUTTON = 'btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
 /** A quiet icon-only button: no frame until hovered or focused. */
-const GHOST_ICON = 'btn btn-ghost focus-ring mo-press inline-grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:bg-button-fill hover:text-primary';
+const GHOST_ICON = 'btn btn-ghost focus-ring mo-press inline-grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 /** A quiet text-and-icon action, used to open an optional model ask. */
 const QUIET_ACTION = 'focus-ring inline-flex h-6 items-center gap-1 rounded-full bg-control-fill px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary';
 const FIELD = 'control-field focus-ring w-full rounded border-0 bg-control-fill px-2.5 py-1.5 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover';

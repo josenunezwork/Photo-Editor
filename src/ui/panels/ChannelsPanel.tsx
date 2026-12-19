@@ -105,7 +105,7 @@ function ChannelsPanelBody() {
         >
           <button
             aria-label="Which tools follow these channels"
-            className="focus-ring grid h-5 w-5 shrink-0 place-items-center rounded text-secondary hover:bg-hover"
+            className="focus-ring grid h-5 w-5 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover"
             type="button"
           >
             <Info aria-hidden="true" className="h-3.5 w-3.5" />
@@ -174,7 +174,7 @@ function ChannelRowItem({
         >
           <span className="h-4 w-4 rounded-[4px]" style={{ backgroundImage: row.swatch }} />
         </span>
-        <span className="flex-1 truncate">{row.label}</span>
+        <span className="min-w-0 flex-1 truncate">{row.label}</span>
         {row.shortcut ? <span className="numeric text-[11px] text-secondary">{row.shortcut}</span> : null}
       </button>
     </li>

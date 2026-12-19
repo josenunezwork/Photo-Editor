@@ -247,7 +247,7 @@ export function LayerSelectionWorkspace({
               </li>
             ))}
           </ul>
-          {projection.members.length === 0 ? <p className="px-2 pb-2 text-[11px] text-secondary">{COPY.empty}</p> : null}
+          {projection.members.length === 0 ? <p className="p-6 text-center text-[12px] text-secondary">{COPY.empty}</p> : null}
         </div>
       ) : null}
       {filterActive ? (

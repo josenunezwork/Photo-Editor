@@ -341,7 +341,7 @@ export function LayerMoveDialog({ owner, onClose, onMove }: LayerMoveDialogProps
               );
             })}
             {visible.length === 0 ? (
-              <p className="px-3 py-4 text-center text-[12px] text-secondary" role="status">
+              <p className="p-6 text-center text-[12px] text-secondary" role="status">
                 {LAYER_MOVE_COPY.noResults}
               </p>
             ) : null}
