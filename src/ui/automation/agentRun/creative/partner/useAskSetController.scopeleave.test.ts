@@ -143,7 +143,9 @@ describe('useAskSetController scope transitions (set-leak)', () => {
     expect(new Set(revokedUrls)).toEqual(new Set(createdUrls));
   });
 
-  it('clears project set review when opening a single photo that belongs to that same project', async () => {
+  // How a set was started does not matter (W7 in the scope rule's table): before, a set started in the hub was
+  // cleared the moment a photo of its own project opened.
+  it('keeps a project set started in the hub when a single photo of that same project opens', async () => {
     useAgentWorkspaceStore.getState().openHubProjectAsk(projectA.id);
     const { result } = renderHook(() => useAskSetController({ actions: null }));
 
@@ -158,10 +160,10 @@ describe('useAskSetController scope transitions (set-leak)', () => {
       useEditorStore.setState({ hubOpen: false, document: linkedPhoto });
     });
 
-    expect(result.current.view.open).toBe(false);
-    expect(result.current.view.tiles).toHaveLength(0);
-    expect(result.current.view.projectId).toBeNull();
-    expect(result.current.view.scope).toBe('photo');
+    expect(result.current.view.open).toBe(true);
+    expect(result.current.view.tiles).toHaveLength(6);
+    expect(result.current.view.projectId).toBe(projectA.id);
+    expect(result.current.view.scope).toBe('project');
   });
 
   it('clears project set review even if a stale projectScopeId lingers when switching to an open photo', async () => {

@@ -39,6 +39,9 @@ The person saw sets bind a project they had left, vanish as they appeared, or st
   still closes if the person opens another project's page or photo then, including during a hub-held Keep, where
   before it stayed: the engine must not go on sending the first project's photos unseen. Busy tiles in the review
   no longer count as Ask's own work; there is one definition of it.
+- W7: how a set was started no longer matters. A set asked for beside a project's page in the hub now stays when a
+  photo of that project is opened from Review; before, it closed at once, stopping any engine run on it without a
+  word, while a set started beside a photo survived the same step.
 
 ## What still may not happen
 

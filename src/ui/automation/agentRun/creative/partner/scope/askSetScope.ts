@@ -201,10 +201,8 @@ export function judgeAskSet(
   if (binding.kind === 'tabs') return judgeTabs(binding, facts);
   if (reader !== 'action' && !facts.liveProjectIds.has(binding.projectId)) return { action: 'close', reason: 'project-gone' };
   if (facts.transient) return judgeDuringOwnWork(binding.projectId, facts);
-  if (photoInEditor(facts) && facts.shown.kind === 'photo') {
-    if (binding.origin === 'hub') return { action: 'close', reason: 'photo-opened-over-hub-set' };
-    return judgeShownPhoto(binding.projectId, facts.shown);
-  }
+  // How the set was started does not matter: a set started in the hub stays on any photo of its project.
+  if (photoInEditor(facts) && facts.shown.kind === 'photo') return judgeShownPhoto(binding.projectId, facts.shown);
   // The hub's project page decides, whatever photo sits behind the hub and whatever Ask's seat says.
   if (projectPageShown(facts)) {
     return facts.hubPageProjectId === binding.projectId

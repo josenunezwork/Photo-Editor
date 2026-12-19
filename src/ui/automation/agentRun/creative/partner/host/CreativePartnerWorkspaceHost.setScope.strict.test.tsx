@@ -389,6 +389,25 @@ describe('cells fixed by the place rule', () => {
     expect(askSetReview()).toBeNull();
     expect(effects.clients).toBe(sentBefore);
   });
+
+  it('W7 row 14: a set asked for beside P\'s page stays when a P photo is opened from Review (before: it closed)', { timeout: 30_000 }, async () => {
+    askApp.openPhoto('Earlier photo');
+    askApp.openAsk();
+    askApp.showProjectPage(P.id);
+    askApp.openHubAsk(P.id);
+    renderAskHost();
+    await askApp.send(SET_WORDS);
+    await expectSetReviewStays();
+    const sentBefore = effects.clients;
+    askApp.openPhoto('Jar 3', P_SIBLING);
+    await expectSetReviewStays();
+    expect(askSetReview()!.textContent).toContain('Jar 5');
+    expect(effects.sets.at(-1)!.projectId).toBe(P.id);
+    // Another project's photo still closes it.
+    askApp.openPhoto('Bottle 1', Q_PHOTO);
+    await waitFor(() => expect(askSetReview()).toBeNull());
+    expect(effects.clients).toBe(sentBefore);
+  });
 });
 
 it('reaches every state through the app\'s own moves: no store write of Ask\'s scope, hub Ask or the hub\'s project', () => {

@@ -227,7 +227,7 @@ function* worlds(): Generator<World> {
 /** Where a live set is judged: its kind, a project gone, a hold, or where the person is. */
 type Region = 'tabs' | 'gone' | 'hold' | 'photo-beside' | 'photo-hub' | 'page' | 'nothing-shown' | 'hub-no-page';
 /** Regions the module decides by the place rule. Each row fix adds its region. */
-const MOVED: ReadonlySet<Region> = new Set<Region>(['tabs', 'gone', 'hold', 'photo-beside', 'page', 'nothing-shown', 'hub-no-page']);
+const MOVED: ReadonlySet<Region> = new Set<Region>(['tabs', 'gone', 'hold', 'photo-beside', 'photo-hub', 'page', 'nothing-shown', 'hub-no-page']);
 
 function regionOf(w: World, binding: AskSetBinding): Region {
   if (binding.kind === 'tabs') return 'tabs';
@@ -253,7 +253,6 @@ function placeRule(w: World, binding: AskSetBinding): 'keep' | 'close' {
     return !w.hubOpen && shownProject !== null && shownProject !== binding.projectId ? 'close' : 'keep';
   }
   if (!w.hubOpen && w.shown !== null) {
-    if (binding.origin === 'hub' && !MOVED.has('photo-hub')) return 'close';
     return shownProject === binding.projectId ? 'keep' : 'close';
   }
   if (w.hubOpen && w.hubPage !== null) return w.hubPage === binding.projectId ? 'keep' : 'close';
@@ -300,21 +299,6 @@ const REQUESTS: readonly AskSetRequest[] = [
 const describeWorld = (w: World) => JSON.stringify(w);
 
 describe('as-shipped rules agree with the shipped watchers on every combination of facts', () => {
-  it('closes a live set exactly when either watcher would retire it', () => {
-    let cells = 0;
-    const disagreements: string[] = [];
-    for (const w of worlds()) for (const binding of LIVE_BINDINGS) {
-      if (MOVED.has(regionOf(w, binding))) continue;
-      cells += 1;
-      const oracle = oracleWorldOf(w, binding);
-      const expected = oracleControllerRetires(oracle) || oracleRuntimeRetires(oracle);
-      const verdict = judgeAskSet(binding, factsOf(w), 'as-shipped');
-      if ((verdict.action === 'close') !== expected) disagreements.push(`${binding.kind}/${binding.kind === 'project' ? binding.origin : ''} ${describeWorld(w)}`);
-    }
-    expect(cells).toBeGreaterThan(0);
-    expect(disagreements.slice(0, 5)).toEqual([]);
-  });
-
   it('binds a new set exactly as runPreparation does', () => {
     const disagreements: string[] = [];
     for (const w of worlds()) for (const request of REQUESTS) {
@@ -473,32 +457,35 @@ const ROWS: readonly Row[] = [
 
   { id: 'row2-typed', world: ROW2, start: { request: typed, binding: besideOn('d1', P, 'typed') }, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'untested' },
   { id: 'row2-offer', world: ROW2, start: { request: { via: 'offer', scope: 'project', offerProjectId: P }, binding: besideOn('d1', P, 'offer') }, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'untested' },
-  { id: 'row2-hub', world: ROW2, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'inconsistent', intended: 'keep' },
+  // How a set was started does not matter: a set started in the hub stays on a photo of its project.
+  { id: 'row2-hub', world: ROW2, live: HUB_SET, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'ok',
+    fixed: { by: 'W7', before: { action: 'close', reason: 'photo-opened-over-hub-set' } } },
   { id: 'row2-beside', world: at({ shown: 'd2' }), live: BESIDE_SET, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'ok' },
 
   { id: 'row3-typed', world: ROW3, start: { request: typed, binding: besideOn('d1', P, 'typed') }, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'ok' },
   { id: 'row3-offer', world: ROW3, start: { request: { via: 'offer', scope: 'project', offerProjectId: P }, binding: besideOn('d1', P, 'offer') }, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'host-unreachable' },
-  { id: 'row3-hub', world: ROW3, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'inconsistent', intended: 'keep' },
+  { id: 'row3-hub', world: ROW3, live: HUB_SET, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'ok',
+    fixed: { by: 'W7', before: { action: 'close', reason: 'photo-opened-over-hub-set' } } },
   { id: 'row3-beside', world: at({ shown: 'd2', seated: P }), live: BESIDE_SET, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'ok' },
 
   { id: 'row4-typed', world: ROW4, start: { request: typed, binding: { kind: 'tabs', seatedProjectId: null } }, expect: { action: 'keep', reason: 'tabs' }, status: 'untested' },
-  { id: 'row4-hub', world: ROW4, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'ok' },
+  { id: 'row4-hub', world: ROW4, live: HUB_SET, expect: { action: 'close', reason: 'photo-of-no-project' }, status: 'ok' },
   { id: 'row4-beside', world: ROW4, live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-no-project' }, status: 'ok' },
 
   // A photo of no project on screen: the request is about the open tabs, and Ask's stale seat does not close it.
   { id: 'row5-typed', world: ROW5, start: { request: typed, binding: { kind: 'tabs', seatedProjectId: P } }, expect: { action: 'keep', reason: 'tabs' }, status: 'ok',
     fixed: { by: 'W1', before: { action: 'close', reason: 'photo-opened-over-hub-set' } } },
-  { id: 'row5-hub', world: ROW5, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'ok' },
+  { id: 'row5-hub', world: ROW5, live: HUB_SET, expect: { action: 'close', reason: 'photo-of-no-project' }, status: 'ok' },
   { id: 'row5-beside', world: ROW5, live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-no-project' }, status: 'ok' },
 
   { id: 'row6-typed', world: ROW6, start: { request: typed, binding: besideOn('q1', Q, 'typed') }, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'ok',
     fixed: { by: 'W1', before: { action: 'close', reason: 'photo-opened-over-hub-set' } } },
-  { id: 'row6-hub', world: ROW6, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'ok' },
+  { id: 'row6-hub', world: ROW6, live: HUB_SET, expect: { action: 'close', reason: 'photo-of-other-project' }, status: 'ok' },
   { id: 'row6-beside', world: ROW6, live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-other-project' }, status: 'ok' },
 
   { id: 'row7-typed', world: ROW7, start: { request: typed, binding: besideOn('q1', Q, 'typed') }, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'untested' },
   { id: 'row7-offer', world: ROW7, start: { request: { via: 'offer', scope: 'project', offerProjectId: Q }, binding: besideOn('q1', Q, 'offer') }, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'untested' },
-  { id: 'row7-hub', world: ROW7, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'ok' },
+  { id: 'row7-hub', world: ROW7, live: HUB_SET, expect: { action: 'close', reason: 'photo-of-other-project' }, status: 'ok' },
   { id: 'row7-beside', world: ROW7, live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-other-project' }, status: 'untested' },
 
   { id: 'row8-typed', world: ROW8, start: { request: typed, binding: hubOn(P) }, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
@@ -540,7 +527,8 @@ const ROWS: readonly Row[] = [
   { id: 'row13-hub', world: at({ hubOpen: true, hubPage: P, remembered: P, pLive: false }), live: HUB_SET, expect: { action: 'close', reason: 'project-gone' }, status: 'ok' },
   { id: 'row13-beside', world: at({ shown: 'd1', pLive: false }), live: BESIDE_SET, expect: { action: 'close', reason: 'project-gone' }, status: 'ok' },
 
-  { id: 'row14-hub', world: ROW3, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'inconsistent', intended: 'keep' },
+  { id: 'row14-hub', world: ROW3, live: HUB_SET, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'ok',
+    fixed: { by: 'W7', before: { action: 'close', reason: 'photo-opened-over-hub-set' } } },
   { id: 'row14-beside', world: ROW3, live: BESIDE_SET, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'ok' },
 
   { id: 'row15-hub', world: ROW15, live: HUB_SET, expect: { action: 'keep', reason: 'own-work' }, status: 'ok' },
@@ -633,27 +621,12 @@ describe('askPlace and askActiveScope', () => {
 // ---------------------------------------------------------------------------------------------------------------------
 
 describe('as-shipped readers', () => {
-  it('unshown is the controller watcher alone; action is the same without asking whether the project exists', () => {
-    let cells = 0;
-    const disagreements: string[] = [];
+  it('every reader asks the place rule; only Keep\'s own check skips whether the project exists', () => {
     for (const w of worlds()) for (const binding of LIVE_BINDINGS) {
-      if (binding.kind !== 'project') continue;
-      if (MOVED.has(regionOf(w, binding))) {
-        // The place rule asks one question of every reader; only Keep's own check skips whether the project exists.
-        if (regionOf(w, binding) !== 'gone') {
-          expect(judgeAskSet(binding, factsOf(w), 'as-shipped', 'action')).toEqual(judgeAskSet(binding, factsOf(w)));
-        }
-        continue;
-      }
-      cells += 1;
-      const oracle = oracleWorldOf(w, binding);
-      const unshown = judgeAskSet(binding, factsOf(w), 'as-shipped', 'unshown').action === 'close';
-      const action = judgeAskSet(binding, factsOf(w), 'as-shipped', 'action').action === 'close';
-      if (unshown !== oracleControllerRetires(oracle)) disagreements.push(`unshown ${binding.origin} ${describeWorld(w)}`);
-      if (action !== oracleControllerRetires({ ...oracle, liveProjectIds: new Set([P, Q]) })) disagreements.push(`action ${binding.origin} ${describeWorld(w)}`);
+      const live = judgeAskSet(binding, factsOf(w));
+      expect(judgeAskSet(binding, factsOf(w), 'as-shipped', 'unshown')).toEqual(live);
+      if (regionOf(w, binding) !== 'gone') expect(judgeAskSet(binding, factsOf(w), 'as-shipped', 'action')).toEqual(live);
     }
-    expect(cells).toBeGreaterThan(0);
-    expect(disagreements.slice(0, 5)).toEqual([]);
   });
 
   it('a tabs set is judged alike by every reader', () => {
@@ -683,10 +656,9 @@ describe('the old resolvers\' named cases', () => {
     expect(askActiveScope(factsOf(at({ hubOpen: true })), null)).toBe('photo');
   });
 
-  it('a set started in the hub closes when a photo shows in the editor, of its project or of none', () => {
-    for (const shown of ['u1', 'd1'] as const) {
-      expect(judgeAskSet(hubOn(P), factsOf(at({ shown, remembered: P })))).toEqual({ action: 'close', reason: 'photo-opened-over-hub-set' });
-    }
+  it('a set started in the hub closes when a photo of no project shows in the editor, and stays on a photo of its project (W7)', () => {
+    expect(judgeAskSet(hubOn(P), factsOf(at({ shown: 'u1', remembered: P })))).toEqual({ action: 'close', reason: 'photo-of-no-project' });
+    expect(judgeAskSet(hubOn(P), factsOf(at({ shown: 'd1', remembered: P })))).toEqual({ action: 'keep', reason: 'photo-of-project' });
   });
 
   it('a set started beside a photo never falls back to the remembered hub project for a photo of no project', () => {
