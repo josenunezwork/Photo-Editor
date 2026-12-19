@@ -1946,11 +1946,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     : REVIEW_COPY.resultSizeMeta(profile.width, profile.height) : null;
   return <section aria-labelledby="project-method-review-title" className="grid gap-4" data-project-method-review={showPaused ? 'paused' : terminal && !cancelling ? 'ready' : 'running'} ref={reviewBody}
     onKeyDown={event => {
-      // "?" opens the keyboard sheet from anywhere in Review's own body; dialogs portalled out of it keep their keys.
+      // "?" opens the keyboard sheet from anywhere in Review's own body; dialogs inside or portalled out of it keep their keys.
       if (event.key !== '?' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing
         || !terminal || runBanner || activeInspectorOrdinal !== null || !(event.target instanceof Element)
         || !reviewBody.current?.contains(event.target)
-        || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="dialog"]')) return;
+        || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
+      const nestedDialog = event.target.closest('[role="dialog"], [role="alertdialog"]');
+      if (nestedDialog && reviewBody.current.contains(nestedDialog)) return;
       event.preventDefault();
       setShortcutsOpen(true);
     }}>

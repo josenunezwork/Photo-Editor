@@ -356,3 +356,30 @@ it('opens the inspector on Enter on a focused Ready card, while Enter on its Kee
   expect(keep.mock.calls[0]?.[1]).toEqual([0]);
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+it('opens Review shortcuts on ? inside the inspector, ignores text inputs, and restores viewport focus on close', async () => {
+  const inspections = new Map([[0, makeInspection(0, 700, 800)]]);
+  await setup(['ready'], inspections);
+  await keepButton(0);
+  fireEvent.click(within(card(0)).getByRole('button', { name: INSPECT_COPY.inspect }));
+  const viewport = await screen.findByRole('region', { name: INSPECT_COPY.viewport });
+  const inspectorDialog = screen.getByRole('dialog', { name: INSPECT_COPY.title(title(0)) });
+
+  // Pressing ? inside an editable input inside the inspector stays ignored.
+  const input = document.createElement('input');
+  inspectorDialog.append(input);
+  expect(fireEvent.keyDown(input, { key: '?', shiftKey: true })).toBe(true);
+  expect(screen.queryByText(/Showing the keys for Review/)).toBeNull();
+  input.remove();
+
+  // Pressing ? on the inspector viewport opens ShortcutsDialog on the Review context.
+  viewport.focus();
+  expect(fireEvent.keyDown(viewport, { key: '?', shiftKey: true })).toBe(false);
+  expect(await screen.findByText(/Showing the keys for Review/)).toBeTruthy();
+
+  // Closing the shortcut sheet keeps the inspector open and returns focus to its viewport.
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  await waitFor(() => expect(screen.queryByText(/Showing the keys for Review/)).toBeNull());
+  expect(screen.getByRole('dialog', { name: INSPECT_COPY.title(title(0)) })).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(viewport));
+});

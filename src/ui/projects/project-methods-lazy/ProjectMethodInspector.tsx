@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import type { AutomationJobPlan } from '@/lib/automation/project/jobs/types';
@@ -85,6 +85,8 @@ const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditabl
 const INTERACTIVE = 'button, a[href], summary, [role="button"], [role="link"]';
 const subscribeUnavailable = () => () => undefined;
 const unavailableSnapshot = () => 0;
+// The shared keyboard sheet is only fetched when someone presses "?" inside the inspector.
+const ShortcutsDialog = lazy(async () => ({ default: (await import('@/ui/dialogs/ShortcutsDialog')).ShortcutsDialog }));
 
 export function ProjectMethodInspector(props: InspectorProps) {
   const {
@@ -160,6 +162,15 @@ export function ProjectMethodInspector(props: InspectorProps) {
   };
   // The view controls live in the bar but only exist while a full-size result is on screen (never 100% for a failed check).
   const [controlsSlot, setControlsSlot] = useState<HTMLElement | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const wasShortcutsOpen = useRef(false);
+  useEffect(() => {
+    if (wasShortcutsOpen.current && !shortcutsOpen) {
+      const target = content.current?.querySelector<HTMLElement>('[role="region"][tabindex="0"]') ?? content.current;
+      target?.focus({ preventScroll: true });
+    }
+    wasShortcutsOpen.current = shortcutsOpen;
+  }, [shortcutsOpen]);
   const hold = () => {
     if (!onHold || holdDisabled) return;
     onHold(ordinal);
@@ -185,8 +196,22 @@ export function ProjectMethodInspector(props: InspectorProps) {
           target?.focus({ preventScroll: true });
           target?.scrollIntoView?.({ block: 'nearest' });
         }}
-        onEscapeKeyDown={event => { event.preventDefault(); event.stopPropagation(); onClose(); }}
+        onEscapeKeyDown={event => {
+          if (shortcutsOpen) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }}
         onKeyDown={event => {
+          if (shortcutsOpen) return;
+          if (event.key === '?') {
+            if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing
+              || !(event.target instanceof Element) || event.target.closest(EDITABLE)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setShortcutsOpen(true);
+            return;
+          }
           const key = event.key.toLowerCase();
           const gridKey = key === 'j' || key === 'k' || key === 'h';
           // Review's grid listens for J/K/H too. It must never move or toggle behind the open inspector.
@@ -255,6 +280,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
         {labels?.keys ? <p className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-border px-3 py-1.5 text-[12px] text-secondary" aria-hidden="true" data-inspector-key-help>
           {labels.keys.map(key => <span key={key.cap} className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd className={KEY_CAP}>{key.cap}</kbd>{key.does}</span>)}
         </p> : labels ? <p className="shrink-0 border-t border-border px-3 py-1.5 text-center text-[12px] text-secondary" aria-hidden="true" data-inspector-key-help>{labels.help}</p> : null}
+        {shortcutsOpen ? <Suspense fallback={null}><ShortcutsDialog context="review" onOpenChange={setShortcutsOpen} open /></Suspense> : null}
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;

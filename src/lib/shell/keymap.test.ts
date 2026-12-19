@@ -190,6 +190,10 @@ class StubHTMLElement {
     return this.attributes.get(name) ?? null;
   }
 
+  hasAttribute(name: string) {
+    return this.attributes.has(name);
+  }
+
   setAttribute(name: string, value: string) {
     this.attributes.set(name, value);
   }
@@ -205,6 +209,7 @@ class StubHTMLSelectElement extends StubHTMLElement {
 }
 
 interface DomGlobals {
+  Element?: unknown;
   HTMLElement?: unknown;
   HTMLInputElement?: unknown;
   HTMLTextAreaElement?: unknown;
@@ -635,11 +640,13 @@ describe('isEditableTarget', () => {
   const saved: DomGlobals = {};
 
   beforeAll(() => {
+    saved.Element = g.Element;
     saved.HTMLElement = g.HTMLElement;
     saved.HTMLInputElement = g.HTMLInputElement;
     saved.HTMLTextAreaElement = g.HTMLTextAreaElement;
     saved.HTMLSelectElement = g.HTMLSelectElement;
 
+    g.Element = StubHTMLElement;
     g.HTMLElement = StubHTMLElement;
     g.HTMLInputElement = StubHTMLInputElement;
     g.HTMLTextAreaElement = StubHTMLTextAreaElement;
@@ -647,6 +654,7 @@ describe('isEditableTarget', () => {
   });
 
   afterAll(() => {
+    g.Element = saved.Element;
     g.HTMLElement = saved.HTMLElement;
     g.HTMLInputElement = saved.HTMLInputElement;
     g.HTMLTextAreaElement = saved.HTMLTextAreaElement;
@@ -719,6 +727,82 @@ describe('isEditableTarget', () => {
     } as KeyboardEvent)).toBe(false);
   });
 
+  it('allows ? and F1 from a non-text control in Ask while blocking inputs and inner overlays', () => {
+    const askHost = new StubHTMLElement();
+    askHost.setAttribute('data-ask-document-shortcuts', 'true');
+    const askButton = new StubHTMLElement();
+    askButton.closestResolver = (selector) => (
+      selector.includes('data-automation-workspace-host') ? askHost : null
+    );
+
+    expect(shouldIgnoreGlobalEditorKeymapEvent({
+      key: '?',
+      shiftKey: true,
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      target: askButton as unknown as EventTarget,
+    } as KeyboardEvent)).toBe(false);
+    expect(shouldIgnoreGlobalEditorKeymapEvent({
+      key: 'F1',
+      shiftKey: false,
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      target: askButton as unknown as EventTarget,
+    } as KeyboardEvent)).toBe(false);
+    expect(shouldIgnoreGlobalEditorKeymapEvent({
+      key: '?',
+      shiftKey: true,
+      metaKey: false,
+      ctrlKey: false,
+      altKey: true,
+      target: askButton as unknown as EventTarget,
+    } as KeyboardEvent)).toBe(true);
+
+    const askTextarea = new StubHTMLTextAreaElement();
+    askTextarea.closestResolver = askButton.closestResolver;
+    expect(shouldIgnoreGlobalEditorKeymapEvent({
+      key: '?',
+      shiftKey: true,
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      target: askTextarea as unknown as EventTarget,
+    } as KeyboardEvent)).toBe(true);
+
+    for (const boundary of ['[role="dialog"]', '[role="menu"]', '[role="listbox"]', '[role="combobox"]', '[role="textbox"]']) {
+      const inner = new StubHTMLElement();
+      inner.closestResolver = (selector) => {
+        if (selector.includes('data-automation-workspace-host')) return askHost;
+        if (selector.includes(boundary)) return inner;
+        return null;
+      };
+      expect(shouldIgnoreGlobalEditorKeymapEvent({
+        key: '?',
+        shiftKey: true,
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        target: inner as unknown as EventTarget,
+      } as KeyboardEvent), boundary).toBe(true);
+    }
+
+    const plainHost = new StubHTMLElement();
+    const jobsButton = new StubHTMLElement();
+    jobsButton.closestResolver = (selector) => (
+      selector.includes('data-automation-workspace-host') ? plainHost : null
+    );
+    expect(shouldIgnoreGlobalEditorKeymapEvent({
+      key: '?',
+      shiftKey: true,
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      target: jobsButton as unknown as EventTarget,
+    } as KeyboardEvent)).toBe(true);
+  });
+
   it('returns false for null', () => {
     expect(isEditableTarget(null)).toBe(false);
     expect(isLocalShortcutBoundary(null)).toBe(false);
@@ -780,11 +864,13 @@ describe('isGridNavigationBoundary', () => {
   const saved: DomGlobals = {};
 
   beforeAll(() => {
+    saved.Element = g.Element;
     saved.HTMLElement = g.HTMLElement;
     saved.HTMLInputElement = g.HTMLInputElement;
     saved.HTMLTextAreaElement = g.HTMLTextAreaElement;
     saved.HTMLSelectElement = g.HTMLSelectElement;
 
+    g.Element = StubHTMLElement;
     g.HTMLElement = StubHTMLElement;
     g.HTMLInputElement = StubHTMLInputElement;
     g.HTMLTextAreaElement = StubHTMLTextAreaElement;
@@ -792,6 +878,7 @@ describe('isGridNavigationBoundary', () => {
   });
 
   afterAll(() => {
+    g.Element = saved.Element;
     g.HTMLElement = saved.HTMLElement;
     g.HTMLInputElement = saved.HTMLInputElement;
     g.HTMLTextAreaElement = saved.HTMLTextAreaElement;
