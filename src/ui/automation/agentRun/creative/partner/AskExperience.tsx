@@ -152,6 +152,7 @@ export function AskExperience(props: AskExperienceProps) {
   const latestRequestRef = useRef<HTMLLIElement | null>(null);
   const composingRef = useRef(false);
   const [composing, setComposing] = useState(false);
+  const [enterKeeps, setEnterKeeps] = useState(false);
   // Blockers answer a request rather than precede it: they show once the person has sent from this box.
   const [sentOnce, setSentOnce] = useState(false);
   // Counts the person's sends from this box (and starting points); an engine reply opens the engine once per send.
@@ -1813,9 +1814,9 @@ export function AskExperience(props: AskExperienceProps) {
         onIdeas={jobListSeated ? () => { if (jobListOpen) setJobListState('closed'); else openJobList(false); } : undefined}
         listOpen={jobListOpen} onListKey={key => { if (key === 'down') { if (jobListSeated) openJobList(true); } else setJobListState('closed'); }}
         onKeepDraft={keepControl.keep} onUndoKeep={keptUndo?.available ? keptUndo.onUndo : undefined} draftArrivedAt={draftArrivedAt}
-        keepChecking={keepControl.checking} beforeShown={holding} onStop={composerStop} sendRoute={props.sendRoute} />
+        keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} sendRoute={props.sendRoute} />
       {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : view.currentDraft?.graph ?? null} keep={keepControl} keptOperations={keptOperations}
-        refine={deviceRefine} settled={draftOnPhoto ? null : settledPill}
+        refine={deviceRefine} enterKeeps={enterKeeps} settled={draftOnPhoto ? null : settledPill}
         strengthLook={view.strength?.earlierLook ?? null}
         strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense>
           : pureStraightenDraft
