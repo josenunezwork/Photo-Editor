@@ -44,7 +44,7 @@ The worker path does not change: same messages, same procedure, same commit rule
 
 ## Consequences
 
-- The saved-Look digest does not move (`entries/declare/mb-g1-driver.json`, equivalent). Its identity tracks the
+- The saved-Look digest does not move (declared equivalent). Its identity tracks the
   worker path's output, which is unchanged; a host without workers now stores exactly that output. The parity test
   compares every item row and every stored candidate row, as IndexedDB holds it, between the two drivers. The digest
   tool's README now states this rule. Moving every saved Look to stale (no runs, no Resume, no Keep of unkept results,
