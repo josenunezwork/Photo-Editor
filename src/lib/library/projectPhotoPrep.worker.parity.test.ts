@@ -258,7 +258,8 @@ describe('single-decode in-memory prep parity', () => {
       expect(handleRes.thumbnail?.displayUrl).toMatch(/^data:image\/webp;base64,/);
     }
 
-    // 2. Folder photo: decodes once via readProjectMethodPixels, zero createImageBitmap calls, MUST omit measurementFileKey.
+    // 2. Folder photo: decodes once via readProjectMethodPixels, zero createImageBitmap calls, MUST omit measurementFileKey,
+    // and populates the 320 px WebP thumbnail when requested (Card 3).
     ports.sourceById.set('f1', await makeSource('f1', 'browser-srgb-file-v1', `file:42:${file.size}`));
     const folderRef = {
       id: 'f1', title: 'f1', width: 900, height: 600, thumbnail: null, layerCount: 1, addedAt: 1, sourceByteHash: digest,
@@ -270,7 +271,8 @@ describe('single-decode in-memory prep parity', () => {
       expect(folderRes.preparation.measurements).toEqual({ sentinel: 'measurePhotoMessage' });
       expect(folderRes.preparation.measurementFileKey).toBeUndefined();
       expect(folderRes.preparation.brandSummary).toMatchObject({ width: 768, height: 512 });
-      expect(folderRes.thumbnail).toBeNull();
+      expect(folderRes.thumbnail?.renderedEdge).toBe(320);
+      expect(folderRes.thumbnail?.displayUrl).toMatch(/^data:image\/webp;base64,/);
     }
 
     // 3. Snapshot photo: decodes once, NEVER calls projectDocumentToFile (zero PNG re-encode), populates measurements.

@@ -161,7 +161,7 @@ export async function prepareProjectPhoto({ ref, thumbnail, folderFile }: Projec
     ? await measurePhotoMessage({ kind: 'photo-measurement', file: previewFile, width: ref.width, height: ref.height, subject: false })
     : null;
   const measurements = measurement && 'evidence' in measurement ? measurement.evidence : null;
-  const rendered = thumbnail && directFile && ref.source.kind === 'handle'
+  const rendered = thumbnail && directFile && (ref.source.kind === 'handle' || ref.source.kind === 'folder')
     ? await renderThumbnailFromRgba(working768, source.width, source.height, THUMBNAIL_EDGE)
     : null;
   const raster = await decodeProjectPhotoForBrandMarks(ref, file);

@@ -195,7 +195,8 @@ export function startProjectIdlePrep(initial: LibraryProject, options: ProjectId
       const viewPhoto = options.viewPhoto?.(ref.id);
       const thumbnailRef = viewPhoto && projectPhotoPrepKey(project.id, viewPhoto) === projectPhotoPrepKey(project.id, ref)
         ? viewPhoto : ref;
-      const thumbnail = ref.source.kind === 'handle' && !readCachedProjectThumbnail(thumbnailRef, 320);
+      const thumbnail = (ref.source.kind === 'handle' || ref.source.kind === 'folder')
+        && !readCachedProjectThumbnail(thumbnailRef, 320);
       // A worker has no platform host: read a folder File here, query-only (never a prompt, never a write).
       // A denied, missing or host-less read skips the photo with no worker work and no write.
       let folderFile = null as File | null;

@@ -128,3 +128,36 @@ it('passes on a model the worker could not load (a 404, a damaged file, WebAssem
   worker.onmessage!({ data: { id: worker.postMessage.mock.calls[0]![0].id, ok: false, error } } as MessageEvent);
   await expect(pending).rejects.toSatisfy(isModelStartFailure);
 });
+
+it('delegates people-check with a transferred copy so caller pixels stay intact and fails closed on worker error', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { runPeopleCheckWorker } = await import('./subjectCutoutWorkerClient');
+  const rgba = new Uint8Array(16).fill(123);
+  const signal = new AbortController().signal;
+  const check = runPeopleCheckWorker({ width: 2, height: 2, rgba }, signal);
+  const worker = FakeWorker.instances[0]!;
+  const [request, transfer] = worker.postMessage.mock.calls[0]! as unknown as [SubjectCutoutWorkerRequest, Transferable[]];
+  expect(request).toMatchObject({ kind: 'people-check', frame: { width: 2, height: 2 } });
+  expect(request.kind === 'people-check' ? transfer : []).toEqual([request.kind === 'people-check' ? request.frame.rgba.buffer : null]);
+  // Caller's buffer is not the transferred one, so caller pixels are never detached.
+  expect(request.kind === 'people-check' ? request.frame.rgba.buffer : null).not.toBe(rgba.buffer);
+  expect(rgba.byteLength).toBe(16);
+  worker.onmessage!({ data: { id: request.id, ok: true, kind: 'people-check', verdict: 'detected' } } as MessageEvent);
+  await expect(check).resolves.toBe('detected');
+
+  const second = runPeopleCheckWorker({ width: 2, height: 2, rgba }, signal);
+  const next = worker.postMessage.mock.calls[1]![0];
+  worker.onmessage!({ data: { id: next.id, ok: false, error: 'people-check-unavailable' } } as MessageEvent);
+  await expect(second).rejects.toThrow('people-check-unavailable');
+});
+
+it('stops a people check mid-photo on Cancel: rejects as cancelled and terminates the worker', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { runPeopleCheckWorker } = await import('./subjectCutoutWorkerClient');
+  const abort = new AbortController();
+  const check = runPeopleCheckWorker({ width: 2, height: 2, rgba: new Uint8Array(16) }, abort.signal);
+  const worker = FakeWorker.instances[0]!;
+  abort.abort();
+  await expect(check).rejects.toMatchObject({ name: 'AbortError' });
+  expect(worker.terminate).toHaveBeenCalledOnce();
+});

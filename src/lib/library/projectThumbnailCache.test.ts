@@ -93,5 +93,13 @@ describe('projectThumbnailCache', () => {
     expect(readCachedProjectThumbnail(folderA, 480)).toBe('data:image/webp;base64,UklGRg==');
     expect(readCachedProjectThumbnail(folderB, 480)).toBeNull();
     expect(readCachedProjectThumbnail(folderResized, 480)).toBeNull();
+
+    // Same-dimension file replacement updates sourceByteHash and automatically misses the stale entry.
+    const hashedV1: LibraryDocumentRef = { ...folderA, sourceByteHash: 'a'.repeat(64) };
+    const hashedV2: LibraryDocumentRef = { ...folderA, sourceByteHash: 'b'.repeat(64) };
+    expect(projectThumbnailCacheKey(hashedV1)).toBe(`folder:grant-1:shoot/chair.jpg:4000:3000:${'a'.repeat(64)}`);
+    writeCachedProjectThumbnail(hashedV1, 512, 'data:image/webp;base64,UklGRhA=');
+    expect(readCachedProjectThumbnail(hashedV1, 480)).toBe('data:image/webp;base64,UklGRhA=');
+    expect(readCachedProjectThumbnail(hashedV2, 480)).toBeNull();
   });
 });
