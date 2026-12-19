@@ -40,6 +40,29 @@ describe('AskStepRow', () => {
     expect(toggle.tagName).toBe('BUTTON');
     expect(toggle.getAttribute('type')).toBe('button');
   });
+
+  it('offers Copy beside Ask Again in an opened user row, and omits Copy on assistant notes', async () => {
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      const userStep = askTurnSummary({ id: 'u1', role: 'user', text: 'Warm shadows and keep label crisp', reply: 'Warmer', replyDrafted: true }, NONE);
+      const noteStep = askTurnSummary({ id: 'a1', role: 'assistant', text: 'Kept 1 photo.' }, NONE);
+      render(<ol>
+        <AskStepRow step={userStep} open onToggle={vi.fn()} again={{ onAgain: vi.fn(), review: false, disabledReason: null }} />
+        <AskStepRow step={noteStep} open onToggle={vi.fn()} />
+      </ol>);
+      const copyButton = document.querySelector<HTMLButtonElement>('[data-ask-row-id="u1"] [data-ask-turn-copy]')!;
+      expect(copyButton).not.toBeNull();
+      expect(document.querySelector('[data-ask-row-id="u1"] [data-ask-turn-again]')).not.toBeNull();
+      expect(document.querySelector('[data-ask-row-id="a1"] [data-ask-turn-copy]')).toBeNull();
+      fireEvent.click(copyButton);
+      expect(writeText).toHaveBeenCalledExactlyOnceWith('Warm shadows and keep label crisp');
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      else delete (navigator as unknown as { clipboard?: unknown }).clipboard;
+    }
+  });
 });
 
 describe('the thread never cuts a line short', () => {
