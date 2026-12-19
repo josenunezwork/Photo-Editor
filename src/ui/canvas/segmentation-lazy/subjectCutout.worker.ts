@@ -9,8 +9,42 @@ import {
 import type { SubjectCutoutWorkerRequest, SubjectCutoutWorkerResponse } from './subjectCutoutWorkerClient';
 import { measurePhotoMessage, type PhotoMeasurementWorkerRequest } from '@/lib/library/photoMeasurementWorker';
 import { analyzeProjectPhotoSubject } from './projectPhotoSubjectAnalyzer';
+import type { LocalSegmentationRuntime } from './localSegmentationRuntime';
 
 const jobs = new Map<number, AbortController>();
+let peopleRuntime: LocalSegmentationRuntime | null = null;
+let peopleWasmUrl: string | null = null;
+
+/**
+ * Runs the project run's people check (`detectProjectPhotoPeople`) off the page main thread,
+ * reusing one LiteRT runtime in this worker across all photos in a batch.
+ */
+async function runPeopleCheck(
+  data: Extract<SubjectCutoutWorkerRequest, { kind: 'people-check' }>,
+): Promise<SubjectCutoutWorkerResponse> {
+  try {
+    const origin = typeof self.location?.origin === 'string' ? self.location.origin : null;
+    if (origin && new URL(data.wasmUrl).origin !== origin) {
+      throw new Error('Local model assets must be on this device.');
+    }
+    const [{ detectProjectPhotoPeople, localProjectPhotoPeopleModel }, { LocalSegmentationRuntime: Runtime }] = await Promise.all([
+      import('./projectPhotoSubjectAnalyzer'),
+      import('./localSegmentationRuntime'),
+    ]);
+    if (!peopleRuntime || peopleWasmUrl !== data.wasmUrl) {
+      peopleRuntime?.dispose();
+      peopleRuntime = new Runtime({ wasmUrl: data.wasmUrl });
+      peopleWasmUrl = data.wasmUrl;
+    }
+    const verdict = await detectProjectPhotoPeople(data.frame, localProjectPhotoPeopleModel(peopleRuntime));
+    return { id: data.id, ok: true, kind: 'people-check', verdict };
+  } catch (error) {
+    peopleRuntime?.dispose();
+    peopleRuntime = null;
+    peopleWasmUrl = null;
+    return { id: data.id, ok: false, error: error instanceof Error ? error.message : 'people-check-unavailable' };
+  }
+}
 
 /** A pick's subject matte from the same model a page-side pick loads, kept loaded here between clicks. */
 const retainedCutout = (source: Parameters<typeof computeSubjectCutout>[0], signal: AbortSignal) =>
@@ -69,6 +103,12 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
   }
   const controller = new AbortController();
   jobs.set(data.id, controller);
+  if (data.kind === 'people-check') {
+    const response = await runPeopleCheck(data);
+    jobs.delete(data.id);
+    self.postMessage(response);
+    return;
+  }
   if (data.kind === 'point-object') {
     const { response, transfer } = await runPointObject(data, controller.signal);
     jobs.delete(data.id);

@@ -2,6 +2,8 @@ import type { KeyboardEvent, Ref } from 'react';
 
 import { Search, X } from 'lucide-react';
 
+import { Tooltip } from '@/ui/primitives/Tooltip';
+
 import { EFFECT_WORKSPACE_COPY, effectStackCountText } from './effectWorkspaceCopy';
 
 interface EffectStackSearchProps {
@@ -32,13 +34,15 @@ export function EffectStackSearch({ activeAnnouncement, inputRef, matching, onCh
           type="search"
           value={value}
         />
-        <button
-          aria-disabled={!value}
-          aria-label={EFFECT_WORKSPACE_COPY.clearSearch}
-          className="btn btn-ghost focus-ring mo-press grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-          onClick={() => { if (value) onChange(''); }}
-          type="button"
-        ><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
+        <Tooltip content={EFFECT_WORKSPACE_COPY.clearSearch} side="bottom">
+          <button
+            aria-disabled={!value}
+            aria-label={EFFECT_WORKSPACE_COPY.clearSearch}
+            className="btn btn-ghost focus-ring mo-press grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+            onClick={() => { if (value) onChange(''); }}
+            type="button"
+          ><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
+        </Tooltip>
       </label>
       <p className={filtering ? 'text-[10px] leading-4 text-secondary' : 'sr-only'} id="inspector-effect-stack-results">{effectStackCountText(matching, total)}</p>
       <p aria-live="polite" className="sr-only" role="status">{activeAnnouncement}</p>

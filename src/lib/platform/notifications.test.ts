@@ -9,6 +9,7 @@ import {
   notificationsForDocument,
   notificationAgeLabel,
   notificationAutoDismissDelay,
+  notificationWasSuperseded,
   snapshotNotificationDetails,
   undoableNotificationPolicy,
   type EditorNotification,
@@ -148,6 +149,69 @@ describe('undoable success notifications', () => {
     const command = { label: 'Edit' } as unknown as Command;
     const policy = undoableNotificationPolicy('a', command);
     expect(policy.ending.kind === 'timed' ? policy.ending.delayMs : 0).toBeGreaterThanOrEqual(8000);
+    expect(policy.replaceKey).toBe('document-edit-undo');
     expect(policy.undoCommand?.deref()).toBe(command);
+  });
+
+  it('replaces an earlier live edit toast on the same document while keeping history and other documents intact', () => {
+    const firstCommand = { label: 'Flip Horizontal' } as unknown as Command;
+    const secondCommand = { label: 'Rotate 90°' } as unknown as Command;
+    const otherCommand = { label: 'Crop' } as unknown as Command;
+    const firstUndo = () => undefined;
+    const secondUndo = () => undefined;
+    const first: EditorNotification = {
+      ...notice(1),
+      ...undoableNotificationPolicy('doc-a', firstCommand),
+      message: 'Flipped horizontally',
+      tone: 'success',
+      action: { label: 'Undo', run: firstUndo },
+    };
+    const otherDoc: EditorNotification = {
+      ...notice(2),
+      ...undoableNotificationPolicy('doc-b', otherCommand),
+      message: 'Cropped',
+      tone: 'success',
+    };
+    const second: EditorNotification = {
+      ...notice(3),
+      ...undoableNotificationPolicy('doc-a', secondCommand),
+      message: 'Rotated 90°',
+      tone: 'success',
+      action: { label: 'Undo', run: secondUndo },
+    };
+
+    const active = [first, otherDoc, second].reduce(appendActiveNotification, [] as EditorNotification[]);
+    const history = [first, otherDoc, second].reduce<EditorNotification[]>(
+      (items, item) => appendNotificationHistory(items, item),
+      [],
+    );
+
+    expect(active).toEqual([second, otherDoc]);
+    expect(active[0]?.action?.run).toBe(secondUndo);
+    expect(history).toEqual([first, otherDoc, second]);
+  });
+
+  it('detects when an undoable notification has been superseded or cleared without affecting other notices', () => {
+    const first = { label: 'First' } as unknown as Command;
+    const second = { label: 'Second' } as unknown as Command;
+    const plain = notice(1);
+    const editNotice: EditorNotification = {
+      ...notice(2),
+      ...undoableNotificationPolicy('a', first),
+      tone: 'success',
+    };
+    const collectedNotice: EditorNotification = {
+      ...notice(3),
+      ...undoableNotificationPolicy('a', first),
+      undoCommand: { deref: () => undefined } as unknown as WeakRef<Command>,
+      tone: 'success',
+    };
+
+    expect(notificationWasSuperseded(plain, [])).toBe(false);
+    expect(notificationWasSuperseded(plain, [first])).toBe(false);
+    expect(notificationWasSuperseded(editNotice, [first])).toBe(false);
+    expect(notificationWasSuperseded(editNotice, [first, second])).toBe(true);
+    expect(notificationWasSuperseded(editNotice, [])).toBe(true);
+    expect(notificationWasSuperseded(collectedNotice, [])).toBe(true);
   });
 });

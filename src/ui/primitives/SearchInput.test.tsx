@@ -270,4 +270,36 @@ describe('SearchInput', () => {
     expect(onClear).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(input);
   });
+
+  it('wraps the clear button in a Tooltip without changing its accessible name', () => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+
+    act(() => {
+      root?.render(
+        <TooltipProvider delayDuration={0}>
+          <SearchInput
+            clearLabel="Clear shortcut search"
+            label="Search shortcuts"
+            onChange={() => undefined}
+            onClear={() => undefined}
+            placeholder="Search shortcuts"
+            value="layer"
+          />
+        </TooltipProvider>,
+      );
+    });
+
+    const clear = container.querySelector<HTMLButtonElement>('button[aria-label="Clear shortcut search"]');
+    if (!clear) throw new Error('SearchInput did not render its clear button.');
+    expect(clear.getAttribute('aria-label')).toBe('Clear shortcut search');
+    expect(clear.getAttribute('data-state')).toBe('closed');
+
+    act(() => { clear.focus(); });
+
+    const tooltip = document.querySelector('[data-gimpshop-tooltip="true"] [role="tooltip"]');
+    expect(tooltip?.textContent).toBe('Clear shortcut search');
+    expect(clear.getAttribute('aria-label')).toBe('Clear shortcut search');
+  });
 });

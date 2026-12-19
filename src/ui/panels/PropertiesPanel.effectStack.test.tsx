@@ -136,8 +136,8 @@ describe('PropertiesPanel effect stack', () => {
   it('counts only portable effects for Save Look and refuses a changed owner at submit', () => {
     renderEffectStack();
     act(() => useEditorStore.getState().addEffectToActiveLayer('3d-lut'));
-    fireEvent.click(screen.getByRole('button', { name: /^Looks \d+ looks$/ }));
 
+    // Looks starts expanded by default so Save Look is reachable immediately.
     const save = button('Save 2 effects as a look preset');
     expect(save.hasAttribute('disabled')).toBe(false);
     fireEvent.click(save);

@@ -3,9 +3,16 @@ import { useCallback, useLayoutEffect, useRef, useState, type ComponentType, typ
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { useEditorStore } from '@/state/editorStore';
 import type { BlendIfReviewProps } from '@/ui/panels/blend-if-review-lazy/BlendIfReview';
-import { inspectorNumericDraftActive } from './effectStackBrowserModel';
 import { applyBlendIfReview, captureBlendIfReview, blendIfOwnsState, type BlendIfApplyResult, type BlendIfReviewOwner } from './blendIfReviewOwner';
 import { BLEND_IF_REVIEW_COPY as COPY } from './blendIfReviewCopy';
+import {
+  PROPERTIES_REVIEW_PREVIEW_ATTRIBUTES,
+  drawerDeparted,
+  ownReviewElement,
+  panelPresented,
+  presentationDeparted,
+  previewDeparted,
+} from './propertiesReviewPresentation';
 
 export interface BlendIfReviewContext {
   readonly active: boolean;
@@ -35,54 +42,8 @@ interface ReviewState {
   readonly message: string;
 }
 
-const PREVIEW_ATTRIBUTES = ['data-effect-comparison-active', 'data-effect-solo-active', 'data-look-preview-active', 'data-transient-document-preview-active', 'data-history-scrub-active', 'data-wand-preview-active'];
-
 function ownReview(token?: string): HTMLElement | undefined {
-  return token ? [...globalThis.document.querySelectorAll<HTMLElement>('[data-blend-if-review]')]
-    .find((element) => element.dataset.blendIfReview === token) : undefined;
-}
-
-function previewDeparted(records: MutationRecord[]): boolean {
-  const canvas = globalThis.document.getElementById('canvas-workspace');
-  return PREVIEW_ATTRIBUTES.some((name) => canvas?.getAttribute(name) === 'true')
-    || records.some((record) => record.target === canvas && PREVIEW_ATTRIBUTES.includes(record.attributeName ?? '')
-      && record.oldValue === 'true');
-}
-
-function drawerDeparted(drawer: Element | null, records: MutationRecord[], token?: string): boolean {
-  const maskedByReview = ownReview(token) !== undefined;
-  return drawer !== null && (drawer.getAttribute('data-narrow-panel-sheet') !== 'open'
-    || (!maskedByReview && drawer.getAttribute('aria-hidden') === 'true') || records.some((record) => record.target === drawer
-      && ((record.attributeName === 'data-narrow-panel-sheet' && record.oldValue === 'closed')
-        || (!maskedByReview && record.attributeName === 'aria-hidden' && record.oldValue === 'true'))));
-}
-
-function panelPresented(panel: HTMLDivElement, token?: string): boolean {
-  if (!panel.isConnected || globalThis.document.visibilityState !== 'visible' || inspectorNumericDraftActive(panel) || previewDeparted([])) return false;
-  const review = ownReview(token);
-  for (let element: HTMLElement | null = panel; element; element = element.parentElement) {
-    const style = getComputedStyle(element);
-    if (element.hidden || element.hasAttribute('inert') || style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse'
-      || (!review && element.getAttribute('aria-hidden') === 'true')) return false;
-  }
-  return [...globalThis.document.querySelectorAll(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)]
-    .every((surface) => surface.contains(panel) || Boolean(review && surface.contains(review)));
-}
-
-/** Ancestor removal and concealment retire even when a later mutation restores the same presentation. */
-function presentationDeparted(visit: Visit, records: MutationRecord[]): boolean {
-  const panel = visit.panel.deref();
-  if (!panel?.isConnected) return true;
-  const review = ownReview(visit.owner.token);
-  return records.some((record) => {
-    if (record.type === 'childList') return [...record.removedNodes].some((node) => node === panel || node.contains(panel));
-    if (!(record.target instanceof HTMLElement) || !record.target.contains(panel)) return false;
-    if (record.attributeName === 'hidden' || record.attributeName === 'inert') return true;
-    if (record.attributeName === 'aria-hidden') return !review && record.oldValue === 'true';
-    if (record.attributeName === 'class') return record.target !== globalThis.document.body && record.target !== globalThis.document.documentElement;
-    if (record.attributeName === 'style') return /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))\b/i.test(record.oldValue ?? '');
-    return false;
-  });
+  return ownReviewElement('data-blend-if-review', 'blendIfReview', token);
 }
 
 /** Admission captures only settled native state; previews and active numeric drafts refuse the visit. */
@@ -101,7 +62,8 @@ function observeBlendIfVisit(visit: Visit, closeLoadingRef: RefObject<HTMLButton
   const drawerElement = visit.panel.deref()?.closest('[data-narrow-panel-sheet]');
   const drawer = drawerElement ? new WeakRef(drawerElement) : null;
   const observer = new MutationObserver((records) => {
-    if (drawerDeparted(drawer?.deref() ?? null, records, visit.owner.token) || previewDeparted(records) || presentationDeparted(visit, records)) retire();
+    const review = ownReview(visit.owner.token);
+    if (drawerDeparted(drawer?.deref() ?? null, records, review) || previewDeparted(records) || presentationDeparted(visit.panel.deref(), review, records)) retire();
     else validate();
   });
   const leave = () => retire();
@@ -132,7 +94,7 @@ function observeBlendIfVisit(visit: Visit, closeLoadingRef: RefObject<HTMLButton
       observer.observe(element, { attributes: true, attributeFilter: ['hidden', 'inert', 'aria-hidden', 'class', 'style', 'data-narrow-panel-sheet'], attributeOldValue: true, childList: true });
     }
     const canvas = globalThis.document.getElementById('canvas-workspace');
-    if (canvas) observer.observe(canvas, { attributes: true, attributeFilter: PREVIEW_ATTRIBUTES, attributeOldValue: true });
+    if (canvas) observer.observe(canvas, { attributes: true, attributeFilter: [...PROPERTIES_REVIEW_PREVIEW_ATTRIBUTES], attributeOldValue: true });
     window.addEventListener('blur', leave);
     window.addEventListener('pagehide', leave);
     globalThis.document.addEventListener('visibilitychange', visibility);
@@ -200,12 +162,13 @@ export function useBlendIfReview(context: BlendIfReviewContext) {
     const panel = visit.panel.deref();
     const observation = observationRef.current;
     const records = observation?.observer?.takeRecords() ?? [];
-    if (drawerDeparted(observation?.drawer?.deref() ?? null, records, visit.owner.token) || previewDeparted(records)
-      || presentationDeparted(visit, records)) visit.retired = true;
+    const review = ownReview(visit.owner.token);
+    if (drawerDeparted(observation?.drawer?.deref() ?? null, records, review) || previewDeparted(records)
+      || presentationDeparted(panel, review, records)) visit.retired = true;
     return visitRef.current === visit && !visit.retired && current.active && !current.previewConflict()
       && current.documentId === visit.owner.documentId && current.layerId === visit.owner.layerId
       && panel !== undefined && panel === current.sectionRef.current
-      && panelPresented(panel, visit.owner.token);
+      && panelPresented(panel, review);
   }, []);
   const validate = useCallback(() => {
     const visit = visitRef.current;

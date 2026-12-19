@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Archive, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, Pencil, Trash2, type LucideIcon } from 'lucide-react';
@@ -128,15 +128,19 @@ interface ProjectCardProps {
   onCardDragOver?: (event: DragEvent<HTMLDivElement>) => void;
   onCardDragLeave?: (event: DragEvent<HTMLDivElement>) => void;
   onCardDrop?: (event: DragEvent<HTMLDivElement>) => void;
+  /** When inside a roving grid, only the active card stays in the Tab sequence (`tabIndex={0}`); defaults to `true`. */
+  rovingActive?: boolean;
+  onCardFocus?: () => void;
+  onCardKeyDown?: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
 }
 
-function CardWaitingButton({ projectId, status, onOpen, compact = false }: {
-  projectId: string; status: ProjectWaiting; onOpen: ProjectCardProps['onOpen']; compact?: boolean;
+function CardWaitingButton({ projectId, status, onOpen, compact = false, tabIndex }: {
+  projectId: string; status: ProjectWaiting; onOpen: ProjectCardProps['onOpen']; compact?: boolean; tabIndex?: number;
 }) {
   const tone = projectWaitingDotClass(status.destination);
   const button = <button className="btn btn-ghost focus-ring mo-press flex min-h-7 max-w-full items-center gap-1.5 rounded px-1.5 text-left text-[12px] font-medium text-primary hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
     data-project-card-status={projectId}
-    onClick={status.reviewBatches ? undefined : () => onOpen(projectId, status.destination)} type="button">
+    onClick={status.reviewBatches ? undefined : () => onOpen(projectId, status.destination)} tabIndex={tabIndex} type="button">
     <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${tone}`} data-project-card-status-dot />
     <span className="truncate" title={status.label}>{(compact ? status.compactLabel : undefined) ?? status.label}</span>
   </button>;
@@ -145,40 +149,40 @@ function CardWaitingButton({ projectId, status, onOpen, compact = false }: {
     : button;
 }
 
-function CardLookWaiting({ project, inputs, cull, onOpen }: {
-  project: LibraryProject; inputs: ProjectWaitingInputs; cull: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen'];
+function CardLookWaiting({ project, inputs, cull, onOpen, tabIndex }: {
+  project: LibraryProject; inputs: ProjectWaitingInputs; cull: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen']; tabIndex?: number;
 }) {
   const { waiting, secondaryWaiting } = useProjectWaiting(project, inputs);
-  return <CardWaitingStrip projectId={project.id} status={waiting ?? cull} secondaryWaiting={secondaryWaiting} onOpen={onOpen} />;
+  return <CardWaitingStrip projectId={project.id} status={waiting ?? cull} secondaryWaiting={secondaryWaiting} onOpen={onOpen} tabIndex={tabIndex} />;
 }
 
 /** The hub already computed this project's status; until it reports, the card shows its cull prompt. */
-function CardHubWaiting({ project, cull, onOpen }: {
-  project: LibraryProject; cull: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen'];
+function CardHubWaiting({ project, cull, onOpen, tabIndex }: {
+  project: LibraryProject; cull: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen']; tabIndex?: number;
 }) {
   const status = useHubProjectStatus(project);
-  return <CardWaitingStrip projectId={project.id} status={status ? status.waiting : cull} secondaryWaiting={status?.secondaryWaiting ?? null} onOpen={onOpen} />;
+  return <CardWaitingStrip projectId={project.id} status={status ? status.waiting : cull} secondaryWaiting={status?.secondaryWaiting ?? null} onOpen={onOpen} tabIndex={tabIndex} />;
 }
 
 /** A Keep All Ready still running for this project replaces the (now stale) ready count; opens the project like the strip. */
-function CardKeepingButton({ projectId, label, onOpen }: { projectId: string; label: string; onOpen: ProjectCardProps['onOpen'] }) {
+function CardKeepingButton({ projectId, label, onOpen, tabIndex }: { projectId: string; label: string; onOpen: ProjectCardProps['onOpen']; tabIndex?: number }) {
   return <button className="btn btn-ghost focus-ring mo-press flex min-h-7 max-w-full items-center gap-1.5 rounded px-1.5 text-left text-[12px] font-medium text-primary hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
-    data-project-card-keeping={projectId} data-project-card-status={projectId} onClick={() => onOpen(projectId)} type="button">
+    data-project-card-keeping={projectId} data-project-card-status={projectId} onClick={() => onOpen(projectId)} tabIndex={tabIndex} type="button">
     <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent" data-project-card-status-dot />
     <span className="numeric truncate" title={label}>{label}</span>
   </button>;
 }
 
-function CardWaitingStrip({ projectId, status, secondaryWaiting, onOpen }: {
-  projectId: string; status: ProjectWaiting | null; secondaryWaiting: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen'];
+function CardWaitingStrip({ projectId, status, secondaryWaiting, onOpen, tabIndex }: {
+  projectId: string; status: ProjectWaiting | null; secondaryWaiting: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen']; tabIndex?: number;
 }) {
   const keeping = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(projectId));
-  if (keeping) return <CardKeepingButton projectId={projectId} label={PROJECT_CARD_COPY.keeping(keeping.done, keeping.total, keeping.stopping)} onOpen={onOpen} />;
+  if (keeping) return <CardKeepingButton projectId={projectId} label={PROJECT_CARD_COPY.keeping(keeping.done, keeping.total, keeping.stopping)} onOpen={onOpen} tabIndex={tabIndex} />;
   if (!status) return null;
-  const primary = <CardWaitingButton compact={Boolean(secondaryWaiting)} projectId={projectId} status={status} onOpen={onOpen} />;
+  const primary = <CardWaitingButton compact={Boolean(secondaryWaiting)} projectId={projectId} status={status} onOpen={onOpen} tabIndex={tabIndex} />;
   return secondaryWaiting ? <div className="flex flex-wrap items-center gap-x-1">
     {primary}
-    <CardWaitingButton projectId={projectId} status={secondaryWaiting} onOpen={onOpen} />
+    <CardWaitingButton projectId={projectId} status={secondaryWaiting} onOpen={onOpen} tabIndex={tabIndex} />
   </div> : primary;
 }
 
@@ -399,6 +403,9 @@ export function ProjectCard({
   onCardDragOver,
   onCardDragLeave,
   onCardDrop,
+  rovingActive = true,
+  onCardFocus,
+  onCardKeyDown,
 }: ProjectCardProps) {
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
   const [renaming, setRenaming] = useState(false);
@@ -406,7 +413,9 @@ export function ProjectCard({
   const [menuOpen, setMenuOpen] = useState(false);
   // Right-click opens the menu at the pointer (a zero-size anchor there); null keeps the ⋯ button as the anchor.
   const [pointerAt, setPointerAt] = useState<{ x: number; y: number } | null>(null);
+  const cardButton = useRef<HTMLButtonElement>(null);
   const menuTrigger = useRef<HTMLButtonElement>(null);
+  const renameReturnTarget = useRef<() => HTMLElement | null>(() => menuTrigger.current);
   const duplicateHandoff = useRef(false);
   const renameHandoff = useRef(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -415,6 +424,7 @@ export function ProjectCard({
   const archiving = useRef(false);
   const [deleting, setDeleting] = useState(false);
   const deleteHandoff = useRef(false);
+  const cardTabIndex = rovingActive ? 0 : -1;
 
   const cover = useMemo(() => pickCoverThumbnails(project.documents), [project.documents]);
   const summary = useMemo(() => projectCardDocumentSummary(project.documents), [project.documents]);
@@ -540,6 +550,7 @@ export function ProjectCard({
       onDragLeave={onCardDragLeave}
       onDragOver={onCardDragOver}
       onDrop={onCardDrop}
+      onFocusCapture={onCardFocus}
       onContextMenu={handleContextMenu}
     >
       <button
@@ -547,8 +558,28 @@ export function ProjectCard({
         data-project-card={project.id}
         onClick={() => onOpen(project.id)}
         onFocus={onOpenIntent}
+        onKeyDown={(event) => {
+          if (
+            !event.defaultPrevented &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey &&
+            !event.nativeEvent.isComposing &&
+            event.key === 'F2'
+          ) {
+            event.preventDefault();
+            renameReturnTarget.current = () => cardButton.current;
+            renameOpen.current = true;
+            setRenaming(true);
+            return;
+          }
+          onCardKeyDown?.(event);
+        }}
         onPointerDown={onOpenIntent}
         onPointerEnter={onOpenIntent}
+        ref={cardButton}
+        tabIndex={cardTabIndex}
         type="button"
       >
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-floating bg-inset transition-[filter] duration-150 ease-pro group-hover:brightness-[1.04]" data-project-card-cover-frame>
@@ -590,9 +621,9 @@ export function ProjectCard({
 
       {!shownIngestPhase ? (waitingInputs?.jobs?.length || waitingInputs?.looks?.length)
         ? hubStatus
-          ? <CardHubWaiting project={project} cull={cull} onOpen={onOpen} />
-          : <CardLookWaiting project={project} inputs={waitingInputs} cull={cull} onOpen={onOpen} />
-        : <CardWaitingStrip projectId={project.id} status={cull} secondaryWaiting={null} onOpen={onOpen} />
+          ? <CardHubWaiting project={project} cull={cull} onOpen={onOpen} tabIndex={cardTabIndex} />
+          : <CardLookWaiting project={project} inputs={waitingInputs} cull={cull} onOpen={onOpen} tabIndex={cardTabIndex} />
+        : <CardWaitingStrip projectId={project.id} status={cull} secondaryWaiting={null} onOpen={onOpen} tabIndex={cardTabIndex} />
         : null}
 
       <DropdownMenu.Root onOpenChange={(open) => {
@@ -610,6 +641,7 @@ export function ProjectCard({
             title={PROJECT_CARD_COPY.menuTitle}
             onClick={(event) => event.stopPropagation()}
             ref={menuTrigger}
+            tabIndex={cardTabIndex}
             type="button"
           >
             <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
@@ -640,7 +672,7 @@ export function ProjectCard({
             <DropdownMenu.Item
               className={MENU_ITEM}
               data-project-card-rename={project.id}
-              onSelect={() => { renameHandoff.current = true; renameOpen.current = true; setRenaming(true); }}
+              onSelect={() => { renameReturnTarget.current = () => menuTrigger.current; renameHandoff.current = true; renameOpen.current = true; setRenaming(true); }}
             >
               <MenuIcon icon={Pencil} />
               {PROJECT_CARD_COPY.renameAction}
@@ -698,7 +730,7 @@ export function ProjectCard({
         onOpenChange={setDeleting} open={deleting} subtitle={project.name} title={PROJECT_LIFECYCLE_COPY.deleteTitle} tone="danger" />
 
       {renaming ? <CardRenameDialog name={project.name} onClose={closeRename} onSave={handleRename}
-        photoCount={documentCount} returnFocus={() => menuTrigger.current} /> : null}
+        photoCount={documentCount} returnFocus={() => renameReturnTarget.current()} /> : null}
 
       {/* Dashed-accent drop affordance while a file drag hovers the card, naming the project the drop adds to. */}
       {dropActive ? (

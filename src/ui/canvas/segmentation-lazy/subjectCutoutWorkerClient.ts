@@ -16,11 +16,13 @@ export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'cutout'; source: SubjectCutoutSource; reportBusyScene?: true; reportPersonMatte?: true }
   | { kind: 'point-object'; job: PointObjectJobInput }
   | { kind: 'point-object-prepare'; job: Pick<PointObjectJobInput, 'sampleKey' | 'sample' | 'documentId'> }
+  | { kind: 'people-check'; frame: { width: number; height: number; rgba: Uint8Array } }
 );
 export type SubjectCutoutWorkerResponse = { id: number } & (
   | { ok: true; result: SubjectCutoutResult; faceGrid?: FaceConfidenceGridV1 | null; refusalReason?: SubjectCutoutRefusalReason | null; busyScene?: BusySubjectSceneEvidence; personMatte?: Uint8Array | null }
   | { ok: true; kind: 'point-object'; pick: PointObjectJobResult | 'sample-missing' }
   | { ok: true; kind: 'point-object-prepare'; prepared: boolean }
+  | { ok: true; kind: 'people-check'; verdict: 'detected' | 'clear' }
   | { ok: false; error: string }
 );
 
@@ -235,4 +237,24 @@ export async function runPointObjectWorker(
     pointLane.residentSampleKey = null;
   }
   throw new Error('subject-cutout-unavailable');
+}
+
+/**
+ * Runs the project run's people check (`detectProjectPhotoPeople`) inside the subject-cutout worker
+ * so LiteRT selfie inference stays off the page main thread. Copies the bounded working frame before
+ * transferring its buffer so caller-owned and memoized rasters are never detached.
+ */
+export function runPeopleCheckWorker(
+  frame: Readonly<{ width: number; height: number; rgba: Uint8Array }>,
+  signal: AbortSignal,
+): Promise<'detected' | 'clear'> {
+  const bytes = new Uint8Array(frame.rgba);
+  return post<'detected' | 'clear'>(cutoutLane, (id, wasmUrl) => ({
+    request: { id, wasmUrl, kind: 'people-check', frame: { width: frame.width, height: frame.height, rgba: bytes } },
+    transfer: [bytes.buffer],
+  }), signal, (data, resolve, reject) => {
+    if (!data.ok) reject(new Error(data.error));
+    else if (!('kind' in data) || data.kind !== 'people-check') reject(new Error('subject-cutout-unavailable'));
+    else resolve(data.verdict);
+  });
 }

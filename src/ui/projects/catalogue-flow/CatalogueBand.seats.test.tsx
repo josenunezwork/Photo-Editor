@@ -8,7 +8,7 @@ import { CatalogueBand } from './CatalogueBand';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
 import { catalogueStage, type CatalogueStageInputs } from './catalogueStage';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 const base: CatalogueStageInputs = {
   photoCount: 14, importing: null, importResult: null, exportRun: null, waiting: null, secondaryWaiting: null,
@@ -18,13 +18,14 @@ const ready: ProjectWaiting = { label: '8 ready to keep', readyCount: 8, destina
 const handlers = () => ({ onOpenWaiting: vi.fn(), onStopImport: vi.fn(), onStopExport: vi.fn(), onExport: vi.fn(),
   onExportChanged: vi.fn(), onDismissNewPhotos: vi.fn() });
 
-/** The band for three kept photos, rendered before the seats were built. */
+/** The band for three kept photos, rendered with the throttled sr-only live region and no below-row seats. */
 const BEFORE_SEATS = '<section aria-label="Project status: 3 photos kept, not exported yet" tabindex="-1" class="focus-ring mt-1 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary" data-catalogue-band="settled" data-project-method-band="true">'
   + '<span aria-hidden="true" class="inline-flex shrink-0" data-catalogue-band-dot="true" data-tone="quiet" data-glyph="check"><svg viewBox="0 0 16 16" width="14" height="14" focusable="false">'
   + '<circle cx="8" cy="8" r="6.25" fill="none" stroke="var(--text-muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></circle>'
   + '<path d="M5.25 8.25L7.25 10.25L10.75 6" fill="none" stroke="var(--text-muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></span>'
-  + '<p aria-atomic="true" aria-live="polite" class="min-w-0 truncate flex-1" title="3 photos kept, not exported yet"><span>3 photos kept, not exported yet</span></p>'
-  + `<span class="flex shrink-0 items-center gap-1"><button type="button" class="${PRIMARY}" aria-label="Export Photos…" data-catalogue-band-primary="export" data-state="closed">Export Photos…</button></span></section>`;
+  + '<p class="min-w-0 truncate flex-1" title="3 photos kept, not exported yet"><span>3 photos kept, not exported yet</span></p>'
+  + `<span class="flex shrink-0 items-center gap-1"><button type="button" class="${PRIMARY}" aria-label="Export Photos…" data-catalogue-band-primary="export" data-state="closed">Export Photos…</button></span>`
+  + '<span aria-atomic="true" aria-live="polite" class="sr-only" role="status">3 photos kept, not exported yet</span></section>';
 
 describe('CatalogueBand: lines mounted under the row', () => {
   it('puts them inside the band, after the row', () => {
@@ -75,5 +76,79 @@ describe('CatalogueBand: Details seats', () => {
     const panel = await screen.findByRole('dialog', { name: COPY.detailsLabel });
     expect(panel.textContent).not.toContain('Your spot checks');
     expect(within(panel).queryByRole('heading')).toBeNull();
+  });
+});
+
+describe('CatalogueBand: throttled live announcements', () => {
+  const runModel = (done: number, total = 300, stopping = false) => catalogueStage({
+    ...base,
+    photoCount: total,
+    withLook: 0,
+    waiting: {
+      label: `Preparing ${done} of ${total}…`,
+      progress: done / total,
+      destination: { kind: 'review', jobId: 'run-300', section: 'progress' },
+    },
+    run: { ready: done, held: 0, stopping, done, total },
+  });
+
+  it('throttles a 300-photo Look run from 301 announcements to 5 while visible text ticks every photo', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+
+    const visibleUpdates: string[] = [];
+    const announcedUpdates: string[] = [];
+    const record = (container: HTMLElement) => {
+      const visible = container.querySelector('section p')!.textContent ?? '';
+      if (visibleUpdates.at(-1) !== visible) visibleUpdates.push(visible);
+      const live = screen.getByRole('status').textContent ?? '';
+      if (announcedUpdates.at(-1) !== live) announcedUpdates.push(live);
+    };
+
+    const props = { details: {}, handlers: { ...handlers(), onStopRun: vi.fn() } };
+    const { container, rerender } = render(<CatalogueBand model={runModel(1)} {...props} />);
+    expect(container.querySelector('section p')!.hasAttribute('aria-live')).toBe(false);
+    record(container);
+
+    for (let done = 2; done <= 300; done += 1) {
+      vi.setSystemTime((done - 1) * 10);
+      rerender(<CatalogueBand model={runModel(done)} {...props} />);
+      record(container);
+    }
+
+    vi.setSystemTime(3_000);
+    rerender(<CatalogueBand model={catalogueStage({
+      ...base,
+      photoCount: 300,
+      withLook: 0,
+      waiting: { label: '300 ready to keep', readyCount: 300, destination: { kind: 'review', jobId: 'run-300', section: 'ready' } },
+    })} {...props} />);
+    record(container);
+
+    expect(visibleUpdates).toHaveLength(301);
+    expect(announcedUpdates).toEqual([
+      '1 of 300 photos · 1 ready',
+      '75 of 300 photos · 75 ready',
+      '150 of 300 photos · 150 ready',
+      '225 of 300 photos · 225 ready',
+      `300 ready · ${COPY.nothingChangedYet}`,
+    ]);
+    expect(announcedUpdates).toHaveLength(5);
+  });
+
+  it('announces stopping immediately without waiting for the throttle window', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const props = { details: {}, handlers: { ...handlers(), onStopRun: vi.fn() } };
+    const { rerender } = render(<CatalogueBand model={runModel(1)} {...props} />);
+    expect(screen.getByRole('status').textContent).toBe('1 of 300 photos · 1 ready');
+
+    vi.setSystemTime(200);
+    rerender(<CatalogueBand model={runModel(5)} {...props} />);
+    expect(screen.getByRole('status').textContent).toBe('1 of 300 photos · 1 ready');
+
+    vi.setSystemTime(300);
+    rerender(<CatalogueBand model={runModel(5, 300, true)} {...props} />);
+    expect(screen.getByRole('status').textContent).toBe(`${COPY.stoppingRun} · 5 ready`);
   });
 });

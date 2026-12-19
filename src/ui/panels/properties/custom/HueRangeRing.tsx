@@ -4,6 +4,7 @@ import { clsx } from 'clsx';
 
 import { HUE_RANGE_LABELS } from '@/engine/ops/registry';
 import { clampFinite } from '@/lib/mathUtils';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
 import { EffectNumberInput } from '@/ui/panels/properties/ParameterSliderControls';
 import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
@@ -36,19 +37,6 @@ export interface HueRangeRingProps {
   selected?: number;
   /** Called when a node is picked (press, focus or double-click). */
   onSelect?: (index: number) => void;
-}
-
-function usePrefersReducedMotion(): boolean {
-  const read = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches === true;
-  const [reduced, setReduced] = useState(read);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setReduced(query.matches === true);
-    query.addEventListener?.('change', update);
-    return () => query.removeEventListener?.('change', update);
-  }, []);
-  return reduced;
 }
 
 const wrap = (degrees: number) => ((((degrees + 180) % 360) + 360) % 360) - 180;

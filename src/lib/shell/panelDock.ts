@@ -85,7 +85,7 @@ export type InspectorDisclosureId = (typeof INSPECTOR_DISCLOSURE_IDS)[number];
 export type InspectorDisclosurePrefs = Record<InspectorDisclosureId, boolean>;
 
 export const DEFAULT_INSPECTOR_DISCLOSURE_PREFS: InspectorDisclosurePrefs = {
-  looks: false,
+  looks: true,
   'source-provenance': false,
   position: false,
   'text-styles': false,

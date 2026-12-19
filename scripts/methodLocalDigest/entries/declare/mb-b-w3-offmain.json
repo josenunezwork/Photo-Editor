@@ -1,0 +1,6 @@
+{
+  "lane": "mb-b-w3-offmain",
+  "files": ["src/lib/library/projectPhotoPrep.worker.ts"],
+  "kind": "equivalent",
+  "reason": "Enables returning the optional 320 px UI grid thumbnail (renderThumbnailFromRgba) for folder-linked sources during idle prep alongside handle sources; preparation witness, measurements, brandSummary, sampleSubjects, and mattes are unchanged so no saved Look can produce different output or holds."
+}

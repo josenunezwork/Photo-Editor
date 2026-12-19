@@ -184,6 +184,7 @@ export function askComposerEnterWouldKeep(state: AskComposerEnterState): boolean
 
 /** The one list of Ask's keys: the shortcuts sheet, Ask's Keys list and the controls' tooltips read it. */
 export const ASK_SHORTCUT_HINTS = [
+  { action: 'Open Ask', shortcut: 'Cmd+/' },
   { action: 'Send the request', shortcut: 'Cmd+Enter' },
   { action: 'Keep the draft or result', shortcut: 'K' },
   { action: 'Keep the draft from the empty request box', shortcut: 'Enter' },

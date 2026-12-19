@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Maximize2 } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { useThrottledLiveAnnouncement } from '@/ui/hooks/useThrottledLiveAnnouncement';
 import { ENERGY_REST, energyView } from '@/ui/primitives/energy';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { IconButton } from '@/ui/primitives/IconButton';
@@ -113,6 +114,14 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
   // The first preview on a device waits on the look model's one-time download; say so instead of a bare "Updating".
   const modelDownload = useObjectModelDownload();
   const status = busy ? (modelDownload ? LOOK_COPY.downloadingModel(modelDownload) : COPY.updating) : shown && shown.refId === active && !candidate ? (current?.reason ?? COPY.unavailable) : null;
+  const livePhase = busy ? (modelDownload ? 'downloading' : 'updating')
+    : shown && shown.refId === active && !candidate ? 'unavailable' : pixels ? 'ready' : 'waiting';
+  const liveAnnouncement = useThrottledLiveAnnouncement({
+    phase: livePhase,
+    text: status ?? (pixels ? '' : COPY.waiting),
+    progress: livePhase === 'downloading' && modelDownload && modelDownload.total > 0 ? modelDownload.loaded / modelDownload.total : null,
+    throttle: livePhase === 'downloading',
+  });
   const noteId = useId();
   const pixelsId = candidate ? candidateId(candidate) : 0;
 
@@ -151,8 +160,9 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
           onClick={event => { inspectOpener.current = event.currentTarget; setInspecting(true); }} size="sm" title={INSPECT.inspect}>
           <Maximize2 aria-hidden="true" size={14} />
         </IconButton> : null}
-        {/* The status stays one live region, mounted before its words arrive; a pill while there are words. */}
-        <p aria-live="polite" className={status || !pixels ? PILL : 'sr-only'} data-project-method-live-status="true">{status ?? (pixels ? '' : COPY.waiting)}</p>
+        {/* The visible pill tracks every tick; the mounted sr-only live region throttles download progress. */}
+        <p className={status || !pixels ? PILL : 'sr-only'} data-project-method-live-status="true">{status ?? (pixels ? '' : COPY.waiting)}</p>
+        <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">{liveAnnouncement}</span>
       </div>
       <EnergyEdge ask={false} shape="frame" size="small" view={busy && pixels ? energyView('working') : ENERGY_REST} />
     </div>

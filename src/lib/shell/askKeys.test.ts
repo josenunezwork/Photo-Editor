@@ -72,7 +72,8 @@ describe('askKeyAction', () => {
   it('publishes the same rows in the shortcuts sheet', () => {
     const ask = KEYBOARD_SHORTCUT_SECTIONS.find(section => section.title === 'Ask');
     expect(ask?.rows.map(row => row.action)).toEqual(ASK_SHORTCUT_HINTS.map(hint => hint.action));
-    expect(ask?.rows[0]?.shortcut).toMatch(/^(Cmd|Ctrl)\+Enter$/u);
+    expect(ask?.rows[0]).toEqual({ action: 'Open Ask', shortcut: SHORTCUTS.ask });
+    expect(ask?.rows[1]?.shortcut).toMatch(/^(Cmd|Ctrl)\+Enter$/u);
   });
 });
 

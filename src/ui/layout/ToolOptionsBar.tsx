@@ -554,18 +554,6 @@ export function ToolOptionsBar() {
 
       {isPaintTool ? (
         <>
-          {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool ? (
-            <CloneSourceArmToggle
-              armed={options.cloneSourceArmed}
-              descriptionId={activeTool === 'clone' ? cloneSourceStatusId : undefined}
-              disabled={activeTool === 'clone' && !cloneCanPaint}
-              onToggle={() => updateToolOptions({ cloneSourceArmed: !options.cloneSourceArmed })}
-              tool={activeTool}
-            />
-          ) : null}
-          {activeTool === 'clone' && !quickMaskPausesTool ? (
-            <CloneSourceStatus armed={options.cloneSourceArmed} editingMask={editingMask} id={cloneSourceStatusId} sampleMerged={options.cloneSampleMerged} />
-          ) : null}
           {activeTool === 'heal' && !quickMaskPausesTool ? (
             <ToggleGroup
               items={[
@@ -576,6 +564,24 @@ export function ToolOptionsBar() {
               onValueChange={(value) => updateToolOptions({ healAutomatic: value === 'automatic', cloneSourceArmed: false })}
               value={options.healAutomatic !== false ? 'automatic' : 'sampled'}
             />
+          ) : null}
+          {(activeTool === 'clone' || (activeTool === 'heal' && options.healAutomatic === false)) && !quickMaskPausesTool ? (
+            <>
+              <CloneSourceArmToggle
+                armed={options.cloneSourceArmed}
+                descriptionId={cloneSourceStatusId}
+                disabled={activeTool === 'clone' && !cloneCanPaint}
+                onToggle={() => updateToolOptions({ cloneSourceArmed: !options.cloneSourceArmed })}
+                tool={activeTool}
+              />
+              <CloneSourceStatus
+                armed={options.cloneSourceArmed}
+                editingMask={editingMask}
+                id={cloneSourceStatusId}
+                sampleMerged={options.cloneSampleMerged}
+                tool={activeTool}
+              />
+            </>
           ) : null}
           {activeTool === 'clone' && !quickMaskPausesTool ? (
             <ToggleGroup
@@ -1998,7 +2004,9 @@ function BrushTipPicker({
                     <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-canvas"><BrushTipThumbnail dataUrl={stored.dataUrl} tip={decodedTips[stored.id]} /></span>
                     <span className="truncate">{stored.name}</span>
                   </button>
-                  <button aria-label={'Delete brush tip “' + stored.name + '”'} className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                  <Tooltip content={'Delete brush tip “' + stored.name + '”'} side="top">
+                    <button aria-label={'Delete brush tip “' + stored.name + '”'} className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                  </Tooltip>
                 </div>
               ))}
             </div>
@@ -2223,20 +2231,32 @@ function CloneSourceArmToggle({
   );
 }
 
-function CloneSourceStatus({ armed, editingMask, id, sampleMerged }: { armed: boolean; editingMask: boolean; id: string; sampleMerged: boolean }) {
+function CloneSourceStatus({
+  armed,
+  editingMask,
+  id,
+  sampleMerged,
+  tool,
+}: {
+  armed: boolean;
+  editingMask: boolean;
+  id: string;
+  sampleMerged: boolean;
+  tool: 'clone' | 'heal';
+}) {
   // Never shows effect values: holds the pre-drag document through a Properties slider drag.
   const document = useDocumentExceptEffectPreview();
   const source = useEditorStore((state) => state.cloneSource);
   const point = cloneSourcePoint(source, document?.id);
   const layer = activeLayerOf(document);
-  let text: string = toolOptionsBarCopy.cloneSourceNeeded;
+  let text: string = tool === 'heal' ? toolOptionsBarCopy.healSourceNeeded : toolOptionsBarCopy.cloneSourceNeeded;
   if (!clonePaintLayerIsEligible(layer, editingMask)) {
     text = editingMask ? toolOptionsBarCopy.cloneMaskTarget : toolOptionsBarCopy.cloneTargetNeeded;
   } else if (armed) {
     text = toolOptionsBarCopy.cloneSourcePicking;
   } else if (point && document) {
     text = cloneSourceBufferPoint(point, document, layer, sampleMerged)
-      ? toolOptionsBarCopy.cloneSourceReady
+      ? (tool === 'heal' ? toolOptionsBarCopy.healSourceReady : toolOptionsBarCopy.cloneSourceReady)
       : toolOptionsBarCopy.cloneSourceInvalid;
   }
   return <span className="shrink-0 whitespace-nowrap text-[11px] text-secondary" id={id} role="status">{text}</span>;

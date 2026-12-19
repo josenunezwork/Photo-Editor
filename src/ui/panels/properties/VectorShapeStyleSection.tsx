@@ -65,12 +65,14 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
         {count > 1 ? (
           <>
             <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1">
-              <button aria-label={COPY.previous} className={buttonClass}
-                aria-disabled={target.ordinal === 0 || count === 0}
-                onClick={() => { if (target.ordinal !== 0 && count > 0) target.choose(target.ordinal === null ? count - 1 : target.ordinal - 1); }}
-                onPointerDown={() => { if (target.ordinal !== 0 && count > 0) target.abandonDrafts(); }} type="button">
-                <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
+              <Tooltip content={COPY.previous} side="top">
+                <button aria-label={COPY.previous} className={buttonClass}
+                  aria-disabled={target.ordinal === 0 || count === 0}
+                  onClick={() => { if (target.ordinal !== 0 && count > 0) target.choose(target.ordinal === null ? count - 1 : target.ordinal - 1); }}
+                  onPointerDown={() => { if (target.ordinal !== 0 && count > 0) target.abandonDrafts(); }} type="button">
+                  <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+              </Tooltip>
               <div onPointerDownCapture={() => target.abandonDrafts(false)}
                 onKeyDownCapture={event => {
                   if (event.nativeEvent.isComposing && (event.key === 'Enter' || event.key === 'Escape')) {
@@ -85,12 +87,14 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                   onClamp={clampHandler('ordinal', COPY.ordinal)}
                   onCommit={value => { setClampNotice(null); target.choose(Math.round(value) - 1); }} />
               </div>
-              <button aria-label={COPY.next} className={buttonClass}
-                aria-disabled={target.ordinal === count - 1 || count === 0}
-                onClick={() => { if (target.ordinal !== count - 1 && count > 0) target.choose(target.ordinal === null ? 0 : target.ordinal + 1); }}
-                onPointerDown={() => { if (target.ordinal !== count - 1 && count > 0) target.abandonDrafts(); }} type="button">
-                <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
+              <Tooltip content={COPY.next} side="top">
+                <button aria-label={COPY.next} className={buttonClass}
+                  aria-disabled={target.ordinal === count - 1 || count === 0}
+                  onClick={() => { if (target.ordinal !== count - 1 && count > 0) target.choose(target.ordinal === null ? 0 : target.ordinal + 1); }}
+                  onPointerDown={() => { if (target.ordinal !== count - 1 && count > 0) target.abandonDrafts(); }} type="button">
+                  <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+              </Tooltip>
             </div>
             <ClampNotice text={noticeFor('ordinal')} />
             <p className="text-[11px] leading-4 text-muted">{COPY.scope}</p>

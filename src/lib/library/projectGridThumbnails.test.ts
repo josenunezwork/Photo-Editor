@@ -219,5 +219,13 @@ describe('display-aware local project thumbnails', () => {
     expect((await renderSharpGridThumbnail(folderRef, 360))?.displayUrl).toBe(result.displayUrl);
     expect(workerSpy).toHaveBeenCalledTimes(1);
     expect(read).toHaveBeenCalledTimes(2);
+
+    // Replacing the file at identical dimensions updates sourceByteHash and invalidates the cached thumbnail.
+    const replacedRef: LibraryDocumentRef = { ...folderRef, sourceByteHash: 'f'.repeat(64) };
+    const replacedResult = { displayUrl: 'data:image/webp;base64,AQ==', durableUrl: null, renderedEdge: 480 };
+    workerSpy.mockResolvedValueOnce(replacedResult);
+    expect(await renderSharpGridThumbnail(replacedRef, 360)).toEqual(replacedResult);
+    expect(workerSpy).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(3);
   });
 });

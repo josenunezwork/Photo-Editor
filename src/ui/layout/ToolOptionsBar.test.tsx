@@ -1509,8 +1509,11 @@ describe('preset and specialist controls', () => {
     expect(cloneSource.compareDocumentPosition(cloneAlignment) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     setTool('heal');
+    setOptions({ healAutomatic: false });
+    const healMode = screen.getByLabelText(toolOptionsBarCopy.healModeLabel);
     const healSource = screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm });
     const healSampleSource = screen.getByLabelText('Heal sample source');
+    expect(healMode.compareDocumentPosition(healSource) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(healSource.compareDocumentPosition(healSampleSource) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -1716,14 +1719,51 @@ describe('the clone and healing source have a control, not only a key', () => {
       screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm }).getAttribute('aria-pressed'),
     ).toBe('true');
 
-    // Healing has the same missing key and the same source point, so it carries
-    // the same control.
+    // Spot Healing finds texture automatically and hides Set source; switching
+    // to sampled Healing Brush reveals the same touch-sized toggle.
     setTool('heal');
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.cloneSourceArm })).toBeNull();
+    setOptions({ healAutomatic: false });
     expect(screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm })).not.toBeNull();
 
     // And nowhere else: a brush press must never arm a clone source.
     setTool('brush');
     expect(screen.queryByRole('button', { name: toolOptionsBarCopy.cloneSourceArm })).toBeNull();
+  });
+
+  it('leads Healing with Spot Healing / Healing Brush and shows live source status only in sampled mode', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('heal');
+    const editor = useEditorStore.getState();
+    const document = editor.document!;
+
+    // Default Spot Healing hides Set source and source status.
+    const modeGroup = screen.getByRole('radiogroup', { name: toolOptionsBarCopy.healModeLabel });
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.cloneSourceArm })).toBeNull();
+    expect(screen.queryByText(toolOptionsBarCopy.healSourceNeeded)).toBeNull();
+
+    // Switching to sampled Healing Brush reveals Set source after the mode toggle plus live status.
+    await user.click(screen.getByRole('radio', { name: toolOptionsBarCopy.healSampledLabel }));
+    const toggle = screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm });
+    const status = screen.getByText(toolOptionsBarCopy.healSourceNeeded);
+    expect(modeGroup.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(status.getAttribute('role')).toBe('status');
+    expect(toggle.getAttribute('aria-describedby')).toBe(status.id);
+
+    // Arming Set source updates status, and setting a clone source updates it to Source set.
+    await user.click(toggle);
+    expect(screen.getByText(toolOptionsBarCopy.cloneSourcePicking).getAttribute('role')).toBe('status');
+    act(() => {
+      editor.setCloneSource({ documentId: document.id, point: { x: 12, y: 12 } });
+      editor.updateToolOptions({ cloneSourceArmed: false });
+    });
+    expect(screen.getByText(toolOptionsBarCopy.healSourceReady).getAttribute('role')).toBe('status');
+
+    // Switching back to Spot Healing hides Set source and status again.
+    await user.click(screen.getByRole('radio', { name: toolOptionsBarCopy.healAutomaticLabel }));
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.cloneSourceArm })).toBeNull();
+    expect(screen.queryByText(toolOptionsBarCopy.healSourceReady)).toBeNull();
+    act(() => editor.setCloneSource(null));
   });
 
   it('states both routes in one sentence everywhere it asks for a source', () => {

@@ -137,7 +137,7 @@ describe.each([['in the worker', true], ['without a worker', false]])('export pr
     };
     const user = userEvent.setup({ delay: null });
     render(<TooltipProvider><MenuBar /></TooltipProvider>);
-    await user.click(screen.getByRole('button', { name: 'File' }));
+    await user.click(screen.getByRole('menuitem', { name: 'File' }));
     await user.click(await screen.findByRole('menuitem', { name: new RegExp('^' + EXPORT_IMAGE_COPY.menu) }));
     const presets = await screen.findByRole('combobox', { name: EXPORT_FLOW_COPY.presets }, { timeout: 10_000 });
     presets.focus();

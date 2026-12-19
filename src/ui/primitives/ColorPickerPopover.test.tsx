@@ -138,7 +138,11 @@ describe('ColorPickerPanel paste, eyedropper and handle', () => {
     try {
       const onChange = vi.fn();
       render(<ColorPickerPanel onChange={onChange} value="#000000" />);
-      fireEvent.click(screen.getByRole('button', { name: 'Pick colour from screen' }));
+      const eyedropper = screen.getByRole('button', { name: 'Pick colour from screen' });
+      expect(eyedropper.getAttribute('data-state')).toBe('closed');
+      fireEvent.focus(eyedropper);
+      expect(document.querySelector('[data-gimpshop-tooltip="true"] [role="tooltip"]')?.textContent).toBe('Pick colour from screen');
+      fireEvent.click(eyedropper);
       await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('#12ab34'));
       expect(open).toHaveBeenCalledTimes(1);
     } finally {

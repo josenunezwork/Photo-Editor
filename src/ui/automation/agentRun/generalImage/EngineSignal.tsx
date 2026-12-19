@@ -1,4 +1,5 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef } from 'react';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
 import { MOTION_EASE, MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 
@@ -20,17 +21,6 @@ const SIGNAL_ARCS = [3, 6, 9].map(r => {
  */
 const ACTION_ARC_OPACITY = 0.45;
 
-function subscribeReducedMotion(notify: () => void): () => void {
-  if (typeof window.matchMedia !== 'function') return () => undefined;
-  const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-  query.addEventListener?.('change', notify);
-  return () => query.removeEventListener?.('change', notify);
-}
-const reducedMotionNow = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-function useStill(): boolean {
-  return useSyncExternalStore(subscribeReducedMotion, reducedMotionNow, () => false);
-}
-
 /**
  * The engine's status as a 12px signal glyph: ready = three solid arcs (one soft ping when it becomes ready), checking =
  * arcs lighting in turn, needs action = two faint warn arcs over a solid "!". Decorative: the sentence beside it carries the words.
@@ -38,7 +28,7 @@ function useStill(): boolean {
  * for an engine nobody is checking yet (a muted, resting "checking").
  */
 export function EngineSignal({ tone, live, still: forceStill = false }: Readonly<{ tone: EngineConnectionTone; live: boolean; still?: boolean }>) {
-  const reduced = useStill();
+  const reduced = usePrefersReducedMotion();
   const still = forceStill || reduced;
   const ring = useRef<SVGCircleElement>(null);
   const svg = useRef<SVGSVGElement>(null);

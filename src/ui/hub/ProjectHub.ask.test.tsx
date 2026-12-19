@@ -88,15 +88,22 @@ describe('Project Hub Ask entry', () => {
 });
 
 describe('Project Hub Ask entry explanation', () => {
-  it('explains the live Ask button through the Tooltip primitive, not a native title', async () => {
-    render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+  it('explains the live Ask button through the Tooltip primitive, distinguishing empty Hub from an open photo', async () => {
+    const { rerender } = render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
     const entry = screen.getByRole('button', { name: ASK_ENTRY_COPY.open }) as HTMLButtonElement;
 
     expect(entry.disabled).toBe(false);
     expect(entry.getAttribute('title')).toBeNull();
     fireEvent.focus(entry);
     expect((await screen.findAllByText(ASK_ENTRY_COPY.description)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(ASK_ENTRY_COPY.hubEmptyDestination)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(ASK_ENTRY_COPY.hubDestination)).toBeNull();
+
+    fireEvent.blur(entry);
+    rerender(<TooltipProvider><ProjectHub {...props()} hasLiveDocument /></TooltipProvider>);
+    fireEvent.focus(screen.getByRole('button', { name: ASK_ENTRY_COPY.open }));
     expect((await screen.findAllByText(ASK_ENTRY_COPY.hubDestination)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(ASK_ENTRY_COPY.hubEmptyDestination)).toBeNull();
   });
 
   it('keeps the refusal reachable on the button a live run disables', () => {

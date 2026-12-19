@@ -18,6 +18,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
+import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
 import { ProjectDetail, resolveProjectDocumentFile } from './ProjectDetail';
 
 function InstallActions({ actions }: { actions: CanvasActions }) {
@@ -529,5 +530,189 @@ describe('ProjectDetail open vs replace Web Locks coordination', () => {
     useLibraryStore.setState({ projects: [emptyProject], hubProjectId: 'proj-folder-empty', hubSection: 'projects' });
     renderWithActions(emptyProject, actions);
     expect(document.querySelector('[data-project-ingest-add-folder="true"]')).not.toBeNull();
+  });
+
+  it.each([
+    {
+      name: 'NotFoundError',
+      makeHandle: () => ({
+        kind: 'file',
+        name: 'missing.jpg',
+        queryPermission: vi.fn(async () => 'granted'),
+        getFile: vi.fn(async () => { throw new DOMException('gone', 'NotFoundError'); }),
+      }),
+      expected: PROJECT_DETAIL_COPY.openLinkedFileMissing,
+    },
+    {
+      name: 'NotAllowedError',
+      makeHandle: () => ({
+        kind: 'file',
+        name: 'locked.jpg',
+        queryPermission: vi.fn(async () => 'granted'),
+        getFile: vi.fn(async () => { throw new DOMException('denied', 'NotAllowedError'); }),
+      }),
+      expected: PROJECT_DETAIL_COPY.openLinkedPermissionDenied,
+    },
+    {
+      name: 'SecurityError',
+      makeHandle: () => ({
+        kind: 'file',
+        name: 'blocked.jpg',
+        queryPermission: vi.fn(async () => 'granted'),
+        getFile: vi.fn(async () => { throw new DOMException('blocked', 'SecurityError'); }),
+      }),
+      expected: PROJECT_DETAIL_COPY.openLinkedPermissionDenied,
+    },
+    {
+      name: 'denied permission prompt',
+      makeHandle: () => ({
+        kind: 'file',
+        name: 'prompt.jpg',
+        queryPermission: vi.fn(async () => 'prompt'),
+        requestPermission: vi.fn(async () => 'denied'),
+        getFile: vi.fn(async () => new File(['x'], 'prompt.jpg')),
+      }),
+      expected: PROJECT_DETAIL_COPY.openLinkedPermissionDenied,
+    },
+    {
+      name: 'unexpected failure falls back to openDocumentFailed',
+      makeHandle: () => ({
+        kind: 'file',
+        name: 'broken.jpg',
+        queryPermission: vi.fn(async () => 'granted'),
+        getFile: vi.fn(async () => { throw new TypeError('internal error'); }),
+      }),
+      expected: PROJECT_DETAIL_COPY.openDocumentFailed,
+    },
+  ])('explains linked handle open failure in ProjectDocumentOpenStatus ($name)', async ({ makeHandle, expected }) => {
+    const handleRef: LibraryDocumentRef = {
+      id: 'handle-fail-1',
+      title: 'linked.jpg',
+      width: 800,
+      height: 600,
+      layerCount: 1,
+      thumbnail: THUMB_LARGE,
+      source: { kind: 'handle', handle: makeHandle() as unknown as FileSystemFileHandle },
+      addedAt: 100,
+      revisionAtAdd: 1,
+    };
+    const project: LibraryProject = {
+      id: 'proj-handle-fail',
+      name: 'Catalogue',
+      createdAt: 10,
+      updatedAt: 20,
+      documents: [handleRef],
+    };
+    useLibraryStore.setState({ projects: [project], hubProjectId: 'proj-handle-fail', hubSection: 'projects' });
+    const showToast = vi.fn();
+    const actions = {
+      canAddDocumentTab: true,
+      openFileByMode: vi.fn(async () => ({ opened: true as const })),
+      closeDocumentTab: vi.fn(),
+      showToast,
+    } as unknown as CanvasActions;
+
+    renderWithActions(project, actions);
+    fireEvent.doubleClick(document.querySelector<HTMLButtonElement>('[data-project-photo-target="handle-fail-1"]')!);
+
+    await waitFor(() => {
+      const status = document.querySelector('[data-project-document-open-status="refused"]');
+      expect(status?.textContent).toContain(expected);
+    });
+    expect(showToast).toHaveBeenCalledWith(expected, 'error');
+    const retry = Array.from(document.querySelectorAll('button')).find(button => button.textContent === PROJECT_DETAIL_COPY.openRetry);
+    expect(retry).toBeTruthy();
+  });
+
+  it('does not blame the linked file when the read succeeded and opening failed afterwards', async () => {
+    const handleRef: LibraryDocumentRef = {
+      id: 'handle-open-fail',
+      title: 'linked.jpg',
+      width: 800,
+      height: 600,
+      layerCount: 1,
+      thumbnail: THUMB_LARGE,
+      source: { kind: 'handle', handle: {
+        kind: 'file',
+        name: 'linked.jpg',
+        queryPermission: vi.fn(async () => 'granted'),
+        getFile: vi.fn(async () => new File(['x'], 'linked.jpg')),
+      } as unknown as FileSystemFileHandle },
+      addedAt: 100,
+      revisionAtAdd: 1,
+    };
+    const project: LibraryProject = { id: 'proj-open-fail', name: 'Catalogue', createdAt: 10, updatedAt: 20, documents: [handleRef] };
+    useLibraryStore.setState({ projects: [project], hubProjectId: 'proj-open-fail', hubSection: 'projects' });
+    const showToast = vi.fn();
+    const actions = {
+      canAddDocumentTab: true,
+      openFileByMode: vi.fn(async () => { throw new DOMException('store gone', 'NotFoundError'); }),
+      closeDocumentTab: vi.fn(),
+      showToast,
+    } as unknown as CanvasActions;
+
+    renderWithActions(project, actions);
+    fireEvent.doubleClick(document.querySelector<HTMLButtonElement>('[data-project-photo-target="handle-open-fail"]')!);
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(PROJECT_DETAIL_COPY.openDocumentFailed, 'error'));
+    expect(document.querySelector('[data-project-document-open-status="refused"]')?.textContent).toContain(PROJECT_DETAIL_COPY.openDocumentFailed);
+  });
+
+  it('reports lost folder access vs missing file for a desktop folder-linked photo in ProjectDetail', async () => {
+    const grantId = 'fedcba9876543210fedcba9876543210';
+    publishAutomationJobCoordinator({ submitProjectMethod: vi.fn() } as unknown as AutomationJobCoordinatorContextValue);
+    const folderRef: LibraryDocumentRef = {
+      id: 'folder-fail-1',
+      title: 'shelf.jpg',
+      width: 1200,
+      height: 900,
+      layerCount: 1,
+      thumbnail: THUMB_LARGE,
+      source: { kind: 'folder', grantId, path: 'shoot/shelf.jpg' },
+      addedAt: 100,
+      revisionAtAdd: 1,
+    };
+    const project: LibraryProject = {
+      id: 'proj-folder-fail',
+      name: 'Catalogue',
+      createdAt: 10,
+      updatedAt: 20,
+      documents: [folderRef],
+    };
+    useLibraryStore.setState({ projects: [project], hubProjectId: 'proj-folder-fail', hubSection: 'projects' });
+    const showToast = vi.fn();
+    const actions = {
+      canAddDocumentTab: true,
+      openFileByMode: vi.fn(async () => ({ opened: true as const })),
+      closeDocumentTab: vi.fn(),
+      showToast,
+    } as unknown as CanvasActions;
+
+    installPlatformHost({
+      ...webPlatformHost,
+      folders: {
+        read: vi.fn(async () => ({ ok: false as const, code: 'gone' as const })),
+        grants: async () => ({ ok: true as const, value: [] }),
+      } as unknown as PlatformFoldersSection,
+    });
+    const rendered = renderWithActions(project, actions);
+    fireEvent.doubleClick(document.querySelector<HTMLButtonElement>('[data-project-photo-target="folder-fail-1"]')!);
+    await waitFor(() => expect(document.querySelector('[data-project-document-open-status="refused"]')?.textContent).toContain(PROJECT_DETAIL_COPY.openLinkedFolderAccessLost));
+    expect(showToast).toHaveBeenCalledWith(PROJECT_DETAIL_COPY.openLinkedFolderAccessLost, 'error');
+
+    // When the folder grant is still known and only the file was moved/deleted, report missing file instead.
+    rendered.unmount();
+    showToast.mockClear();
+    installPlatformHost({
+      ...webPlatformHost,
+      folders: {
+        read: vi.fn(async () => ({ ok: false as const, code: 'not-found' as const })),
+        grants: async () => ({ ok: true as const, value: [{ id: grantId, name: 'Catalogue' }] }),
+      } as unknown as PlatformFoldersSection,
+    });
+    renderWithActions(project, actions);
+    fireEvent.doubleClick(document.querySelector<HTMLButtonElement>('[data-project-photo-target="folder-fail-1"]')!);
+    await waitFor(() => expect(document.querySelector('[data-project-document-open-status="refused"]')?.textContent).toContain(PROJECT_DETAIL_COPY.openLinkedFileMissing));
+    expect(showToast).toHaveBeenCalledWith(PROJECT_DETAIL_COPY.openLinkedFileMissing, 'error');
   });
 });

@@ -54,13 +54,21 @@ vi.mock('@/ui/primitives', async (importOriginal) => ({
   Dropdown: TestDropdown,
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
+const platformHostMock = vi.hoisted(() => ({ desktop: true }));
+
 vi.mock('@/lib/platform/host/platformHost', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/platform/host/platformHost')>();
-  return { ...actual, getPlatformHost: () => ({ ...actual.getPlatformHost(), keys: {}, accounts: null }) };
+  return {
+    ...actual,
+    getPlatformHost: () => ({ ...actual.getPlatformHost(), keys: platformHostMock.desktop ? {} : null, accounts: null }),
+  };
 });
 vi.mock('@/ui/dialogs/accounts/DesktopAccountsDialog', () => ({
-  default: ({ onOpenChange }: { onOpenChange: (open: boolean) => void }) => (
-    <div data-testid="accounts-dialog"><button onClick={() => onOpenChange(false)} type="button">close accounts</button></div>
+  default: ({ onOpenChange, onOpenPreferences }: { onOpenChange: (open: boolean) => void; onOpenPreferences?: () => void }) => (
+    <div data-testid="accounts-dialog">
+      {onOpenPreferences ? <button onClick={onOpenPreferences} type="button">Preferences…</button> : null}
+      <button onClick={() => onOpenChange(false)} type="button">close accounts</button>
+    </div>
   ),
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => canvasActionsMock.current }));
@@ -94,6 +102,7 @@ import { TooltipProvider } from '@/ui/primitives';
 afterEach(() => {
   cleanup();
   canvasActionsMock.current = null;
+  platformHostMock.desktop = true;
   vi.clearAllMocks();
   useEditorStore.setState({ document: null, hubOpen: true });
 });
@@ -157,5 +166,30 @@ describe('MenuBar Settings… on a fresh launch', () => {
     expect(await screen.findByRole('dialog', { name: 'About GIMPshop' })).toBeTruthy();
     await settings();
     expect(await screen.findByTestId('accounts-dialog')).toBeTruthy();
+  });
+
+  it('clicking Preferences… inside Desktop Accounts switches cleanly to Preferences', async () => {
+    const user = freshMenuBar();
+    await cmdComma();
+    const accounts = await screen.findByTestId('accounts-dialog');
+    const jump = accounts.querySelector('button');
+    expect(jump?.textContent).toBe('Preferences…');
+    await user.click(jump!);
+    expect(await screen.findByRole('dialog', { name: 'Preferences' })).toBeTruthy();
+    expect(screen.queryByTestId('accounts-dialog')).toBeNull();
+  });
+
+  it('Cmd+, opens Preferences directly on web hosts in both the editor and the Hub', async () => {
+    platformHostMock.desktop = false;
+    freshMenuBar();
+    await cmdComma();
+    expect(await screen.findByRole('dialog', { name: 'Preferences' })).toBeTruthy();
+    expect(screen.queryByTestId('accounts-dialog')).toBeNull();
+
+    cleanup();
+    useEditorStore.setState({ document: null, hubOpen: true });
+    render(<TooltipProvider><MenuBar /></TooltipProvider>);
+    await cmdComma();
+    expect(await screen.findByRole('dialog', { name: 'Preferences' })).toBeTruthy();
   });
 });

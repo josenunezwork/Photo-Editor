@@ -20,7 +20,10 @@ function renderArmed(tool: ToolId) {
   useEditorStore.getState().setDocument(createBlankDocument(128, 96, 'Clone source escape'));
   useEditorStore.getState().setActiveTool(tool);
   useEditorStore.setState({ canvasSize: { dpr: 1, height: 600, width: 800 }, hubOpen: false });
-  act(() => useEditorStore.getState().updateToolOptions({ cloneSourceArmed: true }));
+  act(() => useEditorStore.getState().updateToolOptions({
+    cloneSourceArmed: true,
+    ...(tool === 'heal' ? { healAutomatic: false } : {}),
+  }));
   render(<CanvasActionsProvider><TooltipProvider><ToolOptionsBar /></TooltipProvider></CanvasActionsProvider>);
   // The listener is only useful if the toggle is actually on screen and armed.
   expect(screen.getByRole('button', { name: /Set source/i }).getAttribute('aria-pressed')).toBe('true');
@@ -40,7 +43,7 @@ const armed = () => useEditorStore.getState().toolOptions.cloneSourceArmed;
 beforeEach(() => { useEditorStore.setState({ document: null }); });
 afterEach(() => {
   cleanup();
-  act(() => useEditorStore.getState().updateToolOptions({ cloneSourceArmed: false }));
+  act(() => useEditorStore.getState().updateToolOptions({ cloneSourceArmed: false, healAutomatic: true }));
   useEditorStore.setState({ document: null, activeTool: 'move' });
 });
 

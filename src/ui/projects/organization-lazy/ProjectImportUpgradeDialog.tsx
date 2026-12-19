@@ -5,6 +5,8 @@ import { PROJECT_IMPORT_UPGRADE_COPY as COPY } from '@/lib/library/organization-
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Checkbox } from '@/ui/primitives/Checkbox';
+import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import {
   DIALOG_BODY_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -47,6 +49,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
       : new Set(pairs.filter(pair => pair.defaultSelected).map(pair => pair.existingId))
   ));
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
+  const closeTooltip = useQuietCloseTooltip(true);
 
   const activeSelectedIds = replacing ? replacing.selectedIds : selectedIds;
   const selectedPairs = useMemo(
@@ -90,20 +93,24 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
           onEscapeKeyDown={event => {
             if (event.isComposing || event.keyCode === 229) event.preventDefault();
           }}
+          onKeyDownCapture={closeTooltip.wake}
+          onPointerMove={closeTooltip.wake}
         >
           <div className={DIALOG_HEADER_RICH_CLASS}>
             <div className="flex min-w-0 flex-1 items-center gap-3">
               <DialogIconTile icon={RefreshCw} tone="warn" />
               <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.dialogTitle}</DialogPrimitive.Title>
             </div>
-            <button
-              type="button"
-              aria-label={COPY.closeDialog}
-              className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-              onClick={() => workflow.close(review)}
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
+            <Tooltip content={COPY.closeDialog} shortcut="Esc" {...closeTooltip.tooltip} side="bottom">
+              <button
+                type="button"
+                aria-label={COPY.closeDialog}
+                className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                onClick={() => workflow.close(review)}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </Tooltip>
           </div>
           <div className={DIALOG_BODY_CLASS}>
             <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">

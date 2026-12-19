@@ -54,6 +54,8 @@ import { prepareProjectPhoto, type ProjectPhotoPrepRequest } from './projectPhot
 import {
   projectPhotoPrepFolderCheckCount, projectPhotoPrepKey, readValidPhotoPrep, readVerifiedPhotoPrepClassical, writeProjectPhotoPrep,
 } from './projectPhotoPrepStore';
+import { clearProjectThumbnailCacheForTests, readCachedProjectThumbnail } from './projectThumbnailCache';
+import { renderSharpGridThumbnail } from './projectGridThumbnails';
 
 const GRANT = 'a'.repeat(32);
 const OTHER_GRANT = 'b'.repeat(32);
@@ -150,6 +152,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   installPlatformHost(webPlatformHost);
+  clearProjectThumbnailCacheForTests();
   vi.unstubAllGlobals();
 });
 
@@ -249,6 +252,42 @@ describe('idle prep for desktop folder photos', () => {
     const ref = await folderRef('a', 'a.png', png(1));
     expect(await prepareProjectPhoto({ ref, thumbnail: false })).toEqual({ kind: 'skipped', reason: 'no-access' });
     expect(ports.decodes).toEqual([]);
+  });
+
+  it('populates the sharp thumbnail cache during folder idle prep with zero extra host reads', async () => {
+    vi.stubGlobal('ImageData', class FakeImageData {
+      constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {}
+    });
+    vi.stubGlobal('OffscreenCanvas', class FakeOffscreenCanvas {
+      constructor(public width: number, public height: number) {}
+      getContext() { return { putImageData: () => undefined }; }
+      async convertToBlob(options?: { type?: string }) {
+        const payload = new Uint8Array([0x52, 0x49, 0x46, 0x46]);
+        const blob = new Blob([payload], { type: options?.type ?? 'image/webp' });
+        Object.defineProperty(blob, 'arrayBuffer', { value: async () => payload.buffer });
+        return blob;
+      }
+    });
+
+    const bytesA = png(11);
+    const host = fakeFolders({ [`${GRANT}/shoots/chair.png`]: bytesA });
+    const ref = await folderRef('chair', 'shoots/chair.png', bytesA);
+    const project = projectOf([ref]);
+
+    expect(readCachedProjectThumbnail(ref, 320)).toBeNull();
+    await pass(project);
+
+    // Scheduler requests a thumbnail for uncached folder photos and populates the session LRU from the single prep read.
+    expect(FakeWorker.requests).toHaveLength(1);
+    expect(FakeWorker.requests[0]?.thumbnail).toBe(true);
+    expect(host.counts.read).toBe(1);
+    const cachedUrl = readCachedProjectThumbnail(ref, 320);
+    expect(cachedUrl).toMatch(/^data:image\/webp;base64,/);
+
+    // Subsequent sharp grid thumbnail read hits cache directly with zero extra folders.read IPCs or worker decodes.
+    const gridThumb = await renderSharpGridThumbnail(ref, 320);
+    expect(gridThumb?.displayUrl).toBe(cachedUrl);
+    expect(host.counts.read).toBe(1);
   });
 });
 

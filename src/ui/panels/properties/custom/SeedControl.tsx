@@ -1,7 +1,8 @@
 import { Lock, LockOpen } from 'lucide-react';
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useState, type KeyboardEvent } from 'react';
 
 import { clampFinite } from '@/lib/mathUtils';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
 import { EffectNumberInput, EffectParameterLabel, formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
 import type { EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
@@ -52,25 +53,12 @@ export function DiceGlyph() {
   </svg>;
 }
 
-function useReducedMotion(): boolean {
-  const query = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const [reduced, setReduced] = useState(query);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const list = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setReduced(list.matches);
-    list.addEventListener?.('change', update);
-    return () => list.removeEventListener?.('change', update);
-  }, []);
-  return reduced;
-}
-
 /**
  * A seed for noise, scatter and plasma: a typeable, scrubbable figure, a dice button that rolls a new seed and a lock.
  * There is no track: a seed has no meaningful place on a range. Every change is one History entry.
  */
 export function SeedControl({ label, value, min, max, step = 1, defaultValue, createGesture, onChange, locked = false, onLockedChange, rollSeed }: SeedControlProps) {
-  const reduced = useReducedMotion();
+  const reduced = usePrefersReducedMotion();
   const [turns, setTurns] = useState(0);
   const apply = (next: number): boolean => {
     const handle = createGesture();

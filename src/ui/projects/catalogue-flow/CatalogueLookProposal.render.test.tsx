@@ -38,7 +38,7 @@ const renderPanel = (extra: Partial<Parameters<typeof CatalogueLookProposal>[0]>
 };
 
 beforeEach(() => { setup(); });
-afterEach(() => { cleanup(); reportObjectModelDownload(null); });
+afterEach(() => { cleanup(); reportObjectModelDownload(null); vi.useRealTimers(); });
 
 it('names each chip group in a small caption and keeps the groups in one row', () => {
   renderPanel();
@@ -142,26 +142,57 @@ it('says the look model is downloading, with its size and progress, before the s
     chips: { ...(mocks.proposal.chips as object), adjusted: false },
     authoring: { ...(mocks.proposal.authoring as object), trialProgress: { done: 0 } } };
   renderPanel();
-  expect(screen.getByText(COPY.trying(0, 3))).toBeTruthy();
+  expect(screen.getByText(COPY.trying(0, 3), { selector: 'p' })).toBeTruthy();
   act(() => reportObjectModelDownload({ loaded: 88_000_000, total: 176_000_000 }));
-  expect(screen.getByText('Downloading the look model (176 MB, once)… 50%')).toBeTruthy();
-  expect(screen.queryByText(COPY.trying(0, 3))).toBeNull();
+  expect(screen.getByText('Downloading the look model (176 MB, once)… 50%', { selector: 'p' })).toBeTruthy();
+  expect(screen.queryByText(COPY.trying(0, 3), { selector: 'p' })).toBeNull();
   act(() => reportObjectModelDownload(null));
   expect(screen.queryByText(/Downloading the look model/)).toBeNull();
-  expect(screen.getByText(COPY.trying(0, 3))).toBeTruthy();
+  expect(screen.getByText(COPY.trying(0, 3), { selector: 'p' })).toBeTruthy();
+});
+
+it('throttles model download live announcements to start, 25%, 50%, 75%, and completion while visible progress updates every chunk', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  setup();
+  mocks.proposal = { ...mocks.proposal, ready: false, step: { kind: 'wait' },
+    chips: { ...(mocks.proposal.chips as object), adjusted: false },
+    authoring: { ...(mocks.proposal.authoring as object), trialProgress: { done: 0 } } };
+  renderPanel();
+  const emitted: string[] = [];
+  const record = () => {
+    const text = screen.getByRole('status').textContent ?? '';
+    if (emitted.at(-1) !== text) emitted.push(text);
+  };
+  for (let pct = 1; pct <= 99; pct += 1) {
+    vi.setSystemTime(pct * 20);
+    act(() => reportObjectModelDownload({ loaded: pct * 1_000_000 + 1, total: 100_000_000 }));
+    expect(screen.getByText(`Downloading the look model (100 MB, once)… ${pct}%`, { selector: 'p' })).toBeTruthy();
+    record();
+  }
+  vi.setSystemTime(2_100);
+  act(() => reportObjectModelDownload(null));
+  record();
+  expect(emitted).toEqual([
+    'Downloading the look model (100 MB, once)… 1%',
+    'Downloading the look model (100 MB, once)… 25%',
+    'Downloading the look model (100 MB, once)… 50%',
+    'Downloading the look model (100 MB, once)… 75%',
+    COPY.trying(0, 3),
+  ]);
 });
 
 it('says the look model is downloading in place of the batch start line, and the start line once it is in', () => {
   setup();
   mocks.proposal = { ...mocks.proposal, starting: { done: 0, total: 12 } };
   renderPanel();
-  expect(screen.getByText(COPY.starting(0, 12))).toBeTruthy();
+  expect(screen.getByText(COPY.starting(0, 12), { selector: 'p' })).toBeTruthy();
   act(() => reportObjectModelDownload({ loaded: 44_000_000, total: 176_000_000 }));
-  expect(screen.getByText('Downloading the look model (176 MB, once)… 25%')).toBeTruthy();
-  expect(screen.queryByText(COPY.starting(0, 12))).toBeNull();
+  expect(screen.getByText('Downloading the look model (176 MB, once)… 25%', { selector: 'p' })).toBeTruthy();
+  expect(screen.queryByText(COPY.starting(0, 12), { selector: 'p' })).toBeNull();
   act(() => reportObjectModelDownload(null));
   expect(screen.queryByText(/Downloading the look model/)).toBeNull();
-  expect(screen.getByText(COPY.starting(0, 12))).toBeTruthy();
+  expect(screen.getByText(COPY.starting(0, 12), { selector: 'p' })).toBeTruthy();
 });
 
 it('shows each untried sample as its own Before photo, dimmed, never a pasted subject or an empty frame', () => {
@@ -190,12 +221,12 @@ it('shows the look model download with three photos, in place of the too-few lin
     chips: { ...(mocks.proposal.chips as object), adjusted: false },
     authoring: { ...(mocks.proposal.authoring as object), samples: ['a', 'b'], suggested: ['a', 'b'] } };
   renderPanel();
-  expect(screen.getByText(COPY.tooFew(2))).toBeTruthy();
+  expect(screen.getByText(COPY.tooFew(2), { selector: 'p' })).toBeTruthy();
   act(() => reportObjectModelDownload({ loaded: 101_000_000, total: 176_000_000 }));
-  expect(screen.getByText('Downloading the look model (176 MB, once)… 57%')).toBeTruthy();
-  expect(screen.queryByText(COPY.tooFew(2))).toBeNull();
+  expect(screen.getByText('Downloading the look model (176 MB, once)… 57%', { selector: 'p' })).toBeTruthy();
+  expect(screen.queryByText(COPY.tooFew(2), { selector: 'p' })).toBeNull();
   act(() => reportObjectModelDownload(null));
-  expect(screen.getByText(COPY.tooFew(2))).toBeTruthy();
+  expect(screen.getByText(COPY.tooFew(2), { selector: 'p' })).toBeTruthy();
 });
 
 // The living preview and the glyph chips (ux-pjlookproposal).

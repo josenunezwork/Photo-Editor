@@ -243,7 +243,7 @@ import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from '.
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { openProjectPhotoWithGuard } from './openProjectPhotoGuard';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
-import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY, projectLedgerSavedSummary, projectSavedResult, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
+import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY, LINKED_FILE_PERMISSION_DENIED_ERROR, linkedReadFailureMessage, projectLedgerSavedSummary, projectSavedResult, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
 import {
   editProjectNotesDraft,
   flushProjectNotesDraft,
@@ -383,7 +383,7 @@ export async function resolveProjectDocumentFile(ref: LibraryDocumentRef): Promi
     const read = await readLinkedFile(ref.source, { prompt: true });
     if (read.ok) return read.file;
     if (read.reason === 'missing' || read.reason === 'no-access') throw read.error;
-    throw new Error('Permission to read the file was denied.');
+    throw new Error(LINKED_FILE_PERMISSION_DENIED_ERROR);
   }
   return projectDocumentToFile(ref);
 }
@@ -1628,6 +1628,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }
     setWorking(true);
     let didOpen = false;
+    // Only a failure of the linked read itself is explained as a missing file or refused access.
+    const linkedRead: { failure?: { readonly error: unknown; readonly kind: LibraryDocumentRef['source']['kind'] } } = {};
     try {
       if (!actions.canAddDocumentTab) {
         if (documentOpenWorkflow.report(attempt, 'refused', PROJECT_DETAIL_COPY.openTabLimit)) {
@@ -1655,7 +1657,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           if (!isAnyLinkedSource(activeRef.source)) {
             return { opened: false, reason: PROJECT_DETAIL_COPY.openReplacedWhileOpening };
           }
-          const file = await resolveProjectDocumentFile(activeRef);
+          let file: File | null;
+          try {
+            file = await resolveProjectDocumentFile(activeRef);
+          } catch (error) {
+            linkedRead.failure = { error, kind: activeRef.source.kind };
+            throw error;
+          }
           if (!file) {
             return { opened: false, reason: PROJECT_DETAIL_COPY.openPixelsUnavailable };
           }
@@ -1684,8 +1692,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       didOpen = true;
       void touchProjectOpened(requestedProject.id, guarded.ref.id);
       if (!keepHubOpen) documentOpenWorkflow.opened(attempt);
-    } catch {
-      const message = PROJECT_DETAIL_COPY.openDocumentFailed;
+    } catch (error) {
+      const failure = linkedRead.failure?.error === error ? linkedRead.failure : null;
+      const message = (failure ? linkedReadFailureMessage(error, failure.kind) : null) ?? PROJECT_DETAIL_COPY.openDocumentFailed;
       if (documentOpenWorkflow.report(attempt, 'refused', message)) { actions.showToast(message, 'error'); onReported?.(); }
     } finally {
       if (!didOpen && hadTransitionFrame) {
@@ -3627,52 +3636,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </span> : null}
           <div className={`relative ml-auto flex min-w-0 items-center gap-x-2 gap-y-2 ${titleRow.layout === 'stacked' ? 'basis-full flex-wrap' : 'shrink-0'}`} ref={titleRow.actions}>
             {hasPhotos ? <ProjectAddMenu items={addMenuItems} label={PROJECT_DETAIL_COPY.add} triggerClassName={HEADER_SECONDARY}
-              triggerRef={addPhotosRef} /> : <>
-              <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
-                <button
-                  aria-disabled={ingestBusy || undefined}
-                  aria-label={refusedProjectControlName(FIRST_RUN_EMPTY_COPY.addPhotos, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
-                  className={HEADER_PRIMARY}
-                  data-project-add-photos="true"
-                  onClick={() => { if (!ingestBusy) void handleAddFiles(); }}
-                  ref={addPhotosRef}
-                  type="button"
-                >
-                  <Upload aria-hidden="true" className="h-3.5 w-3.5" />
-                  <span className="whitespace-nowrap">{FIRST_RUN_EMPTY_COPY.addPhotos}</span>
-                </button>
-              </Tooltip>
-              {canPickFolder ? (
-                <Tooltip content={ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : addFolderTooltip()} side="bottom">
-                  <button
-                    aria-disabled={ingestBusy || undefined}
-                    aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.addFolder, ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : null)}
-                    className={HEADER_SECONDARY}
-                    data-project-ingest-add-folder="true"
-                    onClick={() => { if (!ingestBusy) void handleAddFolder(); }}
-                    type="button"
-                  >
-                    <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
-                    {PROJECT_DETAIL_COPY.addFolder}
-                  </button>
-                </Tooltip>
-              ) : null}
-              {offerPhotosImport ? (
-                <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PHOTOS_IMPORT_COPY.tooltip} side="bottom">
-                  <button
-                    aria-disabled={ingestBusy || undefined}
-                    aria-label={refusedProjectControlName(PHOTOS_IMPORT_COPY.label, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
-                    className={HEADER_SECONDARY}
-                    data-project-import-photos="true"
-                    onClick={(event) => { if (!ingestBusy) void handleImportFromPhotos(event.nativeEvent); }}
-                    type="button"
-                  >
-                    <Images aria-hidden="true" className="h-3.5 w-3.5" />
-                    {PHOTOS_IMPORT_COPY.label}
-                  </button>
-                </Tooltip>
-              ) : null}
-            </>}
+              triggerRef={addPhotosRef} /> : null}
             {canContinueProject ? <button type="button" data-project-continue={continueInOptions ? undefined : 'true'}
               aria-disabled={openSessionBlocked}
               className={`${HEADER_SECONDARY}${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}
@@ -4085,6 +4049,52 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </span>
           <p className="max-w-md text-[14px] font-medium text-primary">{dragActive && !ingestBusy ? PROJECT_DETAIL_COPY.dropToAdd(project.name) : EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
           <p className="mt-1 max-w-md text-[12px] text-secondary">{EMPTY_PROJECT_SECONDARY_MESSAGE}</p>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
+              <button
+                aria-disabled={ingestBusy || undefined}
+                aria-label={refusedProjectControlName(FIRST_RUN_EMPTY_COPY.addPhotos, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
+                className={HEADER_PRIMARY}
+                data-project-add-photos="true"
+                onClick={() => { if (!ingestBusy) void handleAddFiles(); }}
+                ref={addPhotosRef}
+                type="button"
+              >
+                <Upload aria-hidden="true" className="h-3.5 w-3.5" />
+                <span className="whitespace-nowrap">{FIRST_RUN_EMPTY_COPY.addPhotos}</span>
+              </button>
+            </Tooltip>
+            {canPickFolder ? (
+              <Tooltip content={ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : addFolderTooltip()} side="bottom">
+                <button
+                  aria-disabled={ingestBusy || undefined}
+                  aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.addFolder, ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : null)}
+                  className={HEADER_SECONDARY}
+                  data-project-ingest-add-folder="true"
+                  onClick={() => { if (!ingestBusy) void handleAddFolder(); }}
+                  type="button"
+                >
+                  <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
+                  {PROJECT_DETAIL_COPY.addFolder}
+                </button>
+              </Tooltip>
+            ) : null}
+            {offerPhotosImport ? (
+              <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PHOTOS_IMPORT_COPY.tooltip} side="bottom">
+                <button
+                  aria-disabled={ingestBusy || undefined}
+                  aria-label={refusedProjectControlName(PHOTOS_IMPORT_COPY.label, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
+                  className={HEADER_SECONDARY}
+                  data-project-import-photos="true"
+                  onClick={(event) => { if (!ingestBusy) void handleImportFromPhotos(event.nativeEvent); }}
+                  type="button"
+                >
+                  <Images aria-hidden="true" className="h-3.5 w-3.5" />
+                  {PHOTOS_IMPORT_COPY.label}
+                </button>
+              </Tooltip>
+            ) : null}
+          </div>
         </div>
       ) : visibleDocuments.length === 0 ? (
         <div className="mt-2 rounded bg-input px-3 py-4 text-[12px] text-secondary" data-doc-filter-empty="true">

@@ -18,6 +18,7 @@ import {
   SplitSquareHorizontal,
 } from 'lucide-react';
 import { DialogIconTile } from '@/ui/primitives/dialogParts';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import type { AutomationJobTargetResult } from '@/lib/automation/project/jobs/targetResultsSnapshot';
@@ -335,30 +336,34 @@ export function BatchTargetSplitCompareDialog({
                 className="inline-flex items-center gap-0.5 rounded bg-inset p-0.5"
                 role="group"
               >
-                <button
-                  aria-label={COPY.zoomOut}
-                  className={SEGMENT_BUTTON}
-                  disabled={!hasAnyPreview || !meta}
-                  onClick={() => viewport.stepZoom(-1)}
-                  type="button"
-                >
-                  <Minus aria-hidden="true" className="h-3.5 w-3.5" />
-                </button>
+                <Tooltip content={COPY.zoomOut} side="bottom">
+                  <button
+                    aria-label={COPY.zoomOut}
+                    className={SEGMENT_BUTTON}
+                    disabled={!hasAnyPreview || !meta}
+                    onClick={() => viewport.stepZoom(-1)}
+                    type="button"
+                  >
+                    <Minus aria-hidden="true" className="h-3.5 w-3.5" />
+                  </button>
+                </Tooltip>
                 <span
                   className="numeric min-w-[4.25rem] px-1 text-center text-[11px] font-medium text-primary"
                   data-batch-compare-zoom-readout="true"
                 >
                   {COPY.zoomPercent(viewport.effectiveScale, viewport.zoomMode === 'fit')}
                 </span>
-                <button
-                  aria-label={COPY.zoomIn}
-                  className={SEGMENT_BUTTON}
-                  disabled={!hasAnyPreview || !meta}
-                  onClick={() => viewport.stepZoom(1)}
-                  type="button"
-                >
-                  <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                </button>
+                <Tooltip content={COPY.zoomIn} side="bottom">
+                  <button
+                    aria-label={COPY.zoomIn}
+                    className={SEGMENT_BUTTON}
+                    disabled={!hasAnyPreview || !meta}
+                    onClick={() => viewport.stepZoom(1)}
+                    type="button"
+                  >
+                    <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                  </button>
+                </Tooltip>
                 <button
                   aria-pressed={viewport.zoomMode === 'fit'}
                   className={`${SEGMENT_BUTTON} ${viewport.zoomMode === 'fit' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
@@ -625,24 +630,28 @@ export function BatchTargetSplitCompareDialog({
           </div>
           <footer className="flex min-h-[56px] shrink-0 items-center justify-between gap-3 border-t border-hairline bg-dialog-footer px-4 sm:px-5">
             <div className="flex items-center gap-1">
-              <button
-                aria-label={COPY.previousTarget}
-                className={CONTROL_BUTTON}
-                disabled={!hasPrevious}
-                onClick={onPrevious}
-                type="button"
-              >
-                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-              </button>
-              <button
-                aria-label={COPY.nextTarget}
-                className={CONTROL_BUTTON}
-                disabled={!hasNext}
-                onClick={onNext}
-                type="button"
-              >
-                <ChevronRight aria-hidden="true" className="h-4 w-4" />
-              </button>
+              <Tooltip content={COPY.previousTarget} side="top">
+                <button
+                  aria-label={COPY.previousTarget}
+                  className={CONTROL_BUTTON}
+                  disabled={!hasPrevious}
+                  onClick={onPrevious}
+                  type="button"
+                >
+                  <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+                </button>
+              </Tooltip>
+              <Tooltip content={COPY.nextTarget} side="top">
+                <button
+                  aria-label={COPY.nextTarget}
+                  className={CONTROL_BUTTON}
+                  disabled={!hasNext}
+                  onClick={onNext}
+                  type="button"
+                >
+                  <ChevronRight aria-hidden="true" className="h-4 w-4" />
+                </button>
+              </Tooltip>
               <button className={`${CONTROL_BUTTON} ml-1`} onClick={onBack} type="button">{COPY.gridView}</button>
             </div>
             <button

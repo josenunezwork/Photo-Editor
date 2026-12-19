@@ -70,7 +70,9 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
     await user.click(screen.getByRole('radio', { name: 'Ask' }));
     expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('ask');
     expect(dialog.textContent).toContain('Showing the keys for Ask ·');
+    expect(dialog.textContent).toContain('Open Ask');
     expect(dialog.textContent).toContain('Send the request');
+    expect(screen.getAllByText('Open Ask')).toHaveLength(1);
 
     await user.click(screen.getByRole('radio', { name: 'Editor' }));
     expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('editor');

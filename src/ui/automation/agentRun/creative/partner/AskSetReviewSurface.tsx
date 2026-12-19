@@ -1,5 +1,5 @@
 import { AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ChevronLeft, ChevronRight } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { createPortal } from 'react-dom';
 import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
@@ -26,6 +26,17 @@ import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY } from './askSe
 import { ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetReviewCopy';
 import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
 import type { AskSetProjectLookOffer } from './askSetToProjectLook';
+import {
+  ASK_SET_GRID_ESTIMATED_HEIGHT,
+  ASK_SET_GRID_GAP,
+  askSetGridColumns,
+  askSetRowScrollTarget,
+  buildAskSetGridLayout,
+  computeAskSetGridRange,
+  observeAskSetResize,
+  shouldWindowAskSetGrid,
+  type AskSetGridViewport,
+} from './askSetGridWindow';
 import type {
   AskSetInspectionView,
   AskSetResolvedScope,
@@ -374,28 +385,7 @@ function InspectionOverlay({
   );
 }
 
-function SetTileCard({
-  tile,
-  disabled,
-  keepLocked,
-  queueLocked,
-  groupLocked,
-  hasRunEngineAbove,
-  waitingTurn,
-  stoppedWithEngine,
-  notSent,
-  onToggleChecked,
-  onKeep,
-  onToggleSkip,
-  onRetry,
-  onSendToEngine,
-  onUndo,
-  onInspect100,
-  onPointFix,
-  onAuthorizeEngineWholePhoto,
-  onAnswerEngineQuestion,
-  onEnginePreviewPresented,
-}: {
+interface SetTileCardProps {
   readonly tile: AskSetTileView;
   readonly disabled: boolean;
   /** True while the set is still preparing: its tone target can still redraw this draft. */
@@ -412,18 +402,61 @@ function SetTileCard({
   readonly stoppedWithEngine?: boolean;
   /** True when a stopped group run never sent this photo to the image engine. */
   readonly notSent?: boolean;
-  readonly onToggleChecked: (checked: boolean) => void;
-  readonly onKeep: () => void;
-  readonly onToggleSkip: () => void;
-  readonly onRetry?: () => void;
-  readonly onSendToEngine?: () => void;
-  readonly onUndo: () => void;
-  readonly onInspect100: () => void;
-  readonly onPointFix?: (point: PhotoPoint) => void;
-  readonly onAuthorizeEngineWholePhoto?: (question: NonNullable<AskSetTileView['engineWholePhotoQuestion']>) => void;
-  readonly onAnswerEngineQuestion?: (question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) => void;
-  readonly onEnginePreviewPresented?: (url: string, candidateId: string) => void;
-}) {
+  readonly canRetry?: boolean;
+  readonly canSendToEngine?: boolean;
+  readonly canPointFixAction?: boolean;
+  readonly canAuthorizeEngineWholePhoto?: boolean;
+  readonly canAnswerEngineQuestion?: boolean;
+  readonly canReportEnginePreview?: boolean;
+  readonly onToggleChecked: (tileId: string, checked: boolean) => void;
+  readonly onKeep: (tileId: string) => void;
+  readonly onToggleSkip: (tileId: string) => void;
+  readonly onRetry?: (tileId: string) => void;
+  readonly onSendToEngine?: (tileId: string) => void;
+  readonly onUndo: (tileId: string) => void;
+  readonly onInspect100: (tileId: string) => void;
+  readonly onPointFix?: (tileId: string, point: PhotoPoint) => void;
+  readonly onAuthorizeEngineWholePhoto?: (tileId: string, question: NonNullable<AskSetTileView['engineWholePhotoQuestion']>) => void;
+  readonly onAnswerEngineQuestion?: (tileId: string, question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) => void;
+  readonly onEnginePreviewPresented?: (tileId: string, url: string, candidateId: string) => void;
+  readonly onHeightMeasured?: (tileId: string, height: number) => void;
+  /** Set only while the grid is windowed, so a screen reader still hears "212 of 500". */
+  readonly posInSet?: number;
+  readonly setSize?: number;
+}
+
+const SetTileCard = memo(function SetTileCard({
+  tile,
+  disabled,
+  keepLocked,
+  queueLocked,
+  groupLocked,
+  hasRunEngineAbove,
+  waitingTurn,
+  stoppedWithEngine,
+  notSent,
+  canRetry,
+  canSendToEngine,
+  canPointFixAction,
+  canAuthorizeEngineWholePhoto,
+  canAnswerEngineQuestion,
+  canReportEnginePreview,
+  onToggleChecked,
+  onKeep,
+  onToggleSkip,
+  onRetry,
+  onSendToEngine,
+  onUndo,
+  onInspect100,
+  onPointFix,
+  onAuthorizeEngineWholePhoto,
+  onAnswerEngineQuestion,
+  onEnginePreviewPresented,
+  onHeightMeasured,
+  posInSet,
+  setSize,
+}: SetTileCardProps) {
+  const articleRef = useRef<HTMLElement>(null);
   const beforeImageRef = useRef<HTMLImageElement>(null);
   const skipLockReasonId = useId();
   const [loadedBeforeUrl, setLoadedBeforeUrl] = useState<string | null>(null);
@@ -431,6 +464,14 @@ function SetTileCard({
     const img = beforeImageRef.current;
     if (tile.beforeUrl && img?.complete && img.naturalWidth > 0) setLoadedBeforeUrl(tile.beforeUrl);
   }, [tile.beforeUrl]);
+  useEffect(() => {
+    const element = articleRef.current;
+    if (!element || !onHeightMeasured) return;
+    return observeAskSetResize(element, entry => {
+      const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+      if (Number.isFinite(height) && height > 0) onHeightMeasured(tile.id, height);
+    });
+  }, [onHeightMeasured, tile.id]);
   const beforeLoaded = Boolean(tile.beforeUrl && loadedBeforeUrl === tile.beforeUrl);
   const wholePhotoQuestion = tile.engineWholePhotoQuestion;
   const needsEngine = tile.status === 'needs-engine' && !tile.afterUrl;
@@ -469,13 +510,13 @@ function SetTileCard({
       data-ask-set-inspect={tile.ordinal}
       aria-label={COPY.inspectPhoto(tile.ordinal, tile.name)}
       disabled={disabled}
-      onClick={onInspect100}
+      onClick={() => onInspect100(tile.id)}
       className="btn btn-quiet focus-ring mo-press absolute right-1 top-1 min-h-6 rounded border border-transparent bg-panel px-2 py-0.5 text-[11px] font-medium leading-4 text-primary shadow-sm transition-colors duration-150 ease-pro hover:bg-hover"
     >
       {COPY.inspect100}
     </button>
   ) : null;
-  const pointable = Boolean(onPointFix && beforeLoaded) && canPointFix(tile) && !disabled && !keepLocked;
+  const pointable = Boolean(canPointFixAction && onPointFix && beforeLoaded) && canPointFix(tile) && !disabled && !keepLocked;
   const cardBorder = tile.status === 'kept'
     ? 'border-ask'
     : reviewLabel
@@ -484,6 +525,9 @@ function SetTileCard({
 
   return (
     <article
+      ref={articleRef}
+      aria-posinset={posInSet}
+      aria-setsize={setSize}
       data-ask-set-tile={tile.ordinal}
       data-ask-set-tile-status={tile.status}
       data-ask-set-needs-check={reviewLabel ? 'true' : undefined}
@@ -497,7 +541,7 @@ function SetTileCard({
             aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
             checked={tile.checked}
             disabled={disabled || !canKeepSetTile({ ...tile, skipped: false })}
-            onChange={event => onToggleChecked(event.currentTarget.checked)}
+            onChange={event => onToggleChecked(tile.id, event.currentTarget.checked)}
             rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11"
           />
         ) : null}
@@ -565,7 +609,7 @@ function SetTileCard({
                 const point = event.detail === 0
                   ? { x: 0.5, y: 0.5 }
                   : photoPointFromClick(beforeImageRef.current, event.clientX, event.clientY);
-                if (point) onPointFix?.(point);
+                if (point) onPointFix?.(tile.id, point);
               }}
               className="focus-ring absolute inset-0 cursor-crosshair rounded"
             >
@@ -583,7 +627,11 @@ function SetTileCard({
               src={tile.afterUrl}
               alt=""
               decoding="async"
-              onLoad={() => { if (tile.enginePreviewCandidateId && tile.afterUrl) onEnginePreviewPresented?.(tile.afterUrl, tile.enginePreviewCandidateId); }}
+              onLoad={() => {
+                if (canReportEnginePreview && tile.enginePreviewCandidateId && tile.afterUrl) {
+                  onEnginePreviewPresented?.(tile.id, tile.afterUrl, tile.enginePreviewCandidateId);
+                }
+              }}
               className="h-full w-full object-contain"
             />
           ) : null}
@@ -602,15 +650,15 @@ function SetTileCard({
         {displayNote}
       </p> : null}
 
-      {wholePhotoQuestion && onAuthorizeEngineWholePhoto ? (
+      {wholePhotoQuestion && canAuthorizeEngineWholePhoto && onAuthorizeEngineWholePhoto ? (
         <button type="button" className={ASK_CONTROL_CLASS} disabled={disabled || keepLocked}
-          onClick={() => onAuthorizeEngineWholePhoto(wholePhotoQuestion)}>{COPY.engineAuthorizeWhole}</button>
+          onClick={() => onAuthorizeEngineWholePhoto(tile.id, wholePhotoQuestion)}>{COPY.engineAuthorizeWhole}</button>
       ) : null}
-      {tile.engineQuestion && onAnswerEngineQuestion ? (
+      {tile.engineQuestion && canAnswerEngineQuestion && onAnswerEngineQuestion ? (
         <form key={tile.engineQuestion.intentRevision} className="flex flex-wrap gap-1.5" onSubmit={event => {
           event.preventDefault();
           const answer = new FormData(event.currentTarget).get('answer');
-          if (tile.engineQuestion && typeof answer === 'string' && answer.trim()) onAnswerEngineQuestion(tile.engineQuestion, answer.trim());
+          if (tile.engineQuestion && typeof answer === 'string' && answer.trim()) onAnswerEngineQuestion(tile.id, tile.engineQuestion, answer.trim());
         }}>
           <input name="answer" aria-label={COPY.engineAnswerLabel} required maxLength={4000}
             className="control-field focus-ring h-7 min-w-0 flex-1 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover" />
@@ -624,19 +672,19 @@ function SetTileCard({
             data-ask-set-undo={tile.ordinal}
             aria-label={`${COPY.undoOne} #${tile.ordinal} ${tile.name}`}
             disabled={disabled || !tile.canUndo || tile.busyAction !== null}
-            onClick={onUndo}
+            onClick={() => onUndo(tile.id)}
             className={ASK_CONTROL_CLASS}
           >
             {tile.busyAction === 'undoing' ? COPY.undoingOne : COPY.undoOne}
           </button>
         ) : !tile.isReferenceSource ? (
           <>
-            {tile.status === 'error' ? (tile.engineRetry || tile.prepRetry) && onRetry ? <button
+            {tile.status === 'error' ? (tile.engineRetry || tile.prepRetry) && canRetry && onRetry ? <button
               type="button"
               data-ask-set-retry={tile.ordinal}
               aria-label={tile.engineRetry ? COPY.retryLabel(tile.ordinal, tile.name) : COPY.retryPrepLabel(tile.ordinal, tile.name)}
               disabled={disabled || tile.skipped || tile.busyAction !== null}
-              onClick={onRetry}
+              onClick={() => onRetry(tile.id)}
               className={ASK_CONTROL_CLASS}
             >
               {COPY.retryOne}
@@ -646,17 +694,17 @@ function SetTileCard({
               aria-keyshortcuts={ASK_ARIA_KEYS.keep}
               aria-label={`${keepLabel} #${tile.ordinal} ${tile.name}`}
               disabled={disabled || keepLocked || !canKeepSetTile(tile)}
-              onClick={onKeep}
+              onClick={() => onKeep(tile.id)}
               className={ASK_CONTROL_CLASS}
             >
               {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
             </button> : null}
-            {sendableToEngine && onSendToEngine ? <button
+            {sendableToEngine && canSendToEngine && onSendToEngine ? <button
               type="button"
               data-ask-set-send-engine={tile.ordinal}
               aria-label={COPY.sendToEngineLabel(tile.ordinal, tile.name)}
               disabled={disabled || keepLocked}
-              onClick={onSendToEngine}
+              onClick={() => onSendToEngine(tile.id)}
               className={BUTTON_GHOST_WRAPPING}
             >
               {COPY.sendToEngine}
@@ -668,7 +716,7 @@ function SetTileCard({
               aria-describedby={groupSkipReason ? skipLockReasonId : undefined}
               // aria-disabled, not disabled: native disabled drops focus when the group locks mid-run.
               aria-disabled={skipUnavailable || undefined}
-              onClick={() => { if (!skipUnavailable) onToggleSkip(); }}
+              onClick={() => { if (!skipUnavailable) onToggleSkip(tile.id); }}
               className={BUTTON_GHOST_WRAPPING}
             >
               {tile.skipped ? COPY.includeOne : COPY.skipOne}
@@ -683,7 +731,7 @@ function SetTileCard({
           aria-label={`${tile.skipped ? COPY.includeOne : COPY.skipOne} #${tile.ordinal} ${tile.name}`}
           aria-describedby={queuedSkipReason ? skipLockReasonId : undefined}
           aria-disabled={queuedSkipUnavailable || undefined}
-          onClick={() => { if (!queuedSkipUnavailable) onToggleSkip(); }}
+          onClick={() => { if (!queuedSkipUnavailable) onToggleSkip(tile.id); }}
           className={BUTTON_GHOST_WRAPPING}
         >
           {tile.skipped ? COPY.includeOne : COPY.skipOne}
@@ -692,6 +740,281 @@ function SetTileCard({
       </div> : null}
     </article>
   );
+});
+
+function AskSetTileGrid({
+  scrollContainerRef,
+  tiles,
+  inline,
+  inspectedTileId,
+  disabled,
+  keepLocked,
+  queueLocked,
+  groupLocked,
+  hasRunEngineAbove,
+  waitingTurnTileIds,
+  stoppedWithEngineTileIds,
+  notSentTileIds,
+  canRetry,
+  canSendToEngine,
+  canPointFixAction,
+  canAuthorizeEngineWholePhoto,
+  canAnswerEngineQuestion,
+  canReportEnginePreview,
+  onToggleChecked,
+  onKeep,
+  onToggleSkip,
+  onRetry,
+  onSendToEngine,
+  onUndo,
+  onInspect100,
+  onPointFix,
+  onAuthorizeEngineWholePhoto,
+  onAnswerEngineQuestion,
+  onEnginePreviewPresented,
+}: Omit<SetTileCardProps, 'tile' | 'waitingTurn' | 'stoppedWithEngine' | 'notSent' | 'onHeightMeasured' | 'posInSet' | 'setSize'> & {
+  readonly scrollContainerRef: RefObject<HTMLDivElement>;
+  readonly tiles: readonly AskSetTileView[];
+  readonly inline: boolean;
+  readonly inspectedTileId: string | null;
+  readonly waitingTurnTileIds?: ReadonlySet<string>;
+  readonly stoppedWithEngineTileIds?: ReadonlySet<string>;
+  readonly notSentTileIds?: ReadonlySet<string>;
+}) {
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [viewport, setViewport] = useState<AskSetGridViewport | null>(null);
+  const measuredHeights = useRef(new Map<string, number>());
+  const [heightRevision, setHeightRevision] = useState(0);
+  const prevInline = useRef(inline);
+  if (prevInline.current !== inline) {
+    prevInline.current = inline;
+    measuredHeights.current.clear();
+  }
+
+  const windowed = shouldWindowAskSetGrid(tiles.length, viewport);
+  const tileIds = useMemo(() => tiles.map(tile => tile.id), [tiles]);
+  const tallTileIds = useMemo(() => {
+    const tall = new Set<string>();
+    for (const tile of tiles) {
+      if (tile.engineQuestion || tile.engineWholePhotoQuestion) tall.add(tile.id);
+    }
+    return tall;
+  }, [tiles]);
+  const layout = useMemo(
+    () => (windowed && viewport
+      ? buildAskSetGridLayout(tileIds, viewport.columns, ASK_SET_GRID_ESTIMATED_HEIGHT, ASK_SET_GRID_GAP, measuredHeights.current, tallTileIds)
+      : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- heightRevision triggers layout recompute when tile heights measure.
+    [windowed, viewport?.columns, tileIds, tallTileIds, heightRevision],
+  );
+  const range = useMemo(
+    () => (layout && viewport ? computeAskSetGridRange(layout, tiles.length, viewport.top, viewport.height) : null),
+    [layout, viewport, tiles.length],
+  );
+  const latest = useRef({ tiles, inline, viewport, layout, range });
+  latest.current = { tiles, inline, viewport, layout, range };
+
+  const resolveScrollPane = useCallback((): HTMLDivElement | null => {
+    return scrollContainerRef.current ?? gridRef.current?.closest<HTMLDivElement>('[data-ask-set-grid]') ?? null;
+  }, [scrollContainerRef]);
+
+  const readViewport = useCallback((): AskSetGridViewport | null => {
+    const pane = resolveScrollPane();
+    const grid = gridRef.current;
+    if (!pane || !grid) return null;
+    const width = grid.clientWidth;
+    const height = pane.clientHeight;
+    if (width <= 0 || height <= 0) return null;
+    const paneTop = pane.getBoundingClientRect().top + pane.clientTop;
+    const top = Math.round(paneTop - grid.getBoundingClientRect().top);
+    const columns = askSetGridColumns(width, latest.current.inline);
+    return { width, top, height, columns };
+  }, [resolveScrollPane]);
+
+  const syncViewport = useCallback((): boolean => {
+    const next = readViewport();
+    if (!next) {
+      if (latest.current.viewport !== null) setViewport(null);
+      return false;
+    }
+    const { viewport: current, layout: currentLayout, range: currentRange, tiles: currentTiles } = latest.current;
+    if (current && currentLayout && currentRange && current.width === next.width && current.height === next.height && current.columns === next.columns) {
+      const nextRange = computeAskSetGridRange(currentLayout, currentTiles.length, next.top, next.height);
+      if (nextRange.startRow === currentRange.startRow && nextRange.endRow === currentRange.endRow) return false;
+    }
+    setViewport(next);
+    return true;
+  }, [readViewport]);
+
+  useLayoutEffect(() => {
+    const pane = resolveScrollPane();
+    const grid = gridRef.current;
+    if (!pane || !grid) return;
+    syncViewport();
+    const onScroll = () => { syncViewport(); };
+    pane.addEventListener('scroll', onScroll, { passive: true });
+    const unobserveGrid = observeAskSetResize(grid, () => { syncViewport(); });
+    const unobservePane = pane !== grid ? observeAskSetResize(pane, () => { syncViewport(); }) : () => undefined;
+    return () => {
+      pane.removeEventListener('scroll', onScroll);
+      unobserveGrid();
+      unobservePane();
+    };
+  }, [resolveScrollPane, syncViewport]);
+
+  useLayoutEffect(() => {
+    syncViewport();
+  }, [inline, syncViewport]);
+
+  // When 100% inspection closes after stepping to a tile outside the current window, bring that tile's row into view
+  // without altering scrollTop if it is already visible.
+  const prevInspectedId = useRef<string | null>(inspectedTileId);
+  const pendingFocusTileId = useRef<string | null>(null);
+  const focusedTileId = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const previous = prevInspectedId.current;
+    prevInspectedId.current = inspectedTileId;
+    if (!previous || inspectedTileId !== null) return;
+    const doc = gridRef.current?.ownerDocument;
+    if (doc && (!doc.activeElement || doc.activeElement === doc.body)) pendingFocusTileId.current = previous;
+    const pane = resolveScrollPane();
+    const grid = gridRef.current;
+    const { layout: currentLayout, tiles: currentTiles } = latest.current;
+    if (!pane || !grid || !currentLayout) return;
+    const index = currentTiles.findIndex(tile => tile.id === previous);
+    if (index < 0) return;
+    const paneTop = pane.getBoundingClientRect().top + pane.clientTop;
+    const gridOffsetTop = Math.round(grid.getBoundingClientRect().top - paneTop + pane.scrollTop);
+    const targetTop = askSetRowScrollTarget(currentLayout, index, gridOffsetTop, pane.clientHeight, pane.scrollTop, 'nearest');
+    if (targetTop !== null) {
+      pane.scrollTop = targetTop;
+      syncViewport();
+    }
+  }, [inspectedTileId, resolveScrollPane, syncViewport]);
+
+  const handleHeightMeasured = useCallback((tileId: string, height: number) => {
+    if (!Number.isFinite(height) || height <= 0) return;
+    const previous = measuredHeights.current.get(tileId);
+    if (previous !== undefined && Math.abs(previous - height) < 1) return;
+    const { tiles: currentTiles, layout: currentLayout, range: currentRange } = latest.current;
+    const index = currentTiles.findIndex(tile => tile.id === tileId);
+    let delta = 0;
+    let aboveViewport = false;
+    if (currentLayout && currentRange && index >= 0) {
+      const row = Math.floor(index / currentLayout.columns);
+      if (row < currentRange.firstVisibleRow) {
+        aboveViewport = true;
+        const oldRowHeight = currentLayout.offsets[row + 1]! - currentLayout.offsets[row]! - currentLayout.gap;
+        measuredHeights.current.set(tileId, height);
+        const start = row * currentLayout.columns;
+        const end = Math.min(currentTiles.length, start + currentLayout.columns);
+        let maxRow = 0;
+        for (let i = start; i < end; i += 1) {
+          const h = measuredHeights.current.get(currentTiles[i]!.id);
+          if (h !== undefined && h > maxRow) maxRow = h;
+        }
+        delta = (maxRow > 0 ? maxRow : ASK_SET_GRID_ESTIMATED_HEIGHT) - oldRowHeight;
+      } else {
+        measuredHeights.current.set(tileId, height);
+      }
+    } else {
+      measuredHeights.current.set(tileId, height);
+    }
+    if (aboveViewport && delta !== 0 && scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop += delta;
+    }
+    setHeightRevision(revision => revision + 1);
+  }, [scrollContainerRef]);
+
+  const mountedTiles = range ? tiles.slice(range.startIndex, range.endIndex) : tiles;
+  const mountedIds = new Set(mountedTiles.map(tile => tile.id));
+  const firstVisibleId = range && layout ? tiles[Math.min(tiles.length - 1, range.firstVisibleRow * layout.columns)]?.id ?? null : null;
+  // Focus lands on a tile's own controls: after the 100% view closes (on the photo it ended on), or when the focused
+  // tile scrolls out of the window and unmounts (on the first visible tile), so the keyboard never drops to <body>.
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const doc = grid.ownerDocument;
+    if (doc.activeElement && doc.activeElement !== doc.body) {
+      pendingFocusTileId.current = null;
+      return;
+    }
+    const lost = focusedTileId.current !== null && !mountedIds.has(focusedTileId.current) ? firstVisibleId : null;
+    const targetId = pendingFocusTileId.current ?? lost;
+    if (!targetId) return;
+    const ordinal = tiles.find(tile => tile.id === targetId)?.ordinal;
+    const article = Array.from(grid.querySelectorAll<HTMLElement>(':scope > [data-ask-set-tile]'))
+      .find(element => element.dataset.askSetTile === String(ordinal));
+    if (!article) return;
+    pendingFocusTileId.current = null;
+    const control = article.querySelector<HTMLElement>('[data-ask-set-inspect]:not(:disabled)')
+      ?? article.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)');
+    control?.focus({ preventScroll: true });
+  });
+  // An engine draft becomes keepable only once its preview has loaded on the page (Keep stores the candidate that was
+  // presented). Unmounted engine tiles still load theirs here, exactly as every tile did before the grid was windowed.
+  const presenters = range && canReportEnginePreview
+    ? tiles.filter(tile => !mountedIds.has(tile.id) && tile.status === 'needs-engine' && tile.afterUrl && tile.enginePreviewCandidateId)
+    : [];
+  const gridStyle = range && (range.paddingTop > 0 || range.paddingBottom > 0)
+    ? { paddingTop: range.paddingTop || undefined, paddingBottom: range.paddingBottom || undefined }
+    : undefined;
+
+  return (<>
+    <div
+      ref={gridRef}
+      style={gridStyle}
+      className={inline ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3'}
+      onFocus={event => {
+        const ordinal = event.target.closest<HTMLElement>('[data-ask-set-tile]')?.dataset.askSetTile;
+        focusedTileId.current = latest.current.tiles.find(tile => String(tile.ordinal) === ordinal)?.id ?? null;
+      }}
+      onBlur={event => {
+        // A tile removed while focused is disconnected by the time this runs; only a real move away clears the memory.
+        const left = event.target;
+        queueMicrotask(() => { if (left.isConnected && !gridRef.current?.contains(left.ownerDocument.activeElement)) focusedTileId.current = null; });
+      }}
+    >
+      {mountedTiles.map((tile, offset) => (
+        <SetTileCard
+          key={tile.id}
+          tile={tile}
+          disabled={disabled}
+          keepLocked={keepLocked}
+          queueLocked={queueLocked}
+          groupLocked={groupLocked}
+          hasRunEngineAbove={hasRunEngineAbove}
+          waitingTurn={Boolean(waitingTurnTileIds?.has(tile.id))}
+          stoppedWithEngine={Boolean(stoppedWithEngineTileIds?.has(tile.id))}
+          notSent={Boolean(notSentTileIds?.has(tile.id))}
+          canRetry={canRetry}
+          canSendToEngine={canSendToEngine}
+          canPointFixAction={canPointFixAction}
+          canAuthorizeEngineWholePhoto={canAuthorizeEngineWholePhoto}
+          canAnswerEngineQuestion={canAnswerEngineQuestion}
+          canReportEnginePreview={canReportEnginePreview}
+          onToggleChecked={onToggleChecked}
+          onKeep={onKeep}
+          onToggleSkip={onToggleSkip}
+          onRetry={onRetry}
+          onSendToEngine={onSendToEngine}
+          onUndo={onUndo}
+          onInspect100={onInspect100}
+          onPointFix={onPointFix}
+          onAuthorizeEngineWholePhoto={onAuthorizeEngineWholePhoto}
+          onAnswerEngineQuestion={onAnswerEngineQuestion}
+          onEnginePreviewPresented={onEnginePreviewPresented}
+          onHeightMeasured={windowed ? handleHeightMeasured : undefined}
+          posInSet={range ? range.startIndex + offset + 1 : undefined}
+          setSize={range ? tiles.length : undefined}
+        />
+      ))}
+    </div>
+    {presenters.length > 0 ? <div hidden aria-hidden="true" data-ask-set-preview-presenters="true">
+      {presenters.map(tile => <img key={`${tile.id}:${tile.enginePreviewCandidateId}`} src={tile.afterUrl!} alt="" decoding="async"
+        onLoad={() => onEnginePreviewPresented?.(tile.id, tile.afterUrl!, tile.enginePreviewCandidateId!)} />)}
+    </div> : null}
+  </>);
 }
 
 export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
@@ -733,6 +1056,52 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const [savedLook, setSavedLook] = useState<{ readonly intent: AskSetSessionView['intent']; readonly name: string } | null>(null);
   const reviewEngineButton = useRef<HTMLButtonElement>(null);
   const closeCancelRef = useRef<HTMLButtonElement>(null);
+  const gridScrollRef = useRef<HTMLDivElement>(null);
+  const savedResultsScrollTop = useRef(0);
+  // Stable tile-card dispatchers keep memo(SetTileCard) effective even when callers recreate callbacks on progress ticks.
+  const tileHandlersRef = useRef({
+    onToggleChecked,
+    onKeepTile,
+    onToggleSkipTile,
+    onRetryTile,
+    onSendTileToEngine,
+    onUndoTile,
+    onInspectTile100,
+    onFixTileAtPoint,
+    onAuthorizeEngineWholePhoto,
+    onAnswerEngineQuestion,
+    onEnginePreviewPresented,
+  });
+  tileHandlersRef.current = {
+    onToggleChecked,
+    onKeepTile,
+    onToggleSkipTile,
+    onRetryTile,
+    onSendTileToEngine,
+    onUndoTile,
+    onInspectTile100,
+    onFixTileAtPoint,
+    onAuthorizeEngineWholePhoto,
+    onAnswerEngineQuestion,
+    onEnginePreviewPresented,
+  };
+  const handleToggleChecked = useCallback((tileId: string, checked: boolean) => tileHandlersRef.current.onToggleChecked(tileId, checked), []);
+  const handleKeepTile = useCallback((tileId: string) => tileHandlersRef.current.onKeepTile(tileId), []);
+  const handleToggleSkipTile = useCallback((tileId: string) => tileHandlersRef.current.onToggleSkipTile(tileId), []);
+  const handleRetryTile = useCallback((tileId: string) => tileHandlersRef.current.onRetryTile?.(tileId), []);
+  const handleSendTileToEngine = useCallback((tileId: string) => tileHandlersRef.current.onSendTileToEngine?.(tileId), []);
+  const handleUndoTile = useCallback((tileId: string) => tileHandlersRef.current.onUndoTile(tileId), []);
+  const handleInspectTile100 = useCallback((tileId: string) => tileHandlersRef.current.onInspectTile100(tileId), []);
+  const handleFixTileAtPoint = useCallback((tileId: string, point: PhotoPoint) => tileHandlersRef.current.onFixTileAtPoint?.(tileId, point), []);
+  const handleAuthorizeEngineWholePhoto = useCallback((tileId: string, question: NonNullable<AskSetTileView['engineWholePhotoQuestion']>) => {
+    tileHandlersRef.current.onAuthorizeEngineWholePhoto?.(tileId, question);
+  }, []);
+  const handleAnswerEngineQuestion = useCallback((tileId: string, question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) => {
+    tileHandlersRef.current.onAnswerEngineQuestion?.(tileId, question, answer);
+  }, []);
+  const handleEnginePreviewPresented = useCallback((tileId: string, url: string, candidateId: string) => {
+    tileHandlersRef.current.onEnginePreviewPresented?.(tileId, url, candidateId);
+  }, []);
   const modelDownload = useObjectModelDownload();
   const engineState = engineCost?.connectionState;
   const engineWords = view.intent ? askSetEngineWords(view.intent, view.tiles) : null;
@@ -767,6 +1136,12 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   useEffect(() => {
     if (confirmClose && !shown) setConfirmClose(false);
   }, [confirmClose, shown]);
+
+  useLayoutEffect(() => {
+    if (mode === 'results' && gridScrollRef.current && savedResultsScrollTop.current > 0) {
+      gridScrollRef.current.scrollTop = savedResultsScrollTop.current;
+    }
+  }, [mode]);
 
   if (!shown || !view.intent) return null;
 
@@ -900,7 +1275,12 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 key={option}
                 type="button"
                 aria-pressed={mode === option}
-                onClick={() => setMode(option)}
+                onClick={() => {
+                  if (mode === 'results' && option !== 'results' && gridScrollRef.current) {
+                    savedResultsScrollTop.current = gridScrollRef.current.scrollTop;
+                  }
+                  setMode(option);
+                }}
                 className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ${mode === option ? 'bg-elevated text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]' : 'text-secondary hover:bg-control-fill-hover hover:text-primary'}`}
               >
                 {ASK_SET_COMPARE_COPY[option]}
@@ -1021,6 +1401,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       ) : null}
 
       <div
+        ref={gridScrollRef}
         data-ask-set-grid="true"
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3"
       >
@@ -1031,33 +1412,37 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             <AskSetCompareView tiles={view.tiles} disabled={view.keepingAll} onInspect={onInspectTile100} />
           </Suspense>
         ) : (
-          <div className={inline ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3'}>
-            {view.tiles.map(tile => (
-              <SetTileCard
-                key={tile.id}
-                tile={tile}
-                disabled={view.keepingAll}
-                keepLocked={view.preparing}
-                queueLocked={Boolean(view.engineRunning)}
-                groupLocked={groupLocked}
-                hasRunEngineAbove={hasRunEngineAbove}
-                waitingTurn={Boolean(waitingTurnTileIds?.has(tile.id))}
-                stoppedWithEngine={Boolean(stoppedWithEngineTileIds?.has(tile.id))}
-                notSent={Boolean(notSentTileIds?.has(tile.id))}
-                onToggleChecked={checked => onToggleChecked(tile.id, checked)}
-                onKeep={() => onKeepTile(tile.id)}
-                onToggleSkip={() => onToggleSkipTile(tile.id)}
-                onRetry={onRetryTile && !view.engineRunning && !view.preparing ? () => onRetryTile(tile.id) : undefined}
-                onSendToEngine={onSendTileToEngine && engineCost && !view.engineRunning ? () => onSendTileToEngine(tile.id) : undefined}
-                onUndo={() => onUndoTile(tile.id)}
-                onInspect100={() => onInspectTile100(tile.id)}
-                onPointFix={view.intent?.backgroundFill && onFixTileAtPoint ? point => onFixTileAtPoint(tile.id, point) : undefined}
-                onAuthorizeEngineWholePhoto={onAuthorizeEngineWholePhoto ? question => onAuthorizeEngineWholePhoto(tile.id, question) : undefined}
-                onAnswerEngineQuestion={onAnswerEngineQuestion ? (question, answer) => onAnswerEngineQuestion(tile.id, question, answer) : undefined}
-                onEnginePreviewPresented={onEnginePreviewPresented ? (url, candidateId) => onEnginePreviewPresented(tile.id, url, candidateId) : undefined}
-              />
-            ))}
-          </div>
+          <AskSetTileGrid
+            scrollContainerRef={gridScrollRef}
+            tiles={view.tiles}
+            inline={inline}
+            inspectedTileId={view.inspection?.tileId ?? null}
+            disabled={view.keepingAll}
+            keepLocked={view.preparing}
+            queueLocked={Boolean(view.engineRunning)}
+            groupLocked={groupLocked}
+            hasRunEngineAbove={hasRunEngineAbove}
+            waitingTurnTileIds={waitingTurnTileIds}
+            stoppedWithEngineTileIds={stoppedWithEngineTileIds}
+            notSentTileIds={notSentTileIds}
+            canRetry={Boolean(onRetryTile && !view.engineRunning && !view.preparing)}
+            canSendToEngine={Boolean(onSendTileToEngine && engineCost && !view.engineRunning)}
+            canPointFixAction={Boolean(view.intent?.backgroundFill && onFixTileAtPoint)}
+            canAuthorizeEngineWholePhoto={Boolean(onAuthorizeEngineWholePhoto)}
+            canAnswerEngineQuestion={Boolean(onAnswerEngineQuestion)}
+            canReportEnginePreview={Boolean(onEnginePreviewPresented)}
+            onToggleChecked={handleToggleChecked}
+            onKeep={handleKeepTile}
+            onToggleSkip={handleToggleSkipTile}
+            onRetry={handleRetryTile}
+            onSendToEngine={handleSendTileToEngine}
+            onUndo={handleUndoTile}
+            onInspect100={handleInspectTile100}
+            onPointFix={handleFixTileAtPoint}
+            onAuthorizeEngineWholePhoto={handleAuthorizeEngineWholePhoto}
+            onAnswerEngineQuestion={handleAnswerEngineQuestion}
+            onEnginePreviewPresented={handleEnginePreviewPresented}
+          />
         )}
       </div>
 

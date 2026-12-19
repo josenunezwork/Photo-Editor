@@ -295,6 +295,11 @@ interface DropdownProps {
   beforeSelect?: DropdownItemsProps['beforeSelect'];
   align?: 'start' | 'center' | 'end';
   side?: 'top' | 'right' | 'bottom' | 'left';
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onHorizontalExit?: (direction: -1 | 1) => void;
+  triggerRole?: 'menuitem';
+  modal?: boolean;
   triggerDisabled?: boolean;
   triggerDisabledLabel?: string;
   triggerTooltip?: ReactNode;
@@ -350,18 +355,25 @@ const DropdownShell = memo(function DropdownShell({
   trigger,
   align = 'start',
   side = 'bottom',
+  open,
+  onOpenChange,
+  onHorizontalExit,
+  triggerRole,
+  modal,
   store,
   triggerDisabled = false,
   triggerDisabledLabel,
   triggerTooltip,
   triggerTooltipSide = 'bottom',
 }: Omit<DropdownProps, 'items' | 'beforeSelect'> & { store: DropdownItemsStore }) {
-  // Armed by a `managesFocusOnClose` item and consumed by the single close that
-  // follows it. Radix's submenu content already prevents its own close-auto-focus,
-  // so only this root content has to be taught the exception.
+  // Armed by a `managesFocusOnClose` item or horizontal menubar switch and
+  // consumed by the single close that follows it. Radix's submenu content
+  // already prevents its own close-auto-focus, so only this root content has to
+  // be taught the exception.
   const suppressCloseAutoFocusRef = useRef(false);
+  const contentRef = useRef<HTMLDivElement>(null);
   const triggerNode = (
-    <DropdownMenu.Trigger asChild disabled={triggerDisabled}>
+    <DropdownMenu.Trigger asChild disabled={triggerDisabled} role={triggerRole}>
       {trigger}
     </DropdownMenu.Trigger>
   );
@@ -380,12 +392,15 @@ const DropdownShell = memo(function DropdownShell({
 
   return (
     <DropdownMenu.Root
-      onOpenChange={(open) => {
+      modal={modal}
+      onOpenChange={(nextOpen) => {
         // Never let an armed flag survive into an unrelated later close.
-        if (open) {
+        if (nextOpen) {
           suppressCloseAutoFocusRef.current = false;
         }
+        onOpenChange?.(nextOpen);
       }}
+      open={open}
     >
       {triggerTooltip ? (
         <Tooltip content={triggerTooltip} side={triggerTooltipSide}>
@@ -399,7 +414,9 @@ const DropdownShell = memo(function DropdownShell({
           collisionPadding={8}
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={(event) => {
-            if (!suppressCloseAutoFocusRef.current) {
+            const switchingMenus = Boolean(onHorizontalExit)
+              && document.querySelector('[data-gimpshop-focus-layer="true"][data-state="open"]') !== null;
+            if (!suppressCloseAutoFocusRef.current && !switchingMenus) {
               return;
             }
 
@@ -408,6 +425,34 @@ const DropdownShell = memo(function DropdownShell({
             // that handler once the event is defaultPrevented.
             event.preventDefault();
           }}
+          onKeyDown={(event) => {
+            if (!onHorizontalExit || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+              return;
+            }
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+              return;
+            }
+            const target = event.target;
+            // Submenu content portals outside `contentRef`; ignore keys originating inside a nested
+            // submenu (React bubbles synthetic events through portals) so ArrowLeft closes that
+            // submenu instead of switching the top-level menu.
+            if (!(target instanceof Node) || !contentRef.current?.contains(target)) {
+              return;
+            }
+            if (event.key === 'ArrowRight') {
+              if (target instanceof Element && target.closest('[aria-haspopup="menu"]')) {
+                return;
+              }
+              event.preventDefault();
+              suppressCloseAutoFocusRef.current = true;
+              onHorizontalExit(1);
+              return;
+            }
+            event.preventDefault();
+            suppressCloseAutoFocusRef.current = true;
+            onHorizontalExit(-1);
+          }}
+          ref={contentRef}
           side={side}
           sideOffset={4}
         >

@@ -147,14 +147,16 @@ export function SearchInput({
         value={value}
       />
       {value && onClear ? (
-        <button
-          aria-label={clearLabel}
-          className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
-          onClick={clear}
-          type="button"
-        >
-          <X aria-hidden="true" className="h-3.5 w-3.5" />
-        </button>
+        <Tooltip content={clearLabel} side={tooltipSide}>
+          <button
+            aria-label={clearLabel}
+            className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+            onClick={clear}
+            type="button"
+          >
+            <X aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
       ) : null}
       {countLabel && countTooltip ? (
         <Tooltip content={countTooltip} side={tooltipSide}>

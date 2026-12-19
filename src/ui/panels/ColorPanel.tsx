@@ -1,4 +1,4 @@
-import { forwardRef, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { forwardRef, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
 import { Clipboard, ClipboardPaste, Code2, Copy, History, MoreHorizontal, Palette, Pin, Pipette, Plus, RefreshCw, RotateCcw, Shuffle, Sparkles, Trash2, X } from 'lucide-react';
@@ -32,6 +32,7 @@ import {
 } from '@/lib/color/colorPickerControls';
 import { colorToneSwatches, type ColorToneSwatch } from '@/lib/color/colorTones';
 import type { ColorSamplerDocumentContext, PinnedColorSampler } from '@/lib/color/colorSamplers';
+import { inferGridColumns, nextGridIndex } from '@/lib/shell/gridRoving';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { recentColorsActionMeta, recentColorsCountMeta, recentColorsEmptyState, recentColorSwatchMeta } from '@/lib/recent/recentColors';
 import {
@@ -1531,6 +1532,40 @@ function ContrastReadout({
 
 // ── 6. Palette Collections ────────────────────────────────────────────────────
 
+function useSwatchGridRoving(
+  keys: readonly string[],
+  preferredKey: string | null,
+  fallbackColumns: number,
+) {
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const refs = useRef(new Map<string, HTMLButtonElement>());
+  const rovingKey = activeKey && keys.includes(activeKey)
+    ? activeKey
+    : (preferredKey && keys.includes(preferredKey) ? preferredKey : keys[0] ?? null);
+
+  const registerRef = (key: string) => (node: HTMLButtonElement | null) => {
+    if (node) refs.current.set(key, node);
+    else refs.current.delete(key);
+  };
+
+  const handleKeyDown = (index: number, event: KeyboardEvent<HTMLButtonElement>): boolean => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) {
+      return false;
+    }
+    const columns = inferGridColumns(keys.map((key) => refs.current.get(key)), fallbackColumns);
+    const nextIndex = nextGridIndex(event.key, index, keys.length, columns);
+    if (nextIndex === null) return false;
+    event.preventDefault();
+    const nextKey = keys[nextIndex];
+    if (!nextKey) return true;
+    setActiveKey(nextKey);
+    refs.current.get(nextKey)?.focus();
+    return true;
+  };
+
+  return { handleKeyDown, refs, registerRef, rovingKey, setActiveKey };
+}
+
 function ColorSwatchGrid({
   activeColor,
   colors,
@@ -1546,12 +1581,14 @@ function ColorSwatchGrid({
   onSelect: (color: string) => void;
   target: ColorTarget;
 }) {
+  const roving = useSwatchGridRoving(colors, activeColor, 8);
+
   return (
     <div className="rounded-floating bg-control-fill p-2.5">
       <div className="mb-2 text-[11px] text-secondary">{label}</div>
       {colors.length > 0 ? (
         <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
-          {colors.map((color) => {
+          {colors.map((color, index) => {
             const swatchMeta = colorSwatchSelectMeta('palette color', color, target);
 
             return (
@@ -1560,7 +1597,11 @@ function ColorSwatchGrid({
                   active={color === activeColor}
                   color={color}
                   label={swatchMeta.label}
+                  onFocus={() => roving.setActiveKey(color)}
+                  onKeyDown={(event) => roving.handleKeyDown(index, event)}
                   onSelect={() => onSelect(color)}
+                  ref={roving.registerRef(color)}
+                  tabIndex={color === roving.rovingKey ? 0 : -1}
                 />
               </Tooltip>
             );
@@ -1606,6 +1647,7 @@ function RecentColorGrid({
   const saveMeta = recentColorsActionMeta('save', colors.length);
   const clearMeta = recentColorsActionMeta('clear', colors.length);
   const countMeta = recentColorsCountMeta(colors.length);
+  const roving = useSwatchGridRoving(colors, activeColor, 8);
 
   return (
     <div className="rounded-floating bg-control-fill p-2.5">
@@ -1646,7 +1688,11 @@ function RecentColorGrid({
                   active={color === activeColor}
                   color={color}
                   label={swatchMeta.label}
+                  onFocus={() => roving.setActiveKey(color)}
+                  onKeyDown={(event) => roving.handleKeyDown(index, event)}
                   onSelect={() => onSelect(color)}
+                  ref={roving.registerRef(color)}
+                  tabIndex={color === roving.rovingKey ? 0 : -1}
                 />
               </Tooltip>
             );
@@ -1714,11 +1760,13 @@ function SavedColorGrid({
 }) {
   const undoButtonRef = useRef<HTMLButtonElement>(null);
   const removeButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const roving = useSwatchGridRoving(colors, activeColor, 8);
   const pendingRemovalFocus = useRef<{
     color: string;
     nextColor: string | null;
     previousColor: string | null;
     source: HTMLButtonElement;
+    targetKind: 'remove' | 'swatch';
   } | null>(null);
 
   useLayoutEffect(() => {
@@ -1731,13 +1779,13 @@ function SavedColorGrid({
 
     const adjacentColor = [pending.nextColor, pending.previousColor]
       .find((color) => color !== null && colors.includes(color)) ?? colors[0];
-    const target = (adjacentColor ? removeButtonRefs.current.get(adjacentColor) : null) ?? undoButtonRef.current;
+    const targetMap = pending.targetKind === 'swatch' ? roving.refs.current : removeButtonRefs.current;
+    const target = (adjacentColor ? targetMap.get(adjacentColor) : null) ?? undoButtonRef.current;
     target?.focus();
-  }, [colors]);
+  }, [colors, roving.refs]);
 
   // The empty state's Save unmounts with the click that fills the palette; hand focus to the
   // colour it just saved (or Undo) so a keyboard user is not dropped on the page body.
-  const swatchRefs = useRef(new Map<string, HTMLButtonElement>());
   const pendingAddFocus = useRef<HTMLButtonElement | null>(null);
   useLayoutEffect(() => {
     const source = pendingAddFocus.current;
@@ -1746,8 +1794,44 @@ function SavedColorGrid({
     const activeElement = source.ownerDocument.activeElement;
     if (activeElement !== source && activeElement !== source.ownerDocument.body) return;
     const saved = colors.includes(activeColor) ? activeColor : colors[0];
-    (swatchRefs.current.get(saved) ?? undoButtonRef.current)?.focus();
-  }, [activeColor, colors]);
+    (roving.refs.current.get(saved) ?? undoButtonRef.current)?.focus();
+  }, [activeColor, colors, roving.refs]);
+
+  const deleteSavedColor = (
+    color: string,
+    index: number,
+    source: HTMLButtonElement,
+    targetKind: 'remove' | 'swatch',
+  ) => {
+    const nextColor = colors[index + 1] ?? null;
+    const previousColor = colors[index - 1] ?? null;
+    pendingRemovalFocus.current = source.ownerDocument.activeElement === source
+      ? { color, nextColor, previousColor, source, targetKind }
+      : null;
+    const receipt = onDelete(color);
+    if (receipt.evicted.includes(color)) {
+      roving.setActiveKey(nextColor ?? previousColor);
+    } else {
+      pendingRemovalFocus.current = null;
+    }
+  };
+
+  const handleSavedSwatchKeyDown = (color: string, index: number, event: KeyboardEvent<HTMLButtonElement>) => {
+    if (
+      !event.defaultPrevented &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      !event.nativeEvent.isComposing &&
+      (event.key === 'Delete' || event.key === 'Backspace')
+    ) {
+      event.preventDefault();
+      deleteSavedColor(color, index, event.currentTarget, 'swatch');
+      return;
+    }
+    roving.handleKeyDown(index, event);
+  };
 
   const activeSaved = colors.includes(activeColor);
   const canClear = colors.length > 0;
@@ -1839,8 +1923,9 @@ function SavedColorGrid({
       </Tooltip>}
       {colors.length > 0 ? (
         <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
-          {colors.map((color) => {
+          {colors.map((color, index) => {
             const swatchMeta = colorSwatchSelectMeta('saved color', color, target);
+            const isRoving = color === roving.rovingKey;
 
             return (
               <div className="group relative" key={color}>
@@ -1849,11 +1934,11 @@ function SavedColorGrid({
                     active={color === activeColor}
                     color={color}
                     label={swatchMeta.label}
+                    onFocus={() => roving.setActiveKey(color)}
+                    onKeyDown={(event) => handleSavedSwatchKeyDown(color, index, event)}
                     onSelect={() => onSelect(color)}
-                    ref={(node) => {
-                      if (node) swatchRefs.current.set(color, node);
-                      else swatchRefs.current.delete(color);
-                    }}
+                    ref={roving.registerRef(color)}
+                    tabIndex={isRoving ? 0 : -1}
                   />
                 </Tooltip>
                 {/*
@@ -1886,23 +1971,13 @@ function SavedColorGrid({
                 <button
                   aria-label={colorSwatchActionLabel('Remove saved color', color)}
                   className="focus-ring absolute -right-1 -top-1 grid h-3.5 w-3.5 place-items-center rounded-full border border-strong bg-panel-raised text-muted opacity-0 transition-[opacity,color,background] duration-150 ease-pro hover:bg-danger-action hover:text-white focus:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6 [@media(pointer:coarse)]:opacity-100"
-                  onClick={(event) => {
-                    const index = colors.indexOf(color);
-                    pendingRemovalFocus.current = event.currentTarget.ownerDocument.activeElement === event.currentTarget
-                      ? {
-                          color,
-                          nextColor: colors[index + 1] ?? null,
-                          previousColor: colors[index - 1] ?? null,
-                          source: event.currentTarget,
-                        }
-                      : null;
-                    const receipt = onDelete(color);
-                    if (!receipt.evicted.includes(color)) pendingRemovalFocus.current = null;
-                  }}
+                  onClick={(event) => deleteSavedColor(color, index, event.currentTarget, 'remove')}
+                  onFocus={() => roving.setActiveKey(color)}
                   ref={(node) => {
                     if (node) removeButtonRefs.current.set(color, node);
                     else removeButtonRefs.current.delete(color);
                   }}
+                  tabIndex={isRoving ? 0 : -1}
                   type="button"
                 >
                   <X aria-hidden="true" className="h-2.5 w-2.5" />
@@ -1968,6 +2043,9 @@ function ColorHarmonyGrid({
   const copyCssTokensMeta = generatedPaletteCssTokensMeta('harmony', swatches.length);
   const saveMeta = generatedPaletteSaveMeta('harmony', swatches.length);
   const swatchColors = swatches.map((swatch) => swatch.color);
+  const swatchKeys = swatches.map((swatch) => swatch.id);
+  const preferredKey = swatches.find((swatch) => swatch.color === activeColor)?.id ?? null;
+  const roving = useSwatchGridRoving(swatchKeys, preferredKey, 5);
 
   return (
     <div className="rounded-floating bg-control-fill p-2.5">
@@ -1986,7 +2064,7 @@ function ColorHarmonyGrid({
         </div>
       </div>
       <div className="grid grid-cols-5 gap-1 [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-2">
-        {swatches.map((swatch) => {
+        {swatches.map((swatch, index) => {
           const swatchMeta = colorSwatchSelectMeta(swatch.label + ' color', swatch.color, target);
 
           return (
@@ -1995,7 +2073,11 @@ function ColorHarmonyGrid({
                 active={swatch.color === activeColor}
                 color={swatch.color}
                 label={swatchMeta.label}
+                onFocus={() => roving.setActiveKey(swatch.id)}
+                onKeyDown={(event) => roving.handleKeyDown(index, event)}
                 onSelect={() => onSelect(swatch.color)}
+                ref={roving.registerRef(swatch.id)}
+                tabIndex={swatch.id === roving.rovingKey ? 0 : -1}
               />
             </Tooltip>
           );
@@ -2026,6 +2108,9 @@ function ColorToneGrid({
   const copyCssTokensMeta = generatedPaletteCssTokensMeta('tones', swatches.length);
   const saveMeta = generatedPaletteSaveMeta('tones', swatches.length);
   const swatchColors = swatches.map((swatch) => swatch.color);
+  const swatchKeys = swatches.map((swatch) => swatch.id);
+  const preferredKey = swatches.find((swatch) => swatch.color === activeColor)?.id ?? null;
+  const roving = useSwatchGridRoving(swatchKeys, preferredKey, 6);
 
   return (
     <div className="rounded-floating bg-control-fill p-2.5">
@@ -2044,7 +2129,7 @@ function ColorToneGrid({
         </div>
       </div>
       <div className="grid grid-cols-6 gap-1 [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-2">
-        {swatches.map((swatch) => {
+        {swatches.map((swatch, index) => {
           const swatchMeta = colorSwatchSelectMeta(swatch.label + ' color', swatch.color, target);
 
           return (
@@ -2053,7 +2138,11 @@ function ColorToneGrid({
                 active={swatch.color === activeColor}
                 color={swatch.color}
                 label={swatchMeta.label}
+                onFocus={() => roving.setActiveKey(swatch.id)}
+                onKeyDown={(event) => roving.handleKeyDown(index, event)}
                 onSelect={() => onSelect(swatch.color)}
+                ref={roving.registerRef(swatch.id)}
+                tabIndex={swatch.id === roving.rovingKey ? 0 : -1}
               />
             </Tooltip>
           );
@@ -2069,10 +2158,16 @@ interface ColorSwatchProps {
   active: boolean;
   color: string;
   label?: string;
+  onFocus?: FocusEventHandler<HTMLButtonElement>;
+  onKeyDown?: KeyboardEventHandler<HTMLButtonElement>;
   onSelect: () => void;
+  tabIndex?: number;
 }
 
-const ColorSwatch = forwardRef<HTMLButtonElement, ColorSwatchProps>(function ColorSwatch({ active, color, label, onSelect }, ref) {
+const ColorSwatch = forwardRef<HTMLButtonElement, ColorSwatchProps>(function ColorSwatch(
+  { active, color, label, onFocus, onKeyDown, onSelect, tabIndex },
+  ref,
+) {
   return (
     <button
       aria-label={label ?? colorSwatchActionLabel('Use color', color)}
@@ -2082,8 +2177,11 @@ const ColorSwatch = forwardRef<HTMLButtonElement, ColorSwatchProps>(function Col
         active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-border',
       )}
       onClick={onSelect}
+      onFocus={onFocus}
+      onKeyDown={onKeyDown}
       ref={ref}
       style={{ backgroundColor: color }}
+      tabIndex={tabIndex}
       type="button"
     />
   );

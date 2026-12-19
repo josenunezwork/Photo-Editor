@@ -52,6 +52,7 @@ export function undoableNotificationPolicy(documentId: string, command: Command)
   return {
     ...operationNotificationPolicy(documentId, 'success'),
     ending: { kind: 'timed', delayMs: UNDOABLE_NOTIFICATION_DELAY_MS },
+    replaceKey: 'document-edit-undo',
     undoCommand: new WeakRef(command),
   };
 }
@@ -125,6 +126,13 @@ export function notificationsForDocument(current: readonly EditorNotification[],
 export function notificationWasUndone(notification: EditorNotification, redoStack: readonly Command[]): boolean {
   const command = notification.undoCommand?.deref();
   return command !== undefined && redoStack.includes(command);
+}
+
+/** Undo buttons on edit toasts only undo the newest command; once another edit lands on top, the button is a no-op. */
+export function notificationWasSuperseded(notification: EditorNotification, undoStack: readonly Command[]): boolean {
+  if (!notification.undoCommand) return false;
+  const command = notification.undoCommand.deref();
+  return command === undefined || command !== undoStack.at(-1);
 }
 
 export function notificationAutoDismissDelay(ending: NotificationEnding): number | null {

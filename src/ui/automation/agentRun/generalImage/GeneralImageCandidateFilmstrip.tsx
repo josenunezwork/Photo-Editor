@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type RefObject } from 'react';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { useGlidingMark, GLIDE_TARGET_ATTRIBUTE } from '@/ui/primitives/useGlidingMark';
 import { MOTION_EASE, MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
@@ -68,27 +69,12 @@ function playArrival(node: HTMLElement | null): Animation | null {
 
 /** Plays the arrival once on mount while `enabled`; reduced motion gets none. */
 function useArrival(node: RefObject<HTMLElement | null>, enabled: boolean, extra?: (node: HTMLElement) => Animation | null): void {
-  const reduced = useReducedMotion();
+  const reduced = usePrefersReducedMotion();
   useEffect(() => {
     if (reduced || !enabled || !node.current) return undefined;
     const played = [playArrival(node.current), extra ? extra(node.current) : null];
     return () => { for (const animation of played) animation?.cancel(); };
   }, [reduced, enabled, node, extra]);
-}
-
-const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
-
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(REDUCED_MOTION).matches);
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
-    const media = window.matchMedia(REDUCED_MOTION);
-    const changed = () => setReduced(media.matches);
-    changed();
-    media.addEventListener('change', changed);
-    return () => media.removeEventListener('change', changed);
-  }, []);
-  return reduced;
 }
 
 /** Selected is shape as well as colour: a 2px Ask ring (the border) and this small check in the corner. */
@@ -105,7 +91,7 @@ function thumbBorder(selected: boolean): string { return selected ? 'border-ask'
 
 /** The waiting slot: a panel-raised frame, a diagonal sheen sweeping every half loop beat, and a small Ask spark at the centre. */
 function DraftingSlot() {
-  const reduced = useReducedMotion();
+  const reduced = usePrefersReducedMotion();
   const frame = useRef<SVGSVGElement>(null);
   useSvgLoopsPauseWhenHidden(frame, !reduced);
   const sheen = `drafting-sheen-${useId().replace(/:/g, '')}`;

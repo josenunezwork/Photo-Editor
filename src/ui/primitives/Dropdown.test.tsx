@@ -6,10 +6,12 @@
 //
 // These assertions read the rendered element rather than an exported constant so
 // a class that is moved between the constant and the JSX cannot pass by accident.
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { nextMenuBarIndex } from '@/lib/shell/menuBarNav';
 import { Dropdown, type DropdownItem } from './Dropdown';
 import { dropdownItemDisabledMeta } from './dropdownMeta';
 
@@ -153,5 +155,97 @@ describe('Dropdown danger tone', () => {
     expect(shared(danger)).toBe(shared(plain));
     await userEvent.setup().click(danger);
     expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Dropdown menubar horizontal exit', () => {
+  function MenubarHarness({ onExit }: { onExit?: (dir: -1 | 1) => void }) {
+    const menus: ReadonlyArray<{ label: string; items: DropdownItem[] }> = [
+      {
+        label: 'File',
+        items: [
+          { label: 'New…' },
+          { label: 'Open Recent', children: [{ label: 'photo.jpg' }] },
+        ],
+      },
+      {
+        label: 'Edit',
+        items: [{ label: 'Undo' }],
+      },
+    ];
+    const [openLabel, setOpenLabel] = useState<string | null>(null);
+
+    return (
+      <div aria-label="Application menus" role="menubar">
+        {menus.map((menu, index) => (
+          <Dropdown
+            items={menu.items}
+            key={menu.label}
+            modal={false}
+            onHorizontalExit={(direction) => {
+              onExit?.(direction);
+              const next = nextMenuBarIndex(direction === 1 ? 'ArrowRight' : 'ArrowLeft', index, menus.length);
+              if (next !== null) setOpenLabel(menus[next]!.label);
+            }}
+            onOpenChange={(nextOpen) => {
+              setOpenLabel((current) => (nextOpen ? menu.label : current === menu.label ? null : current));
+            }}
+            open={openLabel === menu.label}
+            trigger={<button role="menuitem" tabIndex={index === 0 ? 0 : -1} type="button">{menu.label}</button>}
+            triggerRole="menuitem"
+          />
+        ))}
+      </div>
+    );
+  }
+
+  it('switches to the adjacent top-level menu on ArrowRight/ArrowLeft from a leaf item', async () => {
+    const user = userEvent.setup();
+    render(<MenubarHarness />);
+
+    await user.click(screen.getByRole('menuitem', { name: 'File' }));
+    const newItem = await screen.findByRole('menuitem', { name: 'New…' });
+    newItem.focus();
+    fireEvent.keyDown(newItem, { key: 'ArrowRight' });
+
+    const undoItem = await screen.findByRole('menuitem', { name: 'Undo' });
+    expect(undoItem).toBeTruthy();
+
+    undoItem.focus();
+    fireEvent.keyDown(undoItem, { key: 'ArrowLeft' });
+    expect(await screen.findByRole('menuitem', { name: 'New…' })).toBeTruthy();
+  });
+
+  it('keeps ArrowRight on a submenu trigger opening the submenu and ArrowLeft inside it closing only the submenu', async () => {
+    const onExit = vi.fn();
+    const user = userEvent.setup();
+    render(<MenubarHarness onExit={onExit} />);
+
+    await user.click(screen.getByRole('menuitem', { name: 'File' }));
+    const subTrigger = await screen.findByRole('menuitem', { name: 'Open Recent' });
+    subTrigger.focus();
+    fireEvent.keyDown(subTrigger, { key: 'ArrowRight' });
+
+    const recentItem = await screen.findByRole('menuitem', { name: 'photo.jpg' });
+    expect(onExit).not.toHaveBeenCalled();
+
+    recentItem.focus();
+    fireEvent.keyDown(recentItem, { key: 'ArrowLeft' });
+    expect(onExit).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'photo.jpg' })).toBeNull());
+    expect(screen.getByRole('menuitem', { name: 'Open Recent' })).toBeTruthy();
+  });
+
+  it('returns focus to the active trigger on Escape', async () => {
+    const user = userEvent.setup();
+    render(<MenubarHarness />);
+
+    const fileTrigger = screen.getByRole('menuitem', { name: 'File' });
+    await user.click(fileTrigger);
+    await screen.findByRole('menuitem', { name: 'New…' });
+
+    await user.keyboard('{Escape}');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(document.activeElement).toBe(fileTrigger);
   });
 });

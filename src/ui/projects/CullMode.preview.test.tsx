@@ -16,7 +16,8 @@ vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission }));
 
 import { CullMode } from './CullMode';
 import { CullPreviewCache } from './cullPreviewCache';
-import { CULL_PREVIEW_LOAD_LABEL, CULL_PREVIEW_PERMISSION_DENIED, CULL_PREVIEW_RETRY_LABEL, CULL_PREVIEW_UNAVAILABLE } from './cullPreviewCopy';
+import { CULL_PREVIEW_LOAD_FAILED, CULL_PREVIEW_LOAD_LABEL, CULL_PREVIEW_PERMISSION_DENIED, CULL_PREVIEW_RETRY_LABEL, CULL_PREVIEW_UNAVAILABLE } from './cullPreviewCopy';
+import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
 const putImageData = vi.fn();
@@ -522,5 +523,81 @@ describe('automatic linked-photo previews', () => {
     fireEvent.keyDown(window, { key: 'z' });
     await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="100"]')).toBeTruthy());
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  });
+
+  it.each([
+    {
+      name: 'NotFoundError',
+      error: () => new DOMException('missing', 'NotFoundError'),
+      expected: PROJECT_DETAIL_COPY.openLinkedFileMissing,
+    },
+    {
+      name: 'NotAllowedError',
+      error: () => new DOMException('denied', 'NotAllowedError'),
+      expected: CULL_PREVIEW_PERMISSION_DENIED,
+    },
+    {
+      name: 'SecurityError',
+      error: () => new DOMException('blocked', 'SecurityError'),
+      expected: CULL_PREVIEW_PERMISSION_DENIED,
+    },
+    {
+      name: 'unrelated error falls back to CULL_PREVIEW_LOAD_FAILED',
+      error: () => new TypeError('decode broke'),
+      expected: CULL_PREVIEW_LOAD_FAILED,
+    },
+  ])('explains linked handle preview failures in Cull ($name)', async ({ error, expected }) => {
+    const doc: LibraryDocumentRef = {
+      id: 'handle-error',
+      title: 'photo.png',
+      width: 1,
+      height: 1,
+      layerCount: 1,
+      thumbnail: null,
+      source: {
+        kind: 'handle',
+        handle: {
+          queryPermission: vi.fn(async () => 'granted'),
+          getFile: vi.fn(async () => { throw error(); }),
+        } as unknown as FileSystemFileHandle,
+      },
+      addedAt: 1,
+    };
+    open([doc]);
+
+    expect((await screen.findByRole('alert')).textContent).toBe(expected);
+  });
+
+  it('reports lost folder access and missing files for desktop folder-linked photos in Cull', async () => {
+    const folderDoc: LibraryDocumentRef = {
+      id: 'folder-error',
+      title: 'shelf.jpg',
+      width: 3200,
+      height: 2400,
+      layerCount: 1,
+      thumbnail: null,
+      source: { kind: 'folder', grantId: 'grant-1', path: 'shoot/shelf.jpg' },
+      addedAt: 1,
+    };
+    installPlatformHost({
+      ...webPlatformHost,
+      folders: {
+        read: vi.fn(async () => ({ ok: false as const, code: 'gone' as const })),
+        grants: async () => ({ ok: true as const, value: [] }),
+      } as unknown as PlatformFoldersSection,
+    });
+    const view = open([folderDoc]);
+    expect((await screen.findByRole('alert')).textContent).toBe(PROJECT_DETAIL_COPY.openLinkedFolderAccessLost);
+
+    view.unmount();
+    installPlatformHost({
+      ...webPlatformHost,
+      folders: {
+        read: vi.fn(async () => ({ ok: false as const, code: 'not-found' as const })),
+        grants: async () => ({ ok: true as const, value: [{ id: 'grant-1', name: 'Shoot' }] }),
+      } as unknown as PlatformFoldersSection,
+    });
+    open([folderDoc]);
+    expect((await screen.findByRole('alert')).textContent).toBe(PROJECT_DETAIL_COPY.openLinkedFileMissing);
   });
 });

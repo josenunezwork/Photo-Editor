@@ -6,7 +6,7 @@ import { useEffect } from 'react';
 import { useEditorStore } from '@/state/editorStore';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import type { Document } from '@/model/Document';
-import { activeLayerOf } from '@/model/Layer';
+import { activeLayerOf, findLayerById } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
@@ -97,6 +97,8 @@ export interface GlobalKeymapActions {
 interface KeymapDialogs {
   toggleCommandPalette: () => void;
   toggleShortcuts: () => void;
+  openAsk?: () => void;
+  openPreferences?: () => void;
   openNewDocument: () => void;
   openNewLayer: () => void;
   openExport: () => void;
@@ -204,6 +206,29 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         store.setCompareEffectsPeek(false);
         store.setCompareEffectsEnabled(false);
         event.preventDefault();
+        return;
+      }
+
+      // Mask View sits behind Solo and Compare so Escape leaves it before Zen. Canvas gestures
+      // (crop, transform, marquee) cancel on the same key from their own window listener, and
+      // which listener runs first changes whenever they re-register. So leave Mask View after
+      // the event has finished, and only if no gesture claimed it.
+      const maskView = useMaskViewStore.getState();
+      if (
+        event.key === 'Escape'
+        && !event.defaultPrevented
+        && !isLocalShortcutBoundary(event.target)
+        && maskView.mode !== null
+        && store.document !== null
+        && maskView.documentId === store.document.id
+        && (!store.document.layers || Boolean(findLayerById(store.document.layers, maskView.layerId)?.hasMask))
+      ) {
+        const { documentId, layerId, mode } = maskView;
+        window.setTimeout(() => {
+          if (event.defaultPrevented) return;
+          const live = useMaskViewStore.getState();
+          if (live.mode === mode && live.documentId === documentId && live.layerId === layerId) live.clear();
+        }, 0);
         return;
       }
 
@@ -340,6 +365,22 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         if (key === 'n') {
           dialogs.openNewDocument();
           event.preventDefault();
+          return;
+        }
+
+        if (key === '/') {
+          if (dialogs.openAsk) {
+            dialogs.openAsk();
+            event.preventDefault();
+          }
+          return;
+        }
+
+        if (key === ',') {
+          if (!event.defaultPrevented && dialogs.openPreferences) {
+            dialogs.openPreferences();
+            event.preventDefault();
+          }
           return;
         }
 
@@ -521,6 +562,16 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
             }
             event.preventDefault();
           }
+        }
+        return;
+      }
+
+      // Bare `/` opens Ask when it is closed; if Ask is already open and visible,
+      // `AskComposer`'s document listener handles `/` first and calls `preventDefault`.
+      if (event.key === '/' && !event.shiftKey && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
+        if (dialogs.openAsk) {
+          dialogs.openAsk();
+          event.preventDefault();
         }
         return;
       }
