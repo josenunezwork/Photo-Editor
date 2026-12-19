@@ -1,5 +1,6 @@
 import type { RestoreProjectDocumentVersionExpectationV1 } from '@/lib/library/libraryDb';
 import { publishedAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
+import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
@@ -2533,6 +2534,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const filterActive = photoQuery.active;
   const canPickFolder = supportsDirectoryPicker() || getPlatformHost().folders !== null;
   const ingestBusy = ingestPhase !== null;
+  useEffect(() => (ingestBusy ? registerUnloadGuard(() => true) : undefined), [ingestBusy]);
   const { waiting, secondaryWaiting, dismissNewPhotos } = useProjectWaiting(project, waitingInputs, !ingestBusy);
   const cullWaiting = useMemo(() => projectCullWaiting(projectCardDocumentSummary(project.documents), project.documents.length), [project.documents]);
   const hasPhotos = project.documents.length > 0;

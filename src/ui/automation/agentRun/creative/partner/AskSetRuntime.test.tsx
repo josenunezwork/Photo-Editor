@@ -107,6 +107,9 @@ describe('AskSetRuntime project binding', () => {
     });
     expect(document.querySelector('[data-ask-set-review="true"]')).not.toBeNull();
     expect(onOpenChange).toHaveBeenLastCalledWith(true, false);
+    const localUnload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(localUnload);
+    expect(localUnload.defaultPrevented).toBe(false);
 
     // Close Hub Ask, return to the Projects grid, then drop photos to open Ask on project B.
     act(() => {

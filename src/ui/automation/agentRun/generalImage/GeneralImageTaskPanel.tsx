@@ -10,6 +10,7 @@ import { findLayerById } from '@/model/Layer';
 import { generalImageConnection } from './generalImageConnection';
 import { engineEstimateRoute, generalImageEstimate, recordEngineEstimate, recordImageServiceReceipts, typicalImageCostMicros } from './generalImageEstimate';
 import { useEditorStore } from '@/state/editorStore';
+import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
 import { generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { regionalImageDisclosedHoldMicros, wholePhotoMinimumHoldMicros } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import { followupPassExtraSlots, paidTurnExtraSlots, type GeneralImagePaidTurnRoutes } from '@/lib/automation/generalImage/paidActionDisclosure';
@@ -1635,6 +1636,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     || state.view.phase === 'needs-input'
     || !!state.view.imageVariantsPending
   );
+  const unloadGuarded = starting || !!state.view?.transitionPending || leaveRunning
+    || (!!state.view && generalImageStartOverLoses(state.view));
+  useEffect(() => (unloadGuarded ? registerUnloadGuard(() => true) : undefined), [unloadGuarded]);
   /** Back to Ask asks first when leaving would stop an active run or drop an unkept result or queued direction. */
   function requestClose() {
     if (starting || state.view?.transitionPending) return;

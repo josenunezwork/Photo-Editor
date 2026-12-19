@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { groupEngineSendSink } from '@/lib/automation/project/groupEngine/groupSendRecord';
 import { photoDeliveryHeadWitness } from '@/lib/library/projectDeliveryLedger';
+import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
@@ -72,6 +73,16 @@ export function AskSetRuntime(props: {
   useLayoutEffect(() => { bind(controller); });
   useEffect(() => () => bind(null), [bind]);
   const effectiveOpen = view.open && inScope;
+  const groupSending = group.board?.phase === 'first-sending'
+    || group.board?.phase === 'first-shown'
+    || group.board?.phase === 'rest-sending';
+  const engineUnloadGuarded = effectiveOpen && (
+    group.locked
+    || groupSending
+    || view.engineRunning
+    || view.tiles.some(tile => tile.engineTaskOpen === true || (tile.engineDraft === true && tile.status === 'ready'))
+  );
+  useEffect(() => (engineUnloadGuarded ? registerUnloadGuard(() => true) : undefined), [engineUnloadGuarded]);
   const onGrid = view.onGrid === true;
   reported.current = { open: effectiveOpen, onGrid, say: onOpenChange };
   useEffect(() => { onOpenChange(effectiveOpen, onGrid); }, [effectiveOpen, onGrid, onOpenChange]);
