@@ -24,7 +24,7 @@ export function SeriesResultReview({ targets, partial, putBackActions = [] }: {
           <p className="my-2 text-secondary">{COPY.putBackConsequence}</p>
           {action.reason ? <p className="mb-2 text-secondary">{action.reason}</p> : null}
           <button type="button" disabled={!action.enabled} aria-label={seriesTargetLabel(action.label ?? COPY.putBack, target.name)}
-            className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded border border-control px-3 hover:bg-hover disabled:opacity-50"
+            className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 rounded border border-transparent bg-button-fill px-3 font-medium text-primary hover:bg-button-fill-hover"
             onClick={() => { if (action.enabled) action.onPutBack(); }}>{action.label ?? COPY.putBack}</button>
         </> : null}
       </article>;
