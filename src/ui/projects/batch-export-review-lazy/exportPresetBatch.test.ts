@@ -217,8 +217,10 @@ describe('several presets into a folder', () => {
     expect(skipOutcome?.summary.failed.map(failure => failure.id)).toEqual(['photo-0']);
     expect(skipOutcome?.delivery?.written).toEqual(['photo-1', 'photo-2']);
     expect((await bytesOf(skipRoot.dirs.get('Site')!.files))['SKU-0.jpg']).toBe('old-site');
-    expect((await bytesOf(skipRoot.dirs.get('Marketplace')!.files))['export-list.csv']).toBe('old-csv');
-    expect((await bytesOf(skipRoot.dirs.get('Marketplace')!.files))['Photo 1.png']).toBe('photo-1|png|square|1600|white');
+    const skippedMarket = await bytesOf(skipRoot.dirs.get('Marketplace')!.files);
+    expect(skippedMarket['export-list.csv']).toBe('old-csv');
+    expect(Object.keys(skippedMarket)).not.toContain('export-list (2).csv');
+    expect(skippedMarket['Photo 1.png']).toBe('photo-1|png|square|1600|white');
   });
 
   it('gives two preset names that sanitise alike their own folders', async () => {
