@@ -2817,12 +2817,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!command?.enabled) throw new Error('Export is not available.');
     return command.run();
   };
+  // Start Fresh clears exactly what the old top-of-thread button cleared: the stored project thread and its export plan.
   const startFreshProjectThread = projectWorkspace?.clearThread && projectWorkspace.thread
-    && (projectWorkspace.thread.messages.length > 0 || projectWorkspace.hasExportPlan || draft.text.length > 0)
-    ? () => {
-      projectWorkspace.clearThread!();
-      if (draft.text.length > 0) changeDraft({ text: '', context: null });
-    }
+    && (projectWorkspace.thread.messages.length > 0 || projectWorkspace.hasExportPlan)
+    ? projectWorkspace.clearThread
     : undefined;
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true"
     onFocusCapture={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')

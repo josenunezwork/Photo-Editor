@@ -3021,7 +3021,7 @@ it.each([
   }
 });
 
-it('routes a project export without source admission, keeps its transcript on remount and clears words via More Options Start Fresh', async () => {
+it('routes a project export without source admission, keeps its transcript on remount and More Options Start Fresh clears only the thread', async () => {
   const { session } = sessionFixture();
   const project = { id: 'ask-shop-test', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [],
     brief: { objective: 'Premium', keep: ['Never change label colours'], avoid: [], successChecks: [], updatedAt: 1 } };
@@ -3053,7 +3053,8 @@ it('routes a project export without source admission, keeps its transcript on re
   expect(startFresh.getAttribute('title')).toBe(ASK_PROJECT_COPY.startFreshRowNote);
   fireEvent.click(startFresh);
   expect(screen.queryByText('export everything for my shop')).toBeNull();
-  expect(remountedBox.value).toBe('');
+  // Start Fresh deletes what the old top-of-thread button deleted, no more: unsent words stay in the box.
+  expect(remountedBox.value).toBe('unsent draft words');
   expect(document.activeElement).toBe(remountedBox);
   expect(localStorage.getItem(askProjectConversationKey(project.id, 1))).toBeNull();
   mounted.unmount();
