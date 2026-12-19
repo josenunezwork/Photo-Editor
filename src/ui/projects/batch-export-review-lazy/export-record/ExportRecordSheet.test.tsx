@@ -109,6 +109,23 @@ describe('ExportRecordSheet', () => {
     expect(document.body.textContent).not.toContain('could not confirm');
   });
 
+  // Product defect: ExportRecordSheet.tsx:74,89 computes written = files.length + unhashed across all presets
+  // while CatalogueBand.tsx:116-117 passes counts.asked (photo count, not file count), producing "Stopped after 4 of 3 files.".
+  it.fails('does not claim more files were written than asked on a stopped multi-preset export', () => {
+    show({
+      destination: 'folder',
+      outcome: 'stopped',
+      asked: 3,
+      files: [
+        { fileName: 'Large/p0.png', photoName: 'Photo 0' },
+        { fileName: 'Large/p1.png', photoName: 'Photo 1' },
+        { fileName: 'Large/p2.png', photoName: 'Photo 2' },
+        { fileName: 'Thumb/p0.png', photoName: 'Photo 0' },
+      ],
+    });
+    expect(document.body.textContent).not.toContain('Stopped after 4 of 3 files.');
+  });
+
   it('says so when the app could not confirm the export', () => {
     show({ outcome: 'unconfirmed', asked: 164, files: madeFiles(20) });
     expect(screen.getByText('The app could not confirm this export. These files were handed over before it lost track.')).toBeTruthy();

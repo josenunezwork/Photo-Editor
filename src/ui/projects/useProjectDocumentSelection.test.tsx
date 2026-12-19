@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi, onTestFinished } from 'vitest';
+import { BATCH_EXPORT_FAILURE_COPY } from '@/lib/library/batchExportCopy';
+import { DEFAULT_BATCH_EXPORT_SETTINGS } from '@/lib/library/batchExportSettings';
 import { projectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { undoneProject, type ProjectChange } from '@/lib/library/projectChangeUndo';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -94,6 +96,82 @@ it('reviews only remaining export photos after a stop, in the original order', a
   const review = vi.fn();
   act(() => result.current.retry(review));
   expect(review).toHaveBeenCalledExactlyOnceWith(documents.slice(1, 3));
+});
+
+it('reviews only failed and not-attempted photos after a stopped Downloads export, skipping placeholders', async () => {
+  const documents = ['sent', 'failed', 'unreached', 'placeholder'].map(id => ({
+    ...photo(id),
+    source: id === 'placeholder'
+      ? { kind: 'placeholder' as const, reason: 'remote-pending' as const }
+      : { kind: 'snapshot' as const, tileDocumentId: id },
+  }));
+  showProject('export-downloads', documents);
+  const { result } = renderHook(() => useProjectDocumentSelection('export-downloads', documents,
+    { claim: () => true, release: () => {}, busy: () => false }));
+  await act(async () => result.current.run({ kind: 'export', scope: 'All' }, documents, async () => ({
+    summary: { total: 4, succeeded: 1, failed: [{ id: 'failed', title: 'failed', reason: 'Could not read' }] },
+    processed: 2, unrequested: 2, termination: 'stopped',
+  })));
+  expect(result.current.result?.outcomes.map(o => o.status)).toEqual([
+    'download-requested', 'unconfirmed', 'not-attempted', 'not-attempted',
+  ]);
+  const review = vi.fn();
+  act(() => result.current.retry(review));
+  expect(review).toHaveBeenCalledExactlyOnceWith([documents[1], documents[2]]);
+});
+
+it('reviews every remaining photo after a stopped ZIP export or a thrown folder export, with destination-honest failure copy', async () => {
+  const documents = ['a', 'b', 'c'].map(id => ({
+    ...photo(id), source: { kind: 'snapshot' as const, tileDocumentId: id },
+  }));
+  showProject('export-zip-and-throw', documents);
+  const { result } = renderHook(() => useProjectDocumentSelection('export-zip-and-throw', documents,
+    { claim: () => true, release: () => {}, busy: () => false }));
+
+  // Stopped ZIP wrote nothing, so all 3 photos (1 failed + 2 skipped) are retryable.
+  await act(async () => result.current.run({ kind: 'export', scope: 'All' }, documents, async () => ({
+    summary: { total: 3, succeeded: 0, failed: [{ id: 'b', title: 'b', reason: 'Could not encode' }] },
+    delivery: { kind: 'zip', written: [], skipped: [
+      { id: 'a', title: 'a', reason: 'Stopped before archive saved' },
+      { id: 'c', title: 'c', reason: 'Stopped before archive saved' },
+    ] },
+    processed: 2, unrequested: 2, termination: 'stopped',
+  })));
+  const zipRetry = vi.fn();
+  act(() => result.current.retry(zipRetry));
+  expect(zipRetry).toHaveBeenCalledExactlyOnceWith(documents);
+
+  // An unexpected exception during a folder export marks all targets unconfirmed with folder copy (never Downloads) and retries all.
+  await act(async () => result.current.run({
+    kind: 'export',
+    scope: 'All',
+    resume: { settings: DEFAULT_BATCH_EXPORT_SETTINGS, names: [], destination: 'folder' },
+  }, documents, async () => { throw new Error('boom'); }));
+  expect(result.current.result?.outcomes.map(o => [o.status, o.reason])).toEqual(
+    documents.map(() => ['unconfirmed', BATCH_EXPORT_FAILURE_COPY.unconfirmedFolder]),
+  );
+  const thrownRetry = vi.fn();
+  act(() => result.current.retry(thrownRetry));
+  expect(thrownRetry).toHaveBeenCalledExactlyOnceWith(documents);
+});
+
+it('reviews only the photo that failed in an earlier preset of a multi-preset export', async () => {
+  const documents = ['p0', 'p1', 'p2'].map(id => ({
+    ...photo(id), source: { kind: 'snapshot' as const, tileDocumentId: id },
+  }));
+  showProject('export-multi-retry', documents);
+  const { result } = renderHook(() => useProjectDocumentSelection('export-multi-retry', documents,
+    { claim: () => true, release: () => {}, busy: () => false }));
+  // Merged result from Preset 1 failing p1 and Preset 2 succeeding on all 3: written=['p0','p2'], failed=[p1].
+  await act(async () => result.current.run({ kind: 'export', scope: 'All' }, documents, async () => ({
+    summary: { total: 3, succeeded: 2, failed: [{ id: 'p1', title: 'p1', reason: 'Could not decode' }] },
+    delivery: { kind: 'folder', written: ['p0', 'p2'], skipped: [] },
+    processed: 3, unrequested: 0, termination: 'completed',
+  })));
+  expect(result.current.result?.outcomes.map(o => o.status)).toEqual(['written', 'unconfirmed', 'written']);
+  const review = vi.fn();
+  act(() => result.current.retry(review));
+  expect(review).toHaveBeenCalledExactlyOnceWith([documents[1]]);
 });
 
 it('clears a leftover 1-photo click selection when returning from a clean saved single-photo edit', () => {

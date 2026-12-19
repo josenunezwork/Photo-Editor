@@ -147,3 +147,53 @@ it('reuses each photo’s last written file name per size from the export record
   expect(confirmed.presetRuns[1].names.map((entry: { fileName: string }) => entry.fileName))
     .toEqual(['Summer_007.webp', 'Summer_008.webp']);
 });
+
+it('stops reusing Export Changed names when switching Scope to All photos, and avoids shared recorded names on Export Changed', async () => {
+  const H = '1'.repeat(64);
+  const row = (seq: number, refId: string, fileName: string, receiptId = 'r-1') => ({
+    type: 'exported', seq, at: seq, refId, receiptId, fileName, fileDigest: H, fileByteLength: 100, contentKey: null,
+  });
+  const seqSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'project-seq' as const };
+  // photo-0 and photo-4 both wrote Summer_001.jpg (shared); photo-4 also has Summer_002.jpg as its own name.
+  const lastExportedNames = lastWrittenNamesOf([
+    row(1, 'photo-0', 'Summer_001.jpg', 'r-1'),
+    row(2, 'photo-4', 'Summer_002.jpg', 'r-1'),
+    row(3, 'photo-4', 'Summer_001.jpg', 'r-2'),
+  ]);
+  const user = userEvent.setup();
+  const changed = [photos[0]!, photos[4]!];
+  const onConfirm = vi.fn();
+  render(
+    <ProjectBatchExportReviewDialog
+      documents={changed}
+      namingUniverse={photos}
+      scope={PROJECT_COPY.photoScopes.changed}
+      lookStates={new Map()}
+      initialSettings={seqSettings}
+      lastExportedNames={lastExportedNames}
+      onCancel={vi.fn()}
+      onConfirm={onConfirm}
+      open
+      projectName="Summer"
+      scopeOptions={[{ id: 'changed', documents: changed }, { id: 'all', documents: photos.slice(0, 5) }]}
+    />,
+    { wrapper: TooltipPrimitive.Provider },
+  );
+  // On Changed scope, photo-0 cannot reuse shared Summer_001.jpg (plans Summer_003.jpg).
+  expect(document.querySelector('[data-batch-export-preview]')?.textContent).toContain('Summer_003.jpg');
+
+  // Switching Scope to All photos plans a fresh catalogue sequence starting at Summer_001.jpg.
+  await user.click(screen.getByRole('combobox', { name: COPY.scopeLabel }));
+  await user.click(await screen.findByRole('option', { name: COPY.scopeOption(PROJECT_COPY.photoScopes.all, 5) }));
+  expect(document.querySelector('[data-batch-export-preview]')?.textContent).toContain('Summer_001.jpg');
+
+  // Switching back to Changed restores the safe non-shared Export Changed plan.
+  await user.click(screen.getByRole('combobox', { name: COPY.scopeLabel }));
+  await user.click(await screen.findByRole('option', { name: COPY.scopeOption(PROJECT_COPY.photoScopes.changed, 2) }));
+  expect(document.querySelector('[data-batch-export-preview]')?.textContent).toContain('Summer_003.jpg');
+
+  await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
+  await vi.waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+  expect(onConfirm.mock.calls[0]![0].names.map((entry: { fileName: string }) => entry.fileName))
+    .toEqual(['Summer_003.jpg', 'Summer_002.jpg']);
+});

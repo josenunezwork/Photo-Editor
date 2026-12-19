@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { CatalogueBand, type CatalogueBandHandlers } from './CatalogueBand';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
 import { catalogueStage, type CatalogueStageInputs } from './catalogueStage';
@@ -72,6 +73,28 @@ describe('CatalogueBand: export where the work ends', () => {
     expect(spy.onExport).toHaveBeenCalledTimes(1);
     expect(spy.onQuickExport).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: COPY.exportChangeLabel })).toBeNull();
+  });
+
+  it('offers Export Remaining Photos when retryable photos remain and routes clicks to onRetryExport', () => {
+    const spy = handlers();
+    const retryModel = catalogueStage({
+      ...base,
+      exportRun: { pending: false, stopping: false, label: '1 photo to check', problem: true, canRetryRemaining: true },
+    });
+    const view = render(<CatalogueBand model={retryModel} details={{}} quickExport={quick} handlers={spy} />);
+    const retryButton = screen.getByRole('button', { name: PROJECT_BATCH_EXPORT_COPY.resume });
+    expect(retryButton.getAttribute('data-catalogue-band-retry-export')).toBe('true');
+    expect(screen.queryByRole('button', { name: COPY.exportChangeLabel })).toBeNull();
+    fireEvent.click(retryButton);
+    expect(spy.onRetryExport).toHaveBeenCalledTimes(1);
+    expect(spy.onExport).not.toHaveBeenCalled();
+    expect(spy.onQuickExport).not.toHaveBeenCalled();
+
+    // Without onRetryExport wired, the same button falls back to onExport.
+    const { onRetryExport: _omitted, ...withoutRetry } = spy;
+    view.rerender(<CatalogueBand model={retryModel} details={{}} quickExport={quick} handlers={withoutRetry} />);
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_BATCH_EXPORT_COPY.resume }));
+    expect(spy.onExport).toHaveBeenCalledTimes(1);
   });
 
   it('offers no one-click export when nothing would be exported', () => {

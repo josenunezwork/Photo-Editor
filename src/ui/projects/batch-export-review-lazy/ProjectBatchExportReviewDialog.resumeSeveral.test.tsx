@@ -154,6 +154,46 @@ describe('finishing a several-preset export', () => {
     expect(review.presetRuns).toBeUndefined();
     expect(review).toEqual(expected);
   });
+
+  it('when every recorded preset was deleted, names all deleted presets and finishes as one export', async () => {
+    const user = userEvent.setup();
+    const { resume } = await exportedRecord(user, 'Site', 'Market/Place');
+    writeBatchExportPresets([]);
+
+    const onConfirm = show(left, resume);
+    expect(goneLine()?.textContent).toBe(SEVERAL.resumeGone(['Site', 'Market/Place'], false));
+    expect(screen.queryByRole('button', { name: SEVERAL.open })).toBeNull();
+    const review = await confirm(user, onConfirm);
+    expect(review.presetRuns).toBeUndefined();
+    expect(review.settings).toEqual(resume.settings);
+    expect(review.names).toEqual(onlyLeft(resume.names));
+  });
+
+  it('resuming a stopped folder export defaults Where to Folder, disables Downloads, and shows resumeFolderHelp even for 2 photos', async () => {
+    const directory = { kind: 'directory', name: 'Out' } as unknown as FileSystemDirectoryHandle;
+    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => directory));
+    try {
+      const user = userEvent.setup();
+      const { resume } = await exportedRecord(user, 'Site', 'Market/Place');
+      const folderResume: BatchExportResume = { ...resume, destination: 'folder' };
+
+      const onConfirm = show(left, folderResume);
+      expect(screen.getByText(COPY.resumeFolderHelp)).toBeTruthy();
+      const whereCombo = screen.getByRole('combobox', { name: COPY.whereLabel });
+      expect(whereCombo.textContent).toContain(COPY.whereOptions.folder);
+      await user.click(whereCombo);
+      const downloads = await screen.findByRole('option', { name: SEVERAL.downloadsRefused });
+      expect(downloads.getAttribute('aria-disabled')).toBe('true');
+      await user.keyboard('{Escape}');
+      expect(document.querySelector('[data-batch-export-conflict]')?.getAttribute('data-batch-export-conflict-surfaced')).toBe('true');
+
+      const review = await confirm(user, onConfirm);
+      expect(review.destination).toEqual({ kind: 'folder', directory });
+      expect(review.presetRuns?.map(run => run.folderName)).toEqual(['Site', 'Market_Place']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('records without presets resume exactly as main', () => {
