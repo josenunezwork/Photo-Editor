@@ -80,3 +80,18 @@ holds lifecycle, the session wiring and the view.
   that choice without a project. The controller's half is now also judged when the review's own busy work changes,
   so it closes no later than before. During a new set's first read, both halves judge the new binding; the runtime
   used to judge the set still on screen.
+- S1 (2026-12-18): section 1 keeps its banner and map entry; it now holds the controller's re-exports of the moved
+  types and the one moved value that was exported. Every other moved declaration gained `export` and nothing else.
+- S2 to S9 (2026-12-18): a hook that takes refs and state setters as arguments, or returns them, makes
+  `react-hooks/exhaustive-deps` report every callback whose array omits one, because a value destructured from an
+  argument is not known to be stable. The owner allowed one amendment to constraint 1: a ref, a `useState` setter, or a
+  callback whose own deps are all such, may be added to an array in the move commit, and nothing else. The hooks return
+  each ref and setter individually, the very object React gave them. `useAskSetController.identity.test.tsx` renders the
+  controller twice and asserts the callbacks keep their identity, so an unstable addition fails. Each commit message
+  lists the arrays it touched (S2 touched 48; later moves touched none).
+- S2 to S9 (2026-12-18): the refs and state of section 2 moved as one hook, because `draftNote` reads `followUpLogRef`,
+  declared later in the same block; two hooks would read it before it exists. Ranges that are not contiguous became one
+  hook per contiguous range, in one file (preparation, engine, tiles), so no hook moved relative to another.
+- S8 (2026-12-18): the controller's two return entries that called `resumeEnginePhoto` became two consts next to it in
+  the engine file, with the same bodies, so the whole-photo scan keeps its count of three and its call text in one file.
+- The controller is under 1,500 lines after S9, so the section-map check no longer reads it.

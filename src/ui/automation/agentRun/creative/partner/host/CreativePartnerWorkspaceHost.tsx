@@ -455,9 +455,14 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   }) : null, [connection.worker, engineSetup, setConnectionState, setEstimate.costMicros]);
   const inlineSetReview = props.presentation === 'sheet-review' || props.presentation === 'sheet-peek';
   const [enginePanelOpen, setEnginePanelOpen] = useState(false);
-  const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && (!hubOpen || projectScopeId !== null) && !(inlineSetReview && enginePanelOpen), inline: inlineSetReview,
+  // A live set's review is drawn wherever the scope rule keeps the set, the open hub included, so its tiles, its group
+  // card and Stop stay in reach while its work goes on. With no set live, the hub hides the review as before. The
+  // open hub hides the canvas area the review is otherwise drawn over, so there it is drawn in Ask's own column.
+  const [setLive, setSetLive] = useState(false);
+  const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && (!hubOpen || projectScopeId !== null || setLive) && !(inlineSetReview && enginePanelOpen), inline: inlineSetReview || hubOpen,
     onReply: (reply, drafted, actionId, savedPhotos) => { setReplyBridgeRef.current?.(reply, drafted, actionId, savedPhotos); },
     getReplyHandler: () => setReplyBridgeRef.current ?? undefined, engineCost: setEngineCost });
+  if (askSet.view.open !== setLive) setSetLive(askSet.view.open);
   const askSetLook = useMemo<AskSetLookBinding>(() => ({
     ...kept,
     // A Keep that captured no look withdraws the offer beside "Kept." and leaves the last look in More Options.

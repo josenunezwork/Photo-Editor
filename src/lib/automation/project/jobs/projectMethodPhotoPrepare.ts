@@ -34,7 +34,18 @@ export interface ProjectMethodPhotoServices {
   readonly capabilitySessions: (summaries: ProjectMethodWorkerConfig['capabilitySummaries']) => Map<string, LocalMethodCapabilitySessionHandle>;
   readonly segmenter?: MethodSamPort;
   readonly readClassical?: (expected: MethodSampleWitness, source: LocalMethodSource) => PreparedClassicalReader | undefined;
+  /**
+   * Replaces the procedure's own subject step (`resolveMethodSubject` over the services above) for every photo: the
+   * host's subject port, or `null` for none, as a host without workers has always run. A worker never sets it.
+   */
+  readonly subjectEvidence?: ((photo: LocalMethodSource, readClassical: PreparedClassicalReader | undefined)
+    => Promise<LocalMethodSource['evidence']>) | null;
   readonly getObjectModel: ObjectModelOpener;
+  /**
+   * Wait for a timer between compression slices, for a host that runs this on the page's own thread; a worker leaves it
+   * unset (no waits). It changes only when the work runs, never the bytes.
+   */
+  readonly yieldBetweenSlices?: boolean;
   /** Called once the photo no longer needs the shared services (SAM, model, capabilities), before packing. */
   readonly portsDone: () => void;
   readonly assertActive: () => void;
@@ -78,8 +89,13 @@ export async function prepareProjectMethodPhoto(task: ProjectMethodPhotoTask, se
       ...(task.source.kind === 'snapshot' ? { maxPixels: expected.width * expected.height } : {}),
     }));
   } catch (error) {
-    return { kind: 'skip', reason: error instanceof ProjectMethodSourceError && error.message === 'project-photo-changed'
-      ? COPY.staleSource : COPY.unavailableSource };
+    if (!(error instanceof ProjectMethodSourceError && error.message === 'project-photo-changed')) {
+      return { kind: 'skip', reason: COPY.unavailableSource };
+    }
+    // A changed linked file stops at its byte digest, before any decode; its note gives the size the plan recorded.
+    return config().photoContext === true
+      ? { kind: 'skip', reason: COPY.staleSource, context: { nativeWidth: expected.width, nativeHeight: expected.height, holdReason: COPY.staleSource } }
+      : { kind: 'skip', reason: COPY.staleSource };
   }
 
   const job = config();
@@ -89,7 +105,9 @@ export async function prepareProjectMethodPhoto(task: ProjectMethodPhotoTask, se
   const artifact = definition.schema === 'general-image-method-v6' ? definition.artifact : null;
   const readClassical = services.readClassical?.(expected, source);
   const photoAnalysis = new LocalMethodPhotoAnalysis(expected);
-  const subjectEvidence = job.useBrowserSubject && artifact && methodRequiresSubject(artifact)
+  const hostSubject = services.subjectEvidence;
+  const subjectEvidence = hostSubject !== undefined ? hostSubject ? (photo: typeof source) => hostSubject(photo, readClassical) : undefined
+    : job.useBrowserSubject && artifact && methodRequiresSubject(artifact)
     ? async (photo: typeof source) => (await resolveMethodSubject(artifact, photo, {
       capabilitySessions, segmenter, readClassical, photoAnalysis, getObjectModel: services.getObjectModel,
     })).evidence : undefined;
@@ -110,8 +128,9 @@ export async function prepareProjectMethodPhoto(task: ProjectMethodPhotoTask, se
     }))) {
       return { kind: 'skip', reason: COPY.storageRefused };
     }
-    // Compress here, off the main thread; a compression failure refuses the photo like any other packing failure.
-    const stored = await measureProjectMethodTiming('prepare.encode-candidate', () => encodeStoredCandidate(record, { yieldBetweenSlices: false }));
+    // Compress here; a compression failure refuses the photo like any other packing failure.
+    const stored = await measureProjectMethodTiming('prepare.encode-candidate',
+      () => encodeStoredCandidate(record, { yieldBetweenSlices: services.yieldBetweenSlices ?? false }));
     return { kind: 'candidate', record, stored, ...(context ? { context } : {}) };
   } catch {
     return { kind: 'skip', reason: COPY.storageRefused };

@@ -1,0 +1,11 @@
+{
+  "lane": "mb-g1-driver",
+  "files": [
+    "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
+    "src/lib/automation/project/jobs/projectMethodExecutor.ts",
+    "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
+    "src/lib/automation/project/jobs/projectMethodRunDriver.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "The worker path every browser takes is unchanged: same messages, same per-photo procedure (its changes are two optional host services a worker never sets: a subject port, and waits between compression slices, which change scheduling, not bytes), same commit rules; projectMethodBatch.worker.real.test.ts passes unchanged. A host without Worker or OffscreenCanvas now runs that same procedure and committer on its own thread instead of the deleted serial loop, so its output moves onto the worker path's proven output (README: a non-default driver converging on the default path is equivalent). projectMethodRunPath.parity.test.ts proves it for all 12 scenarios, review drafts included: every item row, every decoded candidate and every compressed candidate row as IndexedDB holds it are equal between the two drivers, plane by plane; the remaining driver differences touch only port call counts."
+}
