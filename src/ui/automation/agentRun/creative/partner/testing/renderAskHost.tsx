@@ -22,8 +22,21 @@ import { renderStrict } from './renderStrict';
  * write Ask's scope, hub Ask or the hub's project into a store.
  */
 export function renderAskHost() {
-  return renderStrict(<EditorCommandRegistryProvider><TooltipProvider><AskSeat /></TooltipProvider></EditorCommandRegistryProvider>);
+  return renderStrict(<EditorCommandRegistryProvider><TooltipProvider><CanvasArea /><AskSeat /></TooltipProvider></EditorCommandRegistryProvider>);
 }
+
+/**
+ * The canvas area as `CanvasView` draws it: the `#canvas-workspace` the set review is portalled into, inside a section
+ * made `invisible` (CSS, which jsdom does not apply) while the hub is open. A test finds what the hub hides by that
+ * class, since nothing under it can be seen or pressed.
+ */
+function CanvasArea() {
+  const hubOpen = useEditorStore(state => state.hubOpen);
+  return <section aria-label="Canvas workspace" className={hubOpen ? 'invisible' : ''}><div id="canvas-workspace" /></section>;
+}
+
+/** Whether `element` sits where the open hub hides it: under an `invisible` ancestor, such as the canvas area. */
+export const hiddenByTheHub = (element: Element) => element.closest('.invisible') !== null;
 
 function AskSeat() {
   useHubAskRetirement();

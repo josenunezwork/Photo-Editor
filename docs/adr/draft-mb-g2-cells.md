@@ -40,7 +40,8 @@ The person saw sets bind a project they had left, vanish as they appeared, or st
   another project, or none; before, it did. A photo of another project, or of none, waiting behind the hub still
   closes it, at once: before W8 that photo closed it too, except a photo of no project, which kept it live and hidden
   until the hub closed and then stopped any engine run on it without a word. The set's review, with a group run's
-  card and Stop, is now drawn in the hub wherever the set stays; before, the hub hid it unless Ask was seated on a
+  card and Stop, is now drawn in Ask's own column while the hub is open, wherever the set stays (the hub hides the
+  canvas area it is drawn over otherwise); before, the hub hid it unless Ask was seated on a
   project.
 - W6: while Ask's own work holds the editor (a Keep, the 100% view, the engine reading a source), a set no longer
   closes because the hub remembers another project, or because a photo of no project is shown for a moment; when

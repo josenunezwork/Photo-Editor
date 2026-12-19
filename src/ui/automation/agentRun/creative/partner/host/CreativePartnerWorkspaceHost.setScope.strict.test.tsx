@@ -27,7 +27,7 @@ import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/p
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { ASK_SET_HEADER_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { GROUP_ENGINE_COPY } from '@/ui/automation/agentRun/creative/partner/group-engine/groupEngineCopy';
-import { askApp, askSetReview, expectSetReviewStays, renderAskHost, resetAskApp } from '@/ui/automation/agentRun/creative/partner/testing/renderAskHost';
+import { askApp, askSetReview, expectSetReviewStays, hiddenByTheHub, renderAskHost, resetAskApp } from '@/ui/automation/agentRun/creative/partner/testing/renderAskHost';
 
 type EntryProps = Parameters<typeof Entry>[0];
 const effects = vi.hoisted(() => ({ createSession: vi.fn(), reads: [] as string[], clients: 0, entry: null as null | EntryProps,
@@ -161,6 +161,9 @@ async function quietSession() {
   effects.createSession.mockResolvedValue(session);
 }
 
+const idleWork = new Map<number, () => void>();
+let idleIds = 0;
+
 beforeAll(() => preloadAskOpenSurfaces());
 beforeEach(async () => {
   resetAskApp();
@@ -184,6 +187,10 @@ beforeEach(async () => {
     recordContextNote(P.id, { jobId: RUN.id, ordinal, holdReason: 'source-enlargement-required', wouldApply: 'none',
       why: { sentence: '', evidence: { outcome: 'keep-size', reason: 'source-enlargement-required', photos: 0, runs: 0 } } }, 10);
   }
+  // Idle-time work (the host's measured "enhance" reading) is queued and never run: a reading started in a StrictMode
+  // render that never commits has no effect to cancel it, and would otherwise fire after the file's environment is gone.
+  vi.stubGlobal('requestIdleCallback', (run: () => void) => { idleWork.set(++idleIds, run); return idleIds; });
+  vi.stubGlobal('cancelIdleCallback', (id: number) => { idleWork.delete(id); });
   vi.stubGlobal('URL', class extends URL {
     static createObjectURL() { return 'blob:preview'; }
     static revokeObjectURL() {}
@@ -191,11 +198,9 @@ beforeEach(async () => {
   await quietSession();
   askApp.loadProjects([P, Q]);
 });
-afterEach(async () => {
+afterEach(() => {
   cleanup();
-  // The host's idle-time "enhance" reading (a 50 ms timer in jsdom) can outlive a StrictMode render it was read in;
-  // let it fire here, not after the file's environment is gone.
-  await new Promise(settle => setTimeout(settle, 60));
+  idleWork.clear();
   generalImageSessionSetup.clear();
   generalImageConnection.disconnect();
   resetAskApp();
@@ -471,6 +476,7 @@ describe('cells fixed by the place rule', () => {
     askApp.showStart();
     expect(scope().projectScopeId).toBeNull();
     await expectSetReviewStays();
+    expect(hiddenByTheHub(askSetReview()!)).toBe(false);
     expect(askSetReview()!.textContent).toContain('Jar 5');
     expect(effects.sets.at(-1)).toEqual({ open: true, started: true, projectId: P.id });
   });
@@ -505,13 +511,20 @@ describe('a group run in flight when the person moves', () => {
     const { worker, signals } = engineInFlight();
     besidePPhotoNoScope();
     await approveGroupRun(signals);
+    const stopNow = () => within(groupCard() as HTMLElement).getByRole('button', { name: GROUP_ENGINE_COPY.stop });
+    // With the hub closed the review is drawn over the canvas, where it is today.
+    expect(stopNow().closest('#canvas-workspace')).not.toBeNull();
+    expect(hiddenByTheHub(stopNow())).toBe(false);
     askApp.showStart();
     expect(scope().projectScopeId).toBeNull();
     for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
-    // Before: the hub hid the review (Ask has no project on Start), so the run went on with no Stop in reach.
+    // Before: the hub hid the review (Ask has no project on Start), so the run went on with no Stop in reach. Drawn
+    // over the canvas it would still be hidden, since the open hub hides the canvas area: it moves to Ask's column.
     expect(askSetReview()).not.toBeNull();
     expect(groupCard()?.getAttribute('data-group-engine-card')).toBe('first-sending');
-    const stop = within(groupCard() as HTMLElement).getByRole('button', { name: GROUP_ENGINE_COPY.stop });
+    const stop = stopNow();
+    expect(stop.closest('#canvas-workspace')).toBeNull();
+    expect(hiddenByTheHub(stop)).toBe(false);
     expect(signals[0]!.aborted).toBe(false);
     await userEvent.click(stop);
     await waitFor(() => expect(signals[0]!.aborted).toBe(true));
@@ -548,9 +561,12 @@ describe('a group run in flight when the person moves', () => {
     await waitFor(() => expect(effects.entry).not.toBeNull());
     keepEngineFix();
     await userEvent.click(await screen.findByRole('button', { name: OFFER }, { timeout: 10_000 }));
-    const approve = await screen.findByRole('button', { name: GROUP_ENGINE_COPY.approve(4) }, { timeout: 10_000 });
+    await screen.findByRole('button', { name: GROUP_ENGINE_COPY.approve(4) }, { timeout: 10_000 });
     askApp.showStart();
     await expectSetReviewStays();
+    // The card moved to Ask's column with the hub open, where the person can press it.
+    const approve = await screen.findByRole('button', { name: GROUP_ENGINE_COPY.approve(4) });
+    expect(hiddenByTheHub(approve)).toBe(false);
     await userEvent.click(approve);
     await waitFor(() => expect(readsStarted).toBe(1), { timeout: 15_000 });
     expect(scope().hubAskTransientLeaseCount).toBe(1);
