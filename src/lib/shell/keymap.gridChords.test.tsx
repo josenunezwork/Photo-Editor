@@ -296,6 +296,77 @@ describe('mask inspection shortcut routing', () => {
     expect(useMaskViewStore.getState().mode).toBeNull();
     expect(useEditorStore.getState().history).toBe(before);
   });
+
+  it('clears alone and overlay mask views on Escape without leaving Zen mode, while staying behind Solo, Compare and local boundaries', async () => {
+    const { createDocument } = await import('@/model/Document');
+    const { createRasterLayer } = await import('@/model/Layer');
+    const { useMaskViewStore } = await import('@/lib/layer/maskViewStore');
+    const layer = createRasterLayer({ id: 'mask-esc', name: 'Cutout', width: 4, height: 4 });
+    layer.hasMask = true;
+    const document = createDocument({ name: 'MaskEsc', width: 4, height: 4, layers: [layer], activeLayerId: layer.id });
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.setState({
+      hubOpen: false,
+      zenMode: true,
+      effectSoloTarget: null,
+      compareEffectsEnabled: false,
+      compareEffectsPeek: false,
+    });
+    useMaskViewStore.setState({ mode: null, documentId: null, layerId: null });
+    try {
+      render(<Harness dialogs={makeDialogs()} />);
+      const canvas = screen.getByTestId('canvas');
+
+      // Clears 'alone' without leaving Zen mode.
+      useMaskViewStore.getState().toggle(document.id, layer.id, 'alone');
+      fireEvent.keyDown(canvas, { key: 'Escape' });
+      expect(useMaskViewStore.getState().mode).toBeNull();
+      expect(useEditorStore.getState().zenMode).toBe(true);
+
+      // Clears 'overlay' without leaving Zen mode.
+      useMaskViewStore.getState().toggle(document.id, layer.id, 'overlay');
+      fireEvent.keyDown(canvas, { key: 'Escape' });
+      expect(useMaskViewStore.getState().mode).toBeNull();
+      expect(useEditorStore.getState().zenMode).toBe(true);
+
+      // Stays behind Solo and Compare on successive Escape presses.
+      useMaskViewStore.getState().toggle(document.id, layer.id, 'alone');
+      useEditorStore.setState({
+        effectSoloTarget: { layerId: layer.id, nodeId: 'node-1' },
+        compareEffectsEnabled: true,
+      });
+      fireEvent.keyDown(canvas, { key: 'Escape' });
+      expect(useEditorStore.getState().effectSoloTarget).toBeNull();
+      expect(useEditorStore.getState().compareEffectsEnabled).toBe(true);
+      expect(useMaskViewStore.getState().mode).toBe('alone');
+
+      fireEvent.keyDown(canvas, { key: 'Escape' });
+      expect(useEditorStore.getState().compareEffectsEnabled).toBe(false);
+      expect(useMaskViewStore.getState().mode).toBe('alone');
+
+      fireEvent.keyDown(canvas, { key: 'Escape' });
+      expect(useMaskViewStore.getState().mode).toBeNull();
+      expect(useEditorStore.getState().zenMode).toBe(true);
+
+      // Respects local shortcut boundaries (e.g. a dialog or listbox) and already-handled Escape events.
+      useMaskViewStore.getState().toggle(document.id, layer.id, 'overlay');
+      fireEvent.keyDown(screen.getByTestId('dialog-row'), { key: 'Escape' });
+      expect(useMaskViewStore.getState().mode).toBe('overlay');
+
+      const handled = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      handled.preventDefault();
+      canvas.dispatchEvent(handled);
+      expect(useMaskViewStore.getState().mode).toBe('overlay');
+    } finally {
+      useMaskViewStore.getState().clear();
+      useEditorStore.setState({
+        zenMode: false,
+        effectSoloTarget: null,
+        compareEffectsEnabled: false,
+        compareEffectsPeek: false,
+      });
+    }
+  });
 });
 
 describe('audit shortcut bindings and modifier isolation', () => {

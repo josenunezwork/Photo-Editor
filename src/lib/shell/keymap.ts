@@ -6,7 +6,7 @@ import { useEffect } from 'react';
 import { useEditorStore } from '@/state/editorStore';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import type { Document } from '@/model/Document';
-import { activeLayerOf } from '@/model/Layer';
+import { activeLayerOf, findLayerById } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
@@ -203,6 +203,22 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       if (effectComparisonOwnsEscape(event.key, store.compareEffectsEnabled, store.compareEffectsPeek)) {
         store.setCompareEffectsPeek(false);
         store.setCompareEffectsEnabled(false);
+        event.preventDefault();
+        return;
+      }
+
+      // Mask View sits behind Solo and Compare so Escape leaves it before Zen.
+      const maskView = useMaskViewStore.getState();
+      if (
+        event.key === 'Escape'
+        && !event.defaultPrevented
+        && !isLocalShortcutBoundary(event.target)
+        && maskView.mode !== null
+        && store.document !== null
+        && maskView.documentId === store.document.id
+        && (!store.document.layers || Boolean(findLayerById(store.document.layers, maskView.layerId)?.hasMask))
+      ) {
+        maskView.clear();
         event.preventDefault();
         return;
       }

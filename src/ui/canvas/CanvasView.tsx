@@ -1,6 +1,7 @@
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { commitInlineTextPlacement, useInlineTextBox } from './hooks/useInlineTextBox';
 import { InlineTextInput } from './overlay/InlineTextInput';
+import { MaskViewNotice } from './overlay/MaskViewNotice';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { GeometryProgressDialog, type GeometryProgressWork } from './GeometryProgressDialog';
 import type { SelectionFillKind } from './pixelOps/selectionFillWorkerProtocol';
@@ -10924,6 +10925,7 @@ export function CanvasView() {
           <span className="min-w-0 truncate">{effectSoloPreviewHudCopy}</span>
         </div>
       ) : null}
+      <MaskViewNotice document={document} />
       {pixelProvenanceResult ? (
         pixelProvenanceInspectorUnavailable ? (
           <div className={EDITOR_NOTICE_CLASS + ' border-warn-border bg-warn-surface'} role="status">
