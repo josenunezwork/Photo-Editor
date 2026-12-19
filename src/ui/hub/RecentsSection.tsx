@@ -38,18 +38,26 @@ export interface RecentsSectionProps {
   onOpenFilePicker: () => void;
 }
 
+const INITIAL_EXPORT_RECEIPT_LIMIT = 6;
+
 function ProjectExportRow({ receipt, projects }: { receipt: ProjectExportReceipt; projects: readonly LibraryProject[] }) {
   const status = projectExportReceiptStatus(receipt);
   const summary = EXPORT_COPY.summary(receipt, status);
   const detail = EXPORT_COPY.detail(receipt, status);
   // A deleted project, or a new one that reused the id, is not the project this attempt exported.
-  const project = projects.find(entry => entry.id === receipt.projectId && entry.createdAt === receipt.projectCreatedAt);
+  const project = projects.find(
+    entry => entry.id === receipt.projectId && entry.createdAt === receipt.projectCreatedAt && entry.deletedAt === undefined,
+  );
+  const archived = project?.archivedAt !== undefined;
   const Icon = status === 'complete' ? PackageCheck : PackageX;
   const body = (
     <>
       <Icon aria-hidden="true" className={`h-4 w-4 shrink-0 ${status === 'complete' ? 'text-success' : 'text-warn'}`} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[12px] font-medium text-primary">{project ? project.name : EXPORT_COPY.unavailableProject}</span>
+        <span className="flex min-w-0 items-baseline gap-1 text-[12px] font-medium text-primary">
+          <span className="truncate">{project ? project.name : EXPORT_COPY.unavailableProject}</span>
+          {archived ? <span className="shrink-0 font-normal text-muted">· {EXPORT_COPY.archived}</span> : null}
+        </span>
         <span className="block break-words text-[11px] text-secondary" data-export-receipt-summary={status}>{summary}</span>
         {detail ? <span className="block break-words text-[11px] text-secondary">{detail}</span> : null}
       </span>
@@ -58,10 +66,11 @@ function ProjectExportRow({ receipt, projects }: { receipt: ProjectExportReceipt
   );
   const row = 'flex w-full min-w-0 items-center gap-2 rounded bg-panel px-2.5 py-2 text-left';
   if (!project) return <li className={`${row} text-secondary`} data-export-receipt={receipt.id}>{body}</li>;
+  const accessibleName = archived ? `${project.name} · ${EXPORT_COPY.archived}` : project.name;
   return (
     <li data-export-receipt={receipt.id}>
       <button
-        aria-label={EXPORT_COPY.openLabel(project.name, detail ? `${summary} · ${detail}` : summary)}
+        aria-label={EXPORT_COPY.openLabel(accessibleName, detail ? `${summary} · ${detail}` : summary)}
         className={`${row} focus-ring transition-colors duration-150 ease-pro hover:bg-panel-raised`}
         onClick={() => openProjectHub({ section: 'projects', projectId: project.id })}
         type="button"
@@ -73,13 +82,28 @@ function ProjectExportRow({ receipt, projects }: { receipt: ProjectExportReceipt
 }
 
 function ProjectExportList({ receipts, projects }: { receipts: readonly ProjectExportReceipt[]; projects: readonly LibraryProject[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const hasOverflow = receipts.length > INITIAL_EXPORT_RECEIPT_LIMIT;
+  const visibleReceipts = expanded || !hasOverflow ? receipts : receipts.slice(0, INITIAL_EXPORT_RECEIPT_LIMIT);
+
   return (
     <section aria-labelledby="recents-project-exports" className="mb-4">
       <div className="text-[11px] font-medium uppercase tracking-normal text-muted" id="recents-project-exports">{EXPORT_COPY.heading}</div>
       <div className="mt-0.5 text-[11px] text-secondary">{EXPORT_COPY.description}</div>
       <ul className="mt-2 grid gap-1.5 lg:grid-cols-2">
-        {receipts.map(receipt => <ProjectExportRow key={receipt.id} projects={projects} receipt={receipt} />)}
+        {visibleReceipts.map(receipt => <ProjectExportRow key={receipt.id} projects={projects} receipt={receipt} />)}
       </ul>
+      {hasOverflow ? (
+        <button
+          aria-expanded={expanded}
+          className="btn btn-ghost focus-ring mo-press mt-2 min-h-7 rounded px-2 text-[11px] font-medium text-accent-hover hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
+          data-export-receipts-toggle
+          onClick={() => setExpanded((current) => !current)}
+          type="button"
+        >
+          {expanded ? EXPORT_COPY.showFewer : EXPORT_COPY.showAll(receipts.length)}
+        </button>
+      ) : null}
     </section>
   );
 }
