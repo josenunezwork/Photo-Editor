@@ -12,6 +12,7 @@ const ASK_SET_SOURCE_FILES = [
   'askSetTypes.ts', 'askSetTilePure.ts',
   'useAskSetSession.ts',
   'useAskSetFollowUps.ts',
+  'useAskSetInspection.ts',
   '../../../../hooks/useRealUnmount.ts',
 ];
 /** Stands in for a path in the table below: the pattern must match inside one of the Ask set source files. */
