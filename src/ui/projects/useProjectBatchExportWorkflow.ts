@@ -13,7 +13,7 @@ import { browserRunFinishEnvironment, createRunFinishNotifier, type RunFinishNot
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { openProjectHub } from '@/lib/shell/projectHub';
-import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
+import { PROJECT_BATCH_EXPORT_COPY as COPY, projectBatchExportUnconfirmedDetail } from './projectBatchExportCopy';
 import { addExportPaceSample, exportPace, isExportFinishing, type ExportFinishing, type ExportPace, type ExportPaceSample } from './projectBatchExportPace';
 
 type Destination = 'detail' | 'dock' | 'ask';
@@ -323,7 +323,9 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
         ? lastDownloadName : null;
       attempt.view = { ...attempt.view, current: null, processed: result.processed, requested: result.summary.succeeded,
         failed: result.summary.failed.length, unrequested: result.unrequested, phase: result.termination, pace: null,
-        ...(failure ? { firstFailure: failure.reason === COPY.sourceChanged ? COPY.failure(failure.title.slice(0, 256), COPY.sourceChanged) : batchExportFirstFailureDetail(failure.title, failure.reason, failure.storageFull) } : {}),
+        ...(failure ? { firstFailure: failure.reason === COPY.sourceChanged
+          ? COPY.failure(failure.title.slice(0, 256), COPY.sourceChanged)
+          : batchExportFirstFailureDetail(failure.title, failure.reason, failure.storageFull, deps.delivery?.kind, failure.authored) } : {}),
         ...(savedName ? { saved: { count: result.summary.succeeded, fileName: savedName } } : {}) };
       setView(attempt.view);
       return { ...result, current: attempt.current };
@@ -335,7 +337,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       noticeAway({ outcome: 'unconfirmed', exported: requested, toCheck: failed });
       if (attempt.current()) {
         attempt.view = { ...attempt.view, phase: 'unconfirmed', current: null, pace: null,
-          firstFailure: COPY.unconfirmedDetail };
+          firstFailure: projectBatchExportUnconfirmedDetail(deps.delivery?.kind) };
         setView(attempt.view);
       }
       return null;

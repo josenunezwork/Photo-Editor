@@ -17,7 +17,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { clearPendingDropProjects, DROP_STAGING_PROJECT_ID, dropIngestSources, dropProjectFolderSource, getPendingDropProjectCount, takeDropProjectRequest } from '@/ui/hub/hubDropProject';
 import { pickFolderAsProject } from '@/ui/hub/pickFolderAsProject';
 import { saveProjectDocumentSnapshotAtIdV1 } from './projectDocuments';
-import { ingestFilesToProject, type IngestDeps } from './bulkIngest';
+import { INGEST_SKIP_REASONS, ingestFilesToProject, type IngestDeps } from './bulkIngest';
 import type { LibraryDocumentRef, LibraryProject } from './types';
 
 const openImageFileMock = vi.mocked(openImageFile);
@@ -212,9 +212,13 @@ describe('ingestFilesToProject with folder sources', () => {
     const { deps, refs } = stagingDeps();
     const summary = await ingestFilesToProject([
       { file: new File([], 'gone.png'), folder: { grantId: GRANT, path: 'gone.png' } },
+      { file: new File([], 'shot.cr2'), folder: { grantId: GRANT, path: 'shot.cr2' } },
       { file: new File([], 'a.png'), folder: { grantId: GRANT, path: 'a.png' } },
     ], 'p1', deps);
-    expect(summary.skipped).toEqual([{ name: 'gone.png', reason: 'no longer in the folder' }]);
+    expect(summary.skipped).toEqual([
+      { name: 'gone.png', reason: 'no longer in the folder' },
+      { name: 'shot.cr2', reason: INGEST_SKIP_REASONS.rawConvert },
+    ]);
     expect(refs).toHaveLength(1);
     expect(saveSnapshotMock).not.toHaveBeenCalled();
   });

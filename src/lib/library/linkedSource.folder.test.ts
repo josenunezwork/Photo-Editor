@@ -6,7 +6,7 @@ import { toSyncableProject } from '@/lib/hosted/syncEngine';
 import type { DesktopErrorCode } from '@/lib/platform/host/desktopBridgeContract';
 import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import { toLibraryDocumentSummary } from '@/ui/automation/shared/librarySummaries';
-import { FolderLinkedReadError, linkedFileHandle, linkedSourceName, readLinkedFile } from './linkedSource';
+import { FolderLinkedReadError, isAnyLinkedSource, isLinkedSource, linkedFileHandle, linkedSourceName, readLinkedFile } from './linkedSource';
 import type { LibraryDocumentFolderSource, LibraryDocumentRef, LibraryProject } from './types';
 
 const GRANT = 'fedcba9876543210fedcba9876543210';
@@ -115,6 +115,18 @@ describe('readLinkedFile on a folder ref', () => {
   it('names the file and has no browser handle', () => {
     expect(linkedSourceName({ source: SOURCE })).toBe('shelf.jpg');
     expect(linkedFileHandle(SOURCE)).toBeUndefined();
+  });
+
+  it('distinguishes isAnyLinkedSource from narrow handle-only isLinkedSource', () => {
+    const handleSource = { kind: 'handle' as const, handle: { name: 'a.jpg' } as FileSystemFileHandle };
+    const snapshotSource = { kind: 'snapshot' as const, tileDocumentId: 'tile-1' };
+    const placeholderSource = { kind: 'placeholder' as const, reason: 'remote-handle' as const };
+    expect(isLinkedSource(handleSource)).toBe(true);
+    expect(isLinkedSource(SOURCE)).toBe(false);
+    expect(isAnyLinkedSource(handleSource)).toBe(true);
+    expect(isAnyLinkedSource(SOURCE)).toBe(true);
+    expect(isAnyLinkedSource(snapshotSource)).toBe(false);
+    expect(isAnyLinkedSource(placeholderSource)).toBe(false);
   });
 });
 

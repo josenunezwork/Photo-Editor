@@ -2,6 +2,7 @@ import { useCallback, useRef, type ReactNode } from 'react';
 
 import { ImageIcon } from 'lucide-react';
 
+import { isAnyLinkedSource } from '@/lib/library/linkedSource';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
@@ -66,7 +67,7 @@ export function CullPreviewPane({
   const storedThumbnail = useLibraryThumbnailSource(current.thumbnail);
   const hasStoredThumbnail = hasLibraryThumbnail(current.thumbnail);
   const isSnapshot = current.source.kind === 'snapshot';
-  const isHandle = current.source.kind === 'handle';
+  const isHandle = isAnyLinkedSource(current.source);
   const isPlaceholder = current.source.kind === 'placeholder';
 
   return (

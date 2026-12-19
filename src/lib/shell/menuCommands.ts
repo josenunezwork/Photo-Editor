@@ -22,13 +22,16 @@ export function stripMenuCommandTitle(label: string): string {
  * command stays registered in the palette/bridge.
  */
 export const HUB_FILE_MENU_COMMAND_TITLES: readonly string[] = ['New', 'Open', 'Open Recent', 'Open Folder', 'Prepare Image Sizes', 'Make Marketplace-Ready Images'];
-export const HUB_VIEW_MENU_COMMAND_TITLES: readonly string[] = ['Use Essentials Workspace', 'Use Pro Workspace'];
-export const HUB_WINDOW_MENU_COMMAND_TITLES: readonly string[] = ['Project Hub', 'Open Documents'];
+const HUB_FILE_PALETTE_COMMAND_TITLES: readonly string[] = ['Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Handoff'];
+const HUB_EDIT_PALETTE_COMMAND_TITLES: readonly string[] = ['Paste Photo'];
+export const HUB_VIEW_MENU_COMMAND_TITLES: readonly string[] = ['Use Essentials Workspace', 'Use Pro Workspace', 'Switch to Dark Theme', 'Switch to Light Theme', 'System', 'Light', 'Dark'];
+export const HUB_WINDOW_MENU_COMMAND_TITLES: readonly string[] = ['Project Hub', 'Open Documents', 'Ask'];
 
 export function isHubMenuCommandTitle(group: string, title: string): boolean {
   return group === 'Help'
     || (group === 'File' && HUB_FILE_MENU_COMMAND_TITLES.includes(title))
-    || (group === 'Edit' && title === 'Preferences');
+    || (group === 'Edit' && title === 'Preferences')
+    || (group === 'View' && title === 'Appearance');
 }
 
 export interface HubPaletteCommandAvailabilityInput {
@@ -55,6 +58,8 @@ export function hubPaletteCommandAvailability(
   hasDocument = true,
 ): HubPaletteCommandAvailability {
   const isHubSafe = isHubMenuCommandTitle(command.group, command.title)
+    || (command.group === 'File' && HUB_FILE_PALETTE_COMMAND_TITLES.includes(command.title))
+    || (command.group === 'Edit' && HUB_EDIT_PALETTE_COMMAND_TITLES.includes(command.title))
     || (command.group === 'View' && HUB_VIEW_MENU_COMMAND_TITLES.includes(command.title))
     || (command.group === 'Window' && HUB_WINDOW_MENU_COMMAND_TITLES.includes(command.title));
 

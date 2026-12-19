@@ -6,6 +6,9 @@ import type { LibraryDocumentFolderSource, LibraryDocumentHandleSource, LibraryD
 /** A project photo's linked original held as a browser file handle. */
 export type LinkedSource = LibraryDocumentHandleSource;
 
+/** Any linked original on this device: a browser file handle or a desktop folder-grant file. */
+export type AnyLinkedSource = LinkedSource | LibraryDocumentFolderSource;
+
 /** A caller-owned read check, such as a query-only check for background work. */
 export type LinkedReadPermission = (handle: FileSystemFileHandle) => Promise<boolean>;
 
@@ -40,6 +43,11 @@ export function isLinkedSource(source: LibraryDocumentSource): source is LinkedS
 /** A file in a desktop folder grant; read only through `readLinkedFile`. */
 export function isFolderLinkedSource(source: LibraryDocumentSource): source is LibraryDocumentFolderSource {
   return source.kind === 'folder';
+}
+
+/** True for either a browser file handle or a desktop folder-grant file (both read via `readLinkedFile`). */
+export function isAnyLinkedSource(source: LibraryDocumentSource): source is AnyLinkedSource {
+  return source.kind === 'handle' || source.kind === 'folder';
 }
 
 /** The browser file handle behind a source, when it has one (a folder file has none). */

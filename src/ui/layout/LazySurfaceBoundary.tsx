@@ -17,15 +17,21 @@ export interface LazySurfaceBoundaryProps {
   reload?: () => void;
 }
 
+function isNavigatorOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
 /**
  * Failed imports stay at their seat. A rendering defect stays there too when the seat can be closed (a dialog
  * or an optional strip): rethrowing it would replace the whole editor, open photos included, with the
  * application boundary because one dialog broke. A seat with no Close is editor chrome the person cannot
  * work without, so its defects still reach the application boundary.
  */
-export class LazySurfaceBoundary extends Component<LazySurfaceBoundaryProps, { error: Error | null; attempts: number }> {
-  state = { error: null as Error | null, attempts: 0 };
-  static getDerivedStateFromError(error: Error) { return { error }; }
+export class LazySurfaceBoundary extends Component<LazySurfaceBoundaryProps, { error: Error | null; attempts: number; failedOffline: boolean }> {
+  state = { error: null as Error | null, attempts: 0, failedOffline: false };
+  static getDerivedStateFromError(error: Error) {
+    return { error, failedOffline: isNavigatorOffline() && !isStaleChunkError(error) };
+  }
   private contains(error: Error) { return !isModulePreloadError(error) && this.props.onClose !== undefined; }
   componentDidCatch(error: Error, info: ErrorInfo): void {
     // A kept defect never reaches AppErrorBoundary, which would otherwise be the one to record it.
@@ -38,14 +44,21 @@ export class LazySurfaceBoundary extends Component<LazySurfaceBoundaryProps, { e
     // would show the old failure forever. Cleared once per close, so a surface that also throws while
     // closed cannot loop.
     const { error } = this.state;
-    if (error && this.contains(error) && previous.visible !== false && this.props.visible === false) this.setState({ error: null });
+    if (error && this.contains(error) && previous.visible !== false && this.props.visible === false) {
+      this.setState({ error: null, failedOffline: false });
+    }
   }
   private retry = () => {
     this.props.onRetry?.();
-    this.setState(({ attempts }) => ({ error: null, attempts: attempts + 1 }));
+    this.setState(({ attempts, failedOffline }) => ({
+      error: null,
+      // Offline clicks cannot resolve a missing chunk; do not count them toward escalating to a full reload.
+      attempts: failedOffline || isNavigatorOffline() ? attempts : attempts + 1,
+      failedOffline: false,
+    }));
   };
   render(): ReactNode {
-    const { error, attempts } = this.state;
+    const { error, attempts, failedOffline } = this.state;
     if (!error) return this.props.children;
     if (!isModulePreloadError(error)) {
       if (!this.contains(error)) throw error;
@@ -54,8 +67,10 @@ export class LazySurfaceBoundary extends Component<LazySurfaceBoundaryProps, { e
     }
     if (this.props.visible === false) return null;
     if (this.props.loadFailure !== undefined) return this.props.loadFailure;
+    const stale = isStaleChunkError(error);
+    const offline = failedOffline || (!stale && isNavigatorOffline());
     return <LazySurfaceFailure {...this.props} onRetry={this.props.onRetry ? this.retry : undefined}
-      offerReload={attempts > 0 || isStaleChunkError(error)} stale={isStaleChunkError(error)} />;
+      offerReload={!offline && (attempts > 0 || stale)} stale={stale} offline={offline} />;
   }
 }
 
@@ -78,21 +93,41 @@ function LazySurfaceDefect({ name, onClose, presentation }: Pick<LazySurfaceBoun
   </SurfaceFrame>;
 }
 
-export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inline', checkpoint = flushRecoveryCheckpoint, reload = () => window.location.reload(), offerReload, stale = false }: Omit<LazySurfaceBoundaryProps, 'children'> & { offerReload: boolean; stale?: boolean }) {
+export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inline', checkpoint = flushRecoveryCheckpoint, reload = () => window.location.reload(), offerReload, stale = false, offline = false }: Omit<LazySurfaceBoundaryProps, 'children'> & { offerReload: boolean; stale?: boolean; offline?: boolean }) {
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<RecoveryCheckpointResult | null>(null);
+  const [online, setOnline] = useState(() => !offline && !isNavigatorOffline());
+  const [wasOffline, setWasOffline] = useState(() => offline || isNavigatorOffline());
   useEffect(() => {
-    if (!offerReload) return;
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => setOnline(true);
+    const handleOffline = () => {
+      setOnline(false);
+      setWasOffline(true);
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+  const showOffline = !stale && !online;
+  const showBackOnline = !stale && online && wasOffline;
+  // Keep Try Again available while offline or immediately after reconnecting so an offline retry never pushes a reload that discards Undo history.
+  const canOfferReload = offerReload && (stale || (!showOffline && !showBackOnline));
+  useEffect(() => {
+    if (!canOfferReload) return;
     let active = true;
     setSaving(true);
     void checkpoint().catch(() => ({ ok: false, saved: 0, failed: [] })).then((next) => {
       if (active) { setResult(next); setSaving(false); }
     });
     return () => { active = false; };
-  }, [offerReload, checkpoint]);
+  }, [canOfferReload, checkpoint]);
   const unprotected = !result?.ok;
   const buttonClass = SURFACE_BUTTON_CLASS;
-  if (offerReload) {
+  if (canOfferReload) {
     // What happened, what is safe, one action: a reload is the only remedy that can work here, so it is the
     // primary; Close (or Try Again for a seat with no Close) stays quiet beside it.
     const safe = saving && !result ? COPY.saving : result?.ok ? COPY.saved : result?.failed.length ? COPY.failed(result.failed) : COPY.loss;
@@ -117,10 +152,18 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
       </div>
     </SurfaceFrame>;
   }
+  const message = stale
+    ? COPY.updated
+    : showOffline
+      ? COPY.offline(name)
+      : showBackOnline
+        ? COPY.backOnline(name)
+        : COPY.message(name);
+  const retryButtonClass = showOffline || showBackOnline ? SURFACE_PRIMARY_BUTTON_CLASS : buttonClass;
   const body = <div className="space-y-3 text-[12px] text-primary">
-    <p role="alert" className="leading-5 text-secondary">{stale ? COPY.updated : COPY.message(name)}</p>
+    <p role="alert" className="leading-5 text-secondary">{message}</p>
     <div className="flex flex-wrap gap-2">
-      {onRetry ? <button type="button" className={buttonClass} onClick={onRetry}>{COPY.retry}</button> : null}
+      {onRetry ? <button type="button" className={retryButtonClass} onClick={onRetry}>{COPY.retry}</button> : null}
       {onClose ? <button type="button" className={buttonClass} onClick={onClose}>{COPY.close}</button> : null}
     </div>
   </div>;

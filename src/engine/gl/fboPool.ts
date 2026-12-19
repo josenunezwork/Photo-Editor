@@ -48,10 +48,12 @@ export class FboPool {
    * one-second deadline would pay that between every stroke. It is far below
    * any walked-away window.
    */
-  private static readonly IDLE_RETIREMENT_MS = 15_000;
+  static readonly IDLE_RETIREMENT_MS = 15_000;
 
   private readonly gl: WebGL2RenderingContext;
   private readonly formats: GLTextureFormats;
+  /** Instance mirror of {@link IDLE_RETIREMENT_MS} so callers holding a live compositor avoid importing FboPool at boot. */
+  readonly idleRetirementMs = FboPool.IDLE_RETIREMENT_MS;
   private readonly pool = new Map<string, Framebuffer[]>();
   private readonly available = new Set<Framebuffer>();
   private readonly inUse = new Set<Framebuffer>();
@@ -170,11 +172,11 @@ export class FboPool {
   /**
    * Retires an idle set that has stopped being reused, charging it
    * {@link MAX_IDLE_BYTES} with the reuse exemption bypassed. `nowMs` is the
-   * caller's wall clock — in production the render loop's `requestAnimationFrame`
-   * timestamp, which is the only clock still ticking once the composite goes
-   * quiet.
+   * caller's monotonic clock — in production driven by a single idle timer
+   * armed after each composite render completes (rather than polling on every
+   * animation frame).
    *
-   * Safe to call on every frame: it returns before any scan of `available`
+   * Safe to call on any tick: it returns before any scan of `available`
    * unless the pool has held zero leases *and* made zero acquisitions for
    * {@link IDLE_RETIREMENT_MS}. Both conditions matter. A frame in flight holds
    * up to three document-sized targets across a clipping run and re-acquires
@@ -206,9 +208,25 @@ export class FboPool {
       if (!this.evictOldestIdle(false)) break;
     }
 
-    // Re-arm instead of re-scanning `available` on each of the next ~900 idle
-    // frames: the pass above already brought the set inside the byte bound.
+    // Re-arm instead of re-scanning `available` if called again before any new
+    // acquisition: the pass above already brought the set inside the byte bound.
     this.idleSinceMs = nowMs;
+  }
+
+  /**
+   * Milliseconds until {@link retireIdle} can next evict over-budget idle
+   * framebuffers, or `null` when nothing over budget is waiting. Lets a
+   * timer-driven caller re-arm once if an out-of-band acquisition or active
+   * lease deferred retirement during the previous quiet window, then go silent.
+   */
+  nextIdleRetirementDelayMs(nowMs: number): number | null {
+    if (this.disposed || this.available.size === 0) return null;
+    if (this.inUse.size > 0) return FboPool.IDLE_RETIREMENT_MS;
+    if (this.idleBytes() <= FboPool.MAX_IDLE_BYTES) return null;
+    if (this.idleSinceMs === null || this.idleSinceAcquisitions !== this.acquisitions) {
+      return FboPool.IDLE_RETIREMENT_MS;
+    }
+    return Math.max(0, FboPool.IDLE_RETIREMENT_MS - (nowMs - this.idleSinceMs));
   }
 
   /**

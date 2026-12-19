@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { Component, type ReactNode } from 'react';
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearDiagnostics, DIAGNOSTIC_MESSAGES, getDiagnostics } from '@/lib/platform/errorLog';
@@ -98,6 +98,33 @@ describe('LazyBoundary', () => {
     // browser text — which carries the chunk URL — must not reach the ring.
     expect(entries[0]?.message).toBe(DIAGNOSTIC_MESSAGES.preload);
     expect(JSON.stringify(entries[0])).not.toContain('dynamically imported module');
+  });
+
+  it('shows offline wording and a quiet Reload while offline, then restores primary Reload when back online', () => {
+    let online = false;
+    vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online);
+
+    render(
+      <CatchAll>
+        <LazyBoundary><Thrower error={chunkError()} /></LazyBoundary>
+      </CatchAll>,
+    );
+
+    expect(screen.getByRole('alert').textContent).toContain(LAZY_BOUNDARY_COPY.offlineBody);
+    const offlineReload = screen.getByRole('button', { name: 'Reload' });
+    expect(offlineReload.className).toContain('btn-quiet');
+    expect(offlineReload.className).not.toContain('bg-action');
+
+    online = true;
+    fireEvent(window, new Event('online'));
+    expect(screen.getByRole('alert').textContent).toContain(LAZY_BOUNDARY_COPY.body);
+    const onlineReload = screen.getByRole('button', { name: 'Reload' });
+    expect(onlineReload.className).toContain('bg-action');
+
+    online = false;
+    fireEvent(window, new Event('offline'));
+    expect(screen.getByRole('alert').textContent).toContain(LAZY_BOUNDARY_COPY.offlineBody);
+    expect(screen.getByRole('button', { name: 'Reload' }).className).toContain('btn-quiet');
   });
 
   it('re-throws an ordinary application fault to the boundary above', () => {

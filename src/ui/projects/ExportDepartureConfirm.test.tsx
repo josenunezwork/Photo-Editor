@@ -2,19 +2,20 @@
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ProjectExportDeliveryKind } from '@/lib/library/batchExport';
 import { ExportDepartureConfirm } from './ExportDepartureConfirm';
 import { guardExportDeparture } from './exportDepartureGuard';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 
 const copy = PROJECT_BATCH_EXPORT_COPY.departure;
 
-function Page({ running, onStop, onLeave }: { running: boolean; onStop: () => void; onLeave: () => void }) {
+function Page({ running, delivery, onStop, onLeave }: { running: boolean; delivery?: ProjectExportDeliveryKind; onStop: () => void; onLeave: () => void }) {
   const [stopped, setStopped] = useState(false);
   return (
     <div>
       <button onClick={() => guardExportDeparture(onLeave)} type="button">All projects</button>
       <span data-testid="state">{stopped ? 'stopped' : 'ok'}</span>
-      <ExportDepartureConfirm onStop={() => { setStopped(true); onStop(); }} running={running} />
+      <ExportDepartureConfirm delivery={delivery} onStop={() => { setStopped(true); onStop(); }} running={running} />
     </div>
   );
 }
@@ -74,5 +75,42 @@ describe('ExportDepartureConfirm', () => {
     expect(onLeave).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('All projects'));
     expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('warns that no ZIP file is saved when leaving a running ZIP export', async () => {
+    render(<Page delivery="zip" onLeave={vi.fn()} onStop={vi.fn()} running />);
+    fireEvent.click(screen.getByText('All projects'));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain(copy.zipBody);
+    const facts = within(dialog).getByRole('list', { name: copy.title }).textContent ?? '';
+    expect(facts).toContain('The ZIP is discarded');
+    expect(facts).toContain('Photos saved');
+    expect(facts).toContain('None');
+    expect(facts).not.toContain('Kept');
+  });
+
+  it('registers a beforeunload warning while running and removes it once settled', () => {
+    const view = render(<Page delivery="zip" onLeave={vi.fn()} onStop={vi.fn()} running />);
+    const whileRunning = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(whileRunning);
+    expect(whileRunning.defaultPrevented).toBe(true);
+
+    view.rerender(<Page delivery="zip" onLeave={vi.fn()} onStop={vi.fn()} running={false} />);
+    const afterSettled = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(afterSettled);
+    expect(afterSettled.defaultPrevented).toBe(false);
+  });
+
+  it('lets the unload go once the desktop quit sheet was answered, and refuses again if that quit is withdrawn', () => {
+    render(<Page delivery="folder" onLeave={vi.fn()} onStop={vi.fn()} running />);
+    window.dispatchEvent(new Event('gimpshop-desktop-quit-answered'));
+    const answered = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(answered);
+    expect(answered.defaultPrevented).toBe(false);
+
+    window.dispatchEvent(new Event('gimpshop-desktop-quit-withdrawn'));
+    const withdrawn = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(withdrawn);
+    expect(withdrawn.defaultPrevented).toBe(true);
   });
 });

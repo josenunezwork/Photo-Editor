@@ -5,6 +5,8 @@ import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
 import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
 import { inspectPlainPngBytes } from '@/lib/image/plainPng';
 import type { ProjectExportFence } from '@/lib/library/batchExport';
+import { BatchExportRefusal } from '@/lib/library/batchExportCopy';
+import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import {
   BATCH_EXPORT_FILE_KB_BYTES,
   normalizeBatchExportMaxFileKb,
@@ -20,6 +22,7 @@ import {
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { projectExportOriginalSource, readProjectExportOriginalSource } from '@/ui/projects/projectEditExport';
+import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { plannedBatchExportOutput } from './batchExportDimensions';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 
@@ -59,7 +62,7 @@ async function decodeProjectPhoto(
     const { readLinkedLayeredFileComposite } = await import('@/lib/library/bulkIngest');
     const pixels = await readLinkedLayeredFileComposite(file);
     if (pixels === undefined) throw error;
-    if (pixels === null) throw new Error(COPY.linkedCompositeMissing);
+    if (pixels === null) throw new BatchExportRefusal(COPY.linkedCompositeMissing);
     return { pixels };
   }
   try {
@@ -155,7 +158,14 @@ export async function exportConfiguredProjectPhotoDetailed(
   if (!original && ref.source.kind === 'snapshot') {
     pixels = await loadProjectDocumentComposite(ref.source.tileDocumentId);
   } else {
-    const sourceFile = original ? await readProjectExportOriginalSource(original) : await resolveSavedFile(ref);
+    const sourceFile = original
+      ? await readProjectExportOriginalSource(original).catch((error: unknown) => {
+          if (error instanceof Error && error.message === PROJECT_LINKED_COPY.exportReadDenied) {
+            throw new BatchExportRefusal(error.message, { cause: error });
+          }
+          throw error;
+        })
+      : await resolveSavedFile(ref);
     if (!sourceFile || !await current()) return null;
     const signature = new Uint8Array(await sourceFile.slice(0, PNG_SIGNATURE.length).arrayBuffer());
     if (!await current()) return null;
@@ -163,7 +173,8 @@ export async function exportConfiguredProjectPhotoDetailed(
     const allowPngCopy = resolveBatchExportLongEdgePx(settings) === null && settings.format === 'png' && !matte && !metadata;
     // Decoder text (IDAT, WASM traps) is not for the person; it stays on `cause` for logs.
     const decoded = await decodeProjectPhoto(sourceFile, signature, png, allowPngCopy).catch((error: unknown) => {
-      throw new Error(COPY.couldNotDecode, { cause: error });
+      if (error instanceof BatchExportRefusal || error instanceof StorageFullError) throw error;
+      throw new BatchExportRefusal(COPY.couldNotDecode, { cause: error });
     });
     if (!await current()) return null;
     // A copied file carries no text, so a photo with a Description is encoded instead (its size is unchanged).

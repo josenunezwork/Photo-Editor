@@ -43,6 +43,9 @@ export function projectThumbnailCacheKey(ref: LibraryDocumentRef): string | null
   if (ref.source.kind === 'handle') {
     return `handle:${handleCacheId(ref.source.handle)}:${ref.width}:${ref.height}`;
   }
+  if (ref.source.kind === 'folder') {
+    return `folder:${ref.source.grantId}:${ref.source.path}:${ref.width}:${ref.height}`;
+  }
   return null;
 }
 

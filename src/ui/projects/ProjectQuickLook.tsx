@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Eye } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { isStandardEditableTarget } from '@/lib/shell/shortcutBoundaries';
+import { isTextEntryTarget } from '@/lib/shell/shortcutBoundaries';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 import { earlierVersionCount } from './projectPhotoCardMeta';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
@@ -116,7 +116,7 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       // The keyboard sheet over Quick Look owns every key, its search field included.
       if (shortcutsOpen || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (event.key === '?' && !isStandardEditableTarget(event.target)) {
+      if (event.key === '?' && !isTextEntryTarget(event.target)) {
         event.preventDefault();
         event.stopPropagation();
         setShortcutsOpen(true);

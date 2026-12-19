@@ -32,7 +32,7 @@ function baseName(path: string): string {
 }
 
 /** What a granted folder holds that the project import reads: names and paths only, nothing read yet. */
-async function listGrantPhotos(folders: PlatformFoldersSection, grantId: string, accept: (name: string) => boolean): Promise<{
+export async function listGrantPhotos(folders: PlatformFoldersSection, grantId: string, accept: (name: string) => boolean): Promise<{
   readonly photos: { readonly path: string; readonly name: string; readonly modified: number }[];
   /** The shell stopped at its cap, so names past it were never listed. */
   readonly listingCut: boolean;

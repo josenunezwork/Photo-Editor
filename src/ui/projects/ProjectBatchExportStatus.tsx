@@ -1,12 +1,12 @@
 import type { ProjectBatchExportView } from './useProjectBatchExportWorkflow';
-import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
+import { PROJECT_BATCH_EXPORT_COPY as COPY, projectBatchExportUnconfirmedDetail } from './projectBatchExportCopy';
 
-/** Whether the status renders anything: a finished export whose receipt lives elsewhere leaves it empty. */
+/** Whether the status renders anything: a finished export whose receipt lives elsewhere leaves it empty, unless a first-failure alert must stay visible. */
 export function projectBatchExportStatusShown(view: ProjectBatchExportView | null, detailsElsewhere: boolean): boolean {
   if (!view) return false;
   if (!detailsElsewhere) return true;
   const pending = view.phase === 'running' || view.phase === 'stopping';
-  if (!pending && view.delivery) return false;
+  if (!pending && view.delivery && !(view.failed > 0 && view.firstFailure)) return false;
   return !(view.phase === 'completed' && view.failed === 0 && view.unrequested === 0);
 }
 
@@ -35,7 +35,11 @@ export function ProjectBatchExportStatus({
     <p aria-live="polite" aria-atomic="true" className="numeric min-w-0 flex-1 break-words">{projectBatchExportPendingLine(view, true)}</p>
     <button type="button" className="btn btn-quiet focus-ring mo-press min-h-7 rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" aria-disabled={view.phase === 'stopping'} onClick={() => { if (view.phase !== 'stopping') onStop(); }}>{COPY[view.phase]}</button>
   </section>;
-  if (!pending && view.delivery && detailsElsewhere) return null;
+  if (!pending && view.delivery && detailsElsewhere) {
+    return view.failed > 0 && view.firstFailure
+      ? <p role="alert" className="mb-2 break-words rounded border border-danger bg-danger-surface p-2 text-[11px] text-primary">{view.firstFailure}</p>
+      : null;
+  }
   const succeeded = view.phase === 'completed' && view.failed === 0 && view.unrequested === 0;
   if (succeeded) {
     if (detailsElsewhere) return null;
@@ -66,7 +70,7 @@ export function ProjectBatchExportStatus({
         </span>}
     </div>
     <p aria-live="polite" aria-atomic="true" className="min-w-0 max-w-full break-words">{pending ? `${view.phase === 'running' ? COPY.exporting : COPY[view.phase]} · ${projectBatchExportPendingLine(view, false)}`
-      : view.phase === 'unconfirmed' ? COPY.unconfirmedDetail : COPY.result(view.requested, view.failed, view.unrequested)}</p>
+      : view.phase === 'unconfirmed' ? projectBatchExportUnconfirmedDetail(view.delivery) : COPY.result(view.requested, view.failed, view.unrequested)}</p>
     {view.firstFailure ? <p role="alert" className="break-words rounded border border-danger bg-danger-surface p-2 text-primary">{view.firstFailure}</p> : null}
     {view.delivery
       ? pending && view.delivery === 'folder' ? <p>{COPY.deliveryNotice}</p> : null

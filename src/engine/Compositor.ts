@@ -447,7 +447,7 @@ export class Compositor {
     this.caps = context.caps;
     this.formats = context.formats;
     this.pool = new FboPool(this.gl, this.formats);
-    // Piggyback on the pool's idle rAF drive so detached checkpoints and settled
+    // Piggyback on the pool's idle timer drive so detached checkpoints and settled
     // draft-preview caches retire after 15 s of quiet without adding extra hooks
     // in CanvasView.
     const poolRetireIdle = this.pool.retireIdle.bind(this.pool);
@@ -455,6 +455,17 @@ export class Compositor {
       poolRetireIdle(nowMs);
       this.retireIdlePrefixComposite(nowMs);
       this.retireIdleDraftResources(nowMs);
+    };
+    // The idle timer asks this when it should fire next; a checkpoint or draft
+    // still waiting out its own 15 s must keep it armed as the pool would.
+    const poolNextIdleDelay = this.pool.nextIdleRetirementDelayMs.bind(this.pool);
+    this.pool.nextIdleRetirementDelayMs = (nowMs: number): number | null => {
+      const delays = [
+        poolNextIdleDelay(nowMs),
+        this.nextIdlePrefixCompositeDelayMs(nowMs),
+        this.nextIdleDraftResourcesDelayMs(nowMs),
+      ].filter((delay): delay is number => delay !== null);
+      return delays.length > 0 ? Math.min(...delays) : null;
     };
     this.resources = new ResourceManager(this.gl, this.formats);
     this.quad = new FullscreenQuad(this.gl);
@@ -1342,6 +1353,15 @@ export class Compositor {
     this.releaseAskDraftResources();
   }
 
+  /** Milliseconds until {@link retireIdleDraftResources} can release a settled draft, or `null` when none waits. */
+  private nextIdleDraftResourcesDelayMs(nowMs: number): number | null {
+    if (this.disposed || !this.askDraftDocument || this.askDraftActive) return null;
+    if (this.askDraftIdleSinceMs === null || this.askDraftIdleSinceUses !== this.askDraftUseCount) {
+      return Compositor.ASK_DRAFT_IDLE_RETIREMENT_MS;
+    }
+    return Math.max(0, Compositor.ASK_DRAFT_IDLE_RETIREMENT_MS - (nowMs - this.askDraftIdleSinceMs));
+  }
+
   private releaseAskDraftResources(): void {
     const child = this.askDraftRenderer;
     if (child) {
@@ -1406,6 +1426,15 @@ export class Compositor {
   private invalidatePrefixCompositeKey(): void {
     this.prefixCompositeScopeKey = null;
     this.prefixCompositeEntryKeys = null;
+  }
+
+  /** Milliseconds until {@link retireIdlePrefixComposite} can destroy the detached prefix, or `null` when none is held. */
+  private nextIdlePrefixCompositeDelayMs(nowMs: number): number | null {
+    if (this.disposed || !this.prefixComposite) return null;
+    if (this.prefixCompositeIdleSinceMs === null || this.prefixCompositeIdleSinceUses !== this.prefixCompositeUseCount) {
+      return Compositor.PREFIX_COMPOSITE_IDLE_RETIREMENT_MS;
+    }
+    return Math.max(0, Compositor.PREFIX_COMPOSITE_IDLE_RETIREMENT_MS - (nowMs - this.prefixCompositeIdleSinceMs));
   }
 
   retireIdlePrefixComposite(nowMs: number): void {

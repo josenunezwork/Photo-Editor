@@ -16,7 +16,7 @@ import {
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from '@/lib/library/batchExportCopy';
+import { BATCH_EXPORT_FAILURE_COPY, BatchExportRefusal, PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from '@/lib/library/batchExportCopy';
 import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import { createProjectExportRecordHold, recordDroppedArchiveReceipt, type ProjectBatchExportOutcome, type ProjectExportRecordHold, type ProjectExportReservation } from '@/ui/projects/useProjectBatchExportWorkflow';
 
@@ -37,6 +37,25 @@ function folderWriteRefusal(error: FolderConflictWriteError): string {
     case 'target-is-directory': return COPY.folderTargetIsFolder(error.fileName);
     case 'write-unavailable': return COPY.folderWriteUnavailable;
   }
+}
+
+function folderDomRefusal(error: unknown): BatchExportRefusal | null {
+  if (!(error instanceof DOMException)) return null;
+  if (error.name === 'NotAllowedError' || error.name === 'SecurityError') {
+    return new BatchExportRefusal(BATCH_EXPORT_FAILURE_COPY.folderPermissionDenied, { cause: error, fatalDestination: true });
+  }
+  if (error.name === 'NotFoundError') {
+    return new BatchExportRefusal(BATCH_EXPORT_FAILURE_COPY.folderNotFound, { cause: error, fatalDestination: true });
+  }
+  return null;
+}
+
+function zipKnownRefusal(error: unknown): BatchExportRefusal | null {
+  if (error instanceof BatchExportRefusal) return error;
+  if (error instanceof Error && (error.message === COPY.zipWriteFailed || error.message === COPY.zipFileNameTooLong)) {
+    return new BatchExportRefusal(error.message, { cause: error });
+  }
+  return null;
 }
 
 export interface BatchExportDeliveryOptions {
@@ -157,7 +176,9 @@ export async function createFolderDelivery(
   }
   const root: FolderTarget = {
     directory,
-    names: await existingNames(directory),
+    names: await existingNames(directory).catch((error: unknown) => {
+      throw folderDomRefusal(error) ?? error;
+    }),
     plannedNames: plannedByFolder.get('') ?? new Set(),
   };
   const subfolders = new Map<string, Promise<FolderTarget>>();
@@ -168,10 +189,15 @@ export async function createFolderDelivery(
     if (!target) {
       target = (async () => {
         const handle = await directory.getDirectoryHandle(folder, { create: true }).catch((error: unknown) => {
-          if (error instanceof DOMException && error.name === 'TypeMismatchError') throw new Error(COPY.folderSubfolderIsFile(folder));
-          throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, undefined, 'drive') ?? error;
+          if (error instanceof DOMException && error.name === 'TypeMismatchError') {
+            throw new BatchExportRefusal(COPY.folderSubfolderIsFile(folder), { cause: error });
+          }
+          throw folderDomRefusal(error) ?? storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, undefined, 'drive') ?? error;
         });
-        return { directory: handle, names: await existingNames(handle), plannedNames: plannedByFolder.get(key) ?? new Set() };
+        const names = await existingNames(handle).catch((error: unknown) => {
+          throw folderDomRefusal(error) ?? error;
+        });
+        return { directory: handle, names, plannedNames: plannedByFolder.get(key) ?? new Set() };
       })();
       subfolders.set(key, target);
     }
@@ -185,7 +211,7 @@ export async function createFolderDelivery(
   ): Promise<boolean> => {
     const { folder, name: fileName } = splitBatchExportPath(plannedName);
     // One level only, and never `..` or `.`: anything else is refused as the whole name before a folder is made.
-    if (folder && !isValidFolderFileName(folder)) throw new Error(COPY.folderInvalidName(plannedName));
+    if (folder && !isValidFolderFileName(folder)) throw new BatchExportRefusal(COPY.folderInvalidName(plannedName));
     if (folder && !await current()) return false;
     const target = await targetFor(folder);
     const write = async () => {
@@ -195,7 +221,7 @@ export async function createFolderDelivery(
       if (result.status === 'stopped') return false;
       if (result.status === 'skipped-existing') {
         // A manifest left alone is not an error; a photo left alone is reported as not exported.
-        if (notifyWritten) throw new Error(COPY.skippedExisting(folder ? `${folder}/${result.name}` : result.name));
+        if (notifyWritten) throw new BatchExportRefusal(COPY.skippedExisting(folder ? `${folder}/${result.name}` : result.name));
         return true;
       }
       if (notifyWritten) options?.onFileWritten?.(plannedName, folder ? `${folder}/${result.name}` : result.name, file);
@@ -205,8 +231,9 @@ export async function createFolderDelivery(
     try {
       return await (navigator.locks ? navigator.locks.request(FOLDER_EXPORT_LOCK, write) : write());
     } catch (error) {
-      if (error instanceof FolderConflictWriteError) throw new Error(folderWriteRefusal(error));
-      throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, file.size, 'drive') ?? error;
+      if (error instanceof FolderConflictWriteError) throw new BatchExportRefusal(folderWriteRefusal(error), { cause: error });
+      if (error instanceof BatchExportRefusal) throw error;
+      throw folderDomRefusal(error) ?? storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, file.size, 'drive') ?? error;
     }
   };
   return {
@@ -243,9 +270,9 @@ interface StagedZipArchive {
 }
 
 async function openStagedZipArchive(projectName: string): Promise<StagedZipArchive> {
-  if (typeof navigator.storage?.getDirectory !== 'function') throw new Error(COPY.zipStorageUnavailable);
+  if (typeof navigator.storage?.getDirectory !== 'function') throw new BatchExportRefusal(COPY.zipStorageUnavailable);
   const root = await navigator.storage.getDirectory().catch((error: unknown) => {
-    throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive) ?? new Error(COPY.zipStorageUnavailable);
+    throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive) ?? new BatchExportRefusal(COPY.zipStorageUnavailable, { cause: error });
   });
   const directory = await root.getDirectoryHandle(ZIP_STAGING_DIRECTORY, { create: true }).catch((error: unknown) => {
     throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive) ?? error;
@@ -256,7 +283,7 @@ async function openStagedZipArchive(projectName: string): Promise<StagedZipArchi
   const { handle, writer } = await (async () => {
     try {
       const handle = await directory.getFileHandle(tempName, { create: true });
-      if (!handle.createWritable) throw new Error(COPY.zipStorageUnavailable);
+      if (!handle.createWritable) throw new BatchExportRefusal(COPY.zipStorageUnavailable);
       return { handle, writer: await handle.createWritable() };
     } catch (error) {
       await remove();
@@ -284,7 +311,7 @@ async function openStagedZipArchive(projectName: string): Promise<StagedZipArchi
       const estimatedBytes = stagedBytes + file.size;
       try { return await zip.add(name, file, current); }
       catch (error) {
-        throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive, Math.max(estimatedBytes, attemptedBytes)) ?? error;
+        throw zipKnownRefusal(error) ?? storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive, Math.max(estimatedBytes, attemptedBytes)) ?? error;
       }
     },
     async publish(current) {
@@ -299,7 +326,7 @@ async function openStagedZipArchive(projectName: string): Promise<StagedZipArchi
         requested = true;
         return true;
       } catch (error) {
-        throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive, attemptedBytes) ?? error;
+        throw zipKnownRefusal(error) ?? storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive, attemptedBytes) ?? error;
       }
     },
     async dispose() {
@@ -439,9 +466,17 @@ async function runPresetBatchExport(
       const scope = COPY.presets.several.progress(index + 1, runs.length, run.presetName);
       const single = { ...input, scope, settings: run.settings, names: run.names };
       if (destination.kind === 'folder') {
-        const directory = await destination.directory.getDirectoryHandle(run.folderName, { create: true });
-        if (!request.current()) return null;
-        return keepOverCap(run.presetName, await runSingleConfiguredBatchExport({ ...single, destination: { kind: 'folder', directory } }));
+        return keepOverCap(run.presetName, await runSingleConfiguredBatchExport(single, {
+          openFolder: async options => {
+            const directory = await destination.directory.getDirectoryHandle(run.folderName, { create: true }).catch((error: unknown) => {
+              if (error instanceof DOMException && error.name === 'TypeMismatchError') {
+                throw new BatchExportRefusal(COPY.folderSubfolderIsFile(run.folderName), { cause: error, fatalDestination: true });
+              }
+              throw folderDomRefusal(error) ?? storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, undefined, 'drive') ?? error;
+            });
+            return createFolderDelivery(directory, options);
+          },
+        }));
       }
       return keepOverCap(run.presetName, await runSingleConfiguredBatchExport(single, {
         openZip: async options => zipSectionWriter(await sharedArchive(), run.folderName, options, false),
@@ -507,6 +542,7 @@ interface SingleExportResult {
 async function runSingleConfiguredBatchExport(
   input: ConfiguredBatchExportInput,
   part?: {
+    readonly openFolder?: (options: BatchExportDeliveryOptions | undefined) => Promise<ProjectExportWriter>;
     readonly openZip?: (options: BatchExportDeliveryOptions | undefined) => Promise<ProjectExportWriter>;
     /** Several presets in one ZIP: this preset's records wait for the archive. */
     readonly recordHold?: ProjectExportRecordHold;
@@ -602,7 +638,7 @@ async function runSingleConfiguredBatchExport(
       delivery: {
         kind: destination.kind,
         open: () => destination.kind === 'folder'
-          ? createFolderDelivery(destination.directory, {
+          ? (part?.openFolder ?? (options => createFolderDelivery(destination.directory, options)))({
             ...writerOptions, plannedNames, conflictPolicy: batchExportConflictPolicy(settings),
           })
           : part?.openZip ? part.openZip(writerOptions) : createZipDelivery(project.name, writerOptions),

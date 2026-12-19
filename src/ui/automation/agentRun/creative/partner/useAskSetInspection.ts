@@ -79,16 +79,23 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
         beforeUrl: null,
         afterUrl: null,
         error: null,
+        draftUrl: tile.afterUrl,
       });
 
-      const originalOnly = !tile.afterUrl;
+      const isEngineDraft = Boolean(tile.engineDraft);
+      const initialEngineTask = isEngineDraft ? internal.engineController?.getSnapshot() : null;
+      // The candidate the tile shows now: a later one is never drawn here, so the view matches `draftUrl`.
+      const engineCandidate = initialEngineTask?.candidates.find(item => item.id === initialEngineTask.selectedCandidateId);
+      const hasEngineCandidate = Boolean(engineCandidate);
+      const originalOnly = !tile.afterUrl || (isEngineDraft && !hasEngineCandidate);
+      const skipOnDeviceOps = originalOnly || isEngineDraft;
       const inspectReq = {
         label: intent.summaryLabel,
-        operations: originalOnly ? [] : internal.operations,
-        backgroundFill: originalOnly ? null : intent.backgroundFill,
-        toneAdjustment: !originalOnly && (internal.toneAdjustment?.regional || (intent.backgroundFill && internal.cutout))
+        operations: skipOnDeviceOps ? [] : internal.operations,
+        backgroundFill: skipOnDeviceOps ? null : intent.backgroundFill,
+        toneAdjustment: !skipOnDeviceOps && (internal.toneAdjustment?.regional || (intent.backgroundFill && internal.cutout))
           ? internal.toneAdjustment : null,
-        cutout: originalOnly ? null : internal.cutout,
+        cutout: skipOnDeviceOps ? null : internal.cutout,
       };
 
       const wasHubOpen = useEditorStore.getState().hubOpen;
@@ -123,6 +130,47 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
             },
             { isolateDocument: true },
           );
+        }
+
+        if (isEngineDraft && engineCandidate) {
+          const latestTask = internal.engineController?.getSnapshot();
+          const selectedCandidate = engineCandidate;
+          // Dynamic import mirrors useAskSetEngine so agent-ask-set adds no static cross-chunk import.
+          const { decodeGeneralImagePixels, encodeGeneralImagePng } = await import('@/lib/automation/generalImage/pixels');
+          const candidateRgba = decodeGeneralImagePixels(selectedCandidate.pixels);
+          if (!candidateRgba) throw new Error(ASK_SET_COPY.previewFailed);
+          const afterPng = await encodeGeneralImagePng(selectedCandidate.pixels.width, selectedCandidate.pixels.height, candidateRgba);
+          let beforePng: Uint8Array = pair.beforePng;
+          let beforeWidth = pair.beforeWidth ?? pair.width;
+          let beforeHeight = pair.beforeHeight ?? pair.height;
+          // After Keep, the live photo already holds the kept edit; use the task's captured source for Before when available.
+          if (tile.status === 'kept' && latestTask?.source) {
+            const sourceRgba = decodeGeneralImagePixels(latestTask.source);
+            if (sourceRgba) {
+              beforePng = await encodeGeneralImagePng(latestTask.source.width, latestTask.source.height, sourceRgba);
+              beforeWidth = latestTask.source.width;
+              beforeHeight = latestTask.source.height;
+            }
+          }
+          if (internalMapRef.current.get(tileId) !== internal) return;
+          const beforeUrl = makePngUrl(beforePng);
+          const afterUrl = makePngUrl(afterPng);
+          setInspection(current =>
+            current?.tileId === tile.id
+              ? {
+                  ...current,
+                  loading: false,
+                  sourceStamp: resolved.stamp,
+                  width: selectedCandidate.pixels.width,
+                  height: selectedCandidate.pixels.height,
+                  beforeWidth,
+                  beforeHeight,
+                  beforeUrl,
+                  afterUrl,
+                }
+              : current,
+          );
+          return;
         }
 
         const { askSetInspectionRegions } = await import('./askSetInspectionRegions');

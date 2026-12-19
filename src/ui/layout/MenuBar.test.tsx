@@ -36,6 +36,7 @@ const canvasActionsMock = vi.hoisted(() => ({
     cutPixelsToClipboard?: (scale?: number) => Promise<void>;
     commitSmartObjectContents?: () => Promise<'parent-source-changed' | void>;
     hasInlineTextDraft?: (documentId: string) => boolean;
+    openFilePicker?: () => Promise<void>;
     previewSelectionOverlay?: (selection: unknown) => void;
     previewLookPreset?: (request: unknown) => boolean;
     readProjectSaveDestination?: () => Pick<ProjectSaveDestination, 'kind'>;
@@ -315,6 +316,7 @@ import { BAKED_FILTER_SOURCE_COPY, DENOISE_PHOTO_ACTION_COPY } from '@/lib/whole
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { MENU_BAR_SELECTION_COPY } from './menuBarSelectionCopy';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
 import { RECENT_FILES_COPY } from './menuBar/recentFilesCopy';
 import { LAYER_TRANSFORM_COPY, MENU_BAR_COPY } from './menuBarCopy';
@@ -324,7 +326,8 @@ afterEach(() => {
   registeredCommands.current = [];
   searchCommands.current = [];
   canvasActionsMock.current = null;
-  useAgentWorkspaceStore.setState({ open: false });
+  useAgentWorkspaceStore.setState({ open: false, hubAskProjectId: null });
+  useLibraryStore.setState({ hubSection: 'start', hubProjectId: null });
   useCreativeStudioLayoutStore.setState({ open: false, returnFocus: null });
   cleanup();
   vi.clearAllMocks();
@@ -661,15 +664,59 @@ describe('lazy command palette launcher', () => {
   });
 });
 
-it('offers Preferences in the Start menu and command catalog before a document opens', () => {
+it('offers Preferences and View Appearance in the Start menu and keeps Hub-safe commands enabled in the catalog before a document opens', () => {
   useEditorStore.setState({ document: null, hubOpen: true });
   render(<MenuBar />);
 
   expect(capturedMenu('Edit').map((item) => item.label)).toEqual(['Preferences…']);
+  expect(capturedMenu('View').map((item) => item.label)).toEqual(['Appearance']);
   expect(registeredCommands.current.find((command) => command.id === 'editor.edit.preferences'))
     .toMatchObject({ title: 'Preferences', group: 'Edit', enabled: true, automation: { requiresInput: true } });
+  expect(registeredCommands.current.find((command) => command.title === 'Try Sample'))
+    .toMatchObject({ enabled: true });
   expect(registeredCommands.current.find((command) => command.title === 'Paste Photo'))
+    .toMatchObject({ enabled: true });
+  expect(registeredCommands.current.find((command) => command.id === 'editor.window.agent-run'))
+    .toMatchObject({ enabled: true });
+  expect(registeredCommands.current.find((command) => command.id === 'editor.view.toggle-theme'))
+    .toMatchObject({ enabled: true });
+  expect(registeredCommands.current.find((command) => command.title === 'Undo'))
     .toMatchObject({ enabled: false });
+});
+
+it('handles Cmd/Ctrl+O on the Hub by opening the file picker', () => {
+  const openFilePicker = vi.fn(async () => undefined);
+  canvasActionsMock.current = { openFilePicker };
+  useEditorStore.setState({ document: null, hubOpen: true });
+  render(<MenuBar />);
+
+  expect(fireEvent.keyDown(window, { key: 'o', metaKey: true })).toBe(false);
+  expect(openFilePicker).toHaveBeenCalledTimes(1);
+  expect(fireEvent.keyDown(window, { key: 'o', ctrlKey: true })).toBe(false);
+  expect(openFilePicker).toHaveBeenCalledTimes(2);
+});
+
+it('leaves the Hub into Ask from Command Search on Start and opens project-scoped Ask on a project page', () => {
+  useEditorStore.setState({ document: null, hubOpen: true });
+  useLibraryStore.setState({ hubSection: 'start', hubProjectId: null });
+  render(<MenuBar />);
+
+  const askCommand = registeredCommands.current.find((command) => command.id === 'editor.window.agent-run');
+  expect(askCommand?.enabled).toBe(true);
+  act(() => {
+    void askCommand?.run();
+  });
+  expect(useEditorStore.getState().hubOpen).toBe(false);
+  expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', hubAskProjectId: null });
+
+  useAgentWorkspaceStore.setState({ open: false, hubAskProjectId: null });
+  useEditorStore.setState({ document: null, hubOpen: true });
+  useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'project-1' });
+  act(() => {
+    void askCommand?.run();
+  });
+  expect(useEditorStore.getState().hubOpen).toBe(true);
+  expect(useAgentWorkspaceStore.getState()).toMatchObject({ hubAskProjectId: 'project-1' });
 });
 
 describe('app title button', () => {

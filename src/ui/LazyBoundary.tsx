@@ -31,7 +31,15 @@ interface LazyBoundaryProps {
 
 interface LazyBoundaryState {
   error: Error | null;
+  online: boolean;
 }
+
+function isNavigatorOnline(): boolean {
+  return typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+}
+
+const RELOAD_PRIMARY_BUTTON_CLASS = 'btn btn-solid focus-ring mo-press min-h-11 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover';
+const RELOAD_QUIET_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press min-h-11 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
 
 /**
  * Declared here rather than imported, for the same reason the fallback takes
@@ -44,18 +52,39 @@ interface LazyBoundaryState {
  */
 export const LAZY_BOUNDARY_COPY = {
   body: 'A piece of the editor failed to download. This usually means a new version was published while this tab was open, or the connection dropped. Reloading fetches the current version and offers to restore the crash-recovery checkpoint for each edited tab.',
+  offlineBody: 'This device is offline, so part of GIMPshop Web couldn’t download. Reconnect to the internet, then reload. Reloading offers to restore your crash-recovery copy for edited tabs.',
   heading: 'Part of GIMPshop Web Could Not Load',
 } as const;
 
 export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState> {
   constructor(props: LazyBoundaryProps) {
     super(props);
-    this.state = { error: null };
+    this.state = { error: null, online: isNavigatorOnline() };
   }
 
   static getDerivedStateFromError(error: Error): LazyBoundaryState {
-    return { error };
+    return { error, online: isNavigatorOnline() };
   }
+
+  componentDidMount(): void {
+    if (typeof window === 'undefined') return;
+    window.addEventListener('online', this.handleOnline);
+    window.addEventListener('offline', this.handleOffline);
+  }
+
+  componentWillUnmount(): void {
+    if (typeof window === 'undefined') return;
+    window.removeEventListener('online', this.handleOnline);
+    window.removeEventListener('offline', this.handleOffline);
+  }
+
+  private handleOnline = (): void => {
+    this.setState({ online: true });
+  };
+
+  private handleOffline = (): void => {
+    this.setState({ online: false });
+  };
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     if (!isModulePreloadError(error)) {
@@ -81,7 +110,7 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
   };
 
   render(): ReactNode {
-    const { error } = this.state;
+    const { error, online } = this.state;
 
     if (!error) {
       return this.props.children;
@@ -102,10 +131,12 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
       >
         <div className="w-[min(440px,100%)] rounded border border-border bg-panel-raised p-5 shadow-xl shadow-black/40">
           <h1 className="text-[14px] font-semibold text-primary">{LAZY_BOUNDARY_COPY.heading}</h1>
-          <p className="mt-2 text-[12px] leading-5 text-secondary">{LAZY_BOUNDARY_COPY.body}</p>
+          <p className="mt-2 text-[12px] leading-5 text-secondary">
+            {online ? LAZY_BOUNDARY_COPY.body : LAZY_BOUNDARY_COPY.offlineBody}
+          </p>
           <div className="mt-4 flex items-center justify-end">
             <button
-              className="btn btn-solid focus-ring mo-press min-h-11 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover"
+              className={online ? RELOAD_PRIMARY_BUTTON_CLASS : RELOAD_QUIET_BUTTON_CLASS}
               onClick={this.handleReload}
               type="button"
             >

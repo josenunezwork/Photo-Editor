@@ -244,52 +244,83 @@ describe('FboPool idle retirement deadline', () => {
     expect(() => pool.retireIdle(10 * RETIREMENT_MS)).not.toThrow();
     expect([0, 1, 2, 3].map(destroyCalls)).toEqual([1, 1, 1, 1]);
   });
+
+  it('exposes the retirement window and reports when a follow-up timer is needed', () => {
+    mocks.created.length = 0;
+    const pool = new FboPool(gl, formats);
+    expect(FboPool.IDLE_RETIREMENT_MS).toBe(RETIREMENT_MS);
+    expect(pool.idleRetirementMs).toBe(RETIREMENT_MS);
+    expect(pool.nextIdleRetirementDelayMs(0)).toBeNull();
+
+    // Within byte budget -> no follow-up timer needed.
+    leaseTogether(pool, 2);
+    expect(pool.nextIdleRetirementDelayMs(0)).toBeNull();
+
+    // Over byte budget -> armed window reports exact remaining time until eviction.
+    leaseTogether(pool, 4);
+    expect(pool.nextIdleRetirementDelayMs(1_000)).toBe(RETIREMENT_MS);
+    pool.retireIdle(1_000);
+    expect(pool.nextIdleRetirementDelayMs(6_000)).toBe(RETIREMENT_MS - 5_000);
+
+    // An out-of-band acquisition resets the window to a full deadline.
+    leaseTogether(pool, 1, { width: 8, height: 8 });
+    expect(pool.nextIdleRetirementDelayMs(6_000)).toBe(RETIREMENT_MS);
+
+    // Holding a lease defers retirement until the lease unwinds.
+    const held = pool.acquire(8, 8);
+    expect(pool.nextIdleRetirementDelayMs(6_000)).toBe(RETIREMENT_MS);
+    pool.release(held);
+
+    // Once retireIdle evicts back within MAX_IDLE_BYTES, no further timer is needed.
+    pool.retireIdle(10_000);
+    pool.retireIdle(10_000 + RETIREMENT_MS);
+    expect(pool.nextIdleRetirementDelayMs(10_000 + RETIREMENT_MS)).toBeNull();
+
+    pool.dispose();
+    expect(pool.nextIdleRetirementDelayMs(10_000 + RETIREMENT_MS)).toBeNull();
+  });
 });
 
 /**
  * The deadline only fires if something calls it, and `fboPool.ts` cannot call
- * itself: its acquisition clock is precisely what has stopped. The render
- * loop's `requestAnimationFrame` callback is the one clock still ticking when
- * the composite goes quiet, so the drive is part of this contract. It is
- * guarded as source structure because the render effect lives inside a
- * 10k-line component — the same reason
+ * itself: its acquisition clock is precisely what has stopped. `CanvasView`
+ * arms a single cancellable idle timer after each composite render instead of
+ * polling `retireIdle` on every animation frame, so the drive is part of this
+ * contract. It is guarded as source structure because the render effect lives
+ * inside a 10k-line component — the same reason
  * `CanvasView.layerThumbnailRetention.contract.test.ts` guards its neighbour
  * that way.
  */
 describe('FboPool idle retirement drive', () => {
   const canvasView = readFileSync(new URL('../../ui/canvas/CanvasView.tsx', import.meta.url), 'utf8');
 
-  it('runs from the render loop on the frames that composite nothing', () => {
-    const start = canvasView.indexOf('const renderFrame = (nowMs: number) => {');
-    expect(start, 'the render callback must take the rAF timestamp').toBeGreaterThanOrEqual(0);
-    // The frame body is `renderFrame` (paint flushes also present through it between rAF
-    // ticks); the `render` wrapper after it is what reschedules.
-    const end = canvasView.indexOf('frame = window.requestAnimationFrame(render);', start);
-    expect(end, 'the render callback must reschedule itself').toBeGreaterThan(start);
+  it('arms a cancellable idle timer after compositing instead of polling on every rAF', () => {
+    const start = canvasView.indexOf('const runIdleRetirement = (compositor: Compositor, retireNowMs: number): boolean => {');
+    expect(start, 'the idle retirement helper must exist inside the render effect').toBeGreaterThanOrEqual(0);
+    const end = canvasView.indexOf('controller.dispose();', start);
+    expect(end, 'the render effect must dispose its idle controller on unmount').toBeGreaterThan(start);
 
     const loop = canvasView.slice(start, end);
-    const idleBranch = loop.indexOf(
-      '} else if (compositor && !renderHaltedRef.current && !compositor.isContextLost() && !retirementFailed) {',
-    );
-    const retire = loop.indexOf('compositor.pool.retireIdle(nowMs);');
-    expect(idleBranch, 'retirement is gated exactly like the composite: live compositor, not halted, context intact')
-      .toBeGreaterThanOrEqual(0);
-    expect(retire, 'retirement runs on the branch that composites nothing').toBeGreaterThan(idleBranch);
+    expect(loop).not.toContain('frame = window.requestAnimationFrame(render);');
+    expect(loop).toContain('controller.armIdleRetirement(');
+    expect(loop).toContain('compositorRef.current === compositor && !renderHaltedRef.current && !compositor.isContextLost() && !retirementFailed');
+    expect(loop).toContain('compositor.pool.retireIdle(retireNowMs);');
+    expect(loop).toContain('cancelIdleRetirementRef.current = () => controller.cancelIdleRetirement();');
   });
 
   it('cannot take the render loop down with it', () => {
-    // `Texture.destroy()` throws on an exhausted storage-mutation generation,
-    // and the reschedule that keeps the canvas alive sits outside the
-    // composite's try/catch — so an escape from the retirement branch would
-    // freeze every future frame. Reclaiming memory must never cost that.
-    const start = canvasView.indexOf('const renderFrame = (nowMs: number) => {');
-    const end = canvasView.indexOf('frame = window.requestAnimationFrame(render);', start);
-    const loop = canvasView.slice(start, end);
+    // `Texture.destroy()` throws on an exhausted storage-mutation generation;
+    // an uncaught escape from retirement must never disrupt canvas rendering.
+    const start = canvasView.indexOf('const runIdleRetirement = (compositor: Compositor, retireNowMs: number): boolean => {');
+    const end = canvasView.indexOf('const canWake =', start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
 
-    const attempt = /try\s*\{\s*compositor\.pool\.retireIdle\(nowMs\);\s*\}\s*catch(?:\s*\([^)]*\))?\s*\{([^}]*)\}/u.exec(loop);
+    const helper = canvasView.slice(start, end);
+    const attempt = /try\s*\{\s*compositor\.pool\.retireIdle\(retireNowMs\);\s*return true;\s*\}\s*catch(?:\s*\([^)]*\))?\s*\{([^}]*)\}/u.exec(helper);
     expect(attempt, 'the retirement call must be wrapped where it is made').not.toBeNull();
     // Latched off rather than retried: a throwing trim does not re-stamp its
-    // deadline, so an unlatched branch would raise on every subsequent tick.
+    // deadline, so an unlatched branch would raise again on subsequent timers.
     expect(attempt?.[1]).toContain('retirementFailed = true;');
   });
 });

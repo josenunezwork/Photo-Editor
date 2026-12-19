@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import * as projectDocuments from './projectDocuments';
+import * as thumbnailWorkerClient from './projectThumbnailWorkerClient';
 import { clearProjectThumbnailCacheForTests } from './projectThumbnailCache';
 import { gridThumbnailEdge, projectPhotoPreviewFile, renderSharpGridThumbnail, queueGridThumbnail, MAX_ACTIVE_GRID_THUMBNAILS, pendingGridThumbnailCount } from './projectGridThumbnails';
 import type { LibraryDocumentRef } from './types';
@@ -8,6 +10,7 @@ const photo: LibraryDocumentRef = { id: 'a', title: 'Portrait', addedAt: 1, widt
 afterEach(async () => {
   if (vi.isFakeTimers()) await vi.runOnlyPendingTimersAsync();
   vi.useRealTimers();
+  installPlatformHost(webPlatformHost);
   clearProjectThumbnailCacheForTests();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -177,5 +180,44 @@ describe('display-aware local project thumbnails', () => {
     } as unknown as FileSystemFileHandle;
     await expect(renderSharpGridThumbnail({ ...photo, source: { kind: 'handle', handle: missing } }, 480)).rejects.toBe(missingError);
     expect(worker).not.toHaveBeenCalled();
+  });
+  it('reads desktop folder-linked refs for Quick Look previews and sharp grid thumbnails', async () => {
+    const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+    const read = vi.fn(async () => ({ ok: true as const, value: bytes }));
+    installPlatformHost({
+      ...webPlatformHost,
+      folders: {
+        read,
+        grants: async () => ({ ok: true as const, value: [{ id: 'grant-1', name: 'Shoot' }] }),
+      } as unknown as PlatformFoldersSection,
+    });
+    const folderRef: LibraryDocumentRef = {
+      ...photo,
+      id: 'folder-1',
+      title: 'shelf.jpg',
+      source: { kind: 'folder', grantId: 'grant-1', path: 'day1/shelf.jpg' },
+    };
+
+    const preview = await projectPhotoPreviewFile(folderRef);
+    expect(preview?.name).toBe('shelf.jpg');
+    expect(preview?.type).toBe('image/jpeg');
+    expect(read).toHaveBeenCalledTimes(1);
+
+    const result = { displayUrl: 'data:image/webp;base64,AA==', durableUrl: 'data:image/webp;base64,AA==', renderedEdge: 480 };
+    const workerSpy = vi.spyOn(thumbnailWorkerClient, 'renderProjectThumbnailInWorker').mockResolvedValue(result);
+    vi.stubGlobal('Worker', vi.fn());
+    vi.stubGlobal('OffscreenCanvas', vi.fn());
+
+    expect(await renderSharpGridThumbnail(folderRef, 480)).toEqual(result);
+    expect(workerSpy).toHaveBeenCalledTimes(1);
+    expect(workerSpy.mock.calls[0]?.[0]).toMatchObject({
+      edge: 480,
+      source: { kind: 'file', width: 4000, height: 6000 },
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    // Subsequent call at or below rendered edge is served from cache without re-reading.
+    expect((await renderSharpGridThumbnail(folderRef, 360))?.displayUrl).toBe(result.displayUrl);
+    expect(workerSpy).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });

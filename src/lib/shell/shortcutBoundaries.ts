@@ -58,7 +58,8 @@ export function documentHistoryShortcut(event: HistoryShortcutEvent): 'undo' | '
 
 function askSharesEditorCommand(event: EditorKeymapEvent): boolean {
   const { target } = event;
-  if (!(event.metaKey || event.ctrlKey) || event.key === 'Escape' || event.defaultPrevented
+  const helpShortcut = (event.key === '?' || event.key === 'F1') && !event.metaKey && !event.ctrlKey && !event.altKey;
+  if ((!(event.metaKey || event.ctrlKey) && !helpShortcut) || event.key === 'Escape' || event.defaultPrevented
     || event.isComposing || event.keyCode === 229 || typeof Element === 'undefined' || !(target instanceof Element)) return false;
 
   // An inner automation surface owns its keys even when it is displayed inside Ask.
@@ -66,6 +67,8 @@ function askSharesEditorCommand(event: EditorKeymapEvent): boolean {
   if (!host?.hasAttribute('data-ask-document-shortcuts')
     || target.closest(`[${CREATIVE_STUDIO_WORKSPACE_BOUNDARY_ATTRIBUTE}]`)
     || isEditableTarget(target) || target.closest(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR + ', [role="textbox"]')) return false;
+
+  if (helpShortcut) return true;
 
   // A selection in an Ask reply still has the browser's text selection shortcuts.
   const key = event.key.toLowerCase();
@@ -206,6 +209,7 @@ export interface HubKeymapEvent {
  * - `Cmd/Ctrl+K` — command palette;
  * - `Cmd/Ctrl+N` (no Shift) — new document (Shift+N is New Layer, which needs a
  *   live document and stays gated out);
+ * - `Cmd/Ctrl+O` (no Shift/Alt) — open a photo or project file;
  * - `Cmd/Ctrl+S` — save guidance or file copy for the resident project photo;
  * - `Cmd/Ctrl+Shift+P` — toggle the Project Hub;
  * - `?` or `F1` (no command/Alt) — keyboard-shortcuts cheat-sheet.
@@ -219,6 +223,10 @@ export function editorKeymapAllowedInHub(event: HubKeymapEvent, canSaveProjectPh
   }
 
   if (command && !event.shiftKey && key === 'n') {
+    return true;
+  }
+
+  if (command && !event.shiftKey && !event.altKey && key === 'o') {
     return true;
   }
 

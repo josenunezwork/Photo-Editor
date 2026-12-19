@@ -22,6 +22,7 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
+import { ASK_SET_REVIEW_COPY } from './askSetReviewCopy';
 import { renderHookStrict } from './testing/renderStrict';
 import { useAskSetController } from './useAskSetController';
 
@@ -88,6 +89,7 @@ async function startRunWithAVisitWaiting() {
   const docs = new Map(P.documents.map(ref => [ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : '', createBlankDocument(1, 1, ref.title)]));
   const actions = {
     applyAskSetFullSize: vi.fn(),
+    showToast: vi.fn(),
     withTransientLibrarySnapshotDocument: vi.fn(async (source: { tileDocumentId: string }, visit: (lease: { documentId: string; assertActive: () => void }) => Promise<unknown>) => {
       visited.push(source.tileDocumentId);
       if (source.tileDocumentId === 'p-tile-2') await visitGate;
@@ -131,6 +133,7 @@ it('a move to another project\'s photo during an engine source visit closes the 
   expect(hook.result.current.view.open).toBe(false);
   expect(hook.result.current.view.intent).toBeNull();
   expect(hook.result.current.view.tiles).toEqual([]);
+  expect(actions.showToast).toHaveBeenCalledWith(ASK_SET_REVIEW_COPY.retiredByMove('photo-of-other-project', 0, true), 'info');
   // The send in flight is aborted and cancelled with the worker (which releases its hold), once.
   expect(signals[0]!.aborted).toBe(true);
   expect(vi.mocked(worker.cancel).mock.calls).toEqual([[inFlight]]);
@@ -146,17 +149,19 @@ it('a move to another project\'s photo during an engine source visit closes the 
 });
 
 it('a photo of no project shown during the visit keeps the set while the work holds the editor, and closes it when the work ends', async () => {
-  const { hook, worker, signals, releaseVisit, run } = await startRunWithAVisitWaiting();
+  const { hook, worker, signals, actions, releaseVisit, run } = await startRunWithAVisitWaiting();
   const inFlight = vi.mocked(worker.propose).mock.calls[0]![0].taskId;
   // The work may show a photo before its project link is written, so a photo of no project does not close the set yet.
   const loose = createBlankDocument(1, 1, 'Loose photo');
   act(() => { useEditorStore.getState().setDocument(loose); });
   expect(hook.result.current.view.open).toBe(true);
   expect(signals[0]!.aborted).toBe(false);
+  expect(actions.showToast).not.toHaveBeenCalled();
   // The work lets go of the editor with the loose photo still shown: the set is judged again and closes then, not at
   // the next Keep, and the send still in flight is stopped through retire.
   await act(async () => { releaseVisit(); await new Promise(settle => setTimeout(settle, 20)); });
   expect(hook.result.current.view.open).toBe(false);
+  expect(actions.showToast).toHaveBeenCalledWith(ASK_SET_REVIEW_COPY.retiredByMove('photo-of-no-project', 0, true), 'info');
   await act(async () => { await run; });
   expect(hook.result.current.view.tiles).toEqual([]);
   expect(signals[0]!.aborted).toBe(true);
