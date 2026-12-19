@@ -263,7 +263,7 @@ export function SaveProjectAsDialog({
         <div className="space-y-4">
           {copyReason ? (
             <div className="flex items-start gap-2.5 rounded-floating bg-warn-surface px-3 py-2.5 text-[12px] leading-5 text-primary">
-              <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warn" strokeWidth={2} />
+              <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
               <span className="min-w-0 flex-1 break-words">{copyReason}</span>
             </div>
           ) : null}
@@ -286,7 +286,7 @@ export function SaveProjectAsDialog({
               value={fileName}
             />
             {showFileNamePreview ? (
-              <p className="truncate text-[11px] leading-4 text-muted tabular-nums" id="save-project-file-name-preview">
+              <p className="break-words text-[11px] leading-4 text-muted tabular-nums" id="save-project-file-name-preview">
                 {fileNamePreview.note}
               </p>
             ) : null}
@@ -305,7 +305,7 @@ export function SaveProjectAsDialog({
 
           {saveError ? (
             <div className="flex items-start gap-2.5 rounded-floating bg-danger-surface px-3 py-2.5 text-[12px] leading-5 text-primary" role="alert">
-              <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-danger" strokeWidth={2} />
+              <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger" strokeWidth={2} />
               <span className="min-w-0 flex-1 break-words">{saveError}</span>
             </div>
           ) : null}

@@ -138,7 +138,7 @@ export function ExportDeliveryReceiptOwner({ receipt, open, visit, busy, onClear
       <div className="flex items-center gap-2.5">
         <DialogIconTile icon={Download} tone={receiptTone(receipt)} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-semibold leading-4 text-primary">{receiptOutcomeTitle(receipt.outcome)}</p>
+          <p className="break-words text-[13px] font-semibold leading-4 text-primary">{receiptOutcomeTitle(receipt.outcome)}</p>
           <p className="truncate text-[11px] leading-4 text-secondary" title={subtitle}>{subtitle}</p>
         </div>
         <TooltipIconButton label="About this record" side="left" size="sm" tooltip={COPY.historical}>

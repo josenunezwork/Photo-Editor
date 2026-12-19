@@ -62,7 +62,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
             </span>
             <span aria-hidden="true" className="min-w-0 flex-1">
               <span className="block truncate text-[13px] font-medium text-primary">{row.name}</span>
-              <span className="block truncate text-[11px] tabular-nums text-muted">{managementRowSummary(row)}</span>
+              <span className="block break-words text-[11px] leading-4 tabular-nums text-muted">{managementRowSummary(row)}</span>
             </span>
             <span aria-hidden="true" className="inline-flex h-6 shrink-0 items-center rounded-full bg-elevated px-2.5 text-[12px] font-medium tabular-nums text-secondary">{COPY.slot(row.slot)}</span>
             <span className="sr-only">{row.label}</span>

@@ -116,9 +116,9 @@ function MaskPropertyPreview({
         )}
       </div>
       <div className="min-w-0 flex-1 space-y-0.5">
-        <p className="truncate text-[13px] font-medium tabular-nums text-primary">{headline}</p>
-        <p className="truncate text-[12px] leading-4 tabular-nums text-secondary">{comparison}</p>
-        <p className="truncate text-[11px] leading-4 tabular-nums text-muted">{metaParts.join(' · ')}</p>
+        <p className="break-words text-[13px] font-medium leading-4 tabular-nums text-primary">{headline}</p>
+        <p className="break-words text-[12px] leading-4 tabular-nums text-secondary">{comparison}</p>
+        <p className="break-words text-[11px] leading-4 tabular-nums text-muted">{metaParts.join(' · ')}</p>
       </div>
     </section>
   );
@@ -172,15 +172,15 @@ function MaskCopyPreview({
         </p>
         {destination ? (
           destination.hasMask ? (
-            <p className="flex items-center gap-1 text-[12px] leading-4 text-warn">
+            <p className="flex items-center gap-1.5 text-[12px] leading-4 text-warn">
               <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-              <span className="truncate">Replaces existing mask</span>
+              <span className="min-w-0 flex-1 break-words">Replaces existing mask</span>
             </p>
           ) : (
-            <p className="truncate text-[12px] leading-4 text-secondary">Adds a copy of this mask</p>
+            <p className="break-words text-[12px] leading-4 text-secondary">Adds a copy of this mask</p>
           )
         ) : (
-          <p className="truncate text-[12px] leading-4 text-secondary">No unlocked layer available</p>
+          <p className="break-words text-[12px] leading-4 text-secondary">No unlocked layer available</p>
         )}
       </div>
     </section>

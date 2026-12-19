@@ -24,7 +24,7 @@ const STATUS_ICON: Record<Exclude<ManifestStatusTone, 'busy'>, { Icon: LucideIco
 /** The per-file status reads at a glance; the icon carries the same words as the line beside it. */
 function ManifestStatus({ tone, label, prefix }: { tone: ManifestStatusTone; label: string; prefix: string }) {
   const icon = tone === 'busy' ? null : STATUS_ICON[tone];
-  return <p className="flex items-center gap-1 text-secondary" data-export-file-status={tone}>
+  return <p className="flex items-center gap-1.5 text-secondary" data-export-file-status={tone}>
     <span className="inline-flex shrink-0" title={label}>{icon ? <icon.Icon aria-hidden="true" className={'h-3.5 w-3.5 ' + icon.className} /> : <BusyMark />}</span>
     <span>{prefix + label}</span>
   </p>;
@@ -65,7 +65,7 @@ export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, 
                 : run.outcome === 'running' && file.decision !== 'omit' ? [COPY.waiting, 'waiting'] : [COPY.notRequested, 'skipped'];
           return <li className="rounded bg-elevated p-2 text-[11px] leading-4" key={index}>
             <p className="break-all text-primary">{file.fileName}</p>
-            <p className="text-secondary">{COPY.planned}: {dimensionText(target.width, target.height)}</p>
+            <p className="tabular-nums text-secondary">{COPY.planned}: {dimensionText(target.width, target.height)}</p>
             <p className="font-medium text-secondary">{file.status === 'download-requested' || file.decision === 'omit'
               ? REVISION_COPY.historicalSettings : REVISION_COPY.currentSettings}</p>
             <p className="text-secondary">{exportFileSettingSummary(run.scope, target)}</p>

@@ -47,7 +47,7 @@ export function ExportDeliveryReceiptReview({ receipt, onReturn }: ExportDeliver
     <div className="flex items-center justify-between gap-2">
       <div className="flex min-w-0 items-center gap-2">
         <h4 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.title}</h4>
-        {details ? <span className="truncate text-[11px] text-muted">{exportReceiptScope(details.scope)}</span> : null}
+        {details ? <span className="min-w-0 break-words text-[11px] text-muted">{exportReceiptScope(details.scope)}</span> : null}
       </div>
       <IconButton label={COPY.close} onClick={(event) => onReturn(event.currentTarget)} size="sm">
         <X aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />

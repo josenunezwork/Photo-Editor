@@ -160,10 +160,10 @@ export function DocumentSizeDialog({
                   >
                     <Icon className="h-4 w-4" strokeWidth={2} />
                   </span>
-                  <span className="max-w-full truncate text-[13px] font-medium leading-4 text-primary">
+                  <span className="max-w-full break-words text-[13px] font-medium leading-4 text-primary">
                     {preset.label}
                   </span>
-                  <span className="numeric max-w-full truncate text-[12px] leading-4 tabular-nums text-secondary">
+                  <span className="numeric max-w-full break-words text-[12px] leading-4 tabular-nums text-secondary">
                     {presetSizeLabel(preset)}
                   </span>
                   {active ? (
@@ -214,7 +214,7 @@ export function DocumentSizeDialog({
                     value={dpi}
                   />
                 </div>
-                <span className="truncate text-[11px] tabular-nums text-muted">
+                <span className="min-w-0 break-words text-[11px] leading-4 tabular-nums text-muted">
                   {dpiPhysicalHint(width, height, dpi)}
                 </span>
               </div>
