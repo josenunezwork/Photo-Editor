@@ -34,6 +34,11 @@ The person saw sets bind a project they had left, vanish as they appeared, or st
   another project, or none, stopping any engine run on it.
 - W8: the hub showing Start or another section no longer closes a set; before, it closed if Ask's seat or a photo
   behind the hub named another project. The set still closes once another project's page or photo is shown.
+- W6: while Ask's own work holds the editor (a Keep, the 100% view, the engine reading a source), a set no longer
+  closes because the hub remembers another project, or because a photo of no project is shown for a moment. It
+  still closes if the person opens another project's page or photo then, including during a hub-held Keep, where
+  before it stayed: the engine must not go on sending the first project's photos unseen. Busy tiles in the review
+  no longer count as Ask's own work; there is one definition of it.
 
 ## What still may not happen
 

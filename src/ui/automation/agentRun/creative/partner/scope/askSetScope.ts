@@ -8,9 +8,9 @@
  * The rule is moving, one region of facts at a time, from what the code decided with two watchers (the controller's
  * scope effect and the runtime's `targetMatches`; a set closed when either would retire it) to the place rule: a set
  * belongs to one project, or to the open tabs; it binds from what is on screen and closes only when the person is
- * plainly in another project. `judgeAskSet` dispatches on the region; a region not yet moved still runs the two old
- * watchers (`controllerCloses`, `runtimeCloses`). The test file holds the old watchers as an oracle for the regions
- * not yet moved and the place rule, written out separately, for the ones that are.
+ * plainly in another project. One old decision is left: a set started in the hub closes when any photo is shown in
+ * the editor. The test file holds the old watchers as an oracle for that region and the place rule, written out
+ * separately, for the rest.
  *
  * `askScopeFacts` gathers the facts from the stores; `useAskSetScope` holds the set's one binding and its one watcher.
  * This module must import nothing: the Ask host will read it, so it may not pull the set chunk onto Ask's opening path.
@@ -179,55 +179,18 @@ function judgeShownPhoto(projectId: string, photo: Extract<AskShownPhoto, { kind
   return { action: 'close', reason: photo.projectId === null ? 'photo-of-no-project' : 'photo-of-other-project' };
 }
 
-/** The reason a target resolved from these sources is not the set's project. */
-function mismatchReason(seated: string | null, photoProject: string | null, photoShown: boolean, remembered: string | null): AskSetCloseReason {
-  if (seated !== null) return 'seated-on-other-project';
-  if (photoProject !== null) return 'photo-of-other-project';
-  if (photoShown && remembered === null) return 'photo-of-no-project';
-  if (remembered !== null) return 'other-project-page';
-  return 'nothing-names-project';
-}
-
-/** The controller's watcher: the beside fence, then the live project against the set's. Null means keep. */
-function controllerCloses(binding: Extract<AskSetBinding, { kind: 'project' }>, facts: AskScopeFacts): AskSetCloseReason | null {
-  const photo = facts.shown.kind === 'photo' ? facts.shown : null;
-  if (!facts.transient && binding.besideDocumentId !== null && photo !== null && !facts.hubOpen
-    && photo.documentId !== binding.besideDocumentId && photo.projectId !== binding.projectId) {
-    return photo.projectId === null ? 'photo-of-no-project' : 'photo-of-other-project';
+/**
+ * While Ask's own work holds the editor (the controller's own lease, a hub lease or isolation; the review's busy
+ * tiles are not a hold), that work only ever shows the set's own project. So only another project named on screen,
+ * by its page in the hub or a photo of it in the editor, can be the person's own move, and only that closes the set.
+ * A photo of no project does not: the work may show a photo before its project link is written.
+ */
+function judgeDuringOwnWork(projectId: string, facts: AskScopeFacts): AskSetVerdict {
+  if (projectPageShown(facts) && facts.hubPageProjectId !== projectId) return { action: 'close', reason: 'other-project-page' };
+  if (photoInEditor(facts) && facts.shown.kind === 'photo' && facts.shown.projectId !== null && facts.shown.projectId !== projectId) {
+    return { action: 'close', reason: 'photo-of-other-project' };
   }
-  const linked = facts.transient ? facts.settled?.shown.kind === 'photo' ? facts.settled.shown.projectId : null : photo?.projectId ?? null;
-  if (!facts.transient && photo !== null && !facts.hubOpen) {
-    if (binding.origin === 'hub') return 'photo-opened-over-hub-set';
-    const target = facts.seatedProjectId ?? linked;
-    return target === binding.projectId ? null : mismatchReason(facts.seatedProjectId, linked, true, null);
-  }
-  const target = facts.seatedProjectId ?? linked ?? facts.hubRememberedProjectId;
-  return target === binding.projectId ? null : mismatchReason(facts.seatedProjectId, linked, false, facts.hubRememberedProjectId);
-}
-
-/** `AskSetRuntime`'s watcher. It never reads the hub, the origin, the beside photo or whether the project exists. */
-function runtimeCloses(binding: Extract<AskSetBinding, { kind: 'project' }>, facts: AskScopeFacts): AskSetCloseReason | null {
-  const seated = facts.seatedProjectId;
-  const remembered = facts.hubRememberedProjectId;
-  if (facts.runtimeTransient ?? facts.transient) {
-    if (seated !== null && seated !== binding.projectId) return 'seated-on-other-project';
-    return remembered !== null && remembered !== binding.projectId ? 'other-project-page' : null;
-  }
-  const linked = shownProjectId(facts);
-  const target = seated ?? linked ?? remembered;
-  return target === binding.projectId ? null : mismatchReason(seated, linked, false, remembered);
-}
-
-function keepReason(binding: Extract<AskSetBinding, { kind: 'project' }>, facts: AskScopeFacts): AskSetKeepReason {
-  if (facts.transient || (facts.runtimeTransient ?? false)) return 'own-work';
-  if (facts.hubOpen) return facts.hubPageProjectId === binding.projectId ? 'project-page' : 'nothing-shown';
-  return facts.shown.kind === 'photo' ? 'photo-of-project' : 'nothing-shown';
-}
-
-/** The two old watchers together, for a region of facts the place rule does not decide yet. */
-function bothOldWatchers(binding: Extract<AskSetBinding, { kind: 'project' }>, facts: AskScopeFacts, reader: AskSetReader): AskSetVerdict {
-  const reason = controllerCloses(binding, facts) ?? (reader === 'live' ? runtimeCloses(binding, facts) : null);
-  return reason === null ? { action: 'keep', reason: keepReason(binding, facts) } : { action: 'close', reason };
+  return { action: 'keep', reason: 'own-work' };
 }
 
 /** Whether a live set stays where the facts put the person now. */
@@ -237,7 +200,7 @@ export function judgeAskSet(
   void rules;
   if (binding.kind === 'tabs') return judgeTabs(binding, facts);
   if (reader !== 'action' && !facts.liveProjectIds.has(binding.projectId)) return { action: 'close', reason: 'project-gone' };
-  if (facts.transient || (facts.runtimeTransient ?? false)) return bothOldWatchers(binding, facts, reader);
+  if (facts.transient) return judgeDuringOwnWork(binding.projectId, facts);
   if (photoInEditor(facts) && facts.shown.kind === 'photo') {
     if (binding.origin === 'hub') return { action: 'close', reason: 'photo-opened-over-hub-set' };
     return judgeShownPhoto(binding.projectId, facts.shown);

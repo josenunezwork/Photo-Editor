@@ -227,7 +227,7 @@ function* worlds(): Generator<World> {
 /** Where a live set is judged: its kind, a project gone, a hold, or where the person is. */
 type Region = 'tabs' | 'gone' | 'hold' | 'photo-beside' | 'photo-hub' | 'page' | 'nothing-shown' | 'hub-no-page';
 /** Regions the module decides by the place rule. Each row fix adds its region. */
-const MOVED: ReadonlySet<Region> = new Set<Region>(['tabs', 'gone', 'photo-beside', 'page', 'nothing-shown', 'hub-no-page']);
+const MOVED: ReadonlySet<Region> = new Set<Region>(['tabs', 'gone', 'hold', 'photo-beside', 'page', 'nothing-shown', 'hub-no-page']);
 
 function regionOf(w: World, binding: AskSetBinding): Region {
   if (binding.kind === 'tabs') return 'tabs';
@@ -242,13 +242,14 @@ function regionOf(w: World, binding: AskSetBinding): Region {
  * A set belongs to one project, or to the open tabs. It stays while the person is in its project: the hub shows that
  * project's page, the editor shows any photo of it, or nothing is shown. It closes for another project's page or
  * photo, a photo of no project, or a deleted project. While Ask's own work holds the editor only a deleted project, or
- * a photo of another project shown in the editor, closes it. A tabs set closes when Ask is seated on another project.
+ * another project's page or photo, closes it. A tabs set closes when Ask is seated on another project.
  */
 function placeRule(w: World, binding: AskSetBinding): 'keep' | 'close' {
   if (binding.kind === 'tabs') return w.seated === null || w.seated === binding.seatedProjectId ? 'keep' : 'close';
   if (!(w.pLive || binding.projectId !== P)) return 'close';
   const shownProject = w.shown === null ? null : PHOTO_PROJECT[w.shown];
   if (w.ownLease || w.storeHold) {
+    if (w.hubOpen && w.hubPage !== null) return w.hubPage === binding.projectId ? 'keep' : 'close';
     return !w.hubOpen && shownProject !== null && shownProject !== binding.projectId ? 'close' : 'keep';
   }
   if (!w.hubOpen && w.shown !== null) {
@@ -544,10 +545,21 @@ const ROWS: readonly Row[] = [
 
   { id: 'row15-hub', world: ROW15, live: HUB_SET, expect: { action: 'keep', reason: 'own-work' }, status: 'ok' },
   { id: 'row15-beside', world: ROW15, live: BESIDE_SET, expect: { action: 'keep', reason: 'own-work' }, status: 'ok' },
-  { id: 'row15-hub-remembered-q', world: { ...ROW15, remembered: Q }, live: HUB_SET, expect: { action: 'close', reason: 'other-project-page' }, status: 'undefined', intended: 'keep' },
-  { id: 'row15-beside-remembered-q', world: { ...ROW15, remembered: Q }, live: BESIDE_SET, expect: { action: 'close', reason: 'other-project-page' }, status: 'undefined', intended: 'keep' },
-  // The controller alone holds (its own lease); the runtime, not holding, reads the live facts and closes.
-  { id: 'row15-beside-own-lease-q-photo', world: at({ shown: 'q1', ownLease: true, settledLinked: P }), live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-other-project' }, status: 'undefined', intended: 'keep' },
+  // One hold, the controller's: a hub's remembered project no longer closes a set while Ask's own work holds the editor.
+  { id: 'row15-hub-remembered-q', world: { ...ROW15, remembered: Q }, live: HUB_SET, expect: { action: 'keep', reason: 'own-work' }, status: 'ok',
+    fixed: { by: 'W6', before: { action: 'close', reason: 'other-project-page' } } },
+  { id: 'row15-beside-remembered-q', world: { ...ROW15, remembered: Q }, live: BESIDE_SET, expect: { action: 'keep', reason: 'own-work' }, status: 'ok',
+    fixed: { by: 'W6', before: { action: 'close', reason: 'other-project-page' } } },
+  // A photo of another project shown during Ask's own work is the person's move: the set closes, so its engine sends
+  // do not go on to the first project's photos unseen. (The design intended keep; the engine-send limit wins.)
+  { id: 'row15-beside-own-lease-q-photo', world: at({ shown: 'q1', ownLease: true, settledLinked: P }), live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-other-project' }, status: 'ok' },
+  { id: 'row15-beside-store-hold-q-photo', world: at({ shown: 'q1', storeHold: true, settledLinked: P }), live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-other-project' }, status: 'ok',
+    fixed: { by: 'W6', before: { action: 'keep', reason: 'own-work' } } },
+  // A photo of no project during the hold may be the work's own photo before its link is written: the set stays.
+  { id: 'row15-beside-own-lease-unlinked', world: at({ shown: 'u1', ownLease: true, settledLinked: P }), live: BESIDE_SET, expect: { action: 'keep', reason: 'own-work' }, status: 'ok',
+    fixed: { by: 'W6', before: { action: 'close', reason: 'nothing-names-project' } } },
+  // The review's busy tiles are not a hold: the controller's place rule applies.
+  { id: 'row15-beside-view-busy-q-photo', world: at({ shown: 'q1', viewBusy: true }), live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-other-project' }, status: 'ok' },
 
   // Not in the design's table: a tabs request ("all open photos") while Ask is seated on a project.
   { id: 'extra-tabs-under-a-seat', world: ROW3, start: { request: { via: 'typed', scope: 'tabs' }, binding: { kind: 'tabs', seatedProjectId: P } }, expect: { action: 'keep', reason: 'tabs' }, status: 'ok',
@@ -579,7 +591,12 @@ describe('the state table, under the as-shipped rules', () => {
     if (MOVED.has(regionOf(row.world, binding))) {
       // The place rule says the same for the row; a fixed row changed what the set did.
       expect(placeRule(row.world, binding)).toBe(row.expect.action);
-      if (row.fixed) expect(row.fixed.before).not.toEqual(row.expect);
+      if (row.fixed) {
+        expect(row.fixed.before).not.toEqual(row.expect);
+        // What the set did before is what the old watchers did.
+        const oracle = oracleWorldOf(row.world, binding);
+        expect(oracleControllerRetires(oracle) || oracleRuntimeRetires(oracle)).toBe(row.fixed.before.action === 'close');
+      }
     } else {
       // The oracle says the same for the row.
       const oracle = oracleWorldOf(row.world, binding);
