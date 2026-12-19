@@ -244,9 +244,7 @@ describe('User manual and command docs parity', () => {
     expect(runOptionsSection).toContain('--keep-captions');
   });
 
-  // Real product defect discovered during the docs audit (fixed in the next commit).
-
-  it.fails('defect: src/lib/shell/shortcutHelp.ts omits Alt+click temporary Eyedropper and Cmd/Ctrl+click pixel thumbnail alpha selection', () => {
+  it('documents Alt+click temporary Eyedropper and Cmd/Ctrl+click pixel thumbnail alpha selection in shortcutHelp.ts', () => {
     const canvasSection = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Canvas and Pointer');
     const selectSection = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Select');
     const hasAltEyedropper = canvasSection?.rows.some((row) =>
