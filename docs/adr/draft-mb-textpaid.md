@@ -20,8 +20,12 @@ next step is one paid regional `remove` edit (`dispatchProductCoverEdit` in `lay
 - the leftover entry: the local draft (the layer's removal alone, without later layers' writes) leaves the lettering
   visible by measure: more than 2% of the layer's own stroke core (the overlay strokes joined to its grounded
   lettering, with ink-coloured pixels that continue them, so a product mark of the same colour between or beside the
-  letters does not count) still shows (`measureLetteringLeft`; a caption redrawn in another colour counts as shown when
-  more than 40% of the stroke pixels still stand out from the surface). A flagged pass-1 removal witness counts only when no strokes can be measured. At least half
+  letters does not count; off the lettering's rows a stroke the grounding left out joins only within half a stroke of
+  it, so a door gap or seam of the ink's colour crossing the caption is not lettering above or below it, and letter
+  pixels such a line runs straight through are not read) still shows (`measureLetteringLeft`; a caption redrawn in
+  another colour counts as shown when more than 40% of the stroke pixels still stand out from the surface, and so does
+  each letter or touching word more than 40% of whose pixels stand out and whose outline the answer draws across more
+  than 60% of its edge, so one word redrawn in grey counts). A flagged pass-1 removal witness counts only when no strokes can be measured. At least half
   of the grounded lettering lies on the product, no pass-1 paid route took the layer, no checked local alternative
   removes it, and main's clean-plate pass did not area-cap, veto or decline the layer (a "no paid call needed" stands). It runs before
   the critic and the planner's repair turns: live, a large caption came back "0 of 2 done" with nothing spent, because
@@ -55,7 +59,9 @@ lettering the device removes cleanly never reaches either entry.
   (`boxAnswerWriteArea`: no photo pixel within one pixel is within 8 levels; a one-pixel opening drops thin redraws of
   edges; grown by a 3-pixel feather), and only over the lettering's own strokes and their drop shadow, grown by the
   same feather (`PaidRemovalZone.letterArea`). Elsewhere the photo's own pixels stay, so the box never shows a seam, a
-  redrawn product edge or product detail the answer changed away from the letters. Live (2026-12-19) a clean answer was
+  redrawn product edge or product detail the answer changed away from the letters. Inside that area the answer fades
+  evenly to the photo over the feather at the area's edge (`boxAnswerWriteWeight`; the letters themselves are written
+  whole), and no answer pixel lands outside it. Live (2026-12-19) a clean answer was
   refused as "detail lost" because a product edge it redrew two pixels off outside the letters was written.
 - The drop shadow is read from the photo only (`letteringDropShadow`): one offset that darkens the surface next to most
   letters by at least 8 levels, within a reach set by the stroke depth, each pixel darker than the surface but no more
@@ -67,11 +73,16 @@ lettering the device removes cleanly never reaches either entry.
   near the ink rather than the surface, so a pale ghost fails); the photo's strong edges outside the lettering kept, per
   tile, a tile with too few strong edges judged with its neighbours (a logo or number partly in the box), an edge
   counted lost only when the answer erased it (below the strong-edge level), not when resampling softened it, and the
-  letters' drop shadow as the photo shows it not counted as product detail; and the removal witness on everything the
-  answer changed in the box (`boxAnswerChangedArea`), so an answer that repaints product beside the letters still fails
-  it though that change is never written.
+  letters' drop shadow as the photo shows it not counted as product detail; the tone step at the write area's edge
+  (`boxAnswerRimStep`: per 24-pixel tile of the 2-pixel rim outside the area, the median of the answer less the photo)
+  at most 40 levels, so a tint or halo the answer carried past the letters does not leave a letter-shaped edge (clean
+  real answers read 9-29); and the removal witness on everything the answer changed in the box
+  (`boxAnswerChangedArea`), so an answer that repaints product beside the letters still fails it though that change is
+  never written.
 - A planner's wording "text overlaid (overlayed, superimposed, stamped) on the unit" reads as lettering
-  (`removalTargetHead`): live, that wording kept the run off this route. A rejected result is dropped
+  (`removalTargetHead`): live, that wording kept the run off this route. These participles, like main's "printed" and
+  "written", end the noun phrase only before a place word ("on", "over", "across"...): before the noun they are
+  adjectives, so "the red stamped logo" is a logo and "the big overlaid text" is text. A rejected result is dropped
   like any rejected paid draft; the strokes retry does not run after it, and the repair ladder decides as it does when
   that retry is spent.
 - An edit that is dispatched but whose request never goes out (a sibling layer's refusal, a lost target, no allowance
