@@ -150,9 +150,10 @@ describe('a Color channel field can show a three-digit value', () => {
   });
 
   it('leaves more inner width than "244" needs once the spinner and the 32px label are gone', () => {
-    // The field is `type="text"` on a `px-2` bordered box: no spinner, the same border and padding.
+    // The field is `type="text"` on a `px-2` filled well: no spinner, the same padding. The well has no border, so
+    // the real content box is 2px wider than this model, which still subtracts one: the bound below stays a floor.
     expect(COLOR_CHANNEL_FIELD).toContain('type="text"');
-    expect(COLOR_CHANNEL_FIELD).toMatch(/numeric h-7 min-w-0 w-full rounded border bg-input px-2 /);
+    expect(COLOR_CHANNEL_FIELD).toMatch(/numeric h-7 min-w-0 w-full rounded bg-control-fill px-2 /);
     expect(colorChannelLabelFloorPx()).toBe(labelFloorPx());
     const essentials = innerWidth(colorCellWidth('essentials'), colorChannelLabelFloorPx(), colorChannelLabelGapPx(), 0);
     const pro = innerWidth(colorCellWidth('pro'), colorChannelLabelFloorPx(), colorChannelLabelGapPx(), 0);
