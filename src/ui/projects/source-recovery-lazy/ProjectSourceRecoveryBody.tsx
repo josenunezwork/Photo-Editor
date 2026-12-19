@@ -8,11 +8,11 @@ import type { SourceRecoveryController } from './sourceRecoveryCoordinator';
 
 export { createSourceRecoveryController } from './sourceRecoveryCoordinator';
 /** Quiet secondary action: no border, text only until hovered. */
-const RECOVERY_QUIET_BUTTON_CLASS = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-3 text-[12px] font-medium text-secondary hover:bg-button-fill hover:text-primary';
+const RECOVERY_QUIET_BUTTON_CLASS = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 /** Quiet secondary action: a soft fill, no border. */
-const RECOVERY_SECONDARY_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center gap-1.5 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
+const RECOVERY_SECONDARY_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center gap-1.5 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
 /** The one filled action of the body: a plain row, since the Dialog's own pinned footer is the one tinted band. */
-const RECOVERY_PRIMARY_BUTTON_CLASS = DIALOG_SUBMIT_BUTTON_CLASS + ' aria-disabled:opacity-40';
+const RECOVERY_PRIMARY_BUTTON_CLASS = DIALOG_SUBMIT_BUTTON_CLASS;
 const buttonClass = RECOVERY_QUIET_BUTTON_CLASS;
 const PAGE_SIZE = 64;
 
@@ -33,8 +33,8 @@ export function ProjectSourceRecoveryBody({ controller }: { controller: SourceRe
     {view.rows.length > 0 ? <p className="text-[12px] text-primary" role="status">{view.message}</p>
       : <div className="rounded-floating bg-control-fill" role="status"><DialogEmptyState icon={FolderCheck} message={view.message} /></div>}
     {view.rows.length > 0 ? <p className={DIALOG_SECTION_LABEL_CLASS}>{COPY.sourcesLabel}</p> : null}
-    <ul className="max-h-72 space-y-1.5 overflow-auto">
-      {view.rows.slice(start, start + PAGE_SIZE).map(row => <li key={row.target.id} className="rounded-floating bg-control-fill px-3 py-2 text-[12px] text-primary">
+    <ul className="max-h-72 space-y-2 overflow-auto">
+      {view.rows.slice(start, start + PAGE_SIZE).map(row => <li key={row.target.id} className="rounded-floating bg-control-fill p-3 text-[12px] text-primary">
         <div className="flex items-start gap-2">
           {row.status === 'ready' ? <Checkbox checked={row.selected} label=""
             aria-label={COPY.choose(row.target.title)} onChange={() => controller.toggle(view, row.target.id)} /> : null}
@@ -53,9 +53,9 @@ export function ProjectSourceRecoveryBody({ controller }: { controller: SourceRe
       <span className="text-[12px] text-secondary">{COPY.page(start + 1, Math.min(start + PAGE_SIZE, view.rows.length), view.rows.length)}</span>
       <button className={buttonClass} disabled={shownPage === lastPage} onClick={() => setPage(shownPage + 1)} type="button">{COPY.next}</button>
     </div> : null}
-    <div className="flex items-center justify-between gap-2 pt-1" data-testid="source-recovery-footer">
+    <div className="flex items-center justify-between gap-2 pt-2" data-testid="source-recovery-footer">
       <span className="self-center text-[12px] text-secondary">{view.phase === 'review' ? COPY.selected(selected) : null}</span>
-      <button className={view.phase === 'running' ? DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:opacity-40' : RECOVERY_PRIMARY_BUTTON_CLASS}
+      <button className={view.phase === 'running' ? DIALOG_CANCEL_BUTTON_CLASS : RECOVERY_PRIMARY_BUTTON_CLASS}
         aria-disabled={view.phase === 'review' ? !selected : view.phase === 'running' && view.stopping}
         onClick={() => {
           if (view.phase === 'review') { if (selected) void controller.run(view); }
