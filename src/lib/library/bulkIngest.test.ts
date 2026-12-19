@@ -10,9 +10,9 @@ import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_THUMBNAIL_BYTES } f
 // handle-vs-snapshot strategy, sequencing, and summary counts — is exercised in a
 // DOM-less node env with no real canvas or IndexedDB.
 vi.mock('@/lib/image/open', () => ({ openImageFile: vi.fn() }));
-vi.mock('@/lib/project/photoshop', () => ({ parsePhotoshopBuffer: vi.fn() }));
+vi.mock('@/lib/project/photoshop', () => ({ parsePhotoshopFile: vi.fn(), readPhotoshopHandleSummary: vi.fn() }));
 vi.mock('@/lib/project/gimpshop', () => ({ parseGimpshopProject: vi.fn() }));
-vi.mock('@/lib/project/openRaster', () => ({ parseOpenRasterArchive: vi.fn() }));
+vi.mock('@/lib/project/openRaster', () => ({ parseOpenRasterFile: vi.fn() }));
 vi.mock('./syncArchive', () => ({ decodePngToPixels: vi.fn(), decodeInterchangePngToPixels: vi.fn() }));
 vi.mock('./projectDocuments', () => ({
   saveProjectDocumentSnapshotAtIdV1: vi.fn(),
@@ -21,9 +21,9 @@ vi.mock('./projectDocuments', () => ({
 }));
 
 import { openImageFile } from '@/lib/image/open';
-import { parsePhotoshopBuffer } from '@/lib/project/photoshop';
+import { parsePhotoshopFile, readPhotoshopHandleSummary } from '@/lib/project/photoshop';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
-import { parseOpenRasterArchive } from '@/lib/project/openRaster';
+import { parseOpenRasterFile } from '@/lib/project/openRaster';
 
 import { decodePngToPixels } from './syncArchive';
 import {
@@ -45,9 +45,10 @@ import {
 } from './bulkIngest';
 
 const openImageFileMock = vi.mocked(openImageFile);
-const parsePhotoshopBufferMock = vi.mocked(parsePhotoshopBuffer);
+const parsePhotoshopFileMock = vi.mocked(parsePhotoshopFile);
+const readPhotoshopHandleSummaryMock = vi.mocked(readPhotoshopHandleSummary);
 const parseGimpshopProjectMock = vi.mocked(parseGimpshopProject);
-const parseOpenRasterArchiveMock = vi.mocked(parseOpenRasterArchive);
+const parseOpenRasterFileMock = vi.mocked(parseOpenRasterFile);
 const decodePngToPixelsMock = vi.mocked(decodePngToPixels);
 const saveSnapshotMock = vi.mocked(saveProjectDocumentSnapshotAtIdV1);
 const discardSnapshotMock = vi.mocked(discardFreshProjectDocumentSnapshotV1);
@@ -109,9 +110,9 @@ describe('ingestFilesToProject dispatch', () => {
       if ((file as File).name === 'denied.png') return Promise.reject(new DOMException('denied', 'NotAllowedError'));
       return Promise.reject(new Error('TypeError: bad offset 0x42'));
     });
-    parsePhotoshopBufferMock.mockImplementation(() => {
-      throw Object.assign(new Error('chunk failed'), { name: 'PhotoshopSupportUnavailableError' });
-    });
+    readPhotoshopHandleSummaryMock.mockRejectedValue(
+      Object.assign(new Error('chunk failed'), { name: 'PhotoshopSupportUnavailableError' }),
+    );
 
     const { deps } = captureRefs();
     const summary = await ingestFilesToProject([
@@ -157,13 +158,14 @@ describe('ingestFilesToProject dispatch', () => {
 
   it('routes each extension to its matching parser', async () => {
     openImageFileMock.mockResolvedValue({ width: 100, height: 80, originalWidth: 100, originalHeight: 80 } as never);
-    parsePhotoshopBufferMock.mockReturnValue({
-      header: { width: 10, height: 10 },
-      document: { layers: [] },
-      compositeAsset: null,
-    } as never);
+    readPhotoshopHandleSummaryMock.mockResolvedValue({
+      width: 10,
+      height: 10,
+      layerCount: 0,
+      composite: null,
+    });
     parseGimpshopProjectMock.mockResolvedValue({ document: { width: 10, height: 10, layers: [] }, files: {}, compositeAsset: null } as never);
-    parseOpenRasterArchiveMock.mockReturnValue({ document: { width: 10, height: 10, layers: [] }, files: {} } as never);
+    parseOpenRasterFileMock.mockResolvedValue({ document: { width: 10, height: 10, layers: [] }, files: {} } as never);
 
     const { deps } = captureRefs();
     const sources: IngestSource[] = [
@@ -177,9 +179,40 @@ describe('ingestFilesToProject dispatch', () => {
 
     expect(summary.added).toBe(4);
     expect(openImageFileMock).toHaveBeenCalledTimes(1);
-    expect(parsePhotoshopBufferMock).toHaveBeenCalledTimes(1);
+    expect(readPhotoshopHandleSummaryMock).toHaveBeenCalledTimes(1);
     expect(parseGimpshopProjectMock).toHaveBeenCalledTimes(1);
-    expect(parseOpenRasterArchiveMock).toHaveBeenCalledTimes(1);
+    expect(parseOpenRasterFileMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects oversized PSD, PSB, and ORA files before allocating RAM and reports the 512 MB limit', async () => {
+    const oversized = (name: string) => {
+      const arrayBuffer = vi.fn(() => { throw new Error('arrayBuffer must not run on oversized files'); });
+      const file = { arrayBuffer, name, size: 600 * 1024 * 1024, type: '' } as unknown as File;
+      return { arrayBuffer, file };
+    };
+    const psd = oversized('giant.psd');
+    const psb = oversized('giant.psb');
+    const ora = oversized('giant.ora');
+
+    const { deps } = captureRefs();
+    const summary = await ingestFilesToProject([
+      { file: psd.file, handle: fakeHandle },
+      { file: psb.file },
+      { file: ora.file, handle: fakeHandle },
+    ], 'p1', { ...deps, readConcurrency: 1 });
+
+    expect(summary.added).toBe(0);
+    expect(summary.skipped).toEqual([
+      { name: 'giant.psd', reason: INGEST_SKIP_REASONS.exceedsImportLimit },
+      { name: 'giant.psb', reason: INGEST_SKIP_REASONS.exceedsImportLimit },
+      { name: 'giant.ora', reason: INGEST_SKIP_REASONS.exceedsImportLimit },
+    ]);
+    expect(psd.arrayBuffer).not.toHaveBeenCalled();
+    expect(psb.arrayBuffer).not.toHaveBeenCalled();
+    expect(ora.arrayBuffer).not.toHaveBeenCalled();
+    expect(readPhotoshopHandleSummaryMock).not.toHaveBeenCalled();
+    expect(parsePhotoshopFileMock).not.toHaveBeenCalled();
+    expect(parseOpenRasterFileMock).not.toHaveBeenCalled();
   });
 });
 
@@ -224,11 +257,12 @@ describe('handle vs snapshot strategy', () => {
   });
 
   it('retains a smaller bounded thumbnail when the initial project preview is detailed', async () => {
-    parsePhotoshopBufferMock.mockReturnValue({
-      header: { width: 192, height: 128 },
-      document: { layers: [] },
-      compositeAsset: pixels(192, 128, 22),
-    } as never);
+    readPhotoshopHandleSummaryMock.mockResolvedValue({
+      width: 192,
+      height: 128,
+      layerCount: 0,
+      composite: pixels(192, 128, 22),
+    });
     const createdWidths: number[] = [];
     vi.stubGlobal('ImageData', class {
       data: Uint8ClampedArray;
@@ -269,7 +303,7 @@ describe('handle vs snapshot strategy', () => {
   it('persists a snapshot with real per-layer pixels when no handle exists', async () => {
     const composite = pixels(8, 6, 9);
     const layerAsset = { width: 8, height: 6, data: new Uint8Array(8 * 6 * 4).fill(3) };
-    parsePhotoshopBufferMock.mockReturnValue({
+    parsePhotoshopFileMock.mockResolvedValue({
       header: { width: 8, height: 6 },
       document: { width: 8, height: 6, name: 'shot', revision: 7, layers: [{ id: 'layer-1' }] },
       compositeAsset: composite,
@@ -300,7 +334,7 @@ describe('handle vs snapshot strategy', () => {
   });
 
   it('hands each written photo\'s snapshot receipt to the caller, who can discard it if the photos are never kept', async () => {
-    parsePhotoshopBufferMock.mockReturnValue({
+    parsePhotoshopFileMock.mockResolvedValue({
       header: { width: 8, height: 6 },
       document: { width: 8, height: 6, name: 'shot', revision: 1, layers: [] },
       compositeAsset: pixels(8, 6, 1),
@@ -388,7 +422,7 @@ describe('sequencing and summary', () => {
   });
 
   it('stops the import at a snapshot capacity error, with the writer\'s own space sentence', async () => {
-    parsePhotoshopBufferMock.mockReturnValue({
+    parsePhotoshopFileMock.mockResolvedValue({
       header: { width: 8, height: 6 },
       document: { width: 8, height: 6, name: 'shot', revision: 1, layers: [] },
       compositeAsset: pixels(8, 6),
@@ -408,7 +442,7 @@ describe('sequencing and summary', () => {
   });
 
   it('still skips, and continues past, a snapshot that is too large on its own', async () => {
-    parsePhotoshopBufferMock.mockReturnValue({
+    parsePhotoshopFileMock.mockResolvedValue({
       header: { width: 8, height: 6 },
       document: { width: 8, height: 6, name: 'shot', revision: 1, layers: [] },
       compositeAsset: pixels(8, 6),
@@ -745,7 +779,7 @@ describe('batched writes and full storage', () => {
 
 describe('photos already read when storage runs out', () => {
   function psd(): void {
-    parsePhotoshopBufferMock.mockReturnValue({
+    parsePhotoshopFileMock.mockResolvedValue({
       header: { width: 8, height: 6 },
       document: { width: 8, height: 6, name: 'shot', revision: 1, layers: [] },
       compositeAsset: pixels(8, 6),

@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
+import { createAdjustmentLayer } from '@/model/Layer';
+import { createFullSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { QUICK_EXPORT_PRESETS, saveLastExportPreset } from '@/lib/export/quickPresets';
 import type { CanvasActions, InteractiveExportRequest } from '@/ui/canvas/CanvasActionsContext';
@@ -108,5 +110,46 @@ describe('Quick Export', () => {
     await running;
     expect(exporter.mock.calls[0]![0].signal?.aborted).toBe(true);
     expect(actions.showToast).toHaveBeenLastCalledWith(QUICK_EXPORT_COPY.canceled, 'error');
+  });
+  it('opens settings instead of erroring when remembered scope is selection and no selection exists', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(40, 30, 'Photo'));
+    saveLastExportPreset({ ...QUICK_EXPORT_PRESETS[2]!, scope: 'selection' });
+    const actions = actionsFor(), open = vi.fn();
+    await runQuickExport(actions, open);
+    expect(open).toHaveBeenCalledOnce();
+    expect(actions.exportCompositeWithMetadata).not.toHaveBeenCalled();
+    expect(actions.showToast).not.toHaveBeenCalled();
+  });
+  it('exports normally when remembered scope is selection and a selection exists', async () => {
+    const doc = createBlankDocument(40, 30, 'Photo');
+    doc.selection = createFullSelection(40, 30);
+    useEditorStore.getState().setDocument(doc);
+    saveLastExportPreset({ ...QUICK_EXPORT_PRESETS[2]!, scope: 'selection' });
+    const actions = actionsFor(), open = vi.fn();
+    await runQuickExport(actions, open);
+    expect(open).not.toHaveBeenCalled();
+    expect(actions.exportCompositeWithMetadata).toHaveBeenCalledWith(expect.objectContaining({ scope: 'selection' }));
+  });
+  it('opens settings instead of erroring when remembered scope is active-layer and active layer is missing or an adjustment', async () => {
+    const missingLayerDoc = createBlankDocument(40, 30, 'Photo');
+    missingLayerDoc.layers = [];
+    missingLayerDoc.activeLayerId = null;
+    useEditorStore.getState().setDocument(missingLayerDoc);
+    saveLastExportPreset({ ...QUICK_EXPORT_PRESETS[2]!, scope: 'active-layer' });
+    const actions = actionsFor(), open = vi.fn();
+    await runQuickExport(actions, open);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(actions.exportCompositeWithMetadata).not.toHaveBeenCalled();
+    expect(actions.showToast).not.toHaveBeenCalled();
+
+    const adjustment = createAdjustmentLayer({ name: 'Levels', width: 40, height: 30, effects: [] });
+    const adjustmentDoc = createBlankDocument(40, 30, 'Photo');
+    adjustmentDoc.layers = [...adjustmentDoc.layers, adjustment];
+    adjustmentDoc.activeLayerId = adjustment.id;
+    useEditorStore.getState().setDocument(adjustmentDoc);
+    await runQuickExport(actions, open);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(actions.exportCompositeWithMetadata).not.toHaveBeenCalled();
+    expect(actions.showToast).not.toHaveBeenCalled();
   });
 });
