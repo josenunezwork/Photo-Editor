@@ -136,6 +136,8 @@ export function evaluateMarkPixelWitness(mask: Uint8Array, product: Uint8Array, 
 export async function evaluatePaidEligibleMarks(input: PaidMarkEligibilityInput) {
   const { program, atlas, workingSource, sceneModel, signal } = input;
   const eligibleLayerIds = new Set<string>();
+  /** Layers whose every find leaf is lettering by the pixel witness but covers too much of the product to be eligible. */
+  const letteringOverProductLayerIds = new Set<string>();
   const reports = new Map<string, PaidMarkEligibilityReport>();
   const total = workingSource.width * workingSource.height;
   const productPart = sceneModel?.getPart('product');
@@ -168,6 +170,10 @@ export async function evaluatePaidEligibleMarks(input: PaidMarkEligibilityInput)
     if (!product || product.length !== total) { record('missing-product'); continue; }
     const masks: Uint8Array[] = [];
     let reason: PaidMarkEligibilityReason | null = null;
+    // A find leaf that passes every pixel-witness check but product coverage (the last check) is lettering grounded on
+    // the product. It stays ineligible here; the remaining leaves are still checked so the layer can be reported in
+    // `letteringOverProductLayerIds`, and the report keeps the first failing reason, as before.
+    let overProduct = false;
     for (const leaf of leaves) {
       const mask = atlas.getMask(leaf, 'working');
       if (!atlas.isReliable(leaf) || !mask || mask.length !== total || !mask.some(value => value >= 128)) { reason = 'missing-mask'; break; }
@@ -189,20 +195,31 @@ export async function evaluatePaidEligibleMarks(input: PaidMarkEligibilityInput)
         const colour = nounColour ?? inferRequestedTextBadgeColour([...intents, goal], text);
         if (!colour || nounColour && goalColour && nounColour !== goalColour) { reason = 'no-requested-colour'; break; }
         const result = evaluateMarkPixelWitness(mask, product, workingSource, colour);
-        witnesses[leaf.part] = result.metrics;
+        if (!overProduct) witnesses[leaf.part] = result.metrics;
+        if (result.reason === 'product-coverage') {
+          overProduct = true;
+          masks.push(mask);
+          continue;
+        }
         reason = result.reason;
         if (reason) break;
       }
-      confirmedLeaves++;
+      if (!overProduct) confirmedLeaves++;
       masks.push(mask);
     }
-    if (reason) { record(reason); continue; }
+    if (reason) { record(overProduct ? 'product-coverage' : reason); continue; }
+    if (overProduct) {
+      record('product-coverage');
+      if (input.clearsPeople && await input.clearsPeople(masks, signal)) letteringOverProductLayerIds.add(id);
+      signal.throwIfAborted();
+      continue;
+    }
     if (!input.clearsPeople || !await input.clearsPeople(masks, signal)) { record('people-unconfirmed'); continue; }
     signal.throwIfAborted();
     eligibleLayerIds.add(id);
     record('eligible');
   }
-  return { eligibleLayerIds, reports };
+  return { eligibleLayerIds, reports, letteringOverProductLayerIds };
 }
 
 export async function findPaidEligibleConfirmedLayerIds(input: PaidMarkEligibilityInput): Promise<ReadonlySet<string>> {

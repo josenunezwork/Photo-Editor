@@ -125,6 +125,24 @@ it('executes the product coverage cap with complete chroma and a narrow collar',
   expect((await reason(f.input)).reason).toBe('product-coverage');
 });
 
+it('reports lettering over the product (only coverage failed) apart from eligibility, and never for another failure', async () => {
+  const f = fixture();
+  f.masks.product = f.rect(28, 20, 40, 20);
+  f.masks.mark = f.rect(31, 29, 34, 12);
+  const over = await evaluatePaidEligibleMarks(f.input);
+  expect(over.reports.get('remove')).toEqual(expect.objectContaining({ reason: 'product-coverage', confirmedLeaves: 0 }));
+  expect([...over.eligibleLayerIds]).toEqual([]);
+  expect([...over.letteringOverProductLayerIds]).toEqual(['remove']);
+  // The people probe still holds it back.
+  f.clearsPeople.mockResolvedValueOnce(false);
+  expect([...(await evaluatePaidEligibleMarks(f.input)).letteringOverProductLayerIds]).toEqual([]);
+  // A mark that fails another check first is not lettering over the product.
+  const painted = fixture();
+  painted.masks.product = painted.rect(28, 22, 40, 30);
+  for (let i = 0; i < painted.masks.product.length; i++) if (painted.masks.product[i] && !painted.masks.mark![i]) painted.source.data.set([155, 72, 72, 255], i * 4);
+  expect([...(await evaluatePaidEligibleMarks(painted.input)).letteringOverProductLayerIds]).toEqual([]);
+});
+
 it.each(['corner', 'overlap', 'detached'] as const)('checks the provenance and product bounds of a %s pick', async kind => {
   const f = fixture();
   const data = f.source.data.slice();
