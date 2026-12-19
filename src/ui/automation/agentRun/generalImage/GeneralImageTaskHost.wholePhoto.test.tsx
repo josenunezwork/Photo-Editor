@@ -280,9 +280,8 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
 
     const ask = (file: string) => readFileSync(join(REPO_ROOT, 'src/ui/automation/agentRun/creative/partner', file), 'utf8');
     const askReview = ask('AskSetReviewSurface.tsx');
-    expect(askReview).toMatch(/onClick=\{\(\) => onAuthorizeEngineWholePhoto\(wholePhotoQuestion\)\}/);
-    expect(askReview).toContain('question => onAuthorizeEngineWholePhoto(tile.id, question)');
-    expect([...askReview.matchAll(/\bonAuthorizeEngineWholePhoto\(/g)]).toHaveLength(2);
+    expect(askReview).toMatch(/onClick=\{\(\) => onAuthorizeEngineWholePhoto\(tile\.id, wholePhotoQuestion\)\}/);
+    expect([...askReview.matchAll(/\bonAuthorizeEngineWholePhoto\(/g)]).toHaveLength(1);
     const askRuntime = ask('AskSetRuntime.tsx');
     expect(askRuntime).toMatch(/onAuthorizeEngineWholePhoto=\{\(id, question\) => \{ void controller\.authorizeEngineWholePhoto\(id, question\); \}\}/);
     expect([...askRuntime.matchAll(/\bauthorizeEngineWholePhoto\(/g)]).toHaveLength(1);
