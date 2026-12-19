@@ -339,6 +339,9 @@ export const cloneSourceRefusalCopy = toolOptionsBarCopy.cloneSourceRefusal;
 /** The Color Picker in Layer mode with no pixel layer selected. */
 export const PICKER_NO_PIXEL_LAYER = 'Select a pixel layer to sample';
 
+/** Magic Wand in Layer mode when the active layer has no raster pixels. */
+export const WAND_NO_PIXEL_LAYER_HINT = 'Select a pixel layer, or switch Sample to All layers.';
+
 /** The layer a Layer-mode pick reads: the active pixel layer, locked or not. */
 export function pickerSampleLayer(document: EditorDocument | null): Layer | null {
   const layer = activeLayerOf(document);
@@ -4269,7 +4272,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       sourcePixels: ExportPixelBuffer,
       sample: ReturnType<typeof wandSamplePoint>,
       currentDocument: EditorDocument,
-      layer: Layer,
+      layer: Layer | null,
       wandOptions: WandSelectOptions,
       featherRadius: number,
     ): Selection | null => {
@@ -4283,7 +4286,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const rawSelection = wandSelectionMathIfLoaded()!.computeWandSelection(sourcePixels, sample.x, sample.y, wandOptions);
-      const mapped = sample.source === 'document'
+      const mapped = sample.source === 'document' || !layer
         ? rawSelection
         : sourceSelectionToDocumentOwned(
             rawSelection,
@@ -4309,16 +4312,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const { computeReducedWandPreview } = await loadWandSelectionMath();
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
-      const layer = activeRasterLayer(currentDocument);
+      const layer = toolOptions.wandSampleMerged ? null : pickerSampleLayer(currentDocument);
 
-      if (!compositor || !currentDocument || !layer) {
+      if (!compositor || !currentDocument || (!toolOptions.wandSampleMerged && !layer)) {
         return null;
       }
 
       const sample = wandSamplePoint(
         toolOptions.wandSampleMerged,
         docPoint,
-        documentToSourcePoint(layer, docPoint),
+        layer ? documentToSourcePoint(layer, docPoint) : docPoint,
       );
       const wandOptions: WandSelectOptions = {
         antialias: toolOptions.wandAntialias,
@@ -4331,7 +4334,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const docPixels = currentDocument.width * currentDocument.height;
 
       if (docPixels <= WAND_WORKER_PIXEL_THRESHOLD) {
-        const source = sample.source === 'document'
+        const source = sample.source === 'document' || !layer
           ? sourceCache.readCompositeSync(compositor, currentDocument)
           : sourceCache.readLayerSync(compositor, layer);
         if (!source) {
@@ -4348,7 +4351,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return selection ? { exact: true, selection, sourceKey: source.sourceKey } : null;
       }
 
-      const layerSpec = sample.source === 'document'
+      const layerSpec = sample.source === 'document' || !layer
         ? null
         : {
             layer: snapshotRasterLayerGeometry(layer),
@@ -4356,12 +4359,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             documentHeight: currentDocument.height,
           };
 
-      const cachedSource = sample.source === 'document'
+      const cachedSource = sample.source === 'document' || !layer
         ? sourceCache.getCachedComposite(compositor, currentDocument)
         : sourceCache.getCachedLayer(compositor, layer);
 
       if (!cachedSource) {
-        const warmRead = sample.source === 'document'
+        const warmRead = sample.source === 'document' || !layer
           ? sourceCache.readCompositeAsync(compositor, currentDocument)
           : sourceCache.readLayerAsync(compositor, layer);
         return warmRead.then((warmed) => {
@@ -4393,7 +4396,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return preview ? { exact: false, selection: preview, sourceKey: cachedSource.sourceKey } : null;
     },
     [
-      activeRasterLayer,
       compositorRef,
       computeExactWandSelectionFromSource,
       getSelectionSourceCache,
@@ -4477,8 +4479,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const requestWandPreview = useCallback((point: LocalPoint) => {
     const currentDocument = useEditorStore.getState().document;
-    const layer = activeRasterLayer(currentDocument);
-    if (!currentDocument || !layer) {
+    const layer = toolOptions.wandSampleMerged ? null : pickerSampleLayer(currentDocument);
+    if (!currentDocument || (!toolOptions.wandSampleMerged && !layer)) {
       clearWandPreview();
       return;
     }
@@ -4486,7 +4488,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const sample = wandSamplePoint(
       toolOptions.wandSampleMerged,
       point,
-      documentToSourcePoint(layer, point),
+      layer ? documentToSourcePoint(layer, point) : point,
     );
     const request: CanvasWandPreviewRequest = {
       dedupePoint: { x: sample.x, y: sample.y },
@@ -4507,7 +4509,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
     wandPreviewSchedulerRef.current?.request(request);
-  }, [activeRasterLayer, clearWandPreview, setWandPreviewSelection, toolOptions.wandSampleMerged, wandPreviewKey]);
+  }, [clearWandPreview, setWandPreviewSelection, toolOptions.wandSampleMerged, wandPreviewKey]);
   requestWandPreviewRef.current = requestWandPreview;
 
   useEffect(() => {
@@ -4572,21 +4574,28 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const runWandSelect = useCallback(
     function select(docPoint: LocalPoint, modeOverride?: SelectionCombineMode) {
-      if (deferSelectionMath(() => select(docPoint, modeOverride))) return;
-      const { computeReducedWandPreview } = wandSelectionMathIfLoaded()!;
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
-      const layer = activeRasterLayer(currentDocument);
+      const layer = toolOptions.wandSampleMerged ? null : pickerSampleLayer(currentDocument);
 
-      if (!compositor || !currentDocument || !layer) {
+      if (!compositor || !currentDocument) {
         clearWandPreview();
         return;
       }
 
+      if (!toolOptions.wandSampleMerged && !layer) {
+        clearWandPreview();
+        showToast(WAND_NO_PIXEL_LAYER_HINT, 'info');
+        return;
+      }
+
+      if (deferSelectionMath(() => select(docPoint, modeOverride))) return;
+      const { computeReducedWandPreview } = wandSelectionMathIfLoaded()!;
+
       const sample = wandSamplePoint(
         toolOptions.wandSampleMerged,
         docPoint,
-        documentToSourcePoint(layer, docPoint),
+        layer ? documentToSourcePoint(layer, docPoint) : docPoint,
       );
       const sourceCache = getSelectionSourceCache();
       const mode = modeOverride ?? toolOptions.selectionMode;
@@ -4608,7 +4617,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         && cachedPreview.dedupePoint.x === sample.x
         && cachedPreview.dedupePoint.y === sample.y
       ) {
-        const witnessedSource = sample.source === 'document'
+        const witnessedSource = sample.source === 'document' || !layer
           ? sourceCache.getCachedComposite(compositor, currentDocument)
           : sourceCache.getCachedLayer(compositor, layer);
         if (witnessedSource && witnessedSource.sourceKey === cachedPreview.sourceKey) {
@@ -4624,7 +4633,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       const docPixels = currentDocument.width * currentDocument.height;
       if (docPixels <= WAND_WORKER_PIXEL_THRESHOLD || !resolveWandWorkerHost) {
-        const source = sample.source === 'document'
+        const source = sample.source === 'document' || !layer
           ? sourceCache.readCompositeSync(compositor, currentDocument)
           : sourceCache.readLayerSync(compositor, layer);
         if (!source) {
@@ -4677,7 +4686,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       };
       wandSelectCleanupRef.current = cleanupUi;
 
-      const layerSpec = sample.source === 'document'
+      const layerSpec = sample.source === 'document' || !layer
         ? null
         : {
             layer: snapshotRasterLayerGeometry(layer),
@@ -4687,7 +4696,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       void (async () => {
         try {
-          const source = sample.source === 'document'
+          const source = sample.source === 'document' || !layer
             ? await sourceCache.readCompositeAsync(compositor, currentDocument, controller.signal)
             : await sourceCache.readLayerAsync(compositor, layer, controller.signal);
 
@@ -4786,7 +4795,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           // Re-verify GPU residency immediately before publishing so an
           // uncommitted raster stroke started mid-worker cannot be paired with
           // a selection computed from pre-stroke texels.
-          const witnessStillCurrent = sample.source === 'document'
+          const witnessStillCurrent = sample.source === 'document' || !layer
             ? (typeof compositor.compositeReadbackWitnessMatches !== 'function'
                 || sourceCache.getCachedComposite(compositor, currentDocument)?.sourceKey === source.sourceKey)
             : (typeof compositor.layerResourceWitnessMatches !== 'function'
@@ -4811,7 +4820,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       })();
     },
     [
-      activeRasterLayer,
       beginWandBusyOverlay,
       cancelActiveWandSelect,
       clearWandPreview,
@@ -4822,6 +4830,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       deferSelectionMath,
       previewSelectionOverlay,
       resolveWandWorkerHost,
+      showToast,
       toolOptions.selectionMode,
       toolOptions.wandAntialias,
       toolOptions.wandContiguous,
@@ -4920,7 +4929,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return session;
     }
 
-    const layer = activeRasterLayer(currentDocument);
+    const layer = pickerSampleLayer(currentDocument);
     const pixels = layer ? sourceCache.readLayerSync(compositor, layer)?.pixels ?? null : null;
 
     if (!layer || !pixels) {
@@ -4941,7 +4950,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     };
     magneticSessionRef.current = session;
     return session;
-  }, [activeRasterLayer, compositorRef, getSelectionSourceCache, magneticPixelSourceKey, magneticSourceKey, toolOptions.magneticSampleMerged]);
+  }, [compositorRef, getSelectionSourceCache, magneticPixelSourceKey, magneticSourceKey, toolOptions.magneticSampleMerged]);
 
   /**
    * Synchronous least-cost boundary from `anchor` to `target`, both in document
