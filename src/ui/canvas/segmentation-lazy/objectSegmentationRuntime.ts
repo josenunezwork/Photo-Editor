@@ -54,32 +54,43 @@ async function intact(bytes: Uint8Array): Promise<boolean> {
 const PROGRESS_STEP = 1 << 20;
 
 /**
- * Reads the response body, reporting bytes received against the model's pinned size (the size the copy names). The
- * collected bytes are exactly what `arrayBuffer()` would return; the hash check after this decides whether they are
- * the model.
+ * Streams the response body into one fixed buffer of the model's pinned size, reporting bytes received and cancelling
+ * immediately if the server declares or streams more bytes than pinned. The hash check after this decides whether
+ * exact-length bytes are the model.
  */
 async function readModelBody(response: Response, onProgress?: (progress: ObjectModelDownload) => void): Promise<Uint8Array<ArrayBuffer>> {
   const total = SALIENT_OBJECT_MODEL.byteLength;
+  const contentLength = response.headers.get('content-length');
+  if (contentLength !== null && /^\s*\d+\s*$/.test(contentLength)) {
+    const declared = Number(contentLength);
+    if (!Number.isSafeInteger(declared) || declared > total) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new LocalObjectModelCorruptError();
+    }
+  }
   onProgress?.({ loaded: 0, total });
-  if (!response.body || !onProgress) {
+  if (!response.body) {
     const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > total) throw new LocalObjectModelCorruptError();
     onProgress?.({ loaded: bytes.byteLength, total });
     return bytes;
   }
-  const chunks: Uint8Array[] = [];
+  const bytes = new Uint8Array(total);
   const reader = response.body.getReader();
   let loaded = 0, reported = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value); loaded += value.byteLength;
-    if (loaded - reported >= PROGRESS_STEP || loaded >= total) { reported = loaded; onProgress({ loaded, total }); }
+    if (loaded + value.byteLength > total) {
+      await reader.cancel().catch(() => undefined);
+      throw new LocalObjectModelCorruptError();
+    }
+    bytes.set(value, loaded);
+    loaded += value.byteLength;
+    if (onProgress && (loaded - reported >= PROGRESS_STEP || loaded >= total)) { reported = loaded; onProgress({ loaded, total }); }
   }
-  if (loaded !== reported) onProgress({ loaded, total });
-  const bytes = new Uint8Array(loaded);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  return bytes;
+  if (onProgress && loaded !== reported) onProgress({ loaded, total });
+  return loaded === total ? bytes : bytes.slice(0, loaded);
 }
 
 async function openModelCache(caches_: Pick<CacheStorage, 'open'> | null | undefined): Promise<Cache | null> {

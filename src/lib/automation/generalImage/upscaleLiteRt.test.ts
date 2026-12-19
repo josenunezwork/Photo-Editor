@@ -4,7 +4,14 @@ import { resampleBilinear } from '@/lib/bilinearResample';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
 import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
-import { createLiteRtGeneralImageUpscaler, type LiteRtGeneralImageUpscalerOptions } from './upscaleLiteRt';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import {
+  EnhancedUpscaleModelCorruptError,
+  createLiteRtGeneralImageUpscaler,
+  loadPinnedUpscaleModelBytes,
+  type LiteRtGeneralImageUpscalerOptions,
+  type PinnedRemoteUpscaleModel,
+} from './upscaleLiteRt';
 import {
   UPSCALE_TILE_SIZE,
   renderGeneralImageUpscale,
@@ -318,5 +325,97 @@ describe('createLiteRtGeneralImageUpscaler', () => {
       }
     }
     expect({ maxDiff, mismatches }).toEqual({ maxDiff: 0, mismatches: 0 });
+  });
+});
+
+describe('loadPinnedUpscaleModelBytes bounded streaming', () => {
+  async function testSpec(bytes: Uint8Array): Promise<PinnedRemoteUpscaleModel> {
+    return {
+      id: 'test-upscale',
+      fileName: 'test.tflite',
+      url: 'https://models.example.invalid/test.tflite',
+      byteLength: bytes.byteLength,
+      sha256: await sha256Bytes(bytes),
+      licence: 'BSD-3-Clause',
+      tileSize: 160,
+      context: 16,
+      channels: 3,
+      scale: 4,
+    };
+  }
+
+  function makeFakeCaches() {
+    const store = new Map<string, Response>();
+    const cache = {
+      match: vi.fn(async (key: RequestInfo | URL) => store.get(String(key))?.clone()),
+      put: vi.fn(async (key: RequestInfo | URL, res: Response) => { store.set(String(key), res.clone()); }),
+      delete: vi.fn(async (key: RequestInfo | URL) => store.delete(String(key))),
+    };
+    return { caches: { open: vi.fn(async () => cache as unknown as Cache) }, cache, store };
+  }
+
+  it('rejects an oversized Content-Length header before pulling chunks or writing to Cache Storage', async () => {
+    const good = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    const spec = await testSpec(good);
+    const { caches, cache } = makeFakeCaches();
+    let pulls = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        controller.enqueue(new Uint8Array(4));
+      },
+      cancel() { cancelled = true; },
+    }, { highWaterMark: 0 });
+    const getReaderSpy = vi.spyOn(body, 'getReader');
+    const fakeFetch = vi.fn(async () => new Response(body, { headers: { 'content-length': String(spec.byteLength + 1) } }));
+
+    await expect(loadPinnedUpscaleModelBytes(spec, {
+      caches,
+      fetch: fakeFetch as unknown as typeof fetch,
+    })).rejects.toBeInstanceOf(EnhancedUpscaleModelCorruptError);
+    expect(pulls).toBe(0);
+    expect(getReaderSpy).not.toHaveBeenCalled();
+    expect(cancelled).toBe(true);
+    expect(cache.put).not.toHaveBeenCalled();
+  });
+
+  it('cancels an infinite or oversized stream on the first overflowing chunk and still caches valid streamed bytes', async () => {
+    const good = new Uint8Array([9, 8, 7, 6, 5, 4, 3, 2]);
+    const spec = await testSpec(good);
+    const { caches, cache } = makeFakeCaches();
+    let pulls = 0;
+    let cancelled = false;
+    const infinite = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        controller.enqueue(new Uint8Array(5));
+      },
+      cancel() { cancelled = true; },
+    });
+    const badFetch = vi.fn(async () => new Response(infinite));
+
+    await expect(loadPinnedUpscaleModelBytes(spec, {
+      caches,
+      fetch: badFetch as unknown as typeof fetch,
+    })).rejects.toBeInstanceOf(EnhancedUpscaleModelCorruptError);
+    expect(cancelled).toBe(true);
+    expect(pulls).toBeLessThanOrEqual(3);
+    expect(cache.put).not.toHaveBeenCalled();
+
+    const chunkedValid = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(good.subarray(0, 3));
+        controller.enqueue(good.subarray(3));
+        controller.close();
+      },
+    });
+    const goodFetch = vi.fn(async () => new Response(chunkedValid, { headers: { 'content-length': String(good.byteLength) } }));
+    const loaded = await loadPinnedUpscaleModelBytes(spec, {
+      caches,
+      fetch: goodFetch as unknown as typeof fetch,
+    });
+    expect(loaded).toEqual(good);
+    expect(cache.put).toHaveBeenCalledOnce();
   });
 });
