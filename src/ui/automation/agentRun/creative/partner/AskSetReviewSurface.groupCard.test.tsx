@@ -292,3 +292,10 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
   expect(container.querySelector('header [role="status"]')?.textContent).toBe('2 drafts · 0 in Keep All · 3 still with the image engine');
 });
+
+it('the group card sits in its own strip with the fill, rule and inset, in Ask\'s column as over the canvas (before: flush to the column\'s edge)', () => {
+  draw(view(), <div data-testid="group-card" />);
+  const strip = screen.getByTestId('group-card').parentElement!;
+  expect(strip.getAttribute('data-ask-set-group-strip')).toBe('true');
+  expect(strip.className.split(' ')).toEqual(expect.arrayContaining(['shrink-0', 'border-b', 'bg-panel-raised', 'px-3', 'py-2', 'empty:hidden']));
+});

@@ -4,9 +4,13 @@ import type { GroupEngineBoardView } from '@/lib/automation/project/groupEngine'
 /**
  * The slot between Ask's group run and the project page: Ask publishes where its group stands, the page reads it.
  * It lives with the project screens so the page never loads Ask's code to draw one line. It carries no way to
- * approve or send: `onOpenFirst` only opens a result that is already back.
+ * approve or send: `onOpenFirst` only opens a result that is already back, and `onStop` only stops the run, through
+ * the card's own Stop path, so the page keeps a Stop in reach while Ask's column is not on screen.
  */
-export type GroupEngineBoardPublication = GroupEngineBoardView & { readonly onOpenFirst?: () => void };
+export type GroupEngineBoardPublication = GroupEngineBoardView & {
+  readonly onOpenFirst?: () => void;
+  readonly onStop?: (cause: 'person' | 'not-right') => void;
+};
 
 let published: GroupEngineBoardPublication | null = null;
 const listeners = new Set<() => void>();

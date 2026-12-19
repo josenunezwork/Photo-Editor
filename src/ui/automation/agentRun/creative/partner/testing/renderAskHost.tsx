@@ -21,8 +21,8 @@ import { renderStrict } from './renderStrict';
  * keeps it). Tests reach a state only through `askApp`'s moves, which call the functions the app calls; they never
  * write Ask's scope, hub Ask or the hub's project into a store.
  */
-export function renderAskHost() {
-  return renderStrict(<EditorCommandRegistryProvider><TooltipProvider><CanvasArea /><AskSeat /></TooltipProvider></EditorCommandRegistryProvider>);
+export function renderAskHost(options: { readonly shellSeat?: boolean } = {}) {
+  return renderStrict(<EditorCommandRegistryProvider><TooltipProvider><CanvasArea /><AskSeat shellSeat={options.shellSeat ?? false} /></TooltipProvider></EditorCommandRegistryProvider>);
 }
 
 /**
@@ -35,14 +35,27 @@ function CanvasArea() {
   return <section aria-label="Canvas workspace" className={hubOpen ? 'invisible' : ''}><div id="canvas-workspace" /></section>;
 }
 
-/** Whether `element` sits where the open hub hides it: under an `invisible` ancestor, such as the canvas area. */
-export const hiddenByTheHub = (element: Element) => element.closest('.invisible') !== null;
+/**
+ * Whether `element` sits where the open hub hides it: under an `invisible` ancestor, such as the canvas area, or, with
+ * `shellSeat`, in Ask's column while the shell does not seat it (`hidden`).
+ */
+export const hiddenByTheHub = (element: Element) => element.closest('.invisible, .hidden') !== null;
 
-function AskSeat() {
+/**
+ * Ask's column. With `shellSeat` it is hidden while the hub is open unless Ask is seated beside the page the hub
+ * shows, as `AppShell` (`hubProjectAskActive`) hides it; without it the column is always on screen.
+ */
+function AskSeat({ shellSeat }: { readonly shellSeat: boolean }) {
   useHubAskRetirement();
   const open = useAgentWorkspaceStore(state => state.open);
   const retained = useAgentWorkspaceStore(state => state.retained);
-  return open || retained ? <CreativePartnerWorkspaceHost active={open} presentation="column" /> : null;
+  const hubAskProjectId = useAgentWorkspaceStore(state => state.hubAskProjectId);
+  const hubOpen = useEditorStore(state => state.hubOpen);
+  const hubShowsIt = useLibraryStore(state => state.hubSection === 'projects' && state.hubProjectId !== null && state.hubProjectId === hubAskProjectId);
+  const seated = !shellSeat || !hubOpen || hubShowsIt;
+  return open || retained
+    ? <div className={seated ? 'contents' : 'hidden'}><CreativePartnerWorkspaceHost active={open} presentation="column" /></div>
+    : null;
 }
 
 export type AskTestPhoto = ReturnType<typeof createBlankDocument>;

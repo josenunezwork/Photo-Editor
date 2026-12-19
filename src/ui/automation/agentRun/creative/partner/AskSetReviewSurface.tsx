@@ -911,8 +911,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         </div>
       ) : null}
 
-      {/* The group card is its own strip (border, fill and padding), so it sits here bare rather than inside the cost strip. */}
-      {groupCard ?? null}
+      {/* The group card draws no frame of its own; this strip gives it the fill, rule and inset the other strips have,
+          over the canvas and in Ask's column alike. It is not the cost strip, which doubled them. */}
+      {groupCard ? <div data-ask-set-group-strip="true" className="shrink-0 border-b border-border bg-panel-raised px-3 py-2 empty:hidden">{groupCard}</div> : null}
       {/* The live spend line shows whenever there is spend; only the pre-run notice, estimate and Run need engineWords. */}
       {(!groupCard && engineWords && !view.engineStarted) || view.engineSpend || view.engineSpendUnavailable ? (
         <div

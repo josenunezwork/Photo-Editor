@@ -63,9 +63,9 @@ export function AskSetRuntime(props: {
     sink: groupSendSink,
   });
   useEffect(() => {
-    publishGroupEngineBoard(group.board ? { ...group.board, onOpenFirst: group.openFirst } : null);
+    publishGroupEngineBoard(group.board ? { ...group.board, onOpenFirst: group.openFirst, onStop: group.stopHere } : null);
     return () => publishGroupEngineBoard(null);
-  }, [group.board, group.openFirst]);
+  }, [group.board, group.openFirst, group.stopHere]);
   // Whether the set still belongs where the person is, and ending it when it does not, are the controller's.
   const inScope = view.outOfScope !== true;
   const { bind, onOpenChange, onStatusChange } = props;

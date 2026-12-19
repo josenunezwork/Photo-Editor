@@ -3,7 +3,7 @@
 // controller, group run and review. States are reached through the moves the app makes (`askApp`), never by writing
 // Ask's scope, hub Ask or the hub's project into a store; the source check at the end holds that.
 import { readFileSync } from 'node:fs';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -28,6 +28,8 @@ import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/c
 import { ASK_SET_HEADER_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { GROUP_ENGINE_COPY } from '@/ui/automation/agentRun/creative/partner/group-engine/groupEngineCopy';
 import { askApp, askSetReview, expectSetReviewStays, hiddenByTheHub, renderAskHost, resetAskApp } from '@/ui/automation/agentRun/creative/partner/testing/renderAskHost';
+import { GroupEngineBoardLine } from '@/ui/projects/group-engine/GroupEngineBoardLine';
+import { GROUP_ENGINE_BOARD_COPY } from '@/ui/projects/group-engine/groupEngineBoardCopy';
 
 type EntryProps = Parameters<typeof Entry>[0];
 const effects = vi.hoisted(() => ({ createSession: vi.fn(), reads: [] as string[], clients: 0, entry: null as null | EntryProps,
@@ -212,12 +214,12 @@ afterEach(() => {
 const scope = () => useAgentWorkspaceStore.getState();
 
 /** Row 2: Ask open in the editor, Ask beside P's page, then a P photo opened from Review. Hub Ask retires; no scope. */
-function besidePPhotoNoScope() {
+function besidePPhotoNoScope(options?: Parameters<typeof renderAskHost>[0]) {
   askApp.openPhoto('Earlier photo');
   askApp.openAsk();
   askApp.showProjectPage(P.id);
   askApp.openHubAsk(P.id);
-  renderAskHost();
+  renderAskHost(options);
   const photo = askApp.openPhoto('Jar 1', P_PHOTO);
   expect([scope().projectScopeId, scope().hubAskProjectId]).toEqual([null, null]);
   return photo;
@@ -528,6 +530,45 @@ describe('a group run in flight when the person moves', () => {
     expect(signals[0]!.aborted).toBe(false);
     await userEvent.click(stop);
     await waitFor(() => expect(signals[0]!.aborted).toBe(true));
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+  });
+
+  it('back to P\'s page with Ask still in the editor: the page\'s run line Open Ask seats Ask, and the card\'s Stop is on screen (before: Open Ask did nothing and no Stop was in reach)', { timeout: 40_000 }, async () => {
+    const { worker, signals } = engineInFlight();
+    besidePPhotoNoScope({ shellSeat: true });
+    await approveGroupRun(signals);
+    askApp.showProjectPage(P.id);
+    render(<GroupEngineBoardLine projectId={P.id} jobId={RUN.id} />);
+    const runLine = () => document.querySelector<HTMLElement>('[data-group-engine-board]')!;
+    await waitFor(() => expect(runLine().getAttribute('data-group-engine-board')).toBe('first-sending'));
+    const stopNow = () => within(groupCard() as HTMLElement).queryByRole('button', { name: GROUP_ENGINE_COPY.stop });
+    // Ask is open from the editor but not seated beside the page: the shell hides its column, and the card's Stop.
+    await waitFor(() => expect(stopNow() === null || hiddenByTheHub(stopNow()!)).toBe(true));
+    await userEvent.click(within(runLine()).getByRole('button', { name: GROUP_ENGINE_BOARD_COPY.openAsk }));
+    expect(scope().hubAskProjectId).toBe(P.id);
+    await waitFor(() => {
+      expect(stopNow()).not.toBeNull();
+      expect(stopNow()!.closest('#canvas-workspace')).toBeNull();
+      expect(hiddenByTheHub(stopNow()!)).toBe(false);
+    });
+    await userEvent.click(stopNow()!);
+    await waitFor(() => expect(signals[0]!.aborted).toBe(true));
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+  });
+
+  it('back to P\'s page: the run line\'s own Stop stops the run through the card\'s Stop, and leaves the line once it stopped', { timeout: 40_000 }, async () => {
+    const { worker, signals } = engineInFlight();
+    besidePPhotoNoScope();
+    await approveGroupRun(signals);
+    askApp.showProjectPage(P.id);
+    render(<GroupEngineBoardLine projectId={P.id} jobId={RUN.id} />);
+    const runLine = () => document.querySelector<HTMLElement>('[data-group-engine-board]')!;
+    await waitFor(() => expect(runLine().getAttribute('data-group-engine-board')).toBe('first-sending'));
+    expect(signals[0]!.aborted).toBe(false);
+    await userEvent.click(within(runLine()).getByRole('button', { name: GROUP_ENGINE_BOARD_COPY.stop }));
+    await waitFor(() => expect(signals[0]!.aborted).toBe(true));
+    await waitFor(() => expect(runLine().getAttribute('data-group-engine-board')).toBe('stopped'));
+    expect(within(runLine()).queryByRole('button', { name: GROUP_ENGINE_BOARD_COPY.stop })).toBeNull();
     expect(worker.propose).toHaveBeenCalledTimes(1);
   });
 
