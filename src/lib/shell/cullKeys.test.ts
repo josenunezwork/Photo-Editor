@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { type CullAction, CULL_SHORTCUT_HINTS, cullActionAdvances, cullKeyAction } from './cullKeys';
+import { type CullAction, CULL_SHORTCUT_HINTS, cullActionAdvances, cullKeyAction, cullShortcutRows } from './cullKeys';
+import * as cullModeCopy from '@/ui/projects/cullModeCopy';
 
 describe('cullKeyAction', () => {
   it('navigates with the arrow keys', () => {
@@ -116,4 +117,34 @@ it('maps Cmd+Z and Ctrl+Z to undo without advancing, and ignores Shift/Alt chord
   expect(cullKeyAction('Escape', { metaKey: true })).toEqual({ type: 'close' });
   expect(cullActionAdvances({ type: 'undo' })).toBe(false);
   expect(CULL_SHORTCUT_HINTS.some(hint => /undo/i.test(hint.action))).toBe(true);
+});
+
+describe('CULL_SHORTCUT_HINTS and cullShortcutRows', () => {
+  it('omits candidate jargon and (desktop) tags across cull hints and copy', () => {
+    for (const hint of [...CULL_SHORTCUT_HINTS, ...cullShortcutRows(true)]) {
+      expect(hint.action).not.toMatch(/candidate/i);
+      expect(hint.action).not.toContain('(desktop)');
+    }
+    for (const value of Object.values(cullModeCopy)) {
+      if (typeof value === 'string') {
+        expect(value).not.toMatch(/candidate/i);
+        expect(value).not.toContain('(desktop)');
+      }
+    }
+  });
+
+  it('includes ? before Esc and derives compare rows including Space from CULL_SHORTCUT_HINTS', () => {
+    const shortcuts = CULL_SHORTCUT_HINTS.map((hint) => hint.shortcut);
+    expect(shortcuts.indexOf('?')).toBe(shortcuts.indexOf('Esc') - 1);
+    expect(CULL_SHORTCUT_HINTS.find((hint) => hint.shortcut === '?')?.action).toBe('Keyboard shortcuts');
+
+    const compareRows = cullShortcutRows(true);
+    expect(compareRows.map((row) => row.shortcut)).toEqual(shortcuts);
+    expect(compareRows.find((row) => row.shortcut === '← →')?.action).toBe('Browse comparison photos');
+    expect(compareRows.find((row) => row.shortcut === 'Space')?.action).toBe('Next comparison photo');
+    expect(compareRows.find((row) => row.shortcut === '1–5')?.action).toBe('Rate focused photo');
+    expect(compareRows.find((row) => row.shortcut === 'P')?.action).toBe('Pick focused photo');
+    expect(compareRows.find((row) => row.shortcut === 'X')?.action).toBe('Reject focused photo');
+    expect(compareRows.find((row) => row.shortcut === 'C')?.action).toBe('Exit compare');
+  });
 });
