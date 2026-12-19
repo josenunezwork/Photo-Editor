@@ -6,7 +6,10 @@ import { clsx } from 'clsx';
 import {
   ACCENT_PRESETS,
   APPEARANCE_RESOLVED_EVENT,
+  DEFAULT_ACCENT,
+  GRAPHITE_ACCENT,
   accentVarsFor,
+  normalizeAccent,
   resolveThemeMode,
   type AppearanceState,
   type ResolvedThemeMode,
@@ -143,6 +146,12 @@ export function PreferencesDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request opens Accounts; new callback identities are not one
   }, [accountsRequest, desktopAccounts]);
 
+  const normalizedAccent = normalizeAccent(appearance.accent) ?? DEFAULT_ACCENT;
+  const resolvedAccent = accentVarsFor(normalizedAccent, appearance.theme).accent;
+  // Pass the chosen hex to the picker so Light-mode contrast clamping does not pull the handle back during drags.
+  const pickerAccent = normalizedAccent === GRAPHITE_ACCENT ? resolvedAccent : normalizedAccent;
+  const accentAdjusted = normalizedAccent !== GRAPHITE_ACCENT && resolvedAccent.toLowerCase() !== pickerAccent.toLowerCase();
+
   const footer = (
     <>
       <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
@@ -261,9 +270,12 @@ export function PreferencesDialog({
                 })}
               </div>
               <div className="inline-flex w-fit max-w-full items-center gap-2 rounded-floating bg-control-fill py-0.5 pl-1.5 pr-2.5">
-                <ColorSwatch hideLabel label={COPY.customAccent} onChange={onAccentChange} value={accentVarsFor(appearance.accent, appearance.theme).accent} />
-                <span className="min-w-0 break-all font-mono text-[11px] tabular-nums text-secondary">{accentVarsFor(appearance.accent, appearance.theme).accent}</span>
+                <ColorSwatch hideLabel label={COPY.customAccent} onChange={onAccentChange} value={pickerAccent} />
+                <span className="min-w-0 break-all font-mono text-[11px] tabular-nums text-secondary">{pickerAccent}</span>
               </div>
+              {accentAdjusted ? (
+                <p className="text-[11px] leading-4 text-muted">{COPY.accentAdjusted(resolvedAccent)}</p>
+              ) : null}
             </div>
           </div>
         </section>

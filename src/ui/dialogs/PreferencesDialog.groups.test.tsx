@@ -6,13 +6,21 @@
 // Workspace was not associated with the three checkboxes it acts beside and
 // Foreground/Background were not a pair. These cases pin the association the
 // layout only ever implied.
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { experienceModeOption } from '@/lib/shell/experienceMode';
-import { APPEARANCE_RESOLVED_EVENT, DEFAULT_APPEARANCE, type AppearanceState } from '@/lib/platform/appearance';
+import {
+  APPEARANCE_RESOLVED_EVENT,
+  DEFAULT_APPEARANCE,
+  GRAPHITE_ACCENT,
+  accentVarsFor,
+  normalizeAccent,
+  type AppearanceState,
+} from '@/lib/platform/appearance';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { PreferencesDialog } from './PreferencesDialog';
@@ -271,5 +279,79 @@ describe('PreferencesDialog dialogParts language', () => {
     view.unmount();
     renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { ...DEFAULT_APPEARANCE, theme: 'dark' });
     expect(screen.queryByText(/Following your system/)).toBeNull();
+  });
+
+  it('passes the raw custom accent to ColorSwatch in Light mode and shows the contrast adjustment note', () => {
+    const rawAccent = '#f59e0b';
+    const clampedAccent = accentVarsFor(rawAccent, 'light').accent;
+    expect(clampedAccent).not.toBe(rawAccent);
+
+    const view = renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { theme: 'light', accent: rawAccent });
+    const appearance = screen.getByRole('region', { name: 'Appearance' });
+    const swatch = within(appearance).getByRole('button', { name: 'Custom accent color' });
+    const describedById = swatch.getAttribute('aria-describedby');
+    expect(describedById).toBeTruthy();
+    expect(document.getElementById(describedById!)?.textContent).toBe(`Current colour ${rawAccent}`);
+    expect(within(appearance).getByText(rawAccent)).toBeTruthy();
+    expect(within(appearance).getByText(PREFERENCES_COPY.accentAdjusted(clampedAccent))).toBeTruthy();
+
+    // Graphite and unclamped Dark/Light accents hide the adjustment note.
+    view.unmount();
+    const graphiteView = renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { theme: 'light', accent: GRAPHITE_ACCENT });
+    expect(screen.queryByText(/Adjusted to .* for contrast\./)).toBeNull();
+    expect(screen.getByText(accentVarsFor(GRAPHITE_ACCENT, 'light').accent)).toBeTruthy();
+
+    graphiteView.unmount();
+    const darkView = renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { theme: 'dark', accent: rawAccent });
+    expect(screen.queryByText(/Adjusted to .* for contrast\./)).toBeNull();
+
+    darkView.unmount();
+    renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { theme: 'light', accent: '#000000' });
+    expect(screen.queryByText(/Adjusted to .* for contrast\./)).toBeNull();
+  });
+
+  it('keeps the custom accent picker thumb from snapping back to darkened contrast values in Light mode', () => {
+    function ControlledLightPreferences() {
+      const [appearance, setAppearance] = useState<AppearanceState>({ theme: 'light', accent: '#3b82f6' });
+      return (
+        <TooltipProvider>
+          <PreferencesDialog
+            appearance={appearance}
+            canResetWorkspace
+            experienceMode="pro"
+            onAccentChange={(accent) => {
+              const normalized = normalizeAccent(accent);
+              if (normalized) setAppearance((prev) => ({ ...prev, accent: normalized }));
+            }}
+            onExperienceModeChange={vi.fn()}
+            onOpenChange={vi.fn()}
+            onResetWorkspace={vi.fn()}
+            onThemeChange={(theme) => setAppearance((prev) => ({ ...prev, theme }))}
+            onTogglePixelGrid={vi.fn()}
+            open
+            showPixelGrid={false}
+          />
+        </TooltipProvider>
+      );
+    }
+
+    render(<ControlledLightPreferences />);
+    fireEvent.click(screen.getByRole('button', { name: 'Custom accent color' }));
+    const hexInput = screen.getByRole('textbox', { name: 'Hex' }) as HTMLInputElement;
+    fireEvent.change(hexInput, { target: { value: '#f59e0b' } });
+    fireEvent.keyDown(hexInput, { key: 'Enter' });
+
+    const square = screen.getByRole('slider', { name: 'Saturation and brightness' });
+    // `#f59e0b` has 96% saturation and 96% brightness; before the fix, Light-mode contrast clamping snapped the picker down.
+    expect(square.getAttribute('aria-valuetext')).toBe('Saturation 96%, brightness 96%');
+    expect(hexInput.value).toBe('#f59e0b');
+    expect(screen.getByText(PREFERENCES_COPY.accentAdjusted(accentVarsFor('#f59e0b', 'light').accent))).toBeTruthy();
+
+    // Picking `#0a84ff` stays blue instead of snapping back to Graphite.
+    fireEvent.change(hexInput, { target: { value: '#0a84ff' } });
+    fireEvent.keyDown(hexInput, { key: 'Enter' });
+    expect(hexInput.value).toBe('#0a84ff');
+    expect(square.getAttribute('aria-valuetext')).toBe('Saturation 96%, brightness 100%');
+    expect(screen.getByText(PREFERENCES_COPY.accentAdjusted(accentVarsFor('#0a84ff', 'light').accent))).toBeTruthy();
   });
 });
