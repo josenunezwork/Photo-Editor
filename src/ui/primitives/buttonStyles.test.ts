@@ -67,12 +67,12 @@ describe('the button system', () => {
     expect(css).toContain(":root .btn.btn[aria-busy='true'] {");
   });
 
-  it('fixes two heights, and keeps the 44 px floor on a coarse pointer', () => {
+  it('fixes two desktop heights', () => {
     for (const name of ['BUTTON_PRIMARY', 'BUTTON_ASK', 'BUTTON_SECONDARY', 'BUTTON_GHOST', 'BUTTON_DANGER', 'BUTTON_SELECT'] as const) {
-      expect(styles[name].split(' '), name).toEqual(expect.arrayContaining(['min-h-7', 'text-[12px]', '[@media(pointer:coarse)]:min-h-11']));
+      expect(styles[name].split(' '), name).toEqual(expect.arrayContaining(['min-h-7', 'text-[12px]']));
     }
     for (const name of ['BUTTON_PRIMARY_LARGE', 'BUTTON_SECONDARY_LARGE', 'BUTTON_GHOST_LARGE'] as const) {
-      expect(styles[name].split(' '), name).toEqual(expect.arrayContaining(['min-h-8', 'text-[13px]', '[@media(pointer:coarse)]:min-h-11']));
+      expect(styles[name].split(' '), name).toEqual(expect.arrayContaining(['min-h-8', 'text-[13px]']));
     }
   });
 

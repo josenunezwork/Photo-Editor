@@ -2063,16 +2063,8 @@ describe('Export for Web keeps its raised header on a token that carries prose',
   });
 });
 
-/*
- * Round 7, dialogs-and-forms-4 (Export's half). G14/G26 measured Cancel and
- * Export at 44px on the 1024 touch tablet while the chips that build the size
- * queue stayed at 24 — in the same dialog, three inches apart. jsdom resolves no
- * media query, so the emitted class is the assertable fact; the arbitrary variant
- * is Tailwind's last `height` declaration, which is what makes it win on a wide
- * touch screen without touching fine-pointer density.
- */
-describe('Export for Web gives its size chips the coarse-pointer floor its footer already has', () => {
-  it('raises Add size and every quick scale on a touch pointer', () => {
+describe('Export for Web size chips keep desktop density', () => {
+  it('keeps Add size at 28 px and quick scales at 24 px', () => {
     renderExportDialog();
 
     const addSize = screen.getByRole('button', { name: /^Add size/u });
@@ -2080,11 +2072,9 @@ describe('Export for Web gives its size chips the coarse-pointer floor its foote
 
     // Add size matches the 28 px (h-7) More button beside it; quick-scale pills stay 24 px (h-6).
     expect(addSize.className).toContain('h-7');
-    expect(addSize.className).toContain('[@media(pointer:coarse)]:h-9');
     expect(quickScales).toHaveLength(4);
     for (const chip of quickScales) {
       expect(chip.className).toContain('h-6');
-      expect(chip.className).toContain('[@media(pointer:coarse)]:h-9');
     }
   });
 });

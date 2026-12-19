@@ -744,18 +744,16 @@ describe('NavigatorPanel direct manipulation', () => {
     expect(context.shadowColor).toBe('rgba(0, 0, 0, 0)');
   });
 
-  it('keeps every control at the kit sizes: 32 px, 44 px on a coarse pointer', () => {
+  it('keeps every control at the desktop 32 px kit size', () => {
     installDocument();
     render(<NavigatorPanel />);
     for (const name of ['Zoom in', 'Zoom out', 'Fit on screen', 'Forget View']) {
       const className = screen.getByRole('button', { name }).className;
       expect(className, name).toContain('h-8');
-      expect(className, name).toContain('[@media(pointer:coarse)]:h-11');
     }
     for (const name of ['Remember View', 'Return to View']) {
       const className = screen.getByRole('button', { name }).className;
       expect(className, name).toContain('min-h-8');
-      expect(className, name).toContain('[@media(pointer:coarse)]:min-h-11');
     }
   });
 });

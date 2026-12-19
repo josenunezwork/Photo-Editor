@@ -142,7 +142,7 @@
     "automation:agent-companion:live": "node scripts/key-session-run.mjs --aliases openai,gemini -- npm run automation:agent-companion",
     "ui:contract:check": "vite-node scripts/check-ui-contract.ts",
     "agent:parity:check": "vite-node scripts/check-agent-parity.ts",
-    "test:fast": "vitest run --changed"
+    "test:fast": "node scripts/gate/testFast.mjs"
   },
   "dependencies": {
     "@jsquash/jpeg": "1.6.0",
