@@ -494,4 +494,35 @@ it('keeps the moved explanations in the dialog and the caveat visible', () => {
   expect(screen.getByText(COPY.worker).closest('details')).toBeTruthy();
   expect(screen.getByText(COPY.sourceStatus(null)).closest('details')).toBeNull();
   expect(screen.getByText(COPY.shadowRefusal).closest('details')).toBeNull();
+  expect(COPY.cutoutDetails).not.toMatch(/works best on people/i);
+  expect(COPY.cutoutDetails).toContain('Plain-background product photos');
+});
+
+it('shows actionable empty-matte guidance on error cards without exposing unexpected raw errors', async () => {
+  const result = {
+    report: {
+      images: [
+        { stem: 'blank', source: { path: 'blank.png' }, error: 'empty-matte: the cutout found no product pixels (alpha >= 0.5)', outputs: [] },
+        { stem: 'broken', source: { path: 'broken.png' }, error: 'InternalError: secret wasm trap 0x42', outputs: [] },
+      ],
+      summary: { checked: 0, passed: 0, warned: 0, failed: 0 },
+      set: {},
+    },
+    files: new Map(),
+    skipped: [],
+    stopped: false,
+    completion: { state: 'complete', planned: 2, completed: 2, skipped: 0, unfinished: 0 },
+  } as unknown as MarketplaceRunResult;
+  vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValue(result);
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  await addFile('blank.png');
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  await screen.findByRole('heading', { name: COPY.results });
+  const cards = [...document.querySelectorAll('article[role=listitem]')];
+  expect(cards).toHaveLength(2);
+  expect(cards[0]?.textContent).toContain(COPY.imageEmptyMatte);
+  expect(cards[0]?.textContent).not.toContain(COPY.imageFailed);
+  expect(cards[0]?.textContent).not.toContain('alpha >= 0.5');
+  expect(cards[1]?.textContent).toContain(COPY.imageFailed);
+  expect(cards[1]?.textContent).not.toContain('secret wasm trap');
 });
