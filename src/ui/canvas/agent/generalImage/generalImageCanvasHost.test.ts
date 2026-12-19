@@ -15,10 +15,15 @@ import { createDocument, setDocumentSelection } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { historyCommandTitle, historyIconForCommand } from '@/state/history';
 import { perspectiveRoomFixture } from '@/test/perspectiveRoomFixture';
 import * as textRenderer from '@/lib/text/text';
 
-import { createGeneralImageCanvasPort } from './generalImageCanvasHost';
+import {
+  GENERAL_IMAGE_COMPOSITION_KEEP_HISTORY_LABEL,
+  GENERAL_IMAGE_KEEP_HISTORY_LABEL,
+  createGeneralImageCanvasPort,
+} from './generalImageCanvasHost';
 
 function encodeAlpha8(values: readonly number[]): string {
   return btoa(String.fromCharCode(...values));
@@ -1161,5 +1166,86 @@ describe('general image canvas host', () => {
     expect(useEditorStore.getState().document?.layers).toHaveLength(1);
     useEditorStore.getState().redo(); useEditorStore.getState().redo();
     expect(useEditorStore.getState().document?.layers).toHaveLength(3);
+  });
+
+  it('records plain Ask history labels, adjustment icons, and user-facing tooltip titles on Keep', async () => {
+    const source = createDocument({
+      id: 'general-image-history-labels', name: 'Source', width: 1, height: 1,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base',
+    });
+    useEditorStore.getState().setDocument(source);
+    useEditorStore.setState({
+      resourceBridge: {
+        installLayerPixelsChecked: vi.fn(() => true),
+        disposeLayer: vi.fn(),
+        createMask: vi.fn(),
+        uploadMask: vi.fn(),
+      } as unknown as LayerResourceBridge,
+    });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([10, 20, 30, 255]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 41 });
+    const signal = new AbortController().signal;
+    const wholePhotoScope = { taskId: 'history-label-test', turnId: 0, grantedBy: 'user-click' as const };
+
+    const firstCapture = await port.capture(signal);
+    if (!firstCapture) throw new Error('Expected first capture.');
+    const firstPixels = encodeGeneralImagePixels(1, 1, new Uint8Array([40, 50, 60, 255]))!;
+    await expect(port.publish({
+      binding: firstCapture.binding,
+      pixels: firstPixels,
+      name: 'Remove the power cord',
+      form: 'replacement',
+      wholePhotoScope,
+      signal,
+    })).resolves.toMatchObject({ status: 'published' });
+
+    const firstCmd = useEditorStore.getState().history.undoStack.at(-1)!;
+    expect(firstCmd.label).toBe(GENERAL_IMAGE_KEEP_HISTORY_LABEL);
+    expect(historyIconForCommand(firstCmd)).toBe('adjustment');
+    expect(historyCommandTitle(firstCmd)).toBe('Ask: Remove the power cord');
+
+    const secondCapture = await port.capture(signal);
+    if (!secondCapture) throw new Error('Expected second capture.');
+    const secondPixels = encodeGeneralImagePixels(1, 1, new Uint8Array([70, 80, 90, 255]))!;
+    await expect(port.publish({
+      binding: secondCapture.binding,
+      pixels: secondPixels,
+      name: 'General image step 1',
+      form: 'replacement',
+      wholePhotoScope,
+      signal,
+    })).resolves.toMatchObject({ status: 'published' });
+
+    const secondCmd = useEditorStore.getState().history.undoStack.at(-1)!;
+    expect(secondCmd.label).toBe(GENERAL_IMAGE_KEEP_HISTORY_LABEL);
+    expect(historyCommandTitle(secondCmd)).toBeUndefined();
+
+    const thirdCapture = await port.capture(signal);
+    if (!thirdCapture || !port.stageComposition || !port.publishComposition) {
+      throw new Error('Expected composition-capable capture.');
+    }
+    const plan: GeneralImageCompositionPlan = {
+      kind: 'masked-adjustment',
+      regionId: 'subject',
+      adjustment: 'brightness-contrast',
+      values: { brightness: 0.1, contrast: 0.05 },
+      name: 'Balanced subject',
+    };
+    const staged = await port.stageComposition({
+      binding: thirdCapture.binding,
+      source: thirdCapture.asset,
+      plan,
+      regions: [await sourceBoundRegion(thirdCapture.asset, [255])],
+      protectionMask: null,
+      wholePhotoScope,
+      signal,
+    });
+    if (!staged || !('stagedId' in staged)) throw new Error('Expected staged composition.');
+    await expect(port.publishComposition({ stagedId: staged.stagedId, signal })).resolves.toMatchObject({ status: 'published' });
+
+    const thirdCmd = useEditorStore.getState().history.undoStack.at(-1)!;
+    expect(thirdCmd.label).toBe(GENERAL_IMAGE_COMPOSITION_KEEP_HISTORY_LABEL);
+    expect(historyIconForCommand(thirdCmd)).toBe('adjustment');
+    expect(historyCommandTitle(thirdCmd)).toBe('Ask: Balanced subject');
   });
 });

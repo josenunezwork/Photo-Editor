@@ -187,6 +187,7 @@ const TRANSFORM_LABEL_TERMS = [
   'crop',
   'resize',
   'scale',
+  'upscale',
   'flip',
   'canvas size',
   'image size',
