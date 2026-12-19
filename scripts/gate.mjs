@@ -216,13 +216,22 @@ export function importedFiles(seeds, root = ROOT) {
   return visited;
 }
 
+const INFRASTRUCTURE_TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const GLOBAL_TEST_SETUP_FILES = new Set([
+  'src/test/setup.ts',
+  'src/test/typedArrayEquality.ts',
+  'src/lib/platform/resourceScope.ts',
+]);
+
 /** @param {string} path */
 export function isInfrastructure(path) {
+  if (INFRASTRUCTURE_TEST_FILE.test(path)) return false;
   return /^(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(path)
     || /^(?:vite|vitest)(?:[./-])/.test(path)
     || /^scripts\/(?:gate|refresh-pins)(?:[.-]|\/)/.test(path)
-    // Related unit selection follows imports into browser helpers used by Vitest.
-    || path.startsWith('tests/runner/') || path.startsWith('src/test/')
+    // Global test setup and runner modules affect every test file; narrow fixtures under src/test/
+    // trigger only the tests that import them through normal dependency discovery.
+    || path.startsWith('tests/runner/') || GLOBAL_TEST_SETUP_FILES.has(path)
     || /^tsconfig.*\.json$/.test(path);
 }
 
