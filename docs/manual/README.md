@@ -3,7 +3,7 @@
 Use **Start here** to reach a task, then use the chapter table as a reference. This index routes
 people to current workflows; the linked capability matrix defines availability and authority.
 
-Twenty-seven task-shaped chapters covering the editor as it actually ships. Everything here
+Thirty-two task-shaped chapters covering the editor as it actually ships. Everything here
 describes a browser application: files are read and image operations run locally,
 using WebGL2 for compositing and TypeScript for CPU processing. The default standalone path does not upload them. The explicit exceptions are a
 hosted project's per-project **Cloud backup**, the separately built `agentic` artifact's
@@ -84,7 +84,7 @@ matches what you are actually trying to do. Keep
 
 | Chapter | What it covers | Who it is for |
 | --- | --- | --- |
-| [saving-and-export.md](saving-and-export.md) | Choosing between save/export/deliver, the `.gimpshop` project format, Quick Export PNG, the Export for Web dialog (formats, metadata, the size queue, presets), and what each format preserves or loses | Everyone, before they ship anything |
+| [saving-and-export.md](saving-and-export.md) | Choosing between save/export/deliver, the `.gimpshop` project format, Quick Export and Quick Export PNG, the Export Image dialog (formats, metadata, the size queue, presets), and what each format preserves or loses | Everyone, before they ship anything |
 | [history-and-undo.md](history-and-undo.md) | The undo timeline, the visual scrubber, searching and filtering history, named snapshots, memory accounting and trimming, and what does and does not create a step | Anyone who has ever lost work |
 | [performance-and-privacy.md](performance-and-privacy.md) | How a frame is drawn, the Performance HUD, memory budgets and the refusals they cause, what is stored on this device, offline install as a PWA, crash recovery, and exactly what leaves your device in each build | Users on large documents; anyone with a privacy question |
 
@@ -93,7 +93,12 @@ matches what you are actually trying to do. Keep
 | Chapter | What it covers | Who it is for |
 | --- | --- | --- |
 | [ask.md](ask.md) | **Ask** — verified example phrases, quick fixes, moods, finishing touches, photo-aware Enhance, named colour ranges, split toning, subject/background limits, automatic opening, draft Strength and Before, Discard, Keep and Undo, keyboard recall, tool handoffs, sharing and optional project workflows | Anyone who wants to describe an edit in words |
+| [general-image-editing.md](general-image-editing.md) | Optional local image engine workflow, protected areas, saved methods, collections, and replay checks | Users connecting the optional local image engine from Ask |
 | [automation-recipes.md](automation-recipes.md) | Recipe JSON and its eleven step types, the Automation panel, parameters and variant queues, batches, project batches queued to **Jobs**, task packs, the Creative Brief Planner, run reports, and the agent bridge | Power users automating repeatable design loops |
+| [automations.md](automations.md) | Running a recorded automation JSON file on a folder of photos from the command line | Anyone repeating a saved edit across a folder |
+| [saved-look-cli.md](saved-look-cli.md) | Creating and running `.look.json` saved looks from the command line, SKU packaging, review archives, reusable brand marks, and margin-mark approval | Command-line batch operators |
+| [catalogue.md](catalogue.md) | One-command `catalogue:release`, `catalogue:prepare`, `audit-set`, and Method handoff for local shop product catalogues | Catalogue operators preparing listing folders |
+| [catalogue-consistency.md](catalogue-consistency.md) | Local consistency measurement (`catalogue:consistency`) and bounded batch correction (`catalogue:fix`), comparable views, and repeated-text removal | Operators normalizing consistency across product folders |
 | [agent-run.md](agent-run.md) | Retired reviewed-run workspace reference | Readers of historical links |
 | [ai-and-automation.md](ai-and-automation.md) | Historical reference for the retired AI & Automation treatment screens and their approval and privacy safeguards | Readers tracing earlier project workflows |
 | [reviewed-procedures.md](reviewed-procedures.md) | Importing, auditing, binding, and stepping through `agent-procedure-v1/v2/v3` JSON, the V3 language, Procedure M schedules, the Skill Library, and recovery | Advanced/technical users running saved procedures |

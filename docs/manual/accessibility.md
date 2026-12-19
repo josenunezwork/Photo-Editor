@@ -33,9 +33,10 @@ Marching ants around a selection stop crawling when reduced motion is requested.
 
 ### Theme
 
-From Start or the editor, **Edit ▸ Preferences… ▸ Appearance ▸ Theme** offers **dark**,
-**light**, and **system**. You can also find Preferences in **Search Commands** before opening
-a document. `system` follows `prefers-color-scheme` live when the OS preference changes. The choice
+From Start or the editor, **Edit ▸ Preferences…** (**Cmd/Ctrl+,**) under **Appearance** (or
+**View ▸ Appearance** directly) offers **Dark**, **Light**, and **System** (**System** is the
+default). You can also find Preferences in **Search Commands** before opening
+a document. **System** follows `prefers-color-scheme` live when the OS preference changes. The choice
 is applied to the document root before React renders, so there is no flash of the wrong palette on boot, and it
 also drives `color-scheme` (native form controls, scrollbars) and the installed-app/mobile browser
 chrome colour.
@@ -157,11 +158,12 @@ clear of the header, and the font browser's family list does the same as you arr
 **Essentials workspace.** The Focus Dock is a Radix tab list named **Essentials panels**, described by
 a screen-reader-only hint reading *Arrow keys switch panels*. One panel is shown at a time.
 
-**Both workspaces.** The Window menu carries **Focus <panel> Panel** items (also reachable from the
-command palette). They move keyboard focus to the named panel's header in Pro or its selected tab
-in Essentials. Pro expands the requested panel and collapses the other dock panels. The command
-still works when that panel is already selected, and opens the Inspector drawer on narrow screens
-if it is closed. Ordinary Show/Open commands retain their existing reveal behavior. **Focus Automation Panel** reveals its current destination and keeps the normal menu focus return.
+**Both workspaces.** The Window menu carries **Window ▸ Go to Panel ▸ Go to <panel> Panel** items
+(and the command palette also keeps **Focus <panel> Panel**). **Go to** moves keyboard focus to the
+named panel's header in Pro or its selected tab in Essentials while preserving other open panels;
+**Focus** in the command palette expands the requested panel in Pro and collapses the other dock
+panels. Both still work when that panel is already selected, and open the Inspector drawer on narrow screens
+if it is closed. Ordinary **Window ▸ Panels** commands retain their existing reveal behavior. **Focus Automation Panel** reveals its current destination and keeps the normal menu focus return.
 
 ### Returning to the work you were inspecting
 
@@ -496,12 +498,12 @@ screen-reader announcement per completed target.
 are 36×36 px, and the small variant is 28×28 px. That clears WCAG 2.2 SC 2.5.8's 24×24 minimum but not
 the 44 px target the automation surfaces use. Dialog close buttons are the exception at 44×44 px, and
 dialog action buttons — **Cancel** and the primary action, in the shared footer and in the Close
-Document, Save Project As, Preferences, Open Recent and Export for Web footers — are at least 44 px
+Document, Save Project As, Preferences, Open Recent and Export Image footers — are at least 44 px
 high whenever the device reports a coarse pointer, and below the 768 px breakpoint on any device.
 A tablet in landscape is a coarse pointer at desktop width, so it keeps the 44 px targets; a mouse
 above the breakpoint still gets the 32 px desktop density. The smaller controls beneath that family
 follow on a coarse pointer too: Canvas Size's anchor cells and Preferences' accent swatches, theme
-toggles and workspace rows reach the floor, and Export for Web's Add-size and quick-scale chips
+toggles and workspace rows reach the floor, and Export Image's Add-size and quick-scale chips
 grow to 36 px beside the dialog's 44 px actions.
 
 **Controls that a hover would reveal are not hidden from a finger.** The Remove badge on a saved
@@ -587,9 +589,9 @@ Check that it is not one of the JavaScript-driven marching ants described above,
 defect worth reporting — the global CSS rule is supposed to cover everything else.
 
 **The theme did not follow my system setting.**
-The **system** option is not the default; the default is **dark**. If the Project Hub is open, open or
-continue a document first; Preferences is unavailable while the Hub covers the editor. Then set
-**Edit ▸ Preferences… ▸ Appearance ▸ Theme** to *system*.
+**System** is the default on a fresh profile, so a saved **Dark** or **Light** choice overrides it.
+Switch it back to **System** from **View ▸ Appearance ▸ System** or **Edit ▸ Preferences…**
+(**Cmd/Ctrl+,**) under **Appearance** — both work from the Project Hub as well as the editor.
 
 **I picked an accent colour and got a different one.**
 Expected. Accents are adjusted toward black or white until they clear their contrast floor. The

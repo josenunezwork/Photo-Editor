@@ -24,10 +24,13 @@ That choice is made once, when the library cache first loads, and only if you ha
 already clicked a section yourself.
 
 If the previous session left unsaved tabs, a one-line notice under the header says "Unsaved work
-from an earlier session: 3 documents." (or names the one document and its age) with **Restore** and
+from an earlier session: 3 documents." (or names the one document and its age) with **Restore**,
+**Review…** (when a single saved copy is available), and
 **Dismiss**. It never opens over the Hub or takes focus. **Restore** opens **Review Recovery
-Checkpoints**; with a single checkpoint it restores that one directly. **Dismiss** hides the notice
-for this session and leaves the checkpoints in place. A list that could not be read is stated there
+Checkpoints** when multiple checkpoints exist, or restores a single checkpoint directly (**Review…**
+opens the dialog for that single copy). **Dismiss** hides the notice
+for this session and leaves the checkpoints in place. **File ▸ Review Recovery Checkpoints…** also
+opens the dialog at any time from the Hub menu bar. A list that could not be read is stated there
 too, with **Review Checkpoints**. While the notice shows it stands in for the **Review Recovery
 Checkpoints** button; afterwards the button offers the same review. The button appears only when a stored checkpoint belongs to a tab that is
 not open (or the stored checkpoints cannot be read); with nothing to recover it is not shown. It says
@@ -68,13 +71,16 @@ is open it returns to the project grid; otherwise, if a document is open it retu
 the editor; otherwise it does nothing, because there is nowhere to go back to. A dialog
 layered over the hub consumes Esc first and closes itself.
 
-**The menu bar while the hub is open.** Only **File** and **Help** are shown, and File is
-trimmed to its four library-relevant items — **New…**, **Open…**, **Open Recent…**, and
-**Open Folder…**. Every other command stays registered, so `Cmd/Ctrl+K` still finds them, but
-the document/editor shortcuts are suspended while the hub is open so hub typing and navigation
-stay predictable — only the always-safe global keys still fire: **Cmd/Ctrl+K**, **Cmd/Ctrl+N**,
-**Shift+Cmd/Ctrl+P**, and **?** / **F1**. An editor command that would target a hidden document
-is disabled with the reason *"Continue editing before using this command."*
+**The menu bar while the hub is open.** **File**, **Edit** (`Preferences…`), **View**
+(`Appearance`), and **Help** are shown, and File holds its seven library-relevant items —
+**New…**, **Open…**, **Open Recent…**, **Review Recovery Checkpoints…**, **Prepare Image Sizes…**,
+**Make Marketplace-Ready Images…**, and **Open Folder…**. Every other command stays registered, so
+`Cmd/Ctrl+K` still finds them, but document/editor shortcuts are suspended while the hub is open so
+hub typing and navigation stay predictable — only the hub-safe global keys still fire:
+**Cmd/Ctrl+K**, **Cmd/Ctrl+/**, **Cmd/Ctrl+,**, **Cmd/Ctrl+N**, **Cmd/Ctrl+O**, **Cmd/Ctrl+S**
+(when an open document can be saved), **Shift+Cmd/Ctrl+P**, and **?** / **F1**. An editor command
+that would target a hidden document is disabled with the reason *"Return to the editor to use this
+command."*
 
 ## The hub layout
 
@@ -317,17 +323,28 @@ negatively phrased text — stays visible with an error but is not saved or hand
 **Settled Decisions** retains local kept or undone records. The brief editor saves valid project context on this device; it does not itself start work or grant sharing authority.
 
 **Title row.** The **All projects** back button, the project **title** as an editable field
-(type and press Enter or click away to rename; Esc cancels an unsubmitted edit), **AI & Automation**
-(when the project has documents), **Continue This Project** (it opens the saved project context
-below the row) and **Project options**. **Project options** is one menu holding the project-wide
-actions; an item that cannot run now says why on a line under its name:
+(type and press Enter or click away to rename; Esc cancels an unsubmitted edit), **Add** (holding
+**Add Photos…** and **Add Folder…** once the project has photos), **Continue This Project** (when a
+saved editing session exists), **Export Photos…** (when the project banner is not already offering
+an export), **Looks…** (when the project has photos), and **Project options**. **Project options**
+is one menu holding the project-wide actions; an item that cannot run now says why on a line under
+its name:
 
 | Item | Notes |
 |---|---|
-| **Add “*document*”** | Captures the document open in the editor into this project. Unavailable when nothing is open: *"Open or create a document before adding it."* |
-| **Add Photos…** | File picker; adds without opening tabs. |
-| **Add folder…** | Chromium only; the line states the bound (*"Add up to 200 images from a folder"*). Elsewhere it stays in the menu and says *"Folder import needs a Chromium browser."* |
-| **Export project…** | Writes a portable `.gimpshoproj` archive. Unavailable with no documents (*"Add a document before exporting this project"*) and while an export is running. |
+| **Match to a Product List…** | Match photos to a CSV/TSV product list (SKU, title, view). Unavailable until the project has photos. |
+| **Export Photos…** | Appears here while the project banner offers a primary export button; otherwise sits in the title row. |
+| **Find Duplicates…** | Scan the project for duplicate photos. |
+| **Copy the Command…** | Copy a saved-look command-line invocation for a folder of photos. |
+| **Open Command-Line Results…** | Import CLI saved-look results as their own project. |
+| **Apply Recipe…** | Opens the Run Recipe workflow to queue a saved recipe across project photos. |
+| **Run Automation…** | Runs a recorded History automation across project photos. |
+| **Project Activity…** | Opens Automation Jobs filtered to this project. |
+| **Archive Project** | Moves the project to the Archived view on this device. |
+| **Add “*document*”** | Shown when a document is open in the editor; captures that document into this project. |
+| **Add Photos…** | Shown here when the project is empty (moves to the header **Add** menu once photos are added); file picker that adds without opening tabs. |
+| **Add Folder…** | Chromium only; adds up to 200 images from a folder. Moves to the header **Add** menu once photos are added. Elsewhere it stays in the menu and says *"Folder import needs a Chromium browser"*. |
+| **Back Up Project…** | Writes a portable `.gimpshoproj` archive. Unavailable with no documents and while a backup is running. |
 | **Rename Project** | Puts the cursor in the title field. |
 | **Color Label** | A submenu of the eight colours and **No Color Label**; the current one is checked. |
 | **Delete Project…** | Opens the confirmation described below. |
@@ -359,11 +376,13 @@ checkbox appears — *"Also delete the cloud backup. Leave unchecked to keep an 
 copy in your account"* — checked by default. If the cloud delete fails, the error is shown
 and the local delete is not performed, so you are never left with an orphaned cloud copy.
 
-**AI & Automation** opens the project-first automation workspace. It is disabled while files are
-still being added, with the reason *"Finish adding photos before automating this project."*
+**Looks…** opens the Saved Looks and catalogue consistency workflow (needs at least 3 photos). To
+queue a deterministic recipe or run a recorded automation across the project, open **Project options
+▸ Apply Recipe…** or **Project options ▸ Run Automation…** (both disabled while files are still
+being added).
 
-**An empty project** shows *"Add Photos, Add Folder, or drop supported images here."* with
-the second line *"You can also use Add Current Document."*
+**An empty project** shows *"Drop photos or a folder here"* with the body *"Your original files stay
+where they are."* and buttons to add photos or a folder.
 
 ## Adding files to a project
 
@@ -372,7 +391,7 @@ document, the editor stays where it is, and the GPU compositor is not touched. T
 in:
 
 - **Add Photos…** — the file picker; select one or many supported images.
-- **Add folder…** — up to 200 supported images from a folder, descending one level of
+- **Add Folder…** — up to 200 supported images from a folder, descending one level of
   sub-folders. Chromium only. The tooltip states the bound, and a folder with more images adds
   the first 200 and says so: *Added the first 200 images from that folder. Add the rest in
   another pass.* The same notice appears when you drop a folder onto a project card or a
@@ -654,7 +673,7 @@ while cull is open simply drops out of the strip.
 **Control bar** (top): a project title and an "N of M" position counter, the current
 document's title, a live rating/flag readout, five click-to-set rating stars, **Pick** and
 **Reject** buttons, previous/next arrows, a **Close** button, and — on wider windows — the
-key legend: *"← → navigate · Space next · 1–5 rate · P pick · X reject · Esc close."*
+key legend: *"← → navigate · Space next · 1–5 rate & next · P pick & next · X reject & next · Z zoom · Esc close"*.
 
 **Preview** (middle): the document letterboxed against a neutral canvas backdrop. Snapshot
 documents load their stored composite, and the next two are warmed in the background so
@@ -687,6 +706,10 @@ Keys:
 | **P** | Flag as pick, then advance |
 | **X** | Flag as reject, then advance |
 | **U** | Clear the flag (stay here) |
+| **Cmd/Ctrl+Z** | Undo the last rating or flag mark |
+| **Z** | Toggle 100% zoom |
+| **C** | Compare side by side |
+| **L** | Lock 100% zoom across photos |
 | **Esc** | Close cull mode |
 
 Rating and flagging from the keyboard **auto-advance** so you can keep judging without
@@ -839,7 +862,7 @@ It can contain editable results, held drafts, and originals for holds without dr
 titles for `Needs check`, then open **Cull** to review the filtered photos with the keyboard.
 See the [saved-look CLI guide](saved-look-cli.md) for creating the review archive.
 
-**Export project…** in the detail header writes a single portable `.gimpshoproj` file you
+**Project options ▸ Back Up Project…** in the detail header writes a single portable `.gimpshoproj` file you
 can move between devices or browsers with no account and no cloud. It contains:
 
 - the project's metadata — name, notes, colour tag, timestamps;

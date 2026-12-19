@@ -8,7 +8,7 @@ ledger, pause, cancel, and recovery.
 
 Recipes are validated locally and execute the same editor actions you can drive by hand. Their exports use the ordinary browser download path. No recipe step contacts a model provider, and this recipe surface accepts no provider key. A recipe cannot enable Cloud backup or use its project upload authority. See [Ask](ask.md) for its separate model and image-engine sharing choices.
 
-On a project grid, **Options → Run Recipe…** opens the local recipe runner.
+On a project grid, **Project options ▸ Apply Recipe…** opens the local recipe runner.
 Use **Looks…** on the project page to review samples and save a look for a set.
 
 ---
@@ -426,17 +426,15 @@ model turn; failures, Stop and exhausted limits never trigger that fallback.
 | Surface | What it is | How to open it |
 | --- | --- | --- |
 | **Automation** panel | The recipe workbench: recipe picker, parameters, variant queue, single run, batch, and (behind a disclosure) every developer/agent integration | Pro right dock, **Inspector & precision** group, between **Inspector** and **Scopes** |
-| **Run Recipe** | Reviews sources, recipe, variables, and steps, then queues a durable local job | Open a saved project in Project Hub (**Cmd/Ctrl+Shift+P**) and choose **Options → Run Recipe…** |
-| **Automation Jobs** | The durable local ledger for queued project work — progress, controls, receipts, and reports | **Jobs** beside the canvas controls, **Activity** in the Hub while work is running or has stopped, or **View Jobs** after queueing |
+| **Apply Recipe** | Reviews sources, recipe, variables, and steps, then queues a durable local job | Open a saved project in Project Hub (**Cmd/Ctrl+Shift+P**) and choose **Project options ▸ Apply Recipe…** |
+| **Automation Jobs** | The durable local ledger for queued project work — progress, controls, receipts, and reports | **Jobs** beside the canvas controls, **Activity** in the Hub while work is running or has stopped, **Project options ▸ Project Activity…**, or **View Jobs** after queueing |
 
 ### Opening the Automation panel
 
-- **Window ▸ Panels ▸ Show Automation Panel** (the item reads **Hide Automation Panel** when the
-  panel is already expanded).
-- The command palette entry **Focus Automation Panel** focuses its current destination (it is no longer in the Window menu). **Open Ask** opens Ask directly.
+- **Window ▸ Panels ▸ Automation Panel** (a checkable menu item in Pro; toggled on when expanded).
+- The command palette entry **Focus Automation Panel** focuses its current destination (it is not in the Window menu). **Open Ask** opens Ask directly.
 
-- In the command palette (**Cmd/Ctrl+K**) the two items are aliased as **Toggle Automation Panel**
-  and **Focus Automation Panel**.
+- In the command palette (**Cmd/Ctrl+K**) the two items are titled **Show Automation Panel** / **Hide Automation Panel** (aliased as **Toggle Automation Panel**) and **Focus Automation Panel**.
 
 The panel header carries a **badge** with the number of recipes currently available (built-ins plus
 your saved custom recipes). Its tooltip reads, for example, *5 automation recipes for repeat design
@@ -445,9 +443,10 @@ Pro panel layout.
 
 ### Essentials versus Pro
 
-The Automation panel is genuinely Pro-only. In the Essentials workspace the two menu items read
-**Open Automation Panel in Pro Workspace** and **Focus Automation Panel in Pro Workspace**;
-choosing either switches the workspace and announces *Pro workspace enabled for the Automation
+The Automation panel is genuinely Pro-only. In the Essentials workspace **Window ▸ Panels** shows
+**Open Automation in Pro** (registered in the command palette as **Open Automation Panel in Pro
+Workspace**; **Focus Automation Panel in Pro Workspace** is also reachable from the command palette).
+Choosing either switches the workspace and announces *Pro workspace enabled for the Automation
 panel.* Use the top-bar workspace control, **View ▸ Use Essentials Workspace**, or Preferences to
 switch back.
 
@@ -670,9 +669,9 @@ durable Jobs runner executes one target at a time. There are two entry points to
 The toast reads *Queued "Product Cleanup White BG" for Autumn Catalog. Open Jobs to track it.* — or
 *Already queued …* when the request deduplicated against an identical earlier one.
 
-### From Run Recipe on the project grid
+### From Apply Recipe on the project grid
 
-Open a saved project from Project Hub and choose **Options → Run Recipe…**. A photo selection
+Open a saved project from Project Hub and choose **Project options ▸ Apply Recipe…**. A photo selection
 sets the scope. With no selection, the dialog uses the whole project. You can review the sources,
 recipe and steps before queueing:
 
@@ -728,7 +727,7 @@ A privacy panel sits near the top of the dialog:
 > names, notes, or variables.
 
 With no jobs yet, **No Automation Jobs Yet** points to **Looks…** and
-**Options → Run Recipe…**. **Open Projects** takes you back to the Hub.
+**Options → Apply Recipe…**. **Open Projects** takes you back to the Hub.
 
 ### Sections and summary
 
@@ -1122,12 +1121,13 @@ API, Runtime.*).
 | **Copy Agent Playbook** | The Markdown playbook |
 
 Three menu items cover the same ground without opening the panel.
-**Edit ▸ Share Details ▸ Copy Automation Recipe Pack** and
-**Edit ▸ Share Details ▸ Download Automation Recipe Pack** produce one bundle —
+**Edit ▸ Share Details ▸ Copy Recipes** and
+**Edit ▸ Share Details ▸ Download Recipes** (registered in Search Commands as **Copy Automation
+Recipe Pack** and **Download Automation Recipe Pack**) produce one bundle —
 `{ recipes, toolManifest }`, every built-in plus every custom recipe together with the LLM tool
 manifest — copied to the clipboard or saved as `gimpshop-automation-recipes.json`.
-**Edit ▸ Share Details ▸ Copy LLM Automation Prompt** is the same artefact as the panel's
-**Copy LLM Prompt**. In the command palette these match on
+**Edit ▸ Share Details ▸ Copy AI Prompt** (Search Commands: **Copy LLM Automation Prompt**) is the
+same artefact as the panel's **Copy LLM Prompt**. In the command palette these match on
 `recipes`, `batch`, `designer loop`, `manifest`, `agent`, and `bridge`.
 
 At the very bottom of the panel a read-only textarea shows the selected recipe rendered as Markdown

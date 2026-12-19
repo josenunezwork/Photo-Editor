@@ -68,8 +68,8 @@ Only a handful of actions turn live nodes into flat pixels, and each of them tel
 - **Image > Flatten Image** — same pattern: *"This captures the current composite from N visible
   layers, including … live effect …, as pixels."*
 - **Layer > Stamp Visible** — writes the current composite into a new raster layer.
-- **Export** — **Quick Export PNG**, **Export for Web…** (PNG, JPEG, WebP, AVIF where the browser
-  supports it, TIFF, BMP, PDF), and **File > Layered Interchange** (PSD, OpenRaster) all write
+- **Export** — **Quick Export**, **Quick Export PNG**, **Export Image…** (PNG, JPEG, WebP, AVIF where the browser
+  supports it, TIFF, BMP, PDF), and **File ▸ Layered Interchange** (PSD, OpenRaster) all write
   rendered pixels. The nodes remain in the open document. **Save Project As…** is *not* an export: it
   writes a `.gimpshop` project and keeps the nodes editable.
 
@@ -83,13 +83,14 @@ The `.gimpshop` native project format is the only save path that keeps the nodes
 The **Image** menu mixes two different kinds of command. The four **Auto** commands at the top and the
 **Tone** and **Color** submenus below them append editable nodes. A second block of destructive
 filters, gathered into the **Repair & Detail** and **Artistic** submenus at the foot of the menu —
-**Adaptive Equalize (CLAHE)**, **Dehaze**, **Surface Blur**, **Pixel Sort**, **Quantize Colors**,
-**Dither (Floyd–Steinberg)**, **Superpixel Mosaic**, **Low Poly**, **Ink Sketch (XDoG)**,
-**Denoise (Non-Local Means)**, **Retinex (MSRCR)**, **Edge-Preserving Smooth (Anisotropic)**,
-**Stipple (Weighted Voronoi)**, **Painterly (Anisotropic Kuwahara)**, **CMYK Halftone**,
-**Total Variation Denoise**, **Crosshatch Sketch**, **Median Filter**, **Pixel Art**, **Equalize**,
-and **Match Color to Layer Below**, plus **Canny Edges** and **Normal Map**, which close the menu as
-top-level rows because they produce a map rather than a treatment — writes pixels
+**Local Contrast…** (palette: **Adaptive Equalize (CLAHE)**), **Dehaze…**, **Match Color to Reference…**,
+**Match Color to Layer Below**, **Surface Blur…**, **Denoise…** (palette: **Denoise (Non-Local Means)**),
+**Even Out Lighting…** (palette: **Retinex (MSRCR)**), **Edge-Preserving Smooth…**, **Flatten Noise…**
+(palette: **Total Variation Denoise**), **Remove Specks…** (palette: **Median Filter**), **Equalize**,
+**Pixel Sort…**, **Reduce Colors…** (palette: **Quantize Colors**), **Cell Mosaic…** (palette: **Superpixel Mosaic**),
+**Low Poly…**, **Ink Sketch…**, **Stipple…**, **Painterly…**, **CMYK Halftone…**, **Crosshatch Sketch…**,
+and **Pixel Art…** (plus **Dither (Floyd–Steinberg)** in the Command Palette, and **Canny Edges…** and
+**Normal Map…**, which close the Pro menu as top-level rows because they produce a map rather than a treatment) — writes pixels
 into the active unlocked raster layer. They are undoable from History, but they are not editable
 afterwards. Twenty-one parameterized actions open a dialog titled with the action's name. The dialog
 shows adjustable values and a preview of the History-entry label; it does not preview pixels on the
@@ -115,18 +116,18 @@ The card keeps the selected effect close to its controls:
 
 1. **Header controls** — the stack bypass eye, the **Solo** button, and **Add**.
 2. **Selected effect** — its name and stack position, followed immediately by its parameter editor
-   so parameters come first. Management and settings-reuse actions (move up/down, duplicate,
-   delete, **Reset Strength**, **Full Reset**, and **Reveal selected effect** when search hides its
-   row) sit inside a compact **Effect actions** disclosure. **Back to effect stack** returns to its
-   row or search.
+   so parameters come first. A direct **Reset to defaults** button sits on the toolbar for ordinary
+   adjustments; management and settings-reuse actions (move up/down, duplicate, delete, **Full
+   reset** for 3D LUTs, and **Reveal selected adjustment** when search hides its row) sit inside a
+   compact **Adjustment actions** disclosure. **Back to adjustments** returns to its row or search.
 3. **Solo help line** — appears while Solo is on and explains how to restore the full stack.
 4. **Search and stack** — search the effects already installed on this layer. Rows keep their
    original stack positions, with a selection button and an eye for each effect.
 5. **Looks** — a collapsible disclosure of preset stacks.
 
-Typing in **Search installed effects** narrows the rows without changing the selected effect.
+Typing in **Search adjustments…** narrows the rows without changing the selected effect.
 Use **Up/Down** to browse results and **Enter** to select one. If the search hides the selected
-row, its editor remains available; **Reveal selected effect** inside **Effect actions** clears the
+row, its editor remains available; **Reveal selected adjustment** inside **Adjustment actions** clears the
 search (and takes no space when the row is already visible). Clear search
 before reordering. A layer with no effects shows one empty state.
 
@@ -183,8 +184,9 @@ disabled and read *"Select a raster or adjustment layer to add {Operation} direc
 The node is put on a new layer of its own, inserted above the active layer, named after the
 operation. It re-processes whatever is composited beneath it.
 
-- **Layer > New Adjustment Layer** offers **New Curves Adjustment Layer** and **New Levels
-  Adjustment Layer** directly.
+- **Layer ▸ New Adjustment Layer** offers **New Curves Adjustment Layer**, **New Levels
+  Adjustment Layer**, **New Exposure Adjustment Layer**, **New Hue-Saturation Adjustment Layer**,
+  and **New White Balance Adjustment Layer** directly.
 - Any of the 61 operations in the searchable list can become an adjustment layer from the Inspector's
   Add popover — press the layer-stack icon at the right of a row (tooltip *"Add {Operation} as
   adjustment layer"*), or press **Shift+Enter** with the row active. The 62nd registry node, **3D
@@ -276,9 +278,9 @@ does not guess a replacement grade.
 Both menus are generated from the operation registry after excluding 3D LUT, so they match the 61
 searchable entries.
 
-- **Image** menu, bottom section: the **Tone** and **Color** operations.
-- **Filter** menu: **Blur**, **Sharpen**, **Noise**, **Pixel**, **Stylize**, and **Distort**, with a
-  separator between each category group.
+- **Image** menu, below the four Auto corrections: the **Tone** and **Color** submenus.
+- **Filter** menu: **Blur**, **Sharpen**, **Noise**, **Pixel** (inline as **Pixelize**), **Stylize**, and **Distort**, with a
+  separator between each category group. (In **Filter ▸ Stylize**, **Scanlines (CRT)** reads **CRT Scanlines**; Search Commands keeps both names.)
 
 Menu items add to the *active layer*. They are disabled when there is no active layer or the active
 layer is a group.
@@ -338,7 +340,7 @@ random seed so two instances do not look identical.
 | Color Balance | Push shadows, midtones, and highlights along cyan-red, magenta-green, and yellow-blue axes. | Cyan / Red, Magenta / Green, Yellow / Blue (3 bands each, −1..1, default 0); Preserve luminosity (default on) |
 | Selective Color | Shift CMYK ink balance within individual color and tonal ranges, Photoshop-style. | Cyan, Magenta, Yellow, Black (9 ranges each, −1..1, default 0); Method (Relative / Absolute, default Relative) |
 | Vibrance | Boost muted colors while protecting already saturated areas. | Vibrance (−1..1, default 0); Saturation (−1..1, default 0) |
-| Color Temperature | Warm, cool, or tint the image for white-balance correction. | Temperature (−1..1, default 0); Tint (−1..1, default 0) |
+| Color Temperature | Warm, cool, or tint the image for white-balance correction. | Temperature (−1..1, default 0); Tint (−1..1, default 0); **Pick neutral point on photo** white-balance eyedropper (applies Temperature and Tint in one History entry) |
 | Black & White | Build a monochrome mix from individual color-channel contributions. | Reds 0.4, Yellows 0.6, Greens 0.4, Cyans 0.6, Blues 0.2, Magentas 0.8 (each −2..3) |
 | Channel Mixer | Remap RGB channels into each output channel, with optional monochrome output. | Nine `Out ← In` weights (−2..2; identity by default); Monochrome (default off) |
 | Gradient Map | Map shadows and highlights through custom colors for duotone grading. | 2–32 ordered stops (colour, position, opacity). Stop opacity multiplies the source alpha. |
@@ -553,9 +555,10 @@ histogram behind it.
 
 ### The Levels editor
 
-The **Channel** dropdown selects Value, Red, Green, Blue, or Alpha. The histogram sits directly
-above the input black, Gamma and input white number fields, followed by output black and output
-white. Each field is paired with a slider in the same compact group. Exact fields show the complete
+The **Channel** dropdown selects Value, Red, Green, Blue, or Alpha. The pre-Levels input histogram
+sits directly above the input black, Gamma and input white number fields, with shaded clip bands
+outside the input range and draggable, keyboard-steppable black, gamma, and white triangular markers,
+followed by output black and output white. Each field is paired with a slider in the same compact group. Exact fields show the complete
 number on a 0–255 scale (shown to one decimal), while the sliders keep the 0–1 scale.
 
 Typing stays local until Enter or focus moves away; Escape cancels the typed entry. A slider drag
@@ -588,7 +591,8 @@ The same distinction is baked into two separate operations elsewhere: **Invert**
 
 ### Effect opacity (Fade)
 
-Every node has its own strength control under **More settings**, shown as **Adjustment/filter opacity** with a percentage
+Every node has its own strength control under **More settings**, shown as **Strength** (accessible
+name *Effect strength*) with a percentage
 readout, a slider, and a numeric field. It mixes the node's *input* with the node's *output*, so 0%
 is a no-op and 100% is the operation at full strength. This is the Photoshop "Fade" idea applied
 per node, and it works for every operation in the catalog — any filter can be dialled back without
@@ -603,14 +607,15 @@ into that gesture's Undo.
 
 ### Reset
 
-**Reset Strength** returns effect opacity to 100%, keeping every parameter and LUT reference.
-It is unavailable when strength is already 100%.
+Double-clicking the **Strength** label under **More settings** returns effect strength to 100%,
+keeping every parameter and LUT reference.
 
-**Full Reset** returns **every parameter and the effect opacity** to the operation's defaults,
-as one undoable step labelled `Reset {Operation}`. If the node is already at defaults, it does
-nothing. On a 3D LUT node, those defaults are empty asset references: Full Reset removes the
-imported grade from that node and restores Fade to 100%. Undo the reset to restore the same
-reference, or use **Import 3D LUT…** to create a new LUT node.
+**Reset to defaults** (the toolbar reset icon on ordinary adjustments, or **Full reset** inside
+**Adjustment actions** on a 3D LUT) returns **every parameter and the effect strength** to the
+operation's defaults, as one undoable step labelled `Reset {Operation}`. If the node is already at
+defaults, it does nothing. On a 3D LUT node, those defaults are empty asset references: **Full
+reset** removes the imported grade from that node and restores strength to 100%. Undo the reset to
+restore the same reference, or use **Import 3D LUT…** to create a new LUT node.
 
 ---
 
@@ -626,13 +631,13 @@ in the stored stack; exit Solo to judge the full stack.
 
 | Selected-effect control | Effect |
 | --- | --- |
-| Enable Effect / Disable Effect | Changes the selected effect’s stored enabled state; parameters remain available. |
-| Up arrow *(Effect actions)* | Moves the effect one position earlier; unavailable for the first effect. |
-| Down arrow *(Effect actions)* | Moves it one position later; unavailable for the last effect. |
-| Copy *(Effect actions)* | Inserts a copy immediately after the effect, with the same parameters and seed. |
-| Trash *(Effect actions)* | Deletes the effect. Selection follows the next effect, then the previous one; deleting the last returns to Add. |
-| Reset Strength *(Effect actions)* | Restores 100% strength while retaining parameters and LUT references. |
-| Full Reset *(Effect actions)* | Restores operation defaults, including clearing a LUT reference. |
+| Enable / Disable toggle | Changes the selected adjustment's stored enabled state; parameters remain available. |
+| Reset to defaults *(toolbar; **Full reset** inside **Adjustment actions** for 3D LUTs)* | Restores operation defaults, including clearing a LUT reference. |
+| Up arrow *(Adjustment actions)* | Moves the adjustment one position earlier; unavailable for the first adjustment. |
+| Down arrow *(Adjustment actions)* | Moves it one position later; unavailable for the last adjustment. |
+| Copy *(Adjustment actions)* | Inserts a copy immediately after the adjustment, with the same parameters and seed. |
+| Trash *(Adjustment actions)* | Deletes the adjustment. Selection follows the next adjustment, then the previous one; deleting the last returns to Add. |
+| Double-click **Strength** label *(More settings)* | Restores 100% strength while retaining parameters and LUT references. |
 
 Rows are also **draggable**. A thin accent line shows an eligible drop position in the original
 stack. A completed move creates one `Reorder effect` History command; a refused or uncertain move
@@ -683,10 +688,10 @@ Solo preview"*.
 
 ### Compare against no effects at all
 
-Press **Y**, use the split-view button in the canvas controls, or choose **View > Show Before/After
-Effects**. The left side is labelled **Before effects** and the right side **After**. Drag the
+Press **Y**, use the split-view button in the canvas controls, or choose **View ▸ Before and
+After**. The left side is labelled **Before effects** and the right side **After**. Drag the
 divider, or focus it and use Arrow keys (1%), Shift+Arrow (10%), or Home/End. Hold **`\`** for a
-momentary full-canvas Before peek. Escape leaves comparison.
+momentary full-canvas Before peek, or hold **`Shift+\`** to peek without the selected adjustment. Escape leaves comparison.
 
 "Before effects" is precise, not a claim about the imported original. Paint, fill, crop, liquify,
 text, masks, transforms, visibility, opacity, and blend modes are present on both sides. Only enabled
@@ -972,16 +977,17 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 | Add one of the 61 searchable operations to the active layer | Inspector **Add**, or the **Image** / **Filter** menus, or Cmd+K |
 | Import a local 3D LUT node | Inspector **Add** → **Import 3D LUT…** with a non-group layer selected |
 | Add a searchable operation as an adjustment layer | The layer-stack button in the Add popover, or **Shift+Enter** |
-| New Curves / Levels adjustment layer | **Layer > New Adjustment Layer** |
-| Change an adjustment layer's reach | **Layer > Clipping & Scope** → Backdrop / Parent Group / Clipping Base |
-| Fade one node | Node editor → **Adjustment/filter opacity** |
-| Reset one node | Selected-effect toolbar → **Effect actions** → **Full Reset** |
-| Reset only effect strength | Selected-effect toolbar → **Effect actions** → **Reset Strength** |
+| New adjustment layer | **Layer ▸ New Adjustment Layer** (Curves, Levels, Exposure, Hue-Saturation, White Balance) |
+| Direct Tone / Color shortcuts | **Cmd/Ctrl+L** (Levels), **Cmd/Ctrl+M** (Curves), **Cmd/Ctrl+U** (Hue-Saturation), **Cmd/Ctrl+B** (Color Balance), **Cmd/Ctrl+I** (Invert), **Shift+Cmd/Ctrl+U** (Desaturate) |
+| Change an adjustment layer's reach | **Layer ▸ Clipping & Scope** → Backdrop / Parent Group / Clipping Base |
+| Fade one node | Node editor → **More settings** → **Strength** |
+| Reset one node | Selected-effect toolbar → **Reset to defaults** (or **Adjustment actions** → **Full reset** for a 3D LUT) |
+| Reset only effect strength | Node editor → **More settings** → double-click **Strength** |
 | Bypass one node | The eye on its row |
 | Bypass every node on the layer | The eye in the Adjustments & Filters header |
 | Reorder | Selected-effect up/down arrows, or drag the row; clear search first |
 | Isolate one node | **Solo** in the header; **Esc** restores |
-| Compare with all effects off | **Y**, or hold **`\`** to peek |
+| Compare with all effects off | **Y** (**View ▸ Before and After**), or hold **`\`** to peek; hold **`Shift+\`** to peek without the selected adjustment |
 | One-click looks | Inspector → **Looks**, or Cmd+K → `Apply {Name} Look` |
 | Save the current portable, non-LUT nodes as a look | Inspector → Looks → **+ Save look** |
 | Histogram-driven corrections | **Image > Auto Levels / Auto Color / Auto Contrast / Auto White Balance** |

@@ -29,7 +29,7 @@ that layer's mask when a mask edit target is active. The rules are:
 - If a selection is active, brush coverage, bucket coverage, and gradient alpha are all multiplied by
   the selection value, so feathered selection edges produce feathered paint edges.
 - Painting outside the document bounds does nothing; the gesture is ignored before any work starts.
-- A layer converted with **Layer ▸ Smart Object ▸ Convert to Smart Object** refuses every one of
+- A layer converted with **Layer ▸ Specialist Tools ▸ Smart Object ▸ Convert to Smart Object** (Pro menu; Command Palette in Essentials) refuses every one of
   these tools — Brush, Pencil, Eraser, Bucket Fill, Gradient, Clone, Healing Brush, Dodge / Burn,
   Sponge, Blur / Sharpen, Smudge, and Liquify — and the hint says why. Its **mask** stays paintable;
   **Rasterize Smart Object** lifts the protection (see [Layers](layers.md#smart-objects)).
@@ -54,7 +54,7 @@ for the current improvement round.
 
 ### Painting into one channel
 
-In the Pro workspace, selecting a channel row in **Window ▸ Panels ▸ Channels** makes that channel
+In the Pro workspace, selecting a channel row in **Window ▸ Panels ▸ Channels Panel** makes that channel
 the paint target: Brush, Pencil, Eraser, Bucket Fill, Dodge / Burn and Sponge then write only that
 channel and leave the others exactly as they were, whether or not the canvas is showing the
 single-channel greyscale view. Gradient, Clone, Healing Brush, Blur / Sharpen, Smudge and Liquify are
@@ -387,9 +387,11 @@ The guide pill summarizes the recipe, for example
 **Interaction with selections.** The matched region is multiplied by the current selection, so a
 bucket click can never paint outside the selection.
 
-**Filling a whole selection.** There is no separate Edit ▸ Fill command. To flood an entire selection
-with the foreground color, set **Fill by** to `Composite`, switch the scope to **Similar**, and raise
-**Thr** to `255` — every pixel then matches, and the selection provides the boundary.
+**Filling a whole selection.** There is no Edit ▸ Fill menu item, though keyboard shortcuts fill
+directly: **Alt+Backspace** fills the selection (or active raster layer) with the foreground colour
+and **Cmd/Ctrl+Backspace** fills with the background colour. With Bucket Fill, you can also set
+**Fill by** to `Composite`, switch the scope to **Similar**, and raise **Thr** to `255` — every
+pixel then matches, and the selection provides the boundary.
 
 A fill commits as **Bucket fill**. If the click matches nothing, or fill opacity is 0, nothing is
 written and nothing enters History.
@@ -663,9 +665,17 @@ on* above, and the Selections chapter for the full workflow.
 | Harder brush (hardness +5) | `Shift+]` |
 | Swap foreground / background colors | `X` |
 | Restore default colors | `D` |
+| Temporary Eyedropper (Brush, Pencil, Bucket Fill, Gradient; outside Quick Mask) | `Alt/Option+click` |
+| Set active paint or fill tool opacity (10%–90%, 100%) | `1–9`, `0` |
+| Fill selection or layer with foreground / background color | `Alt+Backspace` / `Cmd/Ctrl+Backspace` |
 | Undo / Redo | `Cmd+Z` / `Shift+Cmd+Z` |
 | Toggle Quick Mask | `Shift+Q` |
 | Command palette | `Cmd+K` |
+
+Holding **Alt** (**Option** on a Mac) while **Brush**, **Pencil**, **Bucket Fill**, or **Gradient**
+is active temporarily previews the Eyedropper cursor and colour loupe; clicking samples the
+foreground colour without switching tools, mutating pixels, or writing History. (Clone and Healing
+Brush keep **Alt/Option-click** for setting their sample source.)
 
 `[` and `]` step by 1 px below 32 px, by 5 px from 32 to 95 px, and by 10 px at 96 px and above,
 clamped to 1–512 px — the same range the **Size** slider in the options bar covers.
@@ -699,8 +709,8 @@ layer's stored pixels, so the inspector reports the result, not the individual d
 are the non-destructive stages (adjustments, layer styles, mask, opacity, blend).
 
 **Annotations.** **View ▸ Add Annotation** pins a note to a document coordinate — useful for marking
-retouching still to do. Annotations are never rendered into pixels and never exported; **View ▸ Hide
-Annotations** takes them off screen without deleting them.
+retouching still to do. Annotations are never rendered into pixels and never exported; **View ▸
+Annotations** toggles them off screen without deleting them.
 
 ---
 

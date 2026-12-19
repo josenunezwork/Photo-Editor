@@ -540,7 +540,10 @@ describe('shortcut search helpers', () => {
     expect(actions('Ctrl+Backspace')).toEqual(['Fill selection or layer with background color']);
     expect(actions('Ctrl+Home')).toEqual(['Jump to first or last result']);
     expect(actions('Ctrl+Enter')).toEqual(['Send the request']);
-    expect(actions('Ctrl+Shift+Alt+click')).toEqual(['Mask to selection (replace / add / subtract / intersect)']);
+    expect(actions('Ctrl+Shift+Alt+click')).toEqual([
+      'Mask to selection (replace / add / subtract / intersect)',
+      'Layer alpha to selection (replace / add / subtract / intersect)',
+    ]);
     expect(actions('Ctrl+Y')).toEqual(['Redo alternate']);
     expect(actions('Cmd+Y')).toEqual([]);
     expect(actions('Cmd+V')).toEqual(['Paste or place image']);

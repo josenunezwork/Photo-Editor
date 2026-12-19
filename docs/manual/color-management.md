@@ -38,11 +38,12 @@ canvas pick and the saved-pick and saved-color counts beside it, and the entry s
 line stays outside it. Inside **More**, an empty saved-picks, saved-colors or recent section
 is one line. In Pro the panel shows every section as before.
 
-**Scopes is a Pro-only panel.** In Essentials, **Window ▸ Panels ▸ Scopes** reads
-**Open Scopes Panel in Pro Workspace** and switching to Pro is what the command
-does. Nothing about the open document changes.
+**Scopes is a Pro-only panel.** In Essentials, **Window ▸ Panels ▸ Open Scopes in Pro**
+(registered in the command palette as **Open Scopes Panel in Pro Workspace**) switches to Pro
+and reveals the panel. Nothing about the open document changes.
 
-To open any of them: **Window ▸ Panels ▸ Color** / **Scopes**, or
+To open any of them in Pro: **Window ▸ Panels ▸ Color Panel** / **Scopes Panel** (in Essentials:
+**Window ▸ Panels ▸ Open Color Panel** / **Open Scopes in Pro**), or
 **Window ▸ Go to Panel** for the same panels with focus moved into them. From
 the command palette (`Cmd/Ctrl+K`), search `focus color panel` (aliases include
 `swatches`, `palette`, `colors`) or `focus scopes panel` (aliases include
@@ -308,7 +309,7 @@ Controls:
 - **Feather** — 0 to 256 px, a slider plus a number field.
 - **Edge** — **Smooth** (antialiased) or **Hard**.
 
-The canvas previews the match live while the dialog is open. **Select** commits
+The canvas previews the match live while the dialog is open. **Select Colors** commits
 it as one undoable step. The command is disabled with no document open
 ("Open or create a document before selecting a color range").
 
@@ -478,7 +479,7 @@ Navigator panel follows the same rule.
 
 ## The Channels panel (Pro)
 
-**Window ▸ Panels ▸ Channels** does the two things a retoucher reaches a Channels
+**Window ▸ Panels ▸ Channels Panel** (in Essentials: **Window ▸ Panels ▸ Open Channels in Pro**) does the two things a retoucher reaches a Channels
 panel for: looking at one channel, and painting into one channel.
 
 Click a channel row and the canvas shows that channel as greyscale — the raw
@@ -544,11 +545,13 @@ text layer leaves it empty.
 - **Histogram scale** — `Lin` ("Linear scale") or `Log` ("Log scale — reveals
   detail hidden under tall spikes").
 
-**Levels** additionally offers a channel select (Value, Red, Green, Blue), Input
-and Output black/white pairs (0–255), Gamma (0.1–10), and **Clip input** / **Clip
-output** checkboxes. **Curves** offers the same four channels, a draggable
+**Levels** additionally offers a channel select (Value, Red, Green, Blue, Alpha), a pre-Levels
+input histogram with shaded clip bands and draggable black, gamma, and white triangular markers,
+Input and Output black/white pairs (0–255), Gamma (0.1–10), and **Clip input** / **Clip
+output** checkboxes. **Curves** offers the same five channels (hiding the RGB histogram on Alpha), a draggable
 control-point graph (double-click to add a point), a **Reset channel** button,
-and a live point count. Graph guides, the neutral/value curve, and red, green, and blue channel
+and a live point count. **Color Temperature** also provides a **Pick neutral point on photo**
+white-balance eyedropper. Graph guides, the neutral/value curve, and red, green, and blue channel
 marks use theme-aware graph colours, so their meaning remains distinct on both the dark and light
 workspace surfaces.
 
@@ -675,11 +678,11 @@ over 16 MiB is rejected the same way.
 | Restore default colours | `D` |
 | Color Picker tool | `I` |
 | Sample into the opposite swatch | Alt-click with the Color Picker |
-| Open the Color panel | **Window ▸ Panels ▸ Color**; palette `focus color panel` |
-| Open Scopes (Pro) | **Window ▸ Panels ▸ Scopes**; palette `focus scopes panel` |
+| Open the Color panel | **Window ▸ Panels ▸ Color Panel** (Essentials: **Open Color Panel**); palette `focus color panel` |
+| Open Scopes (Pro) | **Window ▸ Panels ▸ Scopes Panel** (Essentials: **Open Scopes in Pro**); palette `focus scopes panel` |
 | Read the colour pipeline | Pro status bar chip (`RGB/Linear F16` / `U8`) |
 | Select every matching pixel | **Select ▸ Color Range…** |
-| Histogram corrections | **Image ▸ Auto Levels / Auto Color / Auto Contrast / Auto White Balance** |
+| Histogram corrections | **Image ▸ Auto Levels**, **Auto Color**, **Auto Contrast**, **Auto White Balance** |
 | Build a palette from the image | Color panel ▸ Saved ▸ **Extract palette from image** |
 | Contrast handoff | **Edit ▸ Color Palette ▸ Copy Contrast Summary**, **Edit ▸ Color Palette ▸ Copy Color CSS Tokens** |
 | Explain one pixel | **View ▸ Inspect Pixel Provenance** |

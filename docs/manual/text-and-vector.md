@@ -290,8 +290,8 @@ The failure states are explicit, and each one leaves the curated list fully usab
 | --- | --- | --- |
 | Browser has no Local Font Access API | *This browser cannot list installed fonts. Curated CSS fallback stacks remain available.* | no |
 | Page is not a secure context | *Installed fonts can only be listed from a secure page or localhost.* | no |
-| Permission refused | *Local font access was not granted. Curated CSS fallback stacks remain available.* | **Retry** |
-| Anything else failed | *Local fonts could not be loaded. Curated CSS fallback stacks remain available.* | **Retry** |
+| Permission refused | *Local font access was not granted. Curated CSS fallback stacks remain available.* | **Try Again** |
+| Anything else failed | *Local fonts could not be loaded. Curated CSS fallback stacks remain available.* | **Try Again** |
 
 Permission is per-browser and per-origin; GIMPshop Web stores no font list of its own.
 
@@ -392,7 +392,7 @@ These commands change the text's own geometry rather than the layer transform, s
 stays editable afterwards. All of them require an unlocked text layer, and each is one
 History step.
 
-Under **Layer ▸ Text**:
+Under **Layer ▸ Specialist Tools ▸ Text** (Pro menu; Command Palette in Essentials):
 
 - **Center Text in Canvas**, **Center Text Horizontally**, **Center Text Vertically**
 - **Fit Text to Canvas** — scales the font size so the rendered type fits the document, then
@@ -413,7 +413,7 @@ at these commands instead — the Layers panel says *Use Fit text to canvas for 
 
 ## Turning text into a selection
 
-**Layer ▸ Text ▸ Text to Selection** converts the rendered glyph alpha into a live
+**Layer ▸ Specialist Tools ▸ Text ▸ Text to Selection** (Pro menu; Command Palette in Essentials) converts the rendered glyph alpha into a live
 selection. **Add Text to Selection**, **Subtract Text from Selection**, and **Intersect Text
 with Selection** combine it with the current selection; the subtract and intersect variants
 require an existing selection.
@@ -446,20 +446,20 @@ The class name is derived from the layer name: lowercased, non-alphanumeric runs
 `.hero-headline`.
 
 The same five formats are available as **Copy Text Content**, **Copy Text CSS**, **Copy Text
-HTML**, **Copy Text HTML and CSS**, and **Copy Text SVG** under **Layer ▸ Handoff** (below the
+HTML**, **Copy Text HTML and CSS**, and **Copy Text SVG** under **Layer ▸ Specialist Tools ▸ Handoff** (Pro menu; Command Palette in Essentials — below the
 **Copy Layer Position …** entries), in the command palette, and on the text-layer context menu
 in the Layers panel. Success toasts read
 `Copied text content`, `Copied text CSS`, `Copied text HTML`, `Copied text HTML and CSS`,
 `Copied text SVG`; failures read `Could not copy text …`.
 
-The **Try Sample: Handoff** command opens the layered sample with the Inspector focused on
+The **File ▸ Try Sample: Text as Code** menu item (Command Palette: **Try Sample: Handoff**) opens the layered sample with the Inspector focused on
 exactly this workflow.
 
 ---
 
 ## Rasterizing text
 
-**Layer ▸ Text ▸ Rasterize Text Layer** (also *Rasterize text* on the Layers panel context
+**Layer ▸ Specialist Tools ▸ Text ▸ Rasterize Text Layer** (Pro menu; Command Palette in Essentials — also *Rasterize text* on the Layers panel context
 menu, and the last Inspector quick action) drops the text sidecar and keeps the pixels. The
 layer keeps its id, its type, and everything else about it.
 
@@ -678,7 +678,7 @@ authored fields is refused. A changed or replaced target requires choosing a sha
 
 ### Vector path to selection
 
-**Layer ▸ Vector ▸ Vector Path to Selection** turns the layer's geometry into a live,
+**Layer ▸ Specialist Tools ▸ Vector ▸ Vector Path to Selection** (Pro menu; Command Palette in Essentials) turns the layer's geometry into a live,
 antialiased selection. It is available on a locked layer, like Text to Selection, and it is
 one History step.
 
@@ -689,7 +689,7 @@ path or use the Shape tool.
 
 ### Rasterize vector layer
 
-**Layer ▸ Vector ▸ Rasterize Vector Layer** detaches the geometry and keeps the pixels. The
+**Layer ▸ Specialist Tools ▸ Vector ▸ Rasterize Vector Layer** (Pro menu; Command Palette in Essentials) detaches the geometry and keeps the pixels. The
 pixels on the texture already *are* the rasterization of that geometry, so nothing is
 re-rendered and nothing changes visually.
 
@@ -761,6 +761,7 @@ annotation; if you want words in the picture, use a text layer.
 | --- | --- |
 | Text tool | **T** |
 | Pen tool | **P** |
+| Direct Selection tool | **A** |
 | Shape tool | **Shift+P** |
 | Commit inline canvas text edit | **Cmd+Enter** / **Ctrl+Enter** |
 | Cancel inline canvas text edit | **Esc** |
@@ -772,7 +773,7 @@ annotation; if you want words in the picture, use a text layer.
 | Command palette | **Cmd+K** / **Ctrl+K** |
 | Keyboard shortcut reference | **?** |
 
-All three tool chords appear in the shortcut reference under **Tools**.
+All four tool keys appear in the shortcut reference under **Tools**.
 
 ---
 
@@ -786,7 +787,7 @@ Useful searches, with the terms that actually match:
 | Search for | Finds |
 | --- | --- |
 | `add headline`, `create text`, `type`, `caption`, `label`, `overlay` | **Add Text Layer** |
-| `text` | the whole Layer ▸ Text family plus the Text tool |
+| `text` | the whole **Layer ▸ Specialist Tools ▸ Text** family plus the Text tool |
 | `handoff`, `css`, `html`, `svg`, `clipboard` | the five **Copy Text …** commands |
 | `pen`, `bezier`, `anchor`, `curve` | the **Pen** tool |
 | `shape`, `rectangle`, `ellipse`, `polygon`, `star`, `square`, `circle` | the **Shape** tool |
@@ -823,7 +824,7 @@ The rendered type has no coverage — usually empty content, or the layer positi
 outside the canvas.
 
 **"Local font access was not granted."**
-You declined the browser permission prompt. Press **Retry** to ask again. The fifteen curated
+You declined the browser permission prompt. Press **Try Again** to ask again. The fifteen curated
 CSS stacks stay available either way, and they are complete fallback stacks, so text keeps
 rendering.
 
@@ -842,7 +843,7 @@ driving the store from automation, normalize the color yourself.
 
 **A Type Style you saved is gone after a reload.**
 Custom Type Styles live in this browser's local storage. Clearing site data removes them, and
-if storage is unavailable or full the save fails silently. They are never stored in the
+storage refusals are reported in the Save dialog. They are never stored in the
 document, so they do not travel with a `.gimpshop` file.
 
 **A `.gimpshop` project opens with a shape that is no longer editable.**

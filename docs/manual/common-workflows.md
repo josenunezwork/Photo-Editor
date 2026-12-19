@@ -118,7 +118,7 @@ The on-device route needs no provider. In the `agentic` artifact, **Use a Model*
 
 **Outcome:** inspect and export a scoped, size-controlled delivery image.
 
-1. Choose **File ▸ Export for Web…** or press `Shift+Cmd/Ctrl+E`. In Essentials, choose **More
+1. Choose **File ▸ Export Image…** or press `Shift+Cmd/Ctrl+E`. In Essentials, choose **More
    export options** to reach the full form; Pro opens it directly.
 2. Choose the format, output matte, metadata, and an **Export scope** of **Document**,
    **Selection**, or **Layer**.
