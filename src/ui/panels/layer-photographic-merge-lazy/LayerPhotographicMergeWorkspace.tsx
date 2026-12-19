@@ -128,7 +128,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
             <ol className="flex flex-col divide-y divide-hairline rounded-floating bg-control-fill" start={start + 1}>
               {review.members.slice(start, end).map((member, index) => <li className="min-w-0 space-y-0.5 px-3 py-2 text-[12px]" key={member.id + ':' + (start + index).toString()}>
                 <p className="break-words font-medium text-primary" title={COPY.identity(member.id)}>{member.path}</p>
-                <p className={member.block ? 'text-danger' : 'text-secondary'}>{member.block ?? COPY.eligible}</p>
+                <p className={member.block ? 'text-ai-error-raised' : 'text-secondary'}>{member.block ?? COPY.eligible}</p>
                 {member.inputIndex !== null ? <p className="text-muted">{COPY.order(member.inputIndex)}</p> : null}
                 {member.filtered ? <p className="text-muted">{COPY.filtered}</p> : null}
                 {member.collapsed ? <p className="text-muted">{COPY.collapsed}</p> : null}

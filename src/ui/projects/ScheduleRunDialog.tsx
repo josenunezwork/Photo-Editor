@@ -544,7 +544,7 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
                       value={when}
                     />
                     {blocked === COPY.timeInvalid ? (
-                      <p className="text-[11px] leading-4 text-danger" id={reasonId}>{blocked}</p>
+                      <p className="text-[11px] leading-4 text-ai-error-raised" id={reasonId}>{blocked}</p>
                     ) : null}
                   </label>
                 ) : null}

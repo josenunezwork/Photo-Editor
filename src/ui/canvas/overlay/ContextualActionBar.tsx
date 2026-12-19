@@ -214,7 +214,7 @@ export function ContextualActionBar({
           <Tooltip content={ask.tooltip} side="top">
             <button
               aria-label={ask.ariaLabel}
-              className={clsx(GHOST_BUTTON_CLASS, 'ask-focus-ring text-ask hover:bg-ask-muted hover:text-ask-hover')}
+              className={clsx(GHOST_BUTTON_CLASS, 'ask-focus-ring text-ask-hover hover:bg-ask-muted')}
               data-contextual-action-ask="true"
               onClick={onAsk}
               type="button"

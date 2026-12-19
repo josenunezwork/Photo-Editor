@@ -59,7 +59,7 @@ const INLINE_CONTROL_BUTTON_CLASS =
 const SECONDARY_FOOTER_BUTTON_CLASS =
   `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
 const DANGER_FOOTER_BUTTON_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto rounded px-2.5 text-[12px] font-medium text-danger transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-danger-surface active:scale-[.98]`;
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto rounded px-2.5 text-[12px] font-medium text-ai-error-raised transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-danger-surface active:scale-[.98]`;
 
 const UI = {
   close: 'Close watch folder dialog',
@@ -621,7 +621,7 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
                     value={output}
                   />
                   {!outputName ? (
-                    <p className="text-[11px] leading-4 text-danger" id={outputReasonId}>{COPY.outputInvalid}</p>
+                    <p className="text-[11px] leading-4 text-ai-error-raised" id={outputReasonId}>{COPY.outputInvalid}</p>
                   ) : grant ? (
                     <p className="text-[11px] leading-4 text-muted">{COPY.outputHint(grant.name, outputName)}</p>
                   ) : null}

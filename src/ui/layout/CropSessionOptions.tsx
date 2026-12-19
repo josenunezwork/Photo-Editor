@@ -109,7 +109,7 @@ export function CropSessionOptions({ restart }: { restart: () => void }) {
         value={session.height}
       />
     </> : null}
-    {showReason ? <span className="whitespace-nowrap text-[11px] leading-none text-danger" id={errorId} role="alert">{WORDS.outOfRange}</span> : null}
+    {showReason ? <span className="whitespace-nowrap text-[11px] leading-none text-ai-error-raised" id={errorId} role="alert">{WORDS.outOfRange}</span> : null}
     <Tooltip content={cropOrientationLabel(session, preset)} side="bottom">
       <button aria-pressed={session.flipped} className={button} onClick={() => update({ flipped: !session.flipped })} type="button">{COPY.flip}</button>
     </Tooltip>

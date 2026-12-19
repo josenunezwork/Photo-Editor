@@ -77,7 +77,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
         : request?.storagePressure ? DOCUMENT_PAGING_COPY.savedClose : CLOSE_DOCUMENT_DIALOG_COPY.closeWithoutSaving}
       className={savePrimary
         // With a save path, discarding is a quiet danger link on the far left, away from the primary.
-        ? `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto shrink-0 whitespace-nowrap rounded px-2 text-[12px] font-medium text-danger transition-colors duration-150 ease-pro hover:bg-danger-surface hover:underline`
+        ? `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto shrink-0 whitespace-nowrap rounded px-2 text-[12px] font-medium text-ai-error-raised transition-colors duration-150 ease-pro hover:bg-danger-surface hover:underline`
         : `${CONFIRM_DANGER_BUTTON_CLASS} shrink-0 whitespace-nowrap`}
       onClick={() => request?.resolve('discard')}
       type="button"
