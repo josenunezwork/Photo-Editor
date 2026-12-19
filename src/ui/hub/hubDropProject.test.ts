@@ -25,6 +25,10 @@ describe('hub drop routing', () => {
     expect(DROP_PROJECT_MIN_PHOTOS).toBe(2);
     expect(hubDropRoutesToProject(true, ['a.jpg', 'b.JPEG', 'c.png', 'd.webp', 'e.jpg'])).toBe(true);
     expect(hubDropRoutesToProject(true, ['a.jpg', 'b.png'])).toBe(true);
+    expect(hubDropRoutesToProject(true, ['a.jpg', 'b.tif'])).toBe(true);
+    expect(hubDropRoutesToProject(true, ['a.tiff', 'b.tiff'])).toBe(true);
+    expect(hubDropRoutesToProject(true, ['a.jpg', 'b.avif', 'c.jpe'])).toBe(true);
+    expect(hubDropRoutesToProject(true, ['a.gif', 'b.bmp'])).toBe(true);
   });
 
   it('keeps one photo, a closed hub and layered documents on the editor path', () => {

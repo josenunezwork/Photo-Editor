@@ -9,6 +9,7 @@ import {
   EMPTY_PROJECT_PRIMARY_MESSAGE,
   EMPTY_PROJECT_SECONDARY_MESSAGE,
   PROJECT_BRIEF_CONSENT_COPY,
+  PROJECT_FILE_INPUT_ACCEPT,
   rememberHubSnapshotOpenLink,
 } from './ProjectDetail';
 import { PROJECT_DETAIL_COPY, projectVersionDescription } from './projectDetailCopy';
@@ -284,5 +285,12 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('Instructions for Ask');
     expect(PROJECT_DETAIL_SOURCE).toContain("'None yet'");
     expect(PROJECT_DETAIL_SOURCE).not.toContain('Standing Project Brief');
+  });
+
+  it('includes HEIC/HEIF extensions in the Add Photos fallback file picker accept list', () => {
+    const accepted = PROJECT_FILE_INPUT_ACCEPT.split(',');
+    expect(accepted).toContain('.heic');
+    expect(accepted).toContain('.heif');
+    expect(accepted).toContain('.hif');
   });
 });

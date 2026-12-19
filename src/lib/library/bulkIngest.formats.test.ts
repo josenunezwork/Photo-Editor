@@ -24,11 +24,35 @@ describe('project import admits the shared single-image list', () => {
 
 const heicBytes = new Uint8Array(readFileSync(join(import.meta.dirname, '../../../tests/fixtures/formats/heic.heic')));
 
+function ftypBox(major: string, compatible: string[]): Uint8Array {
+  const bytes = new Uint8Array(16 + compatible.length * 4);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, bytes.length, false);
+  bytes.set([...'ftyp'].map((ch) => ch.charCodeAt(0)), 4);
+  bytes.set([...major].map((ch) => ch.charCodeAt(0)), 8);
+  compatible.forEach((brand, index) => {
+    bytes.set([...brand].map((ch) => ch.charCodeAt(0)), 16 + index * 4);
+  });
+  return bytes;
+}
+
 describe('a linked HEIC is decoded by the editor', () => {
   it('readLinkedLayeredFileComposite answers a HEIC with its full-size pixels', async () => {
     const pixels = await readLinkedLayeredFileComposite(new File([heicBytes], 'IMG_0001.HEIC'));
     expect(pixels).toMatchObject({ width: 64, height: 48 });
     expect(pixels?.data.length).toBe(64 * 48 * 4);
+  });
+
+  it('decodes HEIC bytes even when the filename has a .jpg extension', async () => {
+    const pixels = await readLinkedLayeredFileComposite(new File([heicBytes], 'IMG_0001.jpg'));
+    expect(pixels).toMatchObject({ width: 64, height: 48 });
+    expect(pixels?.data.length).toBe(64 * 48 * 4);
+  });
+
+  it('leaves mif1+avif files on the browser AVIF path instead of sending them to libheif', async () => {
+    const mif1Avif = ftypBox('mif1', ['mif1', 'avif', 'miaf']);
+    expect(await readLinkedLayeredFileComposite(new File([mif1Avif], 'photo.avif'))).toBeUndefined();
+    expect(await readLinkedLayeredFileComposite(new File([mif1Avif], 'mislabelled.heic'))).toBeUndefined();
   });
 
   it('grid previews show a HEIC as the PNG the editor decodes, not the raw file', async () => {

@@ -1,4 +1,5 @@
 import { FOREIGN_IMAGE_EXTENSIONS } from '@/lib/image/foreignImageFormat';
+import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { availableProjectName, reserveProjectName } from '@/lib/library/projectNames';
 import { DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES, PROJECT_DIRECTORY_SCAN_MAX_DEPTH } from '@/lib/platform/fsAccess';
@@ -16,7 +17,7 @@ import { findProjectContainingPhotos, findProjectLinkingFolder, type FolderMatch
 /** Fewer photos than this keep the editor path: one dropped photo opens in the editor as before. */
 export const DROP_PROJECT_MIN_PHOTOS = 2;
 
-const PHOTO_EXTENSIONS: readonly string[] = ['.png', '.jpg', '.jpeg', '.webp', ...FOREIGN_IMAGE_EXTENSIONS];
+const PHOTO_EXTENSIONS: readonly string[] = [...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS];
 
 /** Choose scan bounds at the drop, before the folder's contents determine the route. */
 export function dropFolderScanOptions(hubOpenAtDrop: boolean) {

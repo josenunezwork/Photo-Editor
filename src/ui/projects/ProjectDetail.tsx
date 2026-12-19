@@ -272,6 +272,7 @@ import {
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { ProjectImportResultPublisher } from './useProjectImportResults';
 import { PROJECT_IMPORT_RESULT_COPY } from './projectImportResultCopy';
+import { FOREIGN_IMAGE_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 import { projectImportFeedback, type ProjectImportResultTicket, type ProjectImportRoute } from './projectImportResultModel';
 
@@ -281,8 +282,8 @@ const QUICK_EXPORT_SCOPE_NAMES = {
   'except-rejects': PROJECT_BATCH_EXPORT_COPY.photoScopes['except-rejects'],
   finished: CATALOGUE_BAND_COPY.exportFinishedScope,
 } as const;
-/** The "Add files…" picker: the shared single-image list plus the layered formats project import reads. */
-const PROJECT_FILE_INPUT_ACCEPT = [...RASTER_IMAGE_EXTENSIONS, '.psd', '.psb', '.ora', '.gimpshop'].join(',');
+/** The "Add files…" picker: the shared single-image list, HEIC/HEIF, plus the layered formats project import reads. */
+export const PROJECT_FILE_INPUT_ACCEPT = [...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS, '.psd', '.psb', '.ora', '.gimpshop'].join(',');
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy Brief and Disabled Controls — Brief loading failure and disabled-action wrappers guard optional project actions.
