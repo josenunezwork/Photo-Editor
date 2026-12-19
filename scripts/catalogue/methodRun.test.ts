@@ -1942,3 +1942,40 @@ it('resumes and opens a legacy receipt without an own-size count', async () => {
   expect(execute).not.toHaveBeenCalled();
   expect(await readFile(receiptPath, 'utf8')).toBe(legacy);
 });
+
+it('fails fast on static --resume mismatches naming the changed field without spawning workers or running set scans', async () => {
+  const fixture = await setup();
+  const secondBytes = await readFile(join(fixture.input, 'product.png'));
+  await writeFile(join(fixture.input, 'second.png'), secondBytes);
+  const otherInput = join(fixture.root, 'other-in');
+  await mkdir(otherInput);
+  await writeFile(join(otherInput, 'different.png'), secondBytes);
+  vi.stubEnv('GIMPSHOP_ENGINE_SETTINGS', join(fixture.root, 'no-engine.json'));
+  vi.stubEnv('GIMPSHOP_LOCAL_OBJECT_MODEL', 'off');
+  const options = { ...fixture, brandMarks: 'auto' as const, baseline: 0.8 };
+  await runMethodFiles(options);
+
+  const workerSpy = vi.spyOn(methodWorker, 'createMethodWorker');
+  const prepareSpy = vi.spyOn(methodWorker, 'prepareMethodSetPhoto');
+  const captionSpy = vi.spyOn(methodRecurringCaptions, 'learnRecurringCatalogueCaptions');
+  try {
+    const otherLook = { ...fixture.method, name: 'Different Look' };
+    await expect(runMethodFiles({ ...options, method: otherLook, resume: true, execute: undefined }))
+      .rejects.toThrow(/The Look changed/u);
+    await expect(runMethodFiles({ ...options, parameters: { margin: 0.2 }, resume: true, execute: undefined }))
+      .rejects.toThrow(/--parameters changed/u);
+    await expect(runMethodFiles({ ...options, baseline: 0.9, resume: true, execute: undefined }))
+      .rejects.toThrow(/--baseline changed/u);
+    await expect(runMethodFiles({ ...options, sources: ['product.png'], resume: true, execute: undefined }))
+      .rejects.toThrow(/--sources changed/u);
+    await expect(runMethodFiles({ ...options, input: otherInput, resume: true, execute: undefined }))
+      .rejects.toThrow(/--in changed/u);
+    expect(workerSpy).not.toHaveBeenCalled();
+    expect(prepareSpy).not.toHaveBeenCalled();
+    expect(captionSpy).not.toHaveBeenCalled();
+  } finally {
+    workerSpy.mockRestore();
+    prepareSpy.mockRestore();
+    captionSpy.mockRestore();
+  }
+});

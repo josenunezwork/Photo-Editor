@@ -33,6 +33,7 @@ import { assertNewBrandMarkSavePath, readBrandMarkFile, savableBrandMarkSetIssue
 import { legacyMethodExceptionReport, methodExceptionReport } from './report';
 import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
 import { LIFESTYLE_SOURCE_HOLD, lifestyleSourceGroup } from './lifestyleSource';
+import { refuseHeldOutPath } from './batchJournal';
 
 type RoleMethodOptions = Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal' | 'mattes'>;
 type RolePhotoSummary = Omit<RunRoleProgramFilesResult['photos'][number], 'raster' | 'program'>;
@@ -149,8 +150,12 @@ async function canonicalDestination(path: string): Promise<string> {
 }
 async function sourceEntries(root: string, prefix = ''): Promise<string[]> {
   const entries = await readdir(join(root, prefix), { withFileTypes: true });
-  const nested = await Promise.all(entries.map(entry => entry.isDirectory()
-    ? sourceEntries(root, join(prefix, entry.name)) : Promise.resolve([join(prefix, entry.name)])));
+  const nested = await Promise.all(entries.map(entry => {
+    if (entry.name.startsWith('.')) return Promise.resolve([]);
+    const rel = join(prefix, entry.name);
+    refuseHeldOutPath(rel);
+    return entry.isDirectory() ? sourceEntries(root, rel) : Promise.resolve([rel]);
+  }));
   return nested.flat().sort();
 }
 async function readSubjectMap(path: string, input: string, inputArgument: string, entries: readonly string[], maximumBytes: number): Promise<Map<string, string>> {
@@ -515,10 +520,12 @@ export async function largestSourcePixels(input: string, entries: readonly strin
 }
 
 async function resolveMethodPaths(options: Pick<MethodRunOptions, 'input' | 'out'>) {
+  refuseHeldOutPath(options.input);
+  refuseHeldOutPath(options.out);
   if ((await lstat(options.input)).isSymbolicLink()) throw new Error('Input directory must not be a symlink.');
-  const input = await realpath(options.input);
+  const input = refuseHeldOutPath(await realpath(options.input));
   if (!(await lstat(input)).isDirectory()) throw new Error('Input must be a directory.');
-  const destination = await canonicalDestination(resolve(options.out));
+  const destination = refuseHeldOutPath(await canonicalDestination(refuseHeldOutPath(resolve(options.out))));
   assertMethodDestination(input, destination);
   return { input, destination, existing: await exists(destination) };
 }
@@ -532,7 +539,8 @@ async function resolveMethodSourceEntries(input: string, sources: unknown): Prom
   for (const name of sources) {
     if (typeof name !== 'string' || !name || name.includes('\0') || isAbsolute(name)
       || normalize(name) !== name || name.split(sep).includes('..')) throw new Error('Invalid method source path.');
-    const path = join(input, name);
+    refuseHeldOutPath(name);
+    const path = refuseHeldOutPath(join(input, name));
     if (await realpath(path) !== path || !(await lstat(path)).isFile()) throw new Error('Invalid method source path.');
     entries.push(name);
   }
@@ -648,8 +656,9 @@ async function runAdmittedRoleProgramMethodFiles(
   const { buildCataloguePartAtlas, createFallbackCataloguePorts, measureOutsideMatteDelta } = await import('@/lib/automation/generalImage/catalogueLayerRunner');
   const { measureCataloguePhoto, summarizeCatalogueSet, detectCatalogueOutliers, planCatalogueOutlierEscalation } = await import('@/lib/automation/generalImage/catalogueSetSummary');
   const template = compileMethodV6ToRoleProgram(invocation.method, { parameters: invocation.parameters, sourceMethodDigest: invocation.methodDigest });
-  const entries = options.sources?.length ? [...options.sources] : (await readdir(input, { withFileTypes: true }))
-    .filter(entry => entry.isFile() && isSupportedInput(entry.name)).map(entry => entry.name).sort();
+  const entries = options.sources?.length ? options.sources.map(name => refuseHeldOutPath(name)) : (await readdir(input, { withFileTypes: true }))
+    .filter(entry => !entry.name.startsWith('.') && entry.isFile() && isSupportedInput(entry.name))
+    .map(entry => refuseHeldOutPath(entry.name)).sort();
   if (!entries.length || new Set(entries).size !== entries.length || entries.some(name => basename(name) !== name || !isSupportedInput(name))) {
     throw new Error('Provide a nonempty set of distinct photo filenames from the input directory.');
   }
@@ -827,8 +836,15 @@ async function runMethodFilesWithWorkers(
       if ((await readdir(destination)).length) throw new MethodSubjectAdmissionError(['run.json is missing']);
     }
   }
+  let savedBindingValue: Record<string, unknown> | undefined;
+  if (savedBinding) {
+    try {
+      const parsed: unknown = JSON.parse(new TextDecoder().decode(savedBinding));
+      if (isRecord(parsed)) savedBindingValue = parsed;
+    } catch { /* Handled by binding validation below. */ }
+  }
   const savedAdmission = savedBinding && readMethodSubjectAdmission(savedBinding);
-  if (savedBinding && (JSON.parse(new TextDecoder().decode(savedBinding)).allowSmaller ?? false) !== (options.allowSmaller ?? false)) {
+  if (savedBinding && (savedBindingValue?.allowSmaller ?? false) !== (options.allowSmaller ?? false)) {
     throw resumeMismatch('The smaller-frame setting changed');
   }
   // Opening support only constructs lazy ports, so checking the binding does not start a model or download one.
@@ -838,6 +854,37 @@ async function runMethodFilesWithWorkers(
   // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
   if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
   const { invocation, entries, witnesses, maximumBytes, subjects, matteDirectory, importedMarks, saveMarksPath } = await resolveMethodInputs(options, input, destination);
+  const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
+  const learnBrandMarks = options.brandMarks !== 'off' && !importedMarks;
+  const setCapabilities = (invocation.method.artifact.capabilities ?? []).filter(
+    binding => binding.inputKind === 'photo-and-set-summary',
+  );
+  const learnsCaptions = !options.keepCaptions && invocation.method.artifact.marginText === undefined;
+  const sortedParameters = Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b)));
+  const currentCatalogueRelease = options.catalogueRelease
+    ? { revision: 1, logos: invocation.method.artifact.logos?.policy ?? 'keep', fallback: 'keep-native-only' } : undefined;
+  // Check static run.json fields before hashing the journal or starting workers, so --in/--sources/Look changes fail fast with the exact cause.
+  if (savedBinding) {
+    if (!savedBindingValue) throw resumeMismatch('The look, settings or prepared inputs changed (run.json is invalid)');
+    const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    const mismatches: string[] = [];
+    if (savedBindingValue.methodDigest !== invocation.methodDigest) mismatches.push('The Look changed');
+    if (savedBindingValue.input !== input) mismatches.push('--in changed');
+    if (!sameJson(savedBindingValue.parameters, sortedParameters)) mismatches.push('--parameters changed');
+    if (!sameJson(savedBindingValue.sources, options.sources ? entries : undefined)) mismatches.push('--sources changed');
+    if (!sameJson(savedBindingValue.witnessSources, options.witnessSources ? witnesses : undefined)) mismatches.push('--witness-sources changed');
+    if (savedBindingValue.baseline !== options.baseline) mismatches.push('--baseline changed');
+    if (!sameJson(savedBindingValue.catalogueRelease, currentCatalogueRelease)) mismatches.push('--catalogue-release changed');
+    if (savedBindingValue.subjectMapDigest !== subjectMapDigest) mismatches.push('--subject-map changed');
+    const savedBrandMode = savedBindingValue.brandMarks === 'off' ? 'off' : savedBindingValue.brandMarks === 'file' ? 'file' : 'auto';
+    const currentBrandMode = options.brandMarks === 'off' ? 'off' : importedMarks ? 'file' : 'auto';
+    if (savedBrandMode !== currentBrandMode) mismatches.push('--brand-marks changed');
+    else if (currentBrandMode === 'file' && savedBindingValue.brandMarksDigest !== importedMarks!.digest) mismatches.push('--brand-marks file changed');
+    if (isRecord(savedBindingValue.recurringCaptions) !== learnsCaptions && savedBindingValue.methodDigest === invocation.methodDigest) {
+      mismatches.push('--keep-captions changed');
+    }
+    if (mismatches.length) throw resumeMismatch(`The look, settings or prepared inputs changed (${mismatches.join('; ')})`);
+  }
   const target = invocation.method.artifact.targetProfile;
   const { compileMethodV6ToRoleProgram } = await import('@/lib/automation/generalImage/roleProgram');
   const roleProgram = compileMethodV6ToRoleProgram(invocation.method, {
@@ -849,20 +896,13 @@ async function runMethodFilesWithWorkers(
   const { previous, reports, receiptRows, truncateTo } = existing && options.resume
     ? await readMethodJournal(destination, journalPath, input, numbers, maximumBytes)
     : { previous: new Map<string, MethodRunRow>(), reports: new Map<MethodReportName, Uint8Array>(), receiptRows: undefined, truncateTo: undefined };
-  const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
-  const learnBrandMarks = options.brandMarks !== 'off' && !importedMarks;
-  const setCapabilities = (invocation.method.artifact.capabilities ?? []).filter(
-    binding => binding.inputKind === 'photo-and-set-summary',
-  );
-  const learnsCaptions = !options.keepCaptions && invocation.method.artifact.marginText === undefined;
   /** The fields of `run.json` in their saved order; the three arguments are the ones that cost a pass over the set. */
   const makeBinding = (prepared: {
     readonly recurringCaptions?: unknown; readonly brandMarksDigest?: string; readonly capabilitySummariesDigest?: string;
   }) => ({ schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
-    ...(options.catalogueRelease ? { catalogueRelease: { revision: 1, logos: invocation.method.artifact.logos?.policy ?? 'keep',
-      fallback: 'keep-native-only' } } : {}),
+    ...(currentCatalogueRelease ? { catalogueRelease: currentCatalogueRelease } : {}),
     ...(prepared.recurringCaptions ? { recurringCaptions: prepared.recurringCaptions } : {}),
-    parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
+    parameters: sortedParameters, input,
     ...(options.sources ? { sources: entries } : {}),
     ...(options.witnessSources ? { witnessSources: witnesses } : {}),
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
@@ -1012,7 +1052,19 @@ async function runMethodFilesWithWorkers(
   const bindingBytes = new TextEncoder().encode(JSON.stringify(binding) + '\n');
   const bindingDigest = hash(bindingBytes);
   if (savedBinding) {
-    if (hash(savedBinding) !== bindingDigest) throw resumeMismatch('The look, settings or prepared inputs changed');
+    if (hash(savedBinding) !== bindingDigest) {
+      const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+      const dynamicMismatches: string[] = [];
+      if (savedBindingValue) {
+        const expectedBrandMarksDigest = options.brandMarks === 'off' ? undefined : brandMarksDigest;
+        if (!sameJson(savedBindingValue.brandMarksDigest, expectedBrandMarksDigest)) dynamicMismatches.push('brandMarksDigest changed');
+        if (!sameJson(savedBindingValue.recurringCaptions, recurringCaptions?.receipt)) dynamicMismatches.push('recurringCaptions changed');
+        if (!sameJson(savedBindingValue.capabilitySummariesDigest, capabilitySummariesDigest)) dynamicMismatches.push('capabilitySummariesDigest changed');
+      }
+      throw resumeMismatch(dynamicMismatches.length
+        ? `The look, settings or prepared inputs changed (${dynamicMismatches.join('; ')})`
+        : 'The look, settings or prepared inputs changed');
+    }
   } else {
     await directory(destination);
     await writeVerified(bindingPath, bindingBytes, bindingDigest);

@@ -4,8 +4,15 @@ import { refuseComparableViewPath } from '../catalogue/comparableViews';
 import { startRenderer } from './browser';
 import { runCatalogueTone } from './run';
 
+const USAGE = 'Usage: catalogue:tone --input DIR --policy FILE --out NEW_DIR --assume-srgb [--cohere [--comparable-views FILE]]';
+
 async function main() {
-  const args = process.argv.slice(2); const values = new Map<string, string>(); const flags = new Set<string>();
+  const args = process.argv.slice(2).filter(arg => arg !== '--');
+  if (args.includes('--help') || args.includes('-h')) {
+    process.stdout.write(USAGE + '\n');
+    return;
+  }
+  const values = new Map<string, string>(); const flags = new Set<string>();
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     if (arg === '--cohere' || arg === '--assume-srgb') { if (flags.has(arg)) throw new Error(`Duplicate ${arg}`); flags.add(arg); }
@@ -14,7 +21,7 @@ async function main() {
   }
   const input = values.get('--input'), out = values.get('--out'), policyPath = values.get('--policy');
   const comparableViewsPath = values.get('--comparable-views');
-  if (!input || !out || !policyPath || comparableViewsPath && !flags.has('--cohere')) throw new Error('Usage: catalogue:tone --input DIR --policy FILE --out NEW_DIR --assume-srgb [--cohere [--comparable-views FILE]]');
+  if (!input || !out || !policyPath || comparableViewsPath && !flags.has('--cohere')) throw new Error(USAGE);
   refuseComparableViewPath(await batchInput(refuseComparableViewPath(policyPath)));
   const policy = parseTonePolicy(JSON.parse((await batchRead(policyPath)).toString('utf8'))); if (!policy) throw new Error('Invalid explicit tone policy');
   const renderer = await startRenderer();

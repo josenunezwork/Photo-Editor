@@ -583,3 +583,22 @@ it('triages detached side-content clipping from the actual worker and retains ba
     }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+it('ignores macOS dotfiles, AppleDouble sidecars, and hidden directories in reportCatalogue', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'consistency-dotfiles-'));
+  const input = join(root, 'input'), out = join(root, 'report');
+  const request = vi.spyOn(PersistentPhotoWorker.prototype, 'request').mockImplementation(work => worker(work as Parameters<typeof worker>[0]));
+  try {
+    await mkdir(input);
+    await writeFile(join(input, 'a.png'), encodeRgba8Png(photo(90)));
+    await writeFile(join(input, '.DS_Store'), 'junk');
+    await writeFile(join(input, '._a.jpg'), 'appledouble-not-a-jpeg');
+    await mkdir(join(input, '.hidden'));
+    await writeFile(join(input, '.hidden', 'b.jpg'), 'hidden-jpg');
+    const summary = await reportCatalogue(input, out, policy);
+    expect(summary).toMatchObject({ images: 1 });
+    expect(request).toHaveBeenCalledTimes(1);
+    const report = JSON.parse(await readFile(join(out, 'report.json'), 'utf8'));
+    expect(report.rows.map((item: { path: string }) => item.path)).toEqual(['a.png']);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

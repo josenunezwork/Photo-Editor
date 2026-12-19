@@ -196,7 +196,15 @@ describe('catalogue release orchestration', () => {
   it('dry run validates and plans without creating the output folder or calling a stage', async () => {
     const options = await fixture();
     const plan = await planCatalogueRelease({ ...options, jobs: 4, concurrency: 3, dryRun: true });
-    expect(plan).toMatchObject({ dryRun: true, count: 2, jobs: 4, concurrency: 3, resumesExistingRun: false });
+    expect(plan).toMatchObject({
+      dryRun: true, count: 2, jobs: 4, concurrency: 3, resumesExistingRun: false,
+      skippedPhotos: 0,
+      frame: { width: 2000, height: 2000 },
+      look: { background: '#ffffff', margin: 0.075, shadow: 'keep', allowSmaller: true },
+    });
+    expect(plan).not.toHaveProperty('exitCode');
+    const noSmallerPlan = await planCatalogueRelease({ ...options, noSmaller: true, dryRun: true });
+    expect(noSmallerPlan.look).toMatchObject({ allowSmaller: false });
     await expect(readdir(options.out)).rejects.toThrow();
     await mkdir(options.out);
     await planCatalogueRelease({ ...options, dryRun: true });
@@ -212,10 +220,55 @@ describe('catalogue release orchestration', () => {
       { source: 'e.gif', reason: 'unsupported-format', photo: true }, { source: 'more/', reason: 'subfolder-not-read', photo: true },
       { source: 'notes.txt', reason: 'not-an-image', photo: false },
     ] satisfies ReleaseSkipped[];
-    expect(await planCatalogueRelease({ ...options, dryRun: true })).toMatchObject({ count: 2, skipped: expected });
+    expect(await planCatalogueRelease({ ...options, dryRun: true })).toMatchObject({ count: 2, skipped: expected, skippedPhotos: 4 });
     const report = await runCatalogueRelease(options, { prepare: async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'prepared')], method: vi.fn() });
     expect(report).toMatchObject({ count: 2, released: 2, held: 0, skippedPhotos: 4, skipped: expected, exitCode: 2 });
     expect(combineReleaseReport([prepared('a.jpg', 'prepared')], [], undefined, [expected[4]!]).exitCode).toBe(0);
+  });
+  it('ignores macOS dotfiles, AppleDouble sidecars, and hidden directories in flat plan and release', async () => {
+    const options = await fixture();
+    await writeFile(join(options.input, '.DS_Store'), 'junk');
+    await writeFile(join(options.input, '._a.jpg'), 'appledouble-not-a-jpeg');
+    await mkdir(join(options.input, '.hidden'));
+    await writeFile(join(options.input, '.hidden', 'b.jpg'), 'hidden-jpg');
+    const plan = await planCatalogueRelease({ ...options, dryRun: true });
+    expect(plan).toMatchObject({ count: 2, skipped: [] });
+    const prepare = vi.fn(async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'prepared')]);
+    const report = await runCatalogueRelease(options, { prepare, method: vi.fn() });
+    expect(report).toMatchObject({ count: 2, released: 2, held: 0, skippedPhotos: 0, skipped: [], exitCode: 0 });
+  });
+  it('names added, removed, or modified photos and Look changes on resume mismatch', async () => {
+    const options = await fixture();
+    const prepare = vi.fn(async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'prepared')]);
+    const runMethod = vi.fn(async () => []);
+    await runCatalogueRelease(options, { prepare, method: runMethod });
+
+    // Modified file
+    await writeFile(join(options.input, 'a.jpg'), 'modified-a');
+    await expect(runCatalogueRelease(options, { prepare, method: runMethod }))
+      .rejects.toThrow(/modified a\.jpg/u);
+    await writeFile(join(options.input, 'a.jpg'), 'a.jpg');
+
+    // Added files (>3 to verify (+N more) summary)
+    for (const name of ['c.jpg', 'd.jpg', 'e.jpg', 'f.jpg']) await writeFile(join(options.input, name), name);
+    await expect(runCatalogueRelease(options, { prepare, method: runMethod }))
+      .rejects.toThrow(/added c\.jpg, d\.jpg, e\.jpg \(\+1 more\)/u);
+    for (const name of ['c.jpg', 'd.jpg', 'e.jpg', 'f.jpg']) await rm(join(options.input, name));
+
+    // Removed file
+    await rm(join(options.input, 'b.jpg'));
+    await expect(runCatalogueRelease(options, { prepare, method: runMethod }))
+      .rejects.toThrow(/removed b\.jpg/u);
+    await writeFile(join(options.input, 'b.jpg'), 'b.jpg');
+
+    // Changed Look
+    const savedLook = JSON.parse(await readFile(join(options.out, 'remove-logo.look.json'), 'utf8'));
+    const otherLook = join(options.root, 'other.look.json');
+    savedLook.artifact.targetProfile.width = 1600;
+    savedLook.artifact.targetProfile.height = 1600;
+    await writeFile(otherLook, JSON.stringify(savedLook));
+    await expect(runCatalogueRelease({ ...options, look: otherLook }, { prepare, method: runMethod }))
+      .rejects.toThrow(/Look or settings changed/u);
   });
   it('produces an identical report at concurrency 1 and 4', async () => {
     const run = async (n: number) => {

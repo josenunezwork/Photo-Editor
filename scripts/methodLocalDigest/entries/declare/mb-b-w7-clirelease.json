@@ -1,0 +1,8 @@
+{
+  "lane": "mb-b-w7-clirelease",
+  "files": [
+    "scripts/catalogue/methodRun.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Dotfile filtering, held-out path guards and early resume binding diff checks affect only CLI folder discovery and resume diagnostics; saved-Look pixel outputs, mattes, tones, and holds on valid photos are unchanged."
+}

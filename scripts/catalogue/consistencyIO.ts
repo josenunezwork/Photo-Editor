@@ -111,6 +111,7 @@ async function sources(root: string, scope?: ToneScope): Promise<{ path: string;
   async function walk(directory: string) {
     const entries = (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
       if (entry.isSymbolicLink()) throw new Error('Input symlinks are refused: ' + entry.name);
       const path = refuseHeldOutPath(join(directory, entry.name));
       if (entry.isDirectory()) await walk(path);

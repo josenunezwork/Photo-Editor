@@ -1,9 +1,11 @@
+import { execFile } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  INSTALLED_PYTHON_TOOLS, engineDoctor, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile, installedPythonTools,
+  ENGINE_SETTINGS_FLAGS, INSTALLED_PYTHON_TOOLS, engineDoctor, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile, installedPythonTools,
   defaultEngineImageService, mergeEngineSettings, parseEngineSettings, prepareEngineLaunch, readEngineSettings, writeEngineSettings, type EngineDoctorPorts,
 } from './engineSettings';
 import { GEMINI_IMAGE_DEFAULT_MODEL, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
@@ -735,4 +737,19 @@ describe('toolkit image at launch', () => {
     expect(prepared.args).toEqual(saved);
     expect(prepared.checks.find(check => check.name === 'Sandbox image')?.detail).toContain('no local LaMa inpainting');
   });
+
+  it('prints usage and exits 0 on --help and -h without starting a server or touching credentials', async () => {
+    const exec = promisify(execFile);
+    const [longHelp, shortHelp] = await Promise.all([
+      exec(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/generalImageWorker/engine.ts', '--help'], { timeout: 30_000 }),
+      exec(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/generalImageWorker/engine.ts', '-h'], { timeout: 30_000 }),
+    ]);
+    for (const output of [longHelp, shortHelp]) {
+      expect(output.stdout).toContain('npm run engine');
+      expect(output.stdout).toContain('--save-settings');
+      expect(output.stdout).toContain('--smoke');
+      expect(output.stdout).toContain('npm run engine:doctor');
+      for (const flag of ENGINE_SETTINGS_FLAGS) expect(output.stdout).toContain(`--${flag}`);
+    }
+  }, 60_000);
 });
