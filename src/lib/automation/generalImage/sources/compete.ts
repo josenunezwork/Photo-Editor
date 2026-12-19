@@ -4,6 +4,7 @@ import {
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { parseSource } from '@/lib/automation/generalImage/layerProgramContract';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
+import { isProductCoverCheckedSource, localProductRemovalRefusal, localRemovalProductCover } from '@/lib/automation/generalImage/removalProductCover';
 import { measureProductReview } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { recolorReviewTarget, resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { physicalRecolorSettings, physicalRecolorWriteScope } from '@/lib/automation/generalImage/recolorLayer';
@@ -778,6 +779,10 @@ async function renderCompetingSources(
         if (blocksLocalPersonCandidate(input, proposal.source, matte, limit)) {
           throw new SourceUnavailableError(proposal.sourceKind, COPY.localPersonRemovalRefused);
         }
+        const productCover = input.stage && isProductCoverCheckedSource(proposal.source, input.intent)
+          ? localRemovalProductCover(input.stage.atlas, input.stage.grid, input.baseRaster, matte, input.layer.where, input.intent, limit)
+          : null;
+        if (productCover) throw new SourceUnavailableError(proposal.sourceKind, localProductRemovalRefusal(productCover));
         // Rank the reconstructed surface before synthesis can make it look like preserved texture.
         const scoringProposal = proposal.sourceKind === 'fill:match-ring' && proposal.detail === 'match-grain'
           ? { ...proposal, detail: 'none' as const } : proposal;
