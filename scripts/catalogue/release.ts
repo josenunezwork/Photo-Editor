@@ -379,6 +379,7 @@ async function inventory(input: string, edges?: (number | null)[]) {
   const entries = await readdir(input, { withFileTypes: true });
   const sources: { source: string; sha256: string }[] = [];
   for (const entry of entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+    if (entry.name.startsWith('.')) continue;
     refuseHeldOutPath(entry.name);
     if (!isCatalogueSourceFileName(entry.name)) continue;
     if (!entry.isFile()) throw new Error('Source images must be regular files.');

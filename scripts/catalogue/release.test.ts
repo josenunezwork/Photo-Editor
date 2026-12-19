@@ -217,6 +217,18 @@ describe('catalogue release orchestration', () => {
     expect(report).toMatchObject({ count: 2, released: 2, held: 0, skippedPhotos: 4, skipped: expected, exitCode: 2 });
     expect(combineReleaseReport([prepared('a.jpg', 'prepared')], [], undefined, [expected[4]!]).exitCode).toBe(0);
   });
+  it('ignores macOS dotfiles, AppleDouble sidecars, and hidden directories in flat plan and release', async () => {
+    const options = await fixture();
+    await writeFile(join(options.input, '.DS_Store'), 'junk');
+    await writeFile(join(options.input, '._a.jpg'), 'appledouble-not-a-jpeg');
+    await mkdir(join(options.input, '.hidden'));
+    await writeFile(join(options.input, '.hidden', 'b.jpg'), 'hidden-jpg');
+    const plan = await planCatalogueRelease({ ...options, dryRun: true });
+    expect(plan).toMatchObject({ count: 2, skipped: [] });
+    const prepare = vi.fn(async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'prepared')]);
+    const report = await runCatalogueRelease(options, { prepare, method: vi.fn() });
+    expect(report).toMatchObject({ count: 2, released: 2, held: 0, skippedPhotos: 0, skipped: [], exitCode: 0 });
+  });
   it('produces an identical report at concurrency 1 and 4', async () => {
     const run = async (n: number) => {
       const options = await fixture();

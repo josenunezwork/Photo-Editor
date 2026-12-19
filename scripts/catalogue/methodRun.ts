@@ -33,6 +33,7 @@ import { assertNewBrandMarkSavePath, readBrandMarkFile, savableBrandMarkSetIssue
 import { legacyMethodExceptionReport, methodExceptionReport } from './report';
 import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
 import { LIFESTYLE_SOURCE_HOLD, lifestyleSourceGroup } from './lifestyleSource';
+import { refuseHeldOutPath } from './batchJournal';
 
 type RoleMethodOptions = Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal' | 'mattes'>;
 type RolePhotoSummary = Omit<RunRoleProgramFilesResult['photos'][number], 'raster' | 'program'>;
@@ -149,8 +150,12 @@ async function canonicalDestination(path: string): Promise<string> {
 }
 async function sourceEntries(root: string, prefix = ''): Promise<string[]> {
   const entries = await readdir(join(root, prefix), { withFileTypes: true });
-  const nested = await Promise.all(entries.map(entry => entry.isDirectory()
-    ? sourceEntries(root, join(prefix, entry.name)) : Promise.resolve([join(prefix, entry.name)])));
+  const nested = await Promise.all(entries.map(entry => {
+    if (entry.name.startsWith('.')) return Promise.resolve([]);
+    const rel = join(prefix, entry.name);
+    refuseHeldOutPath(rel);
+    return entry.isDirectory() ? sourceEntries(root, rel) : Promise.resolve([rel]);
+  }));
   return nested.flat().sort();
 }
 async function readSubjectMap(path: string, input: string, inputArgument: string, entries: readonly string[], maximumBytes: number): Promise<Map<string, string>> {
@@ -515,10 +520,12 @@ export async function largestSourcePixels(input: string, entries: readonly strin
 }
 
 async function resolveMethodPaths(options: Pick<MethodRunOptions, 'input' | 'out'>) {
+  refuseHeldOutPath(options.input);
+  refuseHeldOutPath(options.out);
   if ((await lstat(options.input)).isSymbolicLink()) throw new Error('Input directory must not be a symlink.');
-  const input = await realpath(options.input);
+  const input = refuseHeldOutPath(await realpath(options.input));
   if (!(await lstat(input)).isDirectory()) throw new Error('Input must be a directory.');
-  const destination = await canonicalDestination(resolve(options.out));
+  const destination = refuseHeldOutPath(await canonicalDestination(refuseHeldOutPath(resolve(options.out))));
   assertMethodDestination(input, destination);
   return { input, destination, existing: await exists(destination) };
 }
@@ -532,7 +539,8 @@ async function resolveMethodSourceEntries(input: string, sources: unknown): Prom
   for (const name of sources) {
     if (typeof name !== 'string' || !name || name.includes('\0') || isAbsolute(name)
       || normalize(name) !== name || name.split(sep).includes('..')) throw new Error('Invalid method source path.');
-    const path = join(input, name);
+    refuseHeldOutPath(name);
+    const path = refuseHeldOutPath(join(input, name));
     if (await realpath(path) !== path || !(await lstat(path)).isFile()) throw new Error('Invalid method source path.');
     entries.push(name);
   }
@@ -648,8 +656,9 @@ async function runAdmittedRoleProgramMethodFiles(
   const { buildCataloguePartAtlas, createFallbackCataloguePorts, measureOutsideMatteDelta } = await import('@/lib/automation/generalImage/catalogueLayerRunner');
   const { measureCataloguePhoto, summarizeCatalogueSet, detectCatalogueOutliers, planCatalogueOutlierEscalation } = await import('@/lib/automation/generalImage/catalogueSetSummary');
   const template = compileMethodV6ToRoleProgram(invocation.method, { parameters: invocation.parameters, sourceMethodDigest: invocation.methodDigest });
-  const entries = options.sources?.length ? [...options.sources] : (await readdir(input, { withFileTypes: true }))
-    .filter(entry => entry.isFile() && isSupportedInput(entry.name)).map(entry => entry.name).sort();
+  const entries = options.sources?.length ? options.sources.map(name => refuseHeldOutPath(name)) : (await readdir(input, { withFileTypes: true }))
+    .filter(entry => !entry.name.startsWith('.') && entry.isFile() && isSupportedInput(entry.name))
+    .map(entry => refuseHeldOutPath(entry.name)).sort();
   if (!entries.length || new Set(entries).size !== entries.length || entries.some(name => basename(name) !== name || !isSupportedInput(name))) {
     throw new Error('Provide a nonempty set of distinct photo filenames from the input directory.');
   }
