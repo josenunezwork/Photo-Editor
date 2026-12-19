@@ -170,28 +170,32 @@ function documentWindowSpatialPadPx(
   let totalPad = 0;
   const fullSize = { w: fullWidth, h: fullHeight };
   for (const layer of document.layers) {
+    if (!layer.visible) continue;
     if ((layer.rotation ?? 0) !== 0 || layer.quad) return null;
-    if (
-      layer.offset.x !== 0
-      || layer.offset.y !== 0
-      || layer.size.w !== document.width
-      || layer.size.h !== document.height
-    ) {
+    const layerCropped = isWindowCroppedLayer(layer, document);
+    // Adjustment and group masks composite in document UV space; if one is offset or
+    // off-size with an enabled mask, fall back to the full frame rather than misaligning it.
+    if (layer.type !== 'raster' && !layerCropped && layer.hasMask && layer.maskEnabled) {
       return null;
     }
-    if (layer.type === 'raster') {
-      const src = layerSourceSize(layer);
-      if (src.w !== document.width || src.h !== document.height) return null;
-    }
-    if (!layer.visible) continue;
-    for (const effect of layer.effects) {
-      if (effect.enabled && NON_WINDOWABLE_UV_OPS.has(effect.type)) return null;
-    }
-    const scaledEffects = scaleAdjustmentEffectsForPreview(layer.effects, scale, { width: fullWidth, height: fullHeight });
-    for (const scaledEffect of scaledEffects) {
-      const pad = previewEffectPadPx(scaledEffect, fullSize);
-      if (pad === null) return null;
-      totalPad += pad;
+    // Layers cropped to the preview window (plus adjustment/group layers, which always run on the
+    // window framebuffer) need a spatial halo around the visible viewport. Non-cropped raster
+    // layers run their effects in their own uncropped texture space, while styles still render in
+    // window space.
+    if (layerCropped || layer.type !== 'raster') {
+      for (const effect of layer.effects) {
+        if (effect.enabled && NON_WINDOWABLE_UV_OPS.has(effect.type)) return null;
+      }
+      const scaledEffects = scaleAdjustmentEffectsForPreview(
+        layer.effects,
+        scale,
+        { width: fullWidth, height: fullHeight },
+      );
+      for (const scaledEffect of scaledEffects) {
+        const pad = previewEffectPadPx(scaledEffect, fullSize);
+        if (pad === null) return null;
+        totalPad += pad;
+      }
     }
     for (const style of layer.styles) {
       if (!style.enabled) continue;
@@ -341,6 +345,24 @@ export function draftLayerCoversDocument(layer: Document['layers'][number], docu
 }
 
 /**
+ * True when a layer's texture maps 1:1 onto the document grid and can be cropped
+ * directly to the active preview window. Non-covering layers (such as a Contact Shadow,
+ * text badge, or repositioned cutout) keep their own scaled source texture and translate
+ * their offset into window coordinates.
+ */
+export function isWindowCroppedLayer(
+  layer: Document['layers'][number],
+  document: Pick<Document, 'width' | 'height'>,
+): boolean {
+  if (!draftLayerCoversDocument(layer, document)) return false;
+  if (layer.type === 'raster') {
+    const src = layerSourceSize(layer);
+    if (src.w !== document.width || src.h !== document.height) return false;
+  }
+  return true;
+}
+
+/**
  * `wholePixelLayers` (the on-screen draft): a layer that covers the whole photo covers the whole rounded draft, as
  * in a cropped window. Otherwise a 2449 px photo at 0.69 draws its 1690 px texture into 1689.81 px and every draft
  * pixel is resampled a second time at a drifting phase, which softens fine detail. Callers that measure pixels
@@ -362,24 +384,36 @@ export function windowAskDraftDocument(
     width,
     height,
     selection: scaledSelection,
-    layers: document.layers.map(layer => ({
-      ...layer,
-      offset: cropped ? { x: 0, y: 0 } : { x: layer.offset.x * scale, y: layer.offset.y * scale },
-      sourceSize: cropped
+    layers: document.layers.map(layer => {
+      const layerCropped = cropped && isWindowCroppedLayer(layer, document);
+      const offset = layerCropped
+        ? { x: 0, y: 0 }
+        : cropped
+          ? { x: layer.offset.x * scale - window.x, y: layer.offset.y * scale - window.y }
+          : { x: layer.offset.x * scale, y: layer.offset.y * scale };
+      const sourceSize = layerCropped
         ? { w: width, h: height }
         : {
             w: scaledDraftSourceAxis(layerSourceSize(layer).w, layer.size.w, scale),
             h: scaledDraftSourceAxis(layerSourceSize(layer).h, layer.size.h, scale),
-          },
-      size: cropped || coversDocument(layer) ? { w: width, h: height } : { w: layer.size.w * scale, h: layer.size.h * scale },
-      ...(layer.quad ? { quad: { corners: layer.quad.corners.map(point => ({ x: point.x * scale, y: point.y * scale })) as unknown as typeof layer.quad.corners } } : {}),
-      effects: scaleAdjustmentEffectsForPreview(layer.effects, scale, croppedFullSize),
-      styles: layer.styles.map(style => {
-        const params = { ...style.params };
-        for (const key of ['size', 'distance', 'width']) if (typeof params[key] === 'number') params[key] *= scale;
-        return { ...style, params };
-      }),
-    })),
+          };
+      const size = layerCropped || coversDocument(layer)
+        ? { w: width, h: height }
+        : { w: layer.size.w * scale, h: layer.size.h * scale };
+      return {
+        ...layer,
+        offset,
+        sourceSize,
+        size,
+        ...(layer.quad ? { quad: { corners: layer.quad.corners.map(point => ({ x: point.x * scale, y: point.y * scale })) as unknown as typeof layer.quad.corners } } : {}),
+        effects: scaleAdjustmentEffectsForPreview(layer.effects, scale, layerCropped || layer.type !== 'raster' ? croppedFullSize : null),
+        styles: layer.styles.map(style => {
+          const params = { ...style.params };
+          for (const key of ['size', 'distance', 'width']) if (typeof params[key] === 'number') params[key] *= scale;
+          return { ...style, params };
+        }),
+      };
+    }),
   };
 }
 
