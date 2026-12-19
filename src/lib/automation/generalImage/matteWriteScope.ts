@@ -164,6 +164,17 @@ function isRemoveMarkLayer(layer: Layer): boolean {
     && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark');
 }
 
+/**
+ * Lettering printed over a product (an `overlay-strokes` area) lies on the product for every local removal Source, not
+ * only for `remove-mark`: without the host surface, LaMa, donor and seam fills of a caption crossing the product could
+ * write only the strokes on the backdrop, and the ring fill (scoped elsewhere) then won with flat glyph-shaped patches.
+ * No saved Look can carry the query (roleProgram never stores it), so Method output is unchanged.
+ */
+function targetsOverlayStrokes(program: LayerProgram, target: MatteExpr): boolean {
+  return collectMatteRefs(target).some(ref => 'part' in ref
+    && program.queries.some(entry => entry.id === ref.part && entry.query.kind === 'overlay-strokes'));
+}
+
 /** A product can be the mark's surface. An adjacent product or overlapping detail cannot. */
 export function protectedMarkWriteScope(
   where: MatteExpr,
@@ -253,7 +264,7 @@ export function layerWriteScope(
   if (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'studio-shadow' && layer.protect) {
     scopes.push(exactMatteScope(layer.protect, atlas, true));
   }
-  const admitHostSurface = isRemoveMarkLayer(layer);
+  const admitHostSurface = isRemoveMarkLayer(layer) || (markTarget !== undefined && targetsOverlayStrokes(program, markTarget));
   if (markTarget) {
     const target = groundedMarkWriteScope(markTarget, layer.protect, atlas, options?.includeMark ?? true);
     const protectedParts = protectedMarkWriteScope(

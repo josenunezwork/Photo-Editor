@@ -87,6 +87,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   deadlineDraftRetained: 'The task time limit was reached. The selected draft is ready to keep.',
   stoppedDraftRetained: 'The task stopped. The previous draft is ready to keep.',
   cannotMeetSummary: (reason: string) => `Couldn’t complete part of the request: ${reason}`,
+  retryKeptEarlierDraft: (reason: string) => `This try couldn’t finish, so the earlier draft is kept. ${reason}`,
   draftReadyOnArrival: 'Draft ready to keep while the final check finishes.',
   keepPatchLayer: 'Image patch',
   keepPatchEraseLayer: 'Clear replaced pixels',

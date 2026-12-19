@@ -3261,6 +3261,11 @@ export function createGeneralImageProgramTask<RequestToken>(
         ports.recordTask('partial');
         await stageLocalVariants(flowOutcome.execution, reviewed);
       } else {
+        // A try that ends with no draft of its own keeps the best draft this task already made (an earlier run's,
+        // with that draft's own steps), rather than falling back to the photo; the summary says this try did not finish.
+        const earlier = orderLayerProgramDrafts(activeSession, ports.view().candidates, revision).find(candidate => drafts.has(candidate.pixels));
+        if (earlier && (await deliverRetainedDraft('planner-complete', undefined, undefined,
+          { candidateId: earlier.id, text: LAYER_PROGRAM_COPY.retryKeptEarlierDraft(summaryText) }) || !current())) return;
         ports.lifecycle.running = false;
         ports.endDeadline();
         ports.set({

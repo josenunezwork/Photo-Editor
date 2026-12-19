@@ -1272,12 +1272,18 @@ export const OVERLAY_STROKES_RUNG = 'host:adjust-matte:overlay-strokes';
  */
 export function overlayStrokesRetry(
   program: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>, atlas: PartAtlas, resolve: ResolveMatteFn,
-  attemptId: () => string,
+  attemptId: () => string, retriedThisRun?: ReadonlySet<string>,
 ): LayerProgram | null {
   const inPre = program.pre.some(item => item.id === layer.id);
   if (!inPre && program.reframe) return null;
   const lineage = repairLayerLineage(program, layer.id);
-  if (program.attempts.some(attempt => attempt.rung === OVERLAY_STROKES_RUNG && lineage.has(attempt.layerId))) return null;
+  // Once per layer in one run. A follow-up run keeps the earlier run's attempts, and its planner can draw the same
+  // extent again under the same layer id: that is a new refusal, so with `retriedThisRun` only this run's retries count.
+  if (retriedThisRun ? [...lineage].some(id => retriedThisRun.has(id))
+    : program.attempts.some(attempt => attempt.rung === OVERLAY_STROKES_RUNG && lineage.has(attempt.layerId))) return null;
+  // A layer already on an overlay-strokes area has no tighter area to move to.
+  if (collectMatteRefs(layer.where).some(ref => 'part' in ref
+    && program.queries.some(entry => entry.id === ref.part && entry.query.kind === 'overlay-strokes'))) return null;
   let matte: ResolvedMatte;
   try {
     matte = resolve(layer.where, undefined, atlas, 'working');
@@ -2935,6 +2941,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const competitionAlternativesByLayer: Record<string, readonly CompetitionAlternative[]> = {};
   const omittedSourceDoubts: Doubt[] = [];
   let sourceRefusal: Doubt | null = null;
+  /** Layers this run moved to an overlay-strokes area (`overlayStrokesRetry`); earlier runs' retries do not count. */
+  const overlayStrokesRetried = new Set<string>();
   const reviewedDrafts = new Map<string, { verdict: Verdict; tracked: readonly Doubt[] }>();
   const reviewKey = (draft: LayerProgramExecutionResult, active: LayerProgram) =>
     JSON.stringify([draft.outputDigest, draft.reframeFrame, draft.traces.map(trace => trace.layerHash), active.pre, active.reframe, active.post, active.queries]);
@@ -5087,8 +5095,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         // overlay's own strokes, once per layer (`overlayStrokesRetry`). When that is spent the repair ladder decides.
         const strokesRetry = coverRefusal && refusedLayer?.kind === 'patch'
           ? overlayStrokesRetry(program, refusedLayer, shadowAtlas(activeProgram, atlas), shadowResolve(activeProgram, resolveMatte),
-            nextAttemptId) : null;
+            nextAttemptId, overlayStrokesRetried) : null;
         if (strokesRetry) {
+          overlayStrokesRetried.add(refusedLayer!.id);
           program = strokesRetry;
           onProgram?.(program);
           repairSteps += 1;
