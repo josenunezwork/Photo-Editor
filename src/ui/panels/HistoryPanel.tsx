@@ -1502,7 +1502,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       <div
         aria-label={HISTORY_TIMELINE_LABEL}
         aria-orientation={emptyState ? undefined : 'vertical'}
-        className="max-h-[300px] overflow-y-auto rounded-floating bg-control-fill pb-1"
+        className="rounded-floating bg-control-fill pb-1"
         onBlur={(event) => {
           const nextTarget = event.relatedTarget;
           if (nextTarget instanceof Node) {
@@ -1738,7 +1738,7 @@ function HistoryBookmarks({
           {retainedCount > 0 ? HISTORY_SNAPSHOT_NO_MATCHES_BODY : HISTORY_SNAPSHOT_EMPTY_BODY}
         </div>
       ) : (
-        <ul aria-label="Named history bookmarks" className="max-h-[144px] divide-y divide-hairline overflow-y-auto border-t border-hairline pb-1">
+        <ul aria-label="Named history bookmarks" className="divide-y divide-hairline border-t border-hairline pb-1">
           {[...bookmarks].reverse().map((bookmark) => (
             <HistoryBookmarkRow
               bookmark={bookmark}

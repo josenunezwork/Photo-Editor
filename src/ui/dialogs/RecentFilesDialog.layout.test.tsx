@@ -137,4 +137,22 @@ describe('RecentFilesDialog dialogParts redesign', () => {
     expect(dialog.innerHTML).not.toContain('border-dashed');
     expect(dialog.innerHTML).not.toContain('bg-input');
   });
+
+  it('does not nest an overflow-y-auto list inside the scrolling dialog body and pins search', () => {
+    renderDialog([
+      { id: 'image:a.png', kind: 'image', name: 'a.png', timestamp: NOW },
+      { id: 'image:b.png', kind: 'image', name: 'b.png', timestamp: NOW - 60_000 },
+    ]);
+    const dialog = screen.getByRole('dialog', { name: 'Open Recent' });
+    const list = dialog.querySelector<HTMLElement>('[data-recent-files-list="true"]');
+    expect(list?.className ?? '').not.toContain('overflow-y-auto');
+    expect(list?.className ?? '').not.toContain('max-h-');
+    const scrollers = [...dialog.querySelectorAll<HTMLElement>('*')].filter((element) =>
+      /(?:^|\s)(?:overflow-auto|overflow-y-auto)/u.test(element.className),
+    );
+    expect(scrollers).toHaveLength(1);
+    const searchRow = screen.getByRole('searchbox', { name: 'Search recent files' }).closest('.sticky');
+    expect(searchRow?.className ?? '').toContain('-top-4');
+    expect(searchRow?.className ?? '').toContain('bg-elevated');
+  });
 });

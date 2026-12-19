@@ -17,7 +17,7 @@ function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[
   const pages = Math.max(1, Math.ceil(items.length / 50));
   const page = navigation?.items === items ? Math.min(navigation.page, pages - 1) : 0;
   return <>
-    <ul aria-label={COPY.targets} className="mt-3 max-h-60 space-y-2 overflow-y-auto rounded bg-control-fill p-3 text-[11px] text-secondary">
+    <ul aria-label={COPY.targets} className="mt-3 space-y-2 rounded bg-control-fill p-3 text-[11px] text-secondary">
       {items.slice(page * 50, (page + 1) * 50).map(target => <li key={target.id}>{render(target)}</li>)}
     </ul>
     {pages > 1 ? <div className="mt-2 flex flex-wrap items-center justify-between gap-2">

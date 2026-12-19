@@ -90,7 +90,7 @@ export function MaskReuseWorkspace({ review, onClose, onMakeSelection, onAddMask
             <fieldset className="flex min-w-0 flex-col gap-2">
               <legend className={DIALOG_SECTION_LABEL_CLASS} id={destinationsLabelId}>{COPY.destinations}</legend>
               <p className="text-[12px] text-secondary">{COPY.choose}</p>
-              <div className="flex max-h-60 flex-col gap-0.5 overflow-y-auto rounded-floating bg-control-fill p-1">
+              <div className="flex flex-col gap-0.5 rounded-floating bg-control-fill p-1">
                 {visible.map((row) => (
                   <ChoiceControl aria-describedby={row.reason ? radioName + '-' + row.id : undefined} aria-label={row.path} checked={destinationId === row.id}
                     className={'focus-ring-within !flex w-full rounded px-2.5 transition-colors duration-150 ease-pro '

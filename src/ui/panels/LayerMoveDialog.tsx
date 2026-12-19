@@ -296,7 +296,7 @@ export function LayerMoveDialog({ owner, onClose, onMove }: LayerMoveDialogProps
           </div>
           <div
             aria-labelledby={destinationsLabelId}
-            className="flex max-h-60 flex-col gap-0.5 overflow-y-auto rounded-floating bg-control-fill p-1"
+            className="flex flex-col gap-0.5 rounded-floating bg-control-fill p-1"
             data-layer-move-destinations="true"
             role="radiogroup"
           >

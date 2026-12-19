@@ -79,7 +79,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
   return (
     <Dialog footer={footer} icon={deletion ? Trash2 : History} onOpenChange={(next) => { if (!next) onClose(); }} open={open} subtitle={deletion ? deleteCopy.subtitle : copy.subtitle} title={deletion ? deleteCopy.title : copy.label} tone={deletion ? 'danger' : 'tool'}>
       <div className="space-y-3">
-        {deletion ? <div aria-busy={busy} className="max-h-[40vh] space-y-2 overflow-y-auto pb-2">
+        {deletion ? <div aria-busy={busy} className="space-y-2 pb-2">
           <p className="rounded-floating bg-danger-surface px-3 py-2 text-[12px] leading-5 text-primary">{deleteCopy.boundary}</p>
           <p className="text-[12px] font-medium text-primary">{deleteCopy.scope(deletion.rows.length, deletion.rows.filter((row) => row.witness !== null).length)}</p>
           {deletion.rows.some((row) => row.witness === null) ? <p className="text-[12px] leading-5 text-secondary">{deleteCopy.unsupportedHelp}</p> : null}
@@ -115,7 +115,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
             >{restoreBatch.settled ? batchCopy.finished : restoreBatch.stopRequested ? batchCopy.stopping : batchCopy.stop}</button>
           </div>
           <p className="text-[11px] leading-4 text-secondary">{restoreBatch.settled ? batchCopy.resultsHelp : restoreBatch.stopRequested ? batchCopy.stoppingHelp : batchCopy.stopHelp}</p>
-          <ul aria-label={batchCopy.title} className="max-h-[24vh] space-y-1 overflow-y-auto pb-1">
+          <ul aria-label={batchCopy.title} className="space-y-1 pb-1">
             {restoreBatch.rows.map((row) => <li className={'flex items-start gap-3 rounded-floating border-l-2 bg-elevated px-3 py-2 ' + (row.status === 'restoring' ? 'border-accent' : row.status === 'restored' ? 'border-success' : row.status === 'unconfirmed' ? 'border-warn' : 'border-transparent')} key={row.key}>
               {docTile}
               <div className="min-w-0">
@@ -132,7 +132,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
           <p className="text-[11px] font-semibold uppercase tracking-wide tabular-nums text-muted">{rows.length > 0 ? copy.count(rows.length) : null}</p>
           <button aria-disabled={busy} className="btn btn-ghost focus-ring mo-press min-h-6 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={() => { if (!busy) onRefresh(); }} type="button">{inventory === 'unavailable' || inventory === 'unconfirmed' ? copy.retryReading : copy.refresh}</button>
         </div>
-        <div aria-busy={busy} aria-label={copy.identities} className={'focus-ring overflow-y-auto rounded-floating pb-2 ' + (restoreBatch ? 'max-h-[24vh]' : 'max-h-[40vh]')} ref={inventoryRef} role="region" tabIndex={-1}>
+        <div aria-busy={busy} aria-label={copy.identities} className="focus-ring rounded-floating pb-2" ref={inventoryRef} role="region" tabIndex={-1}>
           {rows.length > 0 ? (
             <>
               {choosing ? <div className="mb-2 flex flex-wrap items-center gap-2">

@@ -171,4 +171,30 @@ describe('RecoveryReviewDialog', () => {
     expect(lines.length).toBeGreaterThan(40);
     for (const line of lines) expect(line).not.toMatch(/inventory|identit|\boffer(s|ed)?\b|validate|unsupported|legacy|recognized|pixel resource/i);
   });
+
+  it('renders no nested overflow-y-auto scrollbox inside the dialog body in review or delete mode', () => {
+    const { dialog } = renderReview([row('a'), row('b')]);
+    const reviewScrollers = [...dialog.querySelectorAll<HTMLElement>('*')].filter((element) =>
+      /(?:^|\s)(?:overflow-auto|overflow-y-auto|max-h-\[24vh\]|max-h-\[40vh\])/u.test(element.className),
+    );
+    expect(reviewScrollers).toHaveLength(1);
+    expect(within(dialog).getByRole('region', { name: copy.identities }).className).not.toContain('overflow-y-auto');
+
+    cleanup();
+    const witness = { checkpointId: 'c1' } as unknown as RecoveryCheckpointWitness;
+    const deletionRow: SelectedRecoveryDeletionRow = {
+      key: 'a', summary: 'a · 10 × 10', age: 'just now', witness, outcome: 'ready',
+    };
+    const handlers = {
+      onClose: vi.fn(), onRefresh: vi.fn(), onRestore: vi.fn(), onRestoreSelected: vi.fn(), onStopRestore: vi.fn(),
+      onSelectionChange: vi.fn(), onReviewAllDeletion: vi.fn(), onReviewDeletion: vi.fn(), onLeaveDeletion: vi.fn(), onConfirmDeletion: vi.fn(),
+    };
+    render(<TooltipProvider><RecoveryReviewDialog inventory="read" notice={null} open phase="ready" rows={[row('a')]}
+      deletion={{ identity: {}, rows: [deletionRow] }} {...handlers} /></TooltipProvider>);
+    const deleteDialog = screen.getByRole('dialog', { name: deleteCopy.title });
+    const deleteScrollers = [...deleteDialog.querySelectorAll<HTMLElement>('*')].filter((element) =>
+      /(?:^|\s)(?:overflow-auto|overflow-y-auto|max-h-\[40vh\])/u.test(element.className),
+    );
+    expect(deleteScrollers).toHaveLength(1);
+  });
 });
