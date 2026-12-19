@@ -111,7 +111,8 @@ export interface AskWorkspaceFrameProps {
  */
 export function AskWorkspaceFrame({ presentation, titleId, header, body, decision, composer, taskWorkspaceActive = false, shareDocumentShortcuts = false, onKeyDown, onKeyUp }: AskWorkspaceFrameProps) {
   const hidden = presentation === 'sheet-peek' || presentation === 'editor-panels';
-  return <section role="region" aria-labelledby={titleId} hidden={hidden} data-ask-experience="true" data-ask-presentation={presentation}
+  return <section role="region" aria-labelledby={titleId} hidden={hidden} data-ask-experience="true"
+    data-ask-open={hidden ? undefined : 'true'} data-ask-presentation={presentation}
     data-automation-workspace-host="true"
     data-ask-document-shortcuts={presentation === 'column' && !taskWorkspaceActive && shareDocumentShortcuts ? 'true' : undefined}
     onKeyDown={onKeyDown} onKeyUp={onKeyUp} className={hidden ? 'hidden' : 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-panel'}>

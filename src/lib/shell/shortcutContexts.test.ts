@@ -36,4 +36,12 @@ describe('Project Hub shortcut context detection', () => {
     expect(detectShortcutContext(rootWith(['[data-project-detail]']), true)).toBe('project');
     expect(detectShortcutContext(rootWith([]), false)).toBe('editor');
   });
+
+  it('detects Ask when focus is inside an open Ask panel over a project page while keeping overlays above it', () => {
+    expect(detectShortcutContext(rootWith(['[data-project-detail]', '[data-ask-open="true"]:focus-within']), true)).toBe('ask');
+    expect(detectShortcutContext(rootWith(['[data-project-detail]']), true)).toBe('project');
+    expect(detectShortcutContext(rootWith(['[data-project-quick-look]', '[data-ask-open="true"]:focus-within']), true)).toBe('quicklook');
+    expect(detectShortcutContext(rootWith(['[data-project-method-review]', '[data-ask-open="true"]:focus-within']), true)).toBe('review');
+    expect(detectShortcutContext(rootWith(['[data-catalogue-check-strip]:focus-within', '[data-ask-open="true"]:focus-within']), true)).toBe('checking');
+  });
 });

@@ -5,6 +5,7 @@ import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { ASK_ENTER_KEEP_GUARD_MS, ASK_SHORTCUT_HINTS } from '@/lib/shell/askKeys';
 import { useGlobalKeymap } from '@/lib/shell/keymap';
+import { detectShortcutContext } from '@/lib/shell/shortcutContexts';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
@@ -39,10 +40,10 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); workspace.remove(); vi.restoreAllMocks(); act(() => useEditorStore.setState(initialEditor)); });
 
-function EditorKeymap() {
+function EditorKeymap({ toggleShortcuts = vi.fn() }: { toggleShortcuts?: () => void } = {}) {
   useGlobalKeymap(null, {
     toggleCommandPalette: vi.fn(),
-    toggleShortcuts: vi.fn(),
+    toggleShortcuts,
     openNewDocument: vi.fn(),
     openNewLayer: vi.fn(),
     openExport: vi.fn(),
@@ -91,6 +92,61 @@ describe('editor commands during Ask review', () => {
     expect(document.activeElement).toBe(control);
     expect(fireEvent.keyDown(control, { key: 'z', ctrlKey: true })).toBe(false);
     expect(useEditorStore.getState().document?.layers[0]?.name).toBe(source.layers[0]?.name);
+  });
+
+  it.each(['photo draft', 'progressive preview', 'set review', 'engine task'] as const)('opens Keyboard Shortcuts on ? and F1 during %s without typing into the composer', async state => {
+    const toggleShortcuts = vi.fn();
+    const onDraftChange = vi.fn();
+    act(() => useEditorStore.setState({ hubOpen: false }));
+    const idle = creativeAssignmentViewFixtureV1();
+    const draft = state === 'photo draft' ? await creativeAssignmentCheckedViewFixtureV1() : idle;
+    const progressive = state === 'progressive preview'
+      ? { displayId: 'display-1', branchId: 'branch-1', graphDigest: 'draft' } : null;
+    render(<>
+      <EditorKeymap toggleShortcuts={toggleShortcuts} />
+      <AskExperience {...props(draft, {
+        onDraftChange,
+        progressive,
+        setReviewOpen: state === 'set review',
+        taskWorkspaceActive: state === 'engine task',
+      })} />
+    </>);
+
+    const control = screen.getByText(ASK_COPY.moreOptions).closest('summary')!;
+    control.focus();
+    expect(fireEvent.keyDown(control, { key: '?', shiftKey: true })).toBe(false);
+    expect(fireEvent.keyDown(control, { key: 'F1' })).toBe(false);
+    expect(toggleShortcuts).toHaveBeenCalledTimes(2);
+    expect(onDraftChange).not.toHaveBeenCalled();
+
+    if (state === 'photo draft' || state === 'progressive preview') {
+      expect(fireEvent.keyDown(bar(), { key: '?', shiftKey: true })).toBe(false);
+      expect(fireEvent.keyDown(workspace, { key: '?', shiftKey: true })).toBe(false);
+      expect(toggleShortcuts).toHaveBeenCalledTimes(4);
+      expect(onDraftChange).not.toHaveBeenCalled();
+    }
+
+    if (state !== 'engine task') {
+      composer().focus();
+      expect(fireEvent.keyDown(composer(), { key: '?', shiftKey: true })).toBe(true);
+      expect(fireEvent.keyDown(composer(), { key: 'F1' })).toBe(true);
+      expect(toggleShortcuts).toHaveBeenCalledTimes(state === 'photo draft' || state === 'progressive preview' ? 4 : 2);
+    }
+  });
+
+  it('detects the Ask shortcut context when focus is inside Ask over a project page', () => {
+    act(() => useEditorStore.setState({ hubOpen: true }));
+    render(<>
+      <div data-project-detail="p1"><button type="button">Project tile</button></div>
+      <AskExperience {...props(creativeAssignmentViewFixtureV1())} />
+    </>);
+
+    screen.getByRole('button', { name: 'Project tile' }).focus();
+    expect(detectShortcutContext(document, true)).toBe('project');
+
+    const control = screen.getByText(ASK_COPY.moreOptions).closest('summary')!;
+    control.focus();
+    expect(detectShortcutContext(document, true)).toBe('ask');
   });
 });
 
