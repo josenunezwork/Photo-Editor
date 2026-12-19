@@ -69,11 +69,20 @@ const MAX_PHOTO_BYTES = 128 * 1024 ** 2;
 
 export const RECORDED_RUN_USAGE = 'Usage: npm run automation:run -- --automation FILE --in DIR --out DIR [--recursive]';
 
+const RECORDED_RUN_HELP = [
+  RECORDED_RUN_USAGE,
+  '',
+  'Repeats a saved recorded automation on a folder of photos locally (no uploads or model calls).',
+  'Per-photo progress goes to stderr; the summary line and any error go to stdout.',
+  'Exit codes: 0 all photos released, 2 at least one photo held (see report.json), 1 unusable file, folder or option.',
+].join('\n');
+
 function parseFlags(argv: readonly string[]): { automation: string; input: string; out: string; recursive: boolean } {
   const values = new Map<string, string>();
   let recursive = false;
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index]!;
+    if (flag === '--') continue;
     if (flag === '--recursive') { recursive = true; continue; }
     if (flag !== '--automation' && flag !== '--in' && flag !== '--out') throw new Usage('Unknown option ' + flag + '. ' + RECORDED_RUN_USAGE);
     const value = argv[++index];
@@ -301,7 +310,15 @@ export function recordedRunReport(name: string, rows: readonly RecordedRunRow[])
 }
 
 /** Runs the whole command; returns the exit code and never throws for a usage problem. */
-export async function runRecordedAutomation(argv: readonly string[], log: (line: string) => void): Promise<0 | 1 | 2> {
+export async function runRecordedAutomation(
+  argv: readonly string[],
+  log: (line: string) => void,
+  progress: (line: string) => void = () => undefined,
+): Promise<0 | 1 | 2> {
+  if (argv.some(arg => arg === '--help' || arg === '-h')) {
+    log(RECORDED_RUN_HELP);
+    return 0;
+  }
   try {
     const flags = parseFlags(argv);
     const automation = await readAutomation(flags.automation);
@@ -331,8 +348,16 @@ export async function runRecordedAutomation(argv: readonly string[], log: (line:
     }
 
     const rows: RecordedRunRow[] = [];
+    const emitRowProgress = (row: RecordedRunRow) => {
+      const reason = row.reason ? ` (${row.reason})` : '';
+      progress(`[${rows.length.toString()}/${sources.length.toString()}] ${row.status} ${JSON.stringify(row.input)}${reason}`);
+    };
     if (needsApp || !compiled.roleProgram) {
-      for (const source of sources) rows.push(heldRow(source.name, source.digest, 'needs-the-app', ['This automation adds or changes text or layers, which only the app can do yet.']));
+      for (const source of sources) {
+        const row = heldRow(source.name, source.digest, 'needs-the-app', ['This automation adds or changes text or layers, which only the app can do yet.']);
+        rows.push(row);
+        emitRowProgress(row);
+      }
     } else {
       const template = compiled.roleProgram;
       const holdPerson = compiled.holds.some(constraint => constraint.role === 'person');
@@ -414,6 +439,7 @@ export async function runRecordedAutomation(argv: readonly string[], log: (line:
             stagedPaths.add(stagedPath);
           }
           entries.push({ kind: 'rendered', source: { name: source.name, digest: source.digest }, output: outputs[index]!, evidence, stagedPath });
+          progress(`Rendered [${(index + 1).toString()}/${sources.length.toString()}] ${JSON.stringify(source.name)}`);
         }
 
         const evidences = entries.flatMap(entry => entry.kind === 'rendered' ? [entry.evidence] : []);
@@ -422,7 +448,9 @@ export async function runRecordedAutomation(argv: readonly string[], log: (line:
 
         for (const entry of entries) {
           if (entry.kind === 'failed') {
-            rows.push(heldRow(entry.source.name, entry.source.digest, 'could-not-read', entry.notes));
+            const row = heldRow(entry.source.name, entry.source.digest, 'could-not-read', entry.notes);
+            rows.push(row);
+            emitRowProgress(row);
             continue;
           }
           const finalized = finalizedById.get(entry.source.name) ?? entry.evidence;
@@ -436,12 +464,16 @@ export async function runRecordedAutomation(argv: readonly string[], log: (line:
               await unlink(entry.stagedPath).catch(error => { if (!missing(error)) throw error; });
               stagedPaths.delete(entry.stagedPath);
             }
-            rows.push(heldRow(entry.source.name, entry.source.digest, hold.reason, hold.notes));
+            const row = heldRow(entry.source.name, entry.source.digest, hold.reason, hold.notes);
+            rows.push(row);
+            emitRowProgress(row);
           } else {
             if (!entry.stagedPath) throw new Error('Missing staged output for released photo: ' + entry.source.name);
             await publishStaged(out, entry.output, entry.stagedPath);
             stagedPaths.delete(entry.stagedPath);
-            rows.push({ input: entry.source.name, sha256: entry.source.digest, status: 'released', output: entry.output, reason: null, notes: [] });
+            const row: RecordedRunRow = { input: entry.source.name, sha256: entry.source.digest, status: 'released', output: entry.output, reason: null, notes: [] };
+            rows.push(row);
+            emitRowProgress(row);
           }
         }
       } finally {
@@ -463,5 +495,5 @@ export async function runRecordedAutomation(argv: readonly string[], log: (line:
 
 // vite-node hides the script path from argv, so the only guard is "not under the test runner".
 if (!process.env.VITEST) {
-  runRecordedAutomation(process.argv.slice(2), line => console.log(line)).then(code => { process.exitCode = code; });
+  runRecordedAutomation(process.argv.slice(2), line => console.log(line), line => console.error(line)).then(code => { process.exitCode = code; });
 }

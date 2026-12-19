@@ -196,6 +196,12 @@ describe('release drift', () => {
     await runReleaseDriftCommand(['--', '--release', out], { out: line => lines.out.push(line), err: line => lines.err.push(line) });
     expect(JSON.parse(lines.out.join('\n'))).toMatchObject({ schema: 'catalogue-release-drift-v1', measured: 8 });
     expect(lines.err.join('\n')).toContain('Release drift: 8 of 8 image outputs measured');
+    for (const flag of ['--help', '-h']) {
+      const help: { out: string[]; err: string[] } = { out: [], err: [] };
+      await runReleaseDriftCommand([flag], { out: line => help.out.push(line), err: line => help.err.push(line) });
+      expect(help.out.join('\n')).toContain('npm run catalogue:drift -- --release DIR [--out DIR]');
+      expect(help.err).toEqual([]);
+    }
     expect(() => parseReleaseDriftArgs(['--release'])).toThrow();
     expect(() => parseReleaseDriftArgs(['--out', 'x'])).toThrow('--release is required');
   });

@@ -1,15 +1,15 @@
-import { readFile, mkdir } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { lstat, readFile } from 'node:fs/promises';
 import { chromium } from '@playwright/test';
 import { MAX_PROJECT_METHOD_TARGETS } from '@/lib/automation/project/jobs/projectMethodTypes';
 import {
   DEFAULT_PROJECT_LOOK_TIMEOUT_SECONDS, MAX_PROJECT_LOOK_TIMEOUT_SECONDS, ProjectCliError,
-  prepareProjectCliCommand, runProjectCliWithReceipt,
+  parseProjectCliArgs, prepareProjectCliCommand, runProjectCliWithReceipt,
 } from './automation-project-adapter';
 import { headlessLaunchOptions } from './headlessBrowser/launchOptions.mjs';
 
 async function main(argv: string[]) {
-  if (argv.includes('--help')) {
+  const parsed = parseProjectCliArgs(argv);
+  if (parsed === 'help') {
     process.stdout.write(`Usage: npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR [--timeout-seconds SECONDS]
 Direct: npx vite-node scripts/automation-project.ts [same arguments]
 
@@ -40,26 +40,20 @@ Closing the CLI browser can interrupt a job it was running. Reopen Jobs to resum
 `);
     return;
   }
-  const options: Record<string, string> = {};
-  for (let index = 0; index < argv.length; index += 2) {
-    const key = argv[index], value = argv[index + 1];
-    if (!['--url', '--profile', '--command', '--out', '--timeout-seconds'].includes(key) || !value || Object.hasOwn(options, key)) throw new Error('Unknown, duplicate or missing CLI argument.');
-    options[key] = value;
-  }
-  if (!options['--url'] || !options['--profile'] || !options['--command'] || !options['--out']) throw new Error('url, profile, command and out are required.');
-  const url = new URL(options['--url']);
+  const url = new URL(parsed.url);
   if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.username || url.password) throw new Error('Use a same-device loopback dev server.');
-  const input: unknown = JSON.parse(await readFile(options['--command'], 'utf8'));
+  const input: unknown = JSON.parse(await readFile(parsed.command, 'utf8'));
   const { command } = await prepareProjectCliCommand(input);
-  const timeout = options['--timeout-seconds'];
+  const timeout = parsed.timeoutSeconds;
   const timeoutSeconds = timeout === undefined ? DEFAULT_PROJECT_LOOK_TIMEOUT_SECONDS : Number(timeout);
   if (timeout !== undefined && (command !== 'run-project-look' || !/^\d+$/.test(timeout)
     || timeoutSeconds < 1 || timeoutSeconds > MAX_PROJECT_LOOK_TIMEOUT_SECONDS)) {
     throw new Error(`Use --timeout-seconds with run-project-look and a whole number from 1 to ${MAX_PROJECT_LOOK_TIMEOUT_SECONDS}.`);
   }
-  const output = resolve(options['--out']);
-  await mkdir(output, { recursive: false });
-  const context = await chromium.launchPersistentContext(resolve(options['--profile']), {
+  const output = parsed.out;
+  const exists = await lstat(output).then(() => true, error => (error as NodeJS.ErrnoException).code === 'ENOENT' ? false : Promise.reject(error));
+  if (exists) throw new Error(`Output directory already exists: ${output}. Choose a new --out path.`);
+  const context = await chromium.launchPersistentContext(parsed.profile, {
     ...headlessLaunchOptions(), acceptDownloads: true, viewport: { width: 1440, height: 900 },
     handleSIGINT: command !== 'run-project-look',
   });
@@ -68,7 +62,11 @@ Closing the CLI browser can interrupt a job it was running. Reopen Jobs to resum
   try {
     const page = context.pages()[0] ?? await context.newPage();
     await page.goto(url.href);
-    await runProjectCliWithReceipt(page, input, output, { timeoutSeconds, signal: interrupt.signal }, receipt => {
+    await runProjectCliWithReceipt(page, input, output, {
+      timeoutSeconds,
+      signal: interrupt.signal,
+      onProgress: line => process.stderr.write(line + '\n'),
+    }, receipt => {
       if (command === 'run-project-look') process.on('SIGINT', stopWaiting);
       process.stdout.write(receipt);
     });

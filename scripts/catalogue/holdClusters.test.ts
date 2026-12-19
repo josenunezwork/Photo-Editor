@@ -107,6 +107,15 @@ describe('hold clusters over a release report', () => {
     expect((await run([])).code).toBe(1);
   });
 
+  it('prints usage to stdout on --help and -h', async () => {
+    for (const flag of ['--help', '-h']) {
+      const result = await run([flag]);
+      expect(result.code).toBe(0);
+      expect(result.out).toContain('npm run catalogue:holds -- --report REPORT.json|RELEASE_OUT_DIR [--json]');
+      expect(result.err).toBe('');
+    }
+  });
+
   it('prints the clusters for a report file or a release folder, and the object with --json', async () => {
     const folder = await folderWith({ 'report.json': sixPhotos() });
     const text = await run(['--', '--report', folder]);
