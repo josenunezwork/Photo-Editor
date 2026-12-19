@@ -22,7 +22,7 @@ const TEXT_TONE: Readonly<Record<AskStepTone, string>> = {
   'not-kept': 'text-muted', replaced: 'text-muted', 'no-change': 'text-muted',
 };
 
-const TOGGLE_CLASS = 'focus-ring grid h-6 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded px-1 text-left transition-colors duration-150 ease-pro hover:bg-hover';
+const TOGGLE_CLASS = 'focus-ring grid h-6 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded px-1 text-left transition-colors duration-150 ease-pro hover:bg-button-fill';
 
 export interface AskStepRowProps {
   readonly step: AskStepSummary;

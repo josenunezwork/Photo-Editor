@@ -35,7 +35,7 @@ const STRIP_LIMIT = 8;
 const LookPreview = lazy(() => import('@/ui/projects/catalogue-flow/CatalogueLookProposal').then(module => ({ default: module.LookPreview })));
 
 const LOOK_CHANGE_BUTTON_CLASS =
-  'focus-ring ask-focus-ring inline-flex min-h-7 items-center rounded border border-border bg-panel px-2.5 text-[12px] text-primary transition-colors duration-150 hover:border-ask hover:bg-ask-muted focus:border-ask focus:bg-ask-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+  'btn btn-quiet focus-ring ask-focus-ring inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:border-ask hover:bg-ask-muted focus:border-ask focus:bg-ask-muted';
 
 /** The look proposal currently on the page, with optional 48 px Before/After wipe pixels. */
 export interface AskProjectLookOnPageView extends AskProjectLookOnPage {
@@ -241,7 +241,7 @@ export function AskSetStartingPoints({
   const canChooseLookChange = Boolean(actions?.onReviseLook) || sendable;
 
   const lookPlaceholder = <span aria-hidden="true" data-ask-project-look-placeholder="true"
-    className="h-12 w-12 shrink-0 overflow-hidden rounded border border-border bg-inset">
+    className="h-12 w-12 shrink-0 overflow-hidden rounded bg-inset">
     {photos[0] ? <LibraryThumbnailImage value={photos[0].thumbnail} fallback={null} alt="" decoding="async" className="h-full w-full object-cover" /> : null}
   </span>;
 
@@ -258,10 +258,10 @@ export function AskSetStartingPoints({
 
   return <div data-ask-set-start="true" data-ask-project-rest-stage={rest.group} className="grid gap-2 pt-2">
     {strip.length > 0 ? <ul aria-label={COPY.photos} data-ask-set-strip="true" className="flex min-w-0 gap-1 overflow-hidden">
-      {strip.map(photo => <li key={photo.id} className="h-11 w-11 shrink-0 overflow-hidden rounded border border-border bg-inset">
+      {strip.map(photo => <li key={photo.id} className="h-11 w-11 shrink-0 overflow-hidden rounded bg-inset">
         <LibraryThumbnailImage value={photo.thumbnail} fallback={null} alt={photo.title} decoding="async" className="h-full w-full object-cover" />
       </li>)}
-      {hidden > 0 ? <li aria-label={COPY.morePhotosLabel(hidden)} className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded border border-border px-1 text-[11px] text-secondary">
+      {hidden > 0 ? <li aria-label={COPY.morePhotosLabel(hidden)} className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded bg-panel-raised px-1 text-[11px] text-secondary">
         <span aria-hidden="true">{COPY.morePhotos(hidden)}</span>
       </li> : null}
     </ul> : null}
@@ -278,7 +278,7 @@ export function AskSetStartingPoints({
     {rest.sentence ? <p data-ask-project-rest-status="true" className="text-[12px] leading-4 text-primary">{rest.sentence}</p> : null}
 
     {rest.lookRow ? <div role="group" aria-label={REST_COPY.lookRowLabel} data-ask-project-look-row="true"
-      className="flex min-w-0 items-center gap-2.5 rounded border border-border bg-panel p-2">
+      className="flex min-w-0 items-center gap-3 rounded bg-panel-raised p-2.5">
       {lookOnPage?.previewPixels ? <Suspense fallback={lookPlaceholder}><LookPreview pixels={lookOnPage.previewPixels} /></Suspense>
         : lookPlaceholder}
       <div className="grid min-w-0 flex-1 gap-1.5">

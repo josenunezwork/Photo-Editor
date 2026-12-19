@@ -63,7 +63,7 @@ describe('the turn in progress', () => {
     const pill = document.querySelector<HTMLElement>('[data-ask-turn-pill]')!;
     expect(pill.textContent).toBe('White Background');
     expect(pill.className).toContain('rounded-full');
-    expect(pill.className).toContain('border');
+    expect(pill.className).toContain('bg-button-fill');
     expect(pill.className).not.toContain('bg-panel-raised');
     expect(pill.querySelector('svg')).not.toBeNull();
     expect(document.querySelector('[data-ask-turn-bubble]')).toBeNull();

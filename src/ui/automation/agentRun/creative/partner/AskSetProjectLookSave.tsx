@@ -44,7 +44,7 @@ function LookSample({ sample, title, swap }: { readonly sample: ProjectSampleTri
   const candidate = result?.status === 'checks-passed' ? result.candidate : result?.draft;
   const bounds = result?.status === 'checks-passed' ? result.receipt.measurements?.sourceBounds : undefined;
   const comparison = useMemo(() => candidate ? prepareMethodComparison(candidate, 512, bounds) : null, [bounds, candidate]);
-  return <li className="grid min-w-0 content-start gap-2 rounded border border-border bg-panel-raised p-2">
+  return <li className="grid min-w-0 content-start gap-2 rounded bg-panel-raised p-3">
     <ProjectMethodComparison title={title} comparison={comparison} afterFallback={COPY.sampleUnavailable} />
     {sample.reason ? <p className="text-[12px] text-secondary">{sample.reason}</p> : null}
     {swap}
@@ -166,8 +166,8 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
   return <Dialog open title={COPY.title} description={COPY.review(offer.settings.size, samples.length)} dismissable={!saving}
     showCloseButton={!saving} surfaceWidthClass="w-[min(920px,calc(100vw-32px))]" onOpenChange={open => { if (!open) close(); }}
     footer={<>
-      <button type="button" className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={saving || undefined} onClick={close}>{COPY.cancel}</button>
-      <button ref={saveButtonRef} type="button" className={`${ASK_PRIMARY_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-ask-action`} aria-disabled={saveOff}
+      <button type="button" className={ASK_CONTROL_CLASS} aria-disabled={saving || undefined} onClick={close}>{COPY.cancel}</button>
+      <button ref={saveButtonRef} type="button" className={ASK_PRIMARY_CLASS} aria-disabled={saveOff}
         aria-describedby={nameBlank && !saving ? nameRequiredId : undefined} onClick={() => void save()}>
         {saving ? COPY.saving : COPY.acceptAndSave}
       </button>
@@ -175,7 +175,7 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
     <div className="grid gap-3">
       <label htmlFor={nameId} className="grid w-full max-w-sm gap-1 text-[12px]">
         {COPY.name}
-        <input id={nameId} className="focus-ring rounded border border-border bg-input px-2 py-1.5" maxLength={80}
+        <input id={nameId} className="control-field focus-ring h-7 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover" maxLength={80}
           value={name} onChange={event => setName(event.currentTarget.value)} disabled={saving} />
       </label>
       {nameBlank && !saving ? <p id={nameRequiredId} className="text-[12px] text-secondary">{COPY.nameRequired}</p> : null}

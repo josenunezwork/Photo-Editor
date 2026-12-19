@@ -49,7 +49,7 @@ describe('E1-3 Ask conversation order and look', () => {
     const bubble = screen.getByText('Latest request');
     expect(bubble.className).toContain('ml-auto');
     expect(bubble.className).toContain('bg-panel-raised');
-    expect(bubble.className).toContain('rounded-xl');
+    expect(bubble.className).toContain('rounded-floating');
     expect(bubble.className).not.toContain('bg-input');
     // An earlier turn is a row in the record, not a bubble: left-aligned, one line, above the turn in progress.
     expect(screen.getByText('First request').className).not.toContain('ml-auto');
