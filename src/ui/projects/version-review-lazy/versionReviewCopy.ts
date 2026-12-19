@@ -32,7 +32,7 @@ export const VERSION_REVIEW_COPY = {
   zoomPercent: (scale: number, fitted: boolean) =>
     `${Math.max(1, Math.round(scale * 100)).toString()}%${fitted ? ' · Fit' : ''}`,
   splitSliderLabel: 'Before and after split position',
-  splitValueText: (percent: number) => `${Math.round(percent).toString()}% after`,
+  splitValueText: (percent: number) => `${Math.round(percent).toString()}% before`,
   panHint: 'Drag a preview or use Arrow keys to pan both. Scroll to zoom.',
   loading: 'Loading preview…',
   missing: 'This version’s preview is unavailable on this device.',

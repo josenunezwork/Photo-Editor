@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   clearHubOpenTransitionFrame,
@@ -19,8 +19,26 @@ const SAMPLES = [
 export function HubSamplePhotos() {
   const actions = useOptionalCanvasActions();
   const opening = useRef(false);
+  const openedSampleKey = useRef<string | null>(null);
+  const unmounted = useRef(false);
   const preparedSamples = useRef(new Map<string, Promise<File>>());
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    unmounted.current = false;
+    const samples = preparedSamples.current;
+    return () => {
+      unmounted.current = true;
+      const entries = [...samples.entries()];
+      samples.clear();
+      for (const [key, pending] of entries) {
+        if (key === openedSampleKey.current) continue;
+        void pending.then(async (file) => {
+          const { releaseWarmedImageOpen } = await import('@/lib/image/open');
+          releaseWarmedImageOpen(file);
+        }).catch(() => undefined);
+      }
+    };
+  }, []);
   const prepareSample = (sample: typeof SAMPLES[number]): Promise<File> => {
     warmEditorEntry();
     const existing = preparedSamples.current.get(sample.file);
@@ -29,8 +47,10 @@ export function HubSamplePhotos() {
       const response = await fetch(sample.url);
       if (!response.ok) throw new Error('Sample unavailable');
       const file = new File([await response.blob()], sample.file, { type: 'image/jpeg' });
-      const { warmImageOpen } = await import('@/lib/image/open');
-      warmImageOpen(file);
+      if (!unmounted.current) {
+        const { warmImageOpen } = await import('@/lib/image/open');
+        if (!unmounted.current) warmImageOpen(file);
+      }
       return file;
     })();
     preparedSamples.current.set(sample.file, pending);
@@ -47,10 +67,15 @@ export function HubSamplePhotos() {
     setBusy(true);
     try {
       const file = await prepareSample(sample);
+      openedSampleKey.current = sample.file;
       setHubOpenTransitionFrame({ src: sample.url, width: 640, height: 400 });
       const result = await actions.openFileByMode(file, 'open');
-      if (result && !result.opened) clearHubOpenTransitionFrame();
+      if (result && !result.opened) {
+        openedSampleKey.current = null;
+        clearHubOpenTransitionFrame();
+      }
     } catch {
+      openedSampleKey.current = null;
       clearHubOpenTransitionFrame();
       actions.showToast(START_SECTION_COPY.sampleFailure, 'error');
     } finally {

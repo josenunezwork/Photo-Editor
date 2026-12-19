@@ -31,7 +31,7 @@ assets; that backup is separate from running the filter.
 | Surface | What it contains |
 | --- | --- |
 | **Filter** menu | The Blur, Sharpen, Noise, Pixel, Stylize, and Distort effect categories (36 operations), one submenu per category. The Pixel category holds a single operation, so **Pixelize** sits inline between the Noise and Stylize submenus. |
-| **Image** menu | The four Auto corrections, then the **Tone** and **Color** submenus (25 operations), then the geometry commands, then the 23 Image-menu photo actions under the **Repair & Detail** and **Artistic** submenus. **Match Color to Layer Below** is third in **Repair & Detail**, between **Dehaze** and **Surface Blur**. **Canny Edges…** and **Normal Map…** close the menu as top-level rows: they produce a map rather than a treatment. |
+| **Image** menu | The four Auto corrections, then the **Tone** and **Color** submenus (25 operations), then the geometry commands, then the Image-menu photo actions under the **Repair & Detail** and **Artistic** submenus (**Dither (Floyd–Steinberg)** stays in the Command Palette so **Filter ▸ Stylize ▸ Dither** is the one Dither menu row). **Match Color to Reference…** and **Match Color to Layer Below** sit in **Repair & Detail**, between **Dehaze…** and **Surface Blur…**. **Canny Edges…** and **Normal Map…** close the Pro menu as top-level rows (and stay in the Command Palette in Essentials): they produce a map rather than a treatment. |
 | **Edit** menu | **Content-Aware Fill** and **Smooth Fill** — the two selection-driven fills — followed by **Remove Red-eye**, a selection-required pixel correction. |
 | Inspector → effect stack header → **Add** | **Import 3D LUT…** first, then a searchable list of the other 61 effects, with an extra button per search row to add that operation as an adjustment layer instead. |
 | Color panel → saved colors → **Extract palette from image** | The palette-extraction photo action. |
@@ -42,8 +42,11 @@ generated from the operation registry after deliberately excluding 3D LUT, so th
 labels match the searchable subset. **Import 3D LUT…** is the only UI path for choosing a new LUT
 asset; saved or duplicated LUT nodes retain their existing document-owned reference. The photo
 actions in the Image menu are a fixed hand-written list, grouped into **Repair & Detail** and
-**Artistic**. There is no per-filter keyboard shortcut; the palette is the fast path for the menu
-entries.
+**Artistic** (with plain-English menu labels, while the Command Palette keeps the algorithm names
+searchable). Filter-menu items have no keyboard shortcuts; six **Image ▸ Tone / Color** adjustments
+do (**Levels** `Cmd/Ctrl+L`, **Curves** `Cmd/Ctrl+M`, **Invert** `Cmd/Ctrl+I`, **Desaturate**
+`Shift+Cmd/Ctrl+U`, **Hue-Saturation** `Cmd/Ctrl+U`, **Color Balance** `Cmd/Ctrl+B`), and the
+palette is the fast path for the rest.
 
 ## Part 1 — Non-destructive effects
 
@@ -223,7 +226,7 @@ applied result match exactly.
 | Glow | Bloom bright areas with soft radius, strength, and threshold controls. | Radius (8), Strength (0.7), Threshold (0.4) |
 | Halftone | Translate tones into angled print-style dots with adjustable dot size. | Dot size (8 px), Angle (45°) |
 | Oil Paint | Smooth pixels into painterly strokes with a controllable sampling radius. | Radius (4, 1…6) |
-| Scanlines (CRT) | Add CRT-style horizontal lines with RGB shift and intensity controls. | Intensity (0.4), Line size (2 px), RGB shift (1.5 px) |
+| CRT Scanlines *(palette: Scanlines (CRT))* | Add CRT-style horizontal lines with RGB shift and intensity controls. | Intensity (0.4), Line size (2 px), RGB shift (1.5 px) |
 | Comic | Flatten color levels and emphasize edges for a comic-book treatment. | Levels (4, 2…8), Edge (2) |
 | Sketch | Turn luminance detail into a pencil-like drawn line treatment. | Strength (2, 0.2…5) |
 | Dither | Reduce tones into patterned steps for retro ordered-dither output. | Levels (3, 2…8) |
@@ -303,40 +306,43 @@ Practical consequences:
 
 ### Cleanup and correction
 
-| Menu item | Algorithm | Fixed settings |
+The **Image ▸ Repair & Detail** menu uses plain labels; the algorithm names in parentheses remain
+searchable in **Search Commands** (`Cmd/Ctrl+K`).
+
+| Menu item | Algorithm | Default settings |
 | --- | --- | --- |
-| Image ▸ Repair & Detail ▸ Adaptive Equalize (CLAHE) | Contrast-Limited Adaptive Histogram Equalization (Zuiderveld 1994), applied to luma so hue and saturation do not shift | 8 × 8 tiles, clip limit 2.5 |
+| Image ▸ Repair & Detail ▸ Local Contrast… *(palette: Adaptive Equalize (CLAHE))* | Contrast-Limited Adaptive Histogram Equalization (Zuiderveld 1994), applied to luma so hue and saturation do not shift | 8 × 8 tiles, clip limit 2.5 |
 | Image ▸ Repair & Detail ▸ Equalize | Global per-channel histogram equalization via the cumulative histogram; transparent pixels are excluded and left untouched | none |
-| Image ▸ Repair & Detail ▸ Dehaze | Dark Channel Prior haze removal (He, Sun & Tang 2009) | patch radius 7, haze retention 0.95, smoothing radius 12 |
-| Image ▸ Repair & Detail ▸ Retinex (MSRCR) | Multi-Scale Retinex with Colour Restoration (Jobson et al. 1997) plus a simplest-colour-balance tail clip; lifts shadow detail and neutralises casts | scales 15/80/250, alpha 125, beta 46, clip 1 |
-| Image ▸ Repair & Detail ▸ Denoise (Non-Local Means) | Patch-similarity denoising (Buades et al. 2005) on the full-size pixels. Its strength follows the noise measured in the photo, and colour noise is cleaned harder than lightness, so a photo without noise hardly changes | patch radius 2, search radius 5, Strength 32 (as much as was measured) |
-| Image ▸ Repair & Detail ▸ Total Variation Denoise | ROF variational denoising via Chambolle's projection; flattens noise while keeping edges, giving a faintly cartoon finish | lambda 14, 40 iterations |
-| Image ▸ Repair & Detail ▸ Median Filter | Classic order-statistic rank filter; removes salt-and-pepper / impulse noise and dust that averaging denoisers smear | radius 1 (3 × 3 window) |
-| Image ▸ Repair & Detail ▸ Surface Blur | Bilateral filter (Tomasi & Manduchi 1998); smooths texture and noise while keeping strong edges crisp | spatial radius 4, range sigma 30 |
-| Image ▸ Repair & Detail ▸ Edge-Preserving Smooth (Anisotropic) | Perona–Malik anisotropic diffusion; diffusion stops at edges | 15 iterations, kappa 20, lambda 0.2 |
+| Image ▸ Repair & Detail ▸ Dehaze… | Dark Channel Prior haze removal (He, Sun & Tang 2009) | patch radius 7, haze retention 0.95, smoothing radius 12 |
+| Image ▸ Repair & Detail ▸ Even Out Lighting… *(palette: Retinex (MSRCR))* | Multi-Scale Retinex with Colour Restoration (Jobson et al. 1997) plus a simplest-colour-balance tail clip; lifts shadow detail and neutralises casts | scales 15/80/250, alpha 125, beta 46, clip 1 |
+| Image ▸ Repair & Detail ▸ Denoise… *(palette: Denoise (Non-Local Means))* | Patch-similarity denoising (Buades et al. 2005) on the full-size pixels. Its strength follows the noise measured in the photo, and colour noise is cleaned harder than lightness, so a photo without noise hardly changes | patch radius 2, search radius 5, Strength 32 (as much as was measured) |
+| Image ▸ Repair & Detail ▸ Flatten Noise… *(palette: Total Variation Denoise)* | ROF variational denoising via Chambolle's projection; flattens noise while keeping edges, giving a faintly cartoon finish | lambda 14, 40 iterations |
+| Image ▸ Repair & Detail ▸ Remove Specks… *(palette: Median Filter)* | Classic order-statistic rank filter; removes salt-and-pepper / impulse noise and dust that averaging denoisers smear | radius 1 (3 × 3 window) |
+| Image ▸ Repair & Detail ▸ Surface Blur… | Bilateral filter (Tomasi & Manduchi 1998); smooths texture and noise while keeping strong edges crisp | spatial radius 4, range sigma 30 |
+| Image ▸ Repair & Detail ▸ Edge-Preserving Smooth… *(palette: Edge-Preserving Smooth (Anisotropic))* | Perona–Malik anisotropic diffusion; diffusion stops at edges | 15 iterations, kappa 20, lambda 0.2 |
 
 ### Stylize and artistic
 
-| Menu item | Algorithm | Fixed settings |
+| Menu item | Algorithm | Default settings |
 | --- | --- | --- |
-| Image ▸ Artistic ▸ Painterly (Anisotropic Kuwahara) | Anisotropic Kuwahara (Kyprianidis et al. 2009): elliptical, structure-tensor-oriented sectors, so brush strokes bend around contours | radius 6, tensor radius 2, anisotropy 2 |
-| Image ▸ Artistic ▸ Ink Sketch (XDoG) | eXtended difference-of-Gaussians with a soft `tanh` threshold; hand-drawn ink / charcoal line art | sigma 1.2, k 1.6, sharpen 18, epsilon 0.5, phi 12 |
-| Image ▸ Artistic ▸ Crosshatch Sketch | Tonal pen-and-ink crosshatching; darkness is built from the density of overlaid hatch sets at engraving angles | spacing 5 px, line width 1.2 px |
-| Image ▸ Artistic ▸ Stipple (Weighted Voronoi) | Weighted Voronoi stippling (Secord 2002) with Lloyd relaxation; dots render onto white "paper" | internal working edge 360 px, density 0.05, 6 iterations, dot radius 1.4 |
-| Image ▸ Artistic ▸ CMYK Halftone | Four process-ink dot screens at the classic offset angles (C 15°, M 75°, Y 0°, K 45°), composited subtractively on white. **A look, not a separation** — the result is RGB and the app has no CMYK output. | cell size 6 px |
-| Image ▸ Artistic ▸ Low Poly | Bowyer–Watson Delaunay triangulation of a jittered grid plus edge points, each triangle flat-filled from its centroid | cell size 40, jitter 0.5, 1 edge point per cell, seed 1 |
-| Image ▸ Artistic ▸ Superpixel Mosaic | SLIC superpixels (Achanta et al. 2012) recoloured by region average — a stained-glass abstraction | region size 28, compactness 12, 10 iterations |
-| Image ▸ Artistic ▸ Pixel Sort | Glitch-art luminance-span sorting; mid-tones melt into streaks while bright/dark structure anchors | horizontal, luma band 60–200, ascending |
-| Image ▸ Artistic ▸ Pixel Art | Box-downscale to a small grid, median-cut adaptive palette, nearest-neighbour upscale | 128-cell long edge, 24 colours |
-| Image ▸ Artistic ▸ Quantize Colors | Median-cut adaptive-palette quantization (Heckbert 1982 — the GIF algorithm), full resolution | 16 colours |
-| Image ▸ Artistic ▸ Dither (Floyd–Steinberg) | Error-diffusion dithering (7/3/5/1 ÷16 kernel) onto a median-cut adaptive palette | 16 colours |
+| Image ▸ Artistic ▸ Painterly… *(palette: Painterly (Anisotropic Kuwahara))* | Anisotropic Kuwahara (Kyprianidis et al. 2009): elliptical, structure-tensor-oriented sectors, so brush strokes bend around contours | radius 6, tensor radius 2, anisotropy 2 |
+| Image ▸ Artistic ▸ Ink Sketch… *(palette: Ink Sketch (XDoG))* | eXtended difference-of-Gaussians with a soft `tanh` threshold; hand-drawn ink / charcoal line art | sigma 1.2, k 1.6, sharpen 18, epsilon 0.5, phi 12 |
+| Image ▸ Artistic ▸ Crosshatch Sketch… | Tonal pen-and-ink crosshatching; darkness is built from the density of overlaid hatch sets at engraving angles | spacing 5 px, line width 1.2 px |
+| Image ▸ Artistic ▸ Stipple… *(palette: Stipple (Weighted Voronoi))* | Weighted Voronoi stippling (Secord 2002) with Lloyd relaxation; dots render onto white "paper" | internal working edge 360 px, density 0.05, 6 iterations, dot radius 1.4 |
+| Image ▸ Artistic ▸ CMYK Halftone… | Four process-ink dot screens at the classic offset angles (C 15°, M 75°, Y 0°, K 45°), composited subtractively on white. **A look, not a separation** — the result is RGB and the app has no CMYK output. | cell size 6 px |
+| Image ▸ Artistic ▸ Low Poly… | Bowyer–Watson Delaunay triangulation of a jittered grid plus edge points, each triangle flat-filled from its centroid | cell size 40, jitter 0.5, 1 edge point per cell, seed 1 |
+| Image ▸ Artistic ▸ Cell Mosaic… *(palette: Superpixel Mosaic)* | SLIC superpixels (Achanta et al. 2012) recoloured by region average — a stained-glass abstraction | region size 28, compactness 12, 10 iterations |
+| Image ▸ Artistic ▸ Pixel Sort… | Glitch-art luminance-span sorting; mid-tones melt into streaks while bright/dark structure anchors | horizontal, luma band 60–200, ascending |
+| Image ▸ Artistic ▸ Pixel Art… | Box-downscale to a small grid, median-cut adaptive palette, nearest-neighbour upscale | 128-cell long edge, 24 colours |
+| Image ▸ Artistic ▸ Reduce Colors… *(palette: Quantize Colors)* | Median-cut adaptive-palette quantization (Heckbert 1982 — the GIF algorithm), full resolution | 16 colours |
+| Command Palette: Dither (Floyd–Steinberg) | Error-diffusion dithering (7/3/5/1 ÷16 kernel) onto a median-cut adaptive palette (palette-only; **Filter ▸ Stylize ▸ Dither** is the menu Dither row) | 16 colours |
 
 ### Analysis and technical
 
-| Menu item | Algorithm | Fixed settings |
+| Menu item | Algorithm | Default settings |
 | --- | --- | --- |
-| Image ▸ Canny Edges | Canny (1986): Gaussian smoothing → Sobel → non-maximum suppression → double-threshold hysteresis. White edges on black. | sigma 1.2, high percentile 0.7, low ratio 0.4 |
-| Image ▸ Normal Map | Treats luminance as a height field, packs Sobel slopes into a tangent-space normal map for real-time bump/relief lighting | strength 2 |
+| Image ▸ Canny Edges… *(Pro menu; palette in Essentials)* | Canny (1986): Gaussian smoothing → Sobel → non-maximum suppression → double-threshold hysteresis. White edges on black. | sigma 1.2, high percentile 0.7, low ratio 0.4 |
+| Image ▸ Normal Map… *(Pro menu; palette in Essentials)* | Treats luminance as a height field, packs Sobel slopes into a tangent-space normal map for real-time bump/relief lighting | strength 2 |
 
 ### Selection- and layer-dependent actions
 
@@ -345,6 +351,7 @@ Practical consequences:
 | Edit ▸ Content-Aware Fill | An unlocked raster layer **and** a selection | Coarse-to-fine PatchMatch (Barnes et al. 2009): structure is found on a small copy, then real full-size pixels are copied and evened out at the edge. It looks at the selection plus a margin of 0.8 × its longest edge, from 64 to 768 px, seed 1. |
 | Edit ▸ Smooth Fill | An unlocked raster layer **and** a selection | Harmonic / Laplace fill at full size — the smoothest surface matching the surrounding boundary — with the grain of the photo around it. Best for scratches, wires, and small objects on smooth or gradient backgrounds, where a texture-copy fill would look busy. |
 | Edit ▸ Remove Red-eye | An unlocked raster layer **and** a small, axis-aligned selection around the eye | Reduces only red-dominant pixels inside the selected source region, weighted by exact selection coverage so feathered edges stay smooth. It commits one undoable `Red-eye removal` command; no detector chooses a face, eye, or region. |
+| Image ▸ Repair & Detail ▸ Match Color to Reference… | An unlocked raster layer and a reference photo or open tab | Transfers colour statistics from a chosen reference photo or document. |
 | Image ▸ Repair & Detail ▸ Match Color to Layer Below | An unlocked raster layer with a raster sibling below it in the same group | Reinhard lαβ statistical colour transfer: matches the per-channel mean and standard deviation of the nearest raster layer below. Confirms with `Matched colour to <layer name>`. |
 | Color panel ▸ **Extract palette from image** | An open document | Median-cut captures up to 8 colours from the flattened composite. Review the selected subset, resulting Saved order and displaced colours, then choose **Add Selected Colors**. Cancel writes nothing. It does not change document pixels. |
 
@@ -388,13 +395,13 @@ Several names appear in both halves of the catalog. They are different implement
 
 | If you want… | Effect node (live, editable) | Photo action (baked, fixed) |
 | --- | --- | --- |
-| A painterly look | **Filter ▸ Stylize ▸ Oil Paint** — axis-aligned Kuwahara, Radius 1–6 | **Image ▸ Artistic ▸ Painterly (Anisotropic Kuwahara)** — oriented elliptical sectors that follow contours |
-| Print dots | **Filter ▸ Stylize ▸ Halftone** — single-channel angled dots, dot size and angle | **Image ▸ Artistic ▸ CMYK Halftone** — four rotated process-ink screens with rosette |
-| Dithering | **Filter ▸ Stylize ▸ Dither** — ordered dither into 2–8 levels | **Image ▸ Artistic ▸ Dither (Floyd–Steinberg)** — error diffusion onto a 16-colour adaptive palette |
-| Edge outlines | **Filter ▸ Stylize ▸ Edge Detect** — Sobel-magnitude strength knob | **Image ▸ Canny Edges** — thinned, connected, hysteresis-linked single-pixel contours |
-| Blocky pixels | **Filter ▸ Pixelize** — blocks, keeps the full colour range | **Image ▸ Artistic ▸ Pixel Art** — coarse grid *and* a 24-colour palette; **Image ▸ Artistic ▸ Quantize Colors** — palette only, full resolution |
-| Contrast lift | (**Image ▸ Auto Levels / Auto Contrast**, which append an editable Levels node) | **Image ▸ Repair & Detail ▸ Equalize** — global CDF remap; **Image ▸ Repair & Detail ▸ Adaptive Equalize (CLAHE)** — per-tile, contrast-limited |
-| Noise reduction | **Filter ▸ Blur ▸ Gaussian Blur** / **Box Blur** — smooth everything | **Surface Blur** (edge-aware, fast), **Edge-Preserving Smooth** (Perona–Malik), **Denoise** (patch similarity, best on texture), **Total Variation Denoise** (flattens toward cartoon), **Median Filter** (impulse noise only) |
+| A painterly look | **Filter ▸ Stylize ▸ Oil Paint** — axis-aligned Kuwahara, Radius 1–6 | **Image ▸ Artistic ▸ Painterly…** — oriented elliptical sectors that follow contours |
+| Print dots | **Filter ▸ Stylize ▸ Halftone** — single-channel angled dots, dot size and angle | **Image ▸ Artistic ▸ CMYK Halftone…** — four rotated process-ink screens with rosette |
+| Dithering | **Filter ▸ Stylize ▸ Dither** — ordered dither into 2–8 levels | **Dither (Floyd–Steinberg)** (Command Palette) — error diffusion onto a 16-colour adaptive palette |
+| Edge outlines | **Filter ▸ Stylize ▸ Edge Detect** — Sobel-magnitude strength knob | **Image ▸ Canny Edges…** — thinned, connected, hysteresis-linked single-pixel contours |
+| Blocky pixels | **Filter ▸ Pixelize** — blocks, keeps the full colour range | **Image ▸ Artistic ▸ Pixel Art…** — coarse grid *and* a 24-colour palette; **Image ▸ Artistic ▸ Reduce Colors…** — palette only, full resolution |
+| Contrast lift | (**Image ▸ Auto Levels** / **Auto Contrast**, which append an editable Levels node) | **Image ▸ Repair & Detail ▸ Equalize** — global CDF remap; **Image ▸ Repair & Detail ▸ Local Contrast…** — per-tile, contrast-limited |
+| Noise reduction | **Filter ▸ Blur ▸ Gaussian Blur** / **Box Blur** — smooth everything | **Surface Blur…** (edge-aware, fast), **Edge-Preserving Smooth…** (Perona–Malik), **Denoise…** (patch similarity, best on texture), **Flatten Noise…** (flattens toward cartoon), **Remove Specks…** (impulse noise only) |
 | Sharpening | **Unsharp Mask**, **Sharpen**, **High Pass**, **Clarity** (local midtone contrast) | — |
 
 ## Looks and one-click corrections
@@ -415,8 +422,9 @@ per-node reset — applies to them too.
 ## Seeing what a filter did
 
 - **Before/After effects.** Press `Y`, use the split-view button in the canvas controls, or choose
-  **View ▸ Show Before and After**. The left side is labelled **Before effects** and the right
-  **After**. Hold `\` for a full-canvas Before-effects peek. This bypasses live effect stacks,
+  **View ▸ Before and After**. The left side is labelled **Before effects** and the right
+  **After**. Hold `\` for a full-canvas Before-effects peek, or hold `Shift+\` to peek without the
+  selected adjustment. This bypasses live effect stacks,
   adjustment layers, and layer styles only — baked photo actions are on *both* sides, because they
   are pixels now.
 - **Solo.** Isolates one node on the selected layer, which is the fastest way to answer "which of
@@ -448,11 +456,10 @@ id, not by menu label.
   then `denoise`, and **Thumbnail Cover System** runs `oil-paint` after its look preset.
 - The automation bridge exposes `gimpshop.apply_photo_action` for one-step requests, taking a single
   `action` id.
-- The reusable-recipe lane lives in **AI & Automation**, which is not an editor dock panel: it is
-  opened from a saved Library project in the Project Hub, using that project's **AI & Automation**
-  button, alongside the AI Treatment, Full Project Request, and local region treatment lanes.
-  (The editor's Pro dock has a separate **Automation** panel for recipe JSON and the Agent Command
-  inbox.) Choosing Essentials or Pro changes what the editor discloses, not what is possible:
+- The reusable-recipe lane is opened from a saved Library project in the Project Hub through
+  **Project options ▸ Apply Recipe…**, which queues a durable local job to **Jobs** (and the
+  editor's Pro dock has the **Automation** panel for recipe JSON and the Agent Command inbox).
+  Choosing Essentials or Pro changes what the editor discloses, not what is possible:
   Essentials reaches the same filter and photo-action commands through menus, shortcuts, and the
   palette.
 

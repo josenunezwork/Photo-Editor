@@ -178,7 +178,7 @@ export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhot
       {/* The count being tried is announced and is the busy control's tooltip; the control itself just says Trying…. */}
       {progress ? <p aria-live="polite" className="sr-only" role="status">{progress}</p> : null}
       {pickedCount > RECORDED_REPLAY_DRAFT_MAX_PHOTOS ? <p className="text-[11px] text-secondary">{'Tried the first ' + String(RECORDED_REPLAY_DRAFT_MAX_PHOTOS) + ' of ' + String(pickedCount) + ' photos.'}</p> : null}
-      {unreadable.count > 0 ? <p className="rounded bg-danger-surface px-2.5 py-1.5 text-[12px] text-danger" role="alert">{unreadableLabelV1(unreadable.count, unreadable.of)}</p> : null}
+      {unreadable.count > 0 ? <p className="rounded bg-danger-surface px-2.5 py-1.5 text-[12px] text-ai-error-raised" role="alert">{unreadableLabelV1(unreadable.count, unreadable.of)}</p> : null}
       {state.status === 'done' ? (
         <ul className="divide-y divide-border">
           {state.photos.map((photo) => (
@@ -196,7 +196,7 @@ export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhot
                         : <X aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 text-danger" />}
                       <span className="min-w-0">
                         <span className={step.ok ? 'text-primary' : 'text-secondary'}>{step.say}</span>
-                        {step.ok ? <span className="sr-only">{RECORDED_REPLAY_DRAFT_COPY.applies}</span> : <span className="block text-[11px] text-danger">{step.reason ?? ''}</span>}
+                        {step.ok ? <span className="sr-only">{RECORDED_REPLAY_DRAFT_COPY.applies}</span> : <span className="block text-[11px] text-ai-error-raised">{step.reason ?? ''}</span>}
                       </span>
                     </li>
                   ))}

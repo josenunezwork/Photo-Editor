@@ -57,11 +57,16 @@ async function decodeCullFilePreview(file: File, display?: DisplaySize, signal?:
     const canvas = document.createElement('canvas');
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;
-    const context = canvas.getContext('2d');
-    if (!context) return null;
-    context.drawImage(bitmap, 0, 0);
-    const imageData = context.getImageData(0, 0, bitmap.width, bitmap.height);
-    return { width: bitmap.width, height: bitmap.height, data: new Uint8Array(imageData.data.buffer), previewKind: 'raster' };
+    try {
+      const context = canvas.getContext('2d');
+      if (!context) return null;
+      context.drawImage(bitmap, 0, 0);
+      const imageData = context.getImageData(0, 0, bitmap.width, bitmap.height);
+      return { width: bitmap.width, height: bitmap.height, data: new Uint8Array(imageData.data.buffer), previewKind: 'raster' };
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   } finally {
     bitmap.close();
   }

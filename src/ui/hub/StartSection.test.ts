@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { installPlatformHost, webPlatformHost, type PlatformFoldersSection, type PlatformHost } from '@/lib/platform/host/platformHost';
 import { emptyCanvasActionMeta, emptyCanvasSampleTourItems, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/emptyCanvas';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -34,6 +35,7 @@ beforeEach(() => localStorage.clear());
 afterEach(() => {
   cleanup();
   clearPendingDropProjects();
+  installPlatformHost(webPlatformHost);
   vi.mocked(useOptionalCanvasActions).mockReturnValue(null);
   vi.unstubAllGlobals();
   useEditorStore.setState(initialEditor);
@@ -177,6 +179,30 @@ describe('StartSection', () => {
     await user.click(screen.getByRole('button', { name: 'Select multiple images' }));
     expect(input.onImportFolder).toHaveBeenCalledOnce();
     expect(input.onImportFolderAsProject).not.toHaveBeenCalled();
+  });
+
+  it('shows Import Folder as Project beside Choose on desktop hosts with folders even without showDirectoryPicker', async () => {
+    vi.stubGlobal('showDirectoryPicker', undefined);
+    const desktopHost: PlatformHost = Object.freeze({
+      ...webPlatformHost,
+      folders: {} as PlatformFoldersSection,
+    });
+    installPlatformHost(desktopHost);
+
+    const { input, container } = renderStart();
+    const entry = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
+    const choose = within(entry).getByRole('button', { name: FIRST_RUN_COPY.choose });
+    const importButton = within(entry).getByRole('button', { name: START_SECTION_COPY.importFolderAsProject });
+    expect(choose.compareDocumentPosition(importButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const user = userEvent.setup();
+    await user.click(importButton);
+    expect(input.onImportFolderAsProject).toHaveBeenCalledOnce();
+    expect(input.onImportFolder).not.toHaveBeenCalled();
+
+    await user.click(disclosure());
+    const more = moreOptions(container);
+    expect(visibleLabel(within(more).getByRole('button', { name: 'Select multiple images' }))).toBe('Select Multiple Images');
   });
 
   it('keeps Open Folder in Tabs on the old callback', async () => {

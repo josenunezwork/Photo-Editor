@@ -219,6 +219,7 @@
   "savedSelectionDialogRequest",
   "savedSelections",
   "savedSelectionsForDocument",
+  "scaleTextLayerUniformly",
   "selectAll",
   "selectChannelRow",
   "selectEffect",

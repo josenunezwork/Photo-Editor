@@ -193,7 +193,7 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
                         {row.name === 'red' ? COPY.grayscale : COPY.retained}
                       </span>
                     ) : null}
-                    <span className={'text-[11px] tabular-nums ' + (candidateValues ? 'text-muted' : 'font-medium text-danger')}>
+                    <span className={'text-[11px] tabular-nums ' + (candidateValues ? 'text-muted' : 'font-medium text-ai-error-raised')}>
                       {candidateValues ? rowTotalText(candidateValues) : COPY.invalidRow}
                     </span>
                   </div>

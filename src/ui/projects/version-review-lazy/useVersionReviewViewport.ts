@@ -140,6 +140,17 @@ export function useVersionReviewViewport(input: {
   const versionMeta: VersionReviewMetadata | undefined =
     'metadata' in input.versionPreview ? input.versionPreview.metadata : undefined;
   const primaryMeta = headMeta ?? versionMeta;
+  // Shared pan bounds span the larger dimension of either pane so explicit zoom can pan across the larger image while each pane clamps its own edges.
+  const panBoundsMeta = useMemo(
+    () =>
+      headMeta && versionMeta
+        ? {
+            width: Math.max(headMeta.width, versionMeta.width),
+            height: Math.max(headMeta.height, versionMeta.height),
+          }
+        : primaryMeta,
+    [headMeta, primaryMeta, versionMeta],
+  );
 
   useLayoutEffect(() => {
     const node = measuredStage.current;
@@ -158,28 +169,72 @@ export function useVersionReviewViewport(input: {
     return () => observer.disconnect();
   }, [input.layoutKey, mode]);
 
-  const fitScale = useMemo(
+  const headFitScale = useMemo(
     () =>
-      primaryMeta
-        ? computeFitScale(primaryMeta.width, primaryMeta.height, stageSize.width, stageSize.height)
+      headMeta
+        ? computeFitScale(headMeta.width, headMeta.height, stageSize.width, stageSize.height)
         : 1,
-    [primaryMeta, stageSize.height, stageSize.width],
+    [headMeta, stageSize.height, stageSize.width],
   );
+  const versionFitScale = useMemo(
+    () =>
+      versionMeta
+        ? computeFitScale(versionMeta.width, versionMeta.height, stageSize.width, stageSize.height)
+        : 1,
+    [stageSize.height, stageSize.width, versionMeta],
+  );
+  const fitScale = headMeta ? headFitScale : versionFitScale;
+  const minFitScale = Math.min(headMeta ? headFitScale : 1, versionMeta ? versionFitScale : 1);
 
   const effectiveScale = zoomMode === 'fit' ? fitScale : explicitScale;
 
+  const scaleFor = useCallback(
+    (meta: VersionReviewMetadata, role?: 'head' | 'version'): number => {
+      if (zoomMode !== 'fit') return explicitScale;
+      if (role === 'head' && headMeta) return headFitScale;
+      if (role === 'version' && versionMeta) return versionFitScale;
+      return computeFitScale(meta.width, meta.height, stageSize.width, stageSize.height);
+    },
+    [
+      explicitScale,
+      headFitScale,
+      headMeta,
+      stageSize.height,
+      stageSize.width,
+      versionFitScale,
+      versionMeta,
+      zoomMode,
+    ],
+  );
+
   const clampedCenter = useMemo(() => {
-    if (!primaryMeta || zoomMode === 'fit') return { u: 0.5, v: 0.5 };
+    if (!panBoundsMeta || zoomMode === 'fit') return { u: 0.5, v: 0.5 };
     return clampNormalizedCenter(
       center.u,
       center.v,
-      primaryMeta.width,
-      primaryMeta.height,
+      panBoundsMeta.width,
+      panBoundsMeta.height,
       effectiveScale,
       stageSize.width,
       stageSize.height,
     );
-  }, [center.u, center.v, effectiveScale, primaryMeta, stageSize.height, stageSize.width, zoomMode]);
+  }, [center.u, center.v, effectiveScale, panBoundsMeta, stageSize.height, stageSize.width, zoomMode]);
+
+  const centerFor = useCallback(
+    (meta: VersionReviewMetadata, scale: number) => {
+      if (zoomMode === 'fit') return { u: 0.5, v: 0.5 };
+      return clampNormalizedCenter(
+        clampedCenter.u,
+        clampedCenter.v,
+        meta.width,
+        meta.height,
+        scale,
+        stageSize.width,
+        stageSize.height,
+      );
+    },
+    [clampedCenter.u, clampedCenter.v, stageSize.height, stageSize.width, zoomMode],
+  );
 
   const setZoomToFit = useCallback(() => {
     wheelScale.current = null;
@@ -189,12 +244,12 @@ export function useVersionReviewViewport(input: {
 
   const setZoomScale = useCallback(
     (nextScale: number) => {
-      const clamped = clamp(nextScale, Math.min(MIN_EXPLICIT_SCALE, fitScale), MAX_EXPLICIT_SCALE);
+      const clamped = clamp(nextScale, Math.min(MIN_EXPLICIT_SCALE, minFitScale), MAX_EXPLICIT_SCALE);
       wheelScale.current = clamped;
       setZoomMode('scale');
       setExplicitScale(clamped);
     },
-    [fitScale],
+    [minFitScale],
   );
 
   const stepZoom = useCallback(
@@ -215,22 +270,22 @@ export function useVersionReviewViewport(input: {
 
   const panByPixels = useCallback(
     (dxCss: number, dyCss: number) => {
-      if (!primaryMeta || zoomMode === 'fit') return;
-      const du = -dxCss / (primaryMeta.width * effectiveScale);
-      const dv = -dyCss / (primaryMeta.height * effectiveScale);
+      if (!panBoundsMeta || zoomMode === 'fit') return;
+      const du = -dxCss / (panBoundsMeta.width * effectiveScale);
+      const dv = -dyCss / (panBoundsMeta.height * effectiveScale);
       setCenter((prev) =>
         clampNormalizedCenter(
           prev.u + du,
           prev.v + dv,
-          primaryMeta.width,
-          primaryMeta.height,
+          panBoundsMeta.width,
+          panBoundsMeta.height,
           effectiveScale,
           stageSize.width,
           stageSize.height,
         ),
       );
     },
-    [effectiveScale, primaryMeta, stageSize.height, stageSize.width, zoomMode],
+    [effectiveScale, panBoundsMeta, stageSize.height, stageSize.width, zoomMode],
   );
 
   const handleStageWheel = (event: WheelEvent) => {
@@ -242,7 +297,7 @@ export function useVersionReviewViewport(input: {
     // Accumulate wheel events that land before React renders the new scale.
     const previous = wheelScale.current ?? fitScale;
     // Same floor as the zoom buttons, so zooming out below Fit keeps shrinking.
-    const next = clamp(previous * factor, Math.min(MIN_EXPLICIT_SCALE, fitScale), MAX_EXPLICIT_SCALE);
+    const next = clamp(previous * factor, Math.min(MIN_EXPLICIT_SCALE, minFitScale), MAX_EXPLICIT_SCALE);
     // Snap to Fit only when zooming out crosses Fit from above.
     const fitTolerance = event.ctrlKey ? 0 : 0.005;
     const crossesFit = previous > fitScale && next <= fitScale + fitTolerance;
@@ -290,24 +345,24 @@ export function useVersionReviewViewport(input: {
         }
         return;
       }
-      if (!primaryMeta) return;
+      if (!panBoundsMeta) return;
       const dx = event.clientX - drag.startX;
       const dy = event.clientY - drag.startY;
-      const du = -dx / (primaryMeta.width * effectiveScale);
-      const dv = -dy / (primaryMeta.height * effectiveScale);
+      const du = -dx / (panBoundsMeta.width * effectiveScale);
+      const dv = -dy / (panBoundsMeta.height * effectiveScale);
       setCenter(
         clampNormalizedCenter(
           drag.startU + du,
           drag.startV + dv,
-          primaryMeta.width,
-          primaryMeta.height,
+          panBoundsMeta.width,
+          panBoundsMeta.height,
           effectiveScale,
           stageSize.width,
           stageSize.height,
         ),
       );
     },
-    [effectiveScale, primaryMeta, stageSize.height, stageSize.width],
+    [effectiveScale, panBoundsMeta, stageSize.height, stageSize.width],
   );
 
   const handlePointerUp = useCallback((event: PointerEvent<HTMLElement>) => {
@@ -398,11 +453,13 @@ export function useVersionReviewViewport(input: {
     const timer = globalThis.setTimeout(() => {
       input.prepare(async () => {
         if (cancelled || !input.current()) return;
-        const computeRegion = (meta: VersionReviewMetadata) => {
-          const visibleW = Math.ceil(stageSize.width / effectiveScale) + 32;
-          const visibleH = Math.ceil(stageSize.height / effectiveScale) + 32;
-          const centerX = clampedCenter.u * meta.width;
-          const centerY = clampedCenter.v * meta.height;
+        const computeRegion = (meta: VersionReviewMetadata, role: 'head' | 'version') => {
+          const paneScale = scaleFor(meta, role);
+          const paneCenter = centerFor(meta, paneScale);
+          const visibleW = Math.ceil(stageSize.width / paneScale) + 32;
+          const visibleH = Math.ceil(stageSize.height / paneScale) + 32;
+          const centerX = paneCenter.u * meta.width;
+          const centerY = paneCenter.v * meta.height;
           return {
             x: Math.round(centerX - visibleW / 2),
             y: Math.round(centerY - visibleH / 2),
@@ -413,15 +470,15 @@ export function useVersionReviewViewport(input: {
 
         const headLoaded =
           headNeeds && headMeta
-            ? await loadRegion(input.headTileId, computeRegion(headMeta))
+            ? await loadRegion(input.headTileId, computeRegion(headMeta, 'head'))
             : null;
         if (cancelled || !input.current()) return;
 
         const versionLoaded =
           versionNeeds && versionMeta
             ? input.versionOriginal && isOriginalVersionSource(input.versionOriginal)
-              ? await loadOriginalVersionRegion(input.versionOriginal, versionMeta, computeRegion(versionMeta)).catch(() => null)
-              : await loadRegion(input.versionTileId, computeRegion(versionMeta))
+              ? await loadOriginalVersionRegion(input.versionOriginal, versionMeta, computeRegion(versionMeta, 'version')).catch(() => null)
+              : await loadRegion(input.versionTileId, computeRegion(versionMeta, 'version'))
             : null;
         if (cancelled || !input.current()) return;
 
@@ -489,17 +546,19 @@ export function useVersionReviewViewport(input: {
   ]);
 
   const frameTransform = useCallback(
-    (meta: VersionReviewMetadata | undefined) => {
+    (meta: VersionReviewMetadata | undefined, role?: 'head' | 'version') => {
       if (!meta) return undefined;
-      const offsetX = stageSize.width / 2 - clampedCenter.u * meta.width * effectiveScale;
-      const offsetY = stageSize.height / 2 - clampedCenter.v * meta.height * effectiveScale;
+      const paneScale = scaleFor(meta, role);
+      const paneCenter = centerFor(meta, paneScale);
+      const offsetX = stageSize.width / 2 - paneCenter.u * meta.width * paneScale;
+      const offsetY = stageSize.height / 2 - paneCenter.v * meta.height * paneScale;
       return {
-        width: `${(meta.width * effectiveScale).toFixed(2)}px`,
-        height: `${(meta.height * effectiveScale).toFixed(2)}px`,
+        width: `${(meta.width * paneScale).toFixed(2)}px`,
+        height: `${(meta.height * paneScale).toFixed(2)}px`,
         transform: `translate3d(${offsetX.toFixed(1)}px, ${offsetY.toFixed(1)}px, 0)`,
       };
     },
-    [clampedCenter.u, clampedCenter.v, effectiveScale, stageSize.height, stageSize.width],
+    [centerFor, scaleFor, stageSize.height, stageSize.width],
   );
 
   const repaintPatches = useCallback(() => {

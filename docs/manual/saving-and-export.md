@@ -21,21 +21,25 @@ reached disk, so the app names the destination in its success message.
 | You want | Use | Keeps layers? |
 | --- | --- | --- |
 | Keep editing a photo in its project | **File ▸ Save** (`Cmd/Ctrl+S`) | Yes, as a project version |
-| Keep a separate editable document | **Save a Copy as File…** for a project photo, or **Save Project** for a standalone document | Yes |
-| A finished image for the web, print, or a client | **File ▸ Export Image…** (`Shift+Cmd+E`) | No, flattened |
+| Keep a separate editable document | **File ▸ Save a Copy as File…** for a project photo, or **File ▸ Save Project File** / **File ▸ Save Project As…** (or **File ▸ Save Project** on an opened `.gimpshop` file) | Yes |
+| A finished image for the web, print, or a client | **File ▸ Export Image…** (`Shift+Cmd/Ctrl+E`) | No, flattened |
+| Repeat your last export settings in one step | **File ▸ Quick Export** (`Alt+Shift+Cmd/Ctrl+E`) | No |
 | The fastest possible flattened PNG | **File ▸ Quick Export PNG** | No |
-| To hand layers to GIMP, Krita, MyPaint | **File ▸ Layered Interchange ▸ Export OpenRaster (.ora)** | Approximated |
-| To hand layers to Photoshop | **File ▸ Layered Interchange ▸ Export Photoshop (.psd)** | Approximated |
-| Exact appearance, editability not needed, but in `.ora` | **Export OpenRaster — Flattened (.ora)** | No — one raster layer |
+| To hand layers to GIMP, Krita, MyPaint | **File ▸ Layered Interchange ▸ Export OpenRaster (.ora)…** (Pro menu; Command Palette in Essentials) | Approximated |
+| To hand layers to Photoshop | **File ▸ Layered Interchange ▸ Export Photoshop (.psd)…** (Pro menu; Command Palette in Essentials) | Approximated |
+| Exact appearance, editability not needed, but in `.ora` | **File ▸ Layered Interchange ▸ Export OpenRaster — Flattened (.ora)…** | No — one raster layer |
 | To paste into another app right now | **File ▸ Copy to Clipboard** (PNG) | No |
-| To move a whole Library project to another device | Project Hub ▸ project ▸ **Export project** (`.gimpshoproj`) | Per document |
+| To move a whole Library project to another device | Project Hub ▸ project ▸ **Project options ▸ Back Up Project…** (`.gimpshoproj`) | Per document |
 
-Every one of those File-menu items is available in both the **Essentials** and **Pro** workspaces.
-Nothing in this chapter is Pro-only except where explicitly labelled — that means the docked
+Most File-menu items are available in both the **Essentials** and **Pro** workspaces; **File ▸
+Layered Interchange** sits in the File menu in Pro and stays searchable in **Search Commands**
+(`Cmd/Ctrl+K`) in Essentials.
+Nothing else in this chapter is Pro-only except where explicitly labelled — that means the docked
 **Project** panel and the docked **Automation** panel (recipes, jobs, handoffs). **Window ▸ Panels ▸ Ask…** opens Ask without changing workspace mode.
 
-While the **Project Hub** is open, the File menu is trimmed to its four library-relevant items
-(New…, Open…, Open Recent…, Open Folder…). Save, Quick Export, and Export Image are not offered
+While the **Project Hub** is open, the File menu offers its library-relevant items (**New…**,
+**Open…**, **Open Recent…**, **Review Recovery Checkpoints…**, **Prepare Image Sizes…**, **Make
+Marketplace-Ready Images…**, and **Open Folder…**). Save, Quick Export, and Export Image are not offered
 there — open a document first.
 
 ## Make marketplace-ready images from the open photo
@@ -83,8 +87,10 @@ review the conflict and choose **Reload Latest** or **Save as New Version**.
 When you close the photo's editor tab or return to the hub with unsaved edits, the editor offers
 to save to the project. Closing the browser tab uses the browser's own leave prompt.
 
-For a document opened outside a project, **File ▸ Save Project** (`Cmd/Ctrl+S`) writes the
-current document as a `.gimpshop` archive. If this tab
+For a document opened outside a project, **File ▸ Save to Projects** (`Cmd/Ctrl+S`) saves an
+editable project in the Library, while **File ▸ Save Project File** downloads a `.gimpshop` archive.
+When you opened an existing `.gimpshop` file, **File ▸ Save Project** (`Cmd/Ctrl+S`) writes the
+current document as a `.gimpshop` archive: if this tab
 retains the writable handle for the `.gimpshop` it opened, Save requests permission and writes that
 file in place; otherwise it downloads a copy. **File ▸ Save Project As…** always opens a small dialog
 with a **File name** field, a preview line ("Downloads as …") shown only when the download name
@@ -180,13 +186,18 @@ still completes and a warning explains that the checkpoint remains. Retry is ava
 exactly identified checkpoint; older checkpoints stay stored for explicit handling in the recovery
 prompt. It never uploads. Treat it as a safety net, not as a saved file.
 
-## Quick Export PNG
+## Quick Export and Quick Export PNG
+
+**File ▸ Quick Export** (`Alt+Shift+Cmd/Ctrl+E`) repeats your last **Export Image** settings
+immediately without reopening the dialog (if no settings are remembered yet, or the remembered scope
+no longer applies to this document, it opens **Export Image** instead). While encoding takes more
+than half a second, a toast reads **Preparing export…** with a **Cancel** action.
 
 **File ▸ Quick Export PNG** encodes the full visible document composite as a lossless PNG at native
 size, using the document's name for the file, and downloads it immediately. There is no dialog, no
 scope choice, no metadata, and no quality control. On success you get **Exported <file name>**.
 
-Use it when you want the pixels and nothing else. Use **Export Image** when you want to see and
+Use Quick Export PNG when you want the pixels and nothing else. Use **Export Image** when you want to see and
 measure what you are about to ship.
 
 ## Export Image — the delivery preview
@@ -804,7 +815,7 @@ These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail vie
   filter, in the current sort order. It uses the same individual-file format, permission and naming
   rules as Export Shown. Results describe browser requests; inspect unconfirmed targets and browser
   downloads before retrying. Selection does not change the scope of Export Project.
-- **Export project…** — writes a portable `.gimpshoproj`: one ZIP holding a manifest plus, per
+- **Back Up Project…** — writes a portable `.gimpshoproj`: one ZIP holding a manifest plus, per
   document, either a full-fidelity `.gimpshop` archive (for snapshot documents) or the original file
   bytes verbatim (for linked files). It carries project metadata and your culling decisions (ratings
   and flags). It deliberately excludes per-document version history, on-device analytics, and
@@ -821,7 +832,7 @@ These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail vie
   Archives read stored sources sequentially and exclude saved versions, Undo and live unsaved edits.
 
 The docked **Project** panel offers the same **Export all documents** batch, and that panel is
-**Pro-workspace only** — in Essentials the command reads *"Open Project Panel in Pro Workspace"*.
+**Pro-workspace only** — in Essentials the menu entry reads *"Open Project in Pro"* (and *"Open Project Panel in Pro Workspace"* in Search Commands).
 
 **Cloud backup** is hosted-build only, per-project, off by default, and absent from standalone
 builds. It is backup, not sync; file-handle sources and all recovery, history, and analytics data

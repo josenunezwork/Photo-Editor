@@ -89,10 +89,23 @@ it('routes a stale waiting line to the saved look and never offers it for new ph
   const coverage = new Map([[stale.methodId, { kept: 1, total: 2, prepared: 0, newPhotoIds: ['fresh'] }],
     [current.methodId, { kept: 0, total: 2, prepared: 0, newPhotoIds: ['previous', 'fresh'] }]]);
   expect(projectNewLookPhotos([stale], coverage)).toEqual({ photoIds: [], look: undefined });
-  expect(projectNewLookPhotos([stale, current], coverage)).toEqual({ photoIds: ['fresh'], look: current });
+  expect(projectNewLookPhotos([stale, current], coverage)).toEqual({ photoIds: ['previous', 'fresh'], look: current });
   const waiting = projectStaleLookWaiting([current, stale])!;
   expect(waiting.label).toBe(COPY.staleLook(stale.name));
   expect(projectWaitingMethodsFlow(waiting.destination)).toEqual({ reviewJobId: null, staleLookId: stale.methodId });
+});
+
+it('ignores stale looks when intersecting new-photo coverage across available looks', () => {
+  const stale = { methodId: 'stale', name: 'Old White', stale: true };
+  const activeA = { methodId: 'a', name: 'White', stale: false };
+  const activeB = { methodId: 'b', name: 'Grey', stale: false };
+  const coverage = new Map([
+    [stale.methodId, { kept: 2, total: 2, prepared: 0, newPhotoIds: [] }],
+    [activeA.methodId, { kept: 1, total: 3, prepared: 0, newPhotoIds: ['fresh', 'only-a'] }],
+    [activeB.methodId, { kept: 2, total: 3, prepared: 0, newPhotoIds: ['fresh'] }],
+  ]);
+  expect(projectNewLookPhotos([stale, activeA], coverage)).toEqual({ photoIds: ['fresh', 'only-a'], look: activeA });
+  expect(projectNewLookPhotos([stale, activeA, activeB], coverage)).toEqual({ photoIds: ['fresh'], look: undefined });
 });
 
 it('offers retry after a stale run once its available results and actual checks are resolved', () => {

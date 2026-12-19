@@ -41,13 +41,13 @@ import {
   ensureReadWritePermission,
   FileHandleWriteError,
   isFsAccessAbort,
-  listOpenableFilesInDirectory,
   scanOpenableFilesInDirectory,
   pickDirectory,
   pickOpenFile,
   supportsDirectoryPicker,
   supportsFileSystemAccess,
   writeFileHandle,
+  type UnreadableDirectoryFile,
 } from '@/lib/platform/fsAccess';
 import type { decodeToDocument } from '@/lib/image/open';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
@@ -137,7 +137,7 @@ import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { SavedSelection } from '@/model/SavedSelection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { ensureSnapshotMaskLayerResource } from '@/ui/canvas/snapshot/snapshotLayerHydration';
-import { folderScanDepthNotice, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
+import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { HUB_FOLDER_MATCH_COPY } from '@/ui/hub/hubFolderMatchCopy';
 import { dropFolderScanOptions, hubDropRoutesToProject, requestDropProject } from '@/ui/hub/hubDropProject';
 import {
@@ -3828,10 +3828,23 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         return;
       }
 
-      const entries = await listOpenableFilesInDirectory(directory, isOpenableFileName);
+      const { entries, unreadableFiles, unreadableDirectories } = await scanOpenableFilesInDirectory(directory, isOpenableFileName);
+
+      if (unreadableDirectories > 0) {
+        showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
+      }
+
+      const unreadableFailures: OpenBatchFailure[] = unreadableFiles.map((entry) => ({
+        name: entry.name,
+        reason: openFailureReason(entry.error, entry.name),
+      }));
 
       if (entries.length === 0) {
-        showToast('No supported images found in that folder.', 'info');
+        if (unreadableFailures.length > 0) {
+          showToast(openBatchFailureMessage(unreadableFailures), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+        } else {
+          showToast('No supported images found in that folder.', 'info');
+        }
         return;
       }
 
@@ -3842,7 +3855,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         showToast(folderScanLimitNotice('tabs'), 'info');
       }
 
-      await openFileList(entries.map((entry) => entry.file), {}, entries.map((entry) => entry.handle));
+      await openFileList(entries.map((entry) => entry.file), {}, entries.map((entry) => entry.handle), unreadableFailures);
     } catch {
       showToast(IO_COPY.openFolder, 'error');
     }
@@ -3970,18 +3983,35 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const hasDirectory = dropHandles.some((handle) => handle?.kind === 'directory');
     const openable: Array<{ file: File; handle: FileSystemFileHandle | null }> = [];
     const unsupported: OpenBatchFailure[] = [];
+    const unreadableFiles: UnreadableDirectoryFile[] = [];
+    const skippedFolderImages: Array<{ readonly name: string; readonly reason: string }> = [];
     let folderCount = 0;
     let looseCount = 0;
     let scanTruncated = false;
     let skippedDirectoriesAtMaxDepth = 0;
+    let unreadableDirectories = 0;
+    let skippedFolderImageReason: ((name: string) => string | null) | null = null;
+    if (hubOpenAtDrop && hasDirectory) {
+      ({ skippedFolderImageReason } = await import('@/lib/library/bulkIngestSummary'));
+    }
 
     const appendDroppedFolder = async (handle: FileSystemDirectoryHandle) => {
       folderCount += 1;
-      const scan = await scanOpenableFilesInDirectory(handle, isOpenableFileName, scanOptions).catch(() => null);
+      const accept = skippedFolderImageReason
+        ? (name: string): boolean => {
+          if (isOpenableFileName(name)) return true;
+          const reason = skippedFolderImageReason(name);
+          if (reason) skippedFolderImages.push({ name, reason });
+          return false;
+        }
+        : isOpenableFileName;
+      const scan = await scanOpenableFilesInDirectory(handle, accept, scanOptions).catch(() => null);
       if (scan === null) return;
       const { entries } = scan;
       if (folderScanWasTruncated(entries.length, scanOptions.maxFiles)) scanTruncated = true;
       skippedDirectoriesAtMaxDepth += scan.skippedDirectoriesAtMaxDepth;
+      unreadableDirectories += scan.unreadableDirectories;
+      unreadableFiles.push(...scan.unreadableFiles);
       for (const entry of entries) openable.push({ file: entry.file, handle: entry.handle });
     };
 
@@ -4037,9 +4067,22 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (hubOpenAtDrop && skippedDirectoriesAtMaxDepth > 0) {
       showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, scanOptions.maxDepth), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
+    if (unreadableDirectories > 0) {
+      showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
+    }
+
+    const unreadableBatchFailures: OpenBatchFailure[] = unreadableFiles.map((entry) => ({
+      name: entry.name,
+      reason: openFailureReason(entry.error, entry.name),
+    }));
+    const tabFailures = unreadableBatchFailures.length > 0
+      ? [...unsupported, ...unreadableBatchFailures]
+      : unsupported;
 
     if (openable.length === 0) {
-      if (files.length > 0 || folderCount > 0) {
+      if (unreadableBatchFailures.length > 0) {
+        showToast(openBatchFailureMessage(tabFailures), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+      } else if (files.length > 0 || folderCount > 0) {
         showToast(
           UNSUPPORTED_OPEN_FILE_MESSAGE,
           'error',
@@ -4072,7 +4115,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     // notice (see OPEN_BATCH_NOTICE_POLICY), never to the drop-time document.
     if (hasDirectory && openable.length === 1) {
       const { file, handle } = openable[0]!;
-      await openFileList([file], {}, [handle], unsupported);
+      await openFileList([file], {}, [handle], tabFailures);
       return;
     }
     const singleFolderName =
@@ -4083,6 +4126,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       const admitted = openable.slice(0, MAX_LIBRARY_PROJECT_DOCUMENTS);
       const photos = admitted.map((entry) => entry.file);
       const photoHandles = admitted.map((entry) => entry.handle);
+      const unreadablePreSkipped = unreadableFiles.length > 0
+        ? await (async () => {
+          const { classifyError } = await import('@/lib/library/bulkIngestSummary');
+          return unreadableFiles.map((entry) => ({ name: entry.name, reason: classifyError(entry.error) }));
+        })()
+        : [];
+      const preSkipped = [...unreadablePreSkipped, ...skippedFolderImages];
       const library = useLibraryStore.getState();
       library.selectHubProject(null);
       library.setHubSection('projects');
@@ -4094,7 +4144,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         handles: photoHandles,
         folderName: singleFolderName,
         omitted: openable.length - admitted.length,
-        openInTabs: () => { void openFileList([...photos], {}, photoHandles); },
+        ...(preSkipped.length > 0 ? { preSkipped } : {}),
+        openInTabs: () => { void openFileList([...photos], {}, photoHandles, tabFailures); },
         onAlreadyInProject: (match) => showToast(
           HUB_FOLDER_MATCH_COPY.alreadyInProject(match.name),
           'info',
@@ -4103,7 +4154,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       });
       return;
     }
-    await openFileList(openable.map((entry) => entry.file), {}, openable.map((entry) => entry.handle), unsupported);
+    await openFileList(openable.map((entry) => entry.file), {}, openable.map((entry) => entry.handle), tabFailures);
   }, [isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, openFileByMode, openFileList, showToast]);
 
   // The photo goes up before the handles resolve: that await is the first delay a drop has.

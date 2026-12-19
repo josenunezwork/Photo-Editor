@@ -15,6 +15,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { useAskSetController } from './useAskSetController';
 
 // Round 16 (orchestrator ruling 1 on Sonnet review 2 finding 2, spending): no double charge. A new set or Stop stops
@@ -217,4 +218,76 @@ it('r16: Stop keeps an idle paid question and its task; an answer after Stop is 
   expect(counts()).toEqual(asked);
   await answerFirst(hook, counts);
   expect(counts()).toEqual({ ...asked, propose: asked.propose + 1 });
+});
+
+it('handles skip, include, keep all and adjustment follow-ups on an engine-only set without replacing it', async () => {
+  useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+  const replies: Array<{ text: string; drafted: boolean }> = [];
+  const hook = renderHook(() => useAskSetController({
+    actions: null,
+    onReply: (text, drafted) => { replies.push({ text, drafted }); },
+  }));
+  const compiled = readAskSetRequest('remove the price tag', { hasOpenDocument: false, availableSetCount: 2 })!;
+  expect(compiled.engineStepWords).toBe('remove the price tag');
+  await act(() => hook.result.current.startSetDraft(compiled, 'project'));
+  expect(hook.result.current.view.tiles.map(tile => [tile.ordinal, tile.status, tile.skipped]))
+    .toEqual([[1, 'needs-engine', false], [2, 'needs-engine', false]]);
+
+  replies.length = 0;
+  let handled = false;
+  await act(async () => {
+    handled = await hook.result.current.handleFollowUp('skip #2', () => (text, drafted) => { replies.push({ text, drafted }); });
+  });
+  expect(handled).toBe(true);
+  expect(hook.result.current.view.intent?.engineStepWords).toBe('remove the price tag');
+  expect(hook.result.current.view.tiles.map(tile => [tile.ordinal, tile.skipped])).toEqual([[1, false], [2, true]]);
+  expect(replies.at(-1)).toEqual({ text: COPY.replySkippedTiles([2]), drafted: true });
+
+  await act(async () => {
+    handled = await hook.result.current.handleFollowUp('include #2', () => (text, drafted) => { replies.push({ text, drafted }); });
+  });
+  expect(handled).toBe(true);
+  expect(hook.result.current.view.tiles.map(tile => [tile.ordinal, tile.skipped])).toEqual([[1, false], [2, false]]);
+  expect(replies.at(-1)).toEqual({ text: COPY.replyRequeuedTiles([2]), drafted: true });
+
+  await act(async () => {
+    handled = await hook.result.current.handleFollowUp('keep all', () => (text, drafted) => { replies.push({ text, drafted }); });
+  });
+  expect(handled).toBe(true);
+  expect(replies.at(-1)).toEqual({ text: COPY.replyKeepUnavailable, drafted: false });
+
+  await act(async () => {
+    handled = await hook.result.current.handleFollowUp('make #2 warmer', () => (text, drafted) => { replies.push({ text, drafted }); });
+  });
+  expect(handled).toBe(true);
+  expect(hook.result.current.view.intent?.engineStepWords).toBe('remove the price tag');
+  expect(replies.at(-1)).toEqual({ text: COPY.replyEngineSetAdjustUnavailable, drafted: false });
+
+  await act(async () => {
+    handled = await hook.result.current.handleFollowUp('a bit less', () => (text, drafted) => { replies.push({ text, drafted }); });
+  });
+  expect(handled).toBe(true);
+  expect(hook.result.current.view.intent?.engineStepWords).toBe('remove the price tag');
+  expect(replies.at(-1)).toEqual({ text: COPY.replyEngineSetAdjustUnavailable, drafted: false });
+
+  await act(async () => {
+    handled = await hook.result.current.handleFollowUp('actually, a bit less, thanks', () => (text, drafted) => { replies.push({ text, drafted }); });
+  });
+  expect(handled).toBe(true);
+  expect(hook.result.current.view.intent?.engineStepWords).toBe('remove the price tag');
+  expect(replies.at(-1)).toEqual({ text: COPY.replyEngineSetAdjustUnavailable, drafted: false });
+
+  await act(async () => {
+    handled = await hook.result.current.handleFollowUp('undo #2', () => (text, drafted) => { replies.push({ text, drafted }); });
+  });
+  expect(handled).toBe(true);
+  expect(hook.result.current.view.tiles.map(tile => [tile.ordinal, tile.skipped])).toEqual([[1, false], [2, true]]);
+  expect(replies.at(-1)).toEqual({ text: COPY.replyUndoneTiles([2]), drafted: true });
+
+  await act(async () => {
+    handled = await hook.result.current.handleFollowUp('include #2', () => (text, drafted) => { replies.push({ text, drafted }); });
+  });
+  expect(handled).toBe(true);
+  expect(hook.result.current.view.tiles.map(tile => [tile.ordinal, tile.skipped])).toEqual([[1, false], [2, false]]);
+  expect(replies.at(-1)).toEqual({ text: COPY.replyRequeuedTiles([2]), drafted: true });
 });

@@ -10,7 +10,7 @@ class FakeWorker {
   });
   constructor() { FakeWorker.instances.push(this); }
 }
-afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); FakeWorker.instances = []; });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.resetModules(); FakeWorker.instances = []; });
 describe('export encoding worker boundary', () => {
   it.each(['thumbnail', 'abort'])('keeps only the bounded overview decoder alive after size publication, then handles %s', async finish => {
     class HeldWorker extends FakeWorker { postMessage = vi.fn(); }
@@ -99,5 +99,62 @@ describe('pooled export encoding', () => {
     const first = FakeWorker.instances[0]!;
     first.onmessage?.({ data: { id: first.postMessage.mock.calls[0]![0].id, blob: new Blob(['kept']) } });
     expect(await (await kept).text()).toBe('kept');
+  });
+});
+
+describe('warmed export preview worker lifecycle', () => {
+  it('terminates an unclaimed warmed worker on disposeWarmExportSampleEncoder and after 15 s idle', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('Worker', FakeWorker);
+    const {
+      EXPORT_SAMPLE_WORKER_IDLE_MS,
+      warmExportSampleEncoder,
+      disposeWarmExportSampleEncoder,
+    } = await import('./encoderWorker');
+
+    warmExportSampleEncoder();
+    expect(FakeWorker.instances).toHaveLength(1);
+    disposeWarmExportSampleEncoder();
+    expect(FakeWorker.instances[0]!.terminate).toHaveBeenCalledOnce();
+
+    // Re-warm and let the 15 s idle timer expire.
+    warmExportSampleEncoder();
+    expect(FakeWorker.instances).toHaveLength(2);
+    vi.advanceTimersByTime(EXPORT_SAMPLE_WORKER_IDLE_MS - 1);
+    expect(FakeWorker.instances[1]!.terminate).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(FakeWorker.instances[1]!.terminate).toHaveBeenCalledOnce();
+  });
+
+  it('cancels the idle timer when encodePreviewInWorker claims the warmed worker, and retires unclaimed workers on pagehide', async () => {
+    vi.useFakeTimers();
+    class HeldWorker extends FakeWorker { postMessage = vi.fn(); }
+    const fakeWindow = new EventTarget();
+    vi.stubGlobal('window', fakeWindow);
+    vi.stubGlobal('Worker', HeldWorker);
+    const {
+      EXPORT_SAMPLE_WORKER_IDLE_MS,
+      warmExportSampleEncoder,
+      encodePreviewInWorker,
+    } = await import('./encoderWorker');
+
+    warmExportSampleEncoder();
+    const claimed = FakeWorker.instances[0]!;
+    const controller = new AbortController();
+    const preview = encodePreviewInWorker({ width: 2, height: 2, data: new Uint8Array(16) }, { format: 'webp' }, controller.signal);
+    expect(FakeWorker.instances).toHaveLength(1);
+
+    // Advancing past 15 s must not kill the claimed preview worker while it is still running.
+    vi.advanceTimersByTime(EXPORT_SAMPLE_WORKER_IDLE_MS * 2);
+    expect(claimed.terminate).not.toHaveBeenCalled();
+    claimed.onmessage?.({ data: { id: 1, blob: new Blob(['preview']) } });
+    await expect(preview).resolves.toMatchObject({ blob: expect.any(Blob) });
+    expect(claimed.terminate).toHaveBeenCalledOnce();
+
+    // An unclaimed warmed worker terminates immediately on pagehide.
+    warmExportSampleEncoder();
+    const idleWorker = FakeWorker.instances[1]!;
+    fakeWindow.dispatchEvent(new Event('pagehide'));
+    expect(idleWorker.terminate).toHaveBeenCalledOnce();
   });
 });

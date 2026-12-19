@@ -90,6 +90,35 @@ function escapeXmlAttribute(value: string): string {
   return escapeXmlText(value).replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
 
+const SVG_HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const SVG_RGB_COLOR = /^rgba?\(\s*[+-]?(?:\d+\.?\d*|\.\d+)%?\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%?\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%?(?:\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%?)?\s*\)$/i;
+const SVG_HSL_COLOR = /^hsla?\(\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:deg|grad|rad|turn)?\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%(?:\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%?)?\s*\)$/i;
+const SVG_COLOR_KEYWORD = /^[a-zA-Z]{3,20}$/;
+const ALLOWED_SVG_BLEND_MODES = new Set<string>([
+  'multiply', 'screen', 'overlay', 'darken', 'lighten',
+  'color-dodge', 'color-burn', 'hard-light', 'soft-light',
+  'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity',
+  'plus-darker', 'plus-lighter',
+]);
+
+/** Encodes unsafe XML/CSS fragment delimiters while leaving `[A-Za-z0-9_.-]` IDs byte-identical. */
+function safeSvgIdToken(value: string): string {
+  return value.replace(/[^A-Za-z0-9_.-]/g, (ch) => `_x${ch.codePointAt(0)!.toString(16)}_`);
+}
+
+function safeSvgColor(value: string, fallback = '#000000'): string {
+  const trimmed = value.trim();
+  if (
+    trimmed.length > 0
+    && trimmed.length <= 128
+    && !/[;{}<>\\/"'\u0000-\u001f\u007f]/.test(trimmed)
+    && (SVG_HEX_COLOR.test(trimmed) || SVG_RGB_COLOR.test(trimmed) || SVG_HSL_COLOR.test(trimmed) || SVG_COLOR_KEYWORD.test(trimmed))
+  ) {
+    return trimmed;
+  }
+  return fallback;
+}
+
 /** Trim to four decimals, matching the PDF writer's resolution. */
 function svgNumber(value: number): string {
   const rounded = Math.round(value * 10_000) / 10_000;
@@ -130,9 +159,11 @@ export function vectorPathToSvgPathDataV1(path: VectorPath): string {
 
 function gradientDefinition(element: DesignPlanShapeElementV2, fill: DesignPlanFillV2): string | null {
   if (fill.kind !== 'gradient') return null;
-  const id = `grad-${element.id}`;
-  const stops = `<stop offset="0" stop-color="${fill.from.hex}" stop-opacity="${svgNumber(fill.from.alphaBp / 10_000)}"/>`
-    + `<stop offset="1" stop-color="${fill.to.hex}" stop-opacity="${svgNumber(fill.to.alphaBp / 10_000)}"/>`;
+  const id = escapeXmlAttribute(`grad-${safeSvgIdToken(element.id)}`);
+  const fromColor = escapeXmlAttribute(safeSvgColor(fill.from.hex));
+  const toColor = escapeXmlAttribute(safeSvgColor(fill.to.hex));
+  const stops = `<stop offset="0" stop-color="${fromColor}" stop-opacity="${svgNumber(fill.from.alphaBp / 10_000)}"/>`
+    + `<stop offset="1" stop-color="${toColor}" stop-opacity="${svgNumber(fill.to.alphaBp / 10_000)}"/>`;
   if (fill.gradient === 'radial') {
     return `<radialGradient id="${id}" cx="0.5" cy="0.5" r="0.5">${stops}</radialGradient>`;
   }
@@ -178,13 +209,14 @@ function shapeMarkup(
     : '';
   if (dashArray) divergences.push(Object.freeze({ elementId: element.id, id: 'stroke-dash-solid' as const }));
 
+  const gradId = escapeXmlAttribute(`grad-${safeSvgIdToken(element.id)}`);
   const fillAttribute = shape.fill.enabled
     ? defs
-      ? ` fill="url(#grad-${element.id})"`
-      : ` fill="${shape.fill.color}"${shape.fill.alpha >= 1 ? '' : ` fill-opacity="${svgNumber(shape.fill.alpha)}"`}`
+      ? ` fill="url(#${gradId})"`
+      : ` fill="${escapeXmlAttribute(safeSvgColor(shape.fill.color))}"${shape.fill.alpha >= 1 ? '' : ` fill-opacity="${svgNumber(shape.fill.alpha)}"`}`
     : ' fill="none"';
   const strokeAttribute = shape.stroke.enabled
-    ? ` stroke="${shape.stroke.color}" stroke-width="${svgNumber(shape.stroke.width)}"`
+    ? ` stroke="${escapeXmlAttribute(safeSvgColor(shape.stroke.color))}" stroke-width="${svgNumber(shape.stroke.width)}"`
       + (shape.stroke.alpha >= 1 ? '' : ` stroke-opacity="${svgNumber(shape.stroke.alpha)}"`)
       + dashArray
     : '';
@@ -233,8 +265,8 @@ function textMarkup(element: DesignPlanTextElementV2): string {
     : element.align === 'right' ? element.frame.width : 0;
   const baseline = element.fontSizePx * element.lineHeight;
   const spans = element.runs.map((run) =>
-    `<tspan fill="${run.color}" font-family="${escapeXmlAttribute(run.fontFamily)}"`
-    + ` font-size="${svgNumber(run.fontSizePx)}" font-weight="${run.fontWeight.toString()}"`
+    `<tspan fill="${escapeXmlAttribute(safeSvgColor(run.color))}" font-family="${escapeXmlAttribute(run.fontFamily)}"`
+    + ` font-size="${svgNumber(run.fontSizePx)}" font-weight="${svgNumber(run.fontWeight)}"`
     + (run.italic ? ' font-style="italic"' : '')
     + (run.letterSpacingPx === 0 ? '' : ` letter-spacing="${svgNumber(run.letterSpacingPx)}"`)
     + `>${escapeXmlText(run.text)}</tspan>`).join('');
@@ -247,7 +279,7 @@ function elementGroup(element: DesignPlanElementV2, body: string): string {
   const transform = frame && (frame.x !== 0 || frame.y !== 0)
     ? ` transform="translate(${svgNumber(frame.x)} ${svgNumber(frame.y)})"` : '';
   const opacity = element.opacity >= 1 ? '' : ` opacity="${svgNumber(element.opacity)}"`;
-  const blend = 'blend' in element && element.blend !== 'normal'
+  const blend = 'blend' in element && ALLOWED_SVG_BLEND_MODES.has(element.blend)
     ? ` style="mix-blend-mode:${element.blend}"` : '';
   return `<g id="${escapeXmlAttribute(element.id)}"${transform}${opacity}${blend}>${body}</g>`;
 }
@@ -275,7 +307,7 @@ export function writeDeliverySvgV1(
   if (plan.background.kind === 'color') {
     bodies.push(
       `<rect x="0" y="0" width="${svgNumber(plan.canvasWidth)}" height="${svgNumber(plan.canvasHeight)}"`
-      + ` fill="${plan.background.color.hex}"${alphaAttribute(plan.background.color)}/>`,
+      + ` fill="${escapeXmlAttribute(safeSvgColor(plan.background.color.hex))}"${alphaAttribute(plan.background.color)}/>`,
     );
   }
 
@@ -287,11 +319,12 @@ export function writeDeliverySvgV1(
     if (element.kind === 'image') {
       const href = images(element.id);
       if (!href) return Object.freeze({ code: 'missing-image' as const, elementId: element.id });
+      const clipId = escapeXmlAttribute(`clip-${safeSvgIdToken(element.id)}`);
       const clip = element.radiusPx > 0
-        ? ` clip-path="url(#clip-${escapeXmlAttribute(element.id)})"` : '';
+        ? ` clip-path="url(#${clipId})"` : '';
       if (element.radiusPx > 0) {
         defs.push(
-          `<clipPath id="clip-${escapeXmlAttribute(element.id)}">`
+          `<clipPath id="${clipId}">`
           + `<rect x="0" y="0" width="${svgNumber(element.frame.width)}" height="${svgNumber(element.frame.height)}"`
           + ` rx="${svgNumber(element.radiusPx)}" ry="${svgNumber(element.radiusPx)}"/></clipPath>`,
         );

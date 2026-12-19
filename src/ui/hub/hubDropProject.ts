@@ -1,4 +1,5 @@
 import { FOREIGN_IMAGE_EXTENSIONS } from '@/lib/image/foreignImageFormat';
+import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { availableProjectName, reserveProjectName } from '@/lib/library/projectNames';
 import { DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES, PROJECT_DIRECTORY_SCAN_MAX_DEPTH } from '@/lib/platform/fsAccess';
@@ -16,7 +17,7 @@ import { findProjectContainingPhotos, findProjectLinkingFolder, type FolderMatch
 /** Fewer photos than this keep the editor path: one dropped photo opens in the editor as before. */
 export const DROP_PROJECT_MIN_PHOTOS = 2;
 
-const PHOTO_EXTENSIONS: readonly string[] = ['.png', '.jpg', '.jpeg', '.webp', ...FOREIGN_IMAGE_EXTENSIONS];
+const PHOTO_EXTENSIONS: readonly string[] = [...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS];
 
 /** Choose scan bounds at the drop, before the folder's contents determine the route. */
 export function dropFolderScanOptions(hubOpenAtDrop: boolean) {
@@ -94,8 +95,12 @@ export interface DropProjectRequest {
   readonly folderSource?: LibraryProjectFolderSource;
   /** Index-aligned with `files`: each photo's path inside `folderSource`'s folder. */
   readonly paths?: readonly string[];
+  /** Index-aligned with `files`: each granted file's byte size as reported by the desktop shell. */
+  readonly sizes?: readonly number[];
   /** Photos beyond the project limit, left out before the import reads them. */
   readonly omitted?: number;
+  /** Entries skipped during folder scanning (unreadable files, unsupported images) to include in Import Results. */
+  readonly preSkipped?: readonly { readonly name: string; readonly reason: string }[];
   /** Opens the admitted files as editor tabs. */
   readonly openInTabs: () => void;
   /**
@@ -109,11 +114,14 @@ export interface DropProjectRequest {
  * What the import reads for each dropped photo: a granted folder's file by grant and path, a browser
  * file with its handle when it has one, otherwise the file alone (its pixels are then copied).
  */
-export function dropIngestSources(drop: Pick<DropProjectRequest, 'files' | 'handles' | 'folderSource' | 'paths'>): IngestSource[] {
-  const grant = drop.folderSource && drop.paths ? { grantId: drop.folderSource.grantId, paths: drop.paths } : null;
+export function dropIngestSources(drop: Pick<DropProjectRequest, 'files' | 'handles' | 'folderSource' | 'paths' | 'sizes'>): IngestSource[] {
+  const grant = drop.folderSource && drop.paths ? { grantId: drop.folderSource.grantId, paths: drop.paths, sizes: drop.sizes } : null;
   return drop.files.map((file, index) => {
     const path = grant?.paths[index];
-    if (grant && path !== undefined) return { file, folder: { grantId: grant.grantId, path } };
+    if (grant && path !== undefined) {
+      const size = grant.sizes?.[index];
+      return { file, folder: { grantId: grant.grantId, path, ...(size !== undefined ? { size } : {}) } };
+    }
     const handle = drop.handles[index];
     return handle ? { file, handle } : { file };
   });

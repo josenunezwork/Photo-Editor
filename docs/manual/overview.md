@@ -132,11 +132,10 @@ closing your last document does:
 - the Home button at the left of the document tab strip (**Back to the Project Hub**);
 - closing the last open tab.
 
-While the hub is open, the editor chrome steps aside and the menu bar shows only **File** and
-**Help**; **File** is trimmed to **New…**, **Open…**, **Open Recent…**, and **Open Folder…**. Every
+While the hub is open, the editor chrome steps aside and the menu bar shows **File**, **Edit** (**Preferences…**), **View** (**Appearance**), and **Help** (**Keyboard Shortcuts**, **About GIMPshop Web**); **File** offers **New…**, **Open…**, **Open Recent…**, **Review Recovery Checkpoints…**, **Prepare Image Sizes…**, **Make Marketplace-Ready Images…**, and **Open Folder…**. Every
 other command stays registered — the command palette still finds and describes them — but it holds
-them disabled with the reason "Continue editing before using this command", and the global keymap
-yields too: only **Cmd+K**, **Cmd+N**, **Cmd+Shift+P**, and **?** / **F1** still fire from the hub.
+them disabled with the reason "Return to the editor to use this command", and the global keymap
+yields too: only **Cmd+K**, **Cmd+/**, **Cmd+,**, **Cmd+N**, **Cmd+O**, **Cmd+S** (when a project photo is open), **Cmd+Shift+P**, and **?** / **F1** still fire from the hub.
 
 ## Essentials and Pro workspaces
 
@@ -166,7 +165,7 @@ converts a file.
 - the **Essentials** / **Pro** control in the top bar (its accessible name reads
   "Switch to *X* workspace. Current workspace: *Y*.");
 - **View ▸ Use Essentials Workspace** or **View ▸ Use Pro Workspace**;
-- **Edit ▸ Preferences… ▸ Workspace experience**, which shows both cards with their descriptions —
+- **Edit ▸ Preferences…** under **Workspace**, which shows both options with their descriptions —
   Essentials: "Focused tools, core panels, and guided workflows."; Pro: "Full tools, precision
   panels, and automation."
 
@@ -176,7 +175,8 @@ choice starts in Pro so its previously visible surface is preserved. Invalid or 
 storage also falls back to Pro.
 
 Asking Essentials to show or focus **Scopes** or **Navigator** switches to Pro first, then opens the
-requested panel — those menu entries say so, for example **Open Scopes Panel in Pro Workspace**.
+requested panel — those menu entries say so, for example **Window ▸ Panels ▸ Open Scopes in Pro**
+(registered in the command palette as **Open Scopes Panel in Pro Workspace**).
 
 ## The app shell, region by region
 
@@ -215,12 +215,12 @@ With the hub closed and a document open, the window is laid out top to bottom:
   collapsed/expanded accordion state persist independently, so switching workspaces restores the
   exact panel context each one had. In Essentials the selected panel gets its own scroll area for
   the full dock height, and panel
-  searches and drafts stay mounted while you switch tabs; **Window ▸ Open/Focus Layers, Inspector,
-  History, or Color** selects that tab and restores the dock if it was hidden. In Pro the accordion
+  searches and drafts stay mounted while you switch tabs; **Window ▸ Panels ▸ Open Layers Panel**
+  (and the matching entries for Inspector, History, and Color) selects that tab and restores the dock if it was hidden. In Pro the accordion
   lists Automation (collapsed by default), Scopes, and Navigator after the four core panels;
-  **Window ▸ Focus** commands expand one panel while collapsing the other visible ones, and
-  Option-clicking a panel header does the same — including the **Automation** header, which
-  previously ignored the gesture. Panel headers stay pinned while you scroll their body. Focus
+  **Window ▸ Go to Panel** moves keyboard focus to a panel header while preserving other open panels,
+  and the command palette's **Focus … Panel** commands expand one panel while collapsing the other visible ones — Option-clicking a panel header does the same, including the **Automation** header, which
+  previously ignored the gesture. Panel headers stay pinned while you scroll their body. Go to Panel and Focus
   commands also move keyboard focus to the editor panel header (or selected Essentials tab), and
   open a closed drawer on narrow screens.
   **Focus Automation Panel** retains its separate Agent workspace route.
@@ -266,9 +266,9 @@ the page, and the panel-dock and Agent-workspace resize handles are real keyboar
 panels, and status bar for a full-bleed canvas. A brief hint shows the way out; press **F** again,
 press **Esc**, or click the exit button in the top-right corner.
 
-**Theme.** **View ▸ Appearance** offers **System**, **Light** and **Dark** directly.
-**Edit ▸ Preferences… ▸ Appearance** offers **dark**, **light**, and **system**, plus an accent
-color. The choice is saved locally and applied before the app paints, and the solid WebGL canvas
+**Theme.** **View ▸ Appearance** offers **System**, **Light**, and **Dark** directly.
+**Edit ▸ Preferences…** (**Cmd/Ctrl+,**, under **Appearance**) offers **System**, **Light**, and
+**Dark**, plus an accent color. The choice is saved locally and applied before the app paints, and the solid WebGL canvas
 surround follows it. The accent is for selection, focus, and state; stable blue and red action
 fills keep primary and destructive button labels readable in every accent choice. Transparency is
 shown by a checkerboard only inside the document, not across the surrounding workspace.
@@ -297,7 +297,7 @@ content, so placing, moving, editing, or deleting one is an ordinary undoable ed
   it and press Enter or Space — to edit it, drag to move it, arrow-key to nudge (Shift+arrow moves
   10 px), Delete or Backspace to remove it. Each of those is a document change with its own history
   entry (**Add annotation**, **Move annotation**, **Edit annotation**, **Delete annotation**) and it
-  marks the document dirty; **Cmd+Z** takes it back. **View ▸ Show/Hide Annotations** hides every
+  marks the document dirty; **Cmd+Z** takes it back. **View ▸ Annotations** hides every
   pin, and that toggle is a pure view preference. Annotations save inside `.gimpshop` projects, but
   they are never image content: they do not appear in exports, copied composites, flattened images,
   snapshots, history thumbnails, or Ask drafts.
@@ -350,11 +350,12 @@ pixels and starts with empty Undo history. **Copy diagnostic details** puts a re
 clipboard for sharing yourself.
 
 **Recovery copies are available.** On the next boot a notice at the top of the Hub names the
-document and age, or gives the number of documents. The notice offers **Restore** and **Dismiss**.
+document and age, or gives the number of documents. The notice offers **Restore** and **Dismiss**
+(and **Review…** on a single-copy notice).
 A browser download request can leave a recovery copy available for the same document.
 **Restore** opens **Review Recovery Checkpoints** — or, for a single checkpoint, restores it directly.
 **Dismiss** hides the notice for this session and keeps the checkpoints; the Hub's **Review Recovery
-Checkpoints** button still offers them. A checkpoint list that could not be read is stated in the same
+Checkpoints** button and **File ▸ Review Recovery Checkpoints…** (also in Search Commands) still offer them. A checkpoint list that could not be read is stated in the same
 notice. The review says that visible pixels, masks and selection
 come back; **About recovery** adds that they are 8-bit and that Undo history and full float precision
 do not survive. **Restore** restores the checked checkpoints, or every offered one when none is
@@ -396,7 +397,7 @@ scale, and place flows reject or warn rather than fail silently.
 **Browser storage is cleared.** The project library, recents, recovery checkpoints, and version
 history live in browser storage on this device. If the browser clears site data or storage is
 disabled, that content is gone; survival is explicitly not promised. Use **Save Project File**,
-**Export project…**, or a `.gimpshoproj` archive for anything you need to keep.
+**Back Up Project…**, or a `.gimpshoproj` archive for anything you need to keep.
 
 ## Where to go next
 

@@ -117,4 +117,24 @@ describe('ExportDepartureConfirm', () => {
     window.dispatchEvent(withdrawn);
     expect(withdrawn.defaultPrevented).toBe(true);
   });
+
+  it('disarms beforeunload on unmount while running and re-arms cleanly across running cycles', () => {
+    const fireBeforeUnload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    const view = render(<Page delivery="folder" onLeave={vi.fn()} onStop={vi.fn()} running />);
+    expect(fireBeforeUnload()).toBe(true);
+
+    view.rerender(<Page delivery="folder" onLeave={vi.fn()} onStop={vi.fn()} running={false} />);
+    expect(fireBeforeUnload()).toBe(false);
+
+    view.rerender(<Page delivery="folder" onLeave={vi.fn()} onStop={vi.fn()} running />);
+    expect(fireBeforeUnload()).toBe(true);
+
+    view.unmount();
+    expect(fireBeforeUnload()).toBe(false);
+  });
 });

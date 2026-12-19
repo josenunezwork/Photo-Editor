@@ -210,7 +210,7 @@ function focusAfterCardLeaves(ownerDocument: Document, archivedId: string, neigh
 
 /** The card menu's rows: the same 14 px icon column as the project page's Project options menu. */
 const MENU_ITEM = 'focus-ring flex min-h-7 cursor-default select-none items-center gap-2 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro aria-disabled:opacity-60 data-[highlighted]:bg-hover data-[highlighted]:text-primary';
-const DANGER_MENU_ITEM = MENU_ITEM.replace('text-secondary', 'text-danger').replace('data-[highlighted]:text-primary', 'data-[highlighted]:text-danger');
+const DANGER_MENU_ITEM = MENU_ITEM.replace('text-secondary', 'text-ai-error-raised').replace('data-[highlighted]:text-primary', 'data-[highlighted]:text-ai-error-raised');
 
 /**
  * A card menu row that may be refused. A refused row keeps focus (`aria-disabled`, not `disabled`), so a

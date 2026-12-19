@@ -61,6 +61,7 @@ export const toolOptionsBarCopy = {
     'text-alignment': 'Alignment',
     'text-emphasis': 'Bold, italic',
     'text-font': 'Font',
+    'text-color': 'Color',
     'selection-guide': 'Summary',
     'wand-guide': 'Summary',
     'wand-preview': 'Preview',

@@ -60,6 +60,10 @@ export function folderScanDepthNotice(skipped: number, maxDepth: number): string
   return `Skipped ${countNoun(skipped, 'subfolder')} past the ${maxDepth.toString()}-level scan limit.`;
 }
 
+export function folderScanUnreadableSubfoldersNotice(skipped: number): string {
+  return `Skipped ${countNoun(skipped, 'unreadable subfolder')}.`;
+}
+
 /** The "Add folder…" tooltip, which states the bound the walk enforces. */
 export function addFolderTooltip(cap: number = PROJECT_FOLDER_SCAN_MAX_FILES): string {
   return `Add up to ${countNoun(cap, 'image')} from a folder`;

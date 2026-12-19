@@ -12,10 +12,29 @@ export interface ProjectImportResultTicket {
   priorDocumentIds?: ReadonlySet<string>;
   consumed: boolean;
 }
+export interface PreSkippedImportFile {
+  readonly name: string;
+  readonly reason: string;
+}
+
+export function mergePreSkippedSummary(
+  summary: IngestSummary,
+  preSkipped: readonly PreSkippedImportFile[],
+): IngestSummary {
+  if (preSkipped.length === 0) return summary;
+  return {
+    ...summary,
+    skipped: [...summary.skipped, ...preSkipped],
+    total: summary.total + preSkipped.length,
+  };
+}
+
 export type ProjectImportSettlement = {
   kind: 'returned';
   summary: IngestSummary;
   sources: readonly IngestSource[];
+  /** Skipped items recorded before `ingestFilesToProject` (e.g. unreadable or unsupported folder entries). */
+  preSkippedCount?: number;
   scanLimitReached: boolean;
   written?: readonly { readonly id: string; readonly fileName?: string }[];
 } | {
@@ -104,7 +123,9 @@ export function projectImportResult(
   const stopReason = summary.storageFull ? importResultText(summary.storageFull.replace(/^Stopped\. /u, ''), PROJECT_IMPORT_RESULT_LIMITS.reason) : undefined;
   truncatedFields += Number(stopReason?.truncated ?? false);
   const alreadyInProject = summary.alreadyInProject ?? 0;
-  const tailStart = summary.added + alreadyInProject + summary.skipped.length;
+  const preSkippedCount = settlement.preSkippedCount ?? 0;
+  const ingestSkippedCount = Math.max(0, summary.skipped.length - preSkippedCount);
+  const tailStart = summary.added + alreadyInProject + ingestSkippedCount;
   const unattempted = Math.max(0, sources.length - tailStart);
   const retainedSkipped = Math.min(summary.skipped.length, PROJECT_IMPORT_RESULT_LIMITS.rows);
   for (let index = 0; index < retainedSkipped; index += 1) {

@@ -13,7 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PropertiesPanel } from './PropertiesPanel';
 import { TooltipProvider } from '@/ui/primitives';
-import { useEditorStore } from '@/state/editorStore';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import * as textRenderModule from '@/lib/text/text';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
@@ -113,7 +114,9 @@ afterEach(() => {
   // first test sees two copies of the Inspector and fails on ambiguity rather than on the
   // thing under test.
   cleanup();
+  useEditorStore.getState().setResourceBridge(null);
   useEditorStore.getState().setDocument(null);
+  vi.restoreAllMocks();
   restoreCanvas?.();
   restoreCanvas = null;
 });
@@ -440,5 +443,163 @@ describe('Inspector text quick actions', () => {
     expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === useEditorStore.getState().activeLayerId)?.text?.content).toBe('Headline!');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historyLength + 1);
     expect(useEditorStore.getState().document).not.toBe(before);
+  });
+
+  it('commits a dragged Inspector text color pick as one Edit text Undo step and one render', () => {
+    renderInspectorWithTextLayer();
+    const state = useEditorStore.getState();
+    const layerId = state.activeLayerId!;
+    const layer = state.document!.layers.find((entry) => entry.id === layerId)!;
+    const originalColor = layer.text!.color;
+    const sources = new Map<string, Uint8Array>([
+      [layerId, new Uint8Array(layer.sourceSize.w * layer.sourceSize.h * 4)],
+    ]);
+    const bridge: LayerResourceBridge = {
+      applyCoverage: () => {}, applyCoverageRegion: () => {}, applyDisplacementWarp: () => {}, applyImage: () => {}, applyMask: () => {},
+      captureCompositeSample: () => null, captureHistogram: () => null, clearLayer: () => {}, copyLayer: () => {}, copyMask: () => {}, createLayer: () => {},
+      createMask: () => {}, deleteMask: () => {}, disposeBackup: (id) => { sources.delete(id); }, disposeLayer: () => {}, duplicateLayer: () => {}, flipLayer: () => {},
+      getPerfStats: () => null, invalidateEffectCache: () => {}, invalidateEffectCaches: () => {},
+      copyLayerChecked: (from, to) => { const pixels = sources.get(from); if (!pixels) return false; sources.set(to, pixels.slice()); return true; },
+      restoreLayerChecked: (from, to) => { const pixels = sources.get(from); if (!pixels) return false; sources.set(to, pixels.slice()); return true; },
+      replaceLayer: () => {},
+      replaceLayerPixelsChecked: (target, _w, _h, pixels) => { sources.set(target.id, pixels.slice()); return true; },
+      replaceMask: () => {}, resampleDrawable: () => {}, restoreLayer: () => {}, restoreMask: () => {}, rotateLayer: () => {}, runBenchmark: () => null, uploadMask: () => {},
+    };
+    state.setResourceBridge(bridge);
+    vi.spyOn(textRenderModule, 'measureTextInkBounds').mockReturnValue({ left: 0, top: 0, right: 64, bottom: 20 });
+    const renderSpy = vi.spyOn(textRenderModule, 'renderTextToPixels')
+      .mockImplementation((_text, width, height) => new Uint8Array(width * height * 4));
+    const historyBefore = useEditorStore.getState().history.undoStack.length;
+
+    const swatch = screen.getByRole('button', { name: 'Text color' });
+    fireEvent.click(swatch);
+
+    const square = screen.getByRole('slider', { name: 'Saturation and brightness' });
+    const hexInput = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+    Object.defineProperty(square, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON: () => ({}) }),
+    });
+    square.setPointerCapture = vi.fn();
+    square.hasPointerCapture = vi.fn(() => true);
+
+    const pointerEvent = (type: string, clientX: number, clientY: number) => {
+      const event = new MouseEvent(type, { bubbles: true, button: 0, clientX, clientY });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      return event;
+    };
+
+    const seenDraftColors = new Set<string>();
+    fireEvent(square, pointerEvent('pointerdown', 10, 10));
+    seenDraftColors.add(hexInput.value);
+    for (let step = 1; step <= 12; step += 1) {
+      fireEvent(square, pointerEvent('pointermove', 10 + step * 7, 10 + step * 6));
+      seenDraftColors.add(hexInput.value);
+    }
+    fireEvent(square, pointerEvent('pointerup', 94, 82));
+
+    // While open, the swatch updates live across 10+ colours without mutating the store, History, or rendering.
+    expect(seenDraftColors.size).toBeGreaterThanOrEqual(10);
+    expect(swatch.getAttribute('aria-expanded')).toBe('true');
+    expect(useEditorStore.getState().document?.layers.find((entry) => entry.id === layerId)?.text?.color).toBe(originalColor);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyBefore);
+    expect(renderSpy).not.toHaveBeenCalled();
+
+    // Closing the picker commits one Edit text History command and renders once.
+    const expectedFinalColor = hexInput.value;
+    fireEvent.keyDown(square, { key: 'Escape' });
+    const afterColor = useEditorStore.getState().document?.layers.find((entry) => entry.id === layerId)?.text?.color;
+    expect(afterColor).toBe(expectedFinalColor);
+    expect(afterColor).not.toBe(originalColor);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyBefore + 1);
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Edit text');
+    expect(renderSpy).toHaveBeenCalledTimes(1);
+
+    // One Undo restores the original colour.
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document?.layers.find((entry) => entry.id === layerId)?.text?.color).toBe(originalColor);
+  });
+
+  it('disables all non-numeric Inspector text style controls when the text layer is locked', () => {
+    useEditorStore.getState().newDocument(120, 60, 'transparent');
+    useEditorStore.getState().addTextLayer({ content: 'Headline', boxWidth: 80, boxHeight: 40 });
+    const layerId = useEditorStore.getState().document!.activeLayerId!;
+    useEditorStore.getState().saveTextStylePreset({
+      id: 'custom-brand-headline',
+      label: 'Brand Headline',
+      patch: {
+        align: 'left',
+        bold: true,
+        color: '#112233',
+        fontFamily: 'Inter, sans-serif',
+        fontSize: 32,
+        italic: false,
+        letterSpacing: 0,
+        lineHeight: 1.2,
+      },
+    });
+    useEditorStore.getState().setLayerLocked(layerId, true);
+    const lockedDocument = useEditorStore.getState().document!;
+    const historyBefore = useEditorStore.getState().history;
+
+    try {
+      render(
+        <CanvasActionsProvider>
+          <TooltipProvider>
+            <PropertiesPanel />
+          </TooltipProvider>
+        </CanvasActionsProvider>,
+      );
+
+      const fontTrigger = screen.getByRole<HTMLButtonElement>('button', { name: /^Font:/ });
+      expect(fontTrigger.disabled).toBe(true);
+
+      const overflowTrigger = screen.getByRole('combobox', { name: /^Text box overflow/ });
+      expect(overflowTrigger.getAttribute('aria-disabled')).toBe('true');
+
+      const returnToPoint = screen.getByRole<HTMLButtonElement>('button', { name: 'Return to point text' });
+      expect(returnToPoint.disabled).toBe(true);
+
+      for (const alignName of ['Align text left', 'Center text', 'Align text right', 'Justify text']) {
+        const button = screen.getByRole('button', { name: new RegExp('^' + alignName + '\\. Unavailable:') });
+        expect(button.getAttribute('aria-disabled')).toBe('true');
+        fireEvent.click(button);
+      }
+
+      const capsTrigger = screen.getByRole('combobox', { name: /^Letter case/ });
+      expect(capsTrigger.getAttribute('aria-disabled')).toBe('true');
+
+      const colorSwatch = screen.getByRole('button', { name: 'Text color' });
+      expect(colorSwatch.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(colorSwatch);
+      expect(screen.queryByRole('slider', { name: 'Saturation and brightness' })).toBeNull();
+
+      for (const toggleName of [
+        /bold/i,
+        /italic/i,
+        /underline/i,
+        /strikethrough/i,
+        /all caps/i,
+      ]) {
+        const toggle = screen.getByRole('button', { name: toggleName });
+        expect(toggle.getAttribute('aria-disabled')).toBe('true');
+        fireEvent.click(toggle);
+      }
+
+      // Open Type styles disclosure and verify built-in and custom preset buttons are disabled.
+      fireEvent.click(screen.getByRole('button', { name: /^Type styles/ }));
+      const builtInPreset = screen.getByRole('button', { name: /^Apply Hero/ });
+      expect(builtInPreset.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(builtInPreset);
+
+      const customPreset = screen.getByRole('button', { name: /^Apply Brand Headline/ });
+      expect(customPreset.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(customPreset);
+
+      expect(useEditorStore.getState().document).toBe(lockedDocument);
+      expect(useEditorStore.getState().history).toBe(historyBefore);
+    } finally {
+      useEditorStore.getState().deleteCustomTextStylePreset('custom-brand-headline');
+    }
   });
 });

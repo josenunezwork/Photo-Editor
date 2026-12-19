@@ -40,6 +40,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.doUnmock('./liteRtNode');
+  vi.resetModules();
   await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true })));
 });
 

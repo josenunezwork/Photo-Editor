@@ -14,12 +14,14 @@ import {
   historyPanelActionMeta,
   historyPanelEmptyState,
   historyPanelSearchMeta,
+  historyStepTimeLabel,
   historyTimelineStats,
   historyTimelineEntries,
   planPushCommand,
   pushCommand,
   redoCommand,
   resolveDeviceHistoryMemoryBudgetBytes,
+  stampHistoryCommands,
   estimateRetainedMemory,
   undoCommand,
 } from './history';
@@ -845,5 +847,37 @@ describe('device-sized budget, metadata preservation, and spill planning', () =>
     expect(onTrim).not.toHaveBeenCalled();
     expect(h.undoStack.map((entry) => entry.label)).toEqual(['Levels', 'Tile stroke 1', 'Tile stroke 2']);
     expect(h.estimatedMemoryBytes).toBe(180 * mib);
+  });
+
+  it('stamps each command when pushed so opening History later preserves its real edit time', () => {
+    vi.useFakeTimers();
+    try {
+      const timeA = new Date(2026, 11, 15, 14, 0, 0);
+      const timeB = new Date(2026, 11, 15, 14, 5, 30);
+      const timeOpen = new Date(2026, 11, 15, 14, 10, 0);
+      const format = (date: Date) =>
+        date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+
+      let h = createHistoryState();
+      const commandA = cmd('Adjust Brightness');
+      const commandB = cmd('Crop photo');
+
+      vi.setSystemTime(timeA);
+      h = pushCommand(h, commandA);
+
+      vi.setSystemTime(timeB);
+      h = pushCommand(h, commandB);
+
+      vi.setSystemTime(timeOpen);
+      expect(stampHistoryCommands(historyTimelineEntries(h), Date.now())).toBe(false);
+
+      expect(historyStepTimeLabel(commandA)).toBe(format(timeA));
+      expect(historyStepTimeLabel(commandB)).toBe(format(timeB));
+      expect(historyStepTimeLabel(commandA)).not.toBe(format(timeOpen));
+      expect(historyStepTimeLabel(commandB)).not.toBe(format(timeOpen));
+      expect(historyStepTimeLabel(null)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

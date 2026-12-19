@@ -1,3 +1,5 @@
+import { APPLY_PROJECT_LOOK_LABEL, APPLY_PROJECT_LOOK_UNSAVED } from '@/ui/projects/projectMethodsRequest';
+
 export const ASK_PROJECT_SAVE_COPY = Object.freeze({
   save: 'Save',
   saveToProject: (project: string) => `Save to “${project}”`,
@@ -10,4 +12,6 @@ export const ASK_PROJECT_SAVE_COPY = Object.freeze({
   keptDirty: (project: string) => `Not saved to “${project}” yet.`,
   meaning: (project: string) => `Save this photo’s kept edits in “${project}”. Earlier versions and the original file stay available; drafts are not saved.`,
   editableRequired: 'This photo cannot be saved as an editable version within the available storage. Export a project file to keep its layers and effects.',
+  applyProjectLook: APPLY_PROJECT_LOOK_LABEL,
+  saveBeforeApplyProjectLook: APPLY_PROJECT_LOOK_UNSAVED,
 });

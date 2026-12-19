@@ -358,40 +358,6 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
         >
           <section className="flex min-w-0 flex-col rounded-floating bg-control-fill p-3">
             <PaneHeader
-              accent
-              label={COPY.head}
-              preview={previews.head}
-              source={props.target.head}
-            />
-            <div
-              className={`focus-ring relative h-[max(14rem,calc(100dvh-21rem))] min-w-0 select-none overflow-hidden rounded bg-canvas shadow-[inset_0_0_0_1px_var(--hairline)] ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
-              data-version-review-stage="head"
-              onKeyDown={viewport.handleStageKeyDown}
-              onPointerCancel={viewport.handlePointerUp}
-              onPointerDown={viewport.handlePanPointerDown}
-              onPointerMove={viewport.handlePointerMove}
-              onPointerUp={viewport.handlePointerUp}
-              ref={viewport.stageRef}
-              role="region"
-              aria-label={COPY.head}
-              style={CHECKERBOARD_STYLE}
-              tabIndex={0}
-            >
-              <VersionLayer
-                canvas={previews.headCanvas}
-                frameStyle={viewport.frameTransform(headMeta)}
-                label={COPY.head}
-                patch={viewport.headPatch}
-                patchCanvas={viewport.headPatchCanvas}
-                pixelated={pixelated}
-                preview={previews.head}
-                source={props.target.head}
-              />
-            </div>
-          </section>
-
-          <section className="flex min-w-0 flex-col rounded-floating bg-control-fill p-3">
-            <PaneHeader
               label={COPY.version}
               preview={previews.version}
               source={previews.chosen}
@@ -405,7 +371,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
               onPointerDown={viewport.handlePanPointerDown}
               onPointerMove={viewport.handlePointerMove}
               onPointerUp={viewport.handlePointerUp}
-              ref={viewport.secondaryStageRef}
+              ref={viewport.stageRef}
               role="region"
               aria-label={COPY.version}
               style={CHECKERBOARD_STYLE}
@@ -413,13 +379,47 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
             >
               <VersionLayer
                 canvas={previews.versionCanvas}
-                frameStyle={viewport.frameTransform(versionMeta)}
+                frameStyle={viewport.frameTransform(versionMeta, 'version')}
                 label={COPY.version}
                 patch={viewport.versionPatch}
                 patchCanvas={viewport.versionPatchCanvas}
                 pixelated={pixelated}
                 preview={previews.version}
                 source={previews.chosen}
+              />
+            </div>
+          </section>
+
+          <section className="flex min-w-0 flex-col rounded-floating bg-control-fill p-3">
+            <PaneHeader
+              accent
+              label={COPY.head}
+              preview={previews.head}
+              source={props.target.head}
+            />
+            <div
+              className={`focus-ring relative h-[max(14rem,calc(100dvh-21rem))] min-w-0 select-none overflow-hidden rounded bg-canvas shadow-[inset_0_0_0_1px_var(--hairline)] ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
+              data-version-review-stage="head"
+              onKeyDown={viewport.handleStageKeyDown}
+              onPointerCancel={viewport.handlePointerUp}
+              onPointerDown={viewport.handlePanPointerDown}
+              onPointerMove={viewport.handlePointerMove}
+              onPointerUp={viewport.handlePointerUp}
+              ref={viewport.secondaryStageRef}
+              role="region"
+              aria-label={COPY.head}
+              style={CHECKERBOARD_STYLE}
+              tabIndex={0}
+            >
+              <VersionLayer
+                canvas={previews.headCanvas}
+                frameStyle={viewport.frameTransform(headMeta, 'head')}
+                label={COPY.head}
+                patch={viewport.headPatch}
+                patchCanvas={viewport.headPatchCanvas}
+                pixelated={pixelated}
+                preview={previews.head}
+                source={props.target.head}
               />
             </div>
           </section>
@@ -432,16 +432,16 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
         >
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <PaneHeader
-              accent
-              label={COPY.head}
-              preview={previews.head}
-              source={props.target.head}
-            />
-            <PaneHeader
               label={COPY.version}
               preview={previews.version}
               source={previews.chosen}
               time={isOriginalVersionSource(previews.chosen) ? COPY.added(previews.chosen.savedAt) : COPY.saved(previews.chosen.savedAt)}
+            />
+            <PaneHeader
+              accent
+              label={COPY.head}
+              preview={previews.head}
+              source={props.target.head}
             />
           </div>
           <div
@@ -458,29 +458,35 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
             style={CHECKERBOARD_STYLE}
             tabIndex={0}
           >
-            <VersionLayer
-              canvas={previews.versionCanvas}
-              frameStyle={viewport.frameTransform(versionMeta)}
-              label={COPY.version}
-              patch={viewport.versionPatch}
-              patchCanvas={viewport.versionPatchCanvas}
-              pixelated={pixelated}
-              preview={previews.version}
-              source={previews.chosen}
-            />
+            {/* Clip each side to its half of the divider so mismatched aspect ratios or transparent cutouts never bleed across. */}
             <div
               className="pointer-events-none absolute inset-0 overflow-hidden"
-              style={{ clipPath: `inset(0 ${(100 - viewport.splitPercent).toFixed(2)}% 0 0)` }}
+              style={{ clipPath: `inset(0 0 0 ${viewport.splitPercent.toFixed(2)}%)` }}
             >
               <VersionLayer
                 canvas={previews.headCanvas}
-                frameStyle={viewport.frameTransform(headMeta)}
+                frameStyle={viewport.frameTransform(headMeta, 'head')}
                 label={COPY.head}
                 patch={viewport.headPatch}
                 patchCanvas={viewport.headPatchCanvas}
                 pixelated={pixelated}
                 preview={previews.head}
                 source={props.target.head}
+              />
+            </div>
+            <div
+              className="pointer-events-none absolute inset-0 overflow-hidden"
+              style={{ clipPath: `inset(0 ${(100 - viewport.splitPercent).toFixed(2)}% 0 0)` }}
+            >
+              <VersionLayer
+                canvas={previews.versionCanvas}
+                frameStyle={viewport.frameTransform(versionMeta, 'version')}
+                label={COPY.version}
+                patch={viewport.versionPatch}
+                patchCanvas={viewport.versionPatchCanvas}
+                pixelated={pixelated}
+                preview={previews.version}
+                source={previews.chosen}
               />
             </div>
             <div
@@ -492,10 +498,10 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
             >
               <CompareDividerArt />
             </div>
-            <ComparePills after={COPY.version} before={COPY.head} percent={viewport.splitPercent} />
+            <ComparePills after={COPY.head} before={COPY.version} percent={viewport.splitPercent} />
           </div>
           <div className="mt-2 flex min-h-8 items-center gap-3 rounded bg-elevated px-3 py-2">
-            <span className="shrink-0 text-[12px] font-medium text-secondary">{COPY.head}</span>
+            <span className="shrink-0 text-[12px] font-medium text-secondary">{COPY.version}</span>
             <CompareSplitSlider
               label={COPY.splitSliderLabel}
               onChange={(next) => viewport.setSplitPercent(next)}
@@ -505,7 +511,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
             <span className="min-w-[3rem] shrink-0 text-right text-[12px] font-medium tabular-nums text-primary">
               {`${Math.round(viewport.splitPercent).toString()}%`}
             </span>
-            <span className="shrink-0 text-[12px] font-medium text-secondary">{COPY.version}</span>
+            <span className="shrink-0 text-[12px] font-medium text-secondary">{COPY.head}</span>
           </div>
         </section>
       )}

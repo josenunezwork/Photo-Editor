@@ -183,4 +183,88 @@ describe('SVG deliverable handoff', () => {
     });
     expect(data).toBe('M 0 0 C 0 0 10 0 10 0');
   });
+
+  it('escapes SVG gradient IDs, colors, and blend modes against attribute and script injection', async () => {
+    const base = await planFixture();
+    const gradientShape = base.elements.find((element) => element.kind === 'shape' && element.fill.kind === 'gradient');
+    const solidShape = base.elements.find((element) => element.kind === 'shape' && element.fill.kind === 'solid');
+    const textElement = base.elements.find((element) => element.kind === 'text');
+    const imageElement = base.elements.find((element) => element.kind === 'image');
+    if (!gradientShape || gradientShape.kind !== 'shape' || gradientShape.fill.kind !== 'gradient') {
+      throw new Error('expected gradient shape');
+    }
+    if (!solidShape || solidShape.kind !== 'shape' || solidShape.fill.kind !== 'solid') {
+      throw new Error('expected solid shape');
+    }
+    if (!textElement || textElement.kind !== 'text') {
+      throw new Error('expected text element');
+    }
+    if (!imageElement || imageElement.kind !== 'image') {
+      throw new Error('expected image element');
+    }
+
+    if (base.background.kind !== 'color') {
+      throw new Error('expected color background');
+    }
+
+    const hostilePlan: DesignMaterializationPlanV2 = {
+      ...base,
+      background: {
+        ...base.background,
+        color: { hex: '#fff"><script>alert(0)</script>', alphaBp: 10_000 },
+      },
+      elements: [
+        {
+          ...gradientShape,
+          id: 'evil"><script>alert(1)</script>',
+          blend: 'multiply"><script>alert(2)</script>' as typeof gradientShape.blend,
+          fill: {
+            ...gradientShape.fill,
+            from: { hex: '#111"><script>alert(3)</script>', alphaBp: 10_000 },
+            to: { hex: 'red; background:url(https://evil.example)', alphaBp: 10_000 },
+          },
+        },
+        {
+          ...solidShape,
+          id: 'solid-ok',
+          blend: 'multiply',
+          fill: { kind: 'solid', color: { hex: '#222" onclick="alert(4)', alphaBp: 10_000 } },
+          stroke: solidShape.stroke
+            ? { ...solidShape.stroke, color: { hex: '#333"><svg/onload=alert(5)>', alphaBp: 10_000 } }
+            : null,
+        },
+        {
+          ...textElement,
+          runs: textElement.runs.map((run, index) => (
+            index === 0 ? { ...run, color: '#444"><script>alert(6)</script>' } : run
+          )),
+        },
+        {
+          ...imageElement,
+          id: 'img"><script>alert(7)</script>',
+          radiusPx: 12,
+        },
+      ],
+    };
+
+    const svg = written(writeDeliverySvgV1(hostilePlan, () => IMAGE_HREF)).svg;
+    expect(svg).not.toContain('<script>');
+    expect(svg).not.toContain('onclick=');
+    expect(svg).not.toContain('onload=');
+    expect(svg).not.toContain('background:url');
+    // Gradient id and fill="url(#...)" must use the exact same escaped safe token.
+    const gradId = /<(?:linear|radial)Gradient id="([^"]+)"/.exec(svg)?.[1];
+    expect(gradId).toBeDefined();
+    expect(gradId).toMatch(/^grad-[A-Za-z0-9_.-]+$/);
+    expect(svg).toContain(`fill="url(#${gradId})"`);
+    // Image clipPath id and clip-path="url(#...)" must use the exact same escaped safe token.
+    const clipId = /<clipPath id="([^"]+)"/.exec(svg)?.[1];
+    expect(clipId).toBeDefined();
+    expect(clipId).toMatch(/^clip-[A-Za-z0-9_.-]+$/);
+    expect(svg).toContain(`clip-path="url(#${clipId})"`);
+    // Legitimate blend mode is preserved while hostile blend mode is dropped.
+    expect(svg).toContain('<g id="solid-ok"');
+    expect(svg).toContain('style="mix-blend-mode:multiply"');
+    expect(svg).not.toContain('mix-blend-mode:multiply&quot;');
+  });
 });

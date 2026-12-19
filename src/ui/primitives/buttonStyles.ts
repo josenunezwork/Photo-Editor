@@ -26,7 +26,7 @@ export const BUTTON_FILL = {
   /** A destructive action that is the view's main action (Delete in a confirmation). */
   danger: 'btn-solid btn-danger border-transparent bg-danger-action text-white hover:bg-danger-action-hover',
   /** A destructive action among others: red words, a red wash on hover. */
-  dangerGhost: 'btn-ghost border-transparent text-danger hover:bg-danger-surface',
+  dangerGhost: 'btn-ghost border-transparent text-ai-error-raised hover:bg-danger-surface',
 } as const;
 
 const regular = (fill: string): string => `${STATE} ${ROW} ${REGULAR} ${fill}`;

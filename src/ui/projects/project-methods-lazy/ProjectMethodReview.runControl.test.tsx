@@ -194,7 +194,7 @@ it('lays the live footer out as Cancel Run at the left, then Pause and the one p
   expect(buttons.at(-1)).toBe(background);
   expect(buttons.at(-2)).toBe(pause);
   expect(cancel.dataset.projectMethodRunCancel).toBe('true');
-  expect(cancel.className).toContain('text-danger');
+  expect(cancel.className).toContain('text-ai-error-raised');
   expect(cancel.className).not.toContain('bg-input');
   expect(background.className).toContain('bg-action');
   expect(pause.className).not.toContain('bg-action');

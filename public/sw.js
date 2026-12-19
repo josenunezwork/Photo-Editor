@@ -244,6 +244,53 @@ self.addEventListener('message', (event) => {
 });
 
 /**
+ * Restores any evicted `BUILD_FILES.install` entries and the `ORDER` marker on an already-active worker.
+ * Never writes `ORDER` until every install entry is verified and present in `CACHE_NAME`.
+ */
+async function doRepairInstallFiles(cache) {
+  try {
+    // A newer worker is already installed and waiting to take over; never repair or outrank it.
+    if (self.registration?.waiting) return false;
+    const paths = Object.keys(BUILD_FILES.install);
+    if (paths.length === 0) return false;
+    const urls = paths.map((path) => new URL(path, SCOPE).href);
+    const missing = [];
+    for (const url of urls) {
+      if (!await cache.match(url, MATCH)) missing.push(url);
+    }
+    const hasOrder = await buildOrder(CACHE_NAME) > 0;
+    if (missing.length === 0 && hasOrder) return true;
+    if (missing.length > 0) {
+      const results = await Promise.allSettled(missing.map(async (url) => {
+        await cache.put(url, forStorage(url, await fetchBuildFile(url)));
+      }));
+      if (results.some((result) => result.status === 'rejected')) return false;
+    }
+    for (const url of urls) {
+      if (!await cache.match(url, MATCH)) return false;
+    }
+    if (!hasOrder) {
+      if (self.registration?.waiting) return false;
+      const others = await otherBuildCaches();
+      // If another build cache exists and this repair did not just re-verify the live page,
+      // confirm the host still serves this build before writing a higher build order.
+      if (others.length > 0 && !missing.includes(SCOPE)) await fetchPage();
+      const newest = await newestComplete([CACHE_NAME, ...others]);
+      await cache.put(ORDER, new Response(String(1 + (newest ? await buildOrder(newest) : 0))));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+let repairingInstall;
+function repairInstallFiles(cache) {
+  repairingInstall ??= doRepairInstallFiles(cache).finally(() => { repairingInstall = undefined; });
+  return repairingInstall;
+}
+
+/**
  * Stores the larger everyday tools (`BUILD_FILES.background`, decided in scripts/offline-plan.ts) one at a time, under
  * the same digest test as every other file, so a cut-off or wrong download is never kept. A file that fails is tried
  * again on the next request. They start only in clearly spare room, and a full disk midway gives every one of them back.
@@ -251,6 +298,7 @@ self.addEventListener('message', (event) => {
  */
 async function storeBackgroundFiles() {
   const cache = await caches.open(CACHE_NAME);
+  await repairInstallFiles(cache);
   const result = { stored: 0, kept: 0, failed: 0, skipped: 0 };
   const missing = [];
   for (const path of BUILD_FILES.background ?? []) {
@@ -340,7 +388,14 @@ async function serveBuildFile(event, url) {
   try {
     const response = await fetchBuildFile(url);
     // A full disk must not cost the person the file that has just arrived.
-    if (cache) event.waitUntil(cache.put(url, forStorage(url, response.clone())).catch(() => {}));
+    if (cache) {
+      const stored = cache.put(url, forStorage(url, response.clone())).catch(() => {});
+      event.waitUntil(url === SCOPE && event.request.mode === 'navigate'
+        ? stored.then(async () => {
+            if (await buildOrder(CACHE_NAME).catch(() => 0) === 0) await repairInstallFiles(cache);
+          })
+        : stored);
+    }
     return response;
   } catch {
     // The host may have moved on to a deploy without this file. Looking for it now brings up the update notice.

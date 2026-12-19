@@ -60,6 +60,8 @@ function lookKey(settings: HandBuiltMethodSettings): string {
 interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' | 'onUseOnDevice' | 'actionHost'> {
   readonly settings: HandBuiltMethodSettings;
   readonly engineBusy: boolean;
+  readonly startingTrial?: boolean;
+  readonly waitingForLogos?: boolean;
   readonly blockedReason: string | null;
   readonly onSettingsChange: (settings: HandBuiltMethodSettings) => void;
   readonly onTry: () => void;
@@ -160,7 +162,7 @@ export function launchRequestSendGlyph(glyph: SVGSVGElement | null): boolean {
 const NO_REFERENCE = '__none__';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
-export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, footerHost, onUseOnDevice, onReturnToResults, localOnly, showLogoSettings, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sampleCheckStatus, sizeScope, onUsePhotoSize, onLogosEdited, markSet, markScopeLabel, firstSample, capabilityProofs, capabilityUpdatedAt, lookVersion, proofSampleCount, ...engineProps }: Props) {
+export function ProjectMethodRequest({ settings, engineBusy, startingTrial = false, waitingForLogos = false, blockedReason, onSettingsChange, onTry, footerHost, onUseOnDevice, onReturnToResults, localOnly, showLogoSettings, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sampleCheckStatus, sizeScope, onUsePhotoSize, onLogosEdited, markSet, markScopeLabel, firstSample, capabilityProofs, capabilityUpdatedAt, lookVersion, proofSampleCount, ...engineProps }: Props) {
   const engine = useProjectMethodAuthoringConnection(!localOnly);
   const canWrite = !localOnly && engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
@@ -370,7 +372,9 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   // One main button per state: when the engine can write the look, its action is the primary and trying the on-device
   // settings is a plain button beside them.
   const tryButton = <button aria-describedby={tryDescription} className={`${canWrite ? BUTTON : PRIMARY} w-fit`}
-    disabled={engineBusy || tryDescription !== undefined} onClick={tryWithWords} type="button">{COPY.tryOnSamples}</button>;
+    disabled={engineBusy || startingTrial || tryDescription !== undefined} onClick={tryWithWords} type="button">
+    {waitingForLogos ? COPY.checkingLogosBeforeTry : COPY.tryOnSamples}
+  </button>;
   const blockedNote = blockedReason ? <p className="text-[12px] text-secondary" id={blockedReasonId}>{blockedReason}</p> : null;
   // In the dialog the one primary sits in the pinned footer, with the sample-check status on its left; alone, it stays in the form.
   const tryAction = inFooter && !canWrite ? null : <div className="flex flex-wrap items-center gap-2">{tryButton}{inFooter ? null : blockedNote}</div>;
@@ -392,7 +396,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         onChange={event => { setTypedHere(true); onSettingsChange({ ...settings, request: event.currentTarget.value }); }} placeholder={COPY.requestDefault} value={typedRequest} />
       <Tooltip content={REQUEST_SEND_LABEL} side="top">
         <button aria-label={REQUEST_SEND_LABEL} className="focus-ring ask-focus-ring absolute bottom-1.5 right-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-transparent text-muted transition-[background-color,color] duration-150 ease-pro enabled:bg-ask-action enabled:text-on-ask-action enabled:hover:bg-ask-action-hover disabled:cursor-default motion-reduce:transition-none"
-          data-project-method-request-send="true" disabled={engineBusy || tryDescription !== undefined || !typedWords}
+          data-project-method-request-send="true" disabled={engineBusy || startingTrial || tryDescription !== undefined || !typedWords}
           onClick={() => { launchRequestSendGlyph(sendGlyph.current); tryWithWords(); }} type="button">
           <RequestSendGlyph glyphRef={sendGlyph} />
         </button>

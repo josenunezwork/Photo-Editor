@@ -223,6 +223,19 @@ function normalizeNeedCheckLine(value: string): string {
   return value.trim().replace(/[.…]+$/u, '').toLowerCase();
 }
 
+/**
+ * Neutralizes spreadsheet formula triggers (`=`, `+`, `-`, `@`, `\t`, `\r`, including after leading
+ * whitespace) with a leading `'` inside RFC 4180 quotes, matching `quoteCsvCell` in
+ * `batchExportSettings.ts`, while keeping non-formula cells byte-identical to existing CSV exports.
+ * Kept local to `project-methods-lazy` so it does not pull the `batch-export-review` chunk in.
+ */
+export function escapeNeedCheckCsvCell(value: string): string {
+  if (/^[\s]*[=+@\t\r-]/u.test(value)) {
+    return `"'${value.replaceAll('"', '""')}"`;
+  }
+  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
 export function formatNeedCheckCsv(
   groups: readonly ProjectMethodNeedCheckGroup[],
   photos: ReadonlyMap<string, LibraryDocumentRef>,
@@ -233,7 +246,7 @@ export function formatNeedCheckCsv(
    */
   review?: { readonly lookDefinition: { readonly schema: string } | null | undefined; readonly eligiblePhotoIds: ReadonlySet<string> },
 ): string {
-  const lines = ['filename,reason,width,height,suggested next step'];
+  const lines = [['filename', 'reason', 'width', 'height', 'suggested next step'].map(escapeNeedCheckCsvCell).join(',')];
   for (const group of groups) {
     for (const row of group.rows) {
       const photo = photos.get(row.documentRefId);
@@ -254,7 +267,7 @@ export function formatNeedCheckCsv(
         (review
           ? canPointCutoutFix(row, needCheckPlainBackground(photo), terminal, review.lookDefinition, review.eligiblePhotoIds.has(row.documentRefId))
           : terminal && canRetryNeedCheckCutout(row, needCheckPlainBackground(photo))) ? PROJECT_METHOD_REVIEW_COPY.pointCutout : group.fix,
-      ].map(cell => /[",\r\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell).join(','));
+      ].map(escapeNeedCheckCsvCell).join(','));
     }
   }
   return lines.join('\r\n') + '\r\n';

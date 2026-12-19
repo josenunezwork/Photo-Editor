@@ -36,6 +36,7 @@ describe('tool options overflow order', () => {
     // The words themselves and their size never leave the Text bar.
     expect(TOOL_OPTIONS_OVERFLOW_ORDER.text).not.toContain('text-content');
     expect(TOOL_OPTIONS_OVERFLOW_ORDER.text[0]).toBe('text-guide');
+    expect(TOOL_OPTIONS_OVERFLOW_ORDER.text.slice(-2)).toEqual(['text-font', 'text-color']);
   });
 
   it('orders the rendered groups by the list, whatever order they render in', () => {

@@ -11,6 +11,7 @@ import { posix } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { codeOnly } from '@/test/sourceText';
 import { DESKTOP_CHANNELS, DESKTOP_EVENTS, DESKTOP_SECTIONS } from './desktopBridgeContract';
 import { webPlatformHost } from './platformHost';
 
@@ -22,8 +23,10 @@ export interface SeamFile {
 const HOST_DIR = 'src/lib/platform/host/';
 const CONTRACT = 'src/lib/platform/host/desktopBridgeContract';
 const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
-// The seam guards production code; a unit test may install a host to exercise a capability.
+// The seam guards production code; a unit test or Vitest-only test fixture may install a host to exercise a capability.
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/u;
+const TEST_HELPER_PATH = /(?:^src\/test\/|(?:[Tt]estFixtures?|[Tt]estHelpers?)\.[cm]?[jt]sx?$)/u;
+const VITEST_IMPORT = /\bimport\s+(?!type\b)[^'";]*?\bfrom\s+['"]vitest['"]/u;
 
 const PLATFORM_NAMES: readonly { readonly label: string; readonly pattern: RegExp }[] = [
   { label: 'the bridge global', pattern: /\bgimpshopDesktop\b/u },
@@ -60,11 +63,15 @@ export function scanPlatformSeam(files: readonly SeamFile[]): string[] {
   for (const file of files) {
     if (file.path.startsWith('src/')) {
       if (file.path.startsWith(HOST_DIR) || !CODE_FILE.test(file.path) || TEST_FILE.test(file.path)) continue;
+      // Scan code only so prose comments explaining why a capability exists (e.g. avoiding double prompts)
+      // do not masquerade as platform checks, while identifiers, imports and string/template literals still fire.
+      const code = codeOnly(file.text);
+      if (TEST_HELPER_PATH.test(file.path) && VITEST_IMPORT.test(code)) continue;
       for (const { label, pattern } of PLATFORM_NAMES) {
-        if (pattern.test(file.text)) violations.push(`${file.path}: names ${label} outside the platform host`);
+        if (pattern.test(code)) violations.push(`${file.path}: names ${label} outside the platform host`);
       }
-      if (KIND_COMPARISON.test(file.text)) violations.push(`${file.path}: compares a host kind; test the capability instead`);
-      for (const match of file.text.matchAll(SRC_IMPORT)) {
+      if (KIND_COMPARISON.test(code)) violations.push(`${file.path}: compares a host kind; test the capability instead`);
+      for (const match of code.matchAll(SRC_IMPORT)) {
         const typeOnly = match[1] !== undefined;
         const specifier = (match[2] ?? match[3])!;
         const target = resolveSrcSpecifier(file.path, specifier);
@@ -75,7 +82,8 @@ export function scanPlatformSeam(files: readonly SeamFile[]): string[] {
     } else if (file.path.startsWith('desktop/')) {
       if (/\.(?:tsx|jsx|html|css)$/u.test(file.path)) violations.push(`${file.path}: UI belongs in src/, not desktop/`);
       if (!CODE_FILE.test(file.path)) continue;
-      for (const match of file.text.matchAll(IMPORT_SPECIFIER)) {
+      const code = codeOnly(file.text);
+      for (const match of code.matchAll(IMPORT_SPECIFIER)) {
         const specifier = match[1]!;
         const target = specifier.startsWith('.') ? posix.normalize(posix.join(posix.dirname(file.path), specifier)) : specifier;
         const reachesSrc = target.startsWith('src/') || specifier.startsWith('@/');
@@ -126,6 +134,8 @@ describe('platform seam drift check', () => {
     { path: 'src/ui/FolderList.tsx', text: "import type { DesktopFolderEntry } from '@/lib/platform/host/desktopBridgeContract';" },
     { path: 'src/engine/presets.ts', text: "const KEY = 'gimpshop:customPresets';\nwindow.dispatchEvent(new CustomEvent('gimpshop:open-automation-jobs'));" },
     { path: 'src/lib/platform/runWakeLock.host.test.ts', text: "import { installPlatformHost, webPlatformHost } from './host/platformHost';\ninstallPlatformHost(webPlatformHost);" },
+    { path: 'src/lib/platform/unloadGuard.ts', text: '/** Honour quit-sheet events so Electron never double-prompts. */\nexport const ok = true;' },
+    { path: 'src/lib/automation/project/jobs/projectMethodTestFixtures.ts', text: "import { vi } from 'vitest';\nimport { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';\nvi.fn(); installPlatformHost(webPlatformHost);" },
     { path: 'desktop/src/ipcRouter.ts', text: "import { parseRequest } from '../../src/lib/platform/host/desktopBridgeContract';\nimport { app } from 'electron';" },
     { path: 'desktop/src/sections/folders.ts', text: "import { DESKTOP_MAX_FILES } from '../../../src/lib/platform/host/desktopBridgeContract.ts';" },
   ];
@@ -154,6 +164,8 @@ describe('platform seam drift check', () => {
     ['a multi-line runtime import of the contract', { path: 'src/ui/Menu.tsx', text: "import {\n  parseRequest,\n} from '../lib/platform/host/desktopBridgeContract';" }],
     ['a re-export of the contract', { path: 'src/lib/x.ts', text: "export { parseRequest } from './platform/host/desktopBridgeContract';" }],
     ['a production file naming installPlatformHost beside a test', { path: 'src/lib/platform/runWakeLock.ts', text: 'installPlatformHost(fakeHost);' }],
+    ['a non-vitest fixture file naming installPlatformHost', { path: 'src/lib/automation/project/jobs/projectMethodTestFixtures.ts', text: 'installPlatformHost(fakeHost);' }],
+    ['a type-only vitest fixture file naming installPlatformHost', { path: 'src/lib/automation/project/jobs/projectMethodTestFixtures.ts', text: "import type { Mock } from 'vitest';\ninstallPlatformHost(fakeHost);" }],
     ['a desktop import of src/ui', { path: 'desktop/src/main.ts', text: "import { App } from '../../src/ui/App';" }],
     ['a desktop alias import of src', { path: 'desktop/src/main.ts', text: "import { x } from '@/lib/platform/fsAccess';" }],
     ['a desktop tsx file', { path: 'desktop/x.tsx', text: '' }],

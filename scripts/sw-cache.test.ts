@@ -858,3 +858,64 @@ describe('storage that is full', () => {
     expect(await browser.text('heic-lazy/decoder-A.wasm')).toBe(deployed.files.get('heic-lazy/decoder-A.wasm'));
   });
 });
+
+describe('recovering after Cache Storage eviction', () => {
+  it('asks the network for nothing when the install files and build order are whole', async () => {
+    const browser = await installed();
+    await browser.warm();
+    requested = [];
+    expect(await browser.warm()).toEqual({ stored: 0, kept: 2, failed: 0, skipped: 0 });
+    await browser.get('./', 'navigate');
+    expect(requested).toEqual([]);
+  });
+
+  it('restores install files and build order on one online navigation even without 40 MB spare room', async () => {
+    const browser = await installed();
+    browser.storage.clear();
+    browser.freeBytes = 1024 * 1024;
+    expect(await browser.text('./', 'navigate')).toBe(deployed.files.get('index.html'));
+    const cache = [...browser.storage.values()][0];
+    expect(cache?.has(`${scope}.build-order`)).toBe(true);
+    await expectWholeBuildOffline(browser, 'A');
+  });
+
+  it('restores install files and build order during warm() after Cache Storage eviction', async () => {
+    const browser = await installed();
+    browser.storage.clear();
+    expect(await browser.warm()).toEqual({ stored: 2, kept: 0, failed: 0, skipped: 0 });
+    const cache = [...browser.storage.values()][0];
+    expect(cache?.has(`${scope}.build-order`)).toBe(true);
+    await expectWholeBuildOffline(browser, 'A');
+  });
+
+  it('never writes build order on a partial network failure during repair, and completes once the host recovers', async () => {
+    const browser = await installed();
+    browser.storage.clear();
+    intercept = (path, response) => path === 'assets/app-A.css' && signIn(path, response);
+    expect(await browser.text('./', 'navigate')).toBe(deployed.files.get('index.html'));
+    const cache = [...browser.storage.values()][0];
+    expect(cache?.has(`${scope}.build-order`)).toBe(false);
+    browser.online = false;
+    expect((await browser.get('./', 'navigate')).status).toBe(503);
+
+    browser.online = true;
+    intercept = null;
+    expect(await browser.text('./', 'navigate')).toBe(deployed.files.get('index.html'));
+    expect(cache?.has(`${scope}.build-order`)).toBe(true);
+    await expectWholeBuildOffline(browser, 'A');
+  });
+
+  it('never lets an older active worker outrank a newer waiting build during cache repair', async () => {
+    const browser = await installed('A');
+    const cacheA = [...browser.storage.values()][0]!;
+    deployed = makeBuild('B');
+    expect(await browser.update({ activate: false })).toBe(true);
+    // Simulate partial eviction on the older build (only .build-order lost while its page stayed).
+    cacheA.delete(`${scope}.build-order`);
+    await browser.warm();
+    expect(cacheA.has(`${scope}.build-order`)).toBe(false);
+    // Reloading still serves the newer waiting build B, never rolling back to A.
+    expect(await browser.text('./', 'navigate')).toBe(deployed.files.get('index.html'));
+    await expectWholeBuildOffline(browser, 'B');
+  });
+});

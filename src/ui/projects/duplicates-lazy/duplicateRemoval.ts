@@ -5,6 +5,7 @@ import { PROJECT_DUPLICATE_COPY as COPY } from './projectDuplicateCopy';
 function sameSource(a: LibraryDocumentRef['source'], b: LibraryDocumentRef['source']): boolean {
   if (a.kind === 'snapshot' && b.kind === 'snapshot') return a.tileDocumentId === b.tileDocumentId;
   if (a.kind === 'handle' && b.kind === 'handle') return a.handle.name === b.handle.name;
+  if (a.kind === 'folder' && b.kind === 'folder') return a.grantId === b.grantId && a.path === b.path;
   return false;
 }
 

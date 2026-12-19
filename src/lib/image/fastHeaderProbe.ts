@@ -1,12 +1,16 @@
 import { PNG_SIGNATURE } from './encodedDimensions';
 
 const MAX_FAST_PROBE_BYTES = 512 * 1024;
+const MAX_TIFF_IFD_SLICE_BYTES = 128 * 1024;
 const MAX_HEADER_SEGMENTS = 1_024;
 const MAX_IFD_ENTRIES = 512;
+const MAX_TIFF_IFD_ENTRIES = 4_096;
 const EXIF_HEADER = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00] as const;
 const PNG_EXIF_CHUNK = [0x65, 0x58, 0x49, 0x66] as const;
 const PNG_IDAT_CHUNK = [0x49, 0x44, 0x41, 0x54] as const;
 const PNG_IEND_CHUNK = [0x49, 0x45, 0x4e, 0x44] as const;
+const TIFF_TAG_IMAGE_WIDTH = 0x0100;
+const TIFF_TAG_IMAGE_LENGTH = 0x0101;
 const TIFF_TAG_ORIENTATION = 0x0112;
 
 export interface ProbedImageDimensions {
@@ -262,6 +266,152 @@ function parseWebpDimensions(bytes: Uint8Array, totalByteLength: number, basis: 
   return null;
 }
 
+interface TiffHeaderInfo {
+  readonly littleEndian: boolean;
+  readonly bigTiff: boolean;
+  readonly ifdOffset: number;
+}
+
+function readTiffHeaderInfo(bytes: Uint8Array, totalByteLength: number): TiffHeaderInfo | null {
+  if (!hasRange(bytes, 0, 8)) return null;
+  const littleEndian = bytes[0] === 0x49 && bytes[1] === 0x49;
+  const bigEndian = bytes[0] === 0x4d && bytes[1] === 0x4d;
+  if (!littleEndian && !bigEndian) return null;
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const magic = view.getUint16(2, littleEndian);
+  if (magic === 42) {
+    const ifdOffset = view.getUint32(4, littleEndian);
+    if (ifdOffset < 8 || ifdOffset >= totalByteLength) return null;
+    return { littleEndian, bigTiff: false, ifdOffset };
+  }
+  if (magic === 43) {
+    if (!hasRange(bytes, 0, 16)) return null;
+    if (view.getUint16(4, littleEndian) !== 8 || view.getUint16(6, littleEndian) !== 0) return null;
+    const rawOffset = view.getBigUint64(8, littleEndian);
+    if (rawOffset < 16n || rawOffset > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+    const ifdOffset = Number(rawOffset);
+    if (ifdOffset >= totalByteLength) return null;
+    return { littleEndian, bigTiff: true, ifdOffset };
+  }
+  return null;
+}
+
+function tiffTagTypeSize(type: number, bigTiff: boolean): number {
+  switch (type) {
+    case 1: case 2: case 6: case 7: return 1;
+    case 3: case 8: return 2;
+    case 4: case 9: case 13: return 4;
+    case 16: case 17: case 18: return bigTiff ? 8 : 0;
+    default: return 0;
+  }
+}
+
+function readTiffUnsignedInt(
+  bytes: Uint8Array,
+  view: DataView,
+  offset: number,
+  type: number,
+  littleEndian: boolean,
+): number | null {
+  switch (type) {
+    case 1: case 2: case 6: case 7: return bytes[offset] ?? null;
+    case 3: case 8: return view.getUint16(offset, littleEndian);
+    case 4: case 9: case 13: return view.getUint32(offset, littleEndian);
+    case 16: case 17: case 18: {
+      const value = view.getBigUint64(offset, littleEndian);
+      return value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : null;
+    }
+    default: return null;
+  }
+}
+
+function parseTiffDimensionsFromSlice(
+  slice: Uint8Array,
+  sliceStart: number,
+  totalByteLength: number,
+  header: TiffHeaderInfo,
+): ProbedImageDimensions | null {
+  const relIfd = header.ifdOffset - sliceStart;
+  const countBytes = header.bigTiff ? 8 : 2;
+  const entryBytes = header.bigTiff ? 20 : 12;
+  const inlineLimit = header.bigTiff ? 8n : 4n;
+  if (!hasRange(slice, relIfd, countBytes)) return null;
+
+  const view = new DataView(slice.buffer, slice.byteOffset, slice.byteLength);
+  let entryCount: number;
+  if (header.bigTiff) {
+    const rawCount = view.getBigUint64(relIfd, header.littleEndian);
+    if (rawCount < 1n || rawCount > BigInt(MAX_TIFF_IFD_ENTRIES)) return null;
+    entryCount = Number(rawCount);
+  } else {
+    entryCount = view.getUint16(relIfd, header.littleEndian);
+    if (entryCount < 1 || entryCount > MAX_TIFF_IFD_ENTRIES) return null;
+  }
+
+  const entriesOffset = relIfd + countBytes;
+  const entriesLength = entryCount * entryBytes;
+  const ifdEnd = header.ifdOffset + countBytes + entriesLength;
+  if (!Number.isSafeInteger(ifdEnd) || ifdEnd > totalByteLength || !hasRange(slice, entriesOffset, entriesLength)) {
+    return null;
+  }
+
+  let width: number | null = null;
+  let height: number | null = null;
+  let orientation: number | null = null;
+
+  for (let index = 0; index < entryCount; index += 1) {
+    const entry = entriesOffset + index * entryBytes;
+    const tag = view.getUint16(entry, header.littleEndian);
+    if (tag !== TIFF_TAG_IMAGE_WIDTH && tag !== TIFF_TAG_IMAGE_LENGTH && tag !== TIFF_TAG_ORIENTATION) {
+      continue;
+    }
+    const type = view.getUint16(entry + 2, header.littleEndian);
+    const typeSize = tiffTagTypeSize(type, header.bigTiff);
+    if (typeSize === 0) {
+      if (tag === TIFF_TAG_ORIENTATION) continue;
+      return null;
+    }
+    const count = header.bigTiff
+      ? view.getBigUint64(entry + 4, header.littleEndian)
+      : BigInt(view.getUint32(entry + 4, header.littleEndian));
+    if (count < 1n) {
+      if (tag === TIFF_TAG_ORIENTATION) {
+        orientation = null;
+        continue;
+      }
+      return null;
+    }
+    const valueFieldOffset = entry + (header.bigTiff ? 12 : 8);
+    let valueRelOffset: number;
+    if (BigInt(typeSize) * count <= inlineLimit) {
+      valueRelOffset = valueFieldOffset;
+    } else {
+      const rawOutOffset = header.bigTiff
+        ? view.getBigUint64(valueFieldOffset, header.littleEndian)
+        : BigInt(view.getUint32(valueFieldOffset, header.littleEndian));
+      if (rawOutOffset > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+      const rel = Number(rawOutOffset) - sliceStart;
+      if (!hasRange(slice, rel, typeSize)) return null;
+      valueRelOffset = rel;
+    }
+    const value = readTiffUnsignedInt(slice, view, valueRelOffset, type, header.littleEndian);
+    if (value === null) {
+      if (tag === TIFF_TAG_ORIENTATION) {
+        orientation = null;
+        continue;
+      }
+      return null;
+    }
+    if (tag === TIFF_TAG_IMAGE_WIDTH) width = value;
+    else if (tag === TIFF_TAG_IMAGE_LENGTH) height = value;
+    else orientation = value >= 1 && value <= 8 ? value : null;
+  }
+
+  if (width === null || height === null) return null;
+  return applyExifOrientation(width, height, orientation);
+}
+
 function parseImageDimensionsFromPrefix(
   bytes: Uint8Array,
   totalByteLength: number,
@@ -276,6 +426,10 @@ function parseImageDimensionsFromPrefix(
     }
     if (bytes.byteLength >= 12 && asciiFour(bytes, 0) === 'RIFF' && asciiFour(bytes, 8) === 'WEBP') {
       return parseWebpDimensions(bytes, totalByteLength, basis);
+    }
+    const tiff = readTiffHeaderInfo(bytes, totalByteLength);
+    if (tiff) {
+      return parseTiffDimensionsFromSlice(bytes, 0, totalByteLength, tiff);
     }
   } catch {
     return null;
@@ -305,7 +459,19 @@ export function parseImageMetadataDimensionsFromPrefix(
 async function probeDimensions(blob: Blob, basis: DimensionBasis): Promise<ProbedImageDimensions | null> {
   if (!blob || typeof blob.slice !== 'function' || blob.size < 12) return null;
   try {
-    const slice = blob.slice(0, Math.min(blob.size, MAX_FAST_PROBE_BYTES));
+    if (blob.size <= MAX_FAST_PROBE_BYTES) {
+      const slice = blob.slice(0, blob.size);
+      const bytes = new Uint8Array(await slice.arrayBuffer());
+      return parseImageDimensionsFromPrefix(bytes, blob.size, basis);
+    }
+    const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+    const tiff = readTiffHeaderInfo(head, blob.size);
+    if (tiff) {
+      const sliceEnd = Math.min(blob.size, tiff.ifdOffset + MAX_TIFF_IFD_SLICE_BYTES);
+      const ifdSlice = new Uint8Array(await blob.slice(tiff.ifdOffset, sliceEnd).arrayBuffer());
+      return parseTiffDimensionsFromSlice(ifdSlice, tiff.ifdOffset, blob.size, tiff);
+    }
+    const slice = blob.slice(0, MAX_FAST_PROBE_BYTES);
     const bytes = new Uint8Array(await slice.arrayBuffer());
     return parseImageDimensionsFromPrefix(bytes, blob.size, basis);
   } catch {

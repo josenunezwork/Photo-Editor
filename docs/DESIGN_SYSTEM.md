@@ -363,7 +363,7 @@ action, quiet fills and ghosts, never from a row of equal outlines (draft-mb-but
 | Secondary | `BUTTON_SECONDARY` | `--button-fill`, hover `--button-fill-hover` | `--text-primary` | The default for a named action. No outline. |
 | Ghost | `BUTTON_GHOST` | none; hover `--button-fill` | `--text-secondary`, hover `--text-primary` | Cancel, Back, Close, toolbars, and the lesser actions of a repeated row. |
 | Destructive | `BUTTON_DANGER` | `--danger-action`, hover `--danger-action-hover` | white | A destructive action that is the view's main action. |
-| Destructive, quiet | `BUTTON_DANGER_GHOST` | none; hover `--danger-surface` | `--danger` | A destructive action among others. |
+| Destructive, quiet | `BUTTON_DANGER_GHOST` | none; hover `--danger-surface` | `--ai-error-raised` | A destructive action among others. |
 | Select-trigger | `BUTTON_SELECT`, the `Select` primitive | as Secondary | `--text-primary` | Opens a list and shows the choice: value left, 14 px chevron right. |
 | Icon | `BUTTON_ICON` | as Ghost | glyph in `--text-secondary` | A 28 px square; every icon-only button has a tooltip and a name. |
 

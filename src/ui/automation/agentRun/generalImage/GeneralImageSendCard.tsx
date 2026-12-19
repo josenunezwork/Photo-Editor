@@ -521,7 +521,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
                       onChange={event => onToggleReferenceImageService?.(ref.id, event.target.checked)}
                     />
                     {!allowImageServices ? <p className="pl-6 text-[11px] leading-4 text-secondary">{COPY.turnOnImageServiceForReference}</p>
-                      : !ref.sendToImageService ? <p data-general-image-send-reference-unticked-note={ref.id} className="pl-6 text-[11px] leading-4 text-ask">{COPY.referenceNotSent(serviceLabel, referenceNoun)}</p>
+                      : !ref.sendToImageService ? <p data-general-image-send-reference-unticked-note={ref.id} className="pl-6 text-[11px] leading-4 text-ask-hover">{COPY.referenceNotSent(serviceLabel, referenceNoun)}</p>
                         : null}
                   </div>
                 ) : (

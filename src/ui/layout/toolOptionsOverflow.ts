@@ -36,6 +36,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'text-alignment',
     'text-emphasis',
     'text-font',
+    'text-color',
   ],
   /** Marquee, Lasso, Magnetic Lasso and Magic Wand. */
   selection: [
