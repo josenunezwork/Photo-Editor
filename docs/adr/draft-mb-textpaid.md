@@ -74,11 +74,21 @@ lettering the device removes cleanly never reaches either entry.
   tile, a tile with too few strong edges judged with its neighbours (a logo or number partly in the box), an edge
   counted lost only when the answer erased it (below the strong-edge level), not when resampling softened it, and the
   letters' drop shadow as the photo shows it not counted as product detail; the tone step at the write area's edge
-  (`boxAnswerRimStep`: per 24-pixel tile of the 2-pixel rim outside the area, the median of the answer less the photo)
-  at most 40 levels, so a tint or halo the answer carried past the letters does not leave a letter-shaped edge (clean
+  (`boxAnswerRimStep`: per 24-pixel tile of the 2-pixel rim outside the area, the median of the answer less the photo,
+  on flat rim pixels only, so a product edge the area ends along and the answer redrew a pixel off is not a step) at
+  most 40 levels, so a tint or halo the answer carried past the letters does not leave a letter-shaped edge (clean
   real answers read 9-29); and the removal witness on everything the answer changed in the box
   (`boxAnswerChangedArea`), so an answer that repaints product beside the letters still fails it though that change is
   never written.
+- Letters the strokes miss are written when the answer lifted them (`answerLiftedLettering`): a translucent coloured
+  caption over a much darker or lighter part of the product (an open door's interior) shows another colour there, so
+  the grounding misses a letter wholly over it. On the caption's rows, a pixel the answer changed where its surface
+  differs from the one under the found letters by 48 levels or more is lettering when the photo is the found letters'
+  colour over that surface (one show-through share, 0.1-0.9, on all three channels, within the found letters' own
+  colour spread); pieces under 24 pixels are dropped and a neutral caption is not read. Those letters are written,
+  grown as the found letters are, and left out of the detail check. A product edge or mark the answer erased does not
+  carry the caption's cast over the new surface and is not written as lettering (live photo, 2026-12-19: one letter
+  over an open door read 75% of its tile's edges lost and the answer was refused).
 - A planner's wording "text overlaid (overlayed, superimposed, stamped) on the unit" reads as lettering
   (`removalTargetHead`): live, that wording kept the run off this route. These participles, like main's "printed" and
   "written", end the noun phrase only before a place word ("on", "over", "across"...): before the noun they are
