@@ -861,17 +861,6 @@ async function runMethodFilesWithWorkers(
   // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
   if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
   const { invocation, entries, witnesses, maximumBytes, subjects, matteDirectory, importedMarks, saveMarksPath } = await resolveMethodInputs(options, input, destination);
-  const target = invocation.method.artifact.targetProfile;
-  const { compileMethodV6ToRoleProgram } = await import('@/lib/automation/generalImage/roleProgram');
-  const roleProgram = compileMethodV6ToRoleProgram(invocation.method, {
-    parameters: invocation.parameters,
-    sourceMethodDigest: invocation.methodDigest,
-  });
-  const numbers = numberMethodInputs(entries);
-  const journalPath = join(destination, 'rows.ndjson');
-  const { previous, reports, receiptRows, truncateTo } = existing && options.resume
-    ? await readMethodJournal(destination, journalPath, input, numbers, maximumBytes)
-    : { previous: new Map<string, MethodRunRow>(), reports: new Map<MethodReportName, Uint8Array>(), receiptRows: undefined, truncateTo: undefined };
   const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
   const learnBrandMarks = options.brandMarks !== 'off' && !importedMarks;
   const setCapabilities = (invocation.method.artifact.capabilities ?? []).filter(
@@ -881,23 +870,7 @@ async function runMethodFilesWithWorkers(
   const sortedParameters = Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b)));
   const currentCatalogueRelease = options.catalogueRelease
     ? { revision: 1, logos: invocation.method.artifact.logos?.policy ?? 'keep', fallback: 'keep-native-only' } : undefined;
-  /** The fields of `run.json` in their saved order; the three arguments are the ones that cost a pass over the set. */
-  const makeBinding = (prepared: {
-    readonly recurringCaptions?: unknown; readonly brandMarksDigest?: string; readonly capabilitySummariesDigest?: string;
-  }) => ({ schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
-    ...(currentCatalogueRelease ? { catalogueRelease: currentCatalogueRelease } : {}),
-    ...(prepared.recurringCaptions ? { recurringCaptions: prepared.recurringCaptions } : {}),
-    parameters: sortedParameters, input,
-    ...(options.sources ? { sources: entries } : {}),
-    ...(options.witnessSources ? { witnessSources: witnesses } : {}),
-    ...(options.allowSmaller ? { allowSmaller: true } : {}),
-    ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
-    ...(subjectMapDigest ? { subjectMapDigest } : {}),
-    ...(options.brandMarks === 'off' ? { brandMarks: 'off' as const }
-      : importedMarks ? { brandMarks: 'file' as const, brandMarksDigest: prepared.brandMarksDigest }
-        : prepared.brandMarksDigest ? { brandMarksDigest: prepared.brandMarksDigest } : {}),
-    ...(prepared.capabilitySummariesDigest ? { capabilitySummariesDigest: prepared.capabilitySummariesDigest } : {}),
-    subjectAdmission });
+  // Check static run.json fields before hashing the journal or starting workers, so --in/--sources/Look changes fail fast with the exact cause.
   if (savedBinding) {
     if (!savedBindingValue) throw resumeMismatch('The look, settings or prepared inputs changed (run.json is invalid)');
     const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -919,6 +892,34 @@ async function runMethodFilesWithWorkers(
     }
     if (mismatches.length) throw resumeMismatch(`The look, settings or prepared inputs changed (${mismatches.join('; ')})`);
   }
+  const target = invocation.method.artifact.targetProfile;
+  const { compileMethodV6ToRoleProgram } = await import('@/lib/automation/generalImage/roleProgram');
+  const roleProgram = compileMethodV6ToRoleProgram(invocation.method, {
+    parameters: invocation.parameters,
+    sourceMethodDigest: invocation.methodDigest,
+  });
+  const numbers = numberMethodInputs(entries);
+  const journalPath = join(destination, 'rows.ndjson');
+  const { previous, reports, receiptRows, truncateTo } = existing && options.resume
+    ? await readMethodJournal(destination, journalPath, input, numbers, maximumBytes)
+    : { previous: new Map<string, MethodRunRow>(), reports: new Map<MethodReportName, Uint8Array>(), receiptRows: undefined, truncateTo: undefined };
+  /** The fields of `run.json` in their saved order; the three arguments are the ones that cost a pass over the set. */
+  const makeBinding = (prepared: {
+    readonly recurringCaptions?: unknown; readonly brandMarksDigest?: string; readonly capabilitySummariesDigest?: string;
+  }) => ({ schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
+    ...(currentCatalogueRelease ? { catalogueRelease: currentCatalogueRelease } : {}),
+    ...(prepared.recurringCaptions ? { recurringCaptions: prepared.recurringCaptions } : {}),
+    parameters: sortedParameters, input,
+    ...(options.sources ? { sources: entries } : {}),
+    ...(options.witnessSources ? { witnessSources: witnesses } : {}),
+    ...(options.allowSmaller ? { allowSmaller: true } : {}),
+    ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
+    ...(subjectMapDigest ? { subjectMapDigest } : {}),
+    ...(options.brandMarks === 'off' ? { brandMarks: 'off' as const }
+      : importedMarks ? { brandMarks: 'file' as const, brandMarksDigest: prepared.brandMarksDigest }
+        : prepared.brandMarksDigest ? { brandMarksDigest: prepared.brandMarksDigest } : {}),
+    ...(prepared.capabilitySummariesDigest ? { capabilitySummariesDigest: prepared.capabilitySummariesDigest } : {}),
+    subjectAdmission });
   type AutoBrandMarksReceipt = {
     readonly mode: 'auto'; readonly photos: number; readonly distinctPhotos?: number; readonly unreadablePhotos?: number;
     readonly templates: number; readonly checked?: false; readonly notCheckedReason?: 'too-few-photos';

@@ -1962,6 +1962,11 @@ it('refuses a concurrent runMethodFiles --resume while --out holds a live batchL
 
 it('fails fast on static --resume mismatches naming the changed field without spawning workers or running set scans', async () => {
   const fixture = await setup();
+  const secondBytes = await readFile(join(fixture.input, 'product.png'));
+  await writeFile(join(fixture.input, 'second.png'), secondBytes);
+  const otherInput = join(fixture.root, 'other-in');
+  await mkdir(otherInput);
+  await writeFile(join(otherInput, 'different.png'), secondBytes);
   vi.stubEnv('GIMPSHOP_ENGINE_SETTINGS', join(fixture.root, 'no-engine.json'));
   vi.stubEnv('GIMPSHOP_LOCAL_OBJECT_MODEL', 'off');
   const options = { ...fixture, brandMarks: 'auto' as const, baseline: 0.8 };
@@ -1980,6 +1985,8 @@ it('fails fast on static --resume mismatches naming the changed field without sp
       .rejects.toThrow(/--baseline changed/u);
     await expect(runMethodFiles({ ...options, sources: ['product.png'], resume: true, execute: undefined }))
       .rejects.toThrow(/--sources changed/u);
+    await expect(runMethodFiles({ ...options, input: otherInput, resume: true, execute: undefined }))
+      .rejects.toThrow(/--in changed/u);
     expect(workerSpy).not.toHaveBeenCalled();
     expect(prepareSpy).not.toHaveBeenCalled();
     expect(captionSpy).not.toHaveBeenCalled();
