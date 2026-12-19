@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
+import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { snapshotBytesForRefs } from '@/lib/library/projectDocuments';
+import { estimateBrowserStorage } from '@/lib/library/storageUsage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { undoneProject } from '@/lib/library/projectChangeUndo';
@@ -534,5 +540,113 @@ describe('project grid windowing with 2,000 photos', () => {
     expect(pill?.textContent).toBe('3');
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-project-photo-disclosure]')!);
     expect(document.querySelector('[data-project-photo-filter-count]')).toBeNull();
+  });
+
+  it('skips snapshot byte scans and Look job item reloads on rating, flag, and rename edits', async () => {
+    const docs = photos(30);
+    const job = {
+      id: 'job-perf-1',
+      status: 'succeeded',
+      createdAt: 100,
+      updatedAt: 200,
+      plan: {
+        kind: PROJECT_METHOD_JOB_KIND,
+        recipeId: 'look-1',
+        recipeVersion: 1,
+        target: { kind: 'project', projectId: 'catalogue' },
+        projectMethod: {
+          projectCreatedAt: 1,
+          targets: docs.map(doc => ({ documentRefId: doc.id })),
+        },
+      },
+    } as unknown as AutomationJobRecord;
+    const items = docs.map((doc, ordinal) => ({
+      ordinal,
+      documentRefId: doc.id,
+      status: 'succeeded',
+      startedAt: 150,
+      methodResult: { resultId: `res-${ordinal}` },
+    })) as unknown as AutomationJobItem[];
+    const listItemsSpy = vi.spyOn(automationJobsDatabase, 'listItems').mockResolvedValue({ items, corruptCount: 0 });
+    const snapshotMock = vi.mocked(snapshotBytesForRefs);
+    const storageMock = vi.mocked(estimateBrowserStorage);
+    snapshotMock.mockClear();
+    storageMock.mockClear();
+    useAutomationJobsStore.setState({ jobs: [job], hydrationState: 'ready' });
+    try {
+      renderLargeProject(docs);
+      await waitFor(() => {
+        expect(document.querySelector('[data-project-doc-tile="ref-1"] [data-project-look-state="ready"]')).not.toBeNull();
+      });
+      const initialSnapshots = snapshotMock.mock.calls.length;
+      const initialStorage = storageMock.mock.calls.length;
+      const initialListItems = listItemsSpy.mock.calls.length;
+      expect(initialSnapshots).toBeGreaterThanOrEqual(1);
+      expect(initialListItems).toBeGreaterThanOrEqual(1);
+
+      // Update rating, flag, and title on the live project without changing any snapshot tile ids.
+      act(() => {
+        const current = useLibraryStore.getState().projects[0]!;
+        useLibraryStore.setState({
+          projects: [{
+            ...current,
+            updatedAt: current.updatedAt + 1,
+            documents: current.documents.map(doc => doc.id === 'ref-1'
+              ? { ...doc, rating: 5, flag: 'pick', title: 'Renamed Product 1' }
+              : doc),
+          }],
+        });
+      });
+
+      expect(snapshotMock.mock.calls.length).toBe(initialSnapshots);
+      expect(storageMock.mock.calls.length).toBe(initialStorage);
+      expect(listItemsSpy.mock.calls.length).toBe(initialListItems);
+    } finally {
+      listItemsSpy.mockRestore();
+      useAutomationJobsStore.setState({ jobs: [] });
+    }
+  });
+
+  it('keeps ProjectGridTile memoization intact when ready tiles offer Not This One', async () => {
+    const docs = photos(30);
+    const job = {
+      id: 'job-memo-1',
+      status: 'succeeded',
+      createdAt: 100,
+      updatedAt: 200,
+      plan: {
+        kind: PROJECT_METHOD_JOB_KIND,
+        recipeId: 'look-1',
+        recipeVersion: 1,
+        target: { kind: 'project', projectId: 'catalogue' },
+        projectMethod: {
+          projectCreatedAt: 1,
+          targets: docs.map(doc => ({ documentRefId: doc.id })),
+        },
+      },
+    } as unknown as AutomationJobRecord;
+    const items = docs.map((doc, ordinal) => ({
+      ordinal,
+      documentRefId: doc.id,
+      status: 'succeeded',
+      startedAt: 150,
+      methodResult: { resultId: `res-${ordinal}` },
+    })) as unknown as AutomationJobItem[];
+    const listItemsSpy = vi.spyOn(automationJobsDatabase, 'listItems').mockResolvedValue({ items, corruptCount: 0 });
+    useAutomationJobsStore.setState({ jobs: [job], hydrationState: 'ready' });
+    try {
+      renderLargeProject(docs);
+      await waitFor(() => {
+        expect(document.querySelectorAll('[data-not-this-one]').length).toBeGreaterThan(10);
+      });
+      fireEvent.click(target('ref-1')!);
+      const before = thumbnails.renders;
+      fireEvent.click(target('ref-8')!);
+      // Only the newly selected tile and the previously selected tile re-render, not every mounted ready tile.
+      expect(thumbnails.renders - before).toBeLessThanOrEqual(3);
+    } finally {
+      listItemsSpy.mockRestore();
+      useAutomationJobsStore.setState({ jobs: [] });
+    }
   });
 });

@@ -14,6 +14,7 @@ import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } fr
 import { useProjectRunTileState, type ProjectRunTileState } from './catalogue-flow/useProjectRunTileState';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
+import { NotThisOne } from './first-row/NotThisOne';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { PROJECT_GRID_COPY, type ProjectGridHoldReason } from './projectGridCopy';
 import { ProjectHoldGlyph } from './projectHoldGlyphs';
@@ -53,6 +54,8 @@ export interface ProjectGridTileHost {
   versionsOpen: (photo: LibraryDocumentRef) => boolean;
   /** True when another photo's details panel has just opened, so this one must not pull focus back as it closes. */
   otherDetailsOpen: (photo: LibraryDocumentRef) => boolean;
+  /** Moves a ready Look draft aside from the tile's corner control. */
+  setAside?: (photo: LibraryDocumentRef) => void;
 }
 
 /**
@@ -97,6 +100,8 @@ export interface ProjectGridTileProps {
   measuring?: boolean;
   /** A control at the thumbnail's top-left (the run's "Not This One"), shown on hover, focus or selection like the details button. */
   corner?: ReactNode;
+  /** Renders the run's "Not This One" corner control inside the memoized tile so ready tiles do not re-render on unrelated page updates. */
+  offerSetAside?: boolean;
   /**
    * A small tile outside the windowed grid (the first row): its caption is one line, the insets are 2 px, and the
    * details button sits over the end of the name until the tile is pointed at or holds focus.
@@ -353,7 +358,7 @@ function ProjectTileWorkingEdge({ photoId, square, thumbnailHeight }: { photoId:
 function ProjectGridTileView({
   host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
   triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details, showOriginal = false,
-  measuring = false, corner, compact = false, lookStateWord, usualChoice = false,
+  measuring = false, corner, offerSetAside = false, compact = false, lookStateWord, usualChoice = false,
 }: ProjectGridTileProps) {
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
@@ -500,8 +505,10 @@ function ProjectGridTileView({
           </span>
         ) : null}
       </div>
-      {corner && !selectionMode ? <div className="absolute left-2 top-2 z-10 opacity-0 transition-opacity duration-150 ease-pro focus-within:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
-        data-project-doc-corner={ref.id} style={selected ? { opacity: 1 } : undefined}>{corner}</div> : null}
+      {(corner || offerSetAside) && !selectionMode ? <div className="absolute left-2 top-2 z-10 opacity-0 transition-opacity duration-150 ease-pro focus-within:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+        data-project-doc-corner={ref.id} style={selected ? { opacity: 1 } : undefined}>
+        {corner ?? <NotThisOne tabIndex={tabStop ? 0 : -1} onPress={() => call(actions => actions.setAside?.(ref))} />}
+      </div> : null}
       {finished ? <ProjectTileFinishFlash square={square} thumbnailHeight={thumbnailHeight} /> : null}
       {runState === 'working' ? <ProjectTileWorkingEdge photoId={ref.id} square={square} thumbnailHeight={thumbnailHeight} /> : null}
       {/* A fixed two-line box keeps every reasoned row the same height, which the grid's row windowing relies on;

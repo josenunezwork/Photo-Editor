@@ -158,7 +158,6 @@ import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
 import { recheckWatchedFolder, useWatchedFolder } from './away/watchRuntime';
 import { openProjectHub } from '@/lib/shell/projectHub';
-import { NotThisOne } from './first-row/NotThisOne';
 import { SET_ASIDE_COPY } from './first-row/setAsideCopy';
 import { useFirstRow } from './first-row/useFirstRow';
 import { useSetAside } from './first-row/useSetAside';
@@ -732,7 +731,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // an already-started capture busy while a stale preflight can be discarded.
   const addCurrentRequestRef = useRef<AddCurrentRequest | null>(null);
 
-  const [sizeBytes, setSizeBytes] = useState<number | null>(null);
+  const [snapshotBytes, setSnapshotBytes] = useState<{ key: string; bytes: number | null } | null>(null);
   const [storage, setStorage] = useState<BrowserStorageEstimate | null>(null);
   const [storagePersisted, setStoragePersisted] = useState<boolean | null>(null);
   const [projectDetailsOpen, setProjectDetailsOpen] = useState(readProjectDetailsOpen);
@@ -1517,22 +1516,36 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Project size and browser storage ---
+  const snapshotTileSignature = useMemo(() => {
+    const ids: string[] = [];
+    for (const ref of project.documents) {
+      if (ref.source.kind === 'snapshot') ids.push(ref.source.tileDocumentId);
+      for (const version of ref.versions ?? []) ids.push(version.tileDocumentId);
+    }
+    return ids.join('\u0000');
+  }, [project.documents]);
+  const snapshotKey = `${project.id}\u0001${snapshotTileSignature}`;
+  const projectDocumentsRef = useRef(project.documents);
+  projectDocumentsRef.current = project.documents;
+  const sizeBytes = snapshotBytes?.key === snapshotKey && snapshotBytes.bytes !== null
+    ? snapshotBytes.bytes + rollup.metadataBytes
+    : null;
+
   useEffect(() => {
     let cancelled = false;
-    setSizeBytes(null);
     // Sum snapshot residency bytes (tile-store `estimatedBytes`) and combine with
     // the exact metadata figure the library budget enforces. `null` (tile DB
     // unavailable) leaves the size unknown.
-    void snapshotBytesForRefs(project.documents).then((snap) => {
+    void snapshotBytesForRefs(projectDocumentsRef.current).then((snap) => {
       if (cancelled) {
         return;
       }
-      setSizeBytes(snap === null ? null : snap + rollup.metadataBytes);
+      setSnapshotBytes({ key: snapshotKey, bytes: snap });
     });
     return () => {
       cancelled = true;
     };
-  }, [project.documents, rollup.metadataBytes]);
+  }, [project.id, snapshotTileSignature, snapshotKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1549,7 +1562,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     return () => {
       cancelled = true;
     };
-  }, [project.id, project.documents]);
+  }, [project.id, snapshotTileSignature]);
 
   const canAddCurrent = Boolean(actions && activeDocument) && !working;
   const commitTitle = () => {
@@ -3192,6 +3205,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       },
       versionsOpen: ref => versionsPopover?.projectId === project.id && versionsPopover.refId === ref.id,
       otherDetailsOpen: ref => photoDetailsRefId !== null && photoDetailsRefId !== ref.id,
+      setAside: ref => { if (!setAside.setAside(ref)) actions?.showToast(SET_ASIDE_COPY.notSaved, 'error'); },
     };
   });
 
@@ -3248,8 +3262,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         triageReason={firstRow.captions.get(ref.id) ?? triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
         edits={edits} lookState={lookState} detailsOpen={detailsOpen} measuring={!askResult && fullSize.pendingPhotoIds.has(ref.id)}
         showProductSlot={hasProductMatches} showOriginal={holdingOriginals} compact={compact}
-        corner={!askResult && setAside.offered(ref.id) ? <NotThisOne tabIndex={pinned || grid.tabStopId === ref.id ? 0 : -1}
-          onPress={() => { if (!setAside.setAside(ref)) actions?.showToast(SET_ASIDE_COPY.notSaved, 'error'); }} /> : undefined}
+        offerSetAside={!askResult && setAside.offered(ref.id)}
         lookStateWord={!askResult && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
         usualChoice={!askResult && remembered.touchedRefIds.has(ref.id)}
         details={detailsOpen ? (
