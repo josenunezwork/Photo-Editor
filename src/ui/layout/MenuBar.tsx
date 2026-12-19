@@ -2374,11 +2374,31 @@ export function MenuBar() {
    * Workspace menu reverses it.
    */
   const openAgentRunWorkspace = useCallback((): void => {
+    // Ask mounts its composer a few frames after the store opens it (beside a project page it is not there
+    // yet when this runs), so a single synchronous look misses it. Retry per frame until it is there, and give
+    // up for any key or pointer press of the person's own so their focus is never taken back.
     const focusMountedComposer = () => {
-      const composer = globalThis.document.querySelector<HTMLElement>('[data-ask-composer="true"]');
-      if (composer && composer.isConnected && !composer.closest('[inert], [hidden]')) {
+      const tryFocus = (): boolean => {
+        const composer = globalThis.document.querySelector<HTMLElement>('[data-ask-composer="true"]');
+        if (!composer || !composer.isConnected || composer.closest('[inert], [hidden]')) return false;
         composer.focus({ preventScroll: true });
-      }
+        return globalThis.document.activeElement === composer;
+      };
+      if (tryFocus()) return;
+      let frames = 0;
+      let frame = 0;
+      const stop = () => {
+        window.cancelAnimationFrame(frame);
+        globalThis.document.removeEventListener('pointerdown', stop, true);
+        globalThis.document.removeEventListener('keydown', stop, true);
+      };
+      const step = () => {
+        if (tryFocus() || ++frames > 90) { stop(); return; }
+        frame = window.requestAnimationFrame(step);
+      };
+      globalThis.document.addEventListener('pointerdown', stop, true);
+      globalThis.document.addEventListener('keydown', stop, true);
+      frame = window.requestAnimationFrame(step);
     };
     const editor = useEditorStore.getState();
     if (editor.hubOpen) {
