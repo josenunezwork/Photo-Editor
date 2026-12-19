@@ -74,8 +74,9 @@ describe('paletteDisabledReason', () => {
     expect(paletteDisabledReason('Window', 'Focus Layers Panel in Pro Workspace', EMPTY)).toBe(FALLBACK);
   });
 
-  it('walks Cut Pixels from missing layer to wrong type to locked', () => {
-    expect(paletteDisabledReason('Edit', 'Cut Pixels', EMPTY)).toBe('Select an unlocked raster layer first');
+  it('walks Cut Pixels from missing document to missing layer to wrong type to locked', () => {
+    expect(paletteDisabledReason('Edit', 'Cut Pixels', EMPTY)).toBe('Open or create a document first');
+    expect(paletteDisabledReason('Edit', 'Cut Pixels', { ...LIVE, activeLayer: null })).toBe('Select an unlocked raster layer first');
     expect(paletteDisabledReason('Edit', 'Cut Pixels', { ...LIVE, activeLayer: group() })).toBe('Select a raster layer first');
     expect(paletteDisabledReason('Edit', 'Cut Pixels', { ...LIVE, activeLayer: raster({ locked: true }) })).toBe('Unlock the active raster layer first');
     expect(paletteDisabledReason('Edit', 'Cut Pixels', LIVE)).toBe('Select an unlocked raster layer first');
@@ -132,7 +133,8 @@ describe('paletteDisabledReason', () => {
   });
 
   it('asks for an editable text layer before it asks for an unlock', () => {
-    expect(paletteDisabledReason('Layer', 'Rasterize Text Layer', EMPTY)).toBe('Select an editable text layer first');
+    expect(paletteDisabledReason('Layer', 'Rasterize Text Layer', EMPTY)).toBe('Open or create a document first');
+    expect(paletteDisabledReason('Layer', 'Rasterize Text Layer', { ...LIVE, activeLayer: null })).toBe('Select an editable text layer first');
     expect(paletteDisabledReason('Layer', 'Rasterize Text Layer', LIVE)).toBe('Select an editable text layer first');
     expect(paletteDisabledReason('Layer', 'Rasterize Text Layer', { ...LIVE, activeLayer: text({ locked: true }) }))
       .toBe('Unlock the active text layer first');
@@ -174,8 +176,9 @@ describe('paletteDisabledReason', () => {
     expect(paletteDisabledReason('Layer', 'Crop Layer to Canvas', LIVE)).toBe('Select an unlocked pixel layer first');
   });
 
-  it('orders the mask ladder: layer, then selection, then add-vs-use, then type and lock', () => {
-    expect(paletteDisabledReason('Layer', 'Add Layer Mask', EMPTY)).toBe('Select a layer first');
+  it('orders the mask ladder: document, layer, then selection, then add-vs-use, then type and lock', () => {
+    expect(paletteDisabledReason('Layer', 'Add Layer Mask', EMPTY)).toBe('Open or create a document first');
+    expect(paletteDisabledReason('Layer', 'Add Layer Mask', { ...LIVE, activeLayer: null })).toBe('Select a layer first');
     expect(paletteDisabledReason('Layer', 'Add Mask from Selection', LIVE)).toBe(SELECTION);
     expect(paletteDisabledReason('Layer', 'Add Layer Mask', { ...LIVE, activeLayer: raster({ hasMask: true }) }))
       .toBe('Active layer already has a mask');
@@ -190,8 +193,9 @@ describe('paletteDisabledReason', () => {
       .toBe('Select a layer with a mask first');
   });
 
-  it('treats the whole Filter menu, and every Auto command, as needing a non-group layer', () => {
-    expect(paletteDisabledReason('Filter', 'Gaussian Blur', EMPTY)).toBe('Select a layer first');
+  it('treats the whole Filter menu, and every Auto command, as needing a document then a non-group layer', () => {
+    expect(paletteDisabledReason('Filter', 'Gaussian Blur', EMPTY)).toBe('Open or create a document first');
+    expect(paletteDisabledReason('Filter', 'Gaussian Blur', { ...LIVE, activeLayer: null })).toBe('Select a layer first');
     expect(paletteDisabledReason('Filter', 'Gaussian Blur', { ...LIVE, activeLayer: group() })).toBe('Select a non-group layer first');
     expect(paletteDisabledReason('Filter', 'Gaussian Blur', LIVE)).toBe('Select a raster layer first');
     expect(paletteDisabledReason('Colors', 'Auto White Balance', { ...LIVE, activeLayer: group() })).toBe('Select a non-group layer first');
@@ -225,8 +229,10 @@ describe('paletteDisabledReason', () => {
 
   it('falls back per menu when no title branch matched', () => {
     expect(paletteDisabledReason('Layer', 'New Layer…', EMPTY)).toBe('Open or create a document first');
+    expect(paletteDisabledReason('Layer', 'Add Text Layer', EMPTY)).toBe('Open or create a document first');
     expect(paletteDisabledReason('Layer', 'Show All Layers', EMPTY)).toBe('Open or create a document first');
-    expect(paletteDisabledReason('Layer', 'Duplicate Layer', EMPTY)).toBe('Select a layer first');
+    expect(paletteDisabledReason('Layer', 'Duplicate Layer', EMPTY)).toBe('Open or create a document first');
+    expect(paletteDisabledReason('Layer', 'Duplicate Layer', { ...LIVE, activeLayer: null })).toBe('Select a layer first');
     expect(paletteDisabledReason('Layer', 'Duplicate Layer', LIVE)).toBe(FALLBACK);
 
     for (const menu of ['File', 'Image', 'Select', 'View']) {
@@ -273,8 +279,9 @@ describe('paletteDisabledReason', () => {
       .toBe('Select a raster layer first');
     // The mask branch precedes the Layer fallback.
     expect(paletteDisabledReason('Layer', 'Add Layer Mask', LIVE)).toBe('Add a layer mask first');
-    // The Cut Pixels branch precedes the Edit-menu default.
-    expect(paletteDisabledReason('Edit', 'Cut Pixels', EMPTY)).toBe('Select an unlocked raster layer first');
+    // The Cut Pixels branch precedes the Edit-menu default once a document is open.
+    expect(paletteDisabledReason('Edit', 'Cut Pixels', { ...LIVE, activeLayer: null })).toBe('Select an unlocked raster layer first');
+    expect(paletteDisabledReason('Edit', 'Cut Pixels', EMPTY)).toBe('Open or create a document first');
     // 'Crop to Selection' is selection-required, so it never reaches the Image fallback.
     expect(paletteDisabledReason('Image', 'Crop to Selection', LIVE)).toBe(SELECTION);
   });
