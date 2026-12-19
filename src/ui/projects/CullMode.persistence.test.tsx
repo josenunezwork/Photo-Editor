@@ -887,7 +887,7 @@ describe('CullMode persistence', () => {
 
     const readout = document.querySelector<HTMLElement>('[data-cull-readout="true"]');
     expect(readout?.className).toContain('sr-only');
-    expect(readout?.textContent).toBe('★★★★ · Pick');
+    expect(readout?.textContent).toBe('4 stars · Pick');
 
     const close = screen.getByRole('button', { name: 'Close cull mode' });
     expect(close.className).not.toContain('bg-input');
@@ -978,5 +978,16 @@ describe('CullMode persistence', () => {
 
     fireEvent.keyDown(firstButton, { key: 'Tab', shiftKey: true });
     expect(document.activeElement).toBe(lastInput);
+  });
+
+  it('announces singular star and unrated states in plain words', () => {
+    open(vi.fn(async () => changed()), vi.fn(async () => changed()), [
+      { ...documentRef('one-star'), rating: 1 },
+      { ...documentRef('none'), flag: 'reject' },
+    ]);
+    const readout = () => document.querySelector<HTMLElement>('[data-cull-readout="true"]')?.textContent;
+    expect(readout()).toBe('1 star');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(readout()).toBe('Unrated · Reject');
   });
 });

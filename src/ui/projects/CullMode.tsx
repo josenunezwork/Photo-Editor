@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import * as Popover from '@radix-ui/react-popover';
 import { Check, ChevronLeft, ChevronRight, Columns2, Flag, Keyboard, Lock, Pin, Star, X } from 'lucide-react';
 
+import { countNoun } from '@/lib/shell/copyFormat';
 import { cullActionAdvances, cullKeyAction, type CullAction } from '@/lib/shell/cullKeys';
 import { isTextEntryTarget } from '@/lib/shell/keymap';
 import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
@@ -1366,7 +1367,7 @@ export function CullMode() {
   );
   const ratingFlagReadout = useMemo(() => {
     const parts: string[] = [];
-    parts.push(rating !== null ? '★'.repeat(rating) : 'Unrated');
+    parts.push(rating !== null ? countNoun(rating, 'star') : 'Unrated');
     if (flag === 'pick') {
       parts.push('Pick');
     } else if (flag === 'reject') {
