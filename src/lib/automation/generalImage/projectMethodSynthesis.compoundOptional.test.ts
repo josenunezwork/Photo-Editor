@@ -30,22 +30,40 @@ function shopPhoto(index: number, badges: readonly Badge[]): Photo {
   const level = 70 + (index % 5) * 4;
   const product: Rgb = [level, level + 20, level + 50];
   const data = new Uint8Array(width * height * 4);
-  for (let i = 0; i < width * height; i++) data.set([...bg, 255], i * 4);
+  for (let i = 0; i < width * height; i++) {
+    const at = i * 4;
+    data[at] = bg[0];
+    data[at + 1] = bg[1];
+    data[at + 2] = bg[2];
+    data[at + 3] = 255;
+  }
   const subjectMask = new Uint8Array(width * height);
   const left = Math.round(width * (0.2 + (index % 3) * 0.03));
   const top = Math.round(height * (0.15 + (index % 2) * 0.04));
   const right = left + Math.round(width * 0.48);
   const bottom = top + Math.round(height * 0.6);
   for (let y = top; y < bottom; y++) {
+    const row = y * width;
     for (let x = left; x < right; x++) {
-      subjectMask[y * width + x] = 255;
-      data.set([...product, 255], (y * width + x) * 4);
+      const idx = row + x, at = idx * 4;
+      subjectMask[idx] = 255;
+      data[at] = product[0];
+      data[at + 1] = product[1];
+      data[at + 2] = product[2];
+      data[at + 3] = 255;
     }
   }
   const ink: Rgb = [20 + index * 3, 40, 120];
   for (const badge of badges) {
     for (let y = Math.round(height * badge.y0); y < Math.round(height * badge.y1); y++) {
-      for (let x = Math.round(width * badge.x0); x < Math.round(width * badge.x1); x++) data.set([...ink, 255], (y * width + x) * 4);
+      const row = y * width;
+      for (let x = Math.round(width * badge.x0); x < Math.round(width * badge.x1); x++) {
+        const at = (row + x) * 4;
+        data[at] = ink[0];
+        data[at + 1] = ink[1];
+        data[at + 2] = ink[2];
+        data[at + 3] = 255;
+      }
     }
   }
   return { source: { width, height, data }, subjectMask, peopleChecked: 'clear' };
@@ -53,12 +71,6 @@ function shopPhoto(index: number, badges: readonly Badge[]): Photo {
 
 /** Five photos: three with an old corner mark (even indexes) and two clean ones (odd indexes); index 0, 1 and 4 are the approved samples. */
 const photos = Array.from({ length: 5 }, (_, index) => shopPhoto(index, index % 2 === 0 ? [bottomRight] : []));
-
-async function approve(program: RoleProgram) {
-  const approvals = await Promise.all([0, 1, 4].map(index =>
-    prepareProjectRoleSample(program, { photoId: `sample-${index}`, ...photos[index]! })));
-  return { approvals, method: await synthesizeProjectRoleMethod(program, approvals) };
-}
 
 function bleedingPorts(): StagedCataloguePorts {
   const defaults = createFallbackCataloguePorts();
@@ -83,8 +95,10 @@ it('approves the stock optional clean-up method and passes 3 marked and 2 clean 
   console.log(`Stock compound strict check: ${strict.filter(item => item.raster === null).length} of ${photos.length} held (${
     JSON.stringify(strict.map(item => item.confidence.reasons))}).`);
   expect(strict.map(item => item.confidence.reasons)).toEqual(photos.map(() => []));
-  const { approvals, method } = await approve(stock);
+  // Reuse the already-prepared 1000x1000 renders for approved samples 0, 1, and 4 instead of recomputing them.
+  const approvals = [strict[0]!, strict[1]!, strict[4]!];
   expect(approvals.map(item => item.confidence.reasons)).toEqual([[], [], []]);
+  const method = await synthesizeProjectRoleMethod(stock, approvals);
   if (!method) throw new Error('The stock compound method was refused.');
   const results = await Promise.all(photos.map((photo, index) =>
     runProjectRoleMethodPhoto(method, { photoId: `photo-${index}`, ...photo })));
