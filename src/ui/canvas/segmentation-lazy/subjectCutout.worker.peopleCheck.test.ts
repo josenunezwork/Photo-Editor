@@ -72,13 +72,19 @@ const frame = (w = 32, h = 32) => ({ width: w, height: h, rgba: new Uint8Array(w
 
 describe('subjectCutout.worker people-check parity', () => {
   it('matches detectProjectPhotoPeople on clear, face-detected, and body-detected frames while reusing one runtime', async () => {
-    const f = frame();
+    const f = frame(40, 40);
     const face: FaceConfidenceGridV1 = {
-      width: 4,
-      height: 4,
-      maxConfidence: 0.9,
-      cells: new Float32Array(16).fill(0.9),
+      grid: new Float32Array(256 * 256).fill(1, 0, 4000),
       portraitEvidence: true,
+      preprocess: {
+        kind: 'rgba8-aspect-fit-letterbox-256-v1',
+        sourceWidth: f.width,
+        sourceHeight: f.height,
+        padLeft: 0,
+        padTop: 0,
+        resizedWidth: 256,
+        resizedHeight: 256,
+      },
     };
 
     const cases: Array<{ name: string; face: FaceConfidenceGridV1 | null; alphaFill: number }> = [
