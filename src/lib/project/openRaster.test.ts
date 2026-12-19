@@ -193,6 +193,48 @@ describe('OpenRaster archive safety', () => {
     const tooManyElements = `<image version="0.0.6" w="100" h="80"><stack>${'<note />'.repeat(16_384)}</stack></image>`;
     expect(() => parseOpenRasterArchive(archiveFromXml(tooManyElements))).toThrow(/maximum of 16384 XML elements/);
   });
+
+  it('rejects .ora archives with duplicate entries, overlapping offsets, or bad CRC-32', () => {
+    const findCentralRecords = (bytes: Uint8Array): number[] => {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const out: number[] = [];
+      for (let at = 0; at + 4 <= bytes.byteLength; at += 1) {
+        if (view.getUint32(at, true) === 0x02014b50) out.push(at);
+      }
+      return out;
+    };
+
+    const xml = '<image version="0.0.6" w="100" h="80"><stack /></image>';
+    const valid = archiveFromXml(xml);
+
+    // 1. Duplicate stack.xml entry.
+    const dup = zipSync({
+      mimetype: [strToU8(OPEN_RASTER_MIME_TYPE), { level: 0 }],
+      'stack.xml': strToU8(xml),
+      'stack.xmX': strToU8(xml),
+      'mergedimage.png': [fakePng(100, 80), { level: 0 }],
+      'Thumbnails/thumbnail.png': [fakePng(100, 80), { level: 0 }],
+    });
+    const dupView = new DataView(dup.buffer);
+    const aliasRecord = findCentralRecords(dup).find(
+      (at) => strFromU8(dup.subarray(at + 46, at + 46 + dupView.getUint16(at + 28, true))) === 'stack.xmX',
+    )!;
+    dup.set(strToU8('stack.xml'), aliasRecord + 46);
+    expect(() => parseOpenRasterArchive(dup)).toThrow(/contains the entry "stack\.xml" twice/);
+
+    // 2. Overlapping central-directory offsets.
+    const overlap = valid.slice();
+    const overlapRecords = findCentralRecords(overlap);
+    new DataView(overlap.buffer).setUint32(overlapRecords[1]! + 42, 0, true);
+    expect(() => parseOpenRasterArchive(overlap)).toThrow(/Unable to read OpenRaster ZIP archive/);
+
+    // 3. Corrupted CRC-32.
+    const badCrc = valid.slice();
+    const crcRecords = findCentralRecords(badCrc);
+    const crcView = new DataView(badCrc.buffer);
+    crcView.setUint32(crcRecords[0]! + 16, (crcView.getUint32(crcRecords[0]! + 16, true) ^ 1) >>> 0, true);
+    expect(() => parseOpenRasterArchive(badCrc)).toThrow(/Unable to read OpenRaster ZIP archive/);
+  });
 });
 
 describe('OpenRaster export', () => {

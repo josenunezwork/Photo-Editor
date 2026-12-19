@@ -745,9 +745,30 @@ function parseDocumentEntry(value: unknown): ProjectArchiveDocumentEntry {
     ...(isRating(value.rating) ? { rating: value.rating } : {}),
     ...(value.flag === 'pick' || value.flag === 'reject' ? { flag: value.flag } : {}),
     sourceKind,
-    entry: requiredString(value.entry, 'document.entry'),
-    ...(typeof value.thumbnail === 'string' && value.thumbnail.length > 0 ? { thumbnail: value.thumbnail } : {}),
+    entry: safeArchiveEntryPath(requiredString(value.entry, 'document.entry'), 'document.entry'),
+    ...(typeof value.thumbnail === 'string' && value.thumbnail.length > 0
+      ? { thumbnail: safeArchiveEntryPath(value.thumbnail, 'document.thumbnail') }
+      : {}),
   };
+}
+
+function safeArchiveEntryPath(value: string, label: string): string {
+  if (value.startsWith('/') || value.includes('\\') || hasControlCharacter(value)) {
+    throw new Error(`This .gimpshoproj manifest field "${label}" contains an unsafe archive path.`);
+  }
+  const segments = value.split('/');
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+    throw new Error(`This .gimpshoproj manifest field "${label}" contains an unsafe archive path.`);
+  }
+  return value;
+}
+
+function hasControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
 }
 
 function parseExclusion(value: unknown): ProjectArchiveExclusion {

@@ -13,51 +13,42 @@
  * small archives stay readable by the older fflate-based reader.
  */
 
-import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
+import { deflateSync, strToU8 } from 'fflate';
 
-import { ArchiveLimitError, assertArchiveCompressedSize, type ArchiveLimits } from '@/lib/platform/archiveLimits';
+import {
+  ArchiveLimitError,
+  assertArchiveCompressedSize,
+  crc32,
+  extractZipEntryBytes,
+  findZipEndRecord,
+  parseZip64EndRecord,
+  readZipCentralDirectory,
+  resolveZipLocalDataStart,
+  ZIP64_END_RECORD_BYTES,
+  ZIP64_END_SIGNATURE,
+  ZIP64_EXTRA_TAG,
+  ZIP64_LOCATOR_BYTES,
+  ZIP64_LOCATOR_SIGNATURE,
+  ZIP_CENTRAL_HEADER_SIGNATURE,
+  ZIP_END_RECORD_BYTES,
+  ZIP_END_SIGNATURE,
+  ZIP_LOCAL_HEADER_SIGNATURE,
+  ZIP_MAX_COMMENT_BYTES,
+  ZIP_METHOD_DEFLATE,
+  ZIP_METHOD_STORE,
+  ZIP_UTF8_NAME_FLAG,
+  type ArchiveLimits,
+  type ZipDirectoryEntry,
+} from '@/lib/platform/archiveLimits';
 
-const LOCAL_HEADER_SIGNATURE = 0x04034b50;
-const CENTRAL_HEADER_SIGNATURE = 0x02014b50;
-const END_SIGNATURE = 0x06054b50;
-const ZIP64_END_SIGNATURE = 0x06064b50;
-const ZIP64_LOCATOR_SIGNATURE = 0x07064b50;
-const ZIP64_EXTRA_TAG = 0x0001;
-const UTF8_NAME_FLAG = 0x0800;
-const ENCRYPTED_FLAG = 0x0001;
-const METHOD_STORE = 0;
-const METHOD_DEFLATE = 8;
+export { crc32, type ZipDirectoryEntry } from '@/lib/platform/archiveLimits';
+
 const U16_MAX = 0xffff;
 const U32_MAX = 0xffffffff;
-const END_RECORD_BYTES = 22;
-const ZIP64_END_RECORD_BYTES = 56;
-const ZIP64_LOCATOR_BYTES = 20;
-const MAX_COMMENT_BYTES = 0xffff;
 /** 1980-01-01 00:00 in DOS format: entries carry no device clock time. */
 const DOS_DATE = (0 << 9) | (1 << 5) | 1;
 /** Parts this large are folded into the running Blob so their bytes can leave the heap. */
 const FOLD_BYTES = 32 * 1024 * 1024;
-
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let n = 0; n < 256; n += 1) {
-    let c = n;
-    for (let k = 0; k < 8; k += 1) {
-      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    }
-    table[n] = c >>> 0;
-  }
-  return table;
-})();
-
-/** Standard ZIP CRC-32. */
-export function crc32(bytes: Uint8Array, seed = 0): number {
-  let crc = (seed ^ U32_MAX) >>> 0;
-  for (let index = 0; index < bytes.length; index += 1) {
-    crc = CRC_TABLE[(crc ^ bytes[index]!) & 0xff]! ^ (crc >>> 8);
-  }
-  return (crc ^ U32_MAX) >>> 0;
-}
 
 interface CentralRecord {
   name: Uint8Array;
@@ -147,14 +138,14 @@ export class StreamingZipWriter {
     const nameBytes = strToU8(name);
     const crc = crc32(entry.bytes);
     const compressed = entry.deflate ? deflateSync(entry.bytes, { level: 6 }) : null;
-    const method = compressed ? METHOD_DEFLATE : METHOD_STORE;
+    const method = compressed ? ZIP_METHOD_DEFLATE : ZIP_METHOD_STORE;
     const compressedSize = compressed ? compressed.byteLength : entry.bytes.byteLength;
 
     const header = new Uint8Array(30 + nameBytes.byteLength);
     const view = new DataView(header.buffer);
-    view.setUint32(0, LOCAL_HEADER_SIGNATURE, true);
+    view.setUint32(0, ZIP_LOCAL_HEADER_SIGNATURE, true);
     view.setUint16(4, 20, true);
-    view.setUint16(6, UTF8_NAME_FLAG, true);
+    view.setUint16(6, ZIP_UTF8_NAME_FLAG, true);
     view.setUint16(8, method, true);
     view.setUint16(10, 0, true);
     view.setUint16(12, DOS_DATE, true);
@@ -185,10 +176,10 @@ export class StreamingZipWriter {
       const extra = offsetNeedsZip64 ? 12 : 0;
       const header = new Uint8Array(46 + record.name.byteLength + extra);
       const view = new DataView(header.buffer);
-      view.setUint32(0, CENTRAL_HEADER_SIGNATURE, true);
+      view.setUint32(0, ZIP_CENTRAL_HEADER_SIGNATURE, true);
       view.setUint16(4, 45, true);
       view.setUint16(6, offsetNeedsZip64 ? 45 : 20, true);
-      view.setUint16(8, UTF8_NAME_FLAG, true);
+      view.setUint16(8, ZIP_UTF8_NAME_FLAG, true);
       view.setUint16(10, record.method, true);
       view.setUint16(12, 0, true);
       view.setUint16(14, DOS_DATE, true);
@@ -232,9 +223,9 @@ export class StreamingZipWriter {
       this.push(record);
     }
 
-    const end = new Uint8Array(END_RECORD_BYTES);
+    const end = new Uint8Array(ZIP_END_RECORD_BYTES);
     const view = new DataView(end.buffer);
-    view.setUint32(0, END_SIGNATURE, true);
+    view.setUint32(0, ZIP_END_SIGNATURE, true);
     view.setUint16(8, zip64 ? U16_MAX : count, true);
     view.setUint16(10, zip64 ? U16_MAX : count, true);
     view.setUint32(12, zip64 ? U32_MAX : directorySize, true);
@@ -264,18 +255,6 @@ export class StreamingZipWriter {
   }
 }
 
-/** One entry as the central directory describes it. */
-export interface ZipDirectoryEntry {
-  name: string;
-  method: number;
-  crc: number;
-  compressedSize: number;
-  size: number;
-  offset: number;
-  /** Where the next entry (or the central directory) begins; this entry's data must end by then. */
-  end: number;
-}
-
 /** A ZIP opened for reading one entry at a time. */
 export interface ZipReader {
   readonly entries: ReadonlyMap<string, ZipDirectoryEntry>;
@@ -292,32 +271,16 @@ export async function openZipReader(source: Blob, label: string, limits: Archive
   assertArchiveCompressedSize(source.size, label, limits);
   const damaged = () => new Error(`This ${label} is damaged or is not a ZIP archive.`);
 
-  const tailLength = Math.min(source.size, END_RECORD_BYTES + MAX_COMMENT_BYTES + ZIP64_LOCATOR_BYTES);
+  const tailLength = Math.min(source.size, ZIP_END_RECORD_BYTES + ZIP_MAX_COMMENT_BYTES + ZIP64_LOCATOR_BYTES);
   const tailStart = source.size - tailLength;
   const tail = await readSlice(source, tailStart, tailLength);
-  const tailView = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
-  let endAt = -1;
-  for (let at = tail.byteLength - END_RECORD_BYTES; at >= 0; at -= 1) {
-    if (tailView.getUint32(at, true) === END_SIGNATURE) {
-      endAt = at;
-      break;
-    }
-  }
-  if (endAt < 0) throw damaged();
+  const endRecord = findZipEndRecord(tail, damaged);
+  let { count, directorySize, directoryOffset } = endRecord;
 
-  let count = tailView.getUint16(endAt + 10, true);
-  let directorySize = tailView.getUint32(endAt + 12, true);
-  let directoryOffset = tailView.getUint32(endAt + 16, true);
-  const locatorAt = endAt - ZIP64_LOCATOR_BYTES;
-  if (locatorAt >= 0 && tailView.getUint32(locatorAt, true) === ZIP64_LOCATOR_SIGNATURE) {
-    const zip64EndOffset = getUint64(tailView, locatorAt + 8);
-    if (zip64EndOffset + ZIP64_END_RECORD_BYTES > source.size) throw damaged();
-    const record = await readSlice(source, zip64EndOffset, ZIP64_END_RECORD_BYTES);
-    const view = new DataView(record.buffer, record.byteOffset, record.byteLength);
-    if (view.getUint32(0, true) !== ZIP64_END_SIGNATURE) throw damaged();
-    count = getUint64(view, 32);
-    directorySize = getUint64(view, 40);
-    directoryOffset = getUint64(view, 48);
+  if (endRecord.zip64EndOffset !== null) {
+    if (endRecord.zip64EndOffset + ZIP64_END_RECORD_BYTES > source.size) throw damaged();
+    const record = await readSlice(source, endRecord.zip64EndOffset, ZIP64_END_RECORD_BYTES);
+    ({ count, directorySize, directoryOffset } = parseZip64EndRecord(record, damaged));
   }
 
   if (count > limits.maxEntries) {
@@ -326,9 +289,9 @@ export async function openZipReader(source: Blob, label: string, limits: Archive
   if (directoryOffset + directorySize > source.size || directorySize < count * 46) throw damaged();
 
   const directory = await readSlice(source, directoryOffset, directorySize);
-  const entries = new Map<string, ZipDirectoryEntry>();
+  let entries: Map<string, ZipDirectoryEntry>;
   try {
-    readDirectory(directory, count, directoryOffset, entries, label, limits, damaged);
+    entries = readZipCentralDirectory(directory, count, directoryOffset, label, limits, damaged);
   } catch (error) {
     // A field that points outside the directory is a damaged file, not a crash.
     if (error instanceof RangeError) throw damaged();
@@ -342,128 +305,12 @@ export async function openZipReader(source: Blob, label: string, limits: Archive
       throw new ArchiveLimitError({ actual: entry.size, code: 'entry-expanded-limit', entryName: name, label, limit: maxBytes });
     }
     const local = await readSlice(source, entry.offset, 30);
-    if (local.byteLength < 30) throw damaged();
-    const localView = new DataView(local.buffer, local.byteOffset, local.byteLength);
-    if (localView.getUint32(0, true) !== LOCAL_HEADER_SIGNATURE) throw damaged();
-    const dataStart = entry.offset + 30 + localView.getUint16(26, true) + localView.getUint16(28, true);
-    // A local header may not stretch its data into the next entry's bytes.
-    if (dataStart + entry.compressedSize > entry.end) throw damaged();
+    const dataStart = resolveZipLocalDataStart(local, entry, damaged);
     const data = await readSlice(source, dataStart, entry.compressedSize);
-    let bytes = data;
-    if (entry.method !== METHOD_STORE) {
-      try {
-        bytes = inflateBounded(data, entry.size);
-      } catch {
-        throw damaged();
-      }
-    }
-    if (bytes.byteLength !== entry.size || crc32(bytes) !== entry.crc) throw damaged();
-    return bytes;
+    return extractZipEntryBytes(data, entry, damaged);
   };
 
   return { entries, read };
-}
-
-function readDirectory(
-  directory: Uint8Array,
-  count: number,
-  directoryOffset: number,
-  entries: Map<string, ZipDirectoryEntry>,
-  label: string,
-  limits: ArchiveLimits,
-  damaged: () => Error,
-): void {
-  const view = new DataView(directory.buffer, directory.byteOffset, directory.byteLength);
-  let declaredExpanded = 0;
-  let at = 0;
-
-  for (let index = 0; index < count; index += 1) {
-    if (at + 46 > directory.byteLength || view.getUint32(at, true) !== CENTRAL_HEADER_SIGNATURE) throw damaged();
-    const flags = view.getUint16(at + 8, true);
-    const method = view.getUint16(at + 10, true);
-    const crc = view.getUint32(at + 16, true);
-    let compressedSize = view.getUint32(at + 20, true);
-    let size = view.getUint32(at + 24, true);
-    const nameLength = view.getUint16(at + 28, true);
-    const extraLength = view.getUint16(at + 30, true);
-    const commentLength = view.getUint16(at + 32, true);
-    let offset = view.getUint32(at + 42, true);
-    const nameStart = at + 46;
-    const extraStart = nameStart + nameLength;
-    const next = extraStart + extraLength + commentLength;
-    if (next > directory.byteLength) throw damaged();
-    const name = strFromU8(directory.subarray(nameStart, extraStart), (flags & UTF8_NAME_FLAG) === 0);
-
-    const extraEnd = extraStart + extraLength;
-    for (let extraAt = extraStart; extraAt + 4 <= extraEnd;) {
-      const tag = view.getUint16(extraAt, true);
-      const fieldLength = view.getUint16(extraAt + 2, true);
-      if (extraAt + 4 + fieldLength > extraEnd) throw damaged();
-      if (tag === ZIP64_EXTRA_TAG) {
-        let fieldAt = extraAt + 4;
-        const fieldEnd = fieldAt + fieldLength;
-        const take = () => {
-          if (fieldAt + 8 > fieldEnd) throw damaged();
-          const value = getUint64(view, fieldAt);
-          fieldAt += 8;
-          return value;
-        };
-        if (size === U32_MAX) size = take();
-        if (compressedSize === U32_MAX) compressedSize = take();
-        if (offset === U32_MAX) offset = take();
-      }
-      extraAt += 4 + fieldLength;
-    }
-
-    if ((flags & ENCRYPTED_FLAG) !== 0) throw new Error(`This ${label} holds an encrypted entry, which is not supported.`);
-    if (method !== METHOD_STORE && method !== METHOD_DEFLATE) {
-      throw new Error(`This ${label} uses a compression method that is not supported.`);
-    }
-    if (entries.has(name)) throw new Error(`This ${label} contains the entry ${JSON.stringify(name)} twice.`);
-    if (size > limits.maxEntryExpandedBytes) {
-      throw new ArchiveLimitError({
-        actual: size,
-        code: 'entry-expanded-limit',
-        entryName: name,
-        label,
-        limit: limits.maxEntryExpandedBytes,
-      });
-    }
-    declaredExpanded += size;
-    if (declaredExpanded > limits.maxTotalExpandedBytes) {
-      throw new ArchiveLimitError({
-        actual: declaredExpanded,
-        code: 'total-expanded-limit',
-        entryName: name,
-        label,
-        limit: limits.maxTotalExpandedBytes,
-      });
-    }
-    entries.set(name, { name, method, crc, compressedSize, size, offset, end: directoryOffset });
-    at = next;
-  }
-
-  // Each entry's bytes must lie wholly before the next entry starts, so many
-  // directory records cannot point at one shared stream.
-  const ordered = [...entries.values()].sort((a, b) => a.offset - b.offset);
-  for (let index = 0; index < ordered.length; index += 1) {
-    const entry = ordered[index]!;
-    const nextOffset = ordered[index + 1]?.offset ?? directoryOffset;
-    if (entry.offset + 30 + entry.compressedSize > nextOffset) throw damaged();
-    entry.end = nextOffset;
-  }
-}
-
-/**
- * Inflates into a buffer one byte longer than the declared size. fflate's
- * fixed-output mode never grows that buffer, so a stream that inflates to far
- * more than it declares costs no extra memory; the spare byte is how an
- * over-long stream is told apart from an exact one.
- */
-function inflateBounded(data: Uint8Array, size: number): Uint8Array {
-  const out = inflateSync(data, { out: new Uint8Array(size + 1) });
-  if (out.byteLength !== size) throw new Error('Inflated length does not match the declared size.');
-  return out;
 }
 
 async function readSlice(source: Blob, start: number, length: number): Promise<Uint8Array> {
@@ -473,10 +320,4 @@ async function readSlice(source: Blob, start: number, length: number): Promise<U
 function setUint64(view: DataView, at: number, value: number): void {
   view.setUint32(at, value >>> 0, true);
   view.setUint32(at + 4, Math.floor(value / 0x1_0000_0000), true);
-}
-
-function getUint64(view: DataView, at: number): number {
-  const value = view.getUint32(at + 4, true) * 0x1_0000_0000 + view.getUint32(at, true);
-  if (!Number.isSafeInteger(value)) throw new Error('This archive declares a size too large to read.');
-  return value;
 }

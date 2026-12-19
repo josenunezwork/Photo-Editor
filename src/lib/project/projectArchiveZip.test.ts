@@ -106,4 +106,12 @@ describe('openZipReader refuses hostile archives', () => {
 
     await expect((await open(bytes)).read('a.bin')).rejects.toThrow(/damaged/i);
   });
+
+  it('refuses duplicate entry names', async () => {
+    const bytes = await written({ 'a.bin': new Uint8Array([1]), 'b.bin': new Uint8Array([2]) });
+    const [, second] = centralRecords(bytes);
+    bytes.set(strToU8('a.bin'), second! + 46);
+
+    await expect(open(bytes)).rejects.toThrow(/contains the entry "a\.bin" twice/);
+  });
 });

@@ -2070,6 +2070,41 @@ it('round-trips live mask properties and independent mask placement without chan
   expect(project.document.layers[0]!.maskLinked).toBe(false);
 });
 
+it('rejects .gimpshop archives with duplicate entries, overlapping offsets, or bad CRC-32', async () => {
+  const findCentralRecords = (bytes: Uint8Array): number[] => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const out: number[] = [];
+    for (let at = 0; at + 4 <= bytes.byteLength; at += 1) {
+      if (view.getUint32(at, true) === 0x02014b50) out.push(at);
+    }
+    return out;
+  };
+
+  const valid = await simpleProjectArchive();
+  const baseFiles = unzipSync(valid);
+
+  // 1. Duplicate manifest.json entry in central directory.
+  const dup = zipSync({ ...baseFiles, 'manifest.jsoX': baseFiles['manifest.json']! });
+  const dupRecords = findCentralRecords(dup);
+  const dupView = new DataView(dup.buffer);
+  const aliasRecord = dupRecords.find((at) => strFromU8(dup.subarray(at + 46, at + 46 + dupView.getUint16(at + 28, true))) === 'manifest.jsoX')!;
+  dup.set(strToU8('manifest.json'), aliasRecord + 46);
+  await expect(parseGimpshopProject(projectFile(dup))).rejects.toThrow(/contains the entry "manifest\.json" twice/);
+
+  // 2. Overlapping central-directory offsets.
+  const overlap = valid.slice();
+  const overlapRecords = findCentralRecords(overlap);
+  new DataView(overlap.buffer).setUint32(overlapRecords[1]! + 42, 0, true);
+  await expect(parseGimpshopProject(projectFile(overlap))).rejects.toThrow(/damaged/i);
+
+  // 3. Corrupted CRC-32.
+  const badCrc = valid.slice();
+  const crcRecords = findCentralRecords(badCrc);
+  const crcView = new DataView(badCrc.buffer);
+  crcView.setUint32(crcRecords[0]! + 16, (crcView.getUint32(crcRecords[0]! + 16, true) ^ 1) >>> 0, true);
+  await expect(parseGimpshopProject(projectFile(badCrc))).rejects.toThrow(/damaged/i);
+});
+
 
 it('loads a mask with only inversion saved and defaults the other live properties', async () => {
   const archive = rewriteProjectArchive(await simpleProjectArchive(), manifest => { manifest.layers[0]!.maskProperties = { inverted: true }; });

@@ -1006,6 +1006,53 @@ describe('project archives at catalogue scale', () => {
 
     expect(sink.ingested[0]?.thumbnail).toBeUndefined();
   });
+
+  it('rejects unsafe archive paths in manifest document entry and thumbnail fields', async () => {
+    const baseManifest = {
+      format: 'gimpshop-project',
+      version: 1,
+      project: { name: 'Unsafe paths', createdAt: 1, updatedAt: 2 },
+      documents: [
+        {
+          id: 'doc-1',
+          title: 'Photo',
+          width: 2,
+          height: 2,
+          layerCount: 1,
+          addedAt: 5,
+          sourceKind: 'handle',
+          entry: 'files/doc-1/Photo.png',
+          thumbnail: 'thumbnails/doc-1.txt',
+        },
+      ],
+      excluded: [],
+    };
+    const unsafePaths = [
+      '../escape.png',
+      'files/../escape.png',
+      '/abs/path.png',
+      'files\\win.png',
+      'files/./dot.png',
+      'files//empty.png',
+      'files/bad\u0000name.png',
+    ];
+
+    for (const badPath of unsafePaths) {
+      const badEntryManifest = {
+        ...baseManifest,
+        documents: [{ ...baseManifest.documents[0], entry: badPath }],
+      };
+      const badEntryZip = zipSync({ 'manifest.json': strToU8(JSON.stringify(badEntryManifest)) });
+      await expect(openBytes(badEntryZip)).rejects.toThrow(/document\.entry.*unsafe archive path/);
+
+      const badThumbManifest = {
+        ...baseManifest,
+        documents: [{ ...baseManifest.documents[0], thumbnail: badPath }],
+      };
+      const badThumbZip = zipSync({ 'manifest.json': strToU8(JSON.stringify(badThumbManifest)) });
+      await expect(openBytes(badThumbZip)).rejects.toThrow(/document\.thumbnail.*unsafe archive path/);
+    }
+  });
 });
 
 describe('isProjectArchiveFile', () => {
