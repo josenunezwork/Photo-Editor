@@ -1,8 +1,0 @@
-{
-  "lane": "mb-b-w5-select",
-  "files": [
-    "src/tools/select/fuzzy.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Transparency gating only changes pixels where alpha === 0 (or seed alpha === 0); saved-Look product cutouts run on opaque photos with alpha === 255 everywhere (plainBackgroundCutout rejects non-opaque borders in cutoutBorderStatistics before calling fuzzySelect), so saved-Look output masks and holds are bit-identical."
-}

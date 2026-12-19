@@ -1,14 +1,22 @@
 {
-  "base": "1e506778cc8f765de100f02d6d881f122eebbc56b2978f0c2e457ba070674501",
-  "accepted": "8e694b6a02ec9a9dacf70dc5064bc1539bd15ca043b7132b7ae8aa3087c79c79",
+  "base": "8e694b6a02ec9a9dacf70dc5064bc1539bd15ca043b7132b7ae8aa3087c79c79",
+  "accepted": "c90b90ab9afec20668051280365205e526d3c7bd1533b2a9f695e77ab3c17bbe",
   "declarations": [
     {
-      "lane": "mb-b-w3-offmain",
+      "lane": "mb-b-w5-engine",
       "files": [
-        "src/lib/library/projectPhotoPrep.worker.ts"
+        "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
       ],
       "kind": "equivalent",
-      "reason": "Enables returning the optional 320 px UI grid thumbnail (renderThumbnailFromRgba) for folder-linked sources during idle prep alongside handle sources; preparation witness, measurements, brandSummary, sampleSubjects, and mattes are unchanged so no saved Look can produce different output or holds."
+      "reason": "Moves integrity verification and cache.put inside the try block before finally clears download progress and adds an optional onDownloadEnd settlement callback; downloaded model bytes, integrity checks, and inference outputs are byte-identical for every saved Look."
+    },
+    {
+      "lane": "mb-b-w5-select",
+      "files": [
+        "src/tools/select/fuzzy.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Transparency gating only changes pixels where alpha === 0 (or seed alpha === 0); saved-Look product cutouts run on opaque photos with alpha === 255 everywhere (plainBackgroundCutout rejects non-opaque borders in cutoutBorderStatistics before calling fuzzySelect), so saved-Look output masks and holds are bit-identical."
     }
   ],
   "legacyIdentity": []

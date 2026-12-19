@@ -1,8 +1,0 @@
-{
-  "lane": "mb-b-w5-engine",
-  "files": [
-    "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Moves integrity verification and cache.put inside the try block before finally clears download progress and adds an optional onDownloadEnd settlement callback; downloaded model bytes, integrity checks, and inference outputs are byte-identical for every saved Look."
-}
