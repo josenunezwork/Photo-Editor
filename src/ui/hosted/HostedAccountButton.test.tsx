@@ -93,7 +93,7 @@ describe('HostedAccountButton account states', () => {
     const view = renderAccount(access);
 
     const trigger = screen.getByRole('button', { name: 'Hosted account. Free seat.' });
-    expect(trigger.className).toContain('text-[12px]');
+    expect(trigger.className).toContain('text-[11px]');
     await clickWhenEnabled(user, trigger);
     expect(await screen.findByRole('dialog', { name: 'Hosted Account' })).toBeTruthy();
     expect(screen.getByRole('dialog', { name: 'Hosted Account' }).innerHTML).not.toMatch(/text-\[(8|9|10)px\]/);

@@ -45,7 +45,7 @@ export function HostedAccountButton() {
     <>
       <button
         aria-label={`Hosted account. ${paid ? 'Pro subscriber' : 'Free seat'}.`}
-        className="btn btn-quiet focus-ring mo-press mr-2 inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+        className="btn btn-quiet focus-ring mo-press mr-2 inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover"
         onClick={() => {
           setAccountStaleError(hosted.error);
           setOpen(true);
