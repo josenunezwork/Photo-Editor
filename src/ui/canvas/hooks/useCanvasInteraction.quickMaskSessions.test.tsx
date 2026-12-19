@@ -10,7 +10,7 @@ import { act, renderHook } from '@testing-library/react';
 import { useRef, type PointerEvent } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
+import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/toolHints';
 import { activeLayerOf } from '@/model/Layer';
 import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
@@ -18,7 +18,7 @@ import {
   type LayerResourceBridge,
   useEditorStore,
 } from '@/state/editorStore';
-import { refuseCutDuringQuickMask } from '@/ui/canvas/CanvasView';
+import { refuseLayerEditDuringQuickMask } from '@/ui/canvas/CanvasView';
 import {
   useCanvasInteraction,
   useCanvasInteractionState,
@@ -232,7 +232,7 @@ describe('Quick Mask document-session paint routing', () => {
     act(() => { window.dispatchEvent(blockedEvent); });
 
     expect(blockedEvent.defaultPrevented).toBe(true);
-    expect(showToast).toHaveBeenCalledExactlyOnceWith(QUICK_MASK_REFUSAL_HINT, 'info');
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(QUICK_MASK_LAYER_EDIT_REFUSAL, 'info');
     expect(bridge.copyLayer).not.toHaveBeenCalled();
     expect(bridge.applyCoverage).not.toHaveBeenCalled();
     expect(bridge.applySelectionCoverage).not.toHaveBeenCalled();
@@ -276,8 +276,10 @@ describe('Quick Mask document-session paint routing', () => {
 
     expect(fgEvent.defaultPrevented).toBe(true);
     expect(bgEvent.defaultPrevented).toBe(true);
-    // One refusal toast per Quick Mask session, matching pointer refusal.
-    expect(showToast).toHaveBeenCalledExactlyOnceWith(QUICK_MASK_REFUSAL_HINT, 'info');
+    // Every refused press says why; a second press is not silent.
+    expect(showToast).toHaveBeenCalledTimes(2);
+    expect(showToast).toHaveBeenNthCalledWith(1, QUICK_MASK_LAYER_EDIT_REFUSAL, 'info');
+    expect(showToast).toHaveBeenNthCalledWith(2, QUICK_MASK_LAYER_EDIT_REFUSAL, 'info');
     expect(bridge.copyLayer).not.toHaveBeenCalled();
     expect(bridge.applyCoverage).not.toHaveBeenCalled();
     expect(bridge.applySelectionCoverage).not.toHaveBeenCalled();
@@ -285,27 +287,37 @@ describe('Quick Mask document-session paint routing', () => {
     unmount();
   });
 
-  it('guards cutPixelsToClipboard during Quick Mask before reading or erasing layer pixels', () => {
+  it('refuses layer pixel commands during Quick Mask before they read or write the layer', () => {
     const showToast = vi.fn();
-    expect(refuseCutDuringQuickMask(false, showToast)).toBe(false);
+    expect(refuseLayerEditDuringQuickMask(false, showToast)).toBe(false);
     expect(showToast).not.toHaveBeenCalled();
 
-    expect(refuseCutDuringQuickMask(true, showToast)).toBe(true);
-    expect(showToast).toHaveBeenCalledExactlyOnceWith(QUICK_MASK_REFUSAL_HINT, 'info');
+    expect(refuseLayerEditDuringQuickMask(true, showToast)).toBe(true);
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(QUICK_MASK_LAYER_EDIT_REFUSAL, 'info');
 
-    const canvasViewSource = readFileSync(resolve(process.cwd(), 'src/ui/canvas/CanvasView.tsx'), 'utf8');
-    const cutStart = canvasViewSource.indexOf('const cutPixelsToClipboard = useCallback(');
-    const cutEnd = canvasViewSource.indexOf('const deferHeavyWork = useCallback(', cutStart);
-    expect(cutStart).toBeGreaterThan(-1);
-    expect(cutEnd).toBeGreaterThan(cutStart);
-    const cutBody = canvasViewSource.slice(cutStart, cutEnd);
-    const quickMaskGuardIndex = cutBody.indexOf('refuseCutDuringQuickMask(useEditorStore.getState().quickMaskActive, showToast)');
-    const flushIndex = cutBody.indexOf('flushPendingRasterCommit()');
-    const applyEditIndex = cutBody.indexOf('applySelectionEdit');
-    const readPixelsIndex = cutBody.indexOf('readLayerPixelsSrgbAsync');
-    expect(quickMaskGuardIndex).toBeGreaterThan(-1);
-    expect(quickMaskGuardIndex).toBeLessThan(flushIndex);
-    expect(quickMaskGuardIndex).toBeLessThan(readPixelsIndex);
-    expect(quickMaskGuardIndex).toBeLessThan(applyEditIndex);
+    // Order pin, in addition to the behaviour above: each canvas action that
+    // writes the active layer (Cut, Content-Aware/Smooth Fill, Remove Red-eye,
+    // baked filters, Match Color to Layer Below) refuses before its first readback.
+    const source = readFileSync(resolve(process.cwd(), 'src/ui/canvas/CanvasView.tsx'), 'utf8');
+    const body = (start: string, end: string) => {
+      const from = source.indexOf(start);
+      const to = source.indexOf(end, from);
+      expect(from).toBeGreaterThan(-1);
+      expect(to).toBeGreaterThan(from);
+      return source.slice(from, to);
+    };
+    const guardFirst = (text: string, laterMarkers: readonly string[]) => {
+      const guard = text.indexOf('refuseLayerEditDuringQuickMask(');
+      expect(guard).toBeGreaterThan(-1);
+      for (const marker of laterMarkers) {
+        const at = text.indexOf(marker);
+        expect(at).toBeGreaterThan(guard);
+      }
+    };
+    guardFirst(body('const cutPixelsToClipboard = useCallback(', 'const deferHeavyWork = useCallback('), ['flushPendingRasterCommit()', 'readLayerPixelsSrgbAsync', 'applySelectionEdit']);
+    guardFirst(body('const runSelectionFill = useCallback(', 'const contentAwareFill = useCallback('), ['assertCanvasMutationActive(']);
+    guardFirst(body('const redEyeRemoval = useCallback(', 'const runWholeLayerPixelOp = useCallback('), ['readLayerRegionPixelsSrgb']);
+    guardFirst(body('const runWholeLayerPixelOp = useCallback(', 'const wholeLayerFilterActions'), ['assertCanvasMutationActive(']);
+    guardFirst(body('const matchColorToBelow = useCallback(', 'const pasteImageFromClipboard = useCallback('), ['assertCanvasMutationActive(']);
   });
 });
