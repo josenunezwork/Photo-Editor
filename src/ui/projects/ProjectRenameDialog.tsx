@@ -121,6 +121,7 @@ export function ProjectRenameOutcome({ workflow, id, returnFocusRef }: {
           </button>
           {shown.phase === 'different' ? (
             <button
+              aria-busy={workflow.busy || undefined}
               aria-disabled={workflow.busy || undefined}
               className={RECOVERY_BUTTON_CLASS}
               onClick={run(workflow.renameAgain)}

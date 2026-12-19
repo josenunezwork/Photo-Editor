@@ -211,7 +211,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           <Tooltip content={cropActionStripCopy.applyHint} side="top">
             <button
               aria-label={cropActionStripCopy.apply}
-              className="focus-ring h-7 shrink-0 rounded border border-accent-muted bg-active px-2 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
+              className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
               onClick={() => applyPreview(true)}
               type="button"
             >

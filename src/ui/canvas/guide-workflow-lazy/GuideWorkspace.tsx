@@ -20,6 +20,7 @@ import { useGuideWorkflow } from './useGuideWorkflow';
 
 const BUTTON = 'btn btn-quiet focus-ring mo-press rounded bg-button-fill px-3 py-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 const PAGE_BUTTON = BUTTON;
+const DANGER_BUTTON = 'btn btn-solid btn-danger focus-ring-danger mo-press rounded bg-danger-action px-3 py-2 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover [@media(pointer:coarse)]:min-h-11';
 const ROW = 'focus-ring flex w-full flex-wrap items-center justify-between gap-1 rounded px-3 py-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const ORIENTATIONS = [{ value: 'horizontal', label: COPY.horizontal }, { value: 'vertical', label: COPY.vertical }];
 const FILTERS = [{ value: 'all', label: COPY.all }, { value: 'horizontal', label: COPY.horizontal }, { value: 'vertical', label: COPY.vertical }];
@@ -166,7 +167,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
             </div>
             {draft.deleteReview ? <div className="space-y-2 rounded border border-danger bg-danger-surface p-2">
               <p className="break-all text-[12px] text-primary">{guideDeleteText(selected)}</p>
-              <button className="btn btn-solid btn-danger focus-ring-danger mo-press rounded bg-danger-action px-3 py-2 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover [@media(pointer:coarse)]:min-h-11" disabled={!editable} onClick={workflow.confirmDelete} type="button">{COPY.confirmDelete}</button>
+              <button className={DANGER_BUTTON} disabled={!editable} onClick={workflow.confirmDelete} type="button">{COPY.confirmDelete}</button>
               <button ref={cancelDeleteRef} className={BUTTON + ' ml-2'} onClick={workflow.cancelDelete} type="button">{COPY.cancelDelete}</button>
             </div> : null}
           </div> : inventory.total > 0 ? <p className="text-[12px] text-secondary">{COPY.choose}</p> : null}

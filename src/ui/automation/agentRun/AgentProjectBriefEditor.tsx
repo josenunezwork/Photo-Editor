@@ -598,7 +598,7 @@ export function AgentProjectBriefEditor({
           <button
             aria-busy={closePending}
             aria-disabled={closePending || draftBusy || decisionBusy || editedDraftUnsaveable}
-            className={close.className ?? 'btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover'}
+            className={`${close.className ?? 'btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover'} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
             onClick={() => void closeBrief()}
             type="button"
           >
