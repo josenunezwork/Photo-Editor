@@ -54,7 +54,7 @@ function Canvas() {
   );
 }
 
-function openCanvas(overrides: Partial<Layer> = {}, activeTool: 'transform' | 'move' = 'transform') {
+function openCanvas(overrides: Partial<Layer> = {}, activeTool: 'transform' | 'move' | 'marquee' = 'transform') {
   const document = createBlankDocument(200, 200);
   const before = updateLayer(document, document.activeLayerId!, (layer) => ({ ...layer, ...overrides }));
   useEditorStore.getState().setDocument(before);
@@ -155,5 +155,32 @@ describe('Free Transform hover cursor', () => {
     // Empty workspace far from the box: a press there does nothing.
     hover(canvas, { x: 100, y: 190 });
     expect(canvas.className).toBe('cursor-default');
+  });
+});
+
+describe('Elliptical Marquee clipped at image edges', () => {
+  it('commits a true semicircle clipped at x=0 instead of squashing into a narrow oval', () => {
+    useEditorStore.getState().updateToolOptions({
+      marqueeShape: 'ellipse',
+      marqueeStyle: 'normal',
+      marqueeAspectRatio: 'free',
+      selectionMode: 'replace',
+      featherRadius: 0,
+    });
+    const { canvas } = openCanvas({}, 'marquee');
+
+    // Start inside the photo at (50, 50) and drag past the left edge to (-50, 150):
+    // unclamped circle centered at (0, 100) with radius 50 (rect = -50, 50, 100, 100).
+    pointer(canvas, 'pointerdown', { x: 50, y: 50 });
+    pointer(canvas, 'pointermove', { x: -50, y: 150 });
+    pointer(canvas, 'pointerup', { x: -50, y: 150 });
+
+    const selection = useEditorStore.getState().document?.selection;
+    expect(selection?.bounds).toEqual({ x: 0, y: 50, w: 50, h: 100 });
+    // On a true r=50 semicircle centered at (0, 100), pixel (0, 60) lies well inside
+    // (half-chord = sqrt(50^2 - 40^2) = 30), whereas a squashed rx=25 oval leaves it empty.
+    expect(selection!.data[60 * 200 + 0]).toBe(1);
+    expect(selection!.data[60 * 200 + 25]).toBe(1);
+    expect(undoLabels()).toEqual(['Marquee select']);
   });
 });

@@ -7955,17 +7955,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const liveMarquee = interactionRef.current?.type === 'marquee' ? interactionRef.current : interaction;
       const combineMode = marqueeGestureRef.current?.latchedMode ?? toolOptions.selectionMode;
       marqueeGestureRef.current = null;
-      const rect = clampRectToDocument(liveMarquee.rect, document);
+      const clampedRect = clampRectToDocument(liveMarquee.rect, document);
 
-      if (rectHasArea(rect)) {
+      if (rectHasArea(clampedRect)) {
         const selection = toolOptions.marqueeShape === 'ellipse'
-          ? rasterizeEllipse(rect, { width: document.width, height: document.height, antialias: true })
-          : rasterizeRectangle(rect, { width: document.width, height: document.height, antialias: true });
-        applySelection(
-          applyFeatherRadius(selection, toolOptions.featherRadius, true),
-          combineMode,
-          'Marquee select',
-        );
+          ? rasterizeEllipse(liveMarquee.rect, { width: document.width, height: document.height, antialias: true })
+          : rasterizeRectangle(clampedRect, { width: document.width, height: document.height, antialias: true });
+        if (selection.bounds) {
+          applySelection(
+            applyFeatherRadius(selection, toolOptions.featherRadius, true),
+            combineMode,
+            'Marquee select',
+          );
+        } else if (!cancelled && combineMode === 'replace' && document.selection?.bounds) {
+          useEditorStore.getState().selectNone();
+        }
       } else if (!cancelled && combineMode === 'replace' && document.selection?.bounds) {
         // A plain click that drew nothing lets go of the selection.
         useEditorStore.getState().selectNone();
