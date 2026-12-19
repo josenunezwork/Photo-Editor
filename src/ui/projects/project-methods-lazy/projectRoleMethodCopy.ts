@@ -44,6 +44,8 @@ export const PROJECT_ROLE_METHOD_COPY = {
   save: 'Save for This Project',
   replace: 'Approve New Samples',
   run: 'Check Other Photos',
+  continueRun: (left: number) => `Continue (${left} left)`,
+  startOver: 'Start Over',
   saveHint: 'Approve at least one sample to save.',
   pickAnother: 'Pick Another Photo',
   more: 'More',

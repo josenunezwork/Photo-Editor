@@ -4,6 +4,7 @@ import { ChevronRight, CircleCheck, CirclePause, Download, FolderDown, GalleryTh
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { projectRoleReviewQueue, readMethodReviewQueue, type MethodReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
 import type * as RoleMethodLibrary from '@/lib/automation/generalImage/projectRoleMethodLibrary';
@@ -516,12 +517,23 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     if (last && !last.isConnected && (!document.activeElement || document.activeElement === document.body)) runButton.current?.focus();
   }, [busy]);
 
+  // Warn before tab close or reload while either batch runner holds in-flight results in React state.
+  const activeRun = running || roleRun !== null;
+  useEffect(() => {
+    if (!activeRun) return;
+    return registerUnloadGuard(() => true);
+  }, [activeRun]);
+
   const targets = useMemo(() => {
     const training = new Set(method?.proof.samples.map(sample => sample.photoId));
     return photos.filter(photo => !training.has(photo.id) && (!selectedSet.size || selectedSet.has(photo.id)));
   }, [photos, method, selectedSet]);
   const ready = useMemo(() => rows.filter(row => row.output !== null), [rows]);
   const held = useMemo(() => rows.filter(row => row.output === null), [rows]);
+  const roleLeft = useMemo(() => {
+    const done = new Set(rows.map(row => row.photoId));
+    return targets.filter(photo => !done.has(photo.id)).length;
+  }, [rows, targets]);
   const recipeTargets = useMemo(() => photos.filter(photo => !selectedSet.size || selectedSet.has(photo.id)), [photos, selectedSet]);
   const recipeReady = useMemo(() => recipeRows.filter(row => row.output !== null), [recipeRows]);
   const recipeHeld = useMemo(() => recipeRows.filter(row => row.output === null), [recipeRows]);
@@ -737,6 +749,60 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     </section>;
   }
 
+  const roleResume = Boolean(method && !program) && roleRun === null && rows.length > 0 && roleLeft > 0;
+  const runRole = (fresh: boolean) => {
+    if (!method) return;
+    return perform(async signal => {
+      const allTargetIds = targets.map(photo => photo.id);
+      const targetIdSet = new Set(allTargetIds);
+      if (fresh) {
+        batchThumbPool.current.revokeAll();
+        batchThumbs.current = new WeakMap();
+      } else {
+        for (const row of rows) {
+          if (targetIdSet.has(row.photoId)) continue;
+          const pair = batchThumbs.current.get(row);
+          if (pair) {
+            batchThumbPool.current.revoke(pair.before);
+            batchThumbPool.current.revoke(pair.after);
+          }
+        }
+      }
+      const next: ProjectRoleBatchRow[] = fresh ? [] : rows.filter(row => targetIdSet.has(row.photoId));
+      const finished = new Set(next.map(row => row.photoId));
+      const ids = allTargetIds.filter(id => !finished.has(id));
+      const total = next.length + ids.length;
+      setRows([...next]);
+      setRoleRun(total);
+      setMessage(COPY.checking(next.length, total));
+      // Rows and the count reach the screen at most every ~150 ms (and at the end), not once per photo.
+      const progress = throttledUpdate(() => { setRows([...next]); setMessage(COPY.checking(next.length, total)); });
+      try {
+        if (ids.length > 0) {
+          await runProjectRoleBatch(method, ids, read, (row, raster, source) => {
+            // Thumbnails come from the run itself; the full-size pixels are dropped after this call.
+            if (source) {
+              scheduleRowThumbs(batchThumbs.current, batchThumbPool.current, row, source, row.output ? raster : null, () => thumbNotify.current?.push());
+            }
+            next.push(row);
+            progress.push();
+          }, signal, fresh ? undefined : { toneSetPhotoIds: allTargetIds });
+        }
+      } catch {
+        // Cancel or a failed photo keeps every photo already checked.
+        progress.cancel();
+        setRows([...next]);
+        setRoleRun(null);
+        setMessage(RUN_COPY.recipeStopped(next.length, total));
+        return;
+      }
+      progress.cancel();
+      setRows([...next]);
+      setRoleRun(null);
+      setMessage('');
+    }, COPY.loadFailed);
+  };
+
   return <section className="grid gap-2 rounded bg-panel p-3" aria-label={COPY.heading}>
     {message ? <p role="status" className={STATUS}>{message}</p> : null}
     {!remembered.length && !savedMethods.length && !recorded.length
@@ -771,7 +837,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     })() : null}
     {program || method ? <div className="mx-auto w-full max-w-xl"><StepRailV1 icons={RUN_RAIL_ICONS} label={PROJECT_RUN_RAIL_COPY.label} stages={projectRunRailV1({
       samples: program ? 'picking' : 'approved', checked: rows.length,
-      left: roleRun !== null ? Math.max(0, roleRun - rows.length) : rows.length ? Math.max(0, targets.length - rows.length) : 0,
+      left: roleRun !== null ? Math.max(0, roleRun - rows.length) : rows.length ? roleLeft : 0,
       ready: ready.length, held: held.length, running: roleRun !== null })} /></div> : null}
     {program ? <>
       <fieldset disabled={busy} className="grid gap-1">
@@ -858,39 +924,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     </> : null}
     {method && !program ? <>
       <div className="flex flex-wrap items-center gap-2">
-        <button className={PRIMARY} type="button" disabled={busy || targets.length === 0 || targets.length > MAX_ROLE_METHOD_PHOTOS}
-          onClick={() => void perform(async signal => {
-            batchThumbPool.current.revokeAll();
-            batchThumbs.current = new WeakMap();
-            setRows([]);
-            const next: ProjectRoleBatchRow[] = [];
-            const total = targets.length;
-            setRoleRun(total);
-            setMessage(COPY.checking(0, total));
-            // Rows and the count reach the screen at most every ~150 ms (and at the end), not once per photo.
-            const progress = throttledUpdate(() => { setRows([...next]); setMessage(COPY.checking(next.length, total)); });
-            try {
-              await runProjectRoleBatch(method, targets.map(photo => photo.id), read, (row, raster, source) => {
-                // Thumbnails come from the run itself; the full-size pixels are dropped after this call.
-                if (source) {
-                  scheduleRowThumbs(batchThumbs.current, batchThumbPool.current, row, source, row.output ? raster : null, () => thumbNotify.current?.push());
-                }
-                next.push(row);
-                progress.push();
-              }, signal);
-            } catch {
-              // Cancel or a failed photo keeps every photo already checked.
-              progress.cancel();
-              setRows([...next]);
-              setRoleRun(null);
-              setMessage(RUN_COPY.recipeStopped(next.length, total));
-              return;
-            }
-            progress.cancel();
-            setRows([...next]);
-            setRoleRun(null);
-            setMessage('');
-          }, COPY.loadFailed)}>{COPY.run}</button>
+        <button className={PRIMARY} type="button" ref={runButton} disabled={busy || targets.length === 0 || targets.length > MAX_ROLE_METHOD_PHOTOS}
+          onClick={() => void runRole(!roleResume)}>{roleResume ? COPY.continueRun(roleLeft) : COPY.run}</button>
         {busy ? <button className={BUTTON} type="button" onClick={() => activity.current?.abort()}>
           <X {...GLYPH} className={`${GLYPH.className} mr-1`} />{RUN_COPY.recipeCancel}</button> : null}
         <Short full={COPY.batchScope(targets.length)} className={`${CHIP} ${CHIP_TONE.plain}`}><Images {...GLYPH} />{SHORT.photos(targets.length)}</Short>
@@ -958,6 +993,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     <details className="text-[12px]">
       <summary className="focus-ring w-fit cursor-pointer text-secondary">{COPY.more}</summary>
       <div className="flex flex-wrap gap-2">
+      {roleResume ? <button className={`${BUTTON} mt-1`} type="button" disabled={busy}
+        onClick={() => void runRole(true)}>{COPY.startOver}</button> : null}
       {method && !program && held.length ? <button className={`${BUTTON} mt-1`} type="button" disabled={busy || !stored} onClick={() => void perform(async signal => {
           const next = projectRoleReviewQueue(method!.contentDigest, held);
           if (!next || !stored || !await saveProjectRoleQueue(project, stored.incarnation, method!, next, () => !signal.aborted)) throw new Error();
