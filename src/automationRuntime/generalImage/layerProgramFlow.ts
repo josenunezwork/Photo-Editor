@@ -1422,6 +1422,13 @@ export const PRODUCT_COVER_EDIT_GHOST_CONTRAST = 0.35;
  * ink: a stroke pixel of it is lettering only while the answer keeps `PRODUCT_COVER_EDIT_GHOST_CONTRAST` of that cast.
  */
 export const PRODUCT_COVER_EDIT_INK_CAST_SHARE = 0.25;
+/**
+ * When more than this share of the lettering's stroke pixels still stand out from the surface around them (by
+ * `PRODUCT_COVER_EDIT_GHOST_CONTRAST` of the ink's distance), the answer shows the lettering in another colour (a grey or
+ * blue caption where the red one was), and every such pixel is lettering left. Product detail the letters hid stands out
+ * under some of them: 10-15% in clean answers on two shop photos (2026-12-19), against 58-100% for a recoloured caption.
+ */
+export const PRODUCT_COVER_EDIT_RECOLOURED_SHARE = 0.4;
 /** The least colour distance (sRGB levels) from the ink's mean within which a pixel between letters is ink. */
 const LETTERING_INK_MIN_TOLERANCE = 12;
 /** The least colour cast (sRGB levels, the ink's mean less its grey) for which a pixel between letters is ink by cast. */
@@ -1621,7 +1628,8 @@ function letteringShadowReach(strokeDepthPx: number): Readonly<{ reach: number; 
  * answer's own pixels outside the stroke mask, averaged over a few stroke widths: the photo's are not used, since ink the
  * mask missed tints them) or far from the ink (detail the lettering hid, such as a dark number under red letters). A pale
  * ghost, still on the ink's side of that surface, counts as lettering. Only the strokes of `lettering` (the grounded
- * lettering, `roi` grid) are read (`letteringStrokes`). Judges a paid answer (`productCoverPaidRefusal`) and, with the
+ * lettering, `roi` grid) are read (`letteringStrokes`). A caption redrawn in another colour counts as kept
+ * (`PRODUCT_COVER_EDIT_RECOLOURED_SHARE`). Judges a paid answer (`productCoverPaidRefusal`) and, with the
  * local draft as the answer, whether the device left lettering (the leftover entry to the paid edit).
  */
 export function measureLetteringLeft(
@@ -1640,7 +1648,7 @@ export function measureLetteringLeft(
       sums[cell + c] = value + sums[up + c]! + sums[left + c]! - sums[diagonal + c]!;
     }
   }
-  let ink = 0, kept = 0;
+  let ink = 0, kept = 0, standing = 0;
   for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
     const i = (y + roi.y) * width + x + roi.x;
     if (!own.core[y * roi.width + x]) continue;
@@ -1670,10 +1678,13 @@ export function measureLetteringLeft(
     // (live 2026-12-19: a clean answer read 8% kept). Uncoloured ink keeps the level test alone.
     const castLeft = inkChroma < PRODUCT_COVER_EDIT_INK_CAST_SHARE ** 2 * inkDistance
       || answerChroma > PRODUCT_COVER_EDIT_GHOST_CONTRAST * inkChroma;
-    if (castLeft && answerDistance > PRODUCT_COVER_EDIT_GHOST_CONTRAST ** 2 * inkDistance
-      && fromInk < (1 - PRODUCT_COVER_EDIT_GHOST_CONTRAST) ** 2 * inkDistance) kept++;
+    const standsOut = answerDistance > PRODUCT_COVER_EDIT_GHOST_CONTRAST ** 2 * inkDistance;
+    if (standsOut) standing++;
+    if (castLeft && standsOut && fromInk < (1 - PRODUCT_COVER_EDIT_GHOST_CONTRAST) ** 2 * inkDistance) kept++;
   }
-  return { ink, kept };
+  // A caption the answer redrew in another colour is still lettering (review 4, H2): the cast and near-ink tests above
+  // read it as gone, so a lettering-wide share standing out counts whole.
+  return { ink, kept: standing > PRODUCT_COVER_EDIT_RECOLOURED_SHARE * ink ? Math.max(kept, standing) : kept };
 }
 
 /** A find query's object (not lettering or a mark): a removal naming it on a product removes that object. */

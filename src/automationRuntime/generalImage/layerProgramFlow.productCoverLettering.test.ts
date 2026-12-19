@@ -85,6 +85,23 @@ describe('the lettering a product-cover edit reads is the layer\'s own', () => {
     expect(left.kept).toBeLessThanOrEqual(PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK * left.ink);
   });
 
+  it('an answer that redraws the caption in another colour still shows the lettering (review 4, H2)', () => {
+    const scene = makeScene(COLOURS.red!, 12, 212, false);
+    const roi = roiOf(scene.extent, 8), photo = raster(scene.marked), lettering = onRoi(scene.ink, roi);
+    const recoloured = (colour: readonly number[]) => {
+      const answer = scene.clean.slice();
+      scene.ink.forEach((value, i) => { if (value) answer.set([...colour, 255], i * 4); });
+      return measureLetteringLeft(photo, raster(answer), roi, lettering)!;
+    };
+    for (const colour of [[60, 60, 60], [150, 150, 150], [40, 70, 200]]) {
+      const left = recoloured(colour);
+      expect(left.kept, `caption in ${colour.join(',')}`).toBeGreaterThan(0.5 * left.ink);
+    }
+    // The clean answer still reads clean.
+    const clean = measureLetteringLeft(photo, raster(scene.clean), roi, lettering)!;
+    expect(clean.kept).toBeLessThanOrEqual(PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK * clean.ink);
+  });
+
   it('letters the strokes missed where the caption crosses a dark part keep the ink\'s colour cast and are lettering', () => {
     const scene = makeScene(COLOURS.red!, 12, 212, false);
     const roi = roiOf(scene.extent, 8);
