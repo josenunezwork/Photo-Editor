@@ -21,7 +21,7 @@ export function SeriesTargetCard({ target, targetControlsDisabled = false, onSel
     {target.reason ? <p className="break-words text-secondary">{target.reason}</p> : null}
     {target.canSelect ? <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" className="mt-2" checked={target.selected} label={COPY.select}
       disabled={targetControlsDisabled} aria-label={seriesTargetLabel(COPY.select, target.name)} onChange={event => onSelect(target.documentRefId, event.target.checked)} /> : null}
-    {target.canInspect ? <button type="button" className="focus-ring mt-2 min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 w-full rounded border border-control px-2 hover:bg-hover"
+    {target.canInspect ? <button type="button" className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 w-full rounded border border-transparent bg-button-fill px-2 font-medium text-primary hover:bg-button-fill-hover"
       disabled={targetControlsDisabled} aria-label={seriesTargetLabel(COPY.inspect, target.name)} onClick={() => onInspect(target.documentRefId)}>{COPY.inspect}</button> : null}
   </article>;
 }

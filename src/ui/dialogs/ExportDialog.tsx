@@ -1688,7 +1688,7 @@ export function ExportDialog({
               </div>
               {sourceCurrent ? null : <button
                 aria-disabled={exporting}
-                className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-wait aria-disabled:opacity-40`}
+                className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`}
                 onClick={(event) => {
                   if (!mountedRef.current || !visit.active || exportAbortRef.current) return;
                   if (document.activeElement === event.currentTarget) refreshFocusRef.current = event.currentTarget;
@@ -1701,7 +1701,7 @@ export function ExportDialog({
             {successfulCompletion ? <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3">
               <p className="min-w-0 break-words text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
               <button aria-expanded={completionDetailsOpen} aria-controls="export-completion-details"
-                className="focus-ring min-h-8 shrink-0 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover"
+                className="btn btn-quiet focus-ring mo-press min-h-8 shrink-0 rounded border border-transparent bg-button-fill px-3 text-[11px] font-medium text-primary hover:bg-button-fill-hover"
                 onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}</button>
             </div> : null}
             {!successfulCompletion ? <section className="shrink-0 space-y-2 px-5 py-2">
@@ -1770,7 +1770,7 @@ export function ExportDialog({
                     items={[{ value: 'fit', label: EXPORT_FLOW_COPY.fit }, { value: 'actual', label: EXPORT_FLOW_COPY.actualPixels }]}
                     value={previewAt100 ? 'actual' : 'fit'} onValueChange={(value) => setPreviewAt100(value === 'actual')} />
                   <div className="text-[11px] text-muted" data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
-                  {displayedPreview.error ? <button className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={retryPreview} type="button">{EXPORT_WORKSPACE_COPY.retryPreview}</button> : null}
+                  {displayedPreview.error ? <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-3 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={retryPreview} type="button">{EXPORT_WORKSPACE_COPY.retryPreview}</button> : null}
                   {simple ? null : <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className={DIALOG_SECTION_LABEL_CLASS}>Preview backdrop</span>
                     <ToggleGroup
@@ -2008,7 +2008,7 @@ export function ExportDialog({
                         <button
                           aria-description={hasMetadata ? undefined : 'No metadata to clear'}
                           aria-disabled={!hasMetadata}
-                          className="focus-ring min-h-7 shrink-0 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary"
+                          className="btn btn-ghost focus-ring mo-press min-h-7 shrink-0 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                           onClick={clearExportMetadata}
                           type="button"
                         >

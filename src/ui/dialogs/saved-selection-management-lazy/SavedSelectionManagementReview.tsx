@@ -10,9 +10,9 @@ import { managementNameProblem } from './savedSelectionManagementModel';
 import { SAVED_SELECTION_MANAGEMENT_COPY as COPY, managementDeletePreview, managementRefusal, managementRenamePreview, managementRowSummary } from './savedSelectionManagementCopy';
 
 const FIELD = 'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:opacity-40';
-const DANGER_BUTTON = 'focus-ring-danger min-h-11 md:min-h-8 [@media(pointer:coarse)]:min-h-11 rounded border border-danger bg-danger-action px-3 text-[12px] font-medium text-white '
-  + '[&:not(:focus-visible)]:shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_1px_2px_rgba(0,0,0,0.3)] transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] '
-  + 'hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100';
+const DANGER_BUTTON = 'btn btn-solid btn-danger focus-ring-danger mo-press min-h-11 md:min-h-8 [@media(pointer:coarse)]:min-h-11 rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white '
+  + '[&:not(:focus-visible)]:shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_1px_2px_rgba(0,0,0,0.3)] transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro '
+  + 'hover:bg-danger-action-hover';
 import { useSavedSelectionManagementWorkflow } from './useSavedSelectionManagementWorkflow';
 
 export interface SavedSelectionManagementReviewProps {
@@ -57,7 +57,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
           const current = row.id === view.selectedId;
           return <li key={row.id} data-management-row-current={current || undefined}
             className={'flex min-w-0 items-center gap-3 border-t border-hairline px-3 py-2 first:border-t-0' + (current ? ' bg-accent-surface' : '')}>
-            <span aria-hidden="true" className={'flex h-8 w-8 shrink-0 items-center justify-center rounded ' + (current ? 'bg-action text-white' : 'bg-inset text-secondary')}>
+            <span aria-hidden="true" className={'flex h-8 w-8 shrink-0 items-center justify-center rounded ' + (current ? 'bg-action text-on-action' : 'bg-inset text-secondary')}>
               <SquareDashed className="h-3.5 w-3.5" />
             </span>
             <span aria-hidden="true" className="min-w-0 flex-1">

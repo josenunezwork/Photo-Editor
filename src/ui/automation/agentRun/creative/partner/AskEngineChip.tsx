@@ -62,7 +62,7 @@ export function AskEngineChip({ onOpenEngineOptions, onOpenDoor }: AskEngineChip
   const label = ASK_ENGINE_CHIP_COPY.label[kind];
   return <AskTip content={tip} side="bottom">
     <button ref={buttonRef} type="button" data-ask-engine-chip-button={kind} aria-label={askEngineChipName(kind, tip)} onClick={() => { (onOpenDoor ?? onOpenEngineOptions)(); }}
-      className="focus-ring inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[8px] px-1.5 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11">
+      className="btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded px-1.5 font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11">
       <AskEngineChipGlyph kind={kind} imagesOn={images === 'on'} />
       {narrow || label === null ? null : <span aria-hidden="true" className="text-[11px] font-medium leading-4">{label}</span>}
     </button>

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 import * as styles from './projectButtonStyles';
 
@@ -45,10 +47,16 @@ describe('project button recipes', () => {
     expect(classes(styles.RESERVE_LABEL)).toEqual(expect.arrayContaining(['inline-grid', 'after:invisible', 'after:h-0', 'after:content-[attr(data-reserve)]']));
   });
 
-  it('keeps a busy button at full strength with a selector stronger than the one that dims a refused button', () => {
-    // `aria-disabled:opacity-50` is one attribute on the class; both variants stacked are two, so this wins wherever it is written.
+  it('leaves pressed, disabled and busy to `.btn`, where a busy button is exempt from the rule that greys a refused one', () => {
+    const css = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
+    // The refused look excludes `aria-busy`, so a button that is busy with its own press keeps its fill and its ring reads.
+    expect(css).toContain(":root .btn.btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {");
+    expect(css).toContain(":root .btn.btn[aria-busy='true'] {");
     expect(styles.BUSY_FULL).toBe('aria-busy:aria-disabled:opacity-100');
-    for (const name of ['PRIMARY', 'SECONDARY_LIFTED'] as const) expect(classes(styles[name]), name).toContain('aria-disabled:opacity-50');
+    for (const name of BUTTONS.filter(button => !['CHIP', 'ON_PHOTO_CHIP'].includes(button))) {
+      expect(classes(styles[name]), name).toContain('btn');
+      expect(styles[name], name).not.toMatch(/disabled:(?:opacity|cursor)/);
+    }
   });
 
   it('uses the bare radius and never an opacity modifier on a colour token', () => {

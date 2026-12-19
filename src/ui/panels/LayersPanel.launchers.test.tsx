@@ -202,7 +202,7 @@ describe('LayersPanel workflow launchers', () => {
     const closeTokens = classTokens(closeButton);
     expect(closeTokens).not.toContain('border');
     expect(closeTokens).not.toContain('border-control');
-    expect(closeTokens).toContain('hover:bg-control-fill-hover');
+    expect(closeTokens).toContain('hover:bg-button-fill');
 
     fireEvent.click(closeButton);
     expect(document.querySelector('[data-layer-workflow-fallback]')).toBeNull();

@@ -22,7 +22,7 @@ export interface LayerNamingWorkspaceProps {
 }
 
 const INLINE_CONTROL_BUTTON_CLASS =
-  'focus-ring inline-flex h-8 shrink-0 items-center justify-center rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98] aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+  'btn btn-quiet focus-ring mo-press inline-flex h-8 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 const INPUT = 'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover read-only:opacity-70 aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--warn)] [@media(pointer:coarse)]:min-h-11';
 const NOTE = 'text-[11px] leading-4 text-secondary';
 

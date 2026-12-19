@@ -23,7 +23,7 @@ export function SampleColorActions({ hex, name, context, onReview }: {
     catch (error) { if (lifetime.current === operation) setStatus(clipboardErrorMessage(error, COPY.sampleCopyFailed)); return; }
     if (lifetime.current === operation) setStatus(COPY.copied(copied));
   };
-  const buttonClass = 'focus-ring min-h-7 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary hover:bg-hover [@media(pointer:coarse)]:min-h-11';
+  const buttonClass = 'btn btn-quiet focus-ring mo-press min-h-7 rounded border border-transparent bg-button-fill px-2 py-1 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
   return <div className="mt-2 space-y-1">
     <div className="flex flex-wrap gap-2">
       <button aria-label={COPY.sampleCopyLabel(name, hex)} className={buttonClass} onClick={() => void copy()} type="button">{COPY.copyHex}</button>

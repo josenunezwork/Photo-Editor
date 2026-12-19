@@ -27,7 +27,7 @@ const PRIMARY_ACTION_CLASS =
   `${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100`;
 
 const INLINE_ACTION_CLASS =
-  'focus-ring inline-flex items-center rounded px-2 py-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary';
+  'btn btn-ghost focus-ring mo-press inline-flex items-center rounded px-2 py-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
 export function LayeredExportDialog({ request, onClose }: { request: LayeredExportDialogRequest | null; onClose: () => void }) {
   const actions = useCanvasActions();

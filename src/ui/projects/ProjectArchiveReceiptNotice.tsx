@@ -8,7 +8,7 @@ export function ProjectArchiveReceiptNotice({ receipt, busy, onView }: {
     aria-label={COPY.title} data-project-archive-receipt="true">
     <p className="break-words" role="status">{projectArchiveReceiptSummary(receipt)} {projectArchiveRequestCopy(receipt.requestStatus)}</p>
     <p className="mt-1 break-words text-secondary">{receipt.filename} · {projectArchiveByteCount(receipt.byteCount)}</p>
-    <button className="focus-ring mt-2 min-h-8 rounded border border-border bg-input px-3 hover:bg-hover aria-disabled:opacity-40"
+    <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-8 rounded border border-transparent bg-button-fill px-3 font-medium text-primary hover:bg-button-fill-hover"
       aria-disabled={busy} onClick={event => { if (!busy) onView(event.currentTarget); }} type="button">{COPY.view}</button>
   </section>;
 }

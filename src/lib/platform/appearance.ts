@@ -11,7 +11,14 @@ import { hexToRgba, normalizeHexColor, rgbaToHex, srgbToLinearChannel } from '@/
 export type ThemeMode = 'dark' | 'light' | 'system';
 export type ResolvedThemeMode = 'dark' | 'light';
 
-export const DEFAULT_ACCENT = '#0a84ff';
+/**
+ * The default accent is not a hue: it names the theme's graphite ink in tokens.css, which is near-black on the light
+ * theme and light grey on the dark one, so no single hex can stand for it. Any other stored accent is a `#rrggbb`.
+ */
+export const GRAPHITE_ACCENT = 'graphite';
+export const DEFAULT_ACCENT = GRAPHITE_ACCENT;
+/** The blue default every build before Graphite ink saved with any appearance change; it loads as the new default. */
+const RETIRED_DEFAULT_ACCENT = '#0a84ff';
 
 export interface AccentPreset {
   id: string;
@@ -21,7 +28,7 @@ export interface AccentPreset {
 
 /** Curated accent hues that stay legible against both surface palettes. */
 export const ACCENT_PRESETS: readonly AccentPreset[] = [
-  { id: 'azure', name: 'Azure', value: '#0a84ff' },
+  { id: 'graphite', name: 'Graphite', value: GRAPHITE_ACCENT },
   { id: 'indigo', name: 'Indigo', value: '#6366f1' },
   { id: 'violet', name: 'Violet', value: '#8b5cf6' },
   { id: 'magenta', name: 'Magenta', value: '#d946ef' },
@@ -139,15 +146,41 @@ export function normalizeAppearance(input: unknown): AppearanceState {
 
   const record = input as Record<string, unknown>;
   const theme = isThemeMode(record.theme) ? record.theme : DEFAULT_APPEARANCE.theme;
-  const accent = typeof record.accent === 'string' ? normalizeHexColor(record.accent) ?? DEFAULT_ACCENT : DEFAULT_ACCENT;
+  const accent = typeof record.accent === 'string' ? normalizeAccent(record.accent) ?? DEFAULT_ACCENT : DEFAULT_ACCENT;
 
   return { theme, accent };
+}
+
+/** `graphite` or a `#rrggbb` accent; null for anything else. The retired blue default maps to graphite. */
+export function normalizeAccent(value: string): string | null {
+  if (value.trim().toLowerCase() === GRAPHITE_ACCENT) {
+    return GRAPHITE_ACCENT;
+  }
+
+  const hex = normalizeHexColor(value);
+  return hex === RETIRED_DEFAULT_ACCENT ? GRAPHITE_ACCENT : hex;
 }
 
 export interface AccentVars {
   accent: string;
   accentHover: string;
   accentMuted: string;
+  /** Icons and marks drawn on an `accent` fill: whichever of the two inks reads better on it. */
+  onAccent: string;
+}
+
+/** The graphite ink trio, mirrored from tokens.css (`appearance.contrast.test.ts` holds the two in step). */
+const GRAPHITE_ACCENT_VARS: Readonly<Record<ResolvedThemeMode, AccentVars>> = {
+  dark: { accent: '#d1d1d6', accentHover: '#e5e5ea', accentMuted: '#545458', onAccent: '#1c1c1e' },
+  light: { accent: '#2c2c2e', accentHover: '#48484a', accentMuted: '#dcdce0', onAccent: '#ffffff' },
+};
+
+const ON_ACCENT_INKS = ['#1c1c1e', '#ffffff'] as const;
+
+function onAccentFor(fill: string): string {
+  return contrastRatio(ON_ACCENT_INKS[0], fill) >= contrastRatio(ON_ACCENT_INKS[1], fill)
+    ? ON_ACCENT_INKS[0]
+    : ON_ACCENT_INKS[1];
 }
 
 /**
@@ -169,8 +202,12 @@ export interface AccentVars {
  *   hues). Primary-action labels use the stable `--action` role instead.
  */
 export function accentVarsFor(accent: string, theme: ThemeMode): AccentVars {
-  const base = normalizeHexColor(accent) ?? DEFAULT_ACCENT;
   const resolvedTheme = resolveThemeMode(theme);
+  const base = normalizeAccent(accent) ?? DEFAULT_ACCENT;
+
+  if (base === GRAPHITE_ACCENT) {
+    return { ...GRAPHITE_ACCENT_VARS[resolvedTheme] };
+  }
 
   if (resolvedTheme === 'light') {
     const surface = PANEL_SURFACE.light;
@@ -185,6 +222,7 @@ export function accentVarsFor(accent: string, theme: ThemeMode): AccentVars {
         '#000000',
       ),
       accentMuted: mixHex(clamped, '#ffffff', 0.82),
+      onAccent: onAccentFor(clamped),
     };
   }
 
@@ -197,6 +235,7 @@ export function accentVarsFor(accent: string, theme: ThemeMode): AccentVars {
       '#ffffff',
     ),
     accentMuted: mixHex(base, '#101010', 0.55),
+    onAccent: onAccentFor(base),
   };
 }
 
@@ -248,10 +287,19 @@ export function applyAppearance(state: AppearanceState): void {
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
   themeColorMeta?.setAttribute('content', resolvedTheme === 'light' ? '#e6e6e6' : '#1c1c1e');
 
+  // Graphite leaves the stylesheet's own per-theme ink in charge; an inline copy would pin one theme's ink over both.
+  if (normalized.accent === GRAPHITE_ACCENT) {
+    for (const name of ['--accent', '--accent-hover', '--accent-muted', '--on-accent']) {
+      root.style.removeProperty(name);
+    }
+    return;
+  }
+
   const vars = accentVarsFor(normalized.accent, resolvedTheme);
   root.style.setProperty('--accent', vars.accent);
   root.style.setProperty('--accent-hover', vars.accentHover);
   root.style.setProperty('--accent-muted', vars.accentMuted);
+  root.style.setProperty('--on-accent', vars.onAccent);
 }
 
 /** Re-apply a System theme when the OS preference changes. */

@@ -7,7 +7,7 @@ import { automationJobEarliestStartTime } from '@/ui/automation/jobs/automationJ
 import { JOB_START_EDITOR_COPY } from './jobStartReviewCopy';
 import { jobStartDraft, jobStartDraftProblem, JOB_START_REVIEW_INPUT_LIMIT } from './jobStartReviewModel';
 
-const CONTROL_CLASS = 'focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+const CONTROL_CLASS = 'btn btn-quiet focus-ring mo-press min-h-11 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
 
 export function JobStartReview({ owner, dispatch }: {
   readonly owner: AutomationJobStartReviewOwner;
@@ -69,7 +69,7 @@ export function JobStartReview({ owner, dispatch }: {
         <p aria-atomic="true" aria-live="polite">{draft.notBeforeAt === null ? copy.noDraft : automationJobEarliestStartTime(draft.notBeforeAt)}</p>
       </section>
       <p className="text-primary" id={`${id}-problem`} role="status">{problem}</p>
-      <button className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-[12px] text-white hover:bg-action-hover disabled:opacity-50"
+      <button className="btn btn-solid focus-ring mo-press min-h-11 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover"
         disabled={draft.notBeforeAt === null || draft.problem !== null} type="submit">{copy.save}</button>
     </form>
     <p className="leading-5 text-secondary">{copy.runtime}</p>

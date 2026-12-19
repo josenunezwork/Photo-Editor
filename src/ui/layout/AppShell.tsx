@@ -1659,7 +1659,7 @@ function AutomationRecoveryGuard({
           unsaved work in this browser session.
         </p>
         <button
-          className="focus-ring-danger mt-4 min-h-11 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white hover:bg-danger-action-hover"
+          className="btn btn-solid btn-danger focus-ring-danger mo-press mt-4 min-h-11 rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white hover:bg-danger-action-hover"
           onClick={() => handleConfirmReloadOpenChange(true)}
           ref={reloadButtonRef}
           type="button"
@@ -2284,7 +2284,7 @@ function NarrowPanelDockOpenButton({
       <Tooltip content="Open the Inspector as a temporary drawer" side="left">
         <button
           aria-label="Open Inspector drawer"
-          className="focus-ring inline-flex min-h-11 items-center gap-1.5 rounded border border-border bg-panel px-2.5 text-[11px] font-medium text-secondary shadow-xl shadow-black/25 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1.5 rounded border border-transparent bg-button-fill px-2.5 text-[11px] font-medium text-primary shadow-xl shadow-black/25 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           data-narrow-panel-sheet-trigger="true"
           onClick={onClick}
           ref={buttonRef}

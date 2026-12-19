@@ -40,7 +40,7 @@ export function ProjectDocumentOpenStatus({ status, busy, onRetry, onDismiss }: 
       {phase !== 'unavailable' ? (
         <button
           aria-disabled={retryBlocked}
-          className="focus-ring min-h-7 rounded border border-control bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+          className="btn btn-quiet focus-ring mo-press min-h-7 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
           onClick={() => { if (!retryBlocked) onRetry(); }}
           ref={retryRef}
           type="button"
@@ -50,7 +50,7 @@ export function ProjectDocumentOpenStatus({ status, busy, onRetry, onDismiss }: 
       ) : null}
       {!pending ? (
         <button
-          className="focus-ring min-h-7 rounded border border-control bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+          className="btn btn-quiet focus-ring mo-press min-h-7 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
           onClick={onDismiss}
           type="button"
         >

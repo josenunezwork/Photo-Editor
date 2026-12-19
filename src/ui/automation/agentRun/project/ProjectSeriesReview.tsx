@@ -102,7 +102,7 @@ export function ProjectSeriesReview({ jobId, loadItems, readProject, onDecision 
   return <section aria-label={COPY.heading} className="mt-3 rounded border border-border bg-panel p-3" data-testid="project-series-review">
     <h3 className="text-[13px] font-medium text-primary">{COPY.heading}</h3>
     <p className="mt-1 text-[12px] leading-5 text-secondary">{COPY.introduction}</p>
-    <button className="focus-ring mt-2 min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45" aria-disabled={loading || pending || undefined} onClick={() => { if (!loading && !pending) void refresh(); }} type="button">{COPY.refresh}</button>
+    <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-11 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover" aria-disabled={loading || pending || undefined} onClick={() => { if (!loading && !pending) void refresh(); }} type="button">{COPY.refresh}</button>
     {loading ? <p className="mt-2 text-[12px] text-secondary" role="status">{COPY.loading}</p> : null}
     {current && current.result.corruptCount > 0 ? <p className="mt-2 rounded border border-warn-border bg-warn-surface p-2 text-[12px] text-primary">{COPY.corrupt(current.result.corruptCount)}</p> : null}
     {!loading && current && rows.length === 0 ? <p className="mt-2 text-[12px] text-secondary">{COPY.empty}</p> : null}
@@ -133,8 +133,8 @@ export function ProjectSeriesReview({ jobId, loadItems, readProject, onDecision 
       {selected.item.reviewDecision === 'kept' ? <p className="mt-2 text-[12px] text-secondary">{COPY.keptAlready}</p> : null}
       {!selected.incomplete ? <><p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.restoreBoundary}</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        <button className="focus-ring min-h-11 flex-1 rounded border border-action-border bg-action px-2 text-[12px] text-white hover:bg-action-hover disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45" aria-disabled={pending || loading || undefined} disabled={needsReconciliation || !selected.expectation || !shownComparison?.before || !shownComparison.after || selected.item.reviewDecision === 'kept'} onClick={() => void decide('kept')} type="button">{pending ? COPY.saving : COPY.keep}</button>
-        <button className="focus-ring min-h-11 flex-1 rounded border border-border px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45" aria-disabled={pending || loading || undefined} disabled={needsReconciliation || !selected.expectation || !shownComparison?.before || !shownComparison.after} onClick={() => void decide('put-back')} type="button">{COPY.putBack}</button>
+        <button className="btn btn-solid focus-ring mo-press min-h-11 flex-1 rounded border border-action-border bg-action px-2 text-[12px] font-medium text-on-action hover:bg-action-hover" aria-disabled={pending || loading || undefined} disabled={needsReconciliation || !selected.expectation || !shownComparison?.before || !shownComparison.after || selected.item.reviewDecision === 'kept'} onClick={() => void decide('kept')} type="button">{pending ? COPY.saving : COPY.keep}</button>
+        <button className="btn btn-quiet focus-ring mo-press min-h-11 flex-1 rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary hover:bg-button-fill-hover" aria-disabled={pending || loading || undefined} disabled={needsReconciliation || !selected.expectation || !shownComparison?.before || !shownComparison.after} onClick={() => void decide('put-back')} type="button">{COPY.putBack}</button>
       </div></> : null}
     </div> : null}
     {message ? <p className="mt-2 text-[12px] text-secondary" role="status">{message}</p> : null}

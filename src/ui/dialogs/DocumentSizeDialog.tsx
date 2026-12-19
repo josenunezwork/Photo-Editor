@@ -155,7 +155,7 @@ export function DocumentSizeDialog({
                   <span
                     aria-hidden="true"
                     className={`mb-0.5 flex h-7 w-7 items-center justify-center rounded ${
-                      active ? 'bg-action text-white' : 'bg-control-fill-hover text-secondary'
+                      active ? 'bg-action text-on-action' : 'bg-control-fill-hover text-secondary'
                     }`}
                   >
                     <Icon className="h-4 w-4" strokeWidth={2} />
@@ -169,7 +169,7 @@ export function DocumentSizeDialog({
                   {active ? (
                     <span
                       aria-hidden="true"
-                      className="absolute right-2 top-2 flex h-4 w-4 animate-pop-in items-center justify-center rounded-full bg-action text-white"
+                      className="absolute right-2 top-2 flex h-4 w-4 animate-pop-in items-center justify-center rounded-full bg-action text-on-action"
                     >
                       <Check className="h-2.5 w-2.5" strokeWidth={3} />
                     </span>

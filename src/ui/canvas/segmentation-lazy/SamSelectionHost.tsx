@@ -45,7 +45,7 @@ const FIELD_CLASS =
   `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} w-full rounded bg-control-fill px-2.5 text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40`;
 const NUMERIC_FIELD_CLASS = `${FIELD_CLASS} text-right tabular-nums`;
 const INLINE_ACTION_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
+  `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
 const MODE_ITEMS: readonly { readonly value: Mode; readonly label: string }[] = [
   { value: 'foreground', label: 'Keep' },
   { value: 'background', label: 'Exclude' },
@@ -220,7 +220,7 @@ function SamCandidateCards({
                 {isSelected ? (
                   <span
                     aria-hidden="true"
-                    className="flex h-4 w-4 shrink-0 animate-pop-in items-center justify-center rounded-full bg-action text-white"
+                    className="flex h-4 w-4 shrink-0 animate-pop-in items-center justify-center rounded-full bg-action text-on-action"
                   >
                     <Check className="h-2.5 w-2.5" strokeWidth={3} />
                   </span>

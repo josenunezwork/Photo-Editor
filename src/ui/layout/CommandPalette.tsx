@@ -648,7 +648,7 @@ export function CommandPalette({
                 {previousSearch.group !== null ? <p className="break-words">{COMMAND_PALETTE_CONTINUITY_COPY.previousScope(previousSearch.group)}</p> : null}
               </div>
               <button
-                className="focus-ring min-h-7 rounded bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
+                className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={() => {
                   searchIntentRef.current = true;
                   setResumedSearch(true);
@@ -663,7 +663,7 @@ export function CommandPalette({
                 {COMMAND_PALETTE_CONTINUITY_COPY.resume}
               </button>
               <button
-                className="focus-ring min-h-7 rounded bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
+                className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={() => {
                   inputRef.current?.focus();
                   setPreviousSearch(null);
@@ -810,7 +810,7 @@ export function CommandPalette({
               <Tooltip content="Clear recent commands" side="bottom">
                 <button
                   aria-label="Clear recent commands"
-                  className="focus-ring ml-auto inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+                  className="btn btn-ghost focus-ring mo-press ml-auto inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium text-muted transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                   data-command-palette-clear-recent="true"
                   onClick={clearRecentQuickActions}
                   onKeyDown={(event) => event.stopPropagation()}
@@ -1137,7 +1137,7 @@ export function CommandPalette({
               <span className="flex items-center gap-1.5">
                 <button
                   aria-label={COMMAND_PALETTE_PAGE_COPY.previousAriaLabel}
-                  className="focus-ring rounded px-2 py-1 text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-55"
+                  className="btn btn-ghost focus-ring mo-press rounded px-2 py-1 font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                   disabled={paginationMeta.page === 0}
                   onClick={() => changeResultPage(Math.max(0, resultPage - 1))}
                   type="button"
@@ -1147,7 +1147,7 @@ export function CommandPalette({
                 <span className="numeric text-muted">{COMMAND_PALETTE_PAGE_COPY.pageLabel(paginationMeta.page + 1, paginationMeta.pageCount)}</span>
                 <button
                   aria-label={COMMAND_PALETTE_PAGE_COPY.nextAriaLabel}
-                  className="focus-ring rounded px-2 py-1 text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-55"
+                  className="btn btn-ghost focus-ring mo-press rounded px-2 py-1 font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                   disabled={paginationMeta.page >= paginationMeta.pageCount - 1}
                   onClick={() => changeResultPage(Math.min(paginationMeta.pageCount - 1, resultPage + 1))}
                   type="button"
