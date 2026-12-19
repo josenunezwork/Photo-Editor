@@ -773,7 +773,7 @@ export const PROJECT_METHOD_MARK_REASONS = Object.freeze({
 
 const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'stale-sample': 'This photo changed after you reviewed its preview. Choose the samples again.',
-  'stale-source': 'This photo changed while the look was running.',
+  'stale-source': 'This photo changed after the look was tried on it.',
   'no-subject': 'The product could not be found.',
   'empty-subject': 'The product could not be found.',
   'cropped-at-source-frame': PROJECT_METHOD_SUBJECT_REASONS.cropped,

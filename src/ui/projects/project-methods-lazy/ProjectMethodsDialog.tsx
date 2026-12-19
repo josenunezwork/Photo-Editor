@@ -1276,6 +1276,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     setAuthoredSettings(null);
     setRenaming(null);
     setLookName(next.definition.name);
+    // Proof-step retries rebuild from these settings, so they must carry the new name.
+    const renamedSettings = handBuiltSettingsOf(next);
+    if (renamedSettings) setSettings(renamedSettings);
     if (sampleIds.length >= 3) {
       setManualSamples(sampleIds);
       setPendingCandidate({ kind: 'rename', next, fromSamples: false });
@@ -1317,6 +1320,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     setAuthoredSettings(null);
     setRenaming(null);
     setLookName(next.definition.name);
+    // Proof-step retries rebuild from these settings, so they must carry this version's name and settings.
+    const revertSettings = handBuiltSettingsOf(next);
+    if (revertSettings) setSettings(revertSettings);
     if (sampleIds.length >= 3) {
       setManualSamples(sampleIds);
       setPendingCandidate({ kind: 'revert', next, fromSamples: false });

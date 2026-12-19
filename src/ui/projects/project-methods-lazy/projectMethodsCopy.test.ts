@@ -53,7 +53,7 @@ describe('projectMethodReasonText refusal sentences', () => {
     ['comparable-tone-evidence-unavailable', 'Couldn’t read this photo’s lighting reliably enough to match the look.'],
     ['reference-white-point-unavailable', 'Couldn’t read a usable white balance from the saved lighting reference.'],
     ['reference-tone-cap-exceeded', 'The lighting difference from the reference photo was too large to match safely.'],
-    ['stale-source', 'This photo changed while the look was running.'],
+    ['stale-source', 'This photo changed after the look was tried on it.'],
     ['invalid-margin-marks', 'The saved marks to leave out beside the product couldn’t be read.'],
   ];
 
