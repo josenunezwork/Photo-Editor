@@ -2260,6 +2260,7 @@ describe('File and View task regrouping', () => {
       'New…',
       'Open…',
       'Open Recent…',
+      'Review Recovery Checkpoints…',
       'Open Folder…',
       'Place as Layer…',
       'Replace Contents…',
