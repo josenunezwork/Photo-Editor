@@ -150,3 +150,14 @@ it('delegates people-check with a transferred copy so caller pixels stay intact 
   worker.onmessage!({ data: { id: next.id, ok: false, error: 'people-check-unavailable' } } as MessageEvent);
   await expect(second).rejects.toThrow('people-check-unavailable');
 });
+
+it('stops a people check mid-photo on Cancel: rejects as cancelled and terminates the worker', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { runPeopleCheckWorker } = await import('./subjectCutoutWorkerClient');
+  const abort = new AbortController();
+  const check = runPeopleCheckWorker({ width: 2, height: 2, rgba: new Uint8Array(16) }, abort.signal);
+  const worker = FakeWorker.instances[0]!;
+  abort.abort();
+  await expect(check).rejects.toMatchObject({ name: 'AbortError' });
+  expect(worker.terminate).toHaveBeenCalledOnce();
+});
