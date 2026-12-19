@@ -509,9 +509,10 @@ describe('cells fixed by the place rule', () => {
  * where the rule closes it the run is stopped through the set's own retire, at once.
  */
 describe('a group run in flight when the person moves', () => {
-  it('the hub opens on Start over the run\'s own photo: the set stays, its group card and Stop stay on screen', { timeout: 40_000 }, async () => {
+  it('the hub opens on Start over the run\'s own photo: the set stays, the shell seats Ask, its group card and Stop stay on screen', { timeout: 40_000 }, async () => {
     const { worker, signals } = engineInFlight();
-    besidePPhotoNoScope();
+    // The shell's own seat: before, this passed only because the test drew Ask's column whatever the shell would do.
+    besidePPhotoNoScope({ shellSeat: true });
     await approveGroupRun(signals);
     const stopNow = () => within(groupCard() as HTMLElement).getByRole('button', { name: GROUP_ENGINE_COPY.stop });
     // With the hub closed the review is drawn over the canvas, where it is today.
@@ -531,6 +532,29 @@ describe('a group run in flight when the person moves', () => {
     await userEvent.click(stop);
     await waitFor(() => expect(signals[0]!.aborted).toBe(true));
     expect(worker.propose).toHaveBeenCalledTimes(1);
+  });
+
+  it('on Start the seat taken for a sending run stays once the run stopped; with no run sending the hub seats nothing', { timeout: 40_000 }, async () => {
+    const { signals } = engineInFlight();
+    besidePPhotoNoScope({ shellSeat: true });
+    await approveGroupRun(signals);
+    askApp.showStart();
+    const stop = await waitFor(() => {
+      const button = within(groupCard() as HTMLElement).getByRole('button', { name: GROUP_ENGINE_COPY.stop });
+      expect(hiddenByTheHub(button)).toBe(false);
+      return button;
+    });
+    await userEvent.click(stop);
+    await waitFor(() => expect(groupCard()?.getAttribute('data-group-engine-card')).toBe('stopped'));
+    for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
+    // Ask is left where it is: the stopped card is still on screen.
+    expect(hiddenByTheHub(groupCard()!)).toBe(false);
+    cleanup();
+    resetAskApp();
+    // No run: Ask open in the editor, the hub on Start, and Ask's column stays hidden behind the hub.
+    besidePPhotoNoScope({ shellSeat: true });
+    askApp.showStart();
+    await waitFor(() => expect(document.querySelector('.hidden')).not.toBeNull());
   });
 
   it('back to P\'s page with Ask still in the editor: the page\'s run line Open Ask seats Ask, and the card\'s Stop is on screen (before: Open Ask did nothing and no Stop was in reach)', { timeout: 40_000 }, async () => {

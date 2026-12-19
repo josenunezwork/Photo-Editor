@@ -12,6 +12,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { CreativePartnerWorkspaceHost } from '@/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost';
 import { renderStrict } from './renderStrict';
 
@@ -43,7 +44,8 @@ export const hiddenByTheHub = (element: Element) => element.closest('.invisible,
 
 /**
  * Ask's column. With `shellSeat` it is hidden while the hub is open unless Ask is seated beside the page the hub
- * shows, as `AppShell` (`hubProjectAskActive`) hides it; without it the column is always on screen.
+ * shows or a group run is sending (`useAskSeatForSendingRun`), as `AppShell` (`hubProjectAskActive`) hides it; without
+ * it the column is always on screen.
  */
 function AskSeat({ shellSeat }: { readonly shellSeat: boolean }) {
   useHubAskRetirement();
@@ -52,7 +54,8 @@ function AskSeat({ shellSeat }: { readonly shellSeat: boolean }) {
   const hubAskProjectId = useAgentWorkspaceStore(state => state.hubAskProjectId);
   const hubOpen = useEditorStore(state => state.hubOpen);
   const hubShowsIt = useLibraryStore(state => state.hubSection === 'projects' && state.hubProjectId !== null && state.hubProjectId === hubAskProjectId);
-  const seated = !shellSeat || !hubOpen || hubShowsIt;
+  const seatForSendingRun = useAskSeatForSendingRun();
+  const seated = !shellSeat || !hubOpen || hubShowsIt || seatForSendingRun;
   return open || retained
     ? <div className={seated ? 'contents' : 'hidden'}><CreativePartnerWorkspaceHost active={open} presentation="column" /></div>
     : null;
