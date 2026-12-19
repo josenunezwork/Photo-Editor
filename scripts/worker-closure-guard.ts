@@ -1,0 +1,375 @@
+/**
+ * Build-time guard over every emitted Web Worker's full transitive static-import
+ * closure.
+ *
+ * `computeFirstUseStaticClosures` in `check-bundle-budget.ts` strips `assets/`
+ * chunks when an install precache exists because the page has already warmed
+ * them. A Web Worker runs in a separate JavaScript realm, so it parses and
+ * evaluates every static import from scratch even when the file came from the
+ * HTTP or service-worker cache. Without this guard, sharing a worker through
+ * the page pass can silently pull `AutomationRoot`, `editor-core`, React,
+ * Radix, or icon chunks into worker startup while every transfer-oriented
+ * budget stays green.
+ */
+
+const KB = 1000;
+
+/**
+ * Minimal slice of `BundleReport` needed to measure emitted worker closures.
+ * Defined structurally so this module stays free of circular imports with
+ * `scripts/check-bundle-budget.ts`.
+ */
+export interface WorkerClosureBundleReport {
+  readonly chunkGzipBytes: Readonly<Record<string, number>>;
+  readonly precachedImageDecodeChunkGzipBytes?: Readonly<Record<string, number>>;
+  readonly onDemandChunkGzipBytes: Readonly<Record<string, Readonly<Record<string, number>>>>;
+  readonly nonAgentOnDemandChunkGzipBytes: Readonly<Record<string, Readonly<Record<string, number>>>>;
+  readonly allChunkSources?: Readonly<Record<string, readonly string[] | null>>;
+}
+
+export interface WorkerClosureOptions {
+  /**
+   * True when the artifact ships an install precache (standalone/agentic), so
+   * `assets/` and precached image-decode chunks are already cached before the
+   * worker starts (`unprecachedTransferGzipBytes` excludes them). Even when
+   * true, `evaluatedClosureGzipBytes` always sums every chunk in the worker's
+   * static closure because the worker realm must parse and evaluate all of them.
+   * Defaults to true.
+   */
+  readonly hasInstallPrecache?: boolean;
+}
+
+export interface WorkerEvaluatedClosureMetric {
+  /** Dist-relative path of the worker entry chunk (e.g. `worker-lazy/projectThumbnail.worker-ABCD1234.js`). */
+  readonly path: string;
+  /** Hash-free logical chunk stem (e.g. `worker-lazy/projectThumbnail.worker`). */
+  readonly stem: string;
+  /** Own gzip size of the worker entry chunk. */
+  readonly ownGzipBytes: number;
+  /** Sum of gzip bytes across every chunk in the worker's full static closure, including `assets/`. */
+  readonly evaluatedClosureGzipBytes: number;
+  /** Sum of gzip bytes across non-precached chunks in the worker's static closure. */
+  readonly unprecachedTransferGzipBytes: number;
+  /** Sorted dist-relative paths of every chunk in the worker's static closure. */
+  readonly closureChunkPaths: readonly string[];
+  /** Sorted logical chunk stems of every chunk in the worker's static closure. */
+  readonly closureChunkStems: readonly string[];
+}
+
+export interface WorkerClosureEvaluationOptions {
+  readonly allChunkSources?: Readonly<Record<string, readonly string[] | null>>;
+  readonly ceilingsGzipBytes?: Readonly<Record<string, number>>;
+  readonly defaultCeilingGzipBytes?: number;
+  readonly forbiddenChunkStems?: readonly string[];
+  readonly forbiddenSourcePrefixes?: readonly string[];
+}
+
+/**
+ * Helper chunks under `worker-lazy/` that are imported by workers rather than
+ * spawned as standalone Worker entries.
+ */
+export const EXCLUDED_WORKER_HELPER_CHUNK_STEMS: readonly string[] = Object.freeze([
+  'worker-lazy/codec-worker-pack',
+]);
+
+/**
+ * Page and UI chunk stems that must never appear in any Web Worker's static
+ * import closure. A worker that reaches one of these pulls DOM/React/shell
+ * code into every worker startup.
+ */
+export const FORBIDDEN_WORKER_CLOSURE_CHUNK_STEMS: readonly string[] = Object.freeze([
+  'assets/index',
+  'assets/vendor',
+  'assets/editor-core',
+  'assets/AutomationRoot',
+  'assets/EditorChrome',
+  'assets/radix',
+  'assets/radix-lazy',
+  'assets/icons',
+  'assets/icons-lazy',
+  'assets/clipboardCopy',
+  'assets/ProjectDetail',
+  'assets/ProjectsSection',
+  'agent-lazy/agent-run',
+  'agent-lazy/agent-leaf',
+  'project-methods-lazy/project-methods',
+]);
+
+/**
+ * Source path prefixes forbidden inside any chunk in a Web Worker's static
+ * closure, catching UI/React libraries even if Rollup places them in a renamed
+ * or newly split chunk. Any `.tsx` module under `src/ui/` is also forbidden.
+ */
+export const FORBIDDEN_WORKER_CLOSURE_SOURCE_PREFIXES: readonly string[] = Object.freeze([
+  'node_modules/react/',
+  'node_modules/react-dom/',
+  'node_modules/@radix-ui/',
+  'node_modules/lucide-react/',
+]);
+
+/** Backstop ceiling for any newly added worker not yet given an explicit entry below. */
+export const DEFAULT_WORKER_EVALUATED_CLOSURE_CEILING_GZIP_BYTES = 450 * KB;
+
+/**
+ * Per-worker evaluated static-closure ceilings (gzip bytes across every chunk
+ * in the worker's static closure, including `assets/`). Initialized from the
+ * measured standalone `main` baseline with tight headroom so accidental static
+ * graph bloat fails immediately.
+ */
+export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<string, number>> = Object.freeze({
+  'agent-lazy/askPreparation.worker': 230 * KB,
+  'agent-lazy/pixelPreparation.worker': 340 * KB,
+  'agent-lazy/subjectCutoutFull.worker': 25 * KB,
+  'segmentation-lazy/objectSegmentation.worker': 220 * KB,
+  'segmentation-lazy/promptSegmentation.worker': 220 * KB,
+  'worker-lazy/areaMask.worker': 15 * KB,
+  'worker-lazy/askStarterThumbnailEncode.worker': 15 * KB,
+  'worker-lazy/codec-worker-decode': 55 * KB,
+  'worker-lazy/codec-worker-export': 110 * KB,
+  'worker-lazy/codec-worker-recovery': 60 * KB,
+  'worker-lazy/livewire.worker': 15 * KB,
+  'worker-lazy/maskSelection.worker': 15 * KB,
+  'worker-lazy/multiLayerMerge.worker': 20 * KB,
+  'worker-lazy/projectMethodBatch.worker': 390 * KB,
+  'worker-lazy/projectMethodBrandMarks.worker': 45 * KB,
+  'worker-lazy/projectMethodKeep.worker': 435 * KB,
+  'worker-lazy/projectMethodResultMeasure.worker': 15 * KB,
+  'worker-lazy/projectMethodSampleSubject.worker': 115 * KB,
+  'worker-lazy/projectMethodSampleTrial.worker': 340 * KB,
+  'worker-lazy/projectPhotoPrep.worker': 135 * KB,
+  'worker-lazy/projectThumbnail.worker': 165 * KB,
+  'worker-lazy/refinement.worker': 20 * KB,
+  'worker-lazy/selectionFill.worker': 25 * KB,
+  'worker-lazy/subjectCutout.worker': 220 * KB,
+  'worker-lazy/tileEncode.worker': 15 * KB,
+  'worker-lazy/upscale.worker': 30 * KB,
+  'worker-lazy/wandSelect.worker': 20 * KB,
+  'worker-lazy/wholeLayerFilter.worker': 40 * KB,
+});
+
+function logicalStem(distRelativePath: string): string {
+  const normalized = distRelativePath.replace(/\\/gu, '/').replace(/^\.?\/+/u, '');
+  const slashIndex = normalized.lastIndexOf('/');
+  const directory = slashIndex >= 0 ? normalized.slice(0, slashIndex) : '';
+  const fileName = slashIndex >= 0 ? normalized.slice(slashIndex + 1) : normalized;
+  const stem = fileName.replace(/-[A-Za-z0-9_-]{8}\.js$/u, '').replace(/\.js$/u, '');
+  return directory ? `${directory}/${stem}` : stem;
+}
+
+function parseStaticImportSpecifiersLocal(source: string): string[] {
+  const specifiers: string[] = [];
+  // Matches `import ... from "x"`, `export ... from "x"`, and side-effect `import "x"`.
+  // Does not match dynamic `import("x")`, which has a parenthesis before the quote.
+  for (const match of source.matchAll(/\bfrom\s*["']([^"']+)["']/gu)) specifiers.push(match[1]!);
+  for (const match of source.matchAll(/\bimport\s*["']([^"']+)["']/gu)) specifiers.push(match[1]!);
+  return specifiers;
+}
+
+function resolveEmittedReferenceLocal(directory: string, specifier: string): string {
+  const segments = specifier.startsWith('/') || directory === '' ? [] : directory.split('/');
+  for (const part of specifier.split('/')) {
+    if (part === '.' || part === '') continue;
+    if (part === '..') segments.pop();
+    else segments.push(part);
+  }
+  return segments.join('/');
+}
+
+/**
+ * Identifies emitted Web Worker entry chunks across `dist/`: every `.js` file
+ * under `worker-lazy/` (excluding pure helper packs) plus any `*.worker-*.js`
+ * under non-`assets/` roots (e.g. `agent-lazy/`, `segmentation-lazy/`).
+ * Non-worker URL-holder chunks emitted under `assets/` (such as the tiny
+ * `assets/upscale.worker-*.js` URL constant wrapper) are skipped here;
+ * `evaluateWorkerArtifactRouting` independently guarantees no `new Worker(...)`
+ * points into `assets/`.
+ */
+export function isEmittedWorkerEntryPath(distRelativePath: string): boolean {
+  const normalized = distRelativePath.replace(/\\/gu, '/').replace(/^\.?\/+/u, '');
+  if (!normalized.endsWith('.js')) return false;
+  const stem = logicalStem(normalized);
+  if (EXCLUDED_WORKER_HELPER_CHUNK_STEMS.includes(stem)) return false;
+  if (normalized.startsWith('worker-lazy/')) return true;
+  if (normalized.startsWith('assets/')) return false;
+  return /\.worker(?:-[A-Za-z0-9_-]{8})?\.js$/u.test(normalized);
+}
+
+/**
+ * Walks every emitted Web Worker's complete transitive static `import` /
+ * `export ... from` graph without stripping `assets/` chunks, returning both
+ * full evaluated closure gzip bytes and unprecached transfer gzip bytes.
+ */
+export function computeWorkerEvaluatedClosures(
+  report: WorkerClosureBundleReport,
+  artifacts: Readonly<Record<string, string>>,
+  options: WorkerClosureOptions = {},
+): WorkerEvaluatedClosureMetric[] {
+  const hasInstallPrecache = options.hasInstallPrecache ?? true;
+  const gzipByPath = new Map<string, number>();
+  for (const [name, bytes] of Object.entries(report.chunkGzipBytes)) {
+    gzipByPath.set(`assets/${name}`, bytes);
+  }
+  const precachedImageDecodeChunks = report.precachedImageDecodeChunkGzipBytes ?? {};
+  for (const [path, bytes] of Object.entries(precachedImageDecodeChunks)) {
+    gzipByPath.set(path, bytes);
+  }
+  for (const grouped of [report.onDemandChunkGzipBytes, report.nonAgentOnDemandChunkGzipBytes]) {
+    for (const [root, chunks] of Object.entries(grouped)) {
+      for (const [name, bytes] of Object.entries(chunks)) {
+        gzipByPath.set(`${root}/${name}`, bytes);
+      }
+    }
+  }
+
+  const staticEdges = new Map<string, string[]>();
+  for (const [path, source] of Object.entries(artifacts)) {
+    const directory = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    const edges = new Set<string>();
+    for (const specifier of parseStaticImportSpecifiersLocal(source)) {
+      if (!specifier.startsWith('.') && !specifier.startsWith('/')) continue;
+      const resolved = resolveEmittedReferenceLocal(directory, specifier);
+      if (resolved in artifacts || gzipByPath.has(resolved)) edges.add(resolved);
+    }
+    staticEdges.set(path, [...edges]);
+  }
+
+  const candidatePaths = new Set<string>([...Object.keys(artifacts), ...gzipByPath.keys()]);
+  const workerPaths = [...candidatePaths].filter(isEmittedWorkerEntryPath).sort();
+
+  const metrics: WorkerEvaluatedClosureMetric[] = workerPaths.map((workerPath) => {
+    const seen = new Set<string>();
+    const stack = [workerPath];
+    while (stack.length > 0) {
+      const current = stack.pop();
+      if (current === undefined || seen.has(current)) continue;
+      seen.add(current);
+      for (const next of staticEdges.get(current) ?? []) {
+        if (!seen.has(next)) stack.push(next);
+      }
+    }
+    const closureChunkPaths = [...seen].sort();
+    const closureChunkStems = closureChunkPaths.map(logicalStem);
+    const evaluatedClosureGzipBytes = closureChunkPaths.reduce(
+      (sum, path) => sum + (gzipByPath.get(path) ?? 0),
+      0,
+    );
+    const unprecachedTransferGzipBytes = closureChunkPaths
+      .filter((path) => (hasInstallPrecache
+        ? !path.startsWith('assets/') && !Object.hasOwn(precachedImageDecodeChunks, path)
+        : true))
+      .reduce((sum, path) => sum + (gzipByPath.get(path) ?? 0), 0);
+
+    return {
+      path: workerPath,
+      stem: logicalStem(workerPath),
+      ownGzipBytes: gzipByPath.get(workerPath) ?? 0,
+      evaluatedClosureGzipBytes,
+      unprecachedTransferGzipBytes,
+      closureChunkPaths,
+      closureChunkStems,
+    };
+  });
+
+  return metrics.sort((a, b) =>
+    b.evaluatedClosureGzipBytes !== a.evaluatedClosureGzipBytes
+      ? b.evaluatedClosureGzipBytes - a.evaluatedClosureGzipBytes
+      : a.stem < b.stem ? -1 : a.stem > b.stem ? 1 : 0,
+  );
+}
+
+function normalizeSourcemapSource(source: string): string {
+  return source.replace(/\\/gu, '/').replace(/^(\.\.\/)+/u, '').replace(/^\0/u, '');
+}
+
+function isForbiddenWorkerSource(
+  normalizedSource: string,
+  forbiddenPrefixes: readonly string[],
+): boolean {
+  if (forbiddenPrefixes.some((prefix) => normalizedSource.startsWith(prefix))) return true;
+  return normalizedSource.startsWith('src/ui/') && normalizedSource.endsWith('.tsx');
+}
+
+function formatKb(bytes: number): string {
+  return `${(bytes / KB).toFixed(2)} kB`;
+}
+
+/**
+ * Evaluates every emitted worker's full static closure against:
+ *  1. Forbidden page/UI chunk stems (`FORBIDDEN_WORKER_CLOSURE_CHUNK_STEMS`),
+ *  2. Forbidden UI/React sourcemap sources (`FORBIDDEN_WORKER_CLOSURE_SOURCE_PREFIXES`
+ *     plus any `.tsx` module under `src/ui/`), and
+ *  3. Per-worker `evaluatedClosureGzipBytes` ceilings.
+ */
+export function evaluateWorkerEvaluatedClosures(
+  closures: readonly WorkerEvaluatedClosureMetric[],
+  options: WorkerClosureEvaluationOptions = {},
+): string[] {
+  const forbiddenStemSet = new Set(options.forbiddenChunkStems ?? FORBIDDEN_WORKER_CLOSURE_CHUNK_STEMS);
+  const forbiddenPrefixes = options.forbiddenSourcePrefixes ?? FORBIDDEN_WORKER_CLOSURE_SOURCE_PREFIXES;
+  const ceilings = options.ceilingsGzipBytes ?? WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES;
+  const defaultCeiling = options.defaultCeilingGzipBytes ?? DEFAULT_WORKER_EVALUATED_CLOSURE_CEILING_GZIP_BYTES;
+  const allChunkSources = options.allChunkSources;
+  const errors: string[] = [];
+
+  for (const metric of closures) {
+    const forbiddenStems = metric.closureChunkStems.filter((stem) => forbiddenStemSet.has(stem));
+    if (forbiddenStems.length > 0) {
+      errors.push(
+        `Worker ${metric.stem} (${metric.path}) statically imports forbidden page/UI chunk(s): ${forbiddenStems.join(', ')} (full evaluated closure ${formatKb(metric.evaluatedClosureGzipBytes)} across ${metric.closureChunkPaths.length.toString()} chunk(s)). A Web Worker parses and evaluates every static import from scratch in its own JS realm — cut the static seam to page/UI modules or keep the worker standalone.`,
+      );
+    }
+
+    if (allChunkSources !== undefined) {
+      const forbiddenSourceHits: string[] = [];
+      for (const chunkPath of metric.closureChunkPaths) {
+        const sources = allChunkSources[chunkPath];
+        if (!Array.isArray(sources)) continue;
+        const matched = sources
+          .map(normalizeSourcemapSource)
+          .filter((source) => isForbiddenWorkerSource(source, forbiddenPrefixes));
+        if (matched.length > 0) {
+          const preview = matched.slice(0, 4).join(', ');
+          const extra = matched.length > 4 ? ` (+${(matched.length - 4).toString()} more)` : '';
+          forbiddenSourceHits.push(`${logicalStem(chunkPath)} -> ${preview}${extra}`);
+        }
+      }
+      if (forbiddenSourceHits.length > 0) {
+        errors.push(
+          `Worker ${metric.stem} (${metric.path}) statically reaches React/DOM/UI source module(s): ${forbiddenSourceHits.join('; ')}. Extract pure worker-safe leaves instead of statically importing UI modules into a worker graph.`,
+        );
+      }
+    }
+
+    const ceiling = ceilings[metric.stem] ?? defaultCeiling;
+    if (metric.evaluatedClosureGzipBytes > ceiling) {
+      errors.push(
+        `Worker ${metric.stem} (${metric.path}) evaluated static closure is ${formatKb(metric.evaluatedClosureGzipBytes)} gzip across ${metric.closureChunkPaths.length.toString()} chunk(s), exceeding its ${formatKb(ceiling)} ceiling (chunks: ${metric.closureChunkStems.join(', ')}).`,
+      );
+    }
+  }
+
+  return errors;
+}
+
+/** Concise per-worker table printed in section 4 of the bundle guard report. */
+export function formatWorkerEvaluatedClosuresSummary(
+  closures: readonly WorkerEvaluatedClosureMetric[],
+  ceilings: Readonly<Record<string, number>> = WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES,
+  defaultCeiling: number = DEFAULT_WORKER_EVALUATED_CLOSURE_CEILING_GZIP_BYTES,
+): string[] {
+  if (closures.length === 0) return [];
+  const lines: string[] = [
+    '  Worker static closures (evaluated closure | unprecached transfer | chunks):',
+  ];
+  for (const metric of closures) {
+    const ceiling = ceilings[metric.stem] ?? defaultCeiling;
+    const status = metric.evaluatedClosureGzipBytes > ceiling ? '[FAIL]' : '[OK]  ';
+    const chunkLabel = metric.closureChunkPaths.length === 1
+      ? ' 1 chunk '
+      : `${metric.closureChunkPaths.length.toString().padStart(2)} chunks`;
+    lines.push(
+      `    ${status} eval ${formatKb(metric.evaluatedClosureGzipBytes).padStart(9)} (cap ${formatKb(ceiling).padStart(9)}) | xfer ${formatKb(metric.unprecachedTransferGzipBytes).padStart(9)} | ${chunkLabel} | ${metric.stem}`,
+    );
+  }
+  return lines;
+}
