@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
+import { resetLocalFontSessionForTests } from '@/lib/shell/localFontSession';
 import { centeredCropRect } from '@/tools/cropPresets';
 import { ToolOptionsBar } from './ToolOptionsBar';
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
@@ -368,6 +369,7 @@ afterEach(() => {
   canvasActionsMock.inlineTextStyle = null;
   canvasActionsMock.updateInlineTextStyle = undefined;
   ResizeObserverMock.callbacks.clear();
+  resetLocalFontSessionForTests();
 });
 
 it('labels starting text as a default and changes it without editing the document', () => {
@@ -1686,11 +1688,11 @@ describe('preset and specialist controls', () => {
       italic: false,
     });
 
-    // Opening and choosing from the Font dropdown updates the inline draft (even when choosing
+    // Opening and choosing from the Font browser updates the inline draft (even when choosing
     // the font already stored in toolOptions) without committing or closing the inline edit.
-    const fontTrigger = screen.getByRole('combobox', { name: 'Text font' });
+    const fontTrigger = screen.getByRole('button', { name: 'Font: Serif' });
     await user.click(fontTrigger);
-    await user.click(await screen.findByRole('option', { name: 'Sans (Inter)' }));
+    await user.click(await screen.findByRole('option', { name: /Use Sans \(Inter\)/ }));
 
     expect(liveEditRef.current?.currentText.fontFamily).toBe('Inter, system-ui, sans-serif');
     expect(screen.getByTestId('live-style').textContent).toBe('Inter, system-ui, sans-serif|true|700|false|left');
@@ -1721,6 +1723,48 @@ describe('preset and specialist controls', () => {
     expect(leftSvg).not.toBeNull();
     expect(justifySvg).not.toBeNull();
     expect(justifySvg?.innerHTML).not.toBe(leftSvg?.innerHTML);
+  });
+
+  it('uses FontBrowser in the Text options bar with all built-in fonts and session-cached opt-in local fonts', async () => {
+    const user = userEvent.setup();
+    const queryLocalFonts = vi.fn(async () => [
+      { family: 'Brand Headline', fullName: 'Brand Headline Bold', postscriptName: 'BrandHeadline-Bold', style: 'Bold' },
+    ]);
+    const originalQueryLocalFonts = (window as unknown as { queryLocalFonts?: unknown }).queryLocalFonts;
+    Object.defineProperty(window, 'queryLocalFonts', { configurable: true, value: queryLocalFonts });
+    resetLocalFontSessionForTests();
+
+    try {
+      const first = renderReadyBar('text');
+      expect(queryLocalFonts).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Font: Sans (Inter)' }));
+      // Exposes built-in fonts beyond the legacy 4-entry Select list and does not prompt until clicked.
+      expect(screen.getByRole('option', { name: /Use Verdana/ })).toBeTruthy();
+      expect(queryLocalFonts).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Load local fonts' }));
+      expect(await screen.findByRole('option', { name: /Use Brand Headline/ })).toBeTruthy();
+      expect(queryLocalFonts).toHaveBeenCalledTimes(1);
+
+      // Remounting keeps the loaded local fonts immediately available without re-prompting.
+      first.unmount();
+      renderReadyBar('text');
+      await user.click(screen.getByRole('button', { name: 'Font: Sans (Inter)' }));
+      const brandOption = screen.getByRole('option', { name: /Use Brand Headline/ });
+      expect(screen.queryByRole('button', { name: 'Load local fonts' })).toBeNull();
+      await user.click(brandOption);
+
+      expect(useEditorStore.getState().toolOptions.textFontFamily).toContain('Brand Headline');
+      expect(queryLocalFonts).toHaveBeenCalledTimes(1);
+    } finally {
+      if (originalQueryLocalFonts === undefined) {
+        delete (window as unknown as { queryLocalFonts?: unknown }).queryLocalFonts;
+      } else {
+        Object.defineProperty(window, 'queryLocalFonts', { configurable: true, value: originalQueryLocalFonts });
+      }
+      resetLocalFontSessionForTests();
+    }
   });
 
   it('routes picker targeting and last-sample actions to the intended swatches and palette', async () => {

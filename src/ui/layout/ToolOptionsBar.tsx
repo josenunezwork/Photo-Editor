@@ -23,7 +23,6 @@ import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboard/
 import { decodeBrushTipPngFile, decodeStoredBrushTip, MAX_CUSTOM_BRUSH_TIPS } from '@/lib/shell/brushTipLibrary';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
-import { TEXT_FONT_OPTIONS, textFontLabel } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT, QUICK_MASK_REFUSED_TOOL_IDS, toolTooltipMeta } from '@/lib/shell/toolHints';
 import { finishAskAreaMarking, useAskAreaHint } from './askAreaHint';
@@ -84,6 +83,7 @@ import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions, useInlineTextStyle } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
+import { FontBrowser } from '@/ui/panels/FontBrowser';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { ColorSwatch, ConfirmDialog, DraftNumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
@@ -1714,10 +1714,6 @@ function textToolControls({
     ...(customStyleOptions.length > 0 ? [{ label: 'Custom', options: customStyleOptions }] : []),
   ];
 
-  const fontOptions = TEXT_FONT_OPTIONS.some((option) => option.value === fontFamily)
-    ? TEXT_FONT_OPTIONS
-    : [{ value: fontFamily, label: textFontLabel(fontFamily) }, ...TEXT_FONT_OPTIONS];
-
   return (
     <div className="flex items-center gap-2">
       {group('text-style-preset',
@@ -1747,10 +1743,10 @@ function textToolControls({
         <div className="flex w-[150px] items-center gap-2">
           <span className="text-[11px] text-secondary">Font</span>
           <div className="min-w-0 flex-1">
-            <Select
-              label="Text font"
+            <FontBrowser
+              align="start"
               onChange={onFontFamilyChange}
-              options={fontOptions}
+              triggerClassName="w-full"
               value={fontFamily}
             />
           </div>

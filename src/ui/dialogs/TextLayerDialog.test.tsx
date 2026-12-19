@@ -4,41 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { useState, type ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-type SelectStubProps = {
-  disabled?: boolean;
-  label: string;
-  onChange?: (value: string) => void;
-  options?: ReadonlyArray<{ disabled?: boolean; label: string; value: string }>;
-  value: string;
-};
-
-// The dialog owns the option list and the callback wiring under test. Radix
-// Select's floating portal is covered by the primitive suite, so expose that
-// contract as a native select here, following SavedSelectionDialog's test seam.
-vi.mock('@/ui/primitives', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/ui/primitives')>();
-
-  return {
-    ...original,
-    Select: ({ disabled, label, onChange, options = [], value }: SelectStubProps) => (
-      <select
-        aria-label={label}
-        disabled={disabled}
-        onChange={(event) => onChange?.(event.currentTarget.value)}
-        value={value}
-      >
-        {options.map((option) => (
-          <option disabled={option.disabled} key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    ),
-  };
-});
-
 import { TextLayerDialog } from './TextLayerDialog';
 import { TEXT_LAYER_DIALOG_COPY } from './TextLayerDialog.copy';
+import { resetLocalFontSessionForTests } from '@/lib/shell/localFontSession';
 import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
@@ -141,6 +109,7 @@ function spin(name: string): HTMLInputElement {
 afterEach(() => {
   cleanup();
   useEditorStore.getState().setDocument(null);
+  resetLocalFontSessionForTests();
 });
 
 describe('TextLayerDialog', () => {
@@ -258,7 +227,8 @@ describe('TextLayerDialog', () => {
 
     fireEvent.change(nameInput(), { target: { value: 'Hero' } });
     fireEvent.change(screen.getByRole('textbox', { name: 'Text' }), { target: { value: 'Launch today' } });
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Text font' }), 'Georgia, "Times New Roman", serif');
+    await user.click(screen.getByRole('button', { name: 'Font: Sans (Inter)' }));
+    await user.click(screen.getByRole('option', { name: /^Use Serif\./ }));
     await user.click(screen.getByRole('button', { name: 'Turn bold text on' }));
     await user.click(screen.getByRole('button', { name: 'Turn italic text off' }));
     const leftRadio = screen.getByRole('radio', { name: 'Align text left' });
@@ -557,5 +527,50 @@ describe('TextLayerDialog', () => {
     const submit = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
     expect(submit.closest('form')).toBeNull();
     expect(submit.form).toBeInstanceOf(HTMLFormElement);
+  });
+
+  it('uses FontBrowser with session-shared local fonts without auto-prompting or submitting on search Enter', async () => {
+    const user = userEvent.setup();
+    const queryLocalFonts = vi.fn(async () => [
+      { family: 'Catalog Display', fullName: 'Catalog Display Regular', postscriptName: 'CatalogDisplay-Regular', style: 'Regular' },
+    ]);
+    const originalQueryLocalFonts = (window as unknown as { queryLocalFonts?: unknown }).queryLocalFonts;
+    Object.defineProperty(window, 'queryLocalFonts', { configurable: true, value: queryLocalFonts });
+    resetLocalFontSessionForTests();
+
+    try {
+      const firstProps = createProps();
+      const first = renderDialog(firstProps);
+      expect(queryLocalFonts).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Font: Sans (Inter)' }));
+      expect(queryLocalFonts).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Load local fonts' }));
+      expect(await screen.findByRole('option', { name: /Use Catalog Display/ })).toBeTruthy();
+      expect(queryLocalFonts).toHaveBeenCalledTimes(1);
+
+      // Pressing Enter in search chooses the match without submitting the dialog form.
+      const search = screen.getByRole('searchbox', { name: 'Search font families' });
+      fireEvent.change(search, { target: { value: 'catalog' } });
+      fireEvent.keyDown(search, { key: 'Enter' });
+      expect(firstProps.onFontFamilyChange).toHaveBeenCalledWith(expect.stringContaining('Catalog Display'));
+      expect(firstProps.onSubmit).not.toHaveBeenCalled();
+
+      // Re-opening in a second dialog instance shows the session-cached local fonts immediately.
+      first.unmount();
+      const secondProps = createProps();
+      renderDialog(secondProps);
+      await user.click(screen.getByRole('button', { name: 'Font: Sans (Inter)' }));
+      expect(screen.getByRole('option', { name: /Use Catalog Display/ })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Load local fonts' })).toBeNull();
+      expect(queryLocalFonts).toHaveBeenCalledTimes(1);
+    } finally {
+      if (originalQueryLocalFonts === undefined) {
+        delete (window as unknown as { queryLocalFonts?: unknown }).queryLocalFonts;
+      } else {
+        Object.defineProperty(window, 'queryLocalFonts', { configurable: true, value: originalQueryLocalFonts });
+      }
+      resetLocalFontSessionForTests();
+    }
   });
 });

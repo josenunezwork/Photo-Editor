@@ -1,12 +1,12 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, Italic, Type } from 'lucide-react';
 
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { buildFontCatalog, primaryFontFamily } from '@/lib/shell/fontCatalog';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
 import type { TextContent } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { ColorSwatch, Dialog, DraftNumberInput, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { FontBrowser } from '@/ui/panels/FontBrowser';
+import { ColorSwatch, Dialog, DraftNumberInput, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { TEXT_LAYER_DIALOG_COPY } from './TextLayerDialog.copy';
@@ -170,15 +170,6 @@ export function TextLayerDialog({
   const canCreate = hasName && hasText;
   const boldMeta = textStyleToggleMeta('bold', bold);
   const italicMeta = textStyleToggleMeta('italic', italic);
-  const fontOptions = useMemo(() => {
-    const options = buildFontCatalog([], fontFamily).map(({ label, value }) => ({ label, value }));
-
-    if (fontFamily.trim() && !options.some((option) => option.value === fontFamily)) {
-      options.unshift({ label: primaryFontFamily(fontFamily), value: fontFamily });
-    }
-
-    return options;
-  }, [fontFamily]);
   const missingReason = TEXT_LAYER_DIALOG_COPY.missingReason(hasName, hasText);
   const subtitle = liveDocument
     ? `${liveDocument.name.trim() || 'Untitled'} · ${dimensionText(liveDocument.width, liveDocument.height)}`
@@ -302,11 +293,10 @@ export function TextLayerDialog({
           </label>
           <div className="grid grid-cols-[72px_1fr] items-center gap-2">
             <span className="text-[12px] text-secondary">Font</span>
-            <Select
-              className="!h-8 w-full !px-2.5 !text-[13px]"
-              label="Text font"
+            <FontBrowser
+              align="start"
               onChange={onFontFamilyChange}
-              options={fontOptions}
+              triggerClassName="!h-8 w-full !px-2.5 !text-[13px]"
               value={fontFamily}
             />
           </div>
