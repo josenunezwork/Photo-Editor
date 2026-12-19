@@ -365,7 +365,7 @@
     {
       "file": "src/lib/automation/project/jobs/database.ts",
       "row": "ca51f812e9f4a747a28a67b864b8bee43e0519d248c5af7141c69ac87161118e",
-      "accepted": "ca51f812e9f4a747a28a67b864b8bee43e0519d248c5af7141c69ac87161118e"
+      "accepted": "ad2a43e802f6648d92542da0a8cdcb5dba00c0b4bd41e17b2264c23d340792f1"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
@@ -450,7 +450,7 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodStorage.ts",
       "row": "c8996e0783ff6d6129796f4abb581e622f22415bc51d4b337d679f3e146396f3",
-      "accepted": "c8996e0783ff6d6129796f4abb581e622f22415bc51d4b337d679f3e146396f3"
+      "accepted": "4b9d736fd2971cac559d2a4944d037cdb2442ff21cb0f065852736dbc7a68265"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodTypes.ts",
@@ -470,7 +470,7 @@
     {
       "file": "src/lib/library/projectDocuments.ts",
       "row": "32892aebc255449ff6e970a4efa041b6a3d85604cd4a295fa8d41557afe18990",
-      "accepted": "32892aebc255449ff6e970a4efa041b6a3d85604cd4a295fa8d41557afe18990"
+      "accepted": "aa94147b82c77cd65625cbe7a0dd944c91bb31a48a807a882832b74da711fa61"
     },
     {
       "file": "src/lib/library/projectPhotoHead.ts",

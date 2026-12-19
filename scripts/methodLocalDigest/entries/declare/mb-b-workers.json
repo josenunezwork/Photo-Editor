@@ -1,6 +1,0 @@
-{
-  "lane": "mb-b-workers",
-  "files": ["src/lib/library/projectDocuments.ts"],
-  "kind": "equivalent",
-  "reason": "Extracted read-only loadSnapshotFittedComposite into src/lib/library/projectSnapshotCompositeRead.ts and delegated loadProjectDocumentFittedComposite to it with the same snapshotMutationQueue, snapshotStore, cache, and decodeSnapshotResourceOffThread callback; zero saved-Look pixel, matte, tone, hold, or proof logic changed (verified pixel-for-pixel by projectDocuments.test.ts)."
-}

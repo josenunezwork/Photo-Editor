@@ -1,16 +1,23 @@
 {
-  "base": "986acab301bec8b87e3b08ade854fe24ac937209a1dfa4c1338fd3b291659d0c",
-  "accepted": "d2cc665407eb1eaa52fcd3c0176450d5a8e6978f41be277ff81731deb82d955a",
+  "base": "d2cc665407eb1eaa52fcd3c0176450d5a8e6978f41be277ff81731deb82d955a",
+  "accepted": "1e506778cc8f765de100f02d6d881f122eebbc56b2978f0c2e457ba070674501",
   "declarations": [
     {
-      "lane": "mb-b-proj-b",
+      "lane": "mb-b-deadcode",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts"
+        "src/lib/automation/project/jobs/database.ts",
+        "src/lib/automation/project/jobs/projectMethodStorage.ts"
       ],
       "kind": "equivalent",
-      "reason": "Performance-only batching and caching with identical outputs and holds: projectMethodExecutor reuses a fresh run submission's targetWitness.originalByteDigest when !hadPriorAttempt and file:${lastModified}:${size} matches (byte-identical photoSetDigest); projectMethodKeep.worker caches the initial committed CAS key set per worker lifetime (cleared on error/context loss, fail-closed via saveCasDocument); projectMethodKeepHost chunks priorThumbnails prefetch in slices of 256 for >256 photos."
+      "reason": "Deletes the dead ProjectMethodRunPlan interface and runPlan optional parameter on stageMethodCandidate (zero production callers after ADR 0309 unified worker and in-thread Look runs onto stageNextMethodItem with verifiedWorkerPlan); no saved Look can produce different output, holds, or stored staging rows."
+    },
+    {
+      "lane": "mb-b-workers",
+      "files": [
+        "src/lib/library/projectDocuments.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Extracted read-only loadSnapshotFittedComposite into src/lib/library/projectSnapshotCompositeRead.ts and delegated loadProjectDocumentFittedComposite to it with the same snapshotMutationQueue, snapshotStore, cache, and decodeSnapshotResourceOffThread callback; zero saved-Look pixel, matte, tone, hold, or proof logic changed (verified pixel-for-pixel by projectDocuments.test.ts)."
     }
   ],
   "legacyIdentity": []
