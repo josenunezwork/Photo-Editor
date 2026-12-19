@@ -256,7 +256,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
           <p className="truncate text-[13px] font-semibold leading-5 text-primary">
             {view.projectName}
           </p>
-          <p className="truncate text-[12px] leading-4 tabular-nums text-secondary">
+          <p className="text-[12px] leading-4 tabular-nums text-secondary">
             {summaryParts.join(' · ')}
           </p>
         </div>
@@ -269,7 +269,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
 
       {view.phase === 'running' && view.rows.length > 0 ? (
         <div className="space-y-2" data-snapshot-open-progress="true">
-          <div className="flex items-center justify-between text-[12px] text-secondary">
+          <div className="flex items-center justify-between gap-2 text-[12px] text-secondary">
             <span>{view.stopped ? COPY.stopping : COPY.opening}</span>
             <span className="tabular-nums">
               {openedCount.toString()} / {view.rows.length.toString()}
@@ -298,7 +298,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
       {view.rows.length > 0 ? (
         <ol
           aria-label={COPY.title}
-          className="max-h-[34vh] divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill"
+          className="max-h-[34vh] divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill py-1"
         >
           {view.rows.map((row, index) => {
             const ref = docsById.get(row.target.id);
@@ -319,7 +319,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
                   <p className="truncate text-[13px] font-medium leading-5 text-primary">
                     {row.target.title}
                   </p>
-                  <p className="truncate text-[12px] leading-4 text-secondary">
+                  <p className="text-[12px] leading-4 tabular-nums text-secondary">
                     {dimText ? `${sourceText} · ${dimText}` : sourceText}
                   </p>
                   {row.reason ? (

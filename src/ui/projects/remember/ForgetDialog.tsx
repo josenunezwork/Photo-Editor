@@ -60,7 +60,7 @@ export function ForgetDialog({ choice, drafts, kept, exportedNames, progress, on
       }
     >
       {lines.length ? (
-        <ul className="space-y-1 text-[12px] leading-5 text-secondary">
+        <ul className="space-y-1 text-[12px] leading-5 tabular-nums text-secondary">
           {lines.map(line => <li key={line}>{line}</li>)}
         </ul>
       ) : null}
