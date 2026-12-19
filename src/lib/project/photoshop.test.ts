@@ -5,7 +5,7 @@ import { createAdjustmentNode } from '@/engine/ops/registry';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
 import { createDocumentColorSettings } from '@/lib/image/colorProfile';
-import { textLayerCss } from '@/lib/text/textCss';
+import { textLayerCss, textLayerHtmlCss } from '@/lib/text/textCss';
 import { photoshopExportCopy } from './photoshopCopy';
 import {
   createAdjustmentLayer,
@@ -941,6 +941,27 @@ describe('Photoshop PSD import', () => {
 
       expect(declaration).toBe('  font-family: "x}body{display:none", sans-serif;');
       expect(css.replace(/"[^"]*"/g, '""')).not.toContain('}body');
+    } finally {
+      restoreAgPsdModule();
+    }
+  });
+
+  it('escapes < and / in PSD font names so copied HTML+CSS cannot break out of <style>', async () => {
+    const bytes = sourcePsd();
+    const module = await importPhotoshopWithAgPsd({
+      readPsd: () => hoistedTextLayerPsd({
+        style: { fillColor: { b: 0, g: 0, r: 0 }, font: { name: '</style><script>alert(1)</script>' }, fontSize: 20 },
+        styleRuns: [{ length: 20, style: {} }],
+      }),
+    });
+
+    try {
+      const text = module.parsePhotoshopBuffer(bytes).document.layers[0]?.text;
+
+      expect(text?.fontFamily).toBe('"\\3c \\2f style>\\3c script>alert(1)\\3c \\2f script>", sans-serif');
+      const htmlCss = textLayerHtmlCss(text!, 'Hero');
+      expect(htmlCss.match(/<\/style>/gi)).toHaveLength(1);
+      expect(htmlCss).not.toContain('<script>');
     } finally {
       restoreAgPsdModule();
     }

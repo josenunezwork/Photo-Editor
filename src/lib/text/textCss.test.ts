@@ -225,4 +225,66 @@ describe('textLayerCss', () => {
       text: text.content,
     });
   });
+
+  it('blocks </style> breakout and CSS property injection across CSS, HTML, and HTML+CSS handoff', () => {
+    const hostileLayer: TextContent = {
+      ...text,
+      content: 'Launch Ready',
+      color: 'red; background:url(https://evil.example)',
+      fontFamily: '</style><script>alert(1)</script>',
+      runs: [
+        {
+          start: 0,
+          end: 6,
+          style: {
+            color: '#ff0000; background-image: url(https://evil.example)',
+            fontFamily: 'Inter; background: url(https://evil.example)',
+          },
+        },
+      ],
+    };
+
+    const css = textLayerCss(hostileLayer, '.hero');
+    expect(css).toContain('  color: #ffffff;');
+    expect(css).toContain('  font-family: "\\3c \\2f style>\\3c script>alert(1)\\3c \\2f script>";');
+    expect(css).not.toContain('</style>');
+    expect(css).not.toContain('<script>');
+    expect(css).not.toContain('background:url');
+
+    const htmlCss = textLayerHtmlCss(hostileLayer, 'Hero');
+    expect(htmlCss.match(/<\/style>/gi)).toHaveLength(1);
+    expect(htmlCss).not.toContain('<script>');
+    expect(htmlCss).toContain('  color: #ffffff;');
+
+    const html = textLayerHtml(hostileLayer, 'Hero');
+    expect(html).not.toContain('background-image');
+    expect(html).toContain('font-family: &quot;Inter; background: url(https:\\2f \\2f evil.example)&quot;;');
+    // Unquoted `; background:` outside double-quoted strings must never appear in inline styles.
+    const styleAttr = /style="([^"]+)"/.exec(html)?.[1] ?? '';
+    const decodedStyle = styleAttr.replace(/&quot;/g, '"');
+    expect(decodedStyle.replace(/"(?:\\.|[^"\\])*"/g, '""')).not.toContain('background');
+
+    const svg = textLayerSvg(hostileLayer, 'Hero', 400, 200);
+    expect(svg).toContain('fill="#ffffff"');
+    expect(svg).not.toContain('background:url');
+  });
+
+  it('preserves real-world font stacks and CSS colors byte-identically', () => {
+    const stacks = [
+      '"Helvetica Neue", Arial, sans-serif',
+      '"Times New Roman", serif',
+      'Inter, system-ui, sans-serif',
+      'Georgia, "Times New Roman", serif',
+      '"JetBrains Mono", ui-monospace, monospace',
+    ];
+    const colors = ['#aabbcc', '#fff', 'rgba(12, 34, 56, 0.5)', 'hsl(210, 50%, 40%)', 'rebeccapurple'];
+
+    for (const fontFamily of stacks) {
+      for (const color of colors) {
+        const css = textLayerCss({ ...text, fontFamily, color }, '.card');
+        expect(css).toContain(`  color: ${color};`);
+        expect(css).toContain(`  font-family: ${fontFamily};`);
+      }
+    }
+  });
 });

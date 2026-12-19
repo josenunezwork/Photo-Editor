@@ -41,12 +41,17 @@ describe('font CSS values', () => {
     expect(localFontCssFamily('Studio "Wide" \\ Pro')).toBe('"Studio \\"Wide\\" \\\\ Pro", sans-serif');
     expect(localFontCssFamily('Courier Prime')).toBe('"Courier Prime", monospace');
     expect(localFontCssFamily('  Georgia Pro  ')).toBe('"Georgia Pro", serif');
+    expect(localFontCssFamily('</style><script>alert(1)</script>')).toBe(
+      '"\\3c \\2f style>\\3c script>alert(1)\\3c \\2f script>", sans-serif',
+    );
+    expect(localFontCssFamily('</style><script>alert(1)</script>')).not.toContain('</style>');
   });
 
   it('extracts primary family names from quoted and unquoted CSS stacks', () => {
     expect(primaryFontFamily('Inter, system-ui, sans-serif')).toBe('Inter');
     expect(primaryFontFamily('"A, Display", fantasy')).toBe('A, Display');
     expect(primaryFontFamily('"Studio \\"Wide\\"", sans-serif')).toBe('Studio "Wide"');
+    expect(primaryFontFamily(localFontCssFamily('AC/DC Sans'))).toBe('AC/DC Sans');
     expect(primaryFontFamily('   ')).toBe('Custom font');
   });
 });

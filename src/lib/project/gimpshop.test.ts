@@ -8,6 +8,7 @@ import { createSelectionFromMask } from '@/model/Selection';
 import { createDocumentColorSettings, MAX_EMBEDDED_ICC_PROFILE_BYTES } from '@/lib/image/colorProfile';
 import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/platform/archiveLimits';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
+import { textLayerHtmlCss } from '@/lib/text/textCss';
 import {
   createGimpshopArchive,
   parseAdjustmentScope,
@@ -1442,6 +1443,51 @@ describe('parseTextContent', () => {
       fontWeight: 1,
     });
     expect(parseTextContent({ content: 'Legacy bold', bold: true, fontWeight: 'bold' })?.fontWeight).toBe(700);
+  });
+
+  it('sanitizes hostile fontFamily and color on layer and runs while preserving valid values', () => {
+    const hostile = parseTextContent({
+      content: 'Sale today',
+      fontFamily: '</style><script>alert(1)</script>',
+      color: 'red; background:url(https://evil.example)',
+      runs: [
+        {
+          start: 0,
+          end: 4,
+          style: {
+            fontFamily: 'Inter}body{display:none',
+            color: '#fff; background-image: url(https://evil.example)',
+          },
+        },
+        {
+          start: 5,
+          end: 10,
+          style: {
+            color: 'rgba(10, 20, 30, 0.5)',
+            fontFamily: '"Helvetica Neue", Arial, sans-serif',
+          },
+        },
+      ],
+    });
+
+    expect(hostile?.color).toBe('#ffffff');
+    expect(hostile?.fontFamily).toBe('"\\3c \\2f style>\\3c script>alert(1)\\3c \\2f script>"');
+    expect(hostile?.runs).toEqual([
+      { start: 0, end: 4, style: { fontFamily: '"Inter}body{display:none"' } },
+      { start: 5, end: 10, style: { color: 'rgba(10, 20, 30, 0.5)', fontFamily: '"Helvetica Neue", Arial, sans-serif' } },
+    ]);
+
+    const htmlCss = textLayerHtmlCss(hostile!, 'Promo');
+    expect(htmlCss.match(/<\/style>/gi)).toHaveLength(1);
+    expect(htmlCss).not.toContain('<script>');
+
+    const legitimate = parseTextContent({
+      content: 'Sale today',
+      fontFamily: '"Helvetica Neue", Arial, sans-serif',
+      color: 'rebeccapurple',
+    });
+    expect(legitimate?.fontFamily).toBe('"Helvetica Neue", Arial, sans-serif');
+    expect(legitimate?.color).toBe('rebeccapurple');
   });
 });
 

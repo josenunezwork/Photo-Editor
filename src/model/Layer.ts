@@ -214,6 +214,218 @@ const TEXT_RUN_STYLE_FIELDS = [
 const TEXT_ALIGN_VALUES = new Set<string>(['left', 'center', 'right', 'justify']);
 const TEXT_CAPS_SET = new Set<string>(TEXT_CAPS_VALUES);
 
+const DEFAULT_TEXT_COLOR = '#ffffff';
+const DEFAULT_TEXT_FONT_FAMILY = 'Inter, system-ui, sans-serif';
+const MAX_CSS_COLOR_LENGTH = 128;
+const MAX_CSS_FONT_FAMILY_LENGTH = 1024;
+const CSS_COLOR_FORBIDDEN = /[;{}<>\\/"'\u0000-\u001f\u007f]/;
+const CSS_HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const CSS_RGB_COMMA_COLOR = /^rgba?\(\s*[+-]?(?:\d+\.?\d*|\.\d+)%?\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%?\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%?(?:\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%?)?\s*\)$/i;
+const CSS_RGB_SPACE_COLOR = /^rgba?\(\s*[+-]?(?:\d+\.?\d*|\.\d+)%?\s+[+-]?(?:\d+\.?\d*|\.\d+)%?\s+[+-]?(?:\d+\.?\d*|\.\d+)%?\s*\)$/i;
+const CSS_HSL_COMMA_COLOR = /^hsla?\(\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:deg|grad|rad|turn)?\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%(?:\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%?)?\s*\)$/i;
+const CSS_HSL_SPACE_COLOR = /^hsla?\(\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:deg|grad|rad|turn)?\s+[+-]?(?:\d+\.?\d*|\.\d+)%\s+[+-]?(?:\d+\.?\d*|\.\d+)%\s*\)$/i;
+const CSS_NAMED_COLORS = new Set<string>(
+  (
+    'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown '
+    + 'burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson currentcolor cyan darkblue '
+    + 'darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange '
+    + 'darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise '
+    + 'darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia '
+    + 'gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory '
+    + 'khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow '
+    + 'lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray '
+    + 'lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue '
+    + 'mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred '
+    + 'midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid '
+    + 'palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple '
+    + 'rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver '
+    + 'skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato transparent '
+    + 'turquoise violet wheat white whitesmoke yellow yellowgreen'
+  ).split(' '),
+);
+const SAFE_UNQUOTED_FONT_FAMILY = /^[\p{L}\p{N}_-]+(?: +[\p{L}\p{N}_-]+)*$/u;
+const CSS_SINGLE_QUOTED_UNSAFE = /[\\'"</\u0000-\u001f\u007f]/;
+
+/**
+ * Escapes a font family name for placement inside a CSS double-quoted string.
+ * Escapes `\`, `"`, `<` (`\3c `) and `/` (`\2f `) so neither the CSS string
+ * nor an enclosing HTML `<style>` rawtext element can be closed early.
+ */
+export function escapeCssString(value: string): string {
+  return value
+    .replace(/[\n\r\f]/g, ' ')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/</g, '\\3c ')
+    .replace(/\//g, '\\2f ');
+}
+
+/**
+ * Validates a CSS color string for text layers and handoff CSS. Allows `#hex`,
+ * `rgb(...)`, `rgba(...)`, `hsl(...)`, `hsla(...)`, and standard CSS Color 4
+ * named keywords with zero `;{}<>\/"'` characters; legitimate values round-trip
+ * unchanged.
+ */
+export function sanitizeCssColor(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+
+  const trimmed = value.trim();
+
+  if (trimmed.length === 0 || trimmed.length > MAX_CSS_COLOR_LENGTH || CSS_COLOR_FORBIDDEN.test(trimmed)) {
+    return undefined;
+  }
+
+  if (
+    CSS_HEX_COLOR.test(trimmed)
+    || CSS_RGB_COMMA_COLOR.test(trimmed)
+    || CSS_RGB_SPACE_COLOR.test(trimmed)
+    || CSS_HSL_COMMA_COLOR.test(trimmed)
+    || CSS_HSL_SPACE_COLOR.test(trimmed)
+    || (/^[a-zA-Z]{3,20}$/.test(trimmed) && CSS_NAMED_COLORS.has(trimmed.toLowerCase()))
+  ) {
+    return trimmed;
+  }
+
+  return undefined;
+}
+
+function splitCssFontFamilyList(input: string): string[] {
+  const tokens: string[] = [];
+  let current = '';
+  let quote: '"' | "'" | null = null;
+
+  for (let index = 0; index < input.length; index += 1) {
+    const ch = input[index]!;
+
+    if (quote !== null) {
+      if (ch === '\\' && index + 1 < input.length) {
+        current += ch + input[index + 1]!;
+        index += 1;
+        continue;
+      }
+
+      if (ch === quote) {
+        quote = null;
+      }
+
+      current += ch;
+      continue;
+    }
+
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      current += ch;
+      continue;
+    }
+
+    if (ch === ',') {
+      tokens.push(current);
+      current = '';
+      continue;
+    }
+
+    current += ch;
+  }
+
+  tokens.push(current);
+  return tokens;
+}
+
+function decodeCssQuotedString(token: string): { readonly quote: '"' | "'"; readonly value: string } | null {
+  const quote = token[0];
+
+  if ((quote !== '"' && quote !== "'") || token.length < 2) {
+    return null;
+  }
+
+  let decoded = '';
+
+  for (let index = 1; index < token.length; index += 1) {
+    const ch = token[index]!;
+
+    if (ch === '\\') {
+      if (index + 1 >= token.length) {
+        return null;
+      }
+
+      const hexMatch = /^([0-9a-fA-F]{1,6})([ \t\r\n\f])?/.exec(token.slice(index + 1));
+
+      if (hexMatch) {
+        const codePoint = parseInt(hexMatch[1]!, 16);
+        decoded += codePoint > 0 && codePoint <= 0x10ffff && !(codePoint >= 0xd800 && codePoint <= 0xdfff)
+          ? String.fromCodePoint(codePoint)
+          : '\uFFFD';
+        index += hexMatch[0].length;
+        continue;
+      }
+
+      decoded += token[index + 1]!;
+      index += 1;
+      continue;
+    }
+
+    if (ch === quote) {
+      return index === token.length - 1 ? { quote, value: decoded } : null;
+    }
+
+    decoded += ch;
+  }
+
+  return null;
+}
+
+/**
+ * Sanitizes a CSS `font-family` stack for storage and CSS/HTML handoff.
+ * Valid unquoted identifiers and properly quoted families round-trip
+ * byte-identically; any token carrying CSS syntax characters, `<`, `/`, or
+ * unclosed quotes is safely double-quoted with `\`, `"`, `<` (`\3c `) and
+ * `/` (`\2f `) escaped so it can never inject declarations or close `<style>`.
+ */
+export function sanitizeCssFontFamily(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+
+  const trimmed = value.trim();
+
+  if (trimmed.length === 0 || trimmed.length > MAX_CSS_FONT_FAMILY_LENGTH) {
+    return undefined;
+  }
+
+  const sanitizedTokens: string[] = [];
+
+  for (const rawToken of splitCssFontFamilyList(trimmed)) {
+    const token = rawToken.trim();
+
+    if (!token) {
+      continue;
+    }
+
+    if (SAFE_UNQUOTED_FONT_FAMILY.test(token)) {
+      sanitizedTokens.push(token);
+      continue;
+    }
+
+    const quoted = decodeCssQuotedString(token);
+
+    if (quoted) {
+      if (quoted.quote === "'" && !CSS_SINGLE_QUOTED_UNSAFE.test(quoted.value)) {
+        sanitizedTokens.push(`'${quoted.value}'`);
+      } else {
+        sanitizedTokens.push(`"${escapeCssString(quoted.value)}"`);
+      }
+      continue;
+    }
+
+    sanitizedTokens.push(`"${escapeCssString(token)}"`);
+  }
+
+  return sanitizedTokens.length > 0 ? sanitizedTokens.join(', ') : undefined;
+}
+
 function clampNumeric(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -255,14 +467,19 @@ function sanitizeTextRunStyle(value: unknown): TextRunStyle | undefined {
     -readonly [K in keyof TextRunStyle]: TextRunStyle[K];
   } = {};
 
-  if (typeof value.fontFamily === 'string' && value.fontFamily.trim().length > 0) {
-    style.fontFamily = value.fontFamily;
+  const fontFamily = sanitizeCssFontFamily(value.fontFamily);
+
+  if (fontFamily !== undefined) {
+    style.fontFamily = fontFamily;
   }
   if (typeof value.fontSize === 'number' && Number.isFinite(value.fontSize) && value.fontSize > 0) {
     style.fontSize = value.fontSize;
   }
-  if (typeof value.color === 'string' && value.color.trim().length > 0) {
-    style.color = value.color;
+
+  const color = sanitizeCssColor(value.color);
+
+  if (color !== undefined) {
+    style.color = color;
   }
   if (typeof value.bold === 'boolean') {
     style.bold = value.bold;
@@ -1345,9 +1562,17 @@ export function normalizeLayerTextStyles(layers: readonly Layer[]): Layer[] {
     const paragraphs = normalizeTextParagraphs(layer.text.content, layer.text.paragraphs);
     const defaults = parseTextTypographyDefaults(layer.text);
     const text = layer.text;
+    const color = sanitizeCssColor(text.color) ?? DEFAULT_TEXT_COLOR;
+    const fontFamily = sanitizeCssFontFamily(text.fontFamily) ?? DEFAULT_TEXT_FONT_FAMILY;
     const defaultsUnchanged = TEXT_TYPOGRAPHY_DEFAULT_FIELDS.every((field) => text[field] === defaults[field]);
 
-    if (runs === text.runs && paragraphs === text.paragraphs && defaultsUnchanged) {
+    if (
+      runs === text.runs
+      && paragraphs === text.paragraphs
+      && defaultsUnchanged
+      && color === text.color
+      && fontFamily === text.fontFamily
+    ) {
       return layer;
     }
 
@@ -1361,6 +1586,8 @@ export function normalizeLayerTextStyles(layers: readonly Layer[]): Layer[] {
       ...layer,
       text: {
         ...rest,
+        color,
+        fontFamily,
         ...defaults,
         ...(runs ? { runs } : {}),
         ...(paragraphs ? { paragraphs } : {}),

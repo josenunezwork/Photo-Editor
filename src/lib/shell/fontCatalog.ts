@@ -299,9 +299,12 @@ function inferGenericFallback(family: string): 'monospace' | 'sans-serif' | 'ser
 
 function escapeCssString(value: string): string {
   return value
+    .replace(/[\n\r\f]/g, ' ')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"')
-    .replace(/[\n\r\f]/g, ' ');
+    .replace(/</g, '\\3c ')
+    .replace(/\//g, '\\2f ');
 }
 
 export function localFontCssFamily(family: string): string {
@@ -319,20 +322,29 @@ export function primaryFontFamily(fontFamily: string): string {
   const quote = value[0];
 
   if (quote === '"' || quote === "'") {
-    let escaped = false;
     let parsed = '';
 
     for (let index = 1; index < value.length; index += 1) {
       const character = value[index];
 
-      if (escaped) {
-        parsed += character;
-        escaped = false;
-        continue;
-      }
-
       if (character === '\\') {
-        escaped = true;
+        if (index + 1 >= value.length) {
+          break;
+        }
+
+        const hexMatch = /^([0-9a-fA-F]{1,6})([ \t\r\n\f])?/.exec(value.slice(index + 1));
+
+        if (hexMatch) {
+          const codePoint = parseInt(hexMatch[1]!, 16);
+          if (codePoint > 0 && codePoint <= 0x10ffff && !(codePoint >= 0xd800 && codePoint <= 0xdfff)) {
+            parsed += String.fromCodePoint(codePoint);
+          }
+          index += hexMatch[0].length;
+          continue;
+        }
+
+        parsed += value[index + 1]!;
+        index += 1;
         continue;
       }
 
