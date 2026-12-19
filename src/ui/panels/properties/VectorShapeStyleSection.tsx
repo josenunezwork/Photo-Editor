@@ -402,7 +402,7 @@ function VectorStyleToggle({
         type="button"
       >
         <span>{label}</span>
-        <span className="numeric text-[10px] text-muted">{checked ? COPY.on : COPY.off}</span>
+        <span className="numeric text-[11px] text-muted">{checked ? COPY.on : COPY.off}</span>
       </button>
     </Tooltip>
   );

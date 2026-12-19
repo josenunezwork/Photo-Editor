@@ -183,7 +183,7 @@ function BlendIfBandTrack({
           // Decorative echo of the thumb's own aria-valuetext, so it is hidden from assistive tech.
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-full z-10 mb-0.5 -translate-x-1/2 rounded border border-strong bg-elevated px-1 py-px text-[10px] leading-4 tabular-nums text-primary shadow-sm"
+            className="pointer-events-none absolute bottom-full z-10 mb-0.5 -translate-x-1/2 rounded border border-strong bg-elevated px-1 py-px text-[11px] leading-4 tabular-nums text-primary shadow-sm"
             data-blend-if-bubble={bubbleIndex.toString()}
             style={{ left: `${((stops[bubbleIndex] as number) / 255 * 100).toString()}%` }}
           >

@@ -210,7 +210,7 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
         className={clsx(
           'relative flex h-full w-full touch-none select-none items-center justify-between overflow-hidden rounded-floating border border-border bg-inset px-2 text-[11px]',
           reduced ? '' : 'transition-shadow duration-150 ease-pro',
-          disabled ? 'cursor-default text-muted' : 'cursor-ew-resize hover:shadow-[0_0_10px_var(--accent-surface-strong)] focus-visible:shadow-[0_0_0_2px_var(--accent)] focus-visible:outline-none',
+          disabled ? 'cursor-default text-muted' : 'focus-ring cursor-ew-resize hover:shadow-[0_0_10px_var(--accent-surface-strong)]',
           dragging ? 'shadow-[0_0_0_2px_var(--accent)]' : '',
         )}
         data-dragging={dragging ? '' : undefined}

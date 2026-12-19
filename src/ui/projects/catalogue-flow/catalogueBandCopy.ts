@@ -46,6 +46,7 @@ export const CATALOGUE_BAND_COPY = {
   exportLongEdge: (px: number) => `${px.toString()} px long edge`,
   exportSquare: (px: number) => `${px.toString()} px square`,
   exportSummary: (format: string, size: string, zip: boolean) => `${format}, ${size}${zip ? ', as a ZIP' : ''}`,
+  exportPresetsSummary: (count: number) => `${count.toString()} presets, as a ZIP`,
   /** The export scope name when held or need-a-check photos stay out of a one-click export. */
   exportFinishedScope: 'Finished photos',
   exportNowLabel: (button: string, summary: string) => `${button}: ${summary}`,

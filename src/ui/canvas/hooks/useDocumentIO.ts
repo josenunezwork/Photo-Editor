@@ -3295,10 +3295,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
 
         if (savedTab && exactSaveSource()) {
-          noteRecoverySavepoint(savingTabId, currentDocument, { savedSelections: savingSavedSelections, stillSaved: () => savedWhole });
-          // Only while the tab still shows the saved document: a checkpoint of later edits stays.
-          if (savedWhole && destination === 'on-disk') void clearRecoveryCheckpointAfterCompletedAction<RecoveryCheckpointWitness>(savingTabId,
-            (tabId, witness) => cleanupRecoveryCheckpoint(tabId, witness, tabStillShowsItsSave(tabId)), reportRecoveryCleanupFailure);
+          // A browser download cannot confirm disk delivery, so only confirmed on-disk saves count as a recovery savepoint.
+          if (destination === 'on-disk') {
+            noteRecoverySavepoint(savingTabId, currentDocument, { savedSelections: savingSavedSelections, stillSaved: () => savedWhole });
+            // Only while the tab still shows the saved document: a checkpoint of later edits stays.
+            if (savedWhole) void clearRecoveryCheckpointAfterCompletedAction<RecoveryCheckpointWitness>(savingTabId,
+              (tabId, witness) => cleanupRecoveryCheckpoint(tabId, witness, tabStillShowsItsSave(tabId)), reportRecoveryCleanupFailure);
+          }
           // `downloadBlob` clicks a synthetic anchor and returns; a blocked
           // download, or one the user cancelled in the browser's own Save
           // dialog, is the same code path as a file that landed. "Saved to …"

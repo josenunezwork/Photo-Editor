@@ -64,13 +64,17 @@ describe('recovery checkpoint review', () => {
   });
 
   it('reports attempted, restored and retained checkpoint counts accurately', () => {
+    const deferredRunner = sourceSlice(CANVAS_VIEW, 'deferred recovery cleanup runner', 'const runDeferredRecoveryCleanup = useCallback', 'const autosaveRecovery = useCallback');
     const restore = sourceSlice(CANVAS_VIEW, 'restore callback', 'const restoreSessions = useCallback', 'const recoveryReview = useRecoveryReview');
+    expect(deferredRunner).toContain('void clearRecoveryCheckpointAfterCompletedAction(');
+    expect(deferredRunner).toContain('entry.witness,');
     expect(restore).toContain('await restoreRecoveryBatch(sessions, async (session) => {');
     expect(restore).toContain('const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);');
+    expect(restore).toContain('onPermanentPublication: (publication) => { restoredTabId = publication.tabId; },');
     expect(restore).toContain('if (opened) {');
-    expect(restore).toContain('if (cleanupWitness && !keepCheckpoint) {');
-    expect(restore).toContain('void clearRecoveryCheckpointAfterCompletedAction(');
-    expect(restore).toContain('            cleanupWitness,');
+    expect(restore).toContain('if (cleanupWitness && !keepCheckpoint && restoredTabId) {');
+    expect(restore).toContain('deferredRecoveryCleanupRef.current.enqueue(restoredTabId, {');
+    expect(restore).toContain('witness: cleanupWitness,');
     expect(restore).toContain("return opened ? 'restored' : 'unconfirmed';");
     expect(restore).toContain('recoveryRestoreBatchSummary(result.statuses)');
     expect(restore).toContain('if (controls.canPresent())');

@@ -225,7 +225,7 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
           two-up in ~180px columns and the sheet could not print its own
           sentences. */}
       <div className="cq-inline space-y-4" data-shortcuts-context={context}>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="sticky -top-4 z-10 -mx-4 -mt-4 flex flex-wrap items-center gap-2 bg-elevated px-4 pb-3 pt-4">
           {/* The primitive, not a hand-rolled copy of it: it owns the frame, the
               field that fills the frame, the named clear button and the
               coarse-pointer floor, so no height is passed through `className`. */}
@@ -265,7 +265,7 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
             message={emptyState.body}
           />
         ) : (
-          <div className="cq-grid-pair grid max-h-[min(60vh,calc(100dvh-280px))] items-start gap-x-6 gap-y-5 overflow-y-auto pb-2 pr-1">
+          <div className="cq-grid-pair grid items-start gap-x-6 gap-y-5 pb-2 pr-1">
             <div className={rightSections.length === 0 ? 'col-span-full space-y-5' : 'space-y-5'}>
               {leftSections.map(renderSection)}
             </div>

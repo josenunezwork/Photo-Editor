@@ -28,6 +28,8 @@ export interface ProjectMethodStorageReclaimInput {
   readonly itemsByJob: ReadonlyMap<string, readonly ProjectMethodStorageReclaimItem[]>;
   /** Project id to the `createdAt` of the project that currently holds that id. A recreated project has a new one. */
   readonly liveProjects: ReadonlyMap<string, number>;
+  /** Optional live project id to display name; applied only to jobs matching that live project incarnation. */
+  readonly projectNames?: ReadonlyMap<string, string>;
   readonly now: number;
 }
 
@@ -35,6 +37,10 @@ export interface ProjectMethodStorageReclaimRow {
   readonly reason: ProjectMethodStorageReclaimReason;
   readonly jobId: string;
   readonly projectId: string;
+  /** Live project display name when known; omitted for deleted or recreated projects. */
+  readonly projectName?: string;
+  /** Look display name from the run's stored Look version or recipe snapshot, when known. */
+  readonly lookName?: string;
   readonly ordinals: readonly number[];
   readonly bytes: number;
   readonly consequence: string;
@@ -56,11 +62,31 @@ type Verdict = ProjectMethodStorageReclaimReason | ProjectMethodStorageHeldCause
 interface Entry {
   readonly job: ProjectMethodStorageReclaimJob;
   readonly projectId: string;
+  readonly projectName?: string;
+  readonly lookName?: string;
   readonly item: ProjectMethodStorageReclaimItem;
   readonly bytes: number;
   /** Same project incarnation, photo and source head; null when any of them is unknown. */
   readonly photoKey: string | null;
   verdict: Verdict;
+}
+
+function normalizeLabel(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function readJobLookName(job: ProjectMethodStorageReclaimJob): string | undefined {
+  const versionJson = job.plan.projectMethod?.versionJson;
+  if (typeof versionJson === 'string' && versionJson.length > 0) {
+    try {
+      const parsed = JSON.parse(versionJson) as { definition?: { name?: unknown } } | null;
+      const name = normalizeLabel(parsed?.definition?.name);
+      if (name) return name;
+    } catch { /* Malformed version JSON falls back to the plan's recipe snapshot name. */ }
+  }
+  return normalizeLabel(job.plan.recipeSnapshot?.name);
 }
 
 const isReclaimReason = (verdict: Verdict): verdict is ProjectMethodStorageReclaimReason =>
@@ -92,6 +118,11 @@ export function classifyProjectMethodStorage(input: ProjectMethodStorageReclaimI
     const projectId = job.plan.target.kind === 'project' ? job.plan.target.projectId : null;
     const active = jobIsActive(job);
     const projectLive = !!scope && projectId !== null && input.liveProjects.get(projectId) === scope.projectCreatedAt;
+    const projectName = projectLive
+      ? normalizeLabel(input.projectNames?.get(projectId))
+        ?? (job.plan.target.kind === 'project' ? normalizeLabel(job.plan.target.projectName) : undefined)
+      : undefined;
+    const lookName = readJobLookName(job);
     for (const item of input.itemsByJob.get(job.id) ?? []) {
       const result = item.methodResult;
       if (!result || seenCandidates.has(result.candidateId)) continue;
@@ -108,7 +139,7 @@ export function classifyProjectMethodStorage(input: ProjectMethodStorageReclaimI
       else if (job.status === 'failed' || job.status === 'cancelled') verdict = 'job-ended';
       else if (keep === 'kept') verdict = 'kept';
       entries.push({
-        job, projectId: projectId ?? '', item, bytes: result.storageBytes, verdict,
+        job, projectId: projectId ?? '', projectName, lookName, item, bytes: result.storageBytes, verdict,
         photoKey: scope && projectId !== null && head !== null
           ? JSON.stringify([projectId, scope.projectCreatedAt, item.documentRefId, head]) : null,
       });
@@ -131,7 +162,7 @@ export function classifyProjectMethodStorage(input: ProjectMethodStorageReclaimI
 
   const byReason: Record<ProjectMethodStorageReclaimReason, number> = { 'project-deleted': 0, 'job-ended': 0, kept: 0, superseded: 0 };
   const keepByCause: Record<ProjectMethodStorageHeldCause, number> = { 'active-job': 0, 'keep-in-flight': 0, ready: 0 };
-  const rows = new Map<string, { reason: ProjectMethodStorageReclaimReason; jobId: string; projectId: string; ordinals: number[]; bytes: number }>();
+  const rows = new Map<string, { reason: ProjectMethodStorageReclaimReason; jobId: string; projectId: string; projectName?: string; lookName?: string; ordinals: number[]; bytes: number }>();
   let totalBytes = 0;
   for (const entry of entries) {
     totalBytes += entry.bytes;
@@ -139,7 +170,10 @@ export function classifyProjectMethodStorage(input: ProjectMethodStorageReclaimI
     if (!isReclaimReason(verdict)) { keepByCause[verdict] += entry.bytes; continue; }
     byReason[verdict] += entry.bytes;
     const key = JSON.stringify([verdict, entry.job.id]);
-    const row = rows.get(key) ?? { reason: verdict, jobId: entry.job.id, projectId: entry.projectId, ordinals: [], bytes: 0 };
+    const row = rows.get(key) ?? {
+      reason: verdict, jobId: entry.job.id, projectId: entry.projectId,
+      projectName: entry.projectName, lookName: entry.lookName, ordinals: [], bytes: 0,
+    };
     row.ordinals.push(entry.item.ordinal);
     row.bytes += entry.bytes;
     rows.set(key, row);
@@ -148,7 +182,11 @@ export function classifyProjectMethodStorage(input: ProjectMethodStorageReclaimI
   const reclaimable = [...rows.values()]
     .sort((left, right) => order(left.reason) - order(right.reason) || (left.jobId < right.jobId ? -1 : left.jobId > right.jobId ? 1 : 0))
     .map((row): ProjectMethodStorageReclaimRow => ({
-      ...row, ordinals: [...row.ordinals].sort((left, right) => left - right),
+      reason: row.reason, jobId: row.jobId, projectId: row.projectId,
+      ...(row.projectName ? { projectName: row.projectName } : {}),
+      ...(row.lookName ? { lookName: row.lookName } : {}),
+      ordinals: [...row.ordinals].sort((left, right) => left - right),
+      bytes: row.bytes,
       consequence: PROJECT_METHOD_STORAGE_RECLAIM_CONSEQUENCE[row.reason],
     }));
   const reclaimableBytes = reclaimable.reduce((sum, row) => sum + row.bytes, 0);
@@ -164,7 +202,7 @@ export interface ProjectMethodStorageReclaimDatabase {
 export interface ProjectMethodStorageReclaimPorts {
   readonly database: ProjectMethodStorageReclaimDatabase;
   /** Must throw when the Library cannot be read: an empty list would report every project as deleted. */
-  readonly loadProjects: () => Promise<readonly { readonly id: string; readonly createdAt: number }[]>;
+  readonly loadProjects: () => Promise<readonly { readonly id: string; readonly createdAt: number; readonly name?: string }[]>;
   readonly now: () => number;
 }
 
@@ -195,9 +233,14 @@ export async function projectMethodStorageReclaimReport(ports?: ProjectMethodSto
     unreadableItems += result.corruptCount;
   }
   const liveProjects = new Map<string, number>();
-  for (const project of await loadProjects()) liveProjects.set(project.id, project.createdAt);
+  const projectNames = new Map<string, string>();
+  for (const project of await loadProjects()) {
+    liveProjects.set(project.id, project.createdAt);
+    const name = normalizeLabel(project.name);
+    if (name) projectNames.set(project.id, name);
+  }
   return {
-    ...classifyProjectMethodStorage({ jobs, itemsByJob, liveProjects, now: now() }),
+    ...classifyProjectMethodStorage({ jobs, itemsByJob, liveProjects, projectNames, now: now() }),
     unreadable: { jobs: listed.corruptCount, items: unreadableItems },
   };
 }

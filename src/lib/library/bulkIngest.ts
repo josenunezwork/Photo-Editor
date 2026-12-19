@@ -62,6 +62,7 @@ import {
   type SidewaysRecordFix,
 } from './bulkIngestDuplicates';
 import {
+  assertIngestFileSizeWithinLimit,
   classifyFileName,
   readCaptureForKind,
   readHandleMeta,
@@ -471,6 +472,8 @@ async function ingestOne(
     return unsupportedFileTypeReason(source.file.name);
   }
 
+  assertIngestFileSizeWithinLimit(source.file, kind);
+
   const sourceByteHash = await computeSourceByteHash(source.file);
   let predecodedMeta: HandleMeta | undefined;
   if (existingIndex && sourceByteHash) {
@@ -669,6 +672,7 @@ export interface SavedIngestFileSnapshot {
 export async function saveIngestFileSnapshot(file: File, hashScope?: ProjectSnapshotHashScope): Promise<SavedIngestFileSnapshot> {
   const kind = classifyFileName(file.name);
   if (!kind) throw new Error('unsupported file type');
+  assertIngestFileSizeWithinLimit(file, kind);
   const sourceByteHash = await computeSourceByteHash(file);
   const snap = await readSnapshot(file, kind, undefined, sourceByteHash);
   if (!snap.composite) throw new Error('no composite preview');

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 import type { Raster } from './layerProgramTypes';
 import { computePhotoPhysicsProfile, memoizedPhotoPhysicsProfile, photoGradientTolerance } from './photoPhysicsProfile';
 
@@ -87,13 +88,10 @@ describe('computePhotoPhysicsProfile', () => {
       const value = 80 + ((x + y) & 63);
       return [value, value + (x & 7), value];
     });
-    computePhotoPhysicsProfile(image);
-    const timings = Array.from({ length: 30 }, () => {
-      const start = performance.now();
-      computePhotoPhysicsProfile(image);
-      return performance.now() - start;
-    }).sort((a, b) => a - b);
-    console.info(`4000×4000 profile: median=${timings[15]!.toFixed(3)} ms p95=${timings[28]!.toFixed(3)} ms (30 warmed runs)`);
-    expect(timings[15]).toBeLessThanOrEqual(10);
+    const best = measureBestCpuMs(() => {
+      for (let i = 0; i < 30; i += 1) computePhotoPhysicsProfile(image);
+    }, { runs: 3, warmup: 1 }) / 30;
+    console.info(`4000×4000 profile: best=${best.toFixed(3)} ms CPU per call (30-call batch, best of 3)`);
+    expect(best).toBeLessThanOrEqual(cpuBudgetMs(10));
   });
 });

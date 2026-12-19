@@ -158,6 +158,21 @@ describe('MenuBar multi-file export', () => {
     expect(loadLastExportPreset()?.size).toEqual({ kind: 'long-edge', pixels: 2048 });
   });
 
+  it('remembers the primary target rather than the trailing companion on multi-target export', async () => {
+    const submit = await mountExportSubmit(async (request) => ({ status: 'download-requested', fileName: request.fileName! }));
+    const { handle } = controls(new AbortController().signal);
+    const primary: ExportFileDescriptor = {
+      ...TARGETS[0]!, fileName: 'hero.jpg', format: 'jpeg', background: 'white', quality: 0.9, scale: 1, width: 32, height: 24,
+    };
+    const companion: ExportFileDescriptor = {
+      ...TARGETS[1]!, fileName: 'hero@0.5x.webp', format: 'webp', background: 'transparent', quality: 0.72, scale: 0.5, width: 16, height: 12,
+    };
+    await submit(submission([primary, companion]), handle);
+    expect(loadLastExportPreset()).toMatchObject({
+      format: 'jpeg', quality: 0.9, background: 'white', fileName: 'hero.jpg', size: { kind: 'full' },
+    });
+  });
+
   it('stops at the file boundary and reports the count it wrote', async () => {
     const written: string[] = [];
     const controller = new AbortController();

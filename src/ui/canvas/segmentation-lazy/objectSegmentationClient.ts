@@ -25,10 +25,10 @@ export function connectObjectSegmentation(onFailure: (error: Error) => void): Ob
       for (const fail of failures.values()) fail(new Error(message));
       failures.clear();
     };
-    started.onerror = (event: ErrorEvent) => { reportObjectModelDownload(null); failed(event); };
-    started.onmessageerror = failed;
+    started.onerror = (event: ErrorEvent) => { reportObjectModelDownload(null, 'failed'); failed(event); };
+    started.onmessageerror = (event: MessageEvent) => { reportObjectModelDownload(null, 'failed'); failed(event); };
     started.onmessage = ({ data }: MessageEvent<unknown>) => {
-      if (worker === started && isObjectModelDownloadMessage(data)) reportObjectModelDownload(data.progress);
+      if (worker === started && isObjectModelDownloadMessage(data)) reportObjectModelDownload(data.progress, data.outcome);
     };
     worker = started;
   }

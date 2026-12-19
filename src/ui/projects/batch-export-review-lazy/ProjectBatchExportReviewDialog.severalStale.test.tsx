@@ -4,7 +4,13 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { BATCH_EXPORT_PRESETS_STORAGE_KEY, readBatchExportPresets, writeBatchExportPresets, type BatchExportPreset } from '@/lib/library/batchExportPresets';
+import {
+  BATCH_EXPORT_PRESETS_STORAGE_KEY,
+  BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY,
+  readBatchExportPresets,
+  writeBatchExportPresets,
+  type BatchExportPreset,
+} from '@/lib/library/batchExportPresets';
 import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
   DEFAULT_BATCH_EXPORT_SETTINGS,
@@ -66,6 +72,7 @@ async function deletePreset(user: User, id: string, name: string) {
 
 beforeEach(() => {
   window.localStorage.removeItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
+  window.localStorage.removeItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY);
   writeBatchExportPresets(presets);
   Element.prototype.hasPointerCapture ??= () => false;
   Element.prototype.releasePointerCapture ??= () => undefined;
@@ -77,6 +84,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.localStorage.removeItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
   window.localStorage.removeItem(BATCH_EXPORT_PRESETS_STORAGE_KEY);
+  window.localStorage.removeItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY);
 });
 
 describe('export dialog: several presets follow the preset row', () => {

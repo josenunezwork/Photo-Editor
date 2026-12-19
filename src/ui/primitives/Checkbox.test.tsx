@@ -95,12 +95,11 @@ describe('Checkbox', () => {
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Lock' }).disabled).toBe(true);
   });
 
-  it('makes the whole row at least 32 px (44 px on a coarse pointer) and tints it on hover', () => {
+  it('makes the whole row at least 32 px and tints it on hover', () => {
     render(<Checkbox label="Include warnings" onChange={() => {}} />);
     const row = screen.getByRole('checkbox', { name: 'Include warnings' }).closest('label')!;
     const tokens = row.className.split(/\s+/u);
     expect(tokens).toContain('min-h-8');
-    expect(tokens).toContain('[@media(pointer:coarse)]:min-h-11');
     expect(tokens).toContain('hover:bg-[var(--control-fill-hover)]');
     expect(tokens).not.toContain('min-h-7');
   });

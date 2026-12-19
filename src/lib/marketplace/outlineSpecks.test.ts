@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 import { dropOutlineSpecks } from './outlineSpecks';
 
 function fill(mask: Uint8Array, width: number, x0: number, y0: number, w: number, h: number, value = 255): void {
@@ -79,13 +80,14 @@ describe('dropOutlineSpecks', () => {
     const width = 4000, height = 3000, mask = new Uint8Array(width * height);
     fill(mask, width, 800, 500, 2400, 2000);
     fill(mask, width, 100, 100, 20, 20);
-    const start = performance.now();
-    const result = dropOutlineSpecks(mask, width, height);
-    const ms = performance.now() - start;
-    expect(result.dropped).toBe(1);
-    console.info(`dropOutlineSpecks 4000x3000: ${ms.toFixed(1)} ms`);
-    // Loose bound so a busy machine does not flake; the report quotes the measured figure.
-    expect(ms).toBeLessThan(1000);
+    let result = null as ReturnType<typeof dropOutlineSpecks> | null;
+    const ms = measureBestCpuMs(() => {
+      result = dropOutlineSpecks(mask, width, height);
+    });
+    expect(result!.dropped).toBe(1);
+    console.info(`dropOutlineSpecks 4000x3000: ${ms.toFixed(1)} ms CPU`);
+    // Process CPU time bound so a busy machine does not flake; the report quotes the measured figure.
+    expect(ms).toBeLessThan(cpuBudgetMs(1000));
   });
   describe('size-tiered gap and badge gate', () => {
     const S = 1536;

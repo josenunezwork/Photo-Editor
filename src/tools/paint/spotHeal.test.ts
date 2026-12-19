@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 
 import { applySpotHealPatches, copySpotHealRegion, solveMarkedSpotHeal } from '@/lib/automation/generalImage/markedSpotHeal';
 
@@ -98,14 +99,16 @@ describe('findSpotHealSource', () => {
 
   it('supports the 96px footprint with deterministic bounded work', () => {
     const pixels = image(620, 620, () => [120, 120, 120, 255]);
-    const started = performance.now();
-    const result = findSpotHealSource(pixels, { x: 310, y: 310 }, { radius: 96, maxSearchRadius: 96 });
+    let result = null as ReturnType<typeof findSpotHealSource> | null;
+    const cpuMs = measureBestCpuMs(() => {
+      result = findSpotHealSource(pixels, { x: 310, y: 310 }, { radius: 96, maxSearchRadius: 96 });
+    });
     expect(result).not.toBeNull();
     // The implementation samples at most this many candidate footprints; the
-    // loose duration ceiling catches an accidental exhaustive-ring regression
-    // without treating CI scheduling jitter as a pixel-correctness failure.
+    // CPU budget catches an accidental exhaustive-ring regression without
+    // treating OS scheduling jitter as a pixel-correctness failure.
     expect(SPOT_HEAL_MAX_CANDIDATES).toBe(128);
-    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(cpuMs).toBeLessThan(cpuBudgetMs(1_000));
   });
 
   it('does not inspect every alpha in candidates that cannot win at 48 or 96 px', () => {

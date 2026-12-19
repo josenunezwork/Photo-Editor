@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { rasterizePolygon } from '@/model/Selection';
@@ -16,13 +17,13 @@ import {
   type CanvasInteractionPorts,
 } from './useCanvasInteraction';
 
-function Canvas() {
+function Canvas({ compositor = null }: { readonly compositor?: Compositor | null }) {
   const state = useCanvasInteractionState();
   const editor = useEditorStore();
   const containerRef = useRef<HTMLElement | null>(null);
   const ports: CanvasInteractionPorts = {
     state, containerRef,
-    compositorRef: useRef(null), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
+    compositorRef: useRef(compositor), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
     document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool,
     activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor,
@@ -40,14 +41,17 @@ function Canvas() {
   const handlers = useCanvasInteraction(ports);
   const draft = state.interaction;
   const vertexCount = draft?.type === 'lasso' ? draft.points.length : draft?.type === 'magneticLasso' ? draft.anchors.length : 0;
+  const livePathCount = draft?.type === 'magneticLasso' ? draft.livePath.length : 0;
   return (
     <section
       aria-label="Canvas"
+      data-livepath={livePathCount}
       data-vertices={vertexCount}
       id="canvas-workspace"
       onClick={handlers.onCanvasClick}
       onDoubleClick={handlers.onCanvasDoubleClick}
       onPointerDown={handlers.onPointerDown}
+      onPointerMove={handlers.onPointerMove}
       onPointerUp={handlers.endPointer}
       onPointerCancel={handlers.endPointer}
       ref={containerRef}
@@ -56,9 +60,9 @@ function Canvas() {
   );
 }
 
-function openEditor(tool: 'lasso' | 'magneticLasso' = 'lasso') {
+function openEditor(tool: 'lasso' | 'magneticLasso' = 'lasso', compositor: Compositor | null = null) {
   useEditorStore.getState().setActiveTool(tool);
-  render(<TooltipProvider><Toolbar /><Canvas /></TooltipProvider>);
+  render(<TooltipProvider><Toolbar /><Canvas compositor={compositor} /></TooltipProvider>);
   const canvas = screen.getByRole('region', { name: 'Canvas' });
   screen.getByRole('toolbar', { name: 'Editor tools' }).scrollTo = vi.fn();
   const toolButton = screen.getByRole('button', { name: tool === 'lasso' ? /^Lasso tool/ : /^Magnetic Lasso tool/i });
@@ -74,16 +78,27 @@ function openEditor(tool: 'lasso' | 'magneticLasso' = 'lasso') {
 type Position = readonly [number, number];
 const corners = [[10, 10], [50, 10], [50, 50], [10, 50]] as const;
 
-function pointer(canvas: HTMLElement, type: 'pointerdown' | 'pointerup' | 'pointercancel', [clientX, clientY]: Position) {
+function pointer(
+  canvas: HTMLElement,
+  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+  [clientX, clientY]: Position,
+  modifiers: Pick<MouseEventInit, 'shiftKey' | 'altKey'> = {},
+) {
   fireEvent(canvas, Object.assign(new MouseEvent(type, {
+    ...modifiers,
     bubbles: true, cancelable: true, clientX, clientY, button: 0, buttons: type === 'pointerdown' ? 1 : 0, detail: 0,
   }), { pointerId: 1, pointerType: 'mouse' }));
 }
 
-function click(canvas: HTMLElement, point: Position, detail = 1) {
-  pointer(canvas, 'pointerdown', point);
-  pointer(canvas, 'pointerup', point);
-  fireEvent.click(canvas, { detail, clientX: point[0], clientY: point[1] });
+function click(
+  canvas: HTMLElement,
+  point: Position,
+  detail = 1,
+  modifiers: Pick<MouseEventInit, 'shiftKey' | 'altKey'> = {},
+) {
+  pointer(canvas, 'pointerdown', point, modifiers);
+  pointer(canvas, 'pointerup', point, modifiers);
+  fireEvent.click(canvas, { ...modifiers, detail, clientX: point[0], clientY: point[1] });
 }
 
 function doubleClick(canvas: HTMLElement, first: Position, second = first) {
@@ -195,5 +210,89 @@ describe('anchored lasso completion', () => {
 
     expect(canvas.dataset.vertices).toBe('4');
     expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
+  it('keeps double-click close and live-path preview working after Backspace on Magnetic Lasso', async () => {
+    const frames: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => frames.push(cb));
+    const cafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    try {
+      const data = new Uint8Array(100 * 100 * 4);
+      for (let y = 0; y < 100; y += 1) {
+        for (let x = 0; x < 100; x += 1) {
+          const i = (y * 100 + x) * 4;
+          const v = x < 50 ? 240 : 10;
+          data[i] = v;
+          data[i + 1] = v;
+          data[i + 2] = v;
+          data[i + 3] = 255;
+        }
+      }
+      const pixels = { data, width: 100, height: 100 };
+      const compositor = {
+        readLayerPixelsSrgb: vi.fn(() => pixels),
+        readCompositePixelsSrgb: vi.fn(() => pixels),
+      } as unknown as Compositor;
+
+      const { canvas } = openEditor('magneticLasso', compositor);
+      const before = useEditorStore.getState();
+
+      corners.forEach((point) => click(canvas, point));
+      expect(canvas.dataset.vertices).toBe('4');
+
+      // Move cursor to give Backspace a live pointer target to reconnect to.
+      pointer(canvas, 'pointermove', [20, 45]);
+      frames.splice(0);
+
+      fireEvent.keyDown(document.activeElement!, { key: 'Backspace' });
+      expect(canvas.dataset.vertices).toBe('3');
+
+      // Backspace must re-request the live wire from the new last anchor to the current cursor.
+      await act(async () => {
+        const due = frames.splice(0);
+        for (const cb of due) cb(0);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(Number(canvas.dataset.livepath)).toBeGreaterThan(1);
+
+      // A detail=2 click on the new last anchor closes the trace (click ref tracks the sliced anchors).
+      click(canvas, corners[2], 2);
+      expectOneSelectionAndUndo(canvas, before, 'Magnetic lasso select');
+    } finally {
+      rafSpy.mockRestore();
+      cafSpy.mockRestore();
+    }
+  });
+
+  it('clears prior Shift add-mode when Backspace abandons the single remaining Magnetic Lasso anchor', () => {
+    const { canvas } = openEditor('magneticLasso');
+    const priorSelection = rasterizePolygon(
+      [{ x: 60, y: 60 }, { x: 90, y: 60 }, { x: 90, y: 90 }, { x: 60, y: 90 }],
+      { width: 100, height: 100 },
+    );
+    act(() => useEditorStore.getState().setSelectionDirect(priorSelection));
+
+    // Start a Shift-add trace with one anchor, then immediately back out and start a fresh replace trace.
+    click(canvas, corners[0], 1, { shiftKey: true });
+    expect(canvas.dataset.vertices).toBe('1');
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }));
+      // Immediately start a new trace without Shift in the same turn (no prior Shift mode or old anchor may survive).
+      pointer(canvas, 'pointerdown', [10, 10]);
+      pointer(canvas, 'pointerup', [10, 10]);
+      fireEvent.click(canvas, { detail: 1, clientX: 10, clientY: 10 });
+    });
+    expect(canvas.dataset.vertices).toBe('1');
+
+    click(canvas, [40, 10]);
+    click(canvas, [40, 40]);
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+
+    const finalSelection = useEditorStore.getState().document?.selection;
+    expect(finalSelection?.bounds).toBeTruthy();
+    // Replace mode must replace the right-side prior selection rather than leaking Shift-add mode.
+    expect(finalSelection!.data[75 * 100 + 75]).toBe(0);
+    expect(finalSelection!.data[20 * 100 + 30]).toBe(1);
   });
 });

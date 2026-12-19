@@ -127,3 +127,95 @@ export async function writeExportRecord(input: {
     }
   }
 }
+
+export interface MultiPresetExportRecordPart {
+  readonly tee: ExportTee;
+  readonly result: SettledExportResult | null;
+}
+
+/**
+ * Writes ONE `export-finished` row for a multi-preset export whose `exported` rows include every file written by
+ * every preset (each carrying its preset folder prefix and real collision-renamed filename). Only photos written by
+ * every preset (`deliveredIds`) receive a non-null `contentKey`, so partial runs never mark a photo up to date.
+ */
+export async function writeMultiPresetExportRecord(input: {
+  readonly port: () => Promise<ExportRecordPort>;
+  readonly project: ProjectKeyV1;
+  readonly receiptId: string;
+  readonly destination: Destination;
+  readonly outcome: Outcome;
+  readonly projectPhotoIds: readonly string[];
+  readonly askedIds: readonly string[];
+  readonly mergedResult: SettledExportResult | null;
+  readonly deliveredIds: ReadonlySet<string>;
+  readonly parts: readonly MultiPresetExportRecordPart[];
+  readonly contentKeys: Promise<ReadonlyMap<string, Sha256Hex | null>>;
+}): Promise<void> {
+  try {
+    const { project, receiptId } = input;
+    const [settledParts, keys, port] = await Promise.all([
+      Promise.all(input.parts.map(async part => ({ part, settled: await part.tee.settle() }))),
+      input.contentKeys.catch(() => new Map<string, Sha256Hex | null>()),
+      input.port(),
+    ]);
+    // Photos handed off by every settled preset (or union when unconfirmed with no merged result).
+    let handedOffAll: Set<string>;
+    if (settledParts.length === 0) {
+      handedOffAll = new Set();
+    } else if (input.mergedResult === null) {
+      handedOffAll = new Set(settledParts.flatMap(({ settled }) => settled.handedOff));
+    } else {
+      handedOffAll = new Set(settledParts[0]!.settled.handedOff);
+      for (const { settled } of settledParts.slice(1)) {
+        const next = new Set(settled.handedOff);
+        for (const id of [...handedOffAll]) if (!next.has(id)) handedOffAll.delete(id);
+      }
+    }
+    const account = exportAccount(input.projectPhotoIds, input.askedIds, handedOffAll, input.mergedResult);
+    const writtenPhotos = new Set(account.written);
+    const unhashedPhotos = new Set<string>();
+    const base = { projectId: project.projectId, projectCreatedAt: project.projectCreatedAt, actor: 'person', jobId: null } as const;
+    let tried = 0;
+    for (const { part, settled } of settledParts) {
+      const partAccount = exportAccount(input.projectPhotoIds, input.askedIds, new Set(settled.handedOff), part.result);
+      const partWritten = new Set(partAccount.written);
+      const appendedInPart = new Set<string>();
+      for (const file of settled.files) {
+        if (!partWritten.has(file.photoId)) continue;
+        // At most one row per photo per preset.
+        partWritten.delete(file.photoId);
+        if (tried > 0 && tried % ROWS_PER_SLICE === 0) await yieldToPage();
+        tried += 1;
+        try {
+          const appended = await port.appendEvent({
+            ...base,
+            refId: file.photoId,
+            type: 'exported',
+            receiptId,
+            fileName: await storedExportFileName(file.fileName),
+            fileDigest: file.fileDigest,
+            fileByteLength: file.fileByteLength,
+            contentKey: input.deliveredIds.has(file.photoId) ? (keys.get(file.photoId) ?? null) : null,
+          });
+          if (appended.ok) appendedInPart.add(file.photoId);
+        } catch {
+          // A refused or failed row does not stop the others; counted in `unhashed` below.
+        }
+      }
+      for (const photoId of writtenPhotos) {
+        if (!appendedInPart.has(photoId)) unhashedPhotos.add(photoId);
+      }
+    }
+    await port.appendEvent({
+      ...base, refId: null, type: 'export-finished', receiptId, destination: input.destination, outcome: input.outcome,
+      inProject: account.inProject, asked: account.asked, written: account.written.length, failed: account.failed.length,
+      notReached: account.notReached.length, leftOut: account.leftOut.length, unhashed: unhashedPhotos.size,
+    });
+  } catch {
+    // The record is a by-product of the export; losing it changes nothing the person was told.
+  } finally {
+    for (const listener of [...listeners]) {
+      try { listener(); } catch { /* a reader's failure is the reader's */ }
+    }
+  }
+}

@@ -78,13 +78,37 @@ describe('gate scope', () => {
     expect(selected([])).toEqual(['editor-unit']);
     expect(selected(Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, index) => `src/${index}.ts`))).toEqual(unitIds);
   });
-  it.each(['package.json', 'package-lock.json', 'vitest.config.ts', 'vite.config.ts', 'scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate-unit-shards.test.ts', 'src/test/setup.ts', 'tests/runner/isolated-projects.ts'])(
+  it.each(['package.json', 'package-lock.json', 'vitest.config.ts', 'vite.config.ts', 'scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/typecheck.mjs', 'src/test/setup.ts', 'src/test/typedArrayEquality.ts', 'src/lib/platform/resourceScope.ts', 'tests/runner/isolated-projects.ts'])(
     'fails open for infrastructure %s', path => {
       expect(isInfrastructure(path)).toBe(true);
       expect(selected([path])).toEqual(unitIds);
       expect(isInfrastructure(`docs/${path}`)).toBe(false);
     },
   );
+  it.each([
+    'scripts/gate.test.ts',
+    'scripts/gate-unit-shards.test.ts',
+    'scripts/gate-python-runtime.test.ts',
+    'scripts/gate/typecheck.test.ts',
+    'scripts/gate/testFast.test.ts',
+    'scripts/refresh-pins.test.ts',
+    'src/test/sourceText.test.ts',
+    'src/test/typedArrayEquality.test.ts',
+    'src/test/perspectiveRoomFixture.ts',
+    'src/test/markedSpotHealFixture.ts',
+    'src/test/scenePickOverflowFixture.ts',
+    'tests/runner/example.test.ts',
+  ])('keeps test files and narrow src/test fixtures scoped instead of forcing a full-corpus run (%s)', path => {
+    expect(isInfrastructure(path)).toBe(false);
+    expect(selected([path])).toEqual(['editor-unit']);
+  });
+  it('classifies every transitive import of src/test/setup.ts as infrastructure so global setup changes never skip tests', () => {
+    const setupClosure = [...importedFiles(['src/test/setup.ts'])].filter(file => existsSync(file)).sort();
+    expect(setupClosure.length).toBeGreaterThanOrEqual(2);
+    for (const file of setupClosure) {
+      expect(isInfrastructure(file), file).toBe(true);
+    }
+  });
   it('supports full and explicit group runs and rejects ambiguous or unknown flags', () => {
     expect(selected([], parseOptions(['--full']))).toEqual(unitIds);
     for (const group of TEST_GROUPS) {

@@ -64,6 +64,7 @@ import { isProjectMethodStorageLimitReason } from '@/lib/automation/project/jobs
 import { useProjectMethodAutoResumeNote } from './projectMethodAutoResumeNote';
 import { PROJECT_METHOD_STORAGE_RELEASE_COPY as RELEASE_COPY } from './projectMethodStorageFullCopy';
 import { useProjectMethodStorageRelease } from './projectMethodStorageRelease';
+import { ProjectMethodStorageReportDetails } from './ProjectMethodStorageReportDetails';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { focusProjectMethodResultCard, ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import { decideOnePhoto, useProjectMethodGroupDecisions, type ExportReviewedSelection } from './projectMethodGroupDecisions';
@@ -2044,6 +2045,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const storageHeld = job?.methodHold?.kind === 'storage-full' && (paused || resumeStopped);
   const storageRelease = useProjectMethodStorageRelease(automationJobsDatabase, project.id,
     storageHeld || allChecks.some(row => isProjectMethodStorageLimitReason(row.reason)), job?.updatedAt);
+  const storageReportRefreshKey = `${job?.updatedAt ?? ''}:${storageRelease.message ?? ''}`;
   const autoResumeNote = useProjectMethodAutoResumeNote(automationJobsDatabase, jobId, resumeStopped || Boolean(stopped), job?.updatedAt);
   const resolvedCount = partition.original.length + partition.omit.length;
   // Ready cards resolved through Fix this photo (Use the original) count too, by the export's own ledger checks.
@@ -2602,6 +2604,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           {pendingRunStatus ?? CONTROL_COPY.resume}
         </button> : null}
       </div> : null}
+      {storageHeld ? <ProjectMethodStorageReportDetails className="w-full min-w-0" refreshKey={storageReportRefreshKey} /> : null}
     </div>
     {navigationShown ? <nav aria-label={REVIEW_COPY.navigation} className="flex min-w-0 flex-wrap items-center gap-2" data-project-method-review-navigation="true">
       {navigationIds.length > 0 ? <div className={REVIEW_SEGMENTS}>
@@ -2736,6 +2739,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         rows={allChecks}
         scanMarginMarks={scanReviewMarginMarks}
         storageRelease={storageRelease.offer}
+        storageReportRefreshKey={storageReportRefreshKey}
         terminal={terminal}
         turningOffCapabilityId={turningOffCapabilityId}
       />

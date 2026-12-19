@@ -1,6 +1,6 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { SALIENT_OBJECT_MODEL, preprocessForSalientObject, salientObjectProbability, type SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
-import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
+import type { ObjectModelDownload, ObjectModelDownloadOutcome } from '@/lib/segmentation/objectModelDownload';
 import { compileForCpu, loadWasmOnce } from './createLiteRtWorker';
 import { browserUrl, type LiteRtModule } from './localSegmentationRuntime';
 
@@ -39,6 +39,11 @@ export interface ObjectSegmentationRuntimeOptions {
   readonly loadModelBytes?: (signal?: AbortSignal) => Promise<Uint8Array>;
   /** First-use download progress; never called when the model is already cached. `null` ends the download. */
   readonly onDownloadProgress?: (progress: ObjectModelDownload | null) => void;
+  /**
+   * Called once per load: `ready` for an intact cached copy or a download that was verified and written to the cache,
+   * `failed` for a download that threw (including before its first byte). It never starts or retries a download.
+   */
+  readonly onDownloadEnd?: (outcome: ObjectModelDownloadOutcome) => void;
 }
 
 async function intact(bytes: Uint8Array): Promise<boolean> {
@@ -99,22 +104,27 @@ async function cachedModelBytes(cache: Cache | null): Promise<Uint8Array | null>
  * cached, and a cached copy that fails it is deleted. `onProgress` hears about the download only (a cached model
  * reports nothing) and always ends with `null`, whether the download succeeded or not.
  */
-export async function loadSalientObjectModelBytes(options: { readonly fetch?: typeof fetch; readonly caches?: Pick<CacheStorage, 'open'> | null; readonly signal?: AbortSignal; readonly onProgress?: (progress: ObjectModelDownload | null) => void } = {}): Promise<Uint8Array> {
+export async function loadSalientObjectModelBytes(options: { readonly fetch?: typeof fetch; readonly caches?: Pick<CacheStorage, 'open'> | null; readonly signal?: AbortSignal; readonly onProgress?: (progress: ObjectModelDownload | null) => void; readonly onEnd?: (outcome: ObjectModelDownloadOutcome) => void } = {}): Promise<Uint8Array> {
   const cache = await openModelCache(options.caches);
   const cached = await cachedModelBytes(cache);
-  if (cached) return cached;
+  if (cached) { options.onEnd?.('ready'); return cached; }
   options.signal?.throwIfAborted();
-  const { onProgress } = options;
-  let bytes: Uint8Array<ArrayBuffer>;
+  const { onProgress, onEnd } = options;
+  let outcome: ObjectModelDownloadOutcome = 'failed';
   try {
     const response = await (options.fetch ?? fetch)(SALIENT_OBJECT_MODEL.url, { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', mode: 'cors', ...(options.signal ? { signal: options.signal } : {}) });
     if (!response.ok) throw new Error(`The local object segmentation model could not be downloaded (${response.status}).`);
-    bytes = await readModelBody(response, onProgress);
-  } finally { onProgress?.(null); }
-  if (!await intact(bytes)) throw new LocalObjectModelCorruptError();
-  // A full quota only costs the next run another download; the verified bytes are still used now.
-  if (cache) await cache.put(SALIENT_OBJECT_MODEL.url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => undefined);
-  return bytes;
+    const bytes = await readModelBody(response, onProgress);
+    if (!await intact(bytes)) throw new LocalObjectModelCorruptError();
+    // A full quota only costs the next run another download; the verified bytes are still used now.
+    if (cache) await cache.put(SALIENT_OBJECT_MODEL.url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => undefined);
+    outcome = 'ready';
+    return bytes;
+  } finally {
+    // Clearing progress only after integrity verification and cache write prevents readers from checking Cache Storage too early.
+    onProgress?.(null);
+    onEnd?.(outcome);
+  }
 }
 
 /** The `@litertjs/core` version the editor ships; part of the parity record's key (a test pins it to package.json). */
@@ -230,7 +240,8 @@ export class ObjectSegmentationRuntime {
     const cachedOnly = mode === 'cached';
     const loadBytesWith = (signal_?: AbortSignal) => this.options.loadModelBytes ? this.options.loadModelBytes(signal_) : loadSalientObjectModelBytes({
       ...(this.options.fetch ? { fetch: this.options.fetch } : {}), ...(this.options.caches !== undefined ? { caches: this.options.caches } : {}),
-      ...(signal_ ? { signal: signal_ } : {}), ...(this.options.onDownloadProgress ? { onProgress: this.options.onDownloadProgress } : {}) });
+      ...(signal_ ? { signal: signal_ } : {}), ...(this.options.onDownloadProgress ? { onProgress: this.options.onDownloadProgress } : {}),
+      ...(this.options.onDownloadEnd ? { onEnd: this.options.onDownloadEnd } : {}) });
     const loadBytes = () => loadBytesWith(signal);
     // An early load starts the download alongside the runtime's own module and WASM load instead of after it.
     const earlyBytes = mode === 'early' ? loadBytes() : null;

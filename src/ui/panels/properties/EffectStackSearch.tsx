@@ -44,9 +44,9 @@ export function EffectStackSearch({ activeAnnouncement, inputRef, matching, onCh
           ><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
         </Tooltip>
       </label>
-      <p className={filtering ? 'text-[10px] leading-4 text-secondary' : 'sr-only'} id="inspector-effect-stack-results">{effectStackCountText(matching, total)}</p>
+      <p className={filtering ? 'text-[11px] leading-4 text-secondary' : 'sr-only'} id="inspector-effect-stack-results">{effectStackCountText(matching, total)}</p>
       <p aria-live="polite" className="sr-only" role="status">{activeAnnouncement}</p>
-      <p className="text-[10px] leading-4 text-muted">{EFFECT_WORKSPACE_COPY.orderHelp}</p>
+      <p className="text-[11px] leading-4 text-muted">{EFFECT_WORKSPACE_COPY.orderHelp}</p>
     </div>
   );
 }

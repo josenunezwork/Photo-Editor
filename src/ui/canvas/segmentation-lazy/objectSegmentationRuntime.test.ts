@@ -82,6 +82,46 @@ describe('the browser model download', () => {
     await expect(loadSalientObjectModelBytes({ caches: null, fetch: fetch as unknown as typeof globalThis.fetch })).rejects.toBeInstanceOf(LocalObjectModelCorruptError);
     expect(fetch).toHaveBeenCalledOnce();
   });
+
+  it('keeps progress open until integrity verification and cache.put resolve, then signals ready', async () => {
+    digest.forceIntact = true;
+    try {
+      const { caches, cache, stored } = fakeCaches();
+      let releasePut = null as (() => void) | null;
+      const putStarted = new Promise<void>(resolve => {
+        cache.put.mockImplementationOnce(async (url: string, response: Response) => {
+          resolve();
+          await new Promise<void>(done => { releasePut = done; });
+          stored.set(url, response);
+        });
+      });
+      const fetch = vi.fn(async () => new Response(new Uint8Array(SALIENT_OBJECT_MODEL.byteLength)));
+      const events: string[] = [];
+      const onProgress = vi.fn((progress: { loaded: number; total: number } | null) => {
+        if (progress === null) events.push(`progress:null:cached=${String(stored.has(SALIENT_OBJECT_MODEL.url))}`);
+      });
+      const onEnd = vi.fn((outcome: string) => { events.push(`end:${outcome}`); });
+
+      const loading = loadSalientObjectModelBytes({ caches, fetch: fetch as unknown as typeof globalThis.fetch, onProgress, onEnd });
+      await putStarted;
+      expect(onProgress).not.toHaveBeenCalledWith(null);
+      expect(onEnd).not.toHaveBeenCalled();
+
+      releasePut!();
+      await loading;
+      expect(events).toEqual(['progress:null:cached=true', 'end:ready']);
+    } finally { digest.forceIntact = false; }
+  });
+
+  it('reports a failed settlement immediately on an HTTP 500 before any body chunk arrives', async () => {
+    const fetch = vi.fn(async () => new Response('server error', { status: 500 }));
+    const onProgress = vi.fn();
+    const onEnd = vi.fn();
+    await expect(loadSalientObjectModelBytes({ caches: null, fetch: fetch as unknown as typeof globalThis.fetch, onProgress, onEnd }))
+      .rejects.toThrow('(500)');
+    expect(onProgress.mock.calls).toEqual([[null]]);
+    expect(onEnd.mock.calls).toEqual([['failed']]);
+  });
 });
 
 describe('the browser object model runtime', () => {

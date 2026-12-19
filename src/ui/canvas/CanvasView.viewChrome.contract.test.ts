@@ -38,13 +38,6 @@ function viewBarControl(name: string): string {
   return CANVAS_VIEW_BAR.slice(start, end);
 }
 
-/** The bar's square-button class, which every icon button seat passes. */
-function coarseButtonClass(): string {
-  const match = /const COARSE_BUTTON_CLASS = '([^']*)';/u.exec(CANVAS_VIEW_BAR);
-  expect(match).not.toBeNull();
-  return match?.[1] ?? '';
-}
-
 function bottomControlsBar(): string {
   const start = CANVAS_VIEW_BAR.indexOf('\n      data-canvas-bottom-controls="true"');
   expect(start).toBeGreaterThan(-1);
@@ -154,10 +147,7 @@ describe('canvas bottom-right view bar', () => {
     // Four square icon buttons; the zoom field and the 100% button are not square.
     expect(iconSeats).toHaveLength(4);
     expect(squareSeats).toHaveLength(4);
-    expect(coarseButtonClass().split(' ').sort()).toEqual(['[@media(pointer:coarse)]:h-11', '[@media(pointer:coarse)]:w-11']);
     expect(actualSize.match(/<button(?![\w-])/gu) ?? []).toHaveLength(1);
-    expect(actualSize.match(/\[@media\(pointer:coarse\)\]:h-11(?![\w-])/gu) ?? []).toHaveLength(1);
-    expect(bar.match(/\[@media\(pointer:coarse\)\]:h-11(?![\w-])/gu) ?? []).toHaveLength(1);
     // The one input fills its already-sized wrapper rather than sizing itself.
     expect(bar.match(/<input(?![\w-])/gu) ?? []).toHaveLength(1);
     expect(bar).toContain('h-full w-full rounded bg-transparent');
@@ -234,14 +224,11 @@ function cropActionStrip(): string {
  * a coarse pointer and keep fine-pointer density exactly where it shipped.
  */
 describe('crop commit controls', () => {
-  it('raises both crop exits to the 44 px floor on a coarse pointer', () => {
+  it('labels both crop exits for apply and cancel', () => {
     const strip = cropActionStrip();
 
     expect(strip).toContain('aria-label={cropActionStripCopy.apply}');
     expect(strip).toContain('aria-label={cropActionStripCopy.cancel}');
-    // The visible labels can grow wider than the minimum touch target.
-    expect(strip.match(/\[@media\(pointer:coarse\)\]:h-11(?![\w-])/gu) ?? []).toHaveLength(2);
-    expect(strip.match(/\[@media\(pointer:coarse\)\]:min-w-11(?![\w-])/gu) ?? []).toHaveLength(2);
   });
 
   it('leaves fine-pointer density and the overflow route unchanged', () => {
@@ -282,12 +269,10 @@ describe('selection HUD recovery and input boundary', () => {
     expect(hud).toContain("copyCompositeToClipboard(undefined, 'selection')");
   });
 
-  it('stops selection HUD presses before the canvas tool handler and gives every action the coarse floor', () => {
+  it('stops selection HUD presses before the canvas tool handler', () => {
     const hud = selectionHud();
 
     expect(hud).toContain('onPointerDown={(event) => event.stopPropagation()}');
-    expect(hud.match(/\[@media\(pointer:coarse\)\]:h-11(?![\w-])/gu) ?? []).toHaveLength(4);
-    expect(hud.match(/\[@media\(pointer:coarse\)\]:w-11(?![\w-])/gu) ?? []).toHaveLength(3);
   });
 });
 

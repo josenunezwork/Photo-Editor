@@ -77,15 +77,12 @@ function spacingRem(classToken: string): number {
 
 const VIEW_BAR_SEAT = rem(VIEW_BAR_BOTTOM_INSET_STYLE.bottom);
 const BELL_SEAT = {
-  coarse: rem(token(NOTIFICATION_TRIGGER_INSET_CLASS, '[@media(pointer:coarse)]:bottom-[')),
   fine: rem(token(NOTIFICATION_TRIGGER_INSET_CLASS, 'bottom-[')),
 };
 const LAUNCHER_SEAT = {
-  coarse: rem(AUTOMATION_JOBS_LAUNCHER_SEAT.coarse),
   fine: rem(AUTOMATION_JOBS_LAUNCHER_SEAT.fine),
 };
 const HUD_INSET = {
-  coarse: rem(token(SELECTION_HUD_BOTTOM_INSET_CLASS, '[@media(pointer:coarse)]:bottom-[')),
   fine: rem(token(SELECTION_HUD_BOTTOM_INSET_CLASS, 'bottom-[')),
 };
 const STRIP_SEAT = {
@@ -93,7 +90,6 @@ const STRIP_SEAT = {
   wide: spacingRem(token(CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, 'sm:bottom-')),
 };
 const WIDE_BELL_SEAT = {
-  coarse: rem(token(NOTIFICATION_TRIGGER_INSET_CLASS, 'sm:[@media(pointer:coarse)]:bottom-[')),
   fine: rem(token(NOTIFICATION_TRIGGER_INSET_CLASS, 'sm:bottom-[')),
 };
 /** The rem terms of a `right-[calc(…)]` token, in order. */
@@ -114,29 +110,15 @@ describe('canvas bottom-right corner seats', () => {
     expect(BELL_SEAT.fine).toBeGreaterThan(VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.fine);
   });
 
-  it('stacks the four seats strictly upward on a coarse pointer, where every control is taller', () => {
-    const stack = [VIEW_BAR_SEAT, BELL_SEAT.coarse, LAUNCHER_SEAT.coarse, STRIP_SEAT.phone];
-
-    expect(stack).toEqual([0.75, 4.5, 8.25, 11.5]);
-    for (let index = 1; index < stack.length; index += 1) {
-      expect(stack[index]!, 'coarse seat ' + (index + 1).toString() + ' must sit above coarse seat ' + index.toString()).toBeGreaterThan(stack[index - 1]!);
-    }
-    expect(BELL_SEAT.coarse).toBeGreaterThan(VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.coarse);
-    // The coarse tiers exist because the bar and the bell take the 44px floor.
-    expect(VIEW_BAR_HEIGHT_REM.coarse).toBeGreaterThan(VIEW_BAR_HEIGHT_REM.fine);
-  });
-
   it('E2-1: puts the view bar, the bell and the action bar on ONE row at sm and wider', () => {
     // The action seat sits on the canvas edge exactly where the view bar does,
     // and is the bar's own 36 px tall, so the two share a top edge too.
     expect(STRIP_SEAT.wide).toBe(VIEW_BAR_SEAT);
     expect(CONTEXTUAL_ACTION_BAR_ROW_REM).toBe(VIEW_BAR_HEIGHT_REM.fine);
     expect(VIEW_BAR_HEIGHT_REM.fine).toBe(2.25);
-    // The bell is the bar's height on a fine pointer, so it takes the bar's
-    // inset; on a coarse one it is a 44px chip centred on the 52px bar.
+    // The bell is the bar's height on a fine pointer, so it takes the bar's inset.
     expect(NOTIFICATION_TRIGGER_WIDTH_REM).toBe(VIEW_BAR_HEIGHT_REM.fine);
     expect(WIDE_BELL_SEAT.fine).toBe(VIEW_BAR_SEAT);
-    expect(WIDE_BELL_SEAT.coarse).toBeCloseTo(VIEW_BAR_SEAT + (VIEW_BAR_HEIGHT_REM.coarse - 2.75) / 2, 5);
     // Nothing on the row is stacked above the bar any more.
     expect(STRIP_SEAT.wide + CONTEXTUAL_ACTION_BAR_ROW_REM).toBe(VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.fine);
   });
@@ -166,22 +148,9 @@ describe('canvas bottom-right corner seats', () => {
     expect(CANVAS_VIEW_BAR).toContain('root.style.removeProperty(VIEW_BAR_WIDTH_VARIABLE)');
   });
 
-  it('seats the bottom-LEFT selection HUD above the same bar in both tiers', () => {
-    /*
-      The HUD is not a seat in the right-hand stack — nothing sits on top of it
-      — but it renders in the SAME containing block as the view bar and so has
-      to clear the same two heights. It carried one tier as an inline style,
-      3.5 rem, which is right on a fine pointer and 10 px INSIDE the bar on a
-      coarse one (measured 2026-09-16 at 1024x768 touch: HUD bottom 685, bar
-      top 675). An inline style cannot carry a media query, hence the class.
-    */
+  it('seats the bottom-LEFT selection HUD above the view bar on a fine pointer', () => {
     expect(HUD_INSET.fine).toBeGreaterThan(VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.fine);
-    expect(HUD_INSET.coarse).toBeGreaterThan(VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.coarse);
-    // Strictly increasing between the tiers, because every control is taller.
-    expect(HUD_INSET.coarse).toBeGreaterThan(HUD_INSET.fine);
-    // Same air above the bar in both tiers, and the same air the phone bell takes.
     expect(HUD_INSET.fine - (VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.fine)).toBeCloseTo(0.5, 5);
-    expect(HUD_INSET.coarse - (VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.coarse)).toBeCloseTo(0.5, 5);
     expect(BELL_SEAT.fine - (VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.fine)).toBeCloseTo(0.5, 5);
     // CanvasView takes the inset from here, and stays one row while it does.
     expect(CANVAS_VIEW).toMatch(/import \{[^}]*\bSELECTION_HUD_BOTTOM_INSET_CLASS\b[^}]*\} from '\.\/overlay\/canvasCornerSeats';/u);
@@ -251,11 +220,9 @@ describe('canvas bottom-right corner seats', () => {
     const position = automationJobsLauncherPositionClass(false);
 
     expect(position.split(' ')).toContain(AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.fine);
-    expect(position.split(' ')).toContain(AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.coarse);
     // And the arithmetic the stack test measures is read back out of exactly
-    // those classes, so the two views of seat 3 cannot drift apart.
+    // that class, so the two views of seat 3 cannot drift apart.
     expect(AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.fine).toBe('bottom-[calc(' + AUTOMATION_JOBS_LAUNCHER_SEAT.fine + ')]');
-    expect(AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.coarse).toBe('[@media(pointer:coarse)]:bottom-[calc(' + AUTOMATION_JOBS_LAUNCHER_SEAT.coarse + ')]');
   });
 
   it('keeps every seat riding the measured phone-peek inset it has always ridden', () => {
