@@ -33,6 +33,7 @@ import {
   askSetRowScrollTarget,
   buildAskSetGridLayout,
   computeAskSetGridRange,
+  observeAskSetResize,
   shouldWindowAskSetGrid,
   type AskSetGridViewport,
 } from './askSetGridWindow';
@@ -382,42 +383,6 @@ function InspectionOverlay({
       </div>
     </section>
   );
-}
-
-// One shared ResizeObserver serves the windowed Ask Set grid container and mounted tiles,
-// releasing itself when the last watch unmounts so tests stubbing ResizeObserver get fresh instances.
-const askSetResizeWatches = new Map<Element, Set<(entry: ResizeObserverEntry) => void>>();
-let sharedAskSetResizeObserver: ResizeObserver | null = null;
-
-function observeAskSetResize(element: Element, onResize: (entry: ResizeObserverEntry) => void): () => void {
-  if (typeof ResizeObserver === 'undefined') return () => undefined;
-  sharedAskSetResizeObserver ??= new ResizeObserver(entries => {
-    for (const entry of entries) {
-      const listeners = askSetResizeWatches.get(entry.target);
-      if (!listeners) continue;
-      for (const listener of [...listeners]) listener(entry);
-    }
-  });
-  let listeners = askSetResizeWatches.get(element);
-  if (!listeners) {
-    listeners = new Set();
-    askSetResizeWatches.set(element, listeners);
-    sharedAskSetResizeObserver.observe(element);
-  }
-  listeners.add(onResize);
-  return () => {
-    const current = askSetResizeWatches.get(element);
-    if (!current) return;
-    current.delete(onResize);
-    if (current.size === 0) {
-      askSetResizeWatches.delete(element);
-      sharedAskSetResizeObserver?.unobserve?.(element);
-      if (askSetResizeWatches.size === 0) {
-        sharedAskSetResizeObserver?.disconnect();
-        sharedAskSetResizeObserver = null;
-      }
-    }
-  };
 }
 
 interface SetTileCardProps {
