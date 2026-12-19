@@ -5,9 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRef, lazy, Suspense, useState, type ComponentProps } from 'react';
 
 import { inlineTextBoxCopy } from '@/ui/canvas/textEditCopy';
-import { createTextContent } from '@/model/Layer';
+import { createRasterLayer, createTextContent } from '@/model/Layer';
 
 import { InlineTextEditor as InlineTextPresentation } from './InlineTextEditor';
+import { InlineTextEditorPlane } from './InlineTextEditorPlane';
 import { InlineTextInput } from './InlineTextInput';
 
 afterEach(cleanup);
@@ -310,5 +311,252 @@ describe('InlineTextEditor deferred mount', () => {
     expect(focus).toHaveBeenCalledTimes(1);
     focus.mockRestore();
     getContext.mockRestore();
+  });
+
+  it('clamps corner resize and Fit box to text to the remaining layer bounds at non-zero x and y', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const onLayoutChange = vi.fn();
+    const host = document.createElement('div');
+    const container = document.createElement('div');
+    container.getBoundingClientRect = () => ({ left: 0, top: 0, right: 200, bottom: 150, width: 200, height: 150, x: 0, y: 0, toJSON: () => ({}) });
+    document.body.append(host, container);
+    const layer = createRasterLayer({ name: 'Caption', width: 200, height: 150 });
+    const text = {
+      align: 'left' as const,
+      bold: false,
+      color: '#111111',
+      content: 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5',
+      fontFamily: 'Arial',
+      fontSize: 20,
+      italic: false,
+      letterSpacing: 0,
+      lineHeight: 1.25,
+      x: 120,
+      y: 80,
+      boxWidth: 60,
+      boxHeight: 30,
+      overflow: 'clip' as const,
+    };
+    try {
+      render(
+        <InlineTextInput
+          ariaLabel="Edit text"
+          inputRef={createRef<HTMLTextAreaElement>()}
+          onCancel={vi.fn()}
+          onCommit={vi.fn()}
+          onInputMutation={() => ({ ok: true })}
+          origin={{ x: 0, y: 0 }}
+          value={text.content}
+        >
+          <InlineTextEditorPlane
+            containerRef={{ current: container }}
+            controlsHost={{ current: host }}
+            fallbackHeight={25}
+            layer={layer}
+            onLayoutChange={onLayoutChange}
+            text={text}
+            value={text.content}
+            viewport={{ panX: 0, panY: 0, zoom: 1 }}
+          />
+        </InlineTextInput>,
+      );
+
+      const cornerHandle = screen.getByRole('button', { name: inlineTextBoxCopy.resize });
+      const release = vi.fn();
+      Object.defineProperties(cornerHandle, {
+        hasPointerCapture: { configurable: true, value: () => false },
+        releasePointerCapture: { configurable: true, value: release },
+        setPointerCapture: { configurable: true, value: vi.fn() },
+      });
+
+      const down = new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 180, clientY: 110 });
+      Object.defineProperty(down, 'pointerId', { value: 3 });
+      fireEvent(cornerHandle, down);
+
+      const move = new MouseEvent('pointermove', { bubbles: true, button: 0, clientX: 300, clientY: 250 });
+      Object.defineProperty(move, 'pointerId', { value: 3 });
+      fireEvent(cornerHandle, move);
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 80, boxHeight: 70 });
+
+      const up = new MouseEvent('pointerup', { bubbles: true, button: 0, clientX: 300, clientY: 250 });
+      Object.defineProperty(up, 'pointerId', { value: 3 });
+      fireEvent(cornerHandle, up);
+      expect(release).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: inlineTextBoxCopy.fit }));
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ boxHeight: 70 });
+    } finally {
+      getContext.mockRestore();
+      host.remove();
+      container.remove();
+    }
+  });
+
+  it('adjusts only boxWidth via the right-edge width handle with pointer and keyboard', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const onLayoutChange = vi.fn();
+    const container = document.createElement('div');
+    container.getBoundingClientRect = () => ({ left: 0, top: 0, right: 200, bottom: 150, width: 200, height: 150, x: 0, y: 0, toJSON: () => ({}) });
+    document.body.append(container);
+    const layer = createRasterLayer({ name: 'Caption', width: 200, height: 150 });
+    const text = {
+      align: 'left' as const,
+      bold: false,
+      color: '#111111',
+      content: 'Product title that wraps',
+      fontFamily: 'Arial',
+      fontSize: 20,
+      italic: false,
+      letterSpacing: 0,
+      lineHeight: 1.25,
+      x: 120,
+      y: 80,
+      boxWidth: 60,
+      boxHeight: 40,
+      overflow: 'clip' as const,
+    };
+    try {
+      render(
+        <InlineTextInput
+          ariaLabel="Edit text"
+          inputRef={createRef<HTMLTextAreaElement>()}
+          onCancel={vi.fn()}
+          onCommit={vi.fn()}
+          onInputMutation={() => ({ ok: true })}
+          origin={{ x: 0, y: 0 }}
+          value={text.content}
+        >
+          <InlineTextEditorPlane
+            containerRef={{ current: container }}
+            fallbackHeight={25}
+            layer={layer}
+            onLayoutChange={onLayoutChange}
+            text={text}
+            value={text.content}
+            viewport={{ panX: 0, panY: 0, zoom: 1 }}
+          />
+        </InlineTextInput>,
+      );
+
+      const widthHandle = screen.getByRole('button', { name: inlineTextBoxCopy.width });
+      expect(widthHandle.style.cursor).toBe('ew-resize');
+      let captured: number | null = null;
+      Object.defineProperties(widthHandle, {
+        hasPointerCapture: { configurable: true, value: (id: number) => captured === id },
+        releasePointerCapture: { configurable: true, value: () => { captured = null; } },
+        setPointerCapture: { configurable: true, value: (id: number) => { captured = id; } },
+      });
+
+      const down = new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 180, clientY: 100 });
+      Object.defineProperty(down, 'pointerId', { value: 5 });
+      fireEvent(widthHandle, down);
+      expect(captured).toBe(5);
+
+      const move = new MouseEvent('pointermove', { bubbles: true, button: 0, clientX: 195, clientY: 220 });
+      Object.defineProperty(move, 'pointerId', { value: 5 });
+      fireEvent(widthHandle, move);
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 75 });
+
+      const overMove = new MouseEvent('pointermove', { bubbles: true, button: 0, clientX: 260, clientY: 220 });
+      Object.defineProperty(overMove, 'pointerId', { value: 5 });
+      fireEvent(widthHandle, overMove);
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 80 });
+
+      const cancel = new MouseEvent('pointercancel', { bubbles: true, button: 0, clientX: 260, clientY: 220 });
+      Object.defineProperty(cancel, 'pointerId', { value: 5 });
+      fireEvent(widthHandle, cancel);
+      expect(captured).toBeNull();
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 60 });
+
+      onLayoutChange.mockClear();
+      fireEvent.keyDown(widthHandle, { key: 'ArrowRight' });
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 61 });
+      fireEvent.keyDown(widthHandle, { key: 'ArrowRight', shiftKey: true });
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 70 });
+      fireEvent.keyDown(widthHandle, { key: 'ArrowLeft', shiftKey: true });
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 50 });
+
+      onLayoutChange.mockClear();
+      fireEvent.keyDown(widthHandle, { key: 'ArrowUp' });
+      fireEvent.keyDown(widthHandle, { key: 'ArrowDown' });
+      expect(onLayoutChange).not.toHaveBeenCalled();
+    } finally {
+      getContext.mockRestore();
+      container.remove();
+    }
+  });
+
+  it('scales caret width inversely with screenScale and uses text.color', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const inputRef = createRef<HTMLTextAreaElement>();
+    const text = {
+      align: 'left' as const,
+      bold: false,
+      color: '#111111',
+      content: 'Sale',
+      fontFamily: 'Arial',
+      fontSize: 24,
+      italic: false,
+      letterSpacing: 0,
+      lineHeight: 1.25,
+      x: 0,
+      y: 0,
+    };
+    try {
+      const { unmount } = render(
+        <InlineTextEditor
+          ariaLabel="Edit text"
+          fallbackHeight={30}
+          inputRef={inputRef}
+          onCancel={vi.fn()}
+          onChange={vi.fn()}
+          onCommit={vi.fn()}
+          text={text}
+          value="Sale"
+          zoom={0.25}
+        />,
+      );
+      inputRef.current!.setSelectionRange(2, 2);
+      fireEvent.select(inputRef.current!);
+      const caret = document.querySelector<HTMLElement>('[data-inline-text-caret="true"]')!;
+      expect(caret).toBeTruthy();
+      expect(caret.style.width).toBe('8px');
+      expect(caret.style.backgroundColor).toBe('rgb(17, 17, 17)');
+      expect(caret.getAttribute('style')).toContain('0 0 0 3px var(--bg-canvas)');
+      unmount();
+
+      // InlineTextEditorPlane multiplies viewport.zoom by the layer display scale (layer.size.w / layer.sourceSize.w).
+      const planeInputRef = createRef<HTMLTextAreaElement>();
+      const container = document.createElement('div');
+      const scaledLayer = createRasterLayer({ name: 'Scaled text', width: 100, height: 75, sourceSize: { w: 200, h: 150 } });
+      render(
+        <InlineTextInput
+          ariaLabel="Edit scaled text"
+          inputRef={planeInputRef}
+          onCancel={vi.fn()}
+          onCommit={vi.fn()}
+          onInputMutation={() => ({ ok: true })}
+          origin={{ x: 0, y: 0 }}
+          value="Sale"
+        >
+          <InlineTextEditorPlane
+            containerRef={{ current: container }}
+            fallbackHeight={30}
+            layer={scaledLayer}
+            text={text}
+            value="Sale"
+            viewport={{ panX: 0, panY: 0, zoom: 0.5 }}
+          />
+        </InlineTextInput>,
+      );
+      planeInputRef.current!.setSelectionRange(2, 2);
+      fireEvent.select(planeInputRef.current!);
+      const planeCaret = document.querySelector<HTMLElement>('[data-inline-text-caret="true"]')!;
+      expect(planeCaret).toBeTruthy();
+      expect(planeCaret.style.width).toBe('8px');
+      expect(planeCaret.style.backgroundColor).toBe('rgb(17, 17, 17)');
+    } finally {
+      getContext.mockRestore();
+    }
   });
 });

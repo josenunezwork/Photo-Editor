@@ -62,9 +62,12 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
   const liveText = useMemo(() => ({ ...text, content: value }), [text, value]);
   const layout = useMemo(() => canvasLayout(liveText), [liveText]);
   const naturalLayout = useMemo(() => canvasLayout({ ...liveText, overflow: 'visible', boxHeight: undefined }), [liveText]);
-  const fitHeight = Math.min(maxBoxHeight, Math.ceil(Math.max(1, ...naturalLayout.editingLines.map(line => line.top + line.height))));
+  const maxWidth = Math.max(1, maxBoxWidth);
+  const maxHeight = Math.max(1, maxBoxHeight);
+  const safeScreenScale = Number.isFinite(screenScale) && screenScale > 0 ? screenScale : 1;
+  const fitHeight = Math.min(maxHeight, Math.ceil(Math.max(1, ...naturalLayout.editingLines.map(line => line.top + line.height))));
   const overflowing = Boolean(text.boxHeight && layout.editingLines.some(line => line.top + line.height > text.boxHeight! + 0.01 || (text.boxWidth && line.width > text.boxWidth + 0.01)));
-  const resizeRef = useRef<{ pointerId: number; width: number; height: number } | null>(null);
+  const resizeRef = useRef<{ mode: 'both' | 'width'; pointerId: number; width: number; height: number } | null>(null);
   const [selection, setSelection] = useState({ anchor: value.length, focus: value.length, anchorAffinity: 'downstream' as Affinity, focusAffinity: 'downstream' as Affinity, preferredX: 0 });
   const previewRef = useRef<HTMLCanvasElement>(null);
   const pointerDragRef = useRef<{ pointerId: number; anchor: number; anchorAffinity: Affinity } | null>(null);
@@ -210,6 +213,19 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
     presentation.current = { onArrowKey, onSelect: readSelection };
     return () => { presentation.current = null; };
   });
+  const resizeSourcePoint = (event: PointerEvent<HTMLButtonElement>) => {
+    const parent = event.currentTarget.parentElement;
+    if (!parent) return null;
+    const rect = parent.getBoundingClientRect();
+    return pointerToSource
+      ? pointerToSource({ x: event.clientX, y: event.clientY })
+      : { x: (event.clientX - rect.left) / zoom, y: (event.clientY - rect.top) / zoom };
+  };
+  const releaseCaptureIfHeld = (target: HTMLButtonElement, pointerId: number) => {
+    if (target.hasPointerCapture?.(pointerId)) {
+      target.releasePointerCapture(pointerId);
+    }
+  };
   return <div
     className="relative"
     data-inline-text-editor="true"
@@ -222,41 +238,119 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
     onPointerDown={beginPointerSelection}
     onPointerMove={extendPointerSelection}
     onPointerUp={(event) => endPointerSelection(event, true)}
-    style={{ width: width * zoom, height: height * zoom, ...(text.boxWidth ? { outline: (1 / screenScale).toString() + 'px ' + (overflowing ? 'dashed var(--warn-border, #e49528)' : 'solid var(--accent, #5a98ff)') } : {}) }}
+    style={{ width: width * zoom, height: height * zoom, ...(text.boxWidth ? { outline: (1 / safeScreenScale).toString() + 'px ' + (overflowing ? 'dashed var(--warn-border, #e49528)' : 'solid var(--accent, #5a98ff)') } : {}) }}
   >
     <div className="relative" style={{ width, height, transform: 'scale(' + zoom.toString() + ')', transformOrigin: '0 0' }}>
     <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ overflow: layout.clipped ? 'hidden' : 'visible' }} data-inline-text-layout-preview="true">
       <canvas ref={previewRef} data-inline-text-pixels="true" className="absolute" style={{ left: previewLeft, top: previewTop, width: previewWidth, height: previewHeight }} />
       {selectionRects.map((rect, index) => <span className="absolute bg-accent-veil" key={'selection-' + index.toString()} style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
-      {selection.anchor === selection.focus ? <span className="absolute w-px bg-primary" data-inline-text-caret="true" style={{ left: caret.x, top: caret.top, height: caret.height }} /> : null}
+      {selection.anchor === selection.focus ? (
+        <span
+          className="absolute"
+          data-inline-text-caret="true"
+          style={{
+            left: caret.x,
+            top: caret.top,
+            height: caret.height,
+            width: Math.max(1, 2 / safeScreenScale),
+            backgroundColor: text.color,
+            boxShadow: `0 0 0 ${Math.max(0.5, 0.75 / safeScreenScale)}px var(--bg-canvas)`,
+          }}
+        />
+      ) : null}
     </div>
     </div>
     {text.boxWidth && onLayoutChange ? <>
-      <button aria-label={inlineTextBoxCopy.resize} className="focus-ring absolute border border-accent bg-panel" type="button"
-        style={{ right: -5 / screenScale, bottom: -5 / screenScale, width: 10 / screenScale, height: 10 / screenScale, cursor: 'nwse-resize' }}
+      <button
+        aria-label={inlineTextBoxCopy.width}
+        className="focus-ring absolute border border-accent bg-panel"
+        type="button"
+        style={{ right: -4 / safeScreenScale, top: '50%', transform: 'translateY(-50%)', width: 8 / safeScreenScale, height: 14 / safeScreenScale, cursor: 'ew-resize' }}
+        onLostPointerCapture={event => {
+          if (resizeRef.current?.pointerId === event.pointerId) resizeRef.current = null;
+        }}
         onPointerDown={event => {
+          if (event.button !== 0) return;
           event.preventDefault(); event.stopPropagation();
-          resizeRef.current = { pointerId: event.pointerId, width, height };
-          event.currentTarget.setPointerCapture(event.pointerId);
+          resizeRef.current = { mode: 'width', pointerId: event.pointerId, width, height };
+          event.currentTarget.setPointerCapture?.(event.pointerId);
         }}
         onPointerMove={event => {
-          if (resizeRef.current?.pointerId !== event.pointerId) return;
+          if (resizeRef.current?.mode !== 'width' || resizeRef.current.pointerId !== event.pointerId) return;
           event.stopPropagation();
-          const rect = event.currentTarget.parentElement!.getBoundingClientRect();
-          const point = pointerToSource?.({ x: event.clientX, y: event.clientY }) ?? { x: (event.clientX - rect.left) / zoom, y: (event.clientY - rect.top) / zoom };
-          onLayoutChange({ boxWidth: Math.min(maxBoxWidth, Math.max(1, Math.round(point.x))), boxHeight: Math.min(maxBoxHeight, Math.max(1, Math.round(point.y))) });
+          const point = resizeSourcePoint(event);
+          if (!point) return;
+          onLayoutChange({ boxWidth: Math.min(maxWidth, Math.max(1, Math.round(point.x))) });
         }}
-        onPointerUp={event => { event.stopPropagation(); resizeRef.current = null; event.currentTarget.releasePointerCapture(event.pointerId); }}
+        onPointerUp={event => {
+          if (resizeRef.current?.mode !== 'width' || resizeRef.current.pointerId !== event.pointerId) return;
+          event.stopPropagation();
+          resizeRef.current = null;
+          releaseCaptureIfHeld(event.currentTarget, event.pointerId);
+        }}
         onPointerCancel={event => {
-          event.stopPropagation(); const initial = resizeRef.current; resizeRef.current = null;
-          if (initial) onLayoutChange({ boxWidth: initial.width, boxHeight: initial.height });
+          if (resizeRef.current?.mode !== 'width' || resizeRef.current.pointerId !== event.pointerId) return;
+          event.stopPropagation();
+          const initial = resizeRef.current;
+          resizeRef.current = null;
+          releaseCaptureIfHeld(event.currentTarget, event.pointerId);
+          onLayoutChange({ boxWidth: initial.width });
         }}
         onKeyDown={event => {
           const step = event.shiftKey ? 10 : 1;
-          const delta = event.key === 'ArrowLeft' ? { boxWidth: Math.max(1, width - step) } : event.key === 'ArrowRight' ? { boxWidth: Math.min(maxBoxWidth, width + step) }
-            : event.key === 'ArrowUp' ? { boxHeight: Math.max(1, height - step) } : event.key === 'ArrowDown' ? { boxHeight: Math.min(maxBoxHeight, height + step) } : null;
+          const delta = event.key === 'ArrowLeft'
+            ? { boxWidth: Math.min(maxWidth, Math.max(1, width - step)) }
+            : event.key === 'ArrowRight'
+              ? { boxWidth: Math.min(maxWidth, Math.max(1, width + step)) }
+              : null;
           if (delta) { event.preventDefault(); event.stopPropagation(); onLayoutChange(delta); }
-        }} />
+        }}
+      />
+      <button
+        aria-label={inlineTextBoxCopy.resize}
+        className="focus-ring absolute border border-accent bg-panel"
+        type="button"
+        style={{ right: -5 / safeScreenScale, bottom: -5 / safeScreenScale, width: 10 / safeScreenScale, height: 10 / safeScreenScale, cursor: 'nwse-resize' }}
+        onLostPointerCapture={event => {
+          if (resizeRef.current?.pointerId === event.pointerId) resizeRef.current = null;
+        }}
+        onPointerDown={event => {
+          if (event.button !== 0) return;
+          event.preventDefault(); event.stopPropagation();
+          resizeRef.current = { mode: 'both', pointerId: event.pointerId, width, height };
+          event.currentTarget.setPointerCapture?.(event.pointerId);
+        }}
+        onPointerMove={event => {
+          if (resizeRef.current?.mode !== 'both' || resizeRef.current.pointerId !== event.pointerId) return;
+          event.stopPropagation();
+          const point = resizeSourcePoint(event);
+          if (!point) return;
+          onLayoutChange({
+            boxWidth: Math.min(maxWidth, Math.max(1, Math.round(point.x))),
+            boxHeight: Math.min(maxHeight, Math.max(1, Math.round(point.y))),
+          });
+        }}
+        onPointerUp={event => {
+          if (resizeRef.current?.mode !== 'both' || resizeRef.current.pointerId !== event.pointerId) return;
+          event.stopPropagation();
+          resizeRef.current = null;
+          releaseCaptureIfHeld(event.currentTarget, event.pointerId);
+        }}
+        onPointerCancel={event => {
+          if (resizeRef.current?.mode !== 'both' || resizeRef.current.pointerId !== event.pointerId) return;
+          event.stopPropagation();
+          const initial = resizeRef.current;
+          resizeRef.current = null;
+          releaseCaptureIfHeld(event.currentTarget, event.pointerId);
+          onLayoutChange({ boxWidth: initial.width, boxHeight: initial.height });
+        }}
+        onKeyDown={event => {
+          const step = event.shiftKey ? 10 : 1;
+          const delta = event.key === 'ArrowLeft' ? { boxWidth: Math.min(maxWidth, Math.max(1, width - step)) } : event.key === 'ArrowRight' ? { boxWidth: Math.min(maxWidth, Math.max(1, width + step)) }
+            : event.key === 'ArrowUp' ? { boxHeight: Math.min(maxHeight, Math.max(1, height - step)) } : event.key === 'ArrowDown' ? { boxHeight: Math.min(maxHeight, Math.max(1, height + step)) } : null;
+          if (delta) { event.preventDefault(); event.stopPropagation(); onLayoutChange(delta); }
+        }}
+      />
       <InlineTextBoxControls host={controlsHost} overflow={overflowing} fitHeight={fitHeight} onChange={onLayoutChange} />
     </> : null}
   </div>;
