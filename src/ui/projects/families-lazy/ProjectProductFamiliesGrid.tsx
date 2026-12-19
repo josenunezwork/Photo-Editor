@@ -955,7 +955,7 @@ export function ProjectProductFamiliesGrid({
               >
                 <button
                   aria-label={COPY.jumpToFamilyLabel(family.label)}
-                  className="focus-ring inline-flex min-h-8 items-center gap-1.5 rounded bg-control-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
+                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center gap-1.5 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                   onClick={() => {
                     const row = rowRefs.current.get(family.id);
                     if (family.photos[0]) revealPhoto(family.photos[0].id);
@@ -1045,7 +1045,7 @@ export function ProjectProductFamiliesGrid({
                       <button
                         aria-disabled={busyRefusal !== null || undefined}
                         aria-label={refusedProjectControlName(COPY.groupFamilyAutomaticallyLabel(family.label), busyRefusal)}
-                        className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                        className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center rounded bg-button-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                         data-product-family-group-auto={family.id}
                         onClick={() => {
                           if (busyRefusal === null) void applyOverrides(overriddenMembers.map(member => ({ refId: member.id, productFamily: null })));
@@ -1062,7 +1062,7 @@ export function ProjectProductFamiliesGrid({
                         <button
                           aria-disabled={makeRefusal !== null || undefined}
                           aria-label={refusedProjectControlName(COPY.makeFamilyConsistentLabel(family.label), makeRefusal)}
-                          className="focus-ring inline-flex min-h-8 items-center rounded bg-action px-2.5 text-[11px] font-semibold text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                          className="btn btn-solid focus-ring mo-press inline-flex min-h-8 items-center rounded bg-action px-2.5 text-[11px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
                           data-product-family-make-consistent={family.id}
                           onClick={event => {
                             if (makeRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
@@ -1077,7 +1077,7 @@ export function ProjectProductFamiliesGrid({
                         <button
                           aria-disabled={makeRefusal !== null || undefined}
                           aria-label={refusedProjectControlName(COPY.makeFamilyConsistentLabel(family.label), makeRefusal)}
-                          className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                          className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center rounded bg-button-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                           data-product-family-make-consistent={family.id}
                           onClick={event => {
                             if (makeRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);

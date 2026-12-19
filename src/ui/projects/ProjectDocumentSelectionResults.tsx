@@ -125,7 +125,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
             <TargetPages items={projection.targets} render={renderOutcome} />
           </div>
         </details>
-        <button className="focus-ring inline-flex h-6 items-center rounded border border-border bg-panel px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+        <button className="btn btn-quiet focus-ring mo-press inline-flex h-6 items-center rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
           disabled={busy} onClick={dismissResults} type="button">{COPY.dismiss}</button>
       </div>
     </section> : result ? <section aria-label={COPY.results} className="mt-2 rounded border border-border bg-panel p-3">
@@ -170,7 +170,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
       <p aria-live="polite" className="mt-2 text-[11px] text-secondary">{progress ? COPY.progress(progress.done, progress.total) : null}</p>
       <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
         <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={cancelRemoval} ref={cancel} type="button">{COPY.cancel}</button>
-        <button className={'focus-ring-danger rounded border border-danger bg-danger-action px-3 text-[12px] text-white hover:bg-danger-action-hover disabled:opacity-50 ' + DIALOG_ACTION_HEIGHT_CLASS}
+        <button className={'btn btn-solid btn-danger focus-ring-danger mo-press rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white hover:bg-danger-action-hover ' + DIALOG_ACTION_HEIGHT_CLASS}
           disabled={busy || removal?.targets.length === 0} onClick={() => {
             if (!removal || !isCurrentView()) return;
             const handoff = { targets: removal.targets, isCurrentView };
