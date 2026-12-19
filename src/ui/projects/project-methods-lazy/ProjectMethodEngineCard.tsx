@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { PROJECT_METHOD_AUTHORING, projectMethodAuthoringReserveMicros, type ProjectMethodAuthoringRecipient, type ProjectMethodAuthoringRequest, type ProjectMethodAuthoringResult } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
@@ -14,6 +14,11 @@ import { PROJECT_METHOD_NO_ENGINE_COPY as NO_ENGINE } from './projectMethodNoEng
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { ProjectMethodEngineSteps, ProjectMethodEngineStop, ProjectMethodSampleSkeletons } from './ProjectMethodEngineSteps';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
+
+// Guard the import itself so standalone builds never pull the Engine Door chunk, and load it only on click.
+const LazyEngineDoor = __AGENTIC_PROVIDERS__
+  ? lazy(() => import('@/ui/automation/agentRun/generalImage/EngineDoor').then(({ EngineDoor }) => ({ default: EngineDoor })))
+  : null;
 
 type AuthoringClient = ReturnType<typeof import('@/lib/automation/generalImage/client').createProjectMethodAuthoringClient>;
 type Authored = Extract<ProjectMethodAuthoringResult, { status: 'authored' }>;
@@ -40,7 +45,7 @@ export interface ProjectMethodEngineCardProps {
    * request step has a single main button. Without it the primary stays in the card.
    */
   readonly actionHost?: HTMLElement | null;
-  /** Opens the shared engine door. Without it, Turn On Engine connects directly. */
+  /** Opens the shared engine door. Without it, Turn On Engine opens the Engine Door popover anchored to the button. */
   readonly onOpenEngineDoor?: () => void;
 }
 
@@ -160,6 +165,7 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
   const [call, setCall] = useState(0);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [authoredOk, setAuthoredOk] = useState(false);
+  const [doorAnchor, setDoorAnchor] = useState<HTMLElement | null>(null);
   const active = useRef<AbortController | null>(null);
   const writingRun = useRef<LastProjectMethodRun | null>(null);
   const pending = projectMethodRunPending(lastRun);
@@ -295,7 +301,10 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
     {engineAbsent ? <div className="grid gap-2" data-project-method-no-engine="true">
       <p className="text-[12px] text-primary">{NO_ENGINE.need}</p>
       <div className="flex flex-wrap gap-2">
-        <button className={`${BUTTON} w-fit`} onClick={() => { if (onOpenEngineDoor) onOpenEngineDoor(); else void generalImageConnection.connect(); }} type="button">{NO_ENGINE.turnOn}</button>
+        <button className={`${BUTTON} w-fit`} onClick={event => {
+          if (onOpenEngineDoor) { onOpenEngineDoor(); return; }
+          setDoorAnchor(event.currentTarget);
+        }} type="button">{NO_ENGINE.turnOn}</button>
         <button className={`${BUTTON} w-fit`} onClick={onUseOnDevice} type="button">{NO_ENGINE.onDevice}</button>
       </div>
     </div> : !client && !activity ? <ProjectEngineStatusLazy active={false}
@@ -323,5 +332,8 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
       {!activity && !validSampleCount ? <p className="text-[11px] text-secondary">{COPY.requestSamplesNeeded}</p> : null}
       {!activity && previews && !request.trim() ? <p className="text-[11px] text-secondary">{COPY.engineDescriptionNeeded}</p> : null}
     </> : null}
+    {doorAnchor && LazyEngineDoor ? <Suspense fallback={null}>
+      <LazyEngineDoor anchor={doorAnchor} onClose={() => setDoorAnchor(null)} open />
+    </Suspense> : null}
   </div>;
 }
