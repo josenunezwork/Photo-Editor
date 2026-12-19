@@ -156,6 +156,7 @@ import {
   CreativeStudioLoadingSurface,
   isolateAgentWorkspaceModalBackground,
   recoveryDialogSurfaceStyle,
+  SERVICE_WORKER_RELOAD_CHECKPOINT_TIMEOUT_MS,
   shouldBlockAutomationIsolationKey,
   shouldRestoreRecoveryReloadFocus,
 } from './AppShell';
@@ -1531,6 +1532,39 @@ describe('AppShell service-worker update notice', () => {
       fireEvent.click(within(secondDialog).getByRole('button', { name: 'Reload Anyway' }));
       await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     } finally {
+      unregisterWriter();
+      useEditorStore.setState({ dirty: false });
+    }
+  });
+
+  it('stops the update reload and says so when the recovery copy never finishes writing', async () => {
+    const unregisterWriter = registerRecoveryCheckpointWriter(() => new Promise<RecoveryCheckpointResult>(() => {}));
+    try {
+      const showToast = vi.fn();
+      canvasActionsMock.value = { showToast };
+      setViewportWidth(1440);
+      useEditorStore.setState({ hubOpen: false, zenMode: false, dirty: true });
+      render(<AppShell />);
+      const reload = vi.fn();
+      act(() => {
+        markServiceWorkerUpdateReady(reload);
+      });
+      const [, , action] = showToast.mock.calls[0] as [string, string, { label: string; run: () => void }];
+      vi.useFakeTimers();
+      act(() => {
+        action.run();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SERVICE_WORKER_RELOAD_CHECKPOINT_TIMEOUT_MS);
+      });
+      vi.useRealTimers();
+      const dialog = await screen.findByRole('alertdialog', { name: 'Reload to Update?' });
+      expect(dialog.textContent).toContain('Saving a recovery copy of your open work did not finish.');
+      expect(reload).not.toHaveBeenCalled();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Reload Anyway' }));
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    } finally {
+      vi.useRealTimers();
       unregisterWriter();
       useEditorStore.setState({ dirty: false });
     }

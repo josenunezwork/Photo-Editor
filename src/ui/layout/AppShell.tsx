@@ -1837,9 +1837,14 @@ function CanvasProjectPhotoConflict() {
  */
 export const SERVICE_WORKER_UPDATE_TOAST_MESSAGE = 'A new version of GIMPshop Web is available.';
 
-function serviceWorkerReloadWarningBody(failedTabs: readonly string[], checkpointFailed: boolean, activeAskRun: boolean): string {
+/** A recovery write that has not finished by then counts as failed, so a hung database never blocks the update. */
+export const SERVICE_WORKER_RELOAD_CHECKPOINT_TIMEOUT_MS = 30_000;
+
+function serviceWorkerReloadWarningBody(failedTabs: readonly string[], checkpointFailed: boolean, activeAskRun: boolean, timedOut: boolean): string {
   const parts: string[] = [];
-  if (failedTabs.length > 0) {
+  if (timedOut) {
+    parts.push('Saving a recovery copy of your open work did not finish. Reloading now may discard unsaved edits.');
+  } else if (failedTabs.length > 0) {
     const names = failedTabs.map((name) => `“${name}”`).join(', ');
     parts.push(`Could not save a recovery copy for ${names}. Reloading now will discard unsaved edits.`);
   } else if (checkpointFailed) {
@@ -1872,17 +1877,22 @@ function ServiceWorkerUpdateBanner() {
       reloadingRef.current = true;
       void (async () => {
         try {
-          const result = await flushRecoveryCheckpoint();
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const result = await Promise.race([
+            flushRecoveryCheckpoint(),
+            new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), SERVICE_WORKER_RELOAD_CHECKPOINT_TIMEOUT_MS); }),
+          ]).finally(() => clearTimeout(timer));
           if (!mountedRef.current) return;
           const hasDirtyWork = useEditorStore.getState().dirty
             || useDocumentTabsStore.getState().tabs.some((tab) => tab.session?.dirty);
-          const checkpointFailed = !result.ok && (result.failed.length > 0 || hasDirtyWork);
+          const timedOut = result === null && hasDirtyWork;
+          const checkpointFailed = timedOut || (result !== null && !result.ok && (result.failed.length > 0 || hasDirtyWork));
           const activeAskRun = hasLiveGroupEngineRun() || useEditorStore.getState().automationDocumentIsolationActive;
           if (!checkpointFailed && !activeAskRun) {
             reloadForServiceWorkerUpdate();
             return;
           }
-          setConfirmBody(serviceWorkerReloadWarningBody(result.failed, checkpointFailed, activeAskRun));
+          setConfirmBody(serviceWorkerReloadWarningBody(result?.failed ?? [], checkpointFailed, activeAskRun, timedOut));
         } finally {
           reloadingRef.current = false;
         }
