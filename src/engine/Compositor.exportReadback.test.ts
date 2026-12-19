@@ -6,17 +6,30 @@ import { Compositor } from './Compositor';
 function harness(native = true, edited = false) {
   const texture = { width: native ? 8000 : 2000, height: native ? 6000 : 1500 };
   const full = { width: 8000, height: 6000 };
-  const composite = vi.fn(() => ({ texture: full }));
+  let exactActive = false;
+  const exactDuringComposite: boolean[] = [];
+  const composite = vi.fn(() => {
+    exactDuringComposite.push(exactActive);
+    return { texture: full };
+  });
+  const withExactSpatialOps = vi.fn(<T,>(fn: () => T): T => {
+    exactActive = true;
+    try { return fn(); } finally { exactActive = false; }
+  });
   const read = vi.fn().mockResolvedValue({ width: 256, height: 256, data: new Uint8Array(256 * 256 * 4) });
+  const readFull = vi.fn().mockResolvedValue({ width: 8000, height: 6000, data: new Uint8Array(4) });
   const compositor = Object.assign(Object.create(Compositor.prototype), {
     resources: { getTexture: () => texture }, cachedComposite: null, pendingDirty: null,
     previewTargetSizes: new Map([['photo', { width: 8000, height: 6000 }]]),
-    composite, readback: { readTextureRegionSrgbAsync: read }, isContextLost: () => false,
+    composite,
+    withExactSpatialOps,
+    readback: { readTextureRegionSrgbAsync: read, readTextureSrgbAsync: readFull },
+    isContextLost: () => false,
   }) as Compositor;
   const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 8000, height: 6000 });
   const document = createDocument({ name: 'Photo', width: 8000, height: 6000,
     layers: [{ ...layer, opacity: edited ? 0.5 : 1 }] });
-  return { compositor, texture, full, composite, read, document };
+  return { compositor, texture, full, composite, withExactSpatialOps, exactDuringComposite, read, readFull, document };
 }
 
 describe('native export regional readback', () => {
@@ -43,5 +56,48 @@ describe('native export regional readback', () => {
     expect(await h.compositor.readCompositeRegionPixelsSrgbAsync(h.document, { x: 0, y: 0, w: 128, h: 128 }, controller.signal)).toBeNull();
     expect(h.read).not.toHaveBeenCalled();
     expect(h.composite).not.toHaveBeenCalled();
+  });
+});
+
+describe('pipelined full-document async readback', () => {
+  it('runs exactSpatialOps synchronously around composite() before submitting one pipelined readTextureSrgbAsync', async () => {
+    const h = harness(true, true);
+    const signal = new AbortController().signal;
+    let exactAtAsyncSubmit = false;
+    h.readFull.mockImplementationOnce(async () => {
+      // Exact mode must already be restored once composite() finished before the first await.
+      exactAtAsyncSubmit = h.withExactSpatialOps.mock.calls.length === 1 && h.exactDuringComposite[0] === true;
+      return { width: 8000, height: 6000, data: new Uint8Array([12, 34, 56, 255]) };
+    });
+
+    const result = await h.compositor.readCompositePixelsSrgbAsync(h.document, signal, { exactSpatialOps: true });
+    expect(result?.data).toEqual(new Uint8Array([12, 34, 56, 255]));
+    expect(h.withExactSpatialOps).toHaveBeenCalledTimes(1);
+    expect(h.composite).toHaveBeenCalledTimes(1);
+    expect(h.exactDuringComposite).toEqual([true]);
+    expect(exactAtAsyncSubmit).toBe(true);
+    expect(h.readFull).toHaveBeenCalledTimes(1);
+    expect(h.readFull).toHaveBeenCalledWith(h.full, 8000, 6000, false, signal);
+  });
+
+  it('uses the direct single-layer fast path and clears hidden RGB at zero alpha', async () => {
+    const h = harness(true, false);
+    const signal = new AbortController().signal;
+    h.readFull.mockResolvedValueOnce({ width: 2, height: 1, data: new Uint8Array([255, 0, 255, 0, 40, 80, 120, 200]) });
+
+    const result = await h.compositor.readCompositePixelsSrgbAsync(h.document, signal, { exactSpatialOps: true });
+    expect(result?.data).toEqual(new Uint8Array([0, 0, 0, 0, 40, 80, 120, 200]));
+    expect(h.composite).not.toHaveBeenCalled();
+    expect(h.withExactSpatialOps).not.toHaveBeenCalled();
+    expect(h.readFull).toHaveBeenCalledWith(h.texture, 8000, 6000, false, signal);
+  });
+
+  it('returns null without GPU work when already aborted', async () => {
+    const h = harness(true, true);
+    const controller = new AbortController();
+    controller.abort();
+    expect(await h.compositor.readCompositePixelsSrgbAsync(h.document, controller.signal, { exactSpatialOps: true })).toBeNull();
+    expect(h.composite).not.toHaveBeenCalled();
+    expect(h.readFull).not.toHaveBeenCalled();
   });
 });

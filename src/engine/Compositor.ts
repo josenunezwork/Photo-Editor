@@ -5988,14 +5988,31 @@ export class Compositor {
     }
   }
 
-  async readCompositePixelsSrgbAsync(document: Document, signal?: AbortSignal): Promise<ReadbackPixels | null> {
+  async readCompositePixelsSrgbAsync(
+    document: Document,
+    signal?: AbortSignal,
+    options?: { readonly exactSpatialOps?: boolean },
+  ): Promise<ReadbackPixels | null> {
     if (signal?.aborted || this.disposed || this.isContextLost()) {
       return null;
     }
 
-    return this.trackTransientGpuOp(() => {
-      const composite = this.composite(document);
-      return this.readback.readTextureSrgbAsync(composite.texture, document.width, document.height, false, signal);
+    return this.trackTransientGpuOp(async () => {
+      const direct = this.directSingleLayerSampleTexture(document);
+      const useDirect = direct !== null && direct.width === document.width && direct.height === document.height;
+      const texture = useDirect
+        ? direct
+        : options?.exactSpatialOps
+          ? this.withExactSpatialOps(() => this.composite(document)).texture
+          : this.composite(document).texture;
+      const pixels = await this.readback.readTextureSrgbAsync(texture, document.width, document.height, false, signal);
+      if (pixels && useDirect) {
+        // Normal compositing over clear removes hidden RGB at zero alpha; direct reads must match it.
+        for (let index = 0; index < pixels.data.length; index += 4) {
+          if (pixels.data[index + 3] === 0) pixels.data.fill(0, index, index + 3);
+        }
+      }
+      return pixels;
     });
   }
 

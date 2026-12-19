@@ -451,18 +451,70 @@ describe('active-layer export scope', () => {
 });
 
 describe('asynchronous export readback', () => {
-  it('assembles strips in order without a synchronous full-frame read', async () => {
-    const document = createDocument({ name: 'Export', width: 1024, height: 600, dpi: 72, layers: [] });
-    const starts: number[] = [];
+  it('routes full-document async export through one pipelined readCompositePixelsSrgbAsync call with exactSpatialOps', async () => {
+    const document = createDocument({ name: 'Big export', width: 11648, height: 8736, dpi: 72, layers: [] });
+    const expected = { width: 11648, height: 8736, data: new Uint8Array([10, 20, 30, 255]) };
+    const calls: Array<{ exactSpatialOps?: boolean; aborted: boolean }> = [];
+    let regionCalls = 0;
     const compositor = {
+      readCompositePixelsSrgbAsync: async (
+        _document: EditorDocument,
+        signal?: AbortSignal,
+        options?: { readonly exactSpatialOps?: boolean },
+      ) => {
+        calls.push({ exactSpatialOps: options?.exactSpatialOps, aborted: signal?.aborted ?? false });
+        return expected;
+      },
+      readCompositeRegionPixelsSrgbAsync: async () => {
+        regionCalls += 1;
+        return null;
+      },
+    } as unknown as Compositor;
+
+    const result = await scopedExportPixelsAsync(compositor, document, 'document', () => true);
+    expect(result).toBe(expected);
+    expect(calls).toEqual([{ exactSpatialOps: true, aborted: false }]);
+    expect(regionCalls).toBe(0);
+  });
+
+  it('aborts the pipelined async export signal cleanly when isCurrent() turns false mid-readback', async () => {
+    const document = createDocument({ name: 'Aborted export', width: 4000, height: 3000, dpi: 72, layers: [] });
+    let current = true;
+    let sawAbort = false;
+    const compositor = {
+      readCompositePixelsSrgbAsync: (_document: EditorDocument, signal?: AbortSignal) => new Promise<ReadbackPixels | null>((resolve) => {
+        signal?.addEventListener('abort', () => {
+          sawAbort = true;
+          resolve(null);
+        }, { once: true });
+        setTimeout(() => { current = false; }, 5);
+      }),
+    } as unknown as Compositor;
+
+    await expect(scopedExportPixelsAsync(compositor, document, 'document', () => current)).rejects.toThrow('photo changed');
+    expect(sawAbort).toBe(true);
+  });
+
+  it('assembles 2M-pixel fallback strips in order with exactSpatialOps when readCompositePixelsSrgbAsync is absent', async () => {
+    const document = createDocument({ name: 'Export', width: 2048, height: 2500, dpi: 72, layers: [] });
+    const starts: number[] = [];
+    let exactDepth = 0;
+    const exactSeen: boolean[] = [];
+    const compositor = {
+      withExactSpatialOps: <T,>(fn: () => T): T => {
+        exactDepth += 1;
+        try { return fn(); } finally { exactDepth -= 1; }
+      },
       readCompositeRegionPixelsSrgbAsync: async (_document: EditorDocument, rect: { y: number; w: number; h: number }) => {
+        exactSeen.push(exactDepth > 0);
         starts.push(rect.y);
-        return { width: rect.w, height: rect.h, data: new Uint8Array(rect.w * rect.h * 4).fill(rect.y / 256 + 1) };
+        return { width: rect.w, height: rect.h, data: new Uint8Array(rect.w * rect.h * 4).fill(rect.y / 1024 + 1) };
       },
     } as unknown as Compositor;
     const result = await scopedExportPixelsAsync(compositor, document, 'document', () => true);
-    expect(starts).toEqual([0, 256, 512]);
-    expect([result.data[0], result.data[1024 * 256 * 4], result.data[1024 * 512 * 4]]).toEqual([1, 2, 3]);
+    expect(starts).toEqual([0, 1024, 2048]);
+    expect(exactSeen).toEqual([true, true, true]);
+    expect([result.data[0], result.data[2048 * 1024 * 4], result.data[2048 * 2048 * 4]]).toEqual([1, 2, 3]);
   });
 
   it('refuses a source that changes between strips', async () => {
@@ -470,7 +522,7 @@ describe('asynchronous export readback', () => {
     let current = true;
     const compositor = { readCompositeRegionPixelsSrgbAsync: async () => {
       current = false;
-      return { width: 1024, height: 256, data: new Uint8Array(1024 * 256 * 4) };
+      return { width: 1024, height: 600, data: new Uint8Array(1024 * 600 * 4) };
     } } as unknown as Compositor;
     await expect(scopedExportPixelsAsync(compositor, document, 'document', () => current)).rejects.toThrow('photo changed');
   });
