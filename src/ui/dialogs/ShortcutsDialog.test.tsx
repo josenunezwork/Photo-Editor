@@ -89,18 +89,9 @@ describe('ShortcutsDialog shows its own sentences', () => {
 });
 
 /*
- * The search row, now the `SearchInput` primitive.
- *
- * dialogs-and-forms-6 swapped the hand-rolled row for it once R7-A had landed
- * `inputRef`, so the initial-focus fix still reaches the field and the 24px
- * field inside a 32px frame is gone. The height assertions this describe used
- * to carry moved WITH the floor: `dialogActionTargets.test.tsx` now reads
- * `[@media(pointer:coarse)]:h-11` off the primitive's frame in both dialogs and
- * proves neither of them spells a height of its own.
- *
- * The behaviour case below is deliberately markup-agnostic: it finds the field
- * by its accessible name and the clear button by its, so it survived the swap
- * unchanged and is the receipt for it.
+ * The search row uses the `SearchInput` primitive so initial focus reaches the
+ * field directly. The behaviour cases below are deliberately markup-agnostic:
+ * they find the field and clear button by their accessible names.
  */
 describe('ShortcutsDialog search row', () => {
   it('finds the release-to-apply gesture and describes keyboard actions during an active drag', async () => {

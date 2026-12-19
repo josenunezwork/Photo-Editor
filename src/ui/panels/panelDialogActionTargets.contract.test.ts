@@ -4,10 +4,9 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /*
- * The 44px dialog-action floor for the dialogs a PANEL hosts.
+ * Shared dialog-action classes for dialogs hosted inside a panel.
  *
- * `src/ui/dialogs/dialogActionTargets.test.tsx` renders exported dialogs. The
- * panel-hosted Save Look and style-preset dialogs are owned by workspace
+ * The panel-hosted Save Look and style-preset dialogs are owned by workspace
  * components, while History owns its create/rename bookmark dialog. Reading
  * those bounded source sites keeps this structural invariant independent of a
  * large panel render and catches hand-rolled action heights beside the shared

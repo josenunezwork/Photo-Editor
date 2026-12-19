@@ -110,6 +110,14 @@ describe('PreferencesDialog groups', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it('renders Reset Workspace and Done as accessible buttons and omits Reset Colors', () => {
+    renderPreferences();
+
+    expect(screen.getByRole('button', { name: 'Reset Workspace' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reset Colors' })).toBeNull();
+  });
+
   it('says why Reset Workspace is off beside it, and nothing while it is on', () => {
     const onReset = vi.fn();
     const view = renderPreferences(false, vi.fn(), onReset);

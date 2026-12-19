@@ -95,4 +95,15 @@ describe('detached area decision', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.useArea })); });
     expect(f.onAccepted).toHaveBeenCalledWith(expect.objectContaining({ provenance: 'local-match' }));
   });
+  it('exposes the candidate radiogroup by name without wrapping it in an unnamed fieldset', async () => {
+    const alpha8 = new Uint8Array(16); alpha8[0] = 255;
+    const match = vi.fn<NonNullable<RegionReviewControllerOptionsV1['localMatcher']>['match']>(async () => ({
+      code: 'matched', candidates: [{ kind: 'skin', alpha8, ringCoverageBps: 2500 }], suggested: null,
+    }));
+    setup({ localMatcher: { match, dispose: vi.fn() } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.previewRectangle }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.findMatch })); });
+    const group = screen.getByRole('radiogroup', { name: COPY.candidateGroup });
+    expect(group.closest('fieldset')).toBeNull();
+  });
 });

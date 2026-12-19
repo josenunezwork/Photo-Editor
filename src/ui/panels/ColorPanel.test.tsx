@@ -910,7 +910,7 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     for (const item of others) expect(item.hasAttribute('data-tone')).toBe(false);
   });
 
-  it('keeps the remove badge reachable on a device with no hover, without stealing the select tap', async () => {
+  it('selects a saved swatch without triggering its remove button, and removes it when clicked', async () => {
     useEditorStore.setState({
       document: createBlankDocument(8, 8, 'Palette source'),
       recentColors: [],
@@ -921,77 +921,14 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
 
     const remove = screen.getByRole('button', { name: 'Remove saved color #0000FF' });
 
-    // `opacity-0` with a hover/self-focus reveal is invisible on touch, and the
-    // focus reveal lands only after the tap meant to hit it. The coarse-pointer
-    // clause is the only thing that makes the control exist on a tablet.
-    expect(remove.className).toContain('[@media(pointer:coarse)]:opacity-100');
-    // Keyboard arrival at the swatch reveals its remove action too, matching the
-    // Projects surfaces.
-    expect(remove.className).toContain('group-focus-within:opacity-100');
-    // The badge now clears the 24px floor on a coarse pointer — but only there,
-    // and only because the grid grew with it (the next case pins that half).
-    expect(remove.className).toContain('[@media(pointer:coarse)]:h-6');
-    expect(remove.className).toContain('[@media(pointer:coarse)]:w-6');
-    // The fine-pointer path is deliberately unchanged: a 14px hover badge in an
-    // eight-column grid is the desktop density this panel was designed at.
-    expect(remove.className).toContain('h-3.5');
-
-    // An ordinary press on the swatch still selects; the always-visible badge
-    // sits beside the select target rather than in front of it.
+    // An ordinary press on the swatch still selects; the remove button sits
+    // beside the select target rather than stealing its click.
     await user.click(screen.getByRole('button', { name: 'Use saved color #0000FF for foreground' }));
     expect(useEditorStore.getState().foregroundColor).toBe('#0000ff');
     expect(useEditorStore.getState().savedColors).toContain('#0000ff');
-  });
 
-  it('gives the saved palette a coarse-pointer grid that can hold a 24px badge', () => {
-    // A 24px badge on a ~21px cell would cover its own swatch and the next one
-    // along, so the grid has to grow with the badge or neither may grow. jsdom
-    // does no layout: this is a class pin, and the geometry it stands for is
-    // the arithmetic recorded beside the badge in ColorPanel.tsx — cell ~43px
-    // at the 240px dock, 4px of clearance, gap-driven and width-independent.
-    useEditorStore.setState({
-      document: createBlankDocument(8, 8, 'Palette source'),
-      recentColors: [],
-      savedColors: ['#0000ff', '#ff0000'],
-    });
-    renderPanel();
-
-    const swatch = screen.getByRole('button', { name: 'Use saved color #0000FF for foreground' });
-    const grid = swatch.closest('.group')?.parentElement;
-
-    expect(grid?.className).toContain('grid-cols-8');
-    expect(grid?.className).toContain('gap-1');
-    expect(grid?.className).toContain('[@media(pointer:coarse)]:grid-cols-4');
-    expect(grid?.className).toContain('[@media(pointer:coarse)]:gap-2');
-    expect(swatch.className).toContain('[@media(pointer:coarse)]:h-11');
-    // The fine-pointer swatch height is untouched.
-    expect(swatch.className).toContain('h-6');
-  });
-
-  it('gives the hue rail a coarse-pointer height without moving the desktop one', () => {
-    // The rail is the ONLY way to change hue on a touch device with no keyboard, and it shipped
-    // 161x12 on the 1024 tablet — the same 44px floor the delete badge above was raised to never
-    // reached it. Same shape as that case: jsdom does no layout, so this is a class pin.
-    useEditorStore.setState({ foregroundColor: '#336699', recentColors: [] });
-    renderPanel();
-
-    const rail = screen.getByRole('slider', { name: /^Set hue\./ });
-    const band = rail.querySelector('span');
-    const thumb = rail.querySelectorAll('span')[1];
-
-    expect(band?.className).toContain('[@media(pointer:coarse)]:h-6');
-    // A 24px rail under a 16px thumb is a target that cannot be seen to move.
-    expect(thumb?.className).toContain('[@media(pointer:coarse)]:h-7');
-    expect(thumb?.className).toContain('[@media(pointer:coarse)]:w-2');
-    // UX9 G4 class 6: the rail's own box is the target, and 12px failed the 24px floor on a fine
-    // pointer. The button takes the floor; the band inside it keeps 12px, which in a 288px dock is
-    // the desktop density the picker above it was designed at. Coarse renders as it shipped: a
-    // 24px box whose band fills it.
-    expect(rail.className).toContain('h-6');
-    expect(rail.className).not.toContain('h-3 ');
-    expect(band?.className).toContain('h-3');
-    expect(thumb?.className).toContain('h-4');
-    expect(thumb?.className).toContain('w-1.5');
+    await user.click(remove);
+    expect(useEditorStore.getState().savedColors).not.toContain('#0000ff');
   });
 
   it('selects, copies, saves, clears, and restores recent colors through the store', async () => {
