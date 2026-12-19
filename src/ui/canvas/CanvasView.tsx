@@ -5908,8 +5908,8 @@ export function CanvasView() {
           compositorLive: compositor === compositorRef.current && !compositor.isContextLost(),
           halted: renderHaltedRef.current || contextRestorePendingRef.current,
           tabTransitionActive: tabTransitionRef.current,
-          sourceEditActive: sourceDocumentEditIsActive() || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
-          storeBusy: contextRestoreStoreBusy(store, useDocumentTabsStore.getState()),
+          sourceEditActive: sourceDocumentEditIsActive() || hasPendingRasterCommit(),
+          storeBusy: contextRestoreStoreBusy(store, useDocumentTabsStore.getState()) || hasActiveMaskPropertiesDraft(),
         });
       };
 
