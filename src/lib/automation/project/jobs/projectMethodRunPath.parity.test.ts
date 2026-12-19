@@ -263,7 +263,8 @@ const DRIVER_DIFFERENCES: readonly DriverDifference[] = [
 // - 27, 28, 29 (packing, plan check, compression): the stored rows compare equal plane by plane.
 // - 31, 32, 33 (storage limit, device full): not simulated here; one committer writes them for both drivers.
 // - 36, 37 (notes and scene log): compared equal in 'held photos with notes'.
-// - 38 (notes queued when a run stops early), 41, 44 (pool progress, 256-photo chunks), 45, 46: not observable here.
+// - 38 (notes queued when a run stops early): projectMethodExecutor.notesOnStop.test.ts runs it on both drivers.
+// - 41, 44 (pool progress, 256-photo chunks), 45, 46: not observable here.
 
 function matches(pattern: string, key: string): boolean {
   return new RegExp(`^${pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/gu, '\\$&')).join('.*')}$`, 'u').test(key);

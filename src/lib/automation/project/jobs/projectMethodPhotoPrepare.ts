@@ -84,8 +84,13 @@ export async function prepareProjectMethodPhoto(task: ProjectMethodPhotoTask, se
       ...(task.source.kind === 'snapshot' ? { maxPixels: expected.width * expected.height } : {}),
     }));
   } catch (error) {
-    return { kind: 'skip', reason: error instanceof ProjectMethodSourceError && error.message === 'project-photo-changed'
-      ? COPY.staleSource : COPY.unavailableSource };
+    if (!(error instanceof ProjectMethodSourceError && error.message === 'project-photo-changed')) {
+      return { kind: 'skip', reason: COPY.unavailableSource };
+    }
+    // A changed linked file stops at its byte digest, before any decode; its note gives the size the plan recorded.
+    return config().photoContext === true
+      ? { kind: 'skip', reason: COPY.staleSource, context: { nativeWidth: expected.width, nativeHeight: expected.height, holdReason: COPY.staleSource } }
+      : { kind: 'skip', reason: COPY.staleSource };
   }
 
   const job = config();

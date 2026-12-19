@@ -1,0 +1,9 @@
+{
+  "lane": "mb-g1-notes",
+  "files": [
+    "src/lib/automation/project/jobs/projectMethodExecutor.ts",
+    "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Shadow notes only. A run that pauses or is cancelled now waits (bounded, as a finished run already did) for its queued notes before returning, and a linked file whose bytes changed returns its hold context beside the same stale-source skip it returned before. Notes are written to the context shadow and never reach a status, receipt, candidate or hold; every stored row and skip reason is unchanged (projectMethodExecutor.notesOnStop.test.ts, and the parity and real-worker tests pass with the same driver-difference list)."
+}
