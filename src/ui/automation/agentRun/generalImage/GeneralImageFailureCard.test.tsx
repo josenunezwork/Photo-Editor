@@ -100,7 +100,8 @@ describe('a stopped request reads one headline, the reassurance where it is true
     renderStopped(makeView({ terminalReason: 'provider-unavailable', modelCostMicros: 12_000, imageCostMicros: 40_000 }));
     let region = screen.getByRole('region', { name: COPY.title });
     expect(region.className).not.toMatch(/warn|danger/u);
-    expect(region.className).toContain('border-border');
+    expect(region.className).toContain('bg-panel-raised');
+    expect(region.className).not.toContain('border-border');
     cleanup();
     region = renderStopped(makeView({ terminalReason: 'source-changed' }));
     expect(region.className).toContain('bg-warn-surface');

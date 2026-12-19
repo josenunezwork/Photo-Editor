@@ -14,10 +14,10 @@ import { generalImageFailureReassurance, generalImageFailureTone } from './gener
 export type GeneralImageFinishTool = 'heal' | 'clone';
 
 /** Ask's raised card surface; the warning surface only when the photo itself is in question. */
-export const NEUTRAL_SURFACE_CLASS = 'rounded border border-border bg-panel-raised p-3';
+export const NEUTRAL_SURFACE_CLASS = 'rounded bg-panel-raised p-3';
 const WARN_SURFACE_CLASS = 'rounded border border-warn-border bg-warn-surface p-3';
 /** A secondary action as quiet text: 28 px on fine pointers, the 44 px floor kept on coarse ones. */
-const QUIET_ACTION_CLASS = 'focus-ring inline-flex min-h-7 w-fit items-center rounded px-0.5 text-[12px] leading-4 text-secondary underline-offset-2 transition-colors duration-150 hover:text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const QUIET_ACTION_CLASS = 'focus-ring inline-flex min-h-7 w-fit items-center rounded px-0.5 text-[12px] leading-4 text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:no-underline disabled:hover:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:min-h-11';
 
 /**
  * A failed or partial request: the sentence that says what happened, then the recovery actions. The result panel reads

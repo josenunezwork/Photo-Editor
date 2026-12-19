@@ -201,7 +201,7 @@ function StrengthDose({ label, value, disabled, onChange, onCommit }: Readonly<{
   };
   return <div role="slider" tabIndex={disabled ? -1 : 0} aria-label={label} aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={DOSE_MAX} aria-valuenow={clamped}
     aria-valuetext={`${String(clamped)}%`} aria-disabled={disabled ? true : undefined} data-disabled={disabled ? '' : undefined} data-general-image-dose="true" data-held={held || undefined}
-    className={`focus-ring relative h-6 w-full touch-none select-none rounded-full px-2 [@media(pointer:coarse)]:h-10 ${disabled ? 'cursor-not-allowed opacity-40' : 'cursor-ew-resize'}`}
+    className={`focus-ring relative h-6 w-full touch-none select-none rounded-full px-2 [@media(pointer:coarse)]:h-10 ${disabled ? 'cursor-default opacity-50' : 'cursor-ew-resize'}`}
     onKeyDown={keyDown} onKeyUp={keyUp} onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
     <div ref={track} aria-hidden="true" className="pointer-events-none absolute inset-x-2 inset-y-0 text-secondary">
       <span data-general-image-dose-track="true" className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-[var(--control-track)]" />

@@ -33,7 +33,7 @@ export function CollectionRunSummary(props: Readonly<CollectionRunSummaryInput>)
     ...(summary.configured.numericProposal ? [{ label: COPY.numericProposal, value: summary.configured.numericProposal }] : []),
     ...(summary.configured.imageService ? [{ label: COPY.imageService, value: COPY.imageRecipient(summary.configured.imageService.provider, summary.configured.imageService.model) }] : []),
   ];
-  return <section aria-label={COPY.title} className="grid gap-2 rounded border border-border bg-panel-raised p-3">
+  return <section aria-label={COPY.title} className="grid gap-2 rounded bg-panel-raised p-3">
     <h4 className="font-medium">{COPY.title}</h4>
     <p role="status">{summary.status === 'history' ? COPY.history : COLLECTION_COPY.phases[summary.status]}</p>
     {summary.pauseReason ? <p className="text-secondary">{COLLECTION_COPY.pauses[summary.pauseReason]}</p> : null}

@@ -31,7 +31,7 @@ const THUMBNAIL_MASK_RGB: readonly [number, number, number] = [255, 122, 80];
 /** Ask's quiet control: 28 px on a fine pointer, 44 px under a coarse one, with Ask's focus hue. */
 const QUIET_CONTROL_CLASS = `${ASK_CONTROL_CLASS} ask-focus-ring`;
 /** One segment of the Point/Brush control: 28 px tall on a fine pointer, 44 px under a coarse one. */
-const SEGMENT_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-7 min-w-12 items-center justify-center px-3 text-[12px] font-medium leading-4 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const SEGMENT_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-6 min-w-12 items-center justify-center rounded-[6px] px-3 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent [@media(pointer:coarse)]:min-h-11';
 /** "logo" or "logos" as its own word or file-name part (my_logo.png, logo-v2), never inside another word (catalogo). */
 const LOGO_WORD = /(?:^|[^a-z])logos?(?![a-z])/iu;
 /** The Send button while the engine connects or the send is starting: flat and plainly disabled, not a dimmed orange. */
@@ -386,9 +386,9 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         <img src={areaOverlayUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-contain" />
       </div>
       : null;
-  const areaTools = onAdjustArea ? <div role="group" aria-label={COPY.markArea} title={markEmpty ? COPY.markAreaHint : undefined} className="inline-flex shrink-0 overflow-hidden rounded bg-button-fill">
+  const areaTools = onAdjustArea ? <div role="group" aria-label={COPY.markArea} title={markEmpty ? COPY.markAreaHint : undefined} className="inline-flex shrink-0 gap-0.5 rounded bg-panel p-0.5">
     {(['point', 'brush'] as const).map(mode => <button key={mode} type="button" data-general-image-send-area-tool={mode} aria-pressed={areaToolMode === mode}
-      className={`${SEGMENT_CLASS} ${areaToolMode === mode ? 'bg-ask-muted text-primary' : 'text-primary hover:bg-button-fill-hover'}`}
+      className={`${SEGMENT_CLASS} ${areaToolMode === mode ? 'bg-panel-raised text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
       disabled={sending || areaFinding} onClick={() => onAdjustArea(mode)}>{mode === 'point' ? ASK_AREA_COPY.pointToolShort : ASK_AREA_COPY.brushToolShort}</button>)}
   </div> : null;
   const addReferenceButton = onAddReferenceFile || onAddProjectReference ? (
@@ -435,7 +435,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           <p className="text-[12px] font-medium text-primary">{COPY.referencePhotos}</p>
           {addReferenceButton}
         </div>
-        {referencePickerOpen ? <div data-general-image-send-reference-picker="true" className="grid min-w-0 grid-cols-1 gap-2 rounded-[8px] bg-panel p-2">
+        {referencePickerOpen ? <div data-general-image-send-reference-picker="true" className="grid min-w-0 grid-cols-1 gap-2 rounded bg-panel p-2">
           {onAddReferenceFile ? (
             <label className={`focus-ring-within ${QUIET_CONTROL_CLASS} w-fit`}>
               <span>{COPY.chooseFile}</span>
@@ -545,7 +545,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
   // The card's body scrolls inside the panel while the footer stays sticky flush with the scrollport bottom
   // (`-bottom-3` offsets the panel body's `p-3` bottom padding so scrolled content never peeks underneath). Focus
   // moves to the section itself when the card opens, so it draws no ring; its 12 px border encloses the footer too.
-  return <section tabIndex={-1} aria-label={COPY.region} data-general-image-send-card="true" className="grid min-w-0 grid-cols-1 rounded-[12px] border border-border bg-panel-raised outline-none animate-pop-in focus:outline-none">
+  return <section tabIndex={-1} aria-label={COPY.region} data-general-image-send-card="true" className="grid min-w-0 grid-cols-1 rounded-panel bg-panel-raised outline-none animate-pop-in focus:outline-none">
     <div data-general-image-send-body="true" className="grid min-w-0 grid-cols-1 divide-y divide-border px-3" onFocusCapture={event => {
       const scrollport = event.currentTarget.closest<HTMLElement>('[data-general-image-body]');
       const footer = footerRef.current;
@@ -559,13 +559,13 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         <div
           data-general-image-send-photo-container="true"
           data-general-image-send-photo-marked={thumbnailMarked ? 'true' : undefined}
-          className={`relative h-12 w-16 shrink-0 overflow-hidden rounded-[8px] border ${thumbnailMarked ? 'border-ask' : 'border-border'}`}
+          className={`relative h-12 w-16 shrink-0 overflow-hidden rounded border ${thumbnailMarked ? 'border-ask' : 'border-transparent'}`}
         >
           {photoUrl ? <img data-general-image-send-photo="true" src={photoUrl} alt={COPY.photoAlt} className="h-full w-full object-contain" />
-            : <div aria-hidden="true" className="h-full w-full border border-dashed border-border" />}
+            : <div aria-hidden="true" className="h-full w-full bg-panel" />}
           {areaOverlayUrl ? <img data-general-image-send-photo-overlay="true" src={areaOverlayUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-contain" /> : null}
         </div>
-        {headerReferences.map(ref => <div key={ref.id} data-general-image-send-header-reference={ref.id} aria-hidden="true" className="h-12 w-12 shrink-0 overflow-hidden rounded-[8px] border border-border bg-panel">
+        {headerReferences.map(ref => <div key={ref.id} data-general-image-send-header-reference={ref.id} aria-hidden="true" className="h-12 w-12 shrink-0 overflow-hidden rounded bg-panel">
           {ref.thumbnailUrl
             ? <img src={ref.thumbnailUrl} alt="" className="h-full w-full object-contain" />
             : ref.asset
@@ -591,7 +591,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
               ref={limitInputRef}
               id={`${id}-image-cost`}
               aria-invalid={allowanceTooLow || undefined}
-              className="focus-ring ask-focus-ring h-7 w-[5.5rem] rounded-[6px] border border-control bg-input px-2 text-right text-[12px] tabular-nums text-primary [@media(pointer:coarse)]:h-11"
+              className="control-field focus-ring ask-focus-ring h-7 w-[5.5rem] rounded bg-control-fill px-2 text-right text-[12px] tabular-nums text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:h-11"
               type="text"
               inputMode="decimal"
               value={editingLimit ? limitDraft : generalImageMoney(maxImageCostMicros, 'left')}
@@ -663,7 +663,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
     </div>
     <footer ref={footerRef}
       data-general-image-send-footer="true"
-      className="sticky -bottom-3 z-10 grid min-w-0 grid-cols-1 gap-2 rounded-b-[12px] border-t border-border bg-panel-raised px-3 pb-3 pt-2.5 shadow-[0_-6px_14px_-6px_var(--shadow-raised)]"
+      className="sticky -bottom-3 z-10 grid min-w-0 grid-cols-1 gap-2 rounded-b-panel border-t border-border bg-panel-raised px-3 pb-3 pt-2.5 shadow-[0_-6px_14px_-6px_var(--shadow-raised)]"
     >
       {connected ? (
         <div data-general-image-send-recipient="true" className="grid min-w-0 grid-cols-1 gap-1.5 text-[12px] leading-4">
@@ -674,7 +674,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           </div>
           {recipients.imageServiceSentence ? <div data-general-image-send-recipient-row="image-service" className="grid min-w-0 gap-0.5">
             <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5"><span className="font-semibold text-primary">{COPY.imageServiceRecipientLabel}</span>{recipients.imageServiceName ? <span data-general-image-send-recipient-name="true" className="min-w-0 break-words text-[11px] text-secondary">{recipients.imageServiceName}</span> : null}
-              {cropFirst ? <span data-general-image-send-crop-pill="true" title={COPY.cropFirstPillDetail} className="inline-flex shrink-0 items-center self-center rounded-full bg-ask-muted px-1.5 py-px text-[10px] font-medium leading-3 text-primary">{COPY.cropFirstPill}</span> : null}</p>
+              {cropFirst ? <span data-general-image-send-crop-pill="true" title={COPY.cropFirstPillDetail} className="inline-flex h-6 shrink-0 items-center self-center rounded-full bg-accent-surface px-2.5 text-[12px] font-medium text-primary">{COPY.cropFirstPill}</span> : null}</p>
             <p data-general-image-send-service-recipient="true" className="min-w-0 break-words text-secondary">{recipients.imageServiceSentence}</p>
           </div> : null}
         </div>
@@ -704,7 +704,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         <button
           type="button"
           data-general-image-send-without-preview="true"
-          className="btn btn-ghost focus-ring ask-focus-ring justify-self-center rounded px-1.5 py-1 text-[12px] font-medium leading-4 text-secondary hover:text-primary"
+          className="btn btn-ghost focus-ring ask-focus-ring justify-self-center rounded px-2 py-1 text-[12px] font-medium leading-4 text-secondary hover:bg-button-fill hover:text-primary"
           disabled={disabled}
           onPointerEnter={() => setWordsOnlyChoice(true)}
           onPointerLeave={() => setWordsOnlyChoice(false)}

@@ -12,7 +12,7 @@ export function CollectionReferenceSetup({ method, status, preview, disabled, so
 }>) {
   if (!method || !isCollectionReferenceMethod(method)) return null;
   const capable = canPrepareCollectionReferenceMethod(method, status);
-  return <section aria-label={COPY.title} className="grid gap-2 rounded border border-border p-2"><h4 className="font-medium">{COPY.title}</h4>
+  return <section aria-label={COPY.title} className="grid gap-2 rounded bg-panel-raised p-3"><h4 className="font-medium">{COPY.title}</h4>
     <label className="grid gap-1">{COPY.choose}<input type="file" accept="image/png" disabled={disabled || !sourceReady || !capable} onChange={onFile} /></label>
     {!sourceReady ? <p className="text-secondary">{COPY.sourceFirst}</p> : null}{!capable ? <p className="text-secondary">{method.definition.schema === 'general-image-method-v4' ? COPY.preparationUnavailable : COPY.unavailable}</p> : null}
     <p className="text-secondary">{COPY.limits}</p><p className="text-secondary">{COPY.bindings(method.definition.referenceSlots.map(slot => slot.name))}</p>
