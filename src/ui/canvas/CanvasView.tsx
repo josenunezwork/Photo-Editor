@@ -355,6 +355,7 @@ import {
   createInteractiveEffectPreviewTracker,
   INTERACTIVE_EFFECT_SETTLE_DELAY_MS,
   stepInteractiveEffectPreview,
+  usesUnsettledHoverViewportPreview,
 } from '@/lib/effect/interactiveEffectViewportPreview';
 import {
   isGimpshopProjectFile,
@@ -3793,6 +3794,12 @@ export function CanvasView() {
                 } else {
                   compositor.renderComparison(renderDocument, latest.viewport, latest.canvasSize, split);
                 }
+              } else if (usesUnsettledHoverViewportPreview(
+                lookPresetPreviewRef.current !== null || effectSoloPreviewRef.current !== null,
+                canPreviewCompare && isCompositeChannelView(latest.channelView),
+              )) {
+                resetInteractiveEffectPreview();
+                compositor.renderDraftComparison(renderDocument, latest.viewport, latest.canvasSize, split);
               } else {
                 const mode = stepInteractiveEffectPreview(
                   interactiveEffectTracker,
@@ -3856,28 +3863,36 @@ export function CanvasView() {
                   && !layerBlendPreviewRef.current
                   && isCompositeChannelView(latest.channelView)
                   && compositor.shouldUseViewportPreview(renderDocument, latest.viewport, latest.canvasSize);
-                const mode = stepInteractiveEffectPreview(
-                  interactiveEffectTracker,
-                  renderDocument,
+                if (usesUnsettledHoverViewportPreview(
+                  lookPresetPreviewRef.current !== null || effectSoloPreviewRef.current !== null,
                   canPreviewEffect,
-                  (layerId) => compositor.getSourceRevision(layerId),
-                );
-                if (mode === 'draft-preview') {
+                )) {
+                  resetInteractiveEffectPreview();
                   compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
-                  if (interactiveSettleTimer !== null) {
-                    window.clearTimeout(interactiveSettleTimer);
-                  }
-                  interactiveSettleTimer = window.setTimeout(() => {
-                    interactiveSettleTimer = null;
-                    interactiveEffectTracker.settleDue = true;
-                    dirtyRef.current = true;
-                  }, INTERACTIVE_EFFECT_SETTLE_DELAY_MS);
                 } else {
-                  if (interactiveSettleTimer !== null) {
-                    window.clearTimeout(interactiveSettleTimer);
-                    interactiveSettleTimer = null;
+                  const mode = stepInteractiveEffectPreview(
+                    interactiveEffectTracker,
+                    renderDocument,
+                    canPreviewEffect,
+                    (layerId) => compositor.getSourceRevision(layerId),
+                  );
+                  if (mode === 'draft-preview') {
+                    compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
+                    if (interactiveSettleTimer !== null) {
+                      window.clearTimeout(interactiveSettleTimer);
+                    }
+                    interactiveSettleTimer = window.setTimeout(() => {
+                      interactiveSettleTimer = null;
+                      interactiveEffectTracker.settleDue = true;
+                      dirtyRef.current = true;
+                    }, INTERACTIVE_EFFECT_SETTLE_DELAY_MS);
+                  } else {
+                    if (interactiveSettleTimer !== null) {
+                      window.clearTimeout(interactiveSettleTimer);
+                      interactiveSettleTimer = null;
+                    }
+                    compositor.render(renderDocument, latest.viewport, latest.canvasSize, resizingLayerId);
                   }
-                  compositor.render(renderDocument, latest.viewport, latest.canvasSize, resizingLayerId);
                 }
               }
               // …and act on it immediately after `render` returns, before this

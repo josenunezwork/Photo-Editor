@@ -34,8 +34,6 @@ function sameNonEffectLayerProps(a: Layer, b: Layer): boolean {
     || a.size.h !== b.size.h
     || a.rotation !== b.rotation
     || a.quad !== b.quad
-    || a.styles !== b.styles
-    || a.blendIf !== b.blendIf
     || a.adjustmentScope !== b.adjustmentScope
     || a.adjustmentSelection !== b.adjustmentSelection
   ) {
@@ -46,12 +44,13 @@ function sameNonEffectLayerProps(a: Layer, b: Layer): boolean {
     return a.blendMode === b.blendMode;
   }
 
-  return a.visible === b.visible && a.opacity === b.opacity && a.blendMode === b.blendMode;
+  return a.visible === b.visible && a.blendMode === b.blendMode;
 }
 
 /**
  * True when `next` is the same underlying raster/selection document as `prev` and differs
- * only in layer effect stacks or adjustment-layer parameters/visibility/opacity/addition.
+ * only in layer effect stacks, layer styles, Blend If, layer opacity, or adjustment-layer
+ * parameters/visibility/addition.
  */
 export function isInteractiveEffectOnlyChange(
   prev: Document | null,
@@ -93,7 +92,10 @@ export function isInteractiveEffectOnlyChange(
       }
       if (
         a.effects !== b.effects
-        || (b.type === 'adjustment' && (a.visible !== b.visible || a.opacity !== b.opacity))
+        || a.styles !== b.styles
+        || a.blendIf !== b.blendIf
+        || a.opacity !== b.opacity
+        || (b.type === 'adjustment' && a.visible !== b.visible)
       ) {
         effectChanged = true;
       }
@@ -109,13 +111,29 @@ export function isInteractiveEffectOnlyChange(
     && prevNonAdj.length === nextNonAdj.length
     && prevNonAdj.every((a, idx) => {
       const b = nextNonAdj[idx]!;
-      return sameNonEffectLayerProps(a, b) && a.effects === b.effects;
+      return sameNonEffectLayerProps(a, b)
+        && a.effects === b.effects
+        && a.styles === b.styles
+        && a.blendIf === b.blendIf
+        && a.opacity === b.opacity;
     })
   ) {
     return { sameBase: true, effectChanged: true };
   }
 
   return { sameBase: false, effectChanged: false };
+}
+
+/**
+ * True while a transient hover audition (Look preset hover or Effect Solo)
+ * should render directly at display resolution without arming the full-res
+ * settle timer, preventing 24 MP stalls while sweeping across presets.
+ */
+export function usesUnsettledHoverViewportPreview(
+  hoverPreviewActive: boolean,
+  canPreviewAtViewport: boolean,
+): boolean {
+  return hoverPreviewActive && canPreviewAtViewport;
 }
 
 export function stepInteractiveEffectPreview(
