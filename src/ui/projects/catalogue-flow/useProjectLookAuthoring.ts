@@ -791,9 +791,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
         }
         return count > 0 ? picked : undefined;
       };
-      // Going back to an earlier version saves its exact content again, so its own step proofs are the ones that match.
-      const savedDigest = named?.context.version.contentDigest;
-      const baseLatest = base?.versions.find(entry => entry.version.contentDigest === savedDigest) ?? base?.versions.at(-1);
+      const baseLatest = base?.versions.at(-1);
       const capabilityProofs = pickByCapIds(reproof?.capabilityProofs ?? importedLook?.capabilityProofs ?? baseLatest?.capabilityProofs);
       const capabilityVerificationBundles = pickByCapIds(
         reproof?.capabilityVerificationBundles ?? importedLook?.capabilityVerificationBundles ?? baseLatest?.capabilityVerificationBundles,

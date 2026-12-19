@@ -2,7 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
-import { keepProjectMethodResults, projectMethodRunLookRefusal, savedLookOnlyRenamed, undoProjectMethodResult, type PreparedProjectMethodKeep, type ProjectMethodKeepPorts,
+import { keepProjectMethodResults, projectMethodRunLookRefusal, undoProjectMethodResult, type PreparedProjectMethodKeep, type ProjectMethodKeepPorts,
   type ProjectMethodStaleLookReason } from './projectMethodKeep';
 import { lookWithBackground, tenPhotoKeepProject } from './projectMethodKeepTestFixtures';
 
@@ -198,20 +198,4 @@ it('leaves a photo kept before the look changed kept, and its Undo still works',
   expect(await undoProjectMethodResult('run', ordinals[0]!, s.ports)).toBe('undone');
   expect(s.project.documents[0]!.versions).toEqual([]);
   expect(s.project.documents[0]!.source).toEqual({ kind: 'snapshot', tileDocumentId: 'head-0', fidelity: 'editable' });
-});
-
-it('keeps drafts made after promoting an earlier look version to a proven Version N+1 successor', async () => {
-  const { successorProjectMethod } = await import('@/ui/projects/project-methods-lazy/projectMethodFlow');
-  const s = await tenPhotoProject();
-  const v1 = await sampleTestVersion();
-  await s.save(v1);
-  const v2 = await lookWithBackground(v1, '#808080');
-  await s.save(v2);
-  expect(await savedLookOnlyRenamed(v1, v2)).toBe(false);
-  // Running v1 directly would be refused by Keep because v2 has newer other content.
-  const v3 = await successorProjectMethod(v2, [v1, v2], v1);
-  expect(v3).toMatchObject({ version: 3, parentDigest: v2.contentDigest, contentDigest: v1.contentDigest });
-  await s.save(v3!);
-  const ordinals = await s.run('reverted-run', v3!, [0, 1]);
-  expect(await keepProjectMethodResults('reverted-run', ordinals, s.ports, undefined, 'ready-only')).toEqual(['kept', 'kept']);
 });

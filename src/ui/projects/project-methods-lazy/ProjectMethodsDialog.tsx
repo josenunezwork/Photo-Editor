@@ -16,7 +16,7 @@ import { isMethodCapabilityBindingEnabled } from '@/lib/automation/generalImage/
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { methodSampleSelectionView } from '@/lib/automation/generalImage/methodSampleSelection';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
-import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { projectMethodArrivalPhotoIds, projectMethodJobs, projectMethodPhotos, readProjectMethodKeptPhotoIds } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { savedLookOnlyRenamed } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -729,37 +729,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   const [proofSheetMethod, setProofSheetMethod] = useState<SavedProjectMethod | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [expandedRenameEquiv, setExpandedRenameEquiv] = useState<{
-    readonly key: string;
-    readonly digests: ReadonlySet<string>;
-  } | null>(null);
-  useEffect(() => {
-    if (!expanded || !saved) { setExpandedRenameEquiv(null); return; }
-    const method = saved.find(item => item.methodId === expanded);
-    const latest = method?.versions.at(-1);
-    if (!method || !latest) { setExpandedRenameEquiv(null); return; }
-    const key = `${method.methodId}:${latest.version.contentDigest}`;
-    const candidates = method.versions.filter(
-      entry => !entry.stale && entry.version.contentDigest !== latest.version.contentDigest,
-    );
-    if (!candidates.length) {
-      setExpandedRenameEquiv({ key, digests: new Set() });
-      return;
-    }
-    let active = true;
-    void Promise.all(candidates.map(async entry => (
-      await isRenameEquivalentVersion(entry.version, latest.version) ? entry.version.contentDigest : null
-    ))).then(matches => {
-      if (!active) return;
-      setExpandedRenameEquiv({
-        key,
-        digests: new Set(matches.filter((digest): digest is string => digest !== null)),
-      });
-    });
-    return () => { active = false; };
-  }, [expanded, saved]);
   const [pendingCandidate, setPendingCandidate] = useState<{
-    readonly kind: 'revert' | 'rename';
     readonly next: GeneralImageMethodVersion;
     readonly fromSamples: boolean;
   } | null>(null);
@@ -1281,13 +1251,13 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (renamedSettings) setSettings(renamedSettings);
     if (sampleIds.length >= 3) {
       setManualSamples(sampleIds);
-      setPendingCandidate({ kind: 'rename', next, fromSamples: false });
+      setPendingCandidate({ next, fromSamples: false });
       await tryVersion(next, sampleIds);
     } else {
       resetProof();
       setInventory(null);
       setManualSamples(sampleIds.length ? sampleIds : null);
-      setPendingCandidate({ kind: 'rename', next, fromSamples: true });
+      setPendingCandidate({ next, fromSamples: true });
       setMessage(null);
       setView('samples');
     }
@@ -1304,38 +1274,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     </div>
   </div> : null;
 
-  const revertToOlderVersion = async (method: SavedProjectMethod, entry: SavedProjectMethod['versions'][number]) => {
-    const latest = method.versions.at(-1);
-    if (!latest) return;
-    const next = await successorProjectMethod(latest.version, method.versions.map(item => item.version), entry.version);
-    if (!live.current) return;
-    if (!next) { setMessage(COPY.saveRefused); return; }
-    const photoIds = new Set(projectMethodPhotos(project).map(ref => ref.id));
-    const sampleIds = [...new Set(entry.proof.trials.map(trial => trial.sample.id).filter(id => photoIds.has(id)))];
-    setSettingsFromTeach(false);
-    setImportedLook(null);
-    setReproof(null);
-    setBase(method);
-    setSizeChoice(null);
-    setAuthoredSettings(null);
-    setRenaming(null);
-    setLookName(next.definition.name);
-    // Proof-step retries rebuild from these settings, so they must carry this version's name and settings.
-    const revertSettings = handBuiltSettingsOf(next);
-    if (revertSettings) setSettings(revertSettings);
-    if (sampleIds.length >= 3) {
-      setManualSamples(sampleIds);
-      setPendingCandidate({ kind: 'revert', next, fromSamples: false });
-      await tryVersion(next, sampleIds);
-    } else {
-      resetProof();
-      setInventory(null);
-      setManualSamples(sampleIds.length ? sampleIds : null);
-      setPendingCandidate({ kind: 'revert', next, fromSamples: true });
-      setMessage(null);
-      setView('samples');
-    }
-  };
   const tryPendingCandidate = async () => {
     if (!pendingCandidate) return;
     pinSamples();
@@ -1713,42 +1651,21 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 />
               ) : null}
               {renaming?.method.methodId === method.methodId ? renameForm(true) : null}
-              {expanded === method.methodId ? <div className="grid gap-1.5">
-                <p className="text-[11px] tabular-nums text-secondary">{COPY.versionsCount(method.versions.length, GENERAL_IMAGE_METHOD_LIMITS.projectVersions)}</p>
-                <ul className="grid gap-1">
-                  {method.versions.map(entry => {
-                    const entrySettingsRaw = handBuiltSettingsOf(entry.version);
-                    const entryProofMargin = entry.proof.parameters?.margin;
-                    const entrySettings = entrySettingsRaw
-                      ? (typeof entryProofMargin === 'number' ? { ...entrySettingsRaw, margin: entryProofMargin } : entrySettingsRaw)
-                      : null;
-                    const savedTime = typeof entry.savedAt === 'number' && Number.isFinite(entry.savedAt) ? COPY.versionSavedAt(entry.savedAt) : null;
-                    const renameEquiv = expandedRenameEquiv?.key === `${method.methodId}:${latest.version.contentDigest}`
-                      && expandedRenameEquiv.digests.has(entry.version.contentDigest);
-                    const isOlderContent = !entry.stale && entry.version.contentDigest !== latest.version.contentDigest && !renameEquiv;
-                    return <li className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-primary" key={entry.version.contentDigest}>
-                      <div className="grid min-w-0 flex-1 gap-0.5">
-                        <span>
-                          {entry.version.definition.name} · {COPY.version(entry.version.version)} · {COPY.provenOn(entry.proof.trials.length)}
-                          {savedTime ? ` · ${savedTime}` : ''}
-                          {entry.stale ? ` · ${COPY.earlierVersion}` : ''}
-                        </span>
-                        {entrySettings ? <span className="text-[11px] text-secondary">{projectMethodSettingsSummary(entrySettings)}</span> : null}
-                      </div>
-                      <span className="flex shrink-0 gap-1.5">
-                        {!latest.stale || !entry.stale ? <button className={BUTTON} onClick={() => {
-                          if (entry.stale) void retryStale(method, entry);
-                          else if (isOlderContent) void revertToOlderVersion(method, entry);
-                          else openRun(method.methodId, entry);
-                        }} type="button">
-                          {entry.stale ? COPY.retryStaleLook : isOlderContent ? COPY.useOlderVersion : COPY.rerun}
-                        </button> : null}
-                        <button className={`${BUTTON} hover:border-danger`} onClick={() => setDeleting(entry.version)} type="button">{COPY.deleteVersion}</button>
-                      </span>
-                    </li>;
-                  })}
-                </ul>
-              </div> : null}
+              {expanded === method.methodId ? <ul className="grid gap-1">
+                {method.versions.map(entry => <li className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-primary" key={entry.version.contentDigest}>
+                  <span>{entry.version.definition.name} · {COPY.version(entry.version.version)} · {COPY.provenOn(entry.proof.trials.length)}
+                    {entry.stale ? ` · ${COPY.earlierVersion}` : ''}</span>
+                  <span className="flex gap-1.5">
+                    {!latest.stale || !entry.stale ? <button className={BUTTON} onClick={() => {
+                      if (entry.stale) void retryStale(method, entry);
+                      else openRun(method.methodId, entry);
+                    }} type="button">
+                      {entry.stale ? COPY.retryStaleLook : COPY.rerun}
+                    </button> : null}
+                    <button className={`${BUTTON} hover:border-danger`} onClick={() => setDeleting(entry.version)} type="button">{COPY.deleteVersion}</button>
+                  </span>
+                </li>)}
+              </ul> : null}
             </li>;
           })}
         </ul>
@@ -1795,7 +1712,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             sourceProjectName={importedLook.sourceProjectName} /> : null}
           {pendingCandidate ? <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[12px] text-primary">
-              {pendingCandidate.kind === 'revert' ? COPY.chooseSamplesToReuseVersion : COPY.chooseSamplesToRename}
+              {COPY.chooseSamplesToRename}
             </p>
             {!keptTrials.length && scopeIds.length >= 3 ? <button className={PRIMARY} disabled={!selection?.canTry}
               onClick={() => void tryPendingCandidate()} type="button">{COPY.tryOnSamples}</button> : null}

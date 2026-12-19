@@ -23,9 +23,6 @@ import { PROJECT_METHOD_FIX_COPY } from '@/ui/projects/project-methods-lazy/proj
 
 const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const dollars = (micros: number) => authoringMoney.format(micros / 1_000_000);
-const versionDateFormatter = new Intl.DateTimeFormat(undefined, {
-  month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-});
 
 function formatPercent(percent: number): string {
   if (!Number.isFinite(percent)) return '0%';
@@ -614,11 +611,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   // Saved list
   version: (n: number) => `Version ${n}`,
   versions: 'Versions',
-  versionsCount: (count: number, limit: number) => `${count} of ${countNoun(limit, 'version')}`,
-  versionSavedAt: (savedAt: number) => {
-    const date = new Date(savedAt);
-    return Number.isFinite(date.getTime()) ? versionDateFormatter.format(date) : null;
-  },
   provenOn: (count: number) => `Checked on ${countNoun(count, 'sample')}`,
   coverage: (kept: number, total: number, prepared: number, fresh: number, waiting = 0) =>
     [`Kept on ${kept} of ${countNoun(total, 'photo')}`, prepared ? `${prepared} prepared` : '', fresh ? `${fresh} new` : '', waiting ? `${waiting} waiting to try` : ''].filter(Boolean).join(' · '),
@@ -628,8 +620,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   applyWaiting: (count: number) => `Apply to ${countNoun(count, 'Photo')}`,
   newScopeUnavailable: 'These photos or their saved look are no longer available.',
   rerun: 'Run…',
-  useOlderVersion: 'Use This Version…',
-  chooseSamplesToReuseVersion: 'Choose 3–5 sample photos to check this earlier version before saving it.',
   chooseSamplesToRename: 'Choose 3–5 sample photos to confirm the new name.',
   rename: 'Rename…',
   renameHelp: 'A new name makes a new version. Check the same samples before saving it.',
