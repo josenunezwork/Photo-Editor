@@ -3,7 +3,9 @@ import type { ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePar
 import { parseProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentActionAvailabilityV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { CONTEXT_COPY as COPY, CONTEXT_FIELD_CLASS } from './contextCopy';
+import { CONTEXT_COPY as COPY } from './contextCopy';
+
+const TEXTAREA_CLASS = 'control-field focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 w-full rounded border border-transparent bg-control-fill px-3 py-1.5 text-[12px] leading-5 text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(prefers-contrast:more)]:border-control';
 
 export function SaveUnresolvedChoicePanel({ payload, availability, pending, feedback, onTextChange, onSave, onCancel }: {
   readonly payload: Extract<ProjectContextPayloadV1, { kind: 'unresolved-choice' }>;
@@ -19,7 +21,7 @@ export function SaveUnresolvedChoicePanel({ payload, availability, pending, feed
   const enabled = availability.enabled && !pending && valid;
   return <form aria-label={COPY.saveNote} className="space-y-3" onSubmit={event => { event.preventDefault(); if (enabled) onSave(payload); }}>
     <label htmlFor={id} className="block space-y-1 text-[12px] text-primary"><span>{COPY.note}</span>
-      <textarea id={id} className={CONTEXT_FIELD_CLASS} value={payload.text} readOnly={pending}
+      <textarea id={id} className={TEXTAREA_CLASS} value={payload.text} readOnly={pending}
         onChange={event => { if (!pending) onTextChange(event.target.value); }} /></label>
     <p className="text-[12px] text-secondary">{COPY.noteMeaning}</p>
     {!valid && <p className="text-[12px] text-secondary">{COPY.invalidChoice}</p>}

@@ -25,7 +25,7 @@ export function DemonstrationRangeReview({ view, disabled, onCheck, onReturn, on
   const attempted = range !== null && view.checkedRange !== null && view.rangeMatches;
   const checked = attempted && view.review.example !== null && view.review.phase === 'review';
   return <div className="grid min-w-0 gap-3">
-    <section aria-labelledby={`${id}-title`} className="grid min-w-0 gap-2 rounded border border-border bg-panel-raised p-3">
+    <section aria-labelledby={`${id}-title`} className="grid min-w-0 gap-2 rounded-[6px] bg-panel p-3">
       <h4 id={`${id}-title`} className="text-[12px] font-medium text-primary">{COPY.title}</h4>
       {range ? <>
         <p className="text-[12px] text-secondary">{COPY.count(range.count)}</p>
@@ -42,13 +42,13 @@ export function DemonstrationRangeReview({ view, disabled, onCheck, onReturn, on
         <button type="button" className={control} disabled={disabled} onClick={event => onReturn(event.currentTarget)}>{COPY.return}</button>
       </> : null}
     </section>
-    {note ? <section aria-labelledby={`${id}-note`} className="grid min-w-0 gap-2 rounded border border-border bg-panel-raised p-3">
+    {note ? <section aria-labelledby={`${id}-note`} className="grid min-w-0 gap-2 rounded-[6px] bg-panel p-3">
       <h4 id={`${id}-note`} className="text-[12px] font-medium text-primary">{COPY.noteTitle}</h4>
       <p className="text-[12px] text-secondary">{COPY.noteSource(note.source.count)}</p>
       <ol tabIndex={0} aria-labelledby={`${id}-note`} className="focus-ring grid max-h-48 list-decimal gap-1 overflow-auto pl-5 text-[12px] leading-5 text-primary">
         {rowsFor(view.history, note.source).map(row => <li key={row.commandId} className="break-words">{row.label}</li>)}
       </ol>
-      <blockquote tabIndex={0} aria-labelledby={`${id}-note`} className="focus-ring max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-border bg-input p-2 text-[12px] leading-5 text-primary">{note.text}</blockquote>
+      <blockquote tabIndex={0} aria-labelledby={`${id}-note`} className="focus-ring max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-[6px] bg-input p-2 text-[12px] leading-5 text-primary">{note.text}</blockquote>
       <p id={`${id}-note-availability`} className="text-[12px] leading-5 text-secondary">{note.reviewId ? COPY.noteMeaning : COPY.noteWaiting}</p>
       <button type="button" className={control} disabled={disabled || note.reviewId === null} aria-describedby={`${id}-note-availability`}
         onClick={event => { if (note.reviewId) onUseNote(note.reviewId, event.currentTarget); }}>{COPY.useNote}</button>

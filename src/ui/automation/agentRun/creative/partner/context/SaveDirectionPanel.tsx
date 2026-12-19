@@ -4,7 +4,9 @@ import { parseProjectContextPayloadV1 } from '@/lib/automation/agent/creativePar
 import type { CreativeAssignmentActionAvailabilityV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { Checkbox } from '@/ui/primitives/Checkbox';
-import { CONTEXT_COPY as COPY, CONTEXT_FIELD_CLASS } from './contextCopy';
+import { CONTEXT_COPY as COPY } from './contextCopy';
+
+const FIELD_CLASS = 'control-field focus-ring h-7 [@media(pointer:coarse)]:h-11 w-full rounded border border-transparent bg-control-fill px-3 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(prefers-contrast:more)]:border-control';
 
 export interface SaveDirectionPanelProps {
   readonly payload: Extract<ProjectContextPayloadV1, { kind: 'direction' }>;
@@ -28,10 +30,10 @@ export function SaveDirectionPanel({ payload, previewUrl, temperatureSelected, a
   const enabled = availability.enabled && !pending && valid && temperatureSelected && previewUrl !== null;
   return <form aria-label={COPY.saveDirection} className="space-y-3" onSubmit={event => { event.preventDefault(); if (enabled) onSave(payload); }}>
     <h3 className="text-[13px] font-medium text-primary">{COPY.saveDirection}</h3>
-    {previewUrl ? <img src={previewUrl} alt={payload.name || COPY.saveDirection} className="max-h-44 max-w-full rounded object-contain" />
+    {previewUrl ? <img src={previewUrl} alt={payload.name || COPY.saveDirection} className="max-h-44 max-w-full rounded-[6px] bg-input object-contain" />
       : <p className="text-[12px] text-secondary">{COPY.previewUnavailable}</p>}
     <label className="block space-y-1 text-[12px] text-primary" htmlFor={`${id}-name`}><span>{COPY.directionName}</span>
-      <input id={`${id}-name`} ref={nameInputRef} className={CONTEXT_FIELD_CLASS} value={payload.name} readOnly={pending}
+      <input id={`${id}-name`} ref={nameInputRef} className={FIELD_CLASS} value={payload.name} readOnly={pending}
         onChange={event => { if (!pending) onNameChange(event.target.value); }} /></label>
     <fieldset disabled={pending} className="text-[12px] text-primary"><legend>{COPY.properties}</legend>
       <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" label={COPY.temperature} checked={temperatureSelected}

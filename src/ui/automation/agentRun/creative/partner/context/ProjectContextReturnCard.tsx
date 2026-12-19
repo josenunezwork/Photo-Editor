@@ -35,7 +35,7 @@ export function ProjectContextReturnCard({ projectName, objective, manifest, sav
   const statusId = useId();
   const descriptionId = readStatus || actionStatus ? statusId : undefined;
   const canPreview = navigationAvailable && availability.enabled && manifest !== null && !activeAssignment;
-  return <section aria-label={COPY.returnTitle} className="space-y-3 rounded border border-border bg-panel p-3" data-testid="project-context-return">
+  return <section aria-label={COPY.returnTitle} className="space-y-3 rounded bg-panel-raised p-3" data-testid="project-context-return">
     <div><h2 className="text-[13px] font-medium text-primary">{COPY.returnTitle}</h2><p className="text-[12px] text-secondary">{projectName}</p></div>
     {objective && <p className="whitespace-pre-wrap break-words text-[12px] text-primary">{objective}</p>}
     {savedContext}
