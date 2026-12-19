@@ -20,6 +20,10 @@ export interface TransientGpuTrimControllerOptions {
 export interface TransientGpuTrimController {
   setHubOpen(nextHubOpen: boolean): void;
   setHidden(nextHidden: boolean): void;
+  /** Clears trimmed state and pending timers (e.g. on WebGL context loss) without waking render. */
+  reset(): void;
+  /** Re-applies the current Hub/visibility trim policy after a new or restored compositor becomes ready. */
+  sync(): void;
   isTrimmed(): boolean;
   dispose(): void;
 }
@@ -117,6 +121,24 @@ export function createTransientGpuTrimController(
         return;
       }
       wakeIfVisible();
+    },
+
+    reset(): void {
+      if (disposed) return;
+      cancelTimer();
+      trimmed = false;
+    },
+
+    sync(): void {
+      if (disposed || trimmed) return;
+      if (hubOpen) {
+        cancelTimer();
+        attemptTrim();
+        return;
+      }
+      if (hidden && timerId === null) {
+        armTimer(hiddenDelayMs);
+      }
     },
 
     isTrimmed(): boolean {

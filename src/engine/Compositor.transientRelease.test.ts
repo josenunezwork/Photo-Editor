@@ -575,6 +575,22 @@ describe('Compositor.releaseTransientGpuMemory', () => {
     await pending;
     expect(compositor.hasActiveTransientGpuOp()).toBe(false);
 
+    // Context-loss checkpoint capture also marks hasActiveTransientGpuOp() until settled.
+    let resolveCheckpoint: ((value: { snapshot: unknown; stats: unknown }) => void) | null = null;
+    const residentCheckpoint = (compositor as unknown as {
+      residentCheckpoint: { capture: () => Promise<{ snapshot: unknown; stats: unknown }> };
+    }).residentCheckpoint;
+    residentCheckpoint.capture = () => new Promise((resolve) => {
+      resolveCheckpoint = resolve;
+    });
+
+    const pendingCheckpoint = compositor.captureResidentResourceSnapshotAsync(1024 * 1024);
+    expect(compositor.hasActiveTransientGpuOp()).toBe(true);
+
+    resolveCheckpoint!({ snapshot: { resources: [], selection: null }, stats: { readBytes: 0, reusedBytes: 0 } });
+    await pendingCheckpoint;
+    expect(compositor.hasActiveTransientGpuOp()).toBe(false);
+
     compositor.dispose();
   });
 

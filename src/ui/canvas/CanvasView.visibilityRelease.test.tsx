@@ -149,6 +149,49 @@ describe('CanvasView transient GPU memory trim controller', () => {
 
     controller.dispose();
   });
+
+  it('clears trimmed state on reset() and re-applies policy on sync() after context restore without spinning timers while lost', () => {
+    vi.useFakeTimers();
+    let live = true;
+    const releaseTransientGpuMemory = vi.fn(() => live);
+    const wakeAfterTrim = vi.fn();
+    const controller = createTransientGpuTrimController({
+      isBusy: () => false,
+      releaseTransientGpuMemory,
+      wakeAfterTrim,
+    });
+
+    // Trim while Hub is open, then simulate WebGL context loss (reset) and restore (sync).
+    controller.setHubOpen(true);
+    expect(releaseTransientGpuMemory).toHaveBeenCalledTimes(1);
+    expect(controller.isTrimmed()).toBe(true);
+
+    live = false;
+    controller.reset();
+    expect(controller.isTrimmed()).toBe(false);
+    expect(wakeAfterTrim).not.toHaveBeenCalled();
+
+    // While context is lost (release returns false), repeated hide/Hub signals do not spin a retry timer.
+    controller.setHidden(true);
+    vi.advanceTimersByTime(HIDDEN_TRANSIENT_GPU_TRIM_DELAY_MS * 4);
+    expect(releaseTransientGpuMemory).toHaveBeenCalledTimes(2);
+    expect(controller.isTrimmed()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // Once context restores while still in Hub, sync() trims the new compositor immediately.
+    live = true;
+    controller.sync();
+    expect(releaseTransientGpuMemory).toHaveBeenCalledTimes(3);
+    expect(controller.isTrimmed()).toBe(true);
+
+    // Returning to the visible editor wakes cleanly.
+    controller.setHidden(false);
+    controller.setHubOpen(false);
+    expect(wakeAfterTrim).toHaveBeenCalledTimes(1);
+    expect(controller.isTrimmed()).toBe(false);
+
+    controller.dispose();
+  });
 });
 
 describe('CanvasView transient GPU trim wiring', () => {
@@ -180,5 +223,8 @@ describe('CanvasView transient GPU trim wiring', () => {
     // Prevents a Hub-return layout resize rAF from immediately re-allocating transient targets on an invisible canvas.
     expect(CANVAS_VIEW).toContain('const documentTrimmedHidden = () => (');
     expect(CANVAS_VIEW).toContain('&& !documentTrimmedHidden()');
+    // Context loss clears trimmed state and restore re-syncs policy onto the new compositor.
+    expect(CANVAS_VIEW).toContain('transientGpuTrimControllerRef.current?.reset();');
+    expect(CANVAS_VIEW).toContain('transientGpuTrimControllerRef.current?.sync();');
   });
 });

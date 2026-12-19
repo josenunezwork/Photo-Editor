@@ -3254,6 +3254,8 @@ export function CanvasView() {
       event.preventDefault();
       renderHaltedRef.current = true;
       cancelIdleRetirementRef.current();
+      transientGpuTrimmedCompositorRef.current = null;
+      transientGpuTrimControllerRef.current?.reset();
       // Halts, marks the restore pending and keeps the page owner right: a loss
       // while a restore is pending never replaces it (contextRestoreSettle.ts).
       noteContextLost(contextRestoreRefs, compositorRef.current?.resources ?? null);
@@ -3384,6 +3386,7 @@ export function CanvasView() {
       if (restoreSettled) {
         dirtyRef.current = true;
         setEngineError(null);
+        transientGpuTrimControllerRef.current?.sync();
       } else if (!reopening) {
         setEngineError(engineDegradedState());
       }
@@ -3525,6 +3528,7 @@ export function CanvasView() {
           if (settleContextRestore(contextRestoreRefs, outcome.kind === 'reopened', compositor.isContextLost())) {
             dirtyRef.current = true;
             setEngineError(null);
+            transientGpuTrimControllerRef.current?.sync();
             if (outcome.kind === 'reopened' && outcome.resumedAtCheckpoint) contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
           } else {
             setEngineError(engineDegradedState());
@@ -3541,6 +3545,8 @@ export function CanvasView() {
       setResourceBridge(null);
       renderHaltedRef.current = true;
       cancelIdleRetirementRef.current();
+      transientGpuTrimmedCompositorRef.current = null;
+      transientGpuTrimControllerRef.current?.reset();
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       setRenderPrecision(null);
@@ -3556,6 +3562,8 @@ export function CanvasView() {
       if (initializeRendererRef.current === initialize) initializeRendererRef.current = null;
       renderHaltedRef.current = true;
       cancelIdleRetirementRef.current();
+      transientGpuTrimmedCompositorRef.current = null;
+      transientGpuTrimControllerRef.current?.reset();
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       canvas.removeEventListener('webglcontextlost', handleContextLost);
@@ -3628,22 +3636,21 @@ export function CanvasView() {
     const trimController = createTransientGpuTrimController({
       isBusy: () => {
         const compositor = compositorRef.current;
-        return !compositor
-          || renderHaltedRef.current
-          || compositor.isContextLost()
-          || compositor.hasActiveTransientGpuOp()
+        if (!compositor || renderHaltedRef.current || contextRestorePendingRef.current || compositor.isContextLost()) {
+          return false;
+        }
+        return compositor.hasActiveTransientGpuOp()
           || sourceDocumentEditIsActive()
           || hasPendingRasterCommit()
           || tabTransitionRef.current
           || tabOperationBusyRef.current
-          || contextRestorePendingRef.current
           || canvasPresentationHeld()
           || deferHeavyWorkRef.current.size > 0
           || pendingDisplayedFrameCaptureRef.current !== null;
       },
       releaseTransientGpuMemory: () => {
         const compositor = compositorRef.current;
-        if (!compositor || renderHaltedRef.current || compositor.isContextLost()) {
+        if (!compositor || renderHaltedRef.current || contextRestorePendingRef.current || compositor.isContextLost()) {
           return false;
         }
         try {
@@ -4084,6 +4091,8 @@ export function CanvasView() {
                     && !renderHaltedRef.current
                     && !compositor.isContextLost()
                     && !tabTransitionRef.current
+                    && !documentTrimmedHidden()
+                    && !useEditorStore.getState().hubOpen
                     && useEditorStore.getState().document?.id === expectedDocId
                     && targetLayerId
                     && compositor.warmStrokeBackup(targetLayerId, targetKind)

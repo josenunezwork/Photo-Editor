@@ -712,9 +712,11 @@ export class Compositor {
       || width <= 0 || height <= 0 || pixels.byteLength !== width * height * 4) {
       return false;
     }
-    const upload = this.createRgba8Texture(width, height);
+    this.activeTransientGpuOps = (this.activeTransientGpuOps ?? 0) + 1;
+    let upload: Texture | null = null;
     let succeeded = false;
     try {
+      upload = this.createRgba8Texture(width, height);
       const bandRows = Math.max(1, Math.floor((8 * 1024 * 1024) / (width * 4)));
       let sliceStart = performance.now();
       for (let y = 0; y < height; y += bandRows) {
@@ -767,11 +769,12 @@ export class Compositor {
     } catch {
       return false;
     } finally {
-      upload.destroy();
+      upload?.destroy();
       if (!succeeded) {
         this.disposeLayerResource(finalId);
         this.disposeLayerResource(backupId);
       }
+      this.activeTransientGpuOps = Math.max(0, (this.activeTransientGpuOps ?? 1) - 1);
     }
   }
 
@@ -3287,16 +3290,18 @@ export class Compositor {
    * rewrites them in place, so drop an earlier result before calling again.
    */
   async captureResidentResourceSnapshotAsync(maxBytes: number, signal?: AbortSignal): Promise<ResourceManagerSnapshot> {
-    this.materializeAllLazyBackups();
-    const { snapshot, stats } = await this.residentCheckpoint.capture(
-      this.gl,
-      () => this.resources.residentCheckpointTargets(maxBytes),
-      (id) => this.getSourceRevision(id),
-      maxBytes,
-      signal,
-    );
-    this.lastResidentCheckpointStats = stats;
-    return snapshot;
+    return this.trackTransientGpuOp(async () => {
+      this.materializeAllLazyBackups();
+      const { snapshot, stats } = await this.residentCheckpoint.capture(
+        this.gl,
+        () => this.resources.residentCheckpointTargets(maxBytes),
+        (id) => this.getSourceRevision(id),
+        maxBytes,
+        signal,
+      );
+      this.lastResidentCheckpointStats = stats;
+      return snapshot;
+    });
   }
 
   /** Restore a complete raw checkpoint after constructing a fresh context. */
@@ -4218,6 +4223,7 @@ export class Compositor {
 
     const stripRows = Math.max(64, Math.floor(options?.stripRows ?? 1024));
     let destination: Texture | null = null;
+    this.activeTransientGpuOps = (this.activeTransientGpuOps ?? 0) + 1;
     try {
       destination = this.resources.createLayerSourceTexture(layer);
       if (destination.width !== width || destination.height !== height || !glCallClean(this.gl)) {
@@ -4285,6 +4291,8 @@ export class Compositor {
       const current = this.resources.getTexture(layer.id);
       if (!destination || current === null || current === destination) this.disposeLayerResource(layer.id);
       return false;
+    } finally {
+      this.activeTransientGpuOps = Math.max(0, (this.activeTransientGpuOps ?? 1) - 1);
     }
   }
 
@@ -4359,6 +4367,7 @@ export class Compositor {
     const littleEndian = new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 0x04;
     let ownedSource: Texture | null = null;
     let ownedMask: Texture | null = null;
+    this.activeTransientGpuOps = (this.activeTransientGpuOps ?? 0) + 1;
     try {
       const source = ownedSource = this.resources.ensureLayerSourceTexture(layer);
       const destination = ownedMask = this.resources.createMaskTexture(layer.id, width, height);
@@ -4491,6 +4500,8 @@ export class Compositor {
         this.deleteMaskResource(layer.id);
       }
       return false;
+    } finally {
+      this.activeTransientGpuOps = Math.max(0, (this.activeTransientGpuOps ?? 1) - 1);
     }
   }
 
