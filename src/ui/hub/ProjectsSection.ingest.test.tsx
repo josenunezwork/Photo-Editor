@@ -12,7 +12,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 import { projectCardProgressCopy, projectCardStopLabel } from '@/ui/projects/projectCardCopy';
-import { folderScanDepthNotice, projectIngestScanning } from '@/ui/projects/folderScanCopy';
+import { folderScanDepthNotice, folderScanUnreadableSubfoldersNotice, projectIngestScanning } from '@/ui/projects/folderScanCopy';
 
 vi.mock('@/ui/projects/SyncControls', () => ({
   BrowserRefreshButton: () => null,
@@ -417,5 +417,130 @@ describe('Project card import ownership', () => {
 
     await act(async () => write.resolve(summary()));
     await waitFor(() => expect(fireBeforeUnload().defaultPrevented).toBe(false));
+  });
+
+  it('isolates an unreadable file and subfolder in a dropped folder so readable photos still import', async () => {
+    const first = new File(['pixels'], 'first.png');
+    const second = new File(['pixels'], 'second.png');
+    const firstHandle = { kind: 'file', name: first.name, getFile: async () => first };
+    const secondHandle = { kind: 'file', name: second.name, getFile: async () => second };
+    const badFileHandle = {
+      kind: 'file',
+      name: 'broken.png',
+      getFile: async () => { throw Object.assign(new Error('Unreadable'), { name: 'NotReadableError' }); },
+    };
+    const lockedSub = {
+      kind: 'directory',
+      name: 'locked',
+      values: vi.fn(() => ({
+        [Symbol.asyncIterator]: () => ({
+          next: () => Promise.reject(Object.assign(new Error('Denied'), { name: 'NotAllowedError' })),
+        }),
+      })),
+    };
+    const directory = {
+      kind: 'directory',
+      name: 'shoot',
+      values: vi.fn(async function* () {
+        yield firstHandle;
+        yield badFileHandle;
+        yield lockedSub;
+        yield secondHandle;
+      }),
+    };
+    getHandle.mockResolvedValueOnce(directory as unknown as FileSystemDirectoryHandle);
+    ingest.mockResolvedValueOnce({ added: 2, skipped: [], total: 2, stopped: false });
+    const showToast = vi.fn();
+    useEditorStore.setState({ hubOpen: true });
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: null });
+    renderProjects({ showToast } as unknown as CanvasActions);
+
+    dropFile('first', 'shoot');
+
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    expect(ingest.mock.calls[0]?.[0]).toEqual([
+      { file: first, handle: firstHandle },
+      { file: second, handle: secondHandle },
+    ]);
+    expect(showToast).toHaveBeenCalledWith(folderScanUnreadableSubfoldersNotice(1), 'info');
+    await waitFor(() => {
+      const notice = document.querySelector('[data-project-import-results]');
+      expect(notice?.textContent).toContain('1 skipped');
+    });
+  });
+
+  it('reports skipped camera RAW files in a dropped folder, ignores .DS_Store, and forwards no-handle unsupported files', async () => {
+    const first = new File(['pixels'], 'first.jpg');
+    const second = new File(['pixels'], 'second.jpg');
+    const firstHandle = { kind: 'file', name: first.name, getFile: async () => first };
+    const secondHandle = { kind: 'file', name: second.name, getFile: async () => second };
+    const rawHandle = { kind: 'file', name: 'shot.cr2', getFile: vi.fn() };
+    const dsStoreHandle = { kind: 'file', name: '.DS_Store', getFile: vi.fn() };
+    const directory = {
+      kind: 'directory',
+      name: 'shoot',
+      values: vi.fn(async function* () {
+        yield firstHandle;
+        yield rawHandle;
+        yield dsStoreHandle;
+        yield secondHandle;
+      }),
+    };
+    getHandle.mockResolvedValueOnce(directory as unknown as FileSystemDirectoryHandle);
+    ingest.mockResolvedValueOnce({ added: 2, skipped: [], total: 2, stopped: false });
+    useEditorStore.setState({ hubOpen: true });
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: null });
+    renderProjects({ showToast: vi.fn() } as unknown as CanvasActions);
+
+    dropFile('first', 'shoot');
+
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    expect(ingest.mock.calls[0]?.[0]).toEqual([
+      { file: first, handle: firstHandle },
+      { file: second, handle: secondHandle },
+    ]);
+    expect(rawHandle.getFile).not.toHaveBeenCalled();
+    expect(dsStoreHandle.getFile).not.toHaveBeenCalled();
+    await waitFor(() => {
+      const notice = document.querySelector('[data-project-import-results]');
+      expect(notice?.textContent).toContain('1 skipped');
+    });
+
+    // No-handle drop of an unsupported file reaches bulkIngest so Import Results reports it consistently with ProjectDetail.
+    ingest.mockResolvedValueOnce({ added: 0, skipped: [{ name: 'only.cr2', reason: 'camera RAW' }], total: 1, stopped: false });
+    dropFile('second', 'only.cr2', false);
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(2));
+    expect(ingest.mock.calls[1]?.[0].map((source) => source.file.name)).toEqual(['only.cr2']);
+  });
+
+  it('keeps a handle-less loose photo when a card drop mixes a folder handle and fewer DataTransfer.files entries', async () => {
+    const inside = new File(['pixels'], 'inside.jpg');
+    const loose = new File(['pixels'], 'loose.jpg');
+    const insideHandle = { kind: 'file', name: inside.name, getFile: async () => inside };
+    const directory = {
+      kind: 'directory',
+      name: 'shoot',
+      values: vi.fn(async function* () {
+        yield insideHandle;
+      }),
+    };
+    getHandle
+      .mockResolvedValueOnce(directory as unknown as FileSystemDirectoryHandle)
+      .mockResolvedValueOnce(null);
+    ingest.mockResolvedValueOnce({ added: 2, skipped: [], total: 2, stopped: false });
+    renderProjects({ showToast: vi.fn() } as unknown as CanvasActions);
+
+    const card = document.querySelector('[data-project-card-wrap="first"]');
+    expect(card).not.toBeNull();
+    fireEvent.drop(card as Element, {
+      dataTransfer: {
+        files: [loose],
+        items: [{ kind: 'file' }, { kind: 'file' }],
+        types: ['Files'],
+      },
+    });
+
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    expect(ingest.mock.calls[0]?.[0].map((source) => source.file.name)).toEqual(['inside.jpg', 'loose.jpg']);
   });
 });
