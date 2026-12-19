@@ -320,6 +320,9 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
   const [lookName, setLookName] = useState('');
   const [accepting, setAccepting] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [startingTrial, setStartingTrial] = useState(false);
+  const [waitingForLogos, setWaitingForLogos] = useState(false);
+  const [quotaBlocked, setQuotaBlocked] = useState(false);
   const acceptingNow = useRef(false);
   const savingNow = useRef(false);
   const [proofMarkScope, setProofMarkScope] = useState<{
@@ -327,11 +330,19 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     readonly provedWithLearnedMarks?: true;
   } | null>(null);
   const live = useRef(true);
-  const startingTrial = useRef(false);
+  const startingTrialRef = useRef(false);
+  const trialRun = useRef(0);
+  const startTrialRun = useRef(0);
   const sampleTrial = useRef<AbortController | null>(null);
   useEffect(() => {
     live.current = true;
-    return () => { live.current = false; sampleTrial.current?.abort(); };
+    trialRun.current += 1;
+    startTrialRun.current += 1;
+    return () => {
+      live.current = false;
+      startingTrialRef.current = false;
+      sampleTrial.current?.abort();
+    };
   }, [project.id]);
   useEffect(() => {
     if (view !== 'samples' || currentInventory || sourcePhotos.length < 3) return;
@@ -559,7 +570,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     logos: automaticSettings && !logosEdited && (markSet?.templates.length ?? 0) > 0 ? { policy: 'remove' } : settingsDraft.logos,
   };
   const size = settings.size ?? HAND_BUILT_DEFAULTS.size;
-  const resetProof = () => { setTrials([]); setPreviousTrials([]); setDecisions(new Map()); setProof(null); setProofMarkScope(null); setMessage(null); setEngineSpend(null); setReplacing(null); };
+  const resetProof = () => { setTrials([]); setPreviousTrials([]); setDecisions(new Map()); setProof(null); setProofMarkScope(null); setQuotaBlocked(false); setMessage(null); setEngineSpend(null); setReplacing(null); };
   const acceptedCount = samples.filter(id => decisions.get(id) === 'accepted').length;
   // A sample that failed its checks is left out of the proof and shows under Needs a check after the run; the Look is
   // proved on the accepted samples alone, which must still be at least 3. A sample the person rejected still blocks.
@@ -585,9 +596,10 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
   const tryVersion = async (next: GeneralImageMethodVersion, ids: readonly string[], reader: ProjectMethodSourceReader = readSource,
     spend: ProjectMethodAuthoringSpend | null = null, kept: readonly ProjectSampleTrial[] = [], previous: readonly string[] = previousTrials) => {
     if (!live.current) return;
-    if (kept.length) { setProof(null); setMessage(null); setReplacing(null); } else resetProof();
+    if (kept.length) { setProof(null); setQuotaBlocked(false); setMessage(null); setReplacing(null); } else resetProof();
     setPreviousTrials(previous.filter(id => kept.some(t => t.refId === id) && ids.includes(id)));
     sampleTrial.current?.abort();
+    const runId = ++trialRun.current;
     const trial = new AbortController();
     sampleTrial.current = trial;
     const { signal } = trial;
@@ -603,12 +615,13 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
         ? markSet : undefined;
       let learnedForProof: BrandMarkSet | null = reusableMarkSet ?? null;
       await tryProjectMethodOnSamples(project, next, {}, ids.filter(id => !kept.some(t => t.refId === id)), reader, (_done, trial) => {
-        if (signal.aborted || !live.current) return;
+        if (signal.aborted || !live.current || trialRun.current !== runId) return;
         arrived.push(trial); setTrials(inOrder()); setTrialProgress(arrived.length);
       }, signal, fixedScope ? undefined : reproof || next.provenance.model === 'on-device' ? browserProjectMethodSubjectEvidence : projectMethodSubjectEvidence, reusableMarkSet, learningDocs, learned => {
+        if (signal.aborted || trialRun.current !== runId) return;
         learnedForProof = learned;
       });
-      if (!signal.aborted && live.current) {
+      if (!signal.aborted && live.current && trialRun.current === runId) {
         setTrials(inOrder());
         setProofMarkScope({
           ...(learningDocIds?.length ? { markLearningDocumentIds: learningDocIds } : {}),
@@ -616,10 +629,26 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
         });
       }
     } catch (error) {
-      if (!signal.aborted && live.current) setMessage(error instanceof Error && error.message === COPY.staleLook ? COPY.staleLook : COPY.saveRefused);
+      if (!signal.aborted && live.current && trialRun.current === runId) setMessage(error instanceof Error && error.message === COPY.staleLook ? COPY.staleLook : COPY.saveRefused);
     } finally {
-      if (!signal.aborted && live.current) setTrialProgress(null);
+      if (!signal.aborted && live.current && trialRun.current === runId) setTrialProgress(null);
     }
+  };
+  const cancelPendingTrial = () => {
+    trialRun.current++;
+    startTrialRun.current++;
+    startingTrialRef.current = false;
+    sampleTrial.current?.abort();
+    sampleTrial.current = null;
+    if (live.current) {
+      setStartingTrial(false);
+      setWaitingForLogos(false);
+      setTrialProgress(null);
+    }
+  };
+  const stopTrial = () => {
+    cancelPendingTrial();
+    if (live.current) setMessage(COPY.trialStopped);
   };
   const measuringMargin = automaticSettings && !marginEdited && Boolean(sampleCheckStatus && !allChosenChecked);
   const requestBlockedReason = samples.length < 3 || samples.length > 5 ? COPY.requestSamplesNeeded : null;
@@ -639,16 +668,19 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
   const canTryImportedDirectly = Boolean(importedLook && !importedLook.editedSettings && (importedLook.next
     || (!handBuiltSizeIssue(settings.size ?? HAND_BUILT_DEFAULTS.size) && validHandBuiltBackground(settings.background))));
   const tryOnSamples = async (changedSettings?: HandBuiltMethodSettings, kept: readonly ProjectSampleTrial[] = []) => {
-    if (startingTrial.current || engineBusy || (!changedSettings && requestBlockedReason)) return;
-    startingTrial.current = true;
+    if (startingTrialRef.current || engineBusy || (!changedSettings && requestBlockedReason)) return;
+    const run = ++startTrialRun.current;
+    startingTrialRef.current = true;
+    setStartingTrial(true);
     try {
       let chosen = changedSettings ?? settings;
       if (!changedSettings && automaticSettings && !logosEdited && !brandMarksReady) {
         // ADR 0195: never build the Look before the first logo pass, or Remove it silently becomes Keep it.
+        setWaitingForLogos(true);
         let pass = markFirstPass.current;
         for (let tries = 0; pass && pass.key === markScopeKey && tries < 3; tries++) {
           const first = await pass.promise;
-          if (!live.current) return;
+          if (!live.current || startTrialRun.current !== run) return;
           if (first) {
             if (first.markSet && first.markSet.templates.length > 0) chosen = { ...chosen, logos: { policy: 'remove' } };
             break;
@@ -656,14 +688,18 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
           if (markFirstPass.current === pass) return;
           pass = markFirstPass.current;
         }
+        if (live.current && startTrialRun.current === run) setWaitingForLogos(false);
       }
+      if (!live.current || startTrialRun.current !== run) return;
       let next = reproof?.next ?? (!changedSettings && importedLook && !importedLook.editedSettings ? importedLook.next : null);
       if (!next) {
         const name = chosen.name.trim() || importedLook?.name || projectMethodSettingsName(chosen);
         const built = await handBuiltMethodVersion({ ...chosen, name, request: projectMethodSettingsSummary(chosen) });
+        if (!live.current || startTrialRun.current !== run) return;
         next = base ? await successorProjectMethod(base.versions.at(-1)!.version, base.versions.map(v => v.version), built) : built;
       }
-      if (!next || !live.current) { if (live.current) setMessage(COPY.saveRefused); return; }
+      if (!live.current || startTrialRun.current !== run) return;
+      if (!next) { setMessage(COPY.saveRefused); return; }
       if (changedSettings) {
         handSettingsEdited.current = true;
         setMarginEdited(true);
@@ -672,8 +708,16 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
       }
       setLookName(next.definition.name);
       await tryVersion(next, samples, readSource, null, kept, kept.map(t => t.refId));
-    } catch { if (live.current) setMessage(COPY.saveRefused); }
-    finally { startingTrial.current = false; }
+    } catch { if (live.current && startTrialRun.current === run) setMessage(COPY.saveRefused); }
+    finally {
+      if (startTrialRun.current === run) {
+        startingTrialRef.current = false;
+        if (live.current) {
+          setStartingTrial(false);
+          setWaitingForLogos(false);
+        }
+      }
+    }
   };
   const proofSettings = version?.provenance.model === 'on-device' && !reproof ? handBuiltSettingsOf(version) : null;
   const refused = trials.filter(t => t.enlargementFraming && !previousTrials.includes(t.refId));
@@ -769,6 +813,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     if (!version || !proof || proof.version !== version || !allAccepted || !name || acceptingNow.current || savingNow.current) return;
     savingNow.current = true;
     setSaving(true);
+    setQuotaBlocked(false);
     setMessage(null);
     try {
       // Keep the name and the proof bound to the version that is saved and handed to the run.
@@ -810,6 +855,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
         : saveProvenProjectMethod(project.id, named.context, named.proof)) : 'stale';
       if (!live.current) return;
       if (outcome !== 'saved' || !named) {
+        if (outcome === 'quota') setQuotaBlocked(true);
         setMessage(outcome === 'quota' ? COPY.saveQuota : outcome === 'failed' ? COPY.saveFailed : COPY.saveRefused);
         if (outcome === 'stale' && base && !reproof) {
           const latest = (await rereadSaved(true))?.methods.find(method => method.methodId === base.methodId);
@@ -817,6 +863,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
         }
         return;
       }
+      setQuotaBlocked(false);
       const savedVersion = named.context.version;
       setMessage(COPY.saved(savedVersion.definition.name, savedVersion.version));
       const savedSizeChoice = !fixedScope && sizeChoice ? { photoIds: scopeIds, choice: sizeChoice } : undefined;
@@ -899,6 +946,10 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     setLookName,
     accepting,
     saving,
+    startingTrial,
+    waitingForLogos,
+    quotaBlocked,
+    setQuotaBlocked,
     savingNow,
     live,
     sampleTrial,
@@ -936,6 +987,8 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     allAccepted,
     remaining,
     tryVersion,
+    stopTrial,
+    cancelPendingTrial,
     measuringMargin,
     requestBlockedReason,
     usePhotoSize,

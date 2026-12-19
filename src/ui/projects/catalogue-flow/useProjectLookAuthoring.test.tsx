@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
+import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { readSource, useProjectLookAuthoring, type ProjectLookSaved } from './useProjectLookAuthoring';
 
 // Drives Look authoring with no dialog mounted, through the same calls the Make These Consistent dialog makes:
@@ -140,4 +141,90 @@ it('passes useWorkers to learnProjectBrandMarks and unblocks brandMarksReady on 
   await waitFor(() => expect(result.current.brandMarksLearning).toBe(false));
   expect(result.current.brandMarksReady).toBe(true);
   expect(mocks.learnBrandMarks).toHaveBeenCalledTimes(1);
+});
+
+it('exposes startingTrial and waitingForLogos while Try waits for the first logo pass', async () => {
+  let resolveMarks!: (value: { templates: []; photos: number; distinctPhotos: number }) => void;
+  mocks.learnBrandMarks.mockImplementation(() => new Promise(resolve => { resolveMarks = resolve; }));
+
+  const { result } = renderAuthoring();
+  act(() => result.current.setManualSamples(['a', 'b', 'c']));
+  act(() => result.current.continueFromSamples());
+  expect(result.current.startingTrial).toBe(false);
+  expect(result.current.waitingForLogos).toBe(false);
+
+  let pendingTry!: Promise<void>;
+  act(() => { pendingTry = result.current.tryOnSamples(); });
+  await waitFor(() => expect(result.current.startingTrial).toBe(true));
+  expect(result.current.waitingForLogos).toBe(true);
+  expect(mocks.tryOnSamples).not.toHaveBeenCalled();
+
+  await act(async () => {
+    resolveMarks({ templates: [], photos: 6, distinctPhotos: 6 });
+    await pendingTry;
+  });
+  expect(result.current.startingTrial).toBe(false);
+  expect(result.current.waitingForLogos).toBe(false);
+  expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1);
+});
+
+it('stopTrial aborts an in-flight trial, ignores late progress, and never touches saved data', async () => {
+  let capturedSignal = null as AbortSignal | null;
+  let capturedProgress = null as ((done: number, trial: ProjectSampleTrial) => void) | null;
+  mocks.tryOnSamples.mockImplementation((_project, _version, _parameters, _refIds, _read, onProgress, signal) => {
+    capturedProgress = onProgress;
+    capturedSignal = signal ?? null;
+    return new Promise(() => {});
+  });
+
+  const { result } = renderAuthoring();
+  act(() => result.current.setManualSamples(['a', 'b', 'c']));
+  act(() => result.current.continueFromSamples());
+
+  act(() => { void result.current.tryOnSamples(); });
+  await waitFor(() => expect(result.current.trialProgress).toBe(0));
+  expect(result.current.view).toBe('proof');
+  expect(capturedSignal?.aborted).toBe(false);
+
+  const firstTrial = { refId: 'a', witness: { id: 'a' }, trial: { sample: { id: 'a' }, result: { status: 'checks-passed', receipt: { checks: [] } } },
+    reason: null } as unknown as ProjectSampleTrial;
+  act(() => capturedProgress?.(1, firstTrial));
+  expect(result.current.trialProgress).toBe(1);
+  expect(result.current.trials.map(t => t.refId)).toEqual(['a']);
+
+  act(() => result.current.stopTrial());
+  expect(capturedSignal?.aborted).toBe(true);
+  expect(result.current.trialProgress).toBeNull();
+  expect(result.current.startingTrial).toBe(false);
+  expect(result.current.view).toBe('proof');
+  expect(result.current.message).toBe(COPY.trialStopped);
+
+  // A late partial callback from a slow worker after Stop must not overwrite state.
+  const lateTrial = { refId: 'b', witness: { id: 'b' }, trial: { sample: { id: 'b' }, result: { status: 'checks-passed', receipt: { checks: [] } } },
+    reason: null } as unknown as ProjectSampleTrial;
+  act(() => capturedProgress?.(2, lateTrial));
+  expect(result.current.trialProgress).toBeNull();
+  expect(result.current.trials.map(t => t.refId)).toEqual(['a']);
+  expect(mocks.save).not.toHaveBeenCalled();
+  expect(mocks.prove).not.toHaveBeenCalled();
+});
+
+it('sets quotaBlocked when saving hits the 12-version limit and clears it on a successful retry', async () => {
+  mocks.save.mockResolvedValueOnce('quota').mockResolvedValueOnce('saved');
+  const { result, onLookSaved } = renderAuthoring();
+  act(() => result.current.setManualSamples(['a', 'b', 'c']));
+  act(() => result.current.continueFromSamples());
+  await act(async () => { await result.current.tryOnSamples(); });
+  await waitFor(() => expect(result.current.trialProgress).toBeNull());
+  await act(async () => { await result.current.acceptSamples(result.current.remaining); });
+  await waitFor(() => expect(result.current.proof).not.toBeNull());
+
+  await act(async () => { await result.current.save(); });
+  expect(result.current.quotaBlocked).toBe(true);
+  expect(result.current.message).toBe(COPY.saveQuota);
+  expect(onLookSaved).not.toHaveBeenCalled();
+
+  await act(async () => { await result.current.save(); });
+  expect(result.current.quotaBlocked).toBe(false);
+  expect(onLookSaved).toHaveBeenCalledTimes(1);
 });

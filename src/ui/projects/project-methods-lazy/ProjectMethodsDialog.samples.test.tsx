@@ -20,7 +20,7 @@ import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, handBuiltMethodVersion, newPr
 /** A scope choice is a native radio for four or more options and a toggle-group item for fewer. */
 const on = (el: HTMLElement) => (el as HTMLInputElement).checked ?? el.getAttribute('aria-checked') === 'true';
 
-const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(),
+const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), deleteVersion: vi.fn(),
   learnBrandMarks: vi.fn(), remembered: vi.fn(), runSubmission: vi.fn(), submit: vi.fn(), connection: { phase: 'absent' } }));
 // The run's remembered-choices binding is proven in useRememberedChoices.test.ts; loading its record code here would
 // spend the next case's time.
@@ -46,7 +46,7 @@ vi.mock('./projectMethodBrandMarks', async importOriginal => ({
 }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(), readSavedProjectMethods: mocks.readSaved, tryProjectMethodOnSamples: mocks.tryOnSamples,
-  acceptProjectSample: mocks.accept, proveProjectMethod: mocks.prove, saveProvenProjectMethod: mocks.save,
+  acceptProjectSample: mocks.accept, proveProjectMethod: mocks.prove, saveProvenProjectMethod: mocks.save, deleteProjectMethodVersion: mocks.deleteVersion,
   projectMethodRunSubmission: mocks.runSubmission,
 }));
 vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', async importOriginal => ({
@@ -1308,11 +1308,60 @@ it('waits for the first logo pass before Try on Samples so Remove it is never si
   await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(4));
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
   fireEvent.click(await screen.findByRole('button', { name: COPY.tryOnSamples }));
+  const checkingBtn = await screen.findByRole('button', { name: COPY.checkingLogosBeforeTry }) as HTMLButtonElement;
+  expect(checkingBtn.disabled).toBe(true);
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(mocks.tryOnSamples).not.toHaveBeenCalled();
   await act(async () => resolveMarks({ photos: 4, distinctPhotos: 4, templates: [logoTemplate(4)] }));
   await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1));
   expect(mocks.tryOnSamples.mock.calls[0]![1].definition.artifact.logos).toEqual({ policy: 'remove' });
+});
+
+it('stops an in-flight sample trial without closing the dialog or mutating stored data', async () => {
+  stubPickerChecks();
+  let capturedSignal = null as AbortSignal | null;
+  let capturedProgress = null as ((done: number, trial: ProjectSampleTrial) => void) | null;
+  mocks.tryOnSamples.mockImplementation((_project, _version, _parameters, _refIds, _read, onProgress, signal) => {
+    capturedProgress = onProgress;
+    capturedSignal = signal ?? null;
+    return new Promise(() => {});
+  });
+  const onClose = vi.fn();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={onClose} project={project} selectedIds={[]} /></TooltipProvider>);
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(4));
+  fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+  fireEvent.click(await screen.findByRole('button', { name: COPY.tryOnSamples }));
+  const stopBtn = await screen.findByRole('button', { name: COPY.stopTrial });
+  expect(screen.getByText(COPY.trying(0, 3))).toBeTruthy();
+  expect((screen.getByRole('button', { name: COPY.back }) as HTMLButtonElement).disabled).toBe(true);
+
+  const firstTrial = { refId: 'a', witness: { id: 'a' }, trial: { sample: { id: 'a' }, result: { status: 'checks-passed', receipt: { checks: [] }, candidate: {
+    transform: { scale: 1, translateX: 0, translateY: 0 }, source: { width: 1, height: 1, rgba: new Uint8Array(4) },
+    preview: { width: 1, height: 1, rgba: new Uint8Array(4) },
+  } } } as never, reason: null } as unknown as ProjectSampleTrial;
+  act(() => capturedProgress?.(1, firstTrial));
+  expect(screen.getByText(COPY.trying(1, 3))).toBeTruthy();
+
+  fireEvent.click(stopBtn);
+  expect(capturedSignal?.aborted).toBe(true);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(document.querySelector('[data-project-methods-view]')?.getAttribute('data-project-methods-view')).toBe('proof');
+  expect(screen.queryByRole('button', { name: COPY.stopTrial })).toBeNull();
+  expect(screen.getByText(COPY.trialStopped)).toBeTruthy();
+  expect((screen.getByRole('button', { name: COPY.back }) as HTMLButtonElement).disabled).toBe(false);
+  expect(document.activeElement?.getAttribute('data-project-method-step-heading')).not.toBeNull();
+
+  // Late progress callback after Stop is ignored and nothing stored is written or deleted.
+  const lateTrial = { refId: 'b', witness: { id: 'b' }, trial: { sample: { id: 'b' }, result: { status: 'checks-passed', receipt: { checks: [] }, candidate: {
+    transform: { scale: 1, translateX: 0, translateY: 0 }, source: { width: 1, height: 1, rgba: new Uint8Array(4) },
+    preview: { width: 1, height: 1, rgba: new Uint8Array(4) },
+  } } } as never, reason: null } as unknown as ProjectSampleTrial;
+  act(() => capturedProgress?.(2, lateTrial));
+  expect(screen.queryByText(COPY.trying(2, 3))).toBeNull();
+  expect(document.querySelectorAll('[data-project-method-sample]')).toHaveLength(1);
+  expect(mocks.save).not.toHaveBeenCalled();
+  expect(mocks.deleteVersion).not.toHaveBeenCalled();
+  expect(mocks.submit).not.toHaveBeenCalled();
 });
 
 it('hides Repeat a Saved Edit until the project has remembered edits', async () => {
