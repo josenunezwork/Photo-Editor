@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
+import { AUTOMATION_METHOD_CANDIDATES_STORE } from './database';
 import { runProjectMethodJob, type ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import { keepProjectMethodResults } from './projectMethodKeep';
 import { undoProjectMethodResults } from './projectMethodUndoAll';
@@ -74,8 +75,8 @@ const json = (value: unknown) => JSON.stringify(value, (_key, item: unknown) =>
 
 /** Every typed array in a decoded candidate becomes the sha256 of its bytes, so planes compare by content. */
 async function hashPlanes(value: unknown): Promise<unknown> {
-  if (ArrayBuffer.isView(value)) {
-    const view = value as Uint8Array;
+  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
+    const view = value instanceof ArrayBuffer ? new Uint8Array(value) : value as Uint8Array;
     return `sha256:${await sha256Bytes(new Uint8Array(view.buffer, view.byteOffset, view.byteLength))}`;
   }
   if (Array.isArray(value)) return Promise.all(value.map(hashPlanes));
@@ -89,8 +90,8 @@ async function hashPlanes(value: unknown): Promise<unknown> {
 /**
  * One run of `scenario` through `driver` (in-thread: no `Worker`, so the executor makes the photos on this thread; worker: the real
  * worker module), observed as a flat map of named values: the run's error; every job field (the batch summary field by
- * field, events as type and message); every item field and its stored candidate, hashed plane by plane; the shadow
- * notes and scene log; the calls seen at the ports (progress, in-flight tiles, pixel reads, workers, each job write by
+ * field, events as type and message); every item field and its stored candidate, decoded and as IndexedDB holds it,
+ * hashed plane by plane; the shadow notes and scene log; the calls seen at the ports (progress, in-flight tiles, pixel reads, workers, each job write by
  * name); and with `keep`, Keep of every ready photo then Undo of all.
  */
 async function observe(scenario: Scenario, driver: Driver): Promise<Map<string, string>> {
@@ -165,6 +166,10 @@ async function observe(scenario: Scenario, driver: Driver): Promise<Map<string, 
     for (const [field, value] of Object.entries(item)) out.set(`item.${item.ordinal}.${field}`, json(value));
     const record = await s.database.readMethodCandidate('method-job', item.ordinal);
     out.set(`candidate.${item.ordinal}`, record ? json(await hashPlanes(record)) : 'none');
+  }
+  // The compressed rows exactly as IndexedDB holds them: what Keep reads back, byte for byte.
+  for (const row of await s.readRawRows(AUTOMATION_METHOD_CANDIDATES_STORE)) {
+    out.set(`stored.${(row as { id: string }).id}`, json(await hashPlanes(row)));
   }
   out.set('shadow.notes', json(notes.map(note => [note.ordinal, note.holdReason, note.wouldApply])));
   out.set('shadow.scenes', json(scenes));
@@ -305,7 +310,17 @@ describe('one project look run through the in-thread driver and through the real
   it.each(SCENARIOS)('$name', async (scenario: Scenario & { readonly name: ScenarioName }) => {
     const inThread = await observe(scenario, 'in-thread');
     const worker = await observe(scenario, 'worker');
-    expect(checkDriverDifferences(scenario.name, differences(inThread, worker))).toEqual({ unlisted: [], unpinned: [], stale: [] });
+    const diff = differences(inThread, worker);
+    expect(checkDriverDifferences(scenario.name, diff)).toEqual({ unlisted: [], unpinned: [], stale: [] });
+    // The output the saved-Look digest stands for: every item row and every stored candidate, decoded and as stored,
+    // is the same on both drivers, whatever the list above allows.
+    expect([...diff.keys()].filter(key => /^(item|candidate|stored)\./u.test(key))).toEqual([]);
+    expect([...inThread.keys()].filter(key => key.startsWith('stored.')).sort())
+      .toEqual([...worker.keys()].filter(key => key.startsWith('stored.')).sort());
+    // Not vacuous: one compressed row per stored candidate (beside the storage total), its planes compared by content.
+    const stored = [...inThread].filter(([key]) => key.startsWith('stored.method:'));
+    expect(stored.length).toBe([...inThread].filter(([key, value]) => key.startsWith('candidate.') && value !== 'none').length);
+    expect(stored.every(([, row]) => row.includes('"deflateRaw":"sha256:'))).toBe(true);
     const order = WORKER_WRITE_ORDER[scenario.name];
     if (order) expect(JSON.parse(worker.get('seq.writes')!)).toEqual(order);
     if ('keep' in scenario) {

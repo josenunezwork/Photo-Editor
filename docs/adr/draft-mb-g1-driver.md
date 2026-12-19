@@ -44,8 +44,11 @@ The worker path does not change: same messages, same procedure, same commit rule
 
 ## Consequences
 
-- The saved-Look digest moves (`entries/declare/mb-g1-driver.json`, an identity change): on a host without
-  workers a saved Look can now store a different result or hold for the same photo.
+- The saved-Look digest does not move (`entries/declare/mb-g1-driver.json`, equivalent). Its identity tracks the
+  worker path's output, which is unchanged; a host without workers now stores exactly that output. The parity test
+  compares every item row and every stored candidate row, as IndexedDB holds it, between the two drivers. The digest
+  tool's README now states this rule. Moving every saved Look to stale (no runs, no Resume, no Keep of unkept results,
+  all photo prep redone) for a path no supported browser takes was judged not worth it.
 - `projectMethodRunPath.parity.test.ts` runs every scenario through both drivers; its list of allowed differences
   is down to the pixel-reading port, which driver ran, and one timing-dependent retry note.
 - A photo loop or a claimed-photo write cannot come back in a run file without failing
