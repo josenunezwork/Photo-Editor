@@ -2257,3 +2257,95 @@ describe('PSD/PSB embedded ICC profiles and 32-bit sRGB encoding', () => {
     expect(parsed.layerAssets[layer.id]!.data[8]).toBeGreaterThan(128);
   });
 });
+
+describe('PSD Smart Object import warnings and composite alpha round-trip', () => {
+  it('reports accurate Smart Object warnings after source binding for both retained and unretained sources', () => {
+    const retainedId = '20953ddb-9391-11ec-b4f1-c15674f50bc4';
+    const missingId = '30953ddb-9391-11ec-b4f1-c15674f50bc5';
+    const placedRetained = { id: retainedId, type: 'raster' as const, width: 1, height: 1, transform: [0, 0, 1, 0, 1, 1, 0, 1] };
+    const placedMissing = { id: missingId, type: 'raster' as const, width: 1, height: 1, transform: [0, 0, 1, 0, 1, 1, 0, 1] };
+
+    const retainedPsd = writePsdUint8Array({
+      width: 1,
+      height: 1,
+      imageData: psdPixels(1, 1, 30),
+      linkedFiles: [{ id: retainedId, name: 'badge.psb', data: new Uint8Array([1, 2, 3, 4]) }],
+      children: [{ name: 'Logo badge', top: 0, left: 0, bottom: 1, right: 1, imageData: psdPixels(1, 1, 40), placedLayer: placedRetained }],
+    }, { noBackground: true });
+
+    const parsedRetained = parsePhotoshopBuffer(retainedPsd);
+    const retainedLayer = parsedRetained.document.layers[0]!;
+    expect(retainedLayer.smartObject?.originalSourceId).toBeTruthy();
+    const retainedPreviewWarning = parsedRetained.warnings.find((w) => w.code === 'smart-object-preview-only');
+    expect(retainedPreviewWarning?.message).toBe(
+      'Smart object "Logo badge" imported with its rendered preview and retained embedded source. Layer → Smart Object → Edit Contents or Replace Contents… updates it; Layer → Rasterize Smart Object unlocks painting.',
+    );
+    expect(retainedPreviewWarning?.message).not.toMatch(/not readable|unavailable|▸/i);
+    expect(warningCodes(parsedRetained.warnings)).not.toContain('smart-object-source-not-retained');
+
+    const missingPsd = writePsdUint8Array({
+      width: 1,
+      height: 1,
+      imageData: psdPixels(1, 1, 30),
+      children: [{ name: 'Missing badge', top: 0, left: 0, bottom: 1, right: 1, imageData: psdPixels(1, 1, 40), placedLayer: placedMissing }],
+    }, { noBackground: true });
+
+    const parsedMissing = parsePhotoshopBuffer(missingPsd);
+    const missingLayer = parsedMissing.document.layers[0]!;
+    expect(missingLayer.smartObject?.originalSourceId).toBeUndefined();
+    const missingPreviewWarning = parsedMissing.warnings.find((w) => w.code === 'smart-object-preview-only');
+    expect(missingPreviewWarning?.message).toBe(
+      'Smart object "Missing badge" imported with Photoshop\'s rendered preview. Layer → Smart Object → Edit Contents or Replace Contents… updates it; Layer → Rasterize Smart Object unlocks painting.',
+    );
+    expect(missingPreviewWarning?.message).not.toMatch(/not readable|unavailable|▸/i);
+    const missingLossWarning = parsedMissing.warnings.find((w) => w.code === 'smart-object-source-not-retained');
+    expect(missingLossWarning?.message).toContain('no embedded source matches its ID');
+  });
+
+  it('preserves 4-channel composite alpha on transparent PSD exports while keeping opaque exports at 3 channels', async () => {
+    const layer = createRasterLayer({ height: 1, id: 'cutout', name: 'Cutout', width: 4 });
+    const document = createDocument({ height: 1, layers: [layer], name: 'Cutout', width: 4 });
+
+    const transparentPixels = new Uint8Array([
+      84, 114, 144, 128,
+      0, 0, 0, 0,
+      200, 100, 50, 255,
+      10, 20, 30, 64,
+    ]);
+    const transparentExport = createPhotoshopDocument({
+      document,
+      readLayerPixels: () => ({ width: 4, height: 1, data: transparentPixels.slice() }),
+      readMergedPixels: () => ({ width: 4, height: 1, data: transparentPixels.slice() }),
+    });
+    expect(readPhotoshopHeader(transparentExport.data).channels).toBe(4);
+    const reopenedTransparent = parsePhotoshopBuffer(transparentExport.data);
+    const compositeData = reopenedTransparent.compositeAsset!.data;
+    expect(compositeData[3]).toBe(128);
+    expect(compositeData[7]).toBe(0);
+    expect(compositeData[11]).toBe(255);
+    expect(compositeData[15]).toBe(64);
+    expect(Math.abs(compositeData[0]! - 84)).toBeLessThanOrEqual(1);
+    expect(Math.abs(compositeData[1]! - 114)).toBeLessThanOrEqual(1);
+    expect(Math.abs(compositeData[2]! - 144)).toBeLessThanOrEqual(1);
+
+    const summary = await readPhotoshopHandleSummary(
+      new File([transparentExport.data as Uint8Array<ArrayBuffer>], 'cutout.psd', { type: PHOTOSHOP_MIME_TYPE }),
+    );
+    expect(Array.from(summary.composite!.data)).toEqual(Array.from(compositeData));
+
+    const opaquePixels = new Uint8Array([
+      84, 114, 144, 255,
+      20, 40, 60, 255,
+      200, 100, 50, 255,
+      10, 20, 30, 255,
+    ]);
+    const opaqueExport = createPhotoshopDocument({
+      document,
+      readLayerPixels: () => ({ width: 4, height: 1, data: opaquePixels.slice() }),
+      readMergedPixels: () => ({ width: 4, height: 1, data: opaquePixels.slice() }),
+    });
+    expect(readPhotoshopHeader(opaqueExport.data).channels).toBe(3);
+    const reopenedOpaque = parsePhotoshopBuffer(opaqueExport.data);
+    expect(Array.from(reopenedOpaque.compositeAsset!.data)).toEqual(Array.from(opaquePixels));
+  });
+});

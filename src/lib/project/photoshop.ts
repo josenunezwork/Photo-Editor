@@ -947,9 +947,22 @@ export function parsePhotoshopBuffer(
   }, input, sourceProofs);
   for (const pending of context.pendingSources) {
     const binding = sources.bind(pending.id);
-    if (binding.originalSourceId && pending.layer.smartObject) pending.layer.smartObject = { ...pending.layer.smartObject, originalSourceId: binding.originalSourceId };
+    if (binding.originalSourceId && pending.layer.smartObject) {
+      pending.layer.smartObject = { ...pending.layer.smartObject, originalSourceId: binding.originalSourceId };
+    }
     const loss = extractionLoss ?? binding.loss;
-    if (loss) addWarning(warnings, 'smart-object-source-not-retained', `Smart object source was not retained because ${loss}.`, 'lossy', pending.layer);
+    addWarning(
+      warnings,
+      'smart-object-preview-only',
+      binding.originalSourceId
+        ? `Smart object "${pending.layer.name}" imported with its rendered preview and retained embedded source. Layer → Smart Object → Edit Contents or Replace Contents… updates it; Layer → Rasterize Smart Object unlocks painting.`
+        : `Smart object "${pending.layer.name}" imported with Photoshop's rendered preview. Layer → Smart Object → Edit Contents or Replace Contents… updates it; Layer → Rasterize Smart Object unlocks painting.`,
+      'lossy',
+      pending.layer,
+    );
+    if (loss) {
+      addWarning(warnings, 'smart-object-source-not-retained', `Smart object source was not retained because ${loss}.`, 'lossy', pending.layer);
+    }
   }
 
   const activeLayerId = activeImportedLayerId(psd, layers, context.idByPsdId);
@@ -1366,21 +1379,19 @@ function appendImportedSiblings(
     if (specialKind) {
       if (specialKind === 'smart-object') {
         // The layer really IS a smart object in the source file, so it carries the marker and the
-        // destructive-edit guard that goes with it. What is missing is the embedded source, which
-        // Photoshop stores as a PSB this importer does not read — hence "preview", not "contents".
+        // destructive-edit guard that goes with it. Its preview/source warning is emitted after
+        // embedded source binding finishes so the copy reflects actual retention.
         raster.smartObject = createSmartObjectContent(name);
         context.pendingSources.push({ layer: raster, id: source.placedLayer?.id });
+      } else {
+        addWarning(
+          context.warnings,
+          `${specialKind}-preview-only`,
+          `${capitalize(specialKind)} layer "${name}" was imported as an ordinary raster preview; its source semantics are not editable.`,
+          'lossy',
+          raster,
+        );
       }
-
-      addWarning(
-        context.warnings,
-        `${specialKind}-preview-only`,
-        specialKind === 'smart-object'
-          ? `Smart object "${name}" imported as a marked Smart Object holding Photoshop's rendered preview. Its embedded source is not readable here, so Replace Contents and editing the contents are unavailable; Layer ▸ Rasterize Smart Object unlocks painting.`
-          : `${capitalize(specialKind)} layer "${name}" was imported as an ordinary raster preview; its source semantics are not editable.`,
-        'lossy',
-        raster,
-      );
     }
 
     if (source.realMask && source.mask) {
