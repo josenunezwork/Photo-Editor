@@ -3451,6 +3451,15 @@ export function CanvasView() {
           const currentDocument = useEditorStore.getState().document;
           return currentDocument ? compositor.captureCurveInput(currentDocument, layerId, nodeId) : null;
         },
+        captureCurveInputAsync: async (layerId, nodeId, signal) => {
+          while (!signal?.aborted && (sourceDocumentEditIsActive() || hasPendingRasterCommit())) {
+            await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+          }
+          if (signal?.aborted) return null;
+          const currentDocument = useEditorStore.getState().document;
+          return currentDocument ? compositor.captureCurveInputAsync(currentDocument, layerId, nodeId, signal) : null;
+        },
+        getLayerSourceRevision: (layerId) => compositor.getSourceRevision(layerId),
         captureHistogramAsync: async (layer, signal) => {
           while (!signal?.aborted && (sourceDocumentEditIsActive() || hasPendingRasterCommit())) {
             await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));

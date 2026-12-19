@@ -5954,22 +5954,87 @@ export class Compositor {
 
   /** Samples the input of one curve, without the curve or effects above it. */
   captureCurveInput(document: Document, layerId: string, nodeId: string): ReadbackPixels | null {
+    const target = this.resolveCurveInputTarget(document, layerId, nodeId);
+    if (!target) return null;
+    if (target.kind === 'raster') {
+      this.ops?.setDocumentLutAssets?.(document.lutAssets);
+      return this.captureLayerEffectSample(target.layer, 512);
+    }
+    // Composite adjustment-layer inputs on an isolated 512 px draft child so a
+    // 24 MP photo never stalls on a full-res composite or evicts cachedComposite.
+    const sampler = this.createDraftThumbnailSampler(target.document, 512);
+    if (!sampler) return null;
+    try {
+      return sampler.sample(target.document);
+    } finally {
+      sampler.dispose();
+    }
+  }
+
+  /**
+   * Non-blocking PBO + fenceSync sibling of {@link captureCurveInput}. Adjustment
+   * layers composite on an isolated 512 px draft child so full-resolution caches stay intact.
+   */
+  async captureCurveInputAsync(
+    document: Document,
+    layerId: string,
+    nodeId: string,
+    signal?: AbortSignal,
+  ): Promise<ReadbackPixels | null> {
+    if (signal?.aborted || this.disposed || (this.gl && this.isContextLost())) return null;
+    const target = this.resolveCurveInputTarget(document, layerId, nodeId);
+    if (!target) return null;
+    if (target.kind === 'raster') {
+      this.ops?.setDocumentLutAssets?.(document.lutAssets);
+      return this.captureLayerEffectSampleAsync(target.layer, 512, signal);
+    }
+    const sampler = this.createDraftThumbnailSampler(target.document, 512);
+    if (!sampler) return null;
+    try {
+      return sampler.sampleAsync
+        ? await sampler.sampleAsync(target.document, signal)
+        : sampler.sample(target.document);
+    } finally {
+      sampler.dispose();
+    }
+  }
+
+  private resolveCurveInputTarget(
+    document: Document,
+    layerId: string,
+    nodeId: string,
+  ): { kind: 'raster'; layer: Layer } | { kind: 'adjustment'; document: Document } | null {
     const layer = document.layers.find(entry => entry.id === layerId);
     const index = layer?.effects.findIndex(node => node.id === nodeId) ?? -1;
     if (!layer || index < 0) return null;
     const inputLayer = { ...layer, effects: layer.effects.slice(0, index) };
-    if (layer.type === 'raster') return this.captureLayerEffectSample(inputLayer, 512);
+    if (layer.type === 'raster') return { kind: 'raster', layer: inputLayer };
     if (layer.type !== 'adjustment') return null;
     const ordered = flattenLayerTreeTopDown({ ...document, layers: document.layers.map(entry => entry.type === 'group' ? { ...entry, collapsed: false } : entry) });
-    const below = new Set(ordered.slice(ordered.findIndex(entry => entry.id === layer.id)).map(entry => entry.id));
+    const startIndex = ordered.findIndex(entry => entry.id === layer.id);
+    const below = new Set(startIndex >= 0 ? ordered.slice(startIndex).map(entry => entry.id) : [layer.id]);
     let parentId = layer.parentId;
     while (parentId && !below.has(parentId)) {
       below.add(parentId);
       parentId = document.layers.find(entry => entry.id === parentId)?.parentId ?? null;
     }
-    const inputDocument = { ...document, layers: document.layers.filter(entry => below.has(entry.id))
-      .map(entry => entry.id === layer.id ? inputLayer : entry) };
-    return this.captureCompositeSample(inputDocument, 512);
+    const inputDocument = {
+      ...document,
+      layers: document.layers
+        .filter(entry => below.has(entry.id))
+        .map(entry => entry.id === layer.id ? inputLayer : entry),
+    };
+    return { kind: 'adjustment', document: inputDocument };
+  }
+
+  private flipRgbaRows(pixels: Uint8Array, width: number, height: number): Uint8Array {
+    // Histogram order is immaterial, but the photo picker addresses top-left pixels.
+    const data = new Uint8Array(pixels.length);
+    const rowBytes = width * 4;
+    for (let row = 0; row < height; row += 1) {
+      data.set(pixels.subarray(row * rowBytes, (row + 1) * rowBytes), (height - row - 1) * rowBytes);
+    }
+    return data;
   }
 
   private captureLayerEffectSample(layer: Layer, maxSampleEdge: number): ReadbackPixels | null {
@@ -6032,13 +6097,79 @@ export class Compositor {
       target.destroy();
     }
 
-    // Histogram order is immaterial, but the photo picker addresses top-left pixels.
-    const data = new Uint8Array(pixels.length);
-    const rowBytes = width * 4;
-    for (let row = 0; row < height; row += 1) {
-      data.set(pixels.subarray(row * rowBytes, (row + 1) * rowBytes), (height - row - 1) * rowBytes);
+    return { width, height, data: this.flipRgbaRows(pixels, width, height) };
+  }
+
+  private async captureLayerEffectSampleAsync(
+    layer: Layer,
+    maxSampleEdge: number,
+    signal?: AbortSignal,
+  ): Promise<ReadbackPixels | null> {
+    if (signal?.aborted || this.disposed || this.isContextLost() || layer.type !== 'raster') {
+      return null;
     }
-    return { width, height, data };
+
+    const source = this.resources.getTexture(layer.id);
+    if (!source) {
+      return null;
+    }
+
+    const revision = this.sourceRevisions.get(layer.id) ?? 0;
+    const scale = Math.min(1, maxSampleEdge / Math.max(source.width, source.height));
+    const width = Math.max(1, Math.round(source.width * scale));
+    const height = Math.max(1, Math.round(source.height * scale));
+    const cached = this.ops.peekCachedLayerEffects(layer.id, source, layer.effects, revision);
+    const pending = this.withGlState(() => {
+      const target = Framebuffer.create(this.gl, {
+        width,
+        height,
+        internalFormat: this.gl.RGBA8,
+        format: this.gl.RGBA,
+        type: this.gl.UNSIGNED_BYTE,
+        filter: this.gl.LINEAR,
+        wrap: this.gl.CLAMP_TO_EDGE,
+      });
+      let smallSource: Framebuffer | null = null;
+      let smallResult: { texture: Texture; framebuffer: Framebuffer | null } | null = null;
+      try {
+        let sampleTexture: Texture;
+        if (cached !== null) {
+          sampleTexture = cached;
+        } else if (scale >= 0.999) {
+          sampleTexture = this.withScissorDisabled(() => this.ops.applyLayerEffects(layer.id, source, layer.effects, revision));
+        } else {
+          smallSource = this.pool.acquire(width, height);
+          this.withScissorDisabled(() => {
+            this.copyDraftTexture(source, smallSource!.texture);
+            const scaledEffects = scaleAdjustmentEffectsForPreview(layer.effects, scale, null);
+            smallResult = this.ops.applyEffects(smallSource!.texture, scaledEffects, width, height);
+          });
+          sampleTexture = smallResult!.texture;
+        }
+
+        target.bind();
+        this.histogramProgram.use();
+        sampleTexture.bind(0);
+        this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+        this.quad.drawFullscreen(this.histogramProgram);
+
+        return this.readback.submitBoundFramebufferPboRead(width, height);
+      } finally {
+        if (smallResult) this.ops.release(smallResult);
+        if (smallSource) this.pool.release(smallSource);
+        target.destroy();
+      }
+    });
+
+    if (!pending) {
+      return this.captureLayerEffectSample(layer, maxSampleEdge);
+    }
+
+    const pixels = await this.readback.finishPboReadRgba8Async(pending, signal);
+    if (!pixels || signal?.aborted || this.disposed || this.isContextLost()) {
+      return null;
+    }
+    return { width, height, data: this.flipRgbaRows(pixels, width, height) };
   }
 
   async captureLayerHistogramAsync(
