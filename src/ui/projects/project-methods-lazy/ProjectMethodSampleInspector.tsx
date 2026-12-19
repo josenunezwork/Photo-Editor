@@ -38,8 +38,8 @@ export function ProjectMethodSampleInspector({ title, candidate, onClose, return
   const content = useRef<HTMLDivElement>(null);
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
     <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70" />
-      <Dialog.Content aria-describedby="method-sample-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-panel bg-panel text-primary shadow-2xl"
+      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+      <Dialog.Content aria-describedby="method-sample-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
         data-gimpshop-focus-layer="true"
         data-project-method-sample-inspector="true"
         ref={content}
@@ -62,7 +62,7 @@ export function ProjectMethodSampleInspector({ title, candidate, onClose, return
           if (key === 'f') setMode(current => current === 'fit' ? 'actual' : 'fit');
           else setSide(current => current === 'before' ? 'after' : 'before');
         }}>
-        <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-border px-3">
+        <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-hairline px-3">
           <div className="flex min-w-0 items-center gap-1">
             <Tooltip content={SAMPLE_COPY.backTip} side="bottom">
               <button aria-label={SAMPLE_COPY.close} className={`${PROJECT_TOOLBAR_GHOST} px-1.5`} onClick={onClose} type="button">

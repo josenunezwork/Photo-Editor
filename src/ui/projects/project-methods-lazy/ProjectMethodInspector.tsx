@@ -182,8 +182,8 @@ export function ProjectMethodInspector(props: InspectorProps) {
     nextOrdinal={nextOrdinal} previousOrdinal={previousOrdinal} prefetch={prefetch} readDraft={readDraft} onShown={onShown} />;
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
     <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70" />
-      <Dialog.Content aria-describedby="method-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-panel bg-panel text-primary shadow-2xl outline-none"
+      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+      <Dialog.Content aria-describedby="method-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
         data-gimpshop-focus-layer="true"
         ref={content}
         onOpenAutoFocus={event => {
@@ -249,7 +249,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
           else if (key === 'r') setSwapped(current => !current);
           else setSide(current => current === 'before' ? 'after' : 'before');
         }}>
-        <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-border px-3">
+        <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-hairline px-3">
           <div className="flex min-w-0 items-center gap-1">
             <Tooltip content={COPY.backTip} side="bottom">
               <button aria-label={COPY.close} className={`${PROJECT_TOOLBAR_GHOST} px-1.5`} onClick={onClose} type="button">
@@ -278,9 +278,9 @@ export function ProjectMethodInspector(props: InspectorProps) {
         </div>
         <Dialog.Description className="sr-only" id="method-inspector-help">{labels?.help ?? COPY.help}</Dialog.Description>
         {labels ? <ArrivingResult key={ordinal}>{pixels}</ArrivingResult> : pixels}
-        {labels?.keys ? <p className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-border px-3 py-1.5 text-[12px] text-secondary" aria-hidden="true" data-inspector-key-help>
+        {labels?.keys ? <p className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-hairline bg-dialog-footer px-3 py-1.5 text-[12px] text-secondary" aria-hidden="true" data-inspector-key-help>
           {labels.keys.map(key => <span key={key.cap} className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd className={KEY_CAP}>{key.cap}</kbd>{key.does}</span>)}
-        </p> : labels ? <p className="shrink-0 border-t border-border px-3 py-1.5 text-center text-[12px] text-secondary" aria-hidden="true" data-inspector-key-help>{labels.help}</p> : null}
+        </p> : labels ? <p className="shrink-0 border-t border-hairline bg-dialog-footer px-3 py-1.5 text-center text-[12px] text-secondary" aria-hidden="true" data-inspector-key-help>{labels.help}</p> : null}
         {shortcutsOpen ? <Suspense fallback={null}><ShortcutsDialog context="review" onOpenChange={setShortcutsOpen} open /></Suspense> : null}
       </Dialog.Content>
     </Dialog.Portal>
@@ -389,5 +389,5 @@ function ReferenceDifference({ current, pinned }: { readonly current: InspectorV
     const reason = compareWithReference(row, reference)?.reason;
     return reason ? referenceDifferenceLine(reason) : COPY.referenceMatches;
   }, [current, pinned]);
-  return line ? <p className="shrink-0 border-t border-border px-3 py-1.5 text-center text-[12px] text-primary" data-inspector-reference-difference role="status">{line}</p> : null;
+  return line ? <p className="shrink-0 border-t border-hairline bg-dialog-footer px-3 py-1.5 text-center text-[12px] text-primary" data-inspector-reference-difference role="status">{line}</p> : null;
 }

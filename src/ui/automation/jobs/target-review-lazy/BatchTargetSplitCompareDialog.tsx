@@ -268,7 +268,7 @@ export function BatchTargetSplitCompareDialog({
     <section
           ref={surfaceRef}
           aria-label={COPY.compareDialogTitle(row.ordinal + 1, row.name)}
-          className="fixed inset-0 z-[60] flex flex-col overflow-hidden bg-panel text-primary outline-none"
+          className="fixed inset-0 z-[60] flex flex-col overflow-hidden bg-elevated text-primary outline-none"
           data-batch-compare-detail-state={viewport.detailState}
           data-batch-target-compare-dialog="true"
           data-gimpshop-focus-layer="true"

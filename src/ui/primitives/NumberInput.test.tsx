@@ -93,7 +93,11 @@ describe('NumberInput disabled readout', () => {
     // disabled styling instead of a stand-in that has to re-declare its own box.
     expect(readout.className).toContain('h-7');
     expect(readout.className).toContain('w-full');
-    expect(readout.className).toContain('opacity-40');
+    expect(readout.className).toContain('cursor-default');
+    expect(readout.className).toContain('bg-[var(--button-disabled-fill)]');
+    expect(readout.className).toContain('text-[var(--button-disabled-text)]');
+    expect(readout.className).toContain('opacity-100');
+    expect(readout.className).not.toMatch(/cursor-not-allowed|opacity-40/);
     expect(readout.hasAttribute('disabled')).toBe(false);
   });
 

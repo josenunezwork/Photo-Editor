@@ -80,3 +80,9 @@ it('uses the 28 px rhythm for compact and ordinary icon actions', () => {
   expect(iconButtonClassName({ size: 'sm' })).toContain('h-7 w-7');
   expect(iconButtonClassName({ size: 'lg' })).toContain('h-11 w-11');
 });
+
+it('uses the flat .btn ghost contract for disabled states', () => {
+  const classes = iconButtonClassName({}).split(/\s+/);
+  expect(classes).toEqual(expect.arrayContaining(['btn', 'btn-ghost']));
+  expect(iconButtonClassName({})).not.toMatch(/cursor-not-allowed|opacity-40|opacity-50/);
+});

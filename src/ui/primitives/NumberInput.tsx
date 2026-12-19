@@ -81,11 +81,11 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   }, [inputRef]);
   const labelScrub = useLabelScrub(fieldRef, scrub && !disabled && label !== '');
   const inputClassName = clsx(
-    'control-field focus-ring numeric text-right text-[12px] tabular-nums text-primary transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
+    'control-field focus-ring numeric text-right text-[12px] tabular-nums text-primary transition-colors duration-150 ease-pro disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100',
     variant === 'inline' ? INLINE_CLASS : FIELD_CLASS,
     // A scrub in progress tints the field (`labelScrub` sets the attribute) and keeps the resize cursor over it.
     'data-[scrubbing]:cursor-ew-resize data-[scrubbing]:bg-accent-surface data-[scrubbing]:text-primary',
-    disabled && 'cursor-not-allowed opacity-40',
+    disabled && 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)] opacity-100',
     className,
   );
   const disabledTooltipContent = disabledTooltip ?? tooltip;

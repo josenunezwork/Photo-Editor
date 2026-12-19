@@ -31,7 +31,7 @@ export function iconButtonClassName({
   size?: IconButtonSize;
 }): string {
   return clsx(
-    'focus-ring inline-grid shrink-0 place-items-center rounded border border-transparent text-secondary transition-[background,border,color,box-shadow,transform] duration-150 ease-pro hover:bg-hover hover:text-primary active:scale-95 active:bg-active disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100',
+    'btn btn-ghost focus-ring inline-grid shrink-0 place-items-center rounded border border-transparent text-secondary transition-[background,border,color,box-shadow,transform] duration-150 ease-pro hover:bg-hover hover:text-primary active:scale-95 active:bg-active',
     active && 'text-primary',
     active && !activeMarkOutside && ACTIVE_MARK_CLASS_NAME,
     size === 'md' && 'graphite-icon-button',

@@ -8,7 +8,7 @@ import { useEditorStore } from '@/state/editorStore';
 import type { VectorGeometrySnapshot, VectorGeometryVisit } from '@/ui/layout/useVectorAnchorGeometryWorkflow';
 import { VECTOR_ANCHOR_GEOMETRY_COPY as COPY, shownGeometryCoordinate as shown } from '@/ui/layout/vectorAnchorGeometryCopy';
 import { Checkbox, ChoiceControl } from '@/ui/primitives/Checkbox';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
@@ -108,9 +108,9 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
 
   return <DialogPrimitive.Root open onOpenChange={open => { if (!open && !composingRef.current) close(visit); }}>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
       <DialogPrimitive.Content id={visit.token} data-gimpshop-focus-layer="true"
-        className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-24px)] w-[min(420px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-dialog bg-elevated p-4 text-primary [box-shadow:var(--shadow-dialog)]"
+        className={dialogSurfaceClass({ className: 'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out' })}
         onOpenAutoFocus={event => {
           event.preventDefault();
           if (present(visit)) { xRef.current?.focus(); xRef.current?.select(); }
@@ -133,11 +133,14 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
         onEscapeKeyDown={event => {
           if (event.isComposing || event.keyCode === 229 || composingRef.current || escapeBelongsToActiveDraft(event.target)) event.preventDefault();
         }}>
-        <div className="flex items-center gap-3">
-          <DialogIconTile icon={Spline} />
-          <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
+        <div className={DIALOG_HEADER_RICH_CLASS}>
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <DialogIconTile icon={Spline} />
+            <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
+          </div>
         </div>
-        <DialogPrimitive.Description className="mt-3 text-[12px] leading-5 text-secondary">{SUBTITLE}</DialogPrimitive.Description>
+        <div className={DIALOG_BODY_CLASS}>
+          <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">{SUBTITLE}</DialogPrimitive.Description>
         <p className="mt-3 break-words text-[12px] text-primary">{COPY.source(source.name)}</p>
         <p className="numeric mt-1 text-[11px] text-secondary">{COPY.address(source.ref.shapeIndex, source.ref.subpathIndex, source.ref.anchorIndex)}</p>
         <div className="mt-2">
@@ -178,7 +181,8 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
           </div> : null}
         </fieldset>
         {message ? <p className="mt-3 text-[12px] leading-5 text-secondary" role="status">{message}</p> : null}
-        <div className="mt-4 -mx-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-hairline bg-dialog-footer px-4 py-3">
+        </div>
+        <div className={DIALOG_PINNED_FOOTER_CLASS + ' flex-wrap'}>
           <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} disabled={!editable} onClick={reset}>{COPY.reset}</button>
           <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS + APPLY_REFUSED_CLASS} disabled={!editable}
             aria-disabled={editable && !valid ? 'true' : undefined} aria-describedby={editable && !valid ? id + '-invalid' : undefined}

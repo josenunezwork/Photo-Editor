@@ -9,18 +9,18 @@ import { DialogChecklist, type DialogFact, type DialogTone } from './dialogParts
 
 /** Same press feel and height as every other dialog action: 32 px on a fine pointer, 44 px on touch. */
 const CONFIRM_PRESS_CLASS =
-  'transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:active:scale-100';
+  'transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98]';
 
 /** Quiet Cancel: no border, no fill until hovered. */
 export const CONFIRM_CANCEL_BUTTON_CLASS =
-  `btn btn-ghost focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded px-3 text-[12px] font-medium text-secondary ${CONFIRM_PRESS_CLASS} hover:bg-control-fill-hover hover:text-primary`;
+  `btn btn-ghost focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded px-3 text-[13px] font-medium text-secondary ${CONFIRM_PRESS_CLASS} hover:bg-control-fill-hover hover:text-primary`;
 
 /** A destructive primary is a plain filled danger button: no border, no inset ring. */
 export const CONFIRM_DANGER_BUTTON_CLASS =
-  `btn btn-solid btn-danger focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-danger-action px-3 text-[12px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} ${CONFIRM_PRESS_CLASS} hover:bg-danger-action-hover`;
+  `btn btn-solid btn-danger focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-danger-action px-3 text-[13px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} ${CONFIRM_PRESS_CLASS} hover:bg-danger-action-hover`;
 
 export const CONFIRM_ACTION_BUTTON_CLASS =
-  `btn btn-solid focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action ${DIALOG_PRIMARY_LIFT_CLASS} ${CONFIRM_PRESS_CLASS} hover:bg-action-hover`;
+  `btn btn-solid focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-3 text-[13px] font-medium text-on-action ${DIALOG_PRIMARY_LIFT_CLASS} ${CONFIRM_PRESS_CLASS} hover:bg-action-hover`;
 
 interface ConfirmDialogProps {
   /** The consequence sentence. With `facts` it is no longer shown, but stays the dialog's description for screen readers. */

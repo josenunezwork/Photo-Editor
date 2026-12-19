@@ -116,7 +116,7 @@ const DisabledCloudAction = /* @__PURE__ */ forwardRef<HTMLSpanElement, Disabled
       aria-checked={ariaChecked}
       aria-disabled="true"
       aria-label={ariaLabel}
-      className={className + ' cursor-not-allowed opacity-40'}
+      className={className + ' cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)] opacity-100'}
       id={id}
       role={role}
       tabIndex={0}
@@ -237,7 +237,7 @@ function HostedBrowserRefreshButton() {
       ) : (
       <button
         aria-label={CLOUD_REFRESH_LABEL}
-        className="focus-ring inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 shrink-0 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+        className="btn btn-quiet focus-ring inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 shrink-0 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
         data-cloud-refresh="true"
         onClick={refresh}
         type="button"
@@ -341,7 +341,7 @@ function HostedRemoteProjectActions({
           </Tooltip>
         ) : <button
           aria-label={cloudDeleteLabel(remoteName)}
-          className="focus-ring ml-auto inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+          className="btn btn-ghost focus-ring ml-auto inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger"
           data-remote-delete={remoteId}
           onClick={() => setDialog(true)}
           type="button"
@@ -540,7 +540,7 @@ function HostedCloudBackupSection({
             aria-checked={enabled}
             aria-label={CLOUD_BACKUP_TOGGLE_LABEL}
             className={
-              'focus-ring relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ' +
+              'focus-ring relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ease-pro disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:opacity-100 ' +
               (enabled ? 'bg-accent' : 'bg-control-fill')
             }
             data-cloud-backup-toggle="true"

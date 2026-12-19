@@ -47,9 +47,9 @@ export function AutomationJobTargetResults({
   return (
     <Dialog.Root open={review !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
         <Dialog.Content
-          className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden border border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none"
+          className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
           data-gimpshop-focus-layer="true"
           data-automation-job-target-results="true"
           onCompositionStart={() => { composingRef.current = true; }}
@@ -59,8 +59,8 @@ export function AutomationJobTargetResults({
           }}
           onCloseAutoFocus={(event) => { event.preventDefault(); onRestoreFocus(); }}
         >
-          <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-panel-raised px-4 py-2">
-            <Dialog.Title className="text-[14px] font-medium">{copy.title}</Dialog.Title>
+          <header className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline bg-elevated px-4 py-3">
+            <Dialog.Title className="text-[15px] font-semibold leading-5">{copy.title}</Dialog.Title>
             <div className="ml-auto flex items-center gap-2">
               <button className={CONTROL_CLASS} disabled={review?.loading} onClick={onRefresh} type="button">
                 {review?.loading ? <BusyMark size={16} /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}
@@ -251,7 +251,7 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
               <p className="sr-only">{copy.filterHelp}</p>
               {position.announcement ? <p role="status">{position.announcement}</p> : null}
               <p aria-live="polite" className="text-secondary">{automationJobTargetResultsPageSummary(page.page, page.pageCount, page.rowCount)}</p>
-              {page.rows.length === 0 ? <p className="rounded border border-dashed border-border p-3 text-secondary">{needsReview ? copy.noReview : copy.empty}</p>
+              {page.rows.length === 0 ? <p className="rounded-floating border border-dashed border-hairline p-3 text-secondary">{needsReview ? copy.noReview : copy.empty}</p>
                 : viewMode === 'grid' ? (
                   <BatchTargetResultsGrid
                     fallbackBeforeUrls={fallbackBeforeUrls}
@@ -260,12 +260,12 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                     targetSources={targetSources}
                     onCloseReview={onCloseReview}
                   />
-                ) : <div aria-label={copy.title} className="max-h-[45dvh] overflow-auto rounded border border-border" role="region" tabIndex={0}>
+                ) : <div aria-label={copy.title} className="max-h-[45dvh] overflow-auto rounded-floating border border-hairline" role="region" tabIndex={0}>
                   <table className="w-full min-w-[640px] border-collapse text-left text-[11px]">
-                    <thead className="bg-panel-raised text-secondary"><tr>
+                    <thead className="bg-dialog-footer text-secondary"><tr>
                       {[copy.ordinal, copy.name, copy.status, copy.downloads, copy.reason].map((label) => <th className="p-2 font-medium" key={label} scope="col">{label}</th>)}
                     </tr></thead>
-                    <tbody>{page.rows.map((row) => <tr className={`border-t border-border ${automationJobTargetResultNeedsReview(row) ? 'bg-warn-surface' : ''}`} key={row.ordinal}>
+                    <tbody>{page.rows.map((row) => <tr className={`border-t border-hairline ${automationJobTargetResultNeedsReview(row) ? 'bg-warn-surface' : ''}`} key={row.ordinal}>
                       <th className={`p-2 align-top font-normal tabular-nums ${automationJobTargetResultNeedsReview(row) ? 'border-l-2 border-warn' : ''}`} scope="row">{(row.ordinal + 1).toLocaleString()}</th>
                       <td className="max-w-[220px] break-words p-2 align-top text-primary">{row.name}</td>
                       <td className="p-2 align-top text-primary">{automationJobTargetResultStatus(row)}</td>
