@@ -22,6 +22,12 @@ export interface ExportDirectoryWrittenNames {
   readonly byPhoto: ReadonlyMap<string, readonly string[]>;
   /** Normalized basename (`NFC` + lowercase) -> photo id that most recently wrote that file in this directory. */
   readonly latestOwnerByName: ReadonlyMap<string, string>;
+  /**
+   * Normalized basenames more than one photo has written in this directory. A record from before the export record kept
+   * real written names holds the planned name for a `keep-both` rename, so the file under such a name may be another
+   * photo's: no photo reuses it, and no other name is planned onto it.
+   */
+  readonly sharedNames: ReadonlySet<string>;
 }
 
 /** Last written file names from the project's export record, grouped by normalized directory path (`''` for flat). */
@@ -108,6 +114,7 @@ export function lastWrittenNamesOf(exported: readonly unknown[]): ExportWrittenN
   const buckets = new Map<string, {
     byPhoto: Map<string, { names: string[]; keys: string[] }>;
     latestOwnerByName: Map<string, string>;
+    sharedNames: Set<string>;
   }>();
   for (const row of rows) {
     const slash = row.fileName.lastIndexOf('/');
@@ -118,9 +125,11 @@ export function lastWrittenNamesOf(exported: readonly unknown[]): ExportWrittenN
     const baseKey = nameKey(base);
     let bucket = buckets.get(dirKey);
     if (!bucket) {
-      bucket = { byPhoto: new Map(), latestOwnerByName: new Map() };
+      bucket = { byPhoto: new Map(), latestOwnerByName: new Map(), sharedNames: new Set() };
       buckets.set(dirKey, bucket);
     }
+    const previousOwner = bucket.latestOwnerByName.get(baseKey);
+    if (previousOwner !== undefined && previousOwner !== row.refId) bucket.sharedNames.add(baseKey);
     bucket.latestOwnerByName.set(baseKey, row.refId);
     let entry = bucket.byPhoto.get(row.refId);
     if (!entry) {
@@ -141,7 +150,7 @@ export function lastWrittenNamesOf(exported: readonly unknown[]): ExportWrittenN
     for (const [photoId, entry] of bucket.byPhoto) {
       byPhoto.set(photoId, [...entry.names].reverse());
     }
-    result.set(dirKey, { byPhoto, latestOwnerByName: bucket.latestOwnerByName });
+    result.set(dirKey, { byPhoto, latestOwnerByName: bucket.latestOwnerByName, sharedNames: bucket.sharedNames });
   }
   return result;
 }

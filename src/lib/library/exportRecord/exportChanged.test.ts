@@ -102,5 +102,6 @@ describe('lastWrittenNamesOf', () => {
     ]);
     expect(names.get('')?.latestOwnerByName.get('summer_001.jpg')).toBe('p2');
     expect(names.get('')?.byPhoto.has('p3')).toBe(false);
+    expect([...names.get('')?.sharedNames ?? []]).toEqual(['summer_001.jpg']);
   });
 });

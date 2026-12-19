@@ -647,7 +647,8 @@ function planWithLastWrittenNames(
     if (!recorded) continue;
     for (const fileName of recorded) {
       const key = exportNameKey(fileName);
-      if (dirRecord.latestOwnerByName.get(key) !== subject.id || usedKeys.has(key)) continue;
+      // A name another photo also wrote may hold that photo's file (see `sharedNames`), so it is never reused.
+      if (dirRecord.latestOwnerByName.get(key) !== subject.id || dirRecord.sharedNames.has(key) || usedKeys.has(key)) continue;
       if (matchRecordedName(fileName, subject, projectName, settings, parts, suffixPart, extension, tokenValues)) {
         assigned.set(subject.id, fileName);
         usedKeys.add(key);
@@ -661,7 +662,7 @@ function planWithLastWrittenNames(
 
   const isOccupiedByOther = (key: string, subjectId: string): boolean => {
     const owner = dirRecord.latestOwnerByName.get(key);
-    return owner !== undefined && owner !== subjectId;
+    return owner !== undefined && (owner !== subjectId || dirRecord.sharedNames.has(key));
   };
   const isSequencePattern = settings.namingPattern === 'project-seq'
     || settings.namingPattern === 'title-seq'
@@ -733,8 +734,8 @@ function planWithLastWrittenNames(
       usedKeys.add(key);
     } else {
       const blocked = new Set(usedKeys);
-      for (const [nameKey, owner] of dirRecord.latestOwnerByName) {
-        if (owner !== subject.id) blocked.add(nameKey);
+      for (const nameKey of dirRecord.latestOwnerByName.keys()) {
+        if (isOccupiedByOther(nameKey, subject.id)) blocked.add(nameKey);
       }
       const dot = planned.lastIndexOf('.');
       const stem = dot >= 0 ? planned.slice(0, dot) : planned;

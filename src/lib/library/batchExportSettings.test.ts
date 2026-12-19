@@ -908,4 +908,21 @@ describe('lastWrittenNames reuse for Export Changed', () => {
       }).map(entry => entry.fileName),
     ).toEqual(['Summer_002.jpg']);
   });
+
+  it('never reuses or plans onto a name two photos wrote, as an older record keeps the planned name of a keep-both copy', () => {
+    // Export 1 numbered the whole catalogue; an older Export Changed numbered p3 from 1 and recorded Summer_001.jpg,
+    // while Keep both wrote it beside p1's file. Summer_001.jpg on disk may be p1's, so neither photo takes it.
+    const record = lastWrittenNamesOf([
+      exportedRow(1, 'p1', 'Summer_001.jpg', 'r-1'),
+      exportedRow(2, 'p2', 'Summer_002.jpg', 'r-1'),
+      exportedRow(3, 'p3', 'Summer_003.jpg', 'r-1'),
+      exportedRow(4, 'p3', 'Summer_001.jpg', 'r-2'),
+    ]);
+    expect(
+      planConfiguredBatchExportNames([subjects[0]!, subjects[2]!], 'Summer', projectSeq, undefined, subjects, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: record,
+      }).map(entry => entry.fileName),
+    ).toEqual(['Summer_004.jpg', 'Summer_003.jpg']);
+  });
 });
