@@ -115,7 +115,10 @@ it('opens AskEngineDoorPopover from Engine… on AskEnginePausedLine without cal
   render(<AskExperience {...props({
     enginePaused: { id: 1, goal: 'Put it on a beach', express: false, available: false, onOpen },
   })} />);
-  const button = await screen.findByRole('button', { name: ENGINE_FAILURE_COPY.actions.engine });
+  // The host's own Engine… switch is in the header too; this is the paused card's button.
+  await screen.findByRole('region', { name: ENGINE_FAILURE_COPY.title });
+  const card = document.querySelector<HTMLElement>('[data-ask-engine-paused]')!;
+  const button = within(card).getByRole('button', { name: ENGINE_FAILURE_COPY.actions.engine });
   expect(document.querySelector('[data-ask-engine-door]')).toBeNull();
   fireEvent.click(button);
   const door = document.querySelector<HTMLElement>('[data-ask-engine-door]');

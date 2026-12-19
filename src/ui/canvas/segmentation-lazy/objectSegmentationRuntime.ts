@@ -39,7 +39,10 @@ export interface ObjectSegmentationRuntimeOptions {
   readonly loadModelBytes?: (signal?: AbortSignal) => Promise<Uint8Array>;
   /** First-use download progress; never called when the model is already cached. `null` ends the download. */
   readonly onDownloadProgress?: (progress: ObjectModelDownload | null) => void;
-  /** Called once when a download attempt finishes (after verification and cache write) or fails, including pre-first-byte errors. */
+  /**
+   * Called once per load: `ready` for an intact cached copy or a download that was verified and written to the cache,
+   * `failed` for a download that threw (including before its first byte). It never starts or retries a download.
+   */
   readonly onDownloadEnd?: (outcome: ObjectModelDownloadOutcome) => void;
 }
 
