@@ -18,17 +18,20 @@ export const PROJECTS = {
   app: ['-b', 'tsconfig.app.json'],
   'tests.automation': ['--noEmit', '-p', 'tsconfig.tests.automation.json'],
   'tests.app': ['--noEmit', '-p', 'tsconfig.tests.app.json'],
-  scripts: ['-p', 'tsconfig.scripts.json'],
+  scripts: ['--noEmit', '-p', 'tsconfig.scripts.json'],
   desktop: ['--noEmit', '-p', 'desktop/tsconfig.json'],
 };
 
-// Projects that must pass before another starts: the test projects reference tsconfig.app.json and read the
-// declarations `app` emits. Every project writes its own tsbuildinfo, so concurrent runs never share a cache file.
+// Projects that must pass before another starts: the test and scripts projects reference tsconfig.app.json and read
+// the declarations `app` emits. Every project writes its own tsbuildinfo, so concurrent runs never share a cache file.
 /** @type {Readonly<Record<string, readonly string[]>>} */
 export const DEPENDS = {
   'tests.automation': ['app'],
   'tests.app': ['app'],
+  scripts: ['app'],
 };
+
+const APP_BUILD_INFO = 'node_modules/.cache/tsc-app/tsconfig.app.tsbuildinfo';
 
 /** @type {Readonly<Record<string, readonly string[]>>} */
 export const GROUPS = {
@@ -80,6 +83,16 @@ export function compilerBinary(root, compiler) {
   return resolve(root, 'node_modules/.bin', process.platform === 'win32' ? `${compiler}.cmd` : compiler);
 }
 
+/** @param {readonly string[]} projects @param {string} root @param {(path: string) => boolean} exists */
+function resolveOrder(projects, root, exists) {
+  const order = expandProjects(projects);
+  const needsApp = order.some(project => (DEPENDS[project] ?? []).includes('app'));
+  if (needsApp && !order.includes('app') && !exists(resolve(root, APP_BUILD_INFO))) {
+    return ['app', ...order];
+  }
+  return order;
+}
+
 /**
  * Run the projects in order, stopping at the first failure like the old `&&` chain.
  * @param {{ root: string, projects: readonly string[], env?: NodeJS.ProcessEnv,
@@ -92,7 +105,7 @@ export function runTypecheck({ root, projects, env = process.env, exists = exist
   const tsgoAvailable = exists(compilerBinary(root, 'tsgo'));
   /** @type {{ project: string, compiler: 'tsgo' | 'tsc', reason: string, status: number }[]} */
   const runs = [];
-  for (const project of expandProjects(projects)) {
+  for (const project of resolveOrder(projects, root, exists)) {
     const { compiler, reason } = chooseCompiler({ project, env, tsgoAvailable });
     const args = PROJECTS[project];
     log(`typecheck ${project}: ${compiler} ${args.join(' ')}${reason === 'default' ? '' : ` (${reason})`}`);
@@ -128,7 +141,7 @@ export function runMode(env) {
 export async function runTypecheckParallel({ root, projects, env = process.env, exists = existsSync, start = defaultStart,
   log = line => console.log(line), write = text => { process.stdout.write(text); } }) {
   const tsgoAvailable = exists(compilerBinary(root, 'tsgo'));
-  const order = expandProjects(projects);
+  const order = resolveOrder(projects, root, exists);
   /** @type {Map<string, Promise<{ status: number, output: string } | null>>} */
   const pending = new Map();
   const plans = order.map(project => {

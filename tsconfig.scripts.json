@@ -10,6 +10,20 @@
     "types": ["vite/client", "node"],
     "paths": { "@/*": ["./src/*"], "/src/*": ["./src/*"] }
   },
-  "include": ["scripts", "tests", "experiments", "vite.config.ts", "vitest.config.ts", "vitest.*.config.ts", "src/types", "src/vite-env.d.ts"],
-  "exclude": ["node_modules", "dist", "dist-agentic", "tests/fixtures/photos"]
+  "include": [
+    "scripts",
+    "tests",
+    "experiments",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "vitest.*.config.ts",
+    "src/test/moduleBrowser.ts",
+    "src/test/moduleBrowserServer.ts",
+    "src/types",
+    "src/vite-env.d.ts"
+  ],
+  "exclude": ["node_modules", "dist", "dist-agentic", "tests/fixtures/photos"],
+  "references": [
+    { "path": "./tsconfig.app.json" }
+  ]
 }
