@@ -50,6 +50,7 @@ describe('text edit copy', () => {
     expect(textCommitRefusalMessage('content-stale')).toBe('The text changed while you were editing. Review the draft and try again.');
     expect(textCommitRefusalMessage('publication-unconfirmed')).toBe('The text edit could not be confirmed. The draft is still open.');
     expect(textPlacementCopy.finishCanvasDraft).toBe('Finish or cancel the text you’re editing on the canvas first.');
+    expect(textPlacementCopy.unlockToStyle).toBe('Unlock the text layer to change its style.');
     expect(textEditUpdatedMessage('Title')).toBe('Updated “Title”.');
   });
 

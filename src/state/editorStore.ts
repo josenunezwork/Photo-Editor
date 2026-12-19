@@ -3796,9 +3796,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (!targetId) return;
     runTextDocumentCommand('Apply ' + preset.label + ' text style', targetId, (document) => {
       const layer = findLayerById(document.layers, targetId);
-      if (!layer?.text) return document;
+      if (!layer?.text || layer.locked) return document;
       return updateLayer(document, targetId, (current) => {
-        if (!current.text) return current;
+        if (!current.text || current.locked) return current;
         const sourceSize = layerSourceSize(current);
         return { ...current, text: normalizeTextUpdate(current.text, preset.patch, sourceSize.w, sourceSize.h) };
       });
@@ -6698,7 +6698,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       runTextDocumentCommand(
         'Edit text', layerId,
         (document) => updateLayer(document, layerId, (current) => {
-          if (!current.text) {
+          if (!current.text || current.locked) {
             return current;
           }
 
