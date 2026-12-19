@@ -6,6 +6,7 @@ import { numberText } from '@/lib/shell/copyFormat';
 
 import { EffectNumberInput, EffectParameterLabel, resetEffectParameter } from '@/ui/panels/properties/ParameterSliderControls';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 
 export interface NotchStepperProps {
   /** One native gesture per drag, held key or button press, so each is one Undo step. */
@@ -144,9 +145,11 @@ export function NotchStepper({ createGesture, label, value, min, max, step, defa
         ))}
       </div>
       <div className="flex items-center gap-1">
-        <button aria-label={'Decrease ' + label} className={stepButton} disabled={value <= min} tabIndex={-1} type="button" onClick={() => stepBy(-1)}>
-          <Minus aria-hidden="true" className={ICON} strokeWidth={1} />
-        </button>
+        <Tooltip content={'Decrease ' + label} side="top">
+          <button aria-label={'Decrease ' + label} className={stepButton} disabled={value <= min} tabIndex={-1} type="button" onClick={() => stepBy(-1)}>
+            <Minus aria-hidden="true" className={ICON} strokeWidth={1} />
+          </button>
+        </Tooltip>
         <div aria-label={label} aria-orientation="horizontal" aria-valuemax={max} aria-valuemin={min} aria-valuenow={value} aria-valuetext={spoken}
           className={clsx('focus-ring relative h-6 min-w-0 flex-1 cursor-pointer touch-none select-none rounded-floating bg-inset px-1 [@media(pointer:coarse)]:h-11')}
           data-dragging={dragging ? '' : undefined} role="slider" tabIndex={0}
@@ -188,9 +191,11 @@ export function NotchStepper({ createGesture, label, value, min, max, step, defa
             })}
           </span>
         </div>
-        <button aria-label={'Increase ' + label} className={stepButton} disabled={value >= max} tabIndex={-1} type="button" onClick={() => stepBy(1)}>
-          <Plus aria-hidden="true" className={ICON} strokeWidth={1} />
-        </button>
+        <Tooltip content={'Increase ' + label} side="top">
+          <button aria-label={'Increase ' + label} className={stepButton} disabled={value >= max} tabIndex={-1} type="button" onClick={() => stepBy(1)}>
+            <Plus aria-hidden="true" className={ICON} strokeWidth={1} />
+          </button>
+        </Tooltip>
       </div>
     </div>
   );

@@ -256,6 +256,7 @@ interface LayerContextMenuItem {
   disabled?: boolean;
   disabledReason?: string;
   label: string;
+  shortcut?: string;
 }
 
 const layerColorOptions: Array<{ value: LayerColorLabel; label: string; color: string | null }> = [
@@ -401,13 +402,14 @@ function contextMenuItems(
   const selectedLayerCountLabel = countNoun(selectedLayerCount, 'Selected Layer');
 
   const allItems: LayerContextMenuItem[] = [
-    { label: 'Rename', action: 'rename' },
-    { label: batchSelection ? 'Duplicate ' + selectedLayerCountLabel : 'Duplicate', action: 'duplicate' },
+    { label: 'Rename', action: 'rename', shortcut: 'F2' },
+    { label: batchSelection ? 'Duplicate ' + selectedLayerCountLabel : 'Duplicate', action: 'duplicate', shortcut: SHORTCUTS.duplicateLayer },
     {
       action: 'merge-down',
       disabled: mergeDownMeta.disabled,
       disabledReason: mergeDownMeta.disabledReason,
       label: mergeDownMeta.label,
+      shortcut: SHORTCUTS.mergeDown,
     },
     {
       action: 'stamp-visible',
@@ -457,14 +459,16 @@ function contextMenuItems(
       disabled: !layer.clipToBelow && !canClip,
       disabledReason: !layer.clipToBelow && !canClip ? 'Needs a raster or group below' : undefined,
       label: layer.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
+      shortcut: SHORTCUTS.toggleClippingMask,
     }]),
     { label: '-' },
-    { label: batchSelection ? 'Group ' + selectedLayerCountLabel : 'Group Layer', action: 'group' },
+    { label: batchSelection ? 'Group ' + selectedLayerCountLabel : 'Group Layer', action: 'group', shortcut: SHORTCUTS.groupLayer },
     {
       label: 'Ungroup',
       action: 'ungroup',
       disabled: layer.type !== 'group',
       disabledReason: layer.type !== 'group' ? 'Select a group layer first' : undefined,
+      shortcut: SHORTCUTS.ungroupLayer,
     },
     {
       action: 'collapse-all-groups',
@@ -832,7 +836,7 @@ function contextMenuItems(
     { label: 'Invert Mask', action: 'mask-invert', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
     { label: layer.maskLinked ? 'Unlink Mask' : 'Link Mask', action: 'mask-link', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
     { label: 'Show Mask Alone', action: 'mask-alone', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
-    { label: 'Show Mask Overlay', action: 'mask-overlay', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
+    { label: 'Show Mask Overlay', action: 'mask-overlay', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask, shortcut: SHORTCUTS.peekBeforeEffects },
     {
       label: layer.maskEnabled ? 'Disable Mask' : 'Enable Mask',
       action: 'mask-toggle',
@@ -3181,12 +3185,25 @@ function LayerContextMenuEntries({
         onSelect={() => item.action && onContextAction(layer, item.action)}
       >
         <span className="min-w-0 truncate">{item.label}</span>
-        {disabledMeta.reasonLabel ? (
-          <span
-            className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[10px] leading-none text-muted"
-            title={disabledMeta.reasonLabel}
-          >
-            {disabledMeta.reasonLabel}
+        {disabledMeta.reasonLabel || item.shortcut ? (
+          <span className="flex min-w-0 shrink items-center gap-2">
+            {disabledMeta.reasonLabel ? (
+              <span
+                className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[10px] leading-none text-muted"
+                title={disabledMeta.reasonLabel}
+              >
+                {disabledMeta.reasonLabel}
+              </span>
+            ) : null}
+            {item.shortcut ? (
+              <span
+                aria-hidden="true"
+                className="numeric shrink-0 text-right text-[11px] text-secondary"
+                data-layer-menu-shortcut={item.shortcut}
+              >
+                {shortcutGlyphLabel(item.shortcut)}
+              </span>
+            ) : null}
           </span>
         ) : null}
       </ContextMenu.Item>

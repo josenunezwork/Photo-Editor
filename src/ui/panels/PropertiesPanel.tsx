@@ -1142,14 +1142,16 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                       {visibleOpCount}/{totalOpCount}
                     </span>
                     {opSearchActive ? (
-                      <button
-                        aria-label="Clear filter search"
-                        className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                        onClick={() => clearSearchInto(opSearchInputRef, () => setOpSearch(''))}
-                        type="button"
-                      >
-                        <X aria-hidden="true" className="h-3 w-3" />
-                      </button>
+                      <Tooltip content="Clear filter search" side="bottom">
+                        <button
+                          aria-label="Clear filter search"
+                          className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                          onClick={() => clearSearchInto(opSearchInputRef, () => setOpSearch(''))}
+                          type="button"
+                        >
+                          <X aria-hidden="true" className="h-3 w-3" />
+                        </button>
+                      </Tooltip>
                     ) : null}
                   </div>
                   <p aria-live="polite" className="sr-only" id={ADJUSTMENT_PICKER_ACTIVE_OPTION_ID} role="status">
@@ -1515,14 +1517,16 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   >
                     {preset.label}
                   </LookPresetButton>
-                  <button
-                    aria-label={'Delete ' + preset.label}
-                    className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
-                    onClick={() => setDeletePresetId(preset.id)}
-                    type="button"
-                  >
-                    ×
-                  </button>
+                  <Tooltip content={'Delete ' + preset.label} side="bottom">
+                    <button
+                      aria-label={'Delete ' + preset.label}
+                      className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
+                      onClick={() => setDeletePresetId(preset.id)}
+                      type="button"
+                    >
+                      ×
+                    </button>
+                  </Tooltip>
                 </span>
               );
             })}
@@ -2803,14 +2807,16 @@ function TextEditorSection({
               >
                 {preset.label}
               </TooltipButton>
-              <button
-                aria-label={'Delete ' + preset.label}
-                className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
-                onClick={() => textPreset.openDelete(preset.id)}
-                type="button"
-              >
-                ×
-              </button>
+              <Tooltip content={'Delete ' + preset.label} side="bottom">
+                <button
+                  aria-label={'Delete ' + preset.label}
+                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
+                  onClick={() => textPreset.openDelete(preset.id)}
+                  type="button"
+                >
+                  ×
+                </button>
+              </Tooltip>
             </span>
             );
           })}
@@ -3524,14 +3530,16 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                     {filteredStyleOptions.length}/{styleOptions.length}
                   </span>
                   {styleSearchActive ? (
-                    <button
-                      aria-label="Clear layer style search"
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                      onClick={() => clearSearchInto(styleSearchInputRef, () => setStyleSearch(''))}
-                      type="button"
-                    >
-                      <X aria-hidden="true" className="h-3 w-3" />
-                    </button>
+                    <Tooltip content="Clear layer style search" side="bottom">
+                      <button
+                        aria-label="Clear layer style search"
+                        className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                        onClick={() => clearSearchInto(styleSearchInputRef, () => setStyleSearch(''))}
+                        type="button"
+                      >
+                        <X aria-hidden="true" className="h-3 w-3" />
+                      </button>
+                    </Tooltip>
                   ) : null}
                 </div>
                 <p aria-live="polite" className="sr-only" id={LAYER_STYLE_PICKER_ACTIVE_OPTION_ID} role="status">
@@ -3653,14 +3661,16 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
               >
                 {preset.label}
               </TooltipButton>
-              <button
-                aria-label={'Delete ' + preset.label}
-                className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
-                onClick={() => stylePreset.openDelete(preset.id)}
-                type="button"
-              >
-                ×
-              </button>
+              <Tooltip content={'Delete ' + preset.label} side="bottom">
+                <button
+                  aria-label={'Delete ' + preset.label}
+                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
+                  onClick={() => stylePreset.openDelete(preset.id)}
+                  type="button"
+                >
+                  ×
+                </button>
+              </Tooltip>
             </span>
           );
         })}
@@ -3755,23 +3765,25 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
               ) : null}
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-1">
-                  <button
-                    aria-label={'Drag ' + styleIdentity}
-                    className="focus-ring grid h-5 w-5 shrink-0 cursor-grab place-items-center rounded text-muted active:cursor-grabbing"
-                    draggable
-                    onDragEnd={() => {
-                      setDraggingStyleId(null);
-                      setStyleDropIndicator(null);
-                    }}
-                    onDragStart={(event) => {
-                      setDraggingStyleId(style.id);
-                      event.dataTransfer.effectAllowed = 'move';
-                      event.dataTransfer.setData('application/x-gimpshop-layer-style', style.id);
-                    }}
-                    type="button"
-                  >
-                    <GripVertical aria-hidden="true" className="h-3.5 w-3.5" />
-                  </button>
+                  <Tooltip content={'Drag ' + styleIdentity} side="top">
+                    <button
+                      aria-label={'Drag ' + styleIdentity}
+                      className="focus-ring grid h-5 w-5 shrink-0 cursor-grab place-items-center rounded text-muted active:cursor-grabbing"
+                      draggable
+                      onDragEnd={() => {
+                        setDraggingStyleId(null);
+                        setStyleDropIndicator(null);
+                      }}
+                      onDragStart={(event) => {
+                        setDraggingStyleId(style.id);
+                        event.dataTransfer.effectAllowed = 'move';
+                        event.dataTransfer.setData('application/x-gimpshop-layer-style', style.id);
+                      }}
+                      type="button"
+                    >
+                      <GripVertical aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
                   <div className="min-w-0">
                     <div className="truncate text-[12px] font-medium text-primary">{styleIdentity}</div>
                     <div className="truncate text-[10px] text-muted">{layerStyleMetaText(style)}</div>

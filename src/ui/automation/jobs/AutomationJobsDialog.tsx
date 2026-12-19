@@ -45,7 +45,9 @@ import { automationJobAllowsSeriesReviewV1 } from '@/lib/automation/project/jobs
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
+import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogIconTile, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 
 import { AUTOMATION_JOB_SERIES_COPY } from './automationJobSeriesCopy';
@@ -1781,6 +1783,7 @@ export function AutomationJobsDialog({
     open && targetResultsReview === null,
     () => globalThis.document.getElementById('project-hub'),
   );
+  const closeTooltip = useQuietCloseTooltip(open && targetResultsReview === null);
   // The loaded review stays mounted until Jobs closes, including its lazy-load failure path.
   const [targetResultsLoaded, setTargetResultsLoaded] = useState(false);
   if (targetResultsReview && !targetResultsLoaded) setTargetResultsLoaded(true);
@@ -2853,6 +2856,8 @@ export function AutomationJobsDialog({
             if (focus && focus.element.isConnected && event.target !== focus.element)
               artifactPagerFocus.current = null;
           }}
+          onKeyDownCapture={closeTooltip.wake}
+          onPointerMove={closeTooltip.wake}
           onOpenAutoFocus={(event) => {
             // The destination is chosen after local jobs finish hydrating, so
             // Radix's immediate default focus must not overwrite that handoff.
@@ -2897,30 +2902,32 @@ export function AutomationJobsDialog({
                   {ACTIVITY_COPY.showAllProjects}
                 </button>
               ) : null}
-              <Dialog.Close asChild>
-                <button
-                  aria-label={ACTIVITY_COPY.close}
-                  className="focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
-                  type="button"
-                >
-                  {/*
-                    R74 — the icon must not be the hit target. While the batch
-                    runner is opening or closing its disposable document tabs,
-                    `CanvasView` blocks `pointerdown`/`click` globally and exempts
-                    only automation-workspace targets, and that exemption
-                    (`isAutomationWorkspaceTarget`) required an `HTMLElement` until
-                    it was widened to any `Element` inside the boundary. An
-                    `<svg>`/`<path>` is an `SVGElement`, so a click landing on the
-                    icon was refused the exemption, cancelled at `pointerdown`, and
-                    never became a `click` at all — the dialog stayed open with no
-                    actionability error to show for it. Keeping the icon out of
-                    hit testing stays right on its own merits: the button is the
-                    control, so the button is the target. `AutomationJobsDialog.test.ts`
-                    pins both the icon rule and the widened exemption.
-                  */}
-                  <X aria-hidden="true" className="pointer-events-none h-4 w-4" />
-                </button>
-              </Dialog.Close>
+              <Tooltip content={ACTIVITY_COPY.close} shortcut="Esc" {...closeTooltip.tooltip} side="bottom">
+                <Dialog.Close asChild>
+                  <button
+                    aria-label={ACTIVITY_COPY.close}
+                    className="focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+                    type="button"
+                  >
+                    {/*
+                      R74 — the icon must not be the hit target. While the batch
+                      runner is opening or closing its disposable document tabs,
+                      `CanvasView` blocks `pointerdown`/`click` globally and exempts
+                      only automation-workspace targets, and that exemption
+                      (`isAutomationWorkspaceTarget`) required an `HTMLElement` until
+                      it was widened to any `Element` inside the boundary. An
+                      `<svg>`/`<path>` is an `SVGElement`, so a click landing on the
+                      icon was refused the exemption, cancelled at `pointerdown`, and
+                      never became a `click` at all — the dialog stayed open with no
+                      actionability error to show for it. Keeping the icon out of
+                      hit testing stays right on its own merits: the button is the
+                      control, so the button is the target. `AutomationJobsDialog.test.ts`
+                      pins both the icon rule and the widened exemption.
+                    */}
+                    <X aria-hidden="true" className="pointer-events-none h-4 w-4" />
+                  </button>
+                </Dialog.Close>
+              </Tooltip>
             </div>
           </header>
 

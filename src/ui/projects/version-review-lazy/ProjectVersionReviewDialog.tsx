@@ -6,6 +6,7 @@ import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Select } from '@/ui/primitives/Select';
 import { CompareDividerArt, ComparePills, CompareSplitSlider } from '@/ui/primitives/compareSplit';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 
 import { useVersionReviewPreviews } from './useVersionReviewPreviews';
@@ -267,28 +268,32 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
             className={SEGMENT_TRACK_CLASS}
             role="group"
           >
-          <button
-            aria-label={COPY.zoomOut}
-            className={`${SEGMENT_BTN_ICON} ${SEGMENT_BTN_IDLE}`}
-            onClick={() => viewport.stepZoom(-1)}
-            type="button"
-          >
-            <Minus aria-hidden="true" className="h-3.5 w-3.5" />
-          </button>
+          <Tooltip content={COPY.zoomOut} side="bottom">
+            <button
+              aria-label={COPY.zoomOut}
+              className={`${SEGMENT_BTN_ICON} ${SEGMENT_BTN_IDLE}`}
+              onClick={() => viewport.stepZoom(-1)}
+              type="button"
+            >
+              <Minus aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
           <span
             className="numeric min-w-[4.5rem] px-1 text-center text-[12px] font-medium tabular-nums text-primary"
             data-version-review-zoom-readout="true"
           >
             {COPY.zoomPercent(viewport.effectiveScale, viewport.zoomMode === 'fit')}
           </span>
-          <button
-            aria-label={COPY.zoomIn}
-            className={`${SEGMENT_BTN_ICON} ${SEGMENT_BTN_IDLE}`}
-            onClick={() => viewport.stepZoom(1)}
-            type="button"
-          >
-            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-          </button>
+          <Tooltip content={COPY.zoomIn} side="bottom">
+            <button
+              aria-label={COPY.zoomIn}
+              className={`${SEGMENT_BTN_ICON} ${SEGMENT_BTN_IDLE}`}
+              onClick={() => viewport.stepZoom(1)}
+              type="button"
+            >
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
           <button
             aria-pressed={viewport.zoomMode === 'fit'}
             className={`${SEGMENT_BTN_TEXT} ${viewport.zoomMode === 'fit' ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
