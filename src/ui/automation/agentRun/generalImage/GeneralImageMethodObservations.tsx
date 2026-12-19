@@ -11,7 +11,7 @@ export function GeneralImageMethodObservations({ observations, disabled, onRetai
   onRemove?: (index: number) => void;
 }>) {
   if (!observations.length) return null;
-  return <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{title}</summary>
+  return <details><summary className="focus-ring min-h-11 cursor-pointer rounded px-2 py-2 text-primary transition-colors duration-150 ease-pro hover:bg-button-fill">{title}</summary>
     <div className="grid gap-2"><p>{COPY.advisory}</p><p>{COPY.privacy}</p><p>{COPY.policy}</p>
       {observations.slice(0, 4).map((observation, index) => <article key={index} className="grid gap-1 rounded bg-panel p-3">
         <p className="text-primary">{COPY.outcome[observation.outcome]}</p>

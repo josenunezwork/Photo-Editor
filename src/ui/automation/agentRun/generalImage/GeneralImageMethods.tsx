@@ -213,7 +213,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
   }
   return <section aria-label={COPY.open} className="grid gap-2 border-t border-border py-2 text-[12px] leading-5 text-secondary">
     <p>{COPY.introduction}</p>
-    {started && methods.length === 0 ? <p>{COPY.none}</p> : null}
+    {started && methods.length === 0 ? <p className="p-6 text-center text-secondary">{COPY.none}</p> : null}
     {methods.map(method => {
       const definition = controller?.inspectMethod?.(method.methodId, method.contentDigest) ?? null;
       const key = keyOf(method);
@@ -256,9 +256,9 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
       {!projectId ? <p>{COPY.projectUnavailable}</p> : started && !canSave ? <p>{projectId !== assignmentProjectId ? COPY.staleProject : COPY.storageError}</p> : <>
         {!started ? <><p>{COPY.projectDisclosure}</p><RadioGroup label={COPY.selectionMode} name={`${id}-mode`} rowClassName="min-h-11" disabled={busy || starting} value={selectionMode}
           options={[{ value: 'automatic', label: COPY.automatic, description: COPY.automaticMeaning }, { value: 'manual', label: COPY.manual }]}
-          onValueChange={mode => onSelectionModeChange(mode as 'automatic' | 'manual')} /></> : <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COPY.included}</summary>{admitted.length ? <ul>{admitted.map(method => <li key={keyOf(method)}>{COPY.includedVersion(method.definition.name, method.version)}</li>)}</ul> : <p>{COPY.noIncluded}</p>}</details>}
+          onValueChange={mode => onSelectionModeChange(mode as 'automatic' | 'manual')} /></> : <details><summary className="focus-ring min-h-11 cursor-pointer rounded px-2 py-2 text-primary transition-colors duration-150 ease-pro hover:bg-button-fill">{COPY.included}</summary>{admitted.length ? <ul>{admitted.map(method => <li key={keyOf(method)}>{COPY.includedVersion(method.definition.name, method.version)}</li>)}</ul> : <p className="p-6 text-center text-secondary">{COPY.noIncluded}</p>}</details>}
         {library === null ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-7 [@media(pointer:coarse)]:min-h-11 w-fit`} aria-disabled={busy || starting || undefined} onClick={() => void load()}>{busy ? COPY.loading : COPY.load}</button> : null}
-        {!started && library?.length === 0 && readOnlyHistory.length === 0 ? <p>{COPY.empty}</p> : null}
+        {!started && library?.length === 0 && readOnlyHistory.length === 0 ? <p className="p-6 text-center text-secondary">{COPY.empty}</p> : null}
         {!started ? (selectionMode === 'automatic' && library ? latestProjectMethods(library, retrievalContext) : library)?.map(version => {
           const key = keyOf(version);
           const checked = selected.some(item => keyOf(item) === key);
@@ -272,7 +272,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
             <button type="button" className={`${ASK_CONTROL_CLASS} min-h-7 [@media(pointer:coarse)]:min-h-11 w-fit`} aria-disabled={busy || starting || undefined} onClick={() => void remove(version)}>{COPY.remove(version.definition.name)}</button>
           </article>;
         }) : null}
-        {!started && selectionMode === 'automatic' && library?.some(version => inspectGeneralImageMethodCompatibility(version, retrievalContext).state === 'unavailable') ? <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COMPATIBILITY_COPY.excluded}</summary>{library.filter(version => inspectGeneralImageMethodCompatibility(version, retrievalContext).state === 'unavailable').map(version => <article key={keyOf(version)} className="grid gap-1 rounded bg-panel-raised p-3"><p className="text-primary">{COPY.includedVersion(version.definition.name, version.version)}</p><GeneralImageMethodCompatibility method={version} context={retrievalContext} /></article>)}</details> : null}
+        {!started && selectionMode === 'automatic' && library?.some(version => inspectGeneralImageMethodCompatibility(version, retrievalContext).state === 'unavailable') ? <details><summary className="focus-ring min-h-11 cursor-pointer rounded px-2 py-2 text-primary transition-colors duration-150 ease-pro hover:bg-button-fill">{COMPATIBILITY_COPY.excluded}</summary>{library.filter(version => inspectGeneralImageMethodCompatibility(version, retrievalContext).state === 'unavailable').map(version => <article key={keyOf(version)} className="grid gap-1 rounded bg-panel-raised p-3"><p className="text-primary">{COPY.includedVersion(version.definition.name, version.version)}</p><GeneralImageMethodCompatibility method={version} context={retrievalContext} /></article>)}</details> : null}
         {readOnlyHistory.length ? <section aria-label={COPY.readOnlyHistory} className="grid gap-2"><h4 className="font-medium text-primary">{COPY.readOnlyHistory}</h4>{readOnlyHistory.map(entry => <article key={keyOf(entry.version)} className="grid gap-1 rounded bg-panel-raised p-3"><p className="text-primary">{COPY.includedVersion(entry.version.definition.name, entry.version.version)}</p><p>{entry.reason === 'requires-support-set-support' ? COPY.supportSetSupportRequired : COPY.preparedSupportRequired}</p><MethodInspector version={entry.version} context={retrievalContext} observedPreparation={entry.evidence.preparation} /></article>)}</section> : null}
         {!started && selectionMode === 'manual' && selected.length ? <p>{COPY.selected(selected.length)}</p> : null}
       </>}
@@ -291,14 +291,14 @@ function qualificationLabel(qualification: GeneralImageMethodEvidence['qualifica
 
 function MethodInspector({ version, context, observedPreparation }: Readonly<{ version: GeneralImageMethodVersion; context?: GeneralImageMethodRetrievalContext; observedPreparation?: GeneralImageMethodRegionPreparationSummary }>) {
   const definition = version.definition;
-  return <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COPY.inspect}</summary>
+  return <details><summary className="focus-ring min-h-11 cursor-pointer rounded px-2 py-2 text-primary transition-colors duration-150 ease-pro hover:bg-button-fill">{COPY.inspect}</summary>
     <GeneralImageMethodCompatibility method={version} context={context} />
     <GeneralImageMethodLocalization method={version} observedPreparation={observedPreparation} />
     <dl className="grid gap-2 break-words"><div><dt className="text-primary">{COPY.purpose}</dt><dd>{definition.purpose}</dd></div><div><dt className="text-primary">{COPY.applies}</dt><dd>{definition.appliesWhen}</dd></div><div><dt className="text-primary">{COPY.excludes}</dt><dd>{definition.excludes}</dd></div><div><dt className="text-primary">{COPY.guidance}</dt><dd className="whitespace-pre-wrap">{definition.guidance}</dd></div>
       {definition.parameters.length ? <div><dt className="text-primary">{COPY.parameters}</dt><dd>{definition.parameters.map(parameter => parameter.name).join(', ')}</dd></div> : null}
       {definition.referenceSlots.length ? <div><dt className="text-primary">{COPY.references}</dt><dd>{definition.referenceSlots.map(slot => `${slot.name} (${slot.required ? COPY.required : COPY.optional})`).join(', ')}</dd></div> : null}
     </dl>
-    {definition.artifact.kind === 'python' ? <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COPY.code}</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all">{definition.artifact.program}</pre></details> : definition.artifact.kind === 'composition' ? <p>{COPY.native}: {definition.artifact.plan.kind}</p> : definition.artifact.kind === 'image-service' ? <section className="grid gap-1 border-t border-border pt-2" aria-label={COPY.serviceTemplate}>
+    {definition.artifact.kind === 'python' ? <details><summary className="focus-ring min-h-11 cursor-pointer rounded px-2 py-2 text-primary transition-colors duration-150 ease-pro hover:bg-button-fill">{COPY.code}</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all pb-2">{definition.artifact.program}</pre></details> : definition.artifact.kind === 'composition' ? <p>{COPY.native}: {definition.artifact.plan.kind}</p> : definition.artifact.kind === 'image-service' ? <section className="grid gap-1 border-t border-border pt-2" aria-label={COPY.serviceTemplate}>
       <p className="font-medium text-primary">{COPY.serviceTemplate}</p>
       <p className="whitespace-pre-wrap break-words">{definition.artifact.promptParts.map((part, index) => part.kind === 'literal' ? <span key={index}>{part.text}</span> : <span key={index} className="font-medium text-primary">{COPY.parameterPlaceholder(part.name)}</span>)}</p>
       <p>{definition.artifact.target === 'region-required' ? COPY.serviceRegion : COPY.serviceAllowedArea}</p>

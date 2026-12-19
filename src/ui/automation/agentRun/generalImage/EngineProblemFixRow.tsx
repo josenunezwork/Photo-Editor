@@ -282,8 +282,8 @@ export function EngineFailureCard({ failure, mark, reassurance = ENGINE_FAILURE_
       {shown.secondary ? <button type="button" data-engine-failure-secondary={shown.secondary.kind} className={QUIET_CLASS}
         onClick={() => run(shown.secondary!.kind)}>{shown.secondary.label}</button> : null}
       {details ? <details data-engine-failure-details="true" className="group ml-auto">
-        <summary className="focus-ring inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 text-[12px] leading-4 text-secondary hover:text-primary [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11">
-          <ChevronRight aria-hidden="true" size={12} strokeWidth={1.5} absoluteStrokeWidth className="transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />{ENGINE_FAILURE_COPY.details}
+        <summary className="focus-ring inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1.5 rounded px-1.5 text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11">
+          <ChevronRight aria-hidden="true" size={14} strokeWidth={1.5} absoluteStrokeWidth className="shrink-0 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />{ENGINE_FAILURE_COPY.details}
         </summary>
         <div className="pt-1">{details}</div>
       </details> : null}
