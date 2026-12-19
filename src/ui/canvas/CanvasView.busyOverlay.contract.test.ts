@@ -78,6 +78,26 @@ describe('canvas busy overlay announcement', () => {
     expect(block).toContain('{busyWorkAnnouncement(busyLabel)}');
     expect(block).not.toContain("busyLabel + '…'");
   });
+
+  it('exposes Escape as the shortcut on every cancellable busy job and routes unhandled Escape to it with focus-layer guards', () => {
+    const block = busyOverlayBlock();
+    expect(block).toContain('aria-keyshortcuts="Escape"');
+
+    const start = CANVAS_VIEW.indexOf('const cancelOnUnhandledEscape = (event: KeyboardEvent) => {');
+    expect(start).toBeGreaterThan(-1);
+    const end = CANVAS_VIEW.indexOf('window.addEventListener(\'keydown\', cancelOnUnhandledEscape);', start);
+    expect(end).toBeGreaterThan(start);
+    const handler = CANVAS_VIEW.slice(start, end);
+
+    expect(handler).toContain('const busyWork = cancellableBusyWorkRef.current;');
+    expect(handler).toContain('(!controller && !busyWork)');
+    expect(handler).toContain('isEditableTarget(event.target)');
+    expect(handler).toContain('OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR');
+    expect(handler).toContain('[data-notification-center-open="true"]');
+    expect(handler).toContain('cancelContentAwareScale(controller);');
+    expect(handler).toContain('busyWork?.cancel();');
+    expect(handler).toContain("globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true })");
+  });
 });
 
 describe('busy overlay copy', () => {

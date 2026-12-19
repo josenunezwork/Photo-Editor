@@ -5919,7 +5919,15 @@ export function CanvasView() {
    * thread and genuinely cannot be interrupted, so offering them a button would be a lie.
    */
   const [geometryBusyWork, setGeometryBusyWork] = useState<GeometryProgressWork | null>(null);
-  const [cancellableBusyWork, setCancellableBusyWork] = useState<{ cancel: () => void; label: string; owner: object } | null>(null);
+  const [cancellableBusyWork, setCancellableBusyWorkState] = useState<{ cancel: () => void; label: string; owner: object } | null>(null);
+  const cancellableBusyWorkRef = useRef<{ cancel: () => void; label: string; owner: object } | null>(null);
+  const setCancellableBusyWork = useCallback((
+    next: SetStateAction<{ cancel: () => void; label: string; owner: object } | null>,
+  ) => {
+    const resolved = typeof next === 'function' ? next(cancellableBusyWorkRef.current) : next;
+    cancellableBusyWorkRef.current = resolved;
+    setCancellableBusyWorkState(resolved);
+  }, []);
   const cancelContentAwareScale = useCallback((controller: AbortController): void => {
     if (contentAwareScaleOperationRef.current !== controller) return;
     controller.abort();
@@ -7486,8 +7494,9 @@ export function CanvasView() {
   useEffect(() => {
     const cancelOnUnhandledEscape = (event: KeyboardEvent) => {
       const controller = contentAwareScaleOperationRef.current;
+      const busyWork = cancellableBusyWorkRef.current;
       if (editorSurfaceKeysSuspended() || event.key !== 'Escape' || event.defaultPrevented
-        || event.repeat || !controller || isEditableTarget(event.target)) return;
+        || event.repeat || (!controller && !busyWork) || isEditableTarget(event.target)) return;
       const target = event.target;
       if (target instanceof Element && target.closest(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)) return;
       // Recent notifications owns Escape with a window listener but is not a
@@ -7497,7 +7506,12 @@ export function CanvasView() {
         || globalThis.document.querySelector('[data-notification-center-open="true"]')) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      cancelContentAwareScale(controller);
+      if (controller) {
+        cancelContentAwareScale(controller);
+        return;
+      }
+      busyWork?.cancel();
+      window.requestAnimationFrame(() => globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true }));
     };
     window.addEventListener('keydown', cancelOnUnhandledEscape);
     return () => window.removeEventListener('keydown', cancelOnUnhandledEscape);
@@ -7736,7 +7750,7 @@ export function CanvasView() {
         ? canvasActionNoOp(noOpReason, revisionBefore)
         : canvasActionApplied(label, revisionBefore);
     },
-    [cancelContentAwareScale, healStrokeRef, cloneRef, commitCompletedResourceCommand, commitLayerTileCommand, deferHeavyWork, liquifyRef, planLayerTileHistory, showToast, strokeRef],
+    [cancelContentAwareScale, healStrokeRef, cloneRef, commitCompletedResourceCommand, commitLayerTileCommand, deferHeavyWork, liquifyRef, planLayerTileHistory, setCancellableBusyWork, showToast, strokeRef],
   );
 
   const contentAwareFill = useCallback((options?: CanvasMutationOptions) => {
@@ -8661,7 +8675,7 @@ export function CanvasView() {
         setCancellableBusyWork((current) => current?.owner === busyEntry ? null : current);
       }
     },
-    [healStrokeRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, showToast, strokeRef],
+    [healStrokeRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, setCancellableBusyWork, showToast, strokeRef],
   );
 
   const wholeLayerFilterActions = useMemo(
@@ -9070,7 +9084,7 @@ export function CanvasView() {
       setBusyLabel(remaining[remaining.length - 1]?.label ?? null);
       setCancellableBusyWork((current) => current?.owner === busyEntry ? null : current);
     }
-  }, [cloneRef, commitCompletedResourceCommand, deferHeavyWork, healStrokeRef, liquifyRef, showToast, sourceDocumentEditIsActive, strokeRef]);
+  }, [cloneRef, commitCompletedResourceCommand, deferHeavyWork, healStrokeRef, liquifyRef, setCancellableBusyWork, showToast, sourceDocumentEditIsActive, strokeRef]);
 
   const pasteImageFromClipboard = useCallback(async () => {
     try {
@@ -9611,7 +9625,7 @@ export function CanvasView() {
         }
       })();
     },
-    [cancelContentAwareScale, commitCompletedDocumentResourceCommand, deferHeavyWork, showToast, sourceDocumentEditIsActive],
+    [cancelContentAwareScale, commitCompletedDocumentResourceCommand, deferHeavyWork, setCancellableBusyWork, showToast, sourceDocumentEditIsActive],
   );
 
   const captureImagePalette: NonNullable<AgentCanvasGatewayCommands['captureImagePalette']> = useCallback(async ({ isCurrent }) => {
@@ -9755,7 +9769,7 @@ export function CanvasView() {
       setBusyLabel(remaining[remaining.length - 1]?.label ?? null);
       setCancellableBusyWork((current) => current?.owner === entry ? null : current);
     };
-  }, []);
+  }, [setCancellableBusyWork]);
 
   const computeColorRangeSelectionAsync = useCallback(async (
     settings: ColorRangeSettings,
@@ -11221,7 +11235,7 @@ export function CanvasView() {
           {/* Only work that cooperates with Cancel exposes the control. */}
           {cancellableBusyWork && cancellableBusyWork.label === busyLabel ? (
             <button
-              aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel || cancellableBusyWork.label === wandSelectionBusyLabel ? 'Escape' : undefined}
+              aria-keyshortcuts="Escape"
               aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : cancelBusyWorkLabel(cancellableBusyWork.label)}
               className="btn btn-quiet focus-ring mo-press pointer-events-auto h-8 rounded shrink-0 bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
               onClick={cancellableBusyWork.cancel}
