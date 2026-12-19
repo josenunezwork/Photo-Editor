@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultCurveMap, defaultLevelsMap } from '@/engine/ops/registry';
 import type { HistogramData } from '@/model/Histogram';
+import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { CurvesWidget, HistogramStrip, LevelsWidget } from './ToneWidgets';
@@ -27,6 +28,7 @@ afterEach(() => {
   const draft = useEditorStore.getState().effectDraft;
   if (draft?.phase === 'active') useEditorStore.getState().cancelEffectParamChange(draft.token);
   else if (draft) useEditorStore.getState().keepEffectDraftCurrentState(draft.token);
+  useEditorStore.getState().setResourceBridge(null);
   useEditorStore.getState().setDocument(null);
 });
 
@@ -627,5 +629,192 @@ describe('Levels inline number fields', () => {
     await userEvent.setup().keyboard('{Escape}');
     expect(editor.levels().value.lowInput).toBe(1);
     expect(historySize()).toBe(1);
+  });
+});
+
+describe('Levels histogram input markers and pre-Levels input histogram', () => {
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
+    vi.stubGlobal('PointerEvent', class extends MouseEvent {
+      readonly pointerId: number;
+      constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
+    });
+    useEditorStore.getState().setResourceBridge(null);
+    useEditorStore.getState().setDocument(null);
+  });
+
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  function mockMarkerTrackWidth(width = 200) {
+    const track = document.querySelector<HTMLElement>('[data-levels-markers="true"]');
+    expect(track).not.toBeNull();
+    vi.spyOn(track!, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, width, height: 16, right: width, bottom: 16, x: 0, y: 0, toJSON() {},
+    });
+    return track!;
+  }
+
+  it('drags black, gamma, and white markers through one gesture and History entry each, with Escape restoring pre-drag state', () => {
+    const editor = levelsFixture();
+    mockMarkerTrackWidth(200);
+
+    const black = screen.getByRole('slider', { name: 'Input black marker' });
+    const gamma = screen.getByRole('slider', { name: 'Gamma marker' });
+    const white = screen.getByRole('slider', { name: 'Input white marker' });
+
+    // Drag Input black to 20% (40 / 200): preview writes 0 History until pointerUp.
+    fireEvent.pointerDown(black, { pointerId: 1, clientX: 0, button: 0 });
+    fireEvent.pointerMove(black, { pointerId: 1, clientX: 20 });
+    fireEvent.pointerMove(black, { pointerId: 1, clientX: 40 });
+    expect(editor.levels().value.lowInput).toBeCloseTo(0.2, 5);
+    expect(historySize()).toBe(0);
+    fireEvent.pointerUp(black, { pointerId: 1 });
+    expect(historySize()).toBe(1);
+    expect(editor.begin).toHaveBeenCalledTimes(1);
+    expect(editor.commit).toHaveBeenCalledTimes(1);
+
+    // Drag Input white to 80% (160 / 200): one more History entry.
+    fireEvent.pointerDown(white, { pointerId: 2, clientX: 200, button: 0 });
+    fireEvent.pointerMove(white, { pointerId: 2, clientX: 160 });
+    expect(editor.levels().value.highInput).toBeCloseTo(0.8, 5);
+    expect(historySize()).toBe(1);
+    fireEvent.pointerUp(white, { pointerId: 2 });
+    expect(historySize()).toBe(2);
+
+    // Drag Gamma left to 0.35 (70 / 200): 0.25 of [0.2, 0.8] -> gamma = log(0.25)/log(0.5) = 2.0 (brightens midtones).
+    fireEvent.pointerDown(gamma, { pointerId: 3, clientX: 100, button: 0 });
+    fireEvent.pointerMove(gamma, { pointerId: 3, clientX: 70 });
+    expect(editor.levels().value.gamma).toBeCloseTo(2, 4);
+    expect(historySize()).toBe(2);
+    fireEvent.pointerUp(gamma, { pointerId: 3 });
+    expect(historySize()).toBe(3);
+
+    // Shaded clip bands outside [0.2, 0.8] are drawn on the histogram graph.
+    expect(document.querySelector('[data-levels-shade="low"]')).not.toBeNull();
+    expect(document.querySelector('[data-levels-shade="high"]')).not.toBeNull();
+
+    // Drag Input black and cancel with Escape: restores 0.2 and writes 0 History.
+    fireEvent.pointerDown(black, { pointerId: 4, clientX: 40, button: 0 });
+    fireEvent.pointerMove(black, { pointerId: 4, clientX: 80 });
+    expect(editor.levels().value.lowInput).toBeCloseTo(0.4, 5);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.pointerUp(black, { pointerId: 4 });
+    expect(editor.levels().value.lowInput).toBeCloseTo(0.2, 5);
+    expect(historySize()).toBe(3);
+
+    // One Undo reverts only the gamma drag.
+    act(() => useEditorStore.getState().undo());
+    expect(editor.levels().value.gamma).toBeCloseTo(1, 5);
+    expect(editor.levels().value.highInput).toBeCloseTo(0.8, 5);
+  });
+
+  it('clamps black and white markers without crossing and guards gamma on zero span', () => {
+    const editor = levelsFixture();
+    act(() => useEditorStore.getState().setEffectParam(editor.layerId, editor.nodeId, 'levels', {
+      ...editor.levels(), value: { ...editor.levels().value, lowInput: 0.2, gamma: 1.5, highInput: 0.6 },
+    }));
+    useEditorStore.getState().clearHistory();
+    mockMarkerTrackWidth(200);
+
+    // Drag Input black past highInput (0.6 -> 120 px) to 180 px: clamps cleanly to 0.6.
+    const black = screen.getByRole('slider', { name: 'Input black marker' });
+    fireEvent.pointerDown(black, { pointerId: 1, clientX: 40, button: 0 });
+    fireEvent.pointerMove(black, { pointerId: 1, clientX: 180 });
+    expect(editor.levels().value.lowInput).toBeCloseTo(0.6, 5);
+    expect(editor.levels().value.lowInput).toBeLessThanOrEqual(editor.levels().value.highInput);
+    fireEvent.pointerUp(black, { pointerId: 1 });
+    expect(historySize()).toBe(1);
+
+    // With lowInput === highInput === 0.6, dragging Gamma must not divide by zero or produce NaN.
+    const gamma = screen.getByRole('slider', { name: 'Gamma marker' });
+    fireEvent.pointerDown(gamma, { pointerId: 2, clientX: 120, button: 0 });
+    fireEvent.pointerMove(gamma, { pointerId: 2, clientX: 160 });
+    fireEvent.pointerUp(gamma, { pointerId: 2 });
+    expect(Number.isFinite(editor.levels().value.gamma)).toBe(true);
+    expect(editor.levels().value.gamma).toBeCloseTo(1.5, 5);
+  });
+
+  it('steps markers from the keyboard with one undoable gesture and cancels on Escape', () => {
+    const editor = levelsFixture();
+    const black = screen.getByRole('slider', { name: 'Input black marker' });
+    black.focus();
+    fireEvent.keyDown(black, { key: 'ArrowRight', shiftKey: true });
+    fireEvent.keyUp(black, { key: 'ArrowRight' });
+    expect(editor.levels().value.lowInput).toBeCloseTo(10 / 255, 5);
+    expect(historySize()).toBe(1);
+
+    fireEvent.keyDown(black, { key: 'ArrowRight', shiftKey: true });
+    expect(editor.levels().value.lowInput).toBeCloseTo(20 / 255, 5);
+    fireEvent.keyDown(black, { key: 'Escape' });
+    fireEvent.keyUp(black, { key: 'ArrowRight' });
+    expect(editor.levels().value.lowInput).toBeCloseTo(10 / 255, 5);
+    expect(historySize()).toBe(1);
+  });
+
+  it('renders the pre-Levels input histogram when nodeId is provided and stays anchored across commits', async () => {
+    useEditorStore.getState().newDocument(40, 30, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('levels');
+    const doc = useEditorStore.getState().document!;
+    const layerId = doc.activeLayerId!;
+    const nodeId = doc.layers.find((layer) => layer.id === layerId)!.effects[0]!.id;
+    useEditorStore.getState().clearHistory();
+
+    // Pre-Levels input has a single narrow mid-tone spike at 100/255 (never stretched by Levels).
+    const preLevelsPixels = new Uint8Array([100, 100, 100, 255, 100, 100, 100, 255]);
+    const captureCurveInput = vi.fn(() => ({ width: 2, height: 1, data: preLevelsPixels }));
+    useEditorStore.getState().setResourceBridge({ captureCurveInput } as unknown as LayerResourceBridge);
+
+    // Post-Levels prop histogram simulates a stretched/clipped output at bin 255.
+    const postLevelsHistogram: HistogramData = {
+      bins: 256,
+      luminance: new Uint32Array(256).fill(0).map((_, i) => (i === 255 ? 20 : 0)),
+      red: new Uint32Array(256).fill(0).map((_, i) => (i === 255 ? 20 : 0)),
+      green: new Uint32Array(256).fill(0).map((_, i) => (i === 255 ? 20 : 0)),
+      blue: new Uint32Array(256).fill(0).map((_, i) => (i === 255 ? 20 : 0)),
+      max: 20,
+      sampleCount: 20,
+    };
+
+    const rafCallbacks: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+    function Control() {
+      const current = useEditorStore((state) => state.document)!;
+      const gestures = useEffectDraftGesture(layerId, nodeId);
+      const levels = current.layers.find((l) => l.id === layerId)!.effects.find((e) => e.id === nodeId)!.params.levels as ReturnType<typeof defaultLevelsMap>;
+      return <LevelsWidget
+        nodeId={nodeId}
+        createGesture={gestures.parameter('levels')}
+        histogram={postLevelsHistogram}
+        levels={levels}
+        onSet={(next) => useEditorStore.getState().setEffectParam(layerId, nodeId, 'levels', next)}
+      />;
+    }
+
+    const { container } = render(<TooltipProvider><Control /></TooltipProvider>);
+    act(() => { while (rafCallbacks.length) rafCallbacks.shift()!(0); });
+    expect(captureCurveInput).toHaveBeenCalledWith(layerId, nodeId);
+
+    const primaryPaths = () => [...container.querySelectorAll('svg[viewBox="0 0 256 56"] path')]
+      .map(path => path.getAttribute('d'));
+    const beforeCommit = primaryPaths();
+    // Pre-Levels histogram peaks around x = (100/255)*256 ≈ 100.39, NOT at bin 255.
+    expect(beforeCommit.some(d => d?.includes('100.39 0.00'))).toBe(true);
+    expect(beforeCommit.some(d => d?.includes('256.00 0.00'))).toBe(false);
+
+    // Pull Input white down via the white marker and commit.
+    mockMarkerTrackWidth(200);
+    const white = screen.getByRole('slider', { name: 'Input white marker' });
+    fireEvent.pointerDown(white, { pointerId: 1, clientX: 200, button: 0 });
+    fireEvent.pointerMove(white, { pointerId: 1, clientX: 160 });
+    fireEvent.pointerUp(white, { pointerId: 1 });
+    act(() => { while (rafCallbacks.length) rafCallbacks.shift()!(0); });
+
+    // Histogram stays anchored to the pre-Levels input tones after commit.
+    expect(primaryPaths()).toEqual(beforeCommit);
   });
 });

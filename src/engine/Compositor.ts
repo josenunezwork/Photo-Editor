@@ -111,6 +111,13 @@ import {
   type AskDraftPreviewWindow,
   type AskDraftSelectionCache,
 } from './askDraftPreview';
+import {
+  BACKDROP_PREVIEW_LAYER_ID,
+  buildBackdropReplacementPreview,
+  topDownMaskToRgba8,
+  type BackdropReplacementMaskCache,
+  type BackdropReplacementPreviewSpec,
+} from './backdropReplacementPreview';
 import type { GpuPaintEvaluator } from './gpuPaint';
 import { OpExecutor, type SelectionClip } from './ops/executor';
 import { effectsHash } from './ops/registry';
@@ -259,6 +266,12 @@ export class Compositor {
     window: AskDraftPreviewWindow;
     preview: Document;
   } | null = null;
+  private backdropPreviewActive = false;
+  private backdropPreviewTargetLayerId: string | null = null;
+  private backdropPreviewMaskCache: BackdropReplacementMaskCache | null = null;
+  private backdropPreviewMaskTexture: Texture | null = null;
+  private backdropPreviewMaskTextureKey: string | null = null;
+  private backdropPreviewFillKey: string | null = null;
   private programWarmup: IdleProgramWarmup | null = null;
   private warmupBusy: (() => boolean) | null = null;
   private strokeBackupWarmTask: { key: string; id: number; idle: boolean } | null = null;
@@ -1125,6 +1138,9 @@ export class Compositor {
 
   /** Render an isolated, screen-sized draft without changing document-owned resources. */
   renderDraftPreview(document: Document, viewport: Viewport, canvasSize: CanvasSize): void {
+    if (this.backdropPreviewActive) {
+      this.clearBackdropPreviewResources();
+    }
     if (this.askDraftDocument && this.askDraftSourceDocument?.id !== document.id) {
       this.releaseAskDraftResources();
     }
@@ -1308,6 +1324,271 @@ export class Compositor {
     this.startIdleProgramsAfterFrame();
   }
 
+  /**
+   * Renders a live Replace Background preview on the isolated draft child
+   * compositor without mutating canonical layer textures, masks, or History.
+   */
+  renderBackdropPreview(
+    document: Document,
+    viewport: Viewport,
+    canvasSize: CanvasSize,
+    spec: BackdropReplacementPreviewSpec,
+  ): void {
+    const built = buildBackdropReplacementPreview(document, spec, this.backdropPreviewMaskCache);
+    if (!built) {
+      this.clearBackdropPreviewResources();
+      this.renderDraftPreview(document, viewport, canvasSize);
+      return;
+    }
+    const { plan, maskCache } = built;
+    this.backdropPreviewMaskCache = maskCache;
+
+    if (this.askDraftDocument && this.askDraftSourceDocument?.id !== document.id) {
+      this.releaseAskDraftResources();
+    }
+    const scale = askDraftPreviewScale(plan.document, viewport, canvasSize, this.caps.maxTextureSize);
+    const window = resolveAskDraftPreviewWindow(plan.document, scale, viewport, canvasSize, this.askDraftWindow);
+    const preview = windowAskDraftDocument(plan.document, window, this.askDraftSelectionCache, true);
+    this.askDraftModelCache = null;
+
+    const child = this.askDraftRenderer ??= new Compositor(this.canvas);
+    child.setBackdrop(this.backdrop);
+    child.setChannelView(this.channelView);
+    child.setChannelTarget(this.channelTarget);
+    child.setQuickMaskView(this.quickMaskView);
+    child.setDocumentCoordFrame(
+      window.cropped
+        ? {
+            glOriginX: window.x,
+            glOriginY: window.fullHeight - window.y - window.height,
+            fullWidth: window.fullWidth,
+            fullHeight: window.fullHeight,
+          }
+        : null,
+    );
+    child.placedCopies?.clear();
+
+    const activeIds = new Set(preview.layers.map(layer => layer.id));
+    if (!activeIds.has(BACKDROP_PREVIEW_LAYER_ID) && this.backdropPreviewFillKey !== null) {
+      child.resources.dispose(BACKDROP_PREVIEW_LAYER_ID);
+      child.ops.invalidateLayer(BACKDROP_PREVIEW_LAYER_ID);
+      child.invalidate();
+      this.backdropPreviewFillKey = null;
+    }
+    for (const cachedId of [...this.askDraftLayerCache.keys()]) {
+      if (!activeIds.has(cachedId)) {
+        child.resources.dispose(cachedId);
+        child.ops.invalidateLayer(cachedId);
+        child.invalidate();
+        this.askDraftLayerCache.delete(cachedId);
+      }
+    }
+    for (const cachedId of [...child.ops.cachedLayerIds()]) {
+      if (!activeIds.has(cachedId)) {
+        child.ops.invalidateLayer(cachedId);
+        child.invalidate();
+      }
+    }
+
+    if (plan.pendingMaskSource && maskCache) {
+      if (this.backdropPreviewMaskTextureKey !== maskCache.key || !this.backdropPreviewMaskTexture) {
+        this.backdropPreviewMaskTexture?.destroy();
+        const coverage = plan.pendingMaskSource;
+        const texture = new Texture(this.gl, {
+          width: coverage.width,
+          height: coverage.height,
+          internalFormat: this.gl.RGBA8,
+          format: this.gl.RGBA,
+          type: this.gl.UNSIGNED_BYTE,
+          filter: this.gl.LINEAR,
+          wrap: this.gl.CLAMP_TO_EDGE,
+        });
+        texture.uploadPixels(
+          topDownMaskToRgba8(coverage.data, coverage.width, coverage.height),
+          this.gl.RGBA,
+          this.gl.UNSIGNED_BYTE,
+        );
+        this.backdropPreviewMaskTexture = texture;
+        this.backdropPreviewMaskTextureKey = maskCache.key;
+      }
+    } else if (this.backdropPreviewMaskTexture) {
+      this.backdropPreviewMaskTexture.destroy();
+      this.backdropPreviewMaskTexture = null;
+      this.backdropPreviewMaskTextureKey = null;
+    }
+
+    const sourceLayerById = new Map(plan.document.layers.map(entry => [entry.id, entry]));
+    for (const layer of preview.layers) {
+      if (layer.id === BACKDROP_PREVIEW_LAYER_ID && plan.backdropFill) {
+        const backdropW = window.cropped ? window.width : preview.width;
+        const backdropH = window.cropped ? window.height : preview.height;
+        const fillKey = `${backdropW}x${backdropH}:${plan.backdropFill.join(',')}`;
+        if (this.backdropPreviewFillKey !== fillKey || !child.resources.getTexture(BACKDROP_PREVIEW_LAYER_ID)) {
+          child.resources.ensureLayerTexture(BACKDROP_PREVIEW_LAYER_ID, backdropW, backdropH);
+          child.clearLayer(BACKDROP_PREVIEW_LAYER_ID, plan.backdropFill);
+          this.backdropPreviewFillKey = fillKey;
+        }
+        continue;
+      }
+      const sourceLayer = sourceLayerById.get(layer.id) ?? layer;
+      if (!sourceLayer.visible) {
+        continue;
+      }
+      const source = this.resources.getTexture(layer.id);
+      const pendingMask = layer.id === plan.targetLayer.id && plan.pendingMaskSource
+        ? this.backdropPreviewMaskTexture
+        : null;
+      const mask = pendingMask ?? this.resources.getMask(layer.id);
+      if (!source && !mask) {
+        if (this.askDraftLayerCache.has(layer.id)) {
+          child.resources.dispose(layer.id);
+          child.ops.invalidateLayer(layer.id);
+          child.invalidate();
+          this.askDraftLayerCache.delete(layer.id);
+        }
+        continue;
+      }
+      const layerCropped = window.cropped && isWindowCroppedLayer(sourceLayer, plan.document);
+      const origDisplayW = sourceLayer.size.w;
+      const origDisplayH = sourceLayer.size.h;
+      const width = layerCropped
+        ? window.width
+        : source ? scaledDraftSourceAxis(source.width, origDisplayW, scale) : Math.max(1, Math.round(mask!.width * scale));
+      const height = layerCropped
+        ? window.height
+        : source ? scaledDraftSourceAxis(source.height, origDisplayH, scale) : Math.max(1, Math.round(mask!.height * scale));
+      const maskWidth = layerCropped
+        ? window.width
+        : mask ? Math.max(1, Math.round(mask.width * scale)) : 0;
+      const maskHeight = layerCropped
+        ? window.height
+        : mask ? Math.max(1, Math.round(mask.height * scale)) : 0;
+      if (width > this.caps.maxTextureSize || height > this.caps.maxTextureSize) {
+        throw new Error('This photo is too large for this device to render.');
+      }
+
+      const covers = !window.cropped && scale < 1 && draftLayerCoversDocument(sourceLayer, plan.document);
+      const pendingKey = pendingMask ? `:pending@${this.backdropPreviewMaskTextureKey ?? ''}` : '';
+      const rectKey = (layerCropped
+        ? `crop:${window.scale}:${window.x},${window.y},${window.width},${window.height}`
+        : `full:${width},${height}:${maskWidth},${maskHeight}${covers ? `:covers@${scale}` : ''}`) + pendingKey;
+      const sourceHandle = source?.handle ?? null;
+      const sourceGeneration = source?.storageMutationGeneration ?? -1;
+      const sourceRevision = this.getSourceRevision(layer.id);
+      const maskHandle = mask?.handle ?? null;
+      const maskGeneration = mask?.storageMutationGeneration ?? -1;
+      const maskLifecycle = pendingMask ? -1 : this.resources.getMaskGeneration(layer.id);
+      const cached = this.askDraftLayerCache.get(layer.id);
+      if (
+        cached
+        && cached.sourceHandle === sourceHandle
+        && cached.sourceGeneration === sourceGeneration
+        && cached.sourceRevision === sourceRevision
+        && cached.maskHandle === maskHandle
+        && cached.maskGeneration === maskGeneration
+        && cached.maskLifecycle === maskLifecycle
+        && cached.rectKey === rectKey
+      ) {
+        continue;
+      }
+
+      const target = mask ? child.resources.ensureLayerTexture(layer.id, width, height) : child.resources.createLayerTexture(layer.id, width, height);
+      const wholeDraftRect = (texture: Texture): DraftSourceRect | undefined => (
+        covers && plan.document.width > 0 && plan.document.height > 0
+          ? {
+              x: 0,
+              y: 0,
+              width: (preview.width / scale) * (texture.width / plan.document.width),
+              height: (preview.height / scale) * (texture.height / plan.document.height),
+            }
+          : undefined
+      );
+      if (source) {
+        if (layerCropped) {
+          const sx = plan.document.width > 0 ? source.width / plan.document.width : 1;
+          const sy = plan.document.height > 0 ? source.height / plan.document.height : 1;
+          this.drawDraftTexture(source, target, true, {
+            x: (window.x / scale) * sx,
+            y: (window.y / scale) * sy,
+            width: (window.width / scale) * sx,
+            height: (window.height / scale) * sy,
+          });
+        } else {
+          this.drawDraftTexture(source, target, true, wholeDraftRect(source));
+        }
+      }
+      if (mask) {
+        const targetMask = child.resources.createMaskTexture(layer.id, maskWidth, maskHeight);
+        if (layerCropped) {
+          this.drawDraftTexture(mask, targetMask, false, {
+            x: window.x / scale,
+            y: window.y / scale,
+            width: window.width / scale,
+            height: window.height / scale,
+          });
+        } else {
+          this.drawDraftTexture(mask, targetMask, false, wholeDraftRect(mask));
+        }
+      }
+      child.bumpLayerSourceRevision(layer.id);
+      this.askDraftLayerCache.set(layer.id, {
+        sourceHandle,
+        sourceGeneration,
+        sourceRevision,
+        maskHandle,
+        maskGeneration,
+        maskLifecycle,
+        rectKey,
+      });
+    }
+
+    this.backdropPreviewActive = true;
+    this.backdropPreviewTargetLayerId = plan.pendingMaskSource ? plan.targetLayer.id : null;
+
+    const previewZoom = viewport.zoom / scale;
+    const adjustedViewport = window.cropped
+      ? {
+          zoom: previewZoom,
+          panX: viewport.panX + window.x * previewZoom,
+          panY: viewport.panY + window.y * previewZoom,
+        }
+      : { ...viewport, zoom: previewZoom };
+    child.render(preview, adjustedViewport, canvasSize);
+    this.askDraftSourceDocument = document;
+    this.askDraftDocument = preview;
+    this.askDraftScale = scale;
+    this.askDraftWindow = window;
+    this.askDraftActive = true;
+    this.askDraftUseCount += 1;
+    this.askDraftIdleSinceMs = null;
+    this.startIdleProgramsAfterFrame();
+  }
+
+  private clearBackdropPreviewResources(): void {
+    this.backdropPreviewMaskTexture?.destroy();
+    this.backdropPreviewMaskTexture = null;
+    this.backdropPreviewMaskTextureKey = null;
+    this.backdropPreviewMaskCache = null;
+    this.backdropPreviewFillKey = null;
+    if (!this.backdropPreviewActive) {
+      this.backdropPreviewTargetLayerId = null;
+      return;
+    }
+    this.backdropPreviewActive = false;
+    const child = this.askDraftRenderer;
+    if (child) {
+      child.resources.dispose(BACKDROP_PREVIEW_LAYER_ID);
+      child.ops.invalidateLayer(BACKDROP_PREVIEW_LAYER_ID);
+      if (this.backdropPreviewTargetLayerId) {
+        child.resources.dispose(this.backdropPreviewTargetLayerId);
+        child.ops.invalidateLayer(this.backdropPreviewTargetLayerId);
+        this.askDraftLayerCache.delete(this.backdropPreviewTargetLayerId);
+      }
+      child.invalidate();
+    }
+    this.backdropPreviewTargetLayerId = null;
+  }
+
   private retainedAskDraftBytes(): number {
     const child = this.askDraftRenderer;
     if (!child || !this.askDraftDocument) return 0;
@@ -1320,6 +1601,9 @@ export class Compositor {
    * when retained draft VRAM exceeds the 128 MiB cap.
    */
   private deactivateOrReleaseAskDraft(document: Document): void {
+    if (this.backdropPreviewActive) {
+      this.clearBackdropPreviewResources();
+    }
     if (!this.askDraftDocument) return;
     if (
       this.askDraftSourceDocument?.id !== document.id
@@ -1371,6 +1655,7 @@ export class Compositor {
   }
 
   private releaseAskDraftResources(): void {
+    this.clearBackdropPreviewResources();
     const child = this.askDraftRenderer;
     if (child) {
       child.releaseBorrowedDocument();
