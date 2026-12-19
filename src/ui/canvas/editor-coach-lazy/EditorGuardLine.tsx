@@ -130,7 +130,7 @@ export function EditorGuardLine(props: EditorGuardLinePropsV1): ReactNode {
   return (
     <div
       aria-label="Guard"
-      className="flex flex-col gap-1 rounded border border-border bg-panel p-2"
+      className="flex flex-col gap-2 rounded bg-panel p-3"
       onBlur={(event) => leaveComposite(event.relatedTarget)}
       onKeyDown={onKeyDown}
       onPointerLeave={(event) => leaveComposite(event.relatedTarget as Node | null)}

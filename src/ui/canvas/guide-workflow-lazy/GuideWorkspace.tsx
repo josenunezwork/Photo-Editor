@@ -18,10 +18,10 @@ import { GUIDE_WORKFLOW_COPY as COPY, guideBoundsText, guideDeleteText, guideCou
 import { nudgeGuideCoordinate, type GuideFilter } from './guideWorkflowModel';
 import { useGuideWorkflow } from './useGuideWorkflow';
 
-const BUTTON = 'btn btn-quiet focus-ring mo-press rounded bg-button-fill px-3 py-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
+const BUTTON = 'btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center justify-center rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 const PAGE_BUTTON = BUTTON;
-const DANGER_BUTTON = 'btn btn-solid btn-danger focus-ring-danger mo-press rounded bg-danger-action px-3 py-2 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover [@media(pointer:coarse)]:min-h-11';
-const ROW = 'focus-ring flex w-full flex-wrap items-center justify-between gap-1 rounded px-3 py-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const DANGER_BUTTON = 'btn btn-solid btn-danger focus-ring-danger mo-press inline-flex min-h-7 items-center justify-center rounded bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover [@media(pointer:coarse)]:min-h-11';
+const ROW = 'focus-ring flex w-full flex-wrap items-center justify-between gap-1 rounded px-3 py-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent [@media(pointer:coarse)]:min-h-11';
 const ORIENTATIONS = [{ value: 'horizontal', label: COPY.horizontal }, { value: 'vertical', label: COPY.vertical }];
 const FILTERS = [{ value: 'all', label: COPY.all }, { value: 'horizontal', label: COPY.horizontal }, { value: 'vertical', label: COPY.vertical }];
 
@@ -113,7 +113,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
             onValueChange={(value) => workflow.setFilter(value as GuideFilter)} /> : null}
           {!inventory.valid ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] text-primary" role="status">{inventory.reason === 'unavailable' ? COPY.unavailable : COPY.invalid}</p> : null}
           <div className={'max-h-[240px] space-y-0.5 overflow-y-auto rounded-floating p-1' + (inventory.total > 0 ? ' bg-control-fill' : '')} role="group" aria-label={COPY.title} ref={listRef}>
-            {inventory.rows.map((row) => <button key={row.id} data-guide-id={row.id} className={ROW + (selected?.id === row.id ? ' bg-accent-surface ring-1 ring-inset ring-accent' : '')}
+            {inventory.rows.map((row) => <button key={row.id} data-guide-id={row.id} className={ROW + (selected?.id === row.id ? ' bg-accent-surface-strong font-medium' : '')}
               aria-pressed={selected?.id === row.id} disabled={!editable || draft.deleteReview} onClick={() => workflow.choose(row)} type="button">
               <span className="numeric">{guideRowText(row)}</span>
             </button>)}
@@ -140,7 +140,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
             <input ref={fieldRef} id={fieldId} form="" type="text" inputMode="text" maxLength={64} value={draft.coordinate}
               disabled={!editable || draft.deleteReview} data-draft-active={dirty ? 'true' : undefined}
               aria-invalid={dirty && !workflow.coordinateValid || undefined} aria-describedby={descriptionId}
-              className="focus-ring numeric w-full rounded bg-elevated px-3 py-2 text-[13px] text-primary disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+              className="focus-ring numeric h-8 w-full rounded bg-elevated px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro disabled:cursor-default disabled:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:min-h-11"
               onChange={(event) => workflow.setCoordinate(event.target.value)} onCompositionStart={() => { composingRef.current = true; }}
               onCompositionEnd={() => { composingRef.current = false; }} onKeyDown={(event) => {
                 event.stopPropagation();
@@ -165,7 +165,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
               <button ref={deleteRef} className={BUTTON} disabled={!editable || draft.deleteReview} onClick={workflow.prepareDelete} type="button">{COPY.delete}</button>
               <button ref={locateRef} className={BUTTON} disabled={!editable || !props.visit.showGuides || draft.deleteReview} onClick={workflow.locate} type="button">{COPY.locate}</button>
             </div>
-            {draft.deleteReview ? <div className="space-y-2 rounded border border-danger bg-danger-surface p-2">
+            {draft.deleteReview ? <div className="space-y-2 rounded border border-danger bg-danger-surface p-3">
               <p className="break-all text-[12px] text-primary">{guideDeleteText(selected)}</p>
               <button className={DANGER_BUTTON} disabled={!editable} onClick={workflow.confirmDelete} type="button">{COPY.confirmDelete}</button>
               <button ref={cancelDeleteRef} className={BUTTON + ' ml-2'} onClick={workflow.cancelDelete} type="button">{COPY.cancelDelete}</button>

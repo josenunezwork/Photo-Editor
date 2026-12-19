@@ -252,7 +252,7 @@ export const CanvasGuideWorkflowLauncher = memo(function CanvasGuideWorkflowLaun
       retire={retire} reviewCurrent={reviewCurrent} close={close} /> : null}
     {!Body && review.message ? <p className="max-w-[240px] shrink-0 text-[11px] leading-[14px] text-secondary" data-guide-launcher-note="true" role="status">{review.message}</p> : null}
     {review.visit && !Body ? <button ref={cancelLoadingRef} data-guide-loading-visit={review.visit.token}
-      className="btn btn-quiet focus-ring mo-press shrink-0 rounded border border-transparent bg-button-fill px-2 py-1 text-[11px] font-medium text-primary hover:bg-button-fill-hover"
+      className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
       onClick={() => close()} type="button">{COPY.cancelLoading}</button> : null}
   </>;
 });

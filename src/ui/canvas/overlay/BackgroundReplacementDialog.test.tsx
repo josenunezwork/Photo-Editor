@@ -121,7 +121,7 @@ describe('BackgroundReplacementDialog', () => {
         expect(card.querySelector('[data-dialog-icon-tile]')).toBeNull();
         const isSelected = card === selectedCard;
         expect(card.getAttribute('aria-checked')).toBe(isSelected ? 'true' : 'false');
-        expect(card.className.includes('var(--accent)')).toBe(isSelected);
+        expect(card.className.includes('bg-accent-surface-strong')).toBe(isSelected);
         expect(Boolean(card.querySelector('[data-backdrop-choice-check]'))).toBe(isSelected);
       }
     };

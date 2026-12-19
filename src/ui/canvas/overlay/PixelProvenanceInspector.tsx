@@ -94,7 +94,7 @@ function CollapsedRows({ stage }: { readonly stage: Extract<PixelProvenanceDispl
           <button
             aria-controls={expanded ? stage.id : undefined}
             aria-expanded={expanded}
-            className="btn btn-ghost mo-press flex items-center gap-2 rounded px-1 py-1 text-left text-[11px] font-medium text-secondary outline-none hover:bg-button-fill focus-visible:ring-2 focus-visible:ring-accent"
+            className="btn btn-ghost mo-press flex items-center gap-2 rounded px-1 py-1 text-left text-[11px] font-medium text-secondary outline-none transition-colors duration-150 ease-pro hover:bg-button-fill focus-visible:ring-2 focus-visible:ring-accent"
             onClick={() => setExpanded((value) => !value)}
             type="button"
           >
@@ -122,7 +122,7 @@ function AgentStepMarkerRow({ marker }: { readonly marker: PixelProvenanceAgentS
   return (
     <tr className="border-t border-border" data-pixel-provenance-agent-step={marker.stageId}>
       <td className="py-2" colSpan={3}>
-        <span className="inline-flex items-center gap-2 rounded border border-accent-muted bg-accent-surface px-2 py-1 text-[11px] tabular-nums text-primary">
+        <span className="inline-flex items-center gap-2 rounded bg-accent-surface px-2.5 py-1 text-[11px] tabular-nums text-primary">
           <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-accent" />
           {marker.label}
           <span className="text-secondary">
@@ -149,8 +149,8 @@ function LayerTable({ inspection }: { readonly inspection: PixelProvenanceInspec
         const rows = collapsePixelProvenanceStages(layer.stages, largestStageId);
         const mask = layer.maskValue === null ? COPY.maskUnavailable : `Mask ${Math.round(layer.maskValue * 100)}%`;
         return (
-          <details className="group rounded border border-border bg-panel" key={layer.id}>
-            <summary className="focus-ring flex cursor-pointer list-none items-center gap-2 rounded bg-panel-raised px-3 py-2 [&::-webkit-details-marker]:hidden">
+          <details className="group overflow-hidden rounded-floating bg-control-fill" key={layer.id}>
+            <summary className="focus-ring flex cursor-pointer list-none items-center gap-2 bg-control-fill px-3 py-2.5 transition-colors duration-150 ease-pro hover:bg-control-fill-hover [&::-webkit-details-marker]:hidden">
               <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary transition-transform group-open:rotate-90" />
               <h3 className="min-w-0 flex-1 break-words text-[12px] font-semibold text-primary" id={`pixel-provenance-layer-${layer.id}`}>
                 {layer.name}
@@ -163,7 +163,7 @@ function LayerTable({ inspection }: { readonly inspection: PixelProvenanceInspec
               </p>
               <table aria-label={COPY.tableLabel(layer.name)} className="w-full border-collapse">
                 <caption className="sr-only">{COPY.tableCaption(layer.name)}</caption>
-                <thead className="text-left text-[10px] uppercase tracking-wide text-muted">
+                <thead className="text-left text-[11px] uppercase tracking-wide text-muted">
                   <tr><th className="py-2 pr-3">{COPY.headerStep}</th><th className="py-2 pr-3">{COPY.headerContribution}</th><th className="py-2">{COPY.headerOutput}</th></tr>
                 </thead>
                 <tbody>
@@ -205,7 +205,7 @@ function agentStepPlace(inspection: PixelProvenanceInspection): string | null {
 }
 
 function UnavailableContent({ result }: { readonly result: Exclude<PixelProvenanceResult, PixelProvenanceInspection> }) {
-  return <p className="rounded border border-border bg-input px-3 py-3 text-[12px] leading-5 text-secondary" role="status">{result.message}</p>;
+  return <p className="rounded-floating bg-control-fill p-3 text-[12px] leading-5 text-secondary" role="status">{result.message}</p>;
 }
 
 function PixelProvenanceInspectorContent({ onOpenChange, result }: PixelProvenanceInspectorProps) {
@@ -227,7 +227,7 @@ function PixelProvenanceInspectorContent({ onOpenChange, result }: PixelProvenan
     >
       {inspection ? (
         <div className="mt-3 space-y-3">
-          <div className="rounded border border-accent-muted bg-accent-surface px-3 py-2 text-[12px] leading-5 text-primary">
+          <div className="rounded-floating bg-accent-surface p-3 text-[12px] leading-5 text-primary">
             <div className="font-semibold">Pixel {inspection.coordinate.x}, {inspection.coordinate.y}</div>
             <div>{headline}</div>
             {agentPlace ? <div>{agentPlace}</div> : null}
