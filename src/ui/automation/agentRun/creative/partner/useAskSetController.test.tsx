@@ -22,10 +22,23 @@ import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { AskDocumentConversations, bindActiveAskDocumentConversations, bindAskPhotoLook } from './host/askDocumentConversations';
 import { replanSetToneAdjustments, useAskSetController, type AskSetReplanTileData } from './useAskSetController';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
-import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
-import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { askSetEngineConsentKey } from './askSetEngineConsent';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
+
+const engineClient = vi.hoisted(() => ({ worker: null as GeneralImageWorkerPort | null }));
+vi.mock('@/lib/automation/generalImage/client', async actual => {
+  const mod = await actual<typeof import('@/lib/automation/generalImage/client')>();
+  return {
+    ...mod,
+    createGeneralImageWorkerClient: (...args: Parameters<typeof mod.createGeneralImageWorkerClient>) =>
+      engineClient.worker ?? mod.createGeneralImageWorkerClient(...args),
+  };
+});
 
 const segmentation = vi.hoisted(() => ({
   face: null as FaceConfidenceGridV1 | null,
@@ -60,6 +73,7 @@ const project: LibraryProject = { id: 'project', name: 'Photos', createdAt: 1, u
     layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `tile-${i + 1}` } })) };
 
 beforeEach(() => {
+  engineClient.worker = null;
   segmentation.face = null;
   segmentation.cutout = null;
   storage.composite = null;
@@ -1458,4 +1472,197 @@ it('reports the actual no-change outcome when a set has no comparable products',
   await act(() => result.current.handleFollowUp('undo #1'));
   expect(countAskSetOutcomes(result.current.view.tiles)).toMatchObject({ drafts: 0, eligible: 0, unchanged: 3 });
   expect(apply).not.toHaveBeenCalled();
+});
+
+it('inspectTile100 on an engineDraft tile encodes candidate pixels for After while preserving live Before dimensions', async () => {
+  const liveWidth = 8;
+  const liveHeight = 6;
+  const captureWidth = 4;
+  const captureHeight = 3;
+  const sourceRgba = new Uint8Array(captureWidth * captureHeight * 4);
+  for (let i = 0; i < sourceRgba.length; i += 4) sourceRgba.set([10, 20, 30, 255], i);
+  const candidateRgba = new Uint8Array(captureWidth * captureHeight * 4);
+  for (let i = 0; i < candidateRgba.length; i += 4) candidateRgba.set([200, 40, 10, 255], i);
+  const sourcePixels = encodeGeneralImagePixels(captureWidth, captureHeight, sourceRgba)!;
+  const expectedAfterPng = encodeRgba8Png({ width: captureWidth, height: captureHeight, data: candidateRgba });
+  const expectedKeptBeforePng = encodeRgba8Png({ width: captureWidth, height: captureHeight, data: sourceRgba });
+  const liveBeforePng = new Uint8Array([9, 8, 7, 6]);
+  const blobs = new Map<string, Blob>();
+  let nextUrlId = 0;
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL(blob: Blob) {
+      const url = `blob:inspect-${++nextUrlId}`;
+      blobs.set(url, blob);
+      return url;
+    }
+    static revokeObjectURL() {}
+  });
+
+  const doc1 = createBlankDocument(liveWidth, liveHeight, 'Tab 1');
+  const doc2 = createBlankDocument(liveWidth, liveHeight, 'Tab 2');
+  useEditorStore.getState().setDocument(doc1);
+  const sess1 = useEditorStore.getState().captureDocumentSession();
+  useEditorStore.getState().setDocument(doc2);
+  const sess2 = useEditorStore.getState().captureDocumentSession();
+  useEditorStore.getState().setDocument(doc1);
+  useDocumentTabsStore.setState({
+    activeTabId: 'tab-1',
+    tabs: [
+      { ...createEmptyDocumentTab('tab-1'), kind: 'document', title: 'Tab 1', session: sess1 },
+      { ...createEmptyDocumentTab('tab-2'), kind: 'document', title: 'Tab 2', session: sess2 },
+    ],
+  });
+  useLibraryStore.setState({ projects: [], hubProjectId: null });
+  useAgentWorkspaceStore.setState({ projectScopeId: null });
+
+  const status = {
+    version: GENERAL_IMAGE_PROTOCOL,
+    workerId: 'worker',
+    runtime: 'ready' as const,
+    provider: 'openai',
+    model: 'model',
+    providerReady: true,
+    modelRouting: GENERAL_IMAGE_TEST_POLICY,
+    modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true as const },
+    generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+    imageService: null,
+  };
+  engineClient.worker = {
+    status: vi.fn(async () => status),
+    deliveryGateStatus: vi.fn(async () => null),
+    spendLedger: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, ledgerState: 'ready' as const, assignment: null, unconfirmed: [] })),
+    propose: vi.fn(async request => {
+      if (request.layerProgram?.mode === 'review') {
+        return generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Ready.' });
+      }
+      return generalImageTestTurn(request, {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'int-1', say: 'Replace backdrop.', layerId: 'l-1' }],
+        queries: [],
+        pre: [{ id: 'l-1', kind: 'patch', where: { part: 'whole-photo' }, source: { fill: [200, 40, 10] }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        summary: 'Edited by engine.',
+      });
+    }),
+    experiment: vi.fn(async () => ({
+      kind: 'candidate' as const,
+      pixels: encodeGeneralImagePixels(captureWidth, captureHeight, candidateRgba)!,
+      report: { summary: 'Changed.', measurements: {} },
+    })),
+    imageEdit: vi.fn(async () => ({
+      pixels: encodeGeneralImagePixels(captureWidth, captureHeight, candidateRgba)!,
+      summary: 'Changed.',
+      measurements: {},
+      chargedMicros: 0,
+      costStatus: 'actual' as const,
+    })),
+    cancel: vi.fn(async () => undefined),
+  };
+  const setup = {
+    pairingAddress: 'test',
+    sharePreviews: true,
+    maxModelCostMicros: 1_000_000,
+    pace: 'until-complete' as const,
+    allowImageServices: false,
+    maxImageCostMicros: 0,
+    imageServiceName: null,
+  };
+  generalImageSessionSetup.set(setup);
+  generalImageConnection.paired(status);
+
+  const inspectPair = vi.fn(async () => ({
+    width: liveWidth,
+    height: liveHeight,
+    beforeWidth: liveWidth,
+    beforeHeight: liveHeight,
+    beforePng: liveBeforePng,
+    afterPng: liveBeforePng,
+  }));
+  const publish = vi.fn(async ({ binding }: { binding: { documentId: string; revision: number; generation: number } }) => {
+    const before = useEditorStore.getState().document!;
+    useEditorStore.getState().commitDocumentChange('Keep', before, { ...before, name: 'Kept' });
+    return { status: 'published' as const, historyEntryId: 'keep', layerId: 'layer', form: 'replacement' as const, binding, sourceKey: null };
+  });
+  const actions = {
+    applyAskSetFullSize: vi.fn(),
+    inspectAskSetFullSize: inspectPair,
+    switchDocumentTab: vi.fn(async (id: string) => {
+      if (useDocumentTabsStore.getState().activeTabId === id) return;
+      const doc = id === 'tab-1' ? doc1 : doc2;
+      useEditorStore.getState().setDocument(doc);
+      useDocumentTabsStore.setState({ activeTabId: id });
+    }),
+    generalImage: {
+      capture: vi.fn(async () => {
+        const doc = useEditorStore.getState().document!;
+        return {
+          binding: { documentId: doc.id, revision: doc.revision, generation: 1 },
+          sourceKey: null,
+          asset: { id: 'source', name: doc.name, role: 'source' as const, ...sourcePixels },
+        };
+      }),
+      publish,
+    },
+  } as unknown as CanvasActions;
+
+  try {
+    const intent = readAskSetRequest('replace the background in all open photos with a beach', { hasOpenDocument: true, availableSetCount: 2 })!;
+    const { result } = renderHook(() => useAskSetController({ actions }));
+    await act(() => result.current.startSetDraft(intent));
+    await act(() => result.current.startEngine(askSetEngineConsentKey(setup, status)));
+
+    await waitFor(() => {
+      expect(result.current.view.tiles[0]?.afterUrl).toBeTruthy();
+      expect(result.current.view.tiles[0]?.engineDraft).toBe(true);
+    });
+    const tile = result.current.view.tiles[0]!;
+    await act(() => result.current.markEnginePreviewPresented(tile.id, tile.afterUrl!, tile.enginePreviewCandidateId!));
+    expect(result.current.view.tiles[0]?.status).toBe('ready');
+
+    await act(() => result.current.inspectTile100(tile.id));
+    expect(inspectPair).toHaveBeenCalledWith(doc1, expect.objectContaining({
+      operations: [],
+      backgroundFill: null,
+      toneAdjustment: null,
+      cutout: null,
+    }));
+    const inspection = result.current.view.inspection!;
+    expect(inspection.error).toBeNull();
+    expect(inspection.loading).toBe(false);
+    expect(inspection.width).toBe(captureWidth);
+    expect(inspection.height).toBe(captureHeight);
+    expect(inspection.beforeWidth).toBe(liveWidth);
+    expect(inspection.beforeHeight).toBe(liveHeight);
+    expect(inspection.beforeUrl).toBeTruthy();
+    expect(inspection.afterUrl).toBeTruthy();
+    expect(inspection.afterUrl).not.toBe(inspection.beforeUrl);
+
+    const readBlobBytes = (url: string) => new Promise<Uint8Array>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(blobs.get(url)!);
+    });
+    expect(await readBlobBytes(inspection.beforeUrl!)).toEqual(liveBeforePng);
+    expect(await readBlobBytes(inspection.afterUrl!)).toEqual(expectedAfterPng);
+
+    // Keeping the engine draft keeps the same publication/History behaviour, and re-inspecting after Keep still
+    // compares the pre-Keep captured source against the candidate result.
+    await act(() => result.current.keepTile(tile.id));
+    expect(publish).toHaveBeenCalledOnce();
+    expect(result.current.view.tiles[0]?.status).toBe('kept');
+
+    await act(() => result.current.inspectTile100(tile.id));
+    const keptInspection = result.current.view.inspection!;
+    expect(keptInspection.error).toBeNull();
+    expect(keptInspection.width).toBe(captureWidth);
+    expect(keptInspection.height).toBe(captureHeight);
+    expect(keptInspection.beforeWidth).toBe(captureWidth);
+    expect(keptInspection.beforeHeight).toBe(captureHeight);
+    expect(await readBlobBytes(keptInspection.beforeUrl!)).toEqual(expectedKeptBeforePng);
+    expect(await readBlobBytes(keptInspection.afterUrl!)).toEqual(expectedAfterPng);
+  } finally {
+    generalImageSessionSetup.clear();
+  }
 });
