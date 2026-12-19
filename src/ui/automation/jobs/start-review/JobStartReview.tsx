@@ -7,7 +7,7 @@ import { automationJobEarliestStartTime } from '@/ui/automation/jobs/automationJ
 import { JOB_START_EDITOR_COPY } from './jobStartReviewCopy';
 import { jobStartDraft, jobStartDraftProblem, JOB_START_REVIEW_INPUT_LIMIT } from './jobStartReviewModel';
 
-const CONTROL_CLASS = 'btn btn-quiet focus-ring mo-press min-h-11 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
+const CONTROL_CLASS = 'btn btn-quiet focus-ring mo-press min-h-7 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 
 export function JobStartReview({ owner, dispatch }: {
   readonly owner: AutomationJobStartReviewOwner;
@@ -51,7 +51,7 @@ export function JobStartReview({ owner, dispatch }: {
       <div className="space-y-1">
         <label className="block text-primary" htmlFor={`${id}-minutes`}>{copy.delay}</label>
         <input aria-describedby={`${id}-range ${id}-problem`} aria-invalid={draft.notBeforeAt === null}
-          className="focus-ring h-11 w-full rounded border border-control bg-input px-3 tabular-nums text-primary sm:w-40"
+          className="control-field focus-ring h-7 w-full rounded bg-control-fill px-3 tabular-nums text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover sm:w-40 [@media(pointer:coarse)]:h-11"
           id={`${id}-minutes`} inputMode="numeric" maxLength={JOB_START_REVIEW_INPUT_LIMIT}
           onChange={(event) => change(event.currentTarget.value)}
           onCompositionStart={() => { composingRef.current = true; }}
@@ -69,7 +69,7 @@ export function JobStartReview({ owner, dispatch }: {
         <p aria-atomic="true" aria-live="polite">{draft.notBeforeAt === null ? copy.noDraft : automationJobEarliestStartTime(draft.notBeforeAt)}</p>
       </section>
       <p className="text-primary" id={`${id}-problem`} role="status">{problem}</p>
-      <button className="btn btn-solid focus-ring mo-press min-h-11 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover"
+      <button className="btn btn-solid focus-ring mo-press min-h-8 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
         disabled={draft.notBeforeAt === null || draft.problem !== null} type="submit">{copy.save}</button>
     </form>
     <p className="leading-5 text-secondary">{copy.runtime}</p>

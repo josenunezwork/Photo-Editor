@@ -266,3 +266,20 @@ it('shows a running look’s progress and three actions before its details', asy
   expect(screen.getByRole('region', { name: 'Activity summary' }).textContent)
     .toBe(ACTIVITY_COPY.runningCount(1) + ACTIVITY_COPY.queuedCount(1));
 });
+
+it('uses desktop 28/32 px rhythm on Activity action buttons and Cancel instead of bare min-h-11', async () => {
+  const recipe = await seed();
+  const claim = await database.claim(recipe.id, 'activity-rhythm-test', 1000);
+  if (claim.status !== 'claimed') throw new Error('Fixture was not claimed.');
+  useAutomationJobsStore.setState({ jobs: [claim.job] });
+  render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()} onOpenProject={vi.fn()} />);
+
+  const buttons = screen.getAllByRole('button');
+  expect(buttons.length).toBeGreaterThan(0);
+  for (const button of buttons) {
+    const tokens = button.className.split(/\s+/);
+    expect(tokens).not.toContain('min-h-11');
+    expect(tokens).not.toContain('h-11');
+    expect(tokens.some(token => token === 'min-h-7' || token === 'min-h-8' || token === 'h-7')).toBe(true);
+  }
+});

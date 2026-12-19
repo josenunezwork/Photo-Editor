@@ -41,7 +41,7 @@ export function GeneralImageRegionStatus({ regions, capabilities, activeRequest,
     </div>
     {available.length > 0 ? <p className="text-[11px] leading-4 text-secondary">{COPY.regionCapabilities(available)}</p> : null}
     {current.length > 0 ? <details key={collapsed ? 'review' : 'working'} open={!collapsed} onToggle={event => { setListOpen(event.currentTarget.open); }}>
-      <summary className="focus-ring flex min-h-11 cursor-pointer items-center rounded px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill">{COPY.regionDetails(current.length)}</summary>
+      <summary className="focus-ring flex min-h-7 cursor-pointer items-center rounded px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill [@media(pointer:coarse)]:min-h-11">{COPY.regionDetails(current.length)}</summary>
       <ol className="grid gap-2" aria-label={COPY.regions}>
       {current.map((region, index) => {
         const preview = region.overlayPreviewId ? previews.find(item => item.role === 'region' && item.assetId === region.overlayPreviewId) ?? null : null;
@@ -61,8 +61,8 @@ export function GeneralImageRegionStatus({ regions, capabilities, activeRequest,
         {preview ? <img className="max-h-40 w-full rounded border border-border object-contain" src={preview.dataUrl} alt={COPY.regionOverlay(region.id)} /> : null}
         {region.overlayPreviewId && !preview ? <p className="text-[11px] leading-4 text-secondary">{COPY.regionOverlayUnavailable}</p> : null}
         {onAdjustArea ? <div className="flex flex-wrap gap-2 pt-1">
-          <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => onAdjustArea('point')}>{ASK_AREA_COPY.pointToolShort}</button>
-          <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => onAdjustArea('brush')}>{ASK_AREA_COPY.brushToolShort}</button>
+          <button type="button" className={ASK_CONTROL_CLASS} onClick={() => onAdjustArea('point')}>{ASK_AREA_COPY.pointToolShort}</button>
+          <button type="button" className={ASK_CONTROL_CLASS} onClick={() => onAdjustArea('brush')}>{ASK_AREA_COPY.brushToolShort}</button>
         </div> : null}
       </li>;
       })}

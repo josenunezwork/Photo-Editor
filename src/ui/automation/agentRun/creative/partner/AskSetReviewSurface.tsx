@@ -1478,9 +1478,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       initialFocusRef={closeCancelRef}
     >
       <div className="mt-4 flex flex-wrap justify-end gap-2">
-        <button ref={closeCancelRef} type="button" className={`${ASK_CONTROL_CLASS} min-h-11`}
+        <button ref={closeCancelRef} type="button" className={ASK_CONTROL_CLASS}
           onClick={() => setConfirmClose(false)}>{COPY.closeGuardCancel}</button>
-        <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`}
+        <button type="button" className={ASK_CONTROL_CLASS}
           onClick={() => { setConfirmClose(false); onClose(); }}>{COPY.closeSurface}</button>
       </div>
     </Dialog>
