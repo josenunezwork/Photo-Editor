@@ -270,13 +270,13 @@ describe('adaptive panel dock geometry', () => {
 });
 
 describe('adaptive Inspector disclosure preferences', () => {
-  it('keeps large secondary surfaces collapsed by default', () => {
+  it('surfaces Looks by default while keeping other large secondary surfaces collapsed', () => {
     expect(DEFAULT_INSPECTOR_DISCLOSURE_PREFS).toEqual({
       'blend-if': false,
       histogram: false,
       'layer-effects': false,
       'layer-handoff': false,
-      looks: false,
+      looks: true,
       position: false,
       'source-provenance': false,
       'text-handoff': false,
@@ -284,12 +284,12 @@ describe('adaptive Inspector disclosure preferences', () => {
     });
   });
 
-  it('loads partial saved state with safe defaults and persists a complete record', () => {
-    withStorageMock(createStorageMock(() => JSON.stringify({ looks: true, histogram: true, position: 'yes' }), () => undefined), () => {
+  it('loads partial saved state with safe defaults, preserves explicit looks: false, and persists a complete record', () => {
+    withStorageMock(createStorageMock(() => JSON.stringify({ looks: false, histogram: true, position: 'yes' }), () => undefined), () => {
       expect(loadInspectorDisclosurePrefs()).toEqual({
         ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
         histogram: true,
-        looks: true,
+        looks: false,
       });
     });
 

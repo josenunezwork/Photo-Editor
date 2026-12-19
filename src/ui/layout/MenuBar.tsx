@@ -11,7 +11,7 @@ import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
 import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWorkflow';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
-import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 
 import { ArrowLeft, ArrowRight, Box, Search } from 'lucide-react';
@@ -35,6 +35,7 @@ import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { historySummaryPayload } from '@/lib/history/historySummary';
 import { guidePositionInBounds } from '@/lib/shell/guides';
+import { nextMenuBarIndex } from '@/lib/shell/menuBarNav';
 import {
   SHORTCUTS,
   shortcutDisplayLabel,
@@ -633,23 +634,69 @@ function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | nul
  * closed menu's Radix tree skips the bar's re-renders (see Dropdown) and only
  * an open menu reads the rebuilt items.
  */
-const MenuBarMenu = memo(function MenuBarMenu({ admit, items, label, triggerRef }: {
+const MenuBarMenu = memo(function MenuBarMenu({
+  admit,
+  index,
+  isActive,
+  isOpen,
+  items,
+  label,
+  onHorizontalExit,
+  onOpenChange,
+  onTriggerFocus,
+  onTriggerKeyDown,
+  onTriggerPointerEnter,
+  registerTrigger,
+}: {
   admit: (group: string, item: DropdownItem) => boolean;
+  index: number;
+  isActive: boolean;
+  isOpen: boolean;
   items: DropdownItem[];
   label: string;
-  triggerRef: RefObject<HTMLButtonElement> | undefined;
+  onHorizontalExit: (index: number, direction: -1 | 1) => void;
+  onOpenChange: (label: string, index: number, open: boolean) => void;
+  onTriggerFocus: (index: number) => void;
+  onTriggerKeyDown: (index: number, event: ReactKeyboardEvent<HTMLButtonElement>) => void;
+  onTriggerPointerEnter: (label: string, index: number) => void;
+  registerTrigger: (label: string, node: HTMLButtonElement | null) => void;
 }) {
+  const triggerRef = useCallback((node: HTMLButtonElement | null) => {
+    registerTrigger(label, node);
+  }, [label, registerTrigger]);
+  const handleOpenChange = useCallback((open: boolean) => {
+    onOpenChange(label, index, open);
+  }, [index, label, onOpenChange]);
+  const handleHorizontalExit = useCallback((direction: -1 | 1) => {
+    onHorizontalExit(index, direction);
+  }, [index, onHorizontalExit]);
   const trigger = useMemo(() => (
     <button
       className="btn btn-ghost focus-ring mo-press h-7 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
+      onFocus={() => onTriggerFocus(index)}
+      onKeyDown={(event) => onTriggerKeyDown(index, event)}
+      onPointerEnter={(event) => { if (event.pointerType !== 'touch') onTriggerPointerEnter(label, index); }}
       ref={triggerRef}
+      role="menuitem"
+      tabIndex={isActive ? 0 : -1}
       type="button"
     >
       {label}
     </button>
-  ), [label, triggerRef]);
+  ), [index, isActive, label, onTriggerFocus, onTriggerKeyDown, onTriggerPointerEnter, triggerRef]);
   const beforeSelect = useCallback((item: DropdownItem) => admit(label, item), [admit, label]);
-  return <Dropdown beforeSelect={beforeSelect} items={items} trigger={trigger} />;
+  return (
+    <Dropdown
+      beforeSelect={beforeSelect}
+      items={items}
+      modal={false}
+      onHorizontalExit={handleHorizontalExit}
+      onOpenChange={handleOpenChange}
+      open={isOpen}
+      trigger={trigger}
+      triggerRole="menuitem"
+    />
+  );
 });
 
 /**
@@ -999,7 +1046,12 @@ export function MenuBar() {
   const [textLayerColor, setTextLayerColor] = useState('#f2f2f4');
   const [saveAsName, setSaveAsName] = useState('Untitled.gimpshop');
   const commandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
-  const windowMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const windowMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuTriggerElementsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const [activeMenuIndex, setActiveMenuIndex] = useState(0);
+  const [openMenuLabel, setOpenMenuLabel] = useState<string | null>(null);
+  const openMenuLabelRef = useRef<string | null>(null);
+  openMenuLabelRef.current = openMenuLabel;
   const goToPanel = usePanelNavigation(actions?.showToast, windowMenuTriggerRef);
   const openHistogram = useCallback(() => {
     const { document, hubOpen, zenMode } = useEditorStore.getState();
@@ -1010,6 +1062,16 @@ export function MenuBar() {
       if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
     }
     goToPanel('properties', { kind: 'disclosure', id: 'histogram', documentId: document.id, layerId: layer.id });
+  }, [goToPanel]);
+  const openLooks = useCallback(() => {
+    const { document, hubOpen, zenMode } = useEditorStore.getState();
+    const layer = activeLayerOf(document);
+    if (!document || !layer) return;
+    if (__AGENT_RUNS__ && !hubOpen && !zenMode) {
+      const ask = useAgentWorkspaceStore.getState();
+      if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
+    }
+    goToPanel('properties', { kind: 'disclosure', id: 'looks', documentId: document.id, layerId: layer.id });
   }, [goToPanel]);
   const menuRowViewportRef = useRef<HTMLElement>(null);
 
@@ -2300,10 +2362,49 @@ export function MenuBar() {
     }
   }, [actions]);
 
+  /*
+   * Agent Run has its own full-height workspace, so opening it changes exactly
+   * one thing — this workspace opens — and closing it changes exactly that
+   * thing back. It must not touch experience mode, panel visibility or the
+   * dock split: Essentials stays Essentials.
+   *
+   * The *Automation panel* (recipes, jobs, handoffs) genuinely is Pro-only, so
+   * `openAutomationPanel` below keeps its mode switch. That one stays honest
+   * because its menu label says "in Pro Workspace" before you pick it, and the
+   * Workspace menu reverses it.
+   */
+  const openAgentRunWorkspace = useCallback((): void => {
+    const focusMountedComposer = () => {
+      const composer = globalThis.document.querySelector<HTMLElement>('[data-ask-composer="true"]');
+      if (composer && composer.isConnected && !composer.closest('[inert], [hidden]')) {
+        composer.focus({ preventScroll: true });
+      }
+    };
+    const editor = useEditorStore.getState();
+    if (editor.hubOpen) {
+      const library = useLibraryStore.getState();
+      const askProjectId = library.hubSection === 'projects' ? library.hubProjectId : null;
+      if (askProjectId !== null) {
+        if (openHubProjectAskEntry(__AGENT_RUNS__, askProjectId)) focusMountedComposer();
+        return;
+      }
+      if (openAskEntry(__AGENT_RUNS__)) {
+        rememberAskTriageProject(library.hubProjectId, editor.document?.id ?? null);
+        useEditorStore.getState().leaveHubForAsk();
+        focusMountedComposer();
+      }
+      return;
+    }
+    if (openAskEntry(__AGENT_RUNS__)) focusMountedComposer();
+  }, []);
+
+  const desktopAccountsHost = isDesktopAccountsHost(getPlatformHost());
   const dialogActions = useMemo(
     () => ({
       toggleCommandPalette: () => setCommandPaletteOpen((open) => !open),
       toggleShortcuts: () => setShortcutsDialogOpen((open) => !open),
+      openAsk: __AGENT_RUNS__ ? openAgentRunWorkspace : undefined,
+      openPreferences: desktopAccountsHost ? undefined : () => setPreferencesDialogOpen(true),
       openNewDocument: openNewDialog,
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
@@ -2317,7 +2418,7 @@ export function MenuBar() {
       openCanvasSize: () => setCanvasDialogOpen(true),
       copyEditorHandoffPack,
     }),
-    [copyEditorHandoffPack, openExportDialog, quickExportLast, openMergeDownDialog, openNewDialog, openNewLayerDialog],
+    [copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, quickExportLast, openMergeDownDialog, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -2349,35 +2450,6 @@ export function MenuBar() {
 
     dispatchAutomationPanelCommand(focus ? 'focus' : 'show');
   }, [actions]);
-
-  /*
-   * Agent Run has its own full-height workspace, so opening it changes exactly
-   * one thing — this workspace opens — and closing it changes exactly that
-   * thing back. It must not touch experience mode, panel visibility or the
-   * dock split: Essentials stays Essentials.
-   *
-   * The *Automation panel* (recipes, jobs, handoffs) genuinely is Pro-only, so
-   * `openAutomationPanel` above keeps its mode switch. That one stays honest
-   * because its menu label says "in Pro Workspace" before you pick it, and the
-   * Workspace menu reverses it.
-   */
-  const openAgentRunWorkspace = useCallback((): void => {
-    const editor = useEditorStore.getState();
-    if (editor.hubOpen) {
-      const library = useLibraryStore.getState();
-      const askProjectId = library.hubSection === 'projects' ? library.hubProjectId : null;
-      if (askProjectId !== null) {
-        openHubProjectAskEntry(__AGENT_RUNS__, askProjectId);
-        return;
-      }
-      if (openAskEntry(__AGENT_RUNS__)) {
-        rememberAskTriageProject(library.hubProjectId, editor.document?.id ?? null);
-        useEditorStore.getState().leaveHubForAsk();
-      }
-      return;
-    }
-    openAskEntry(__AGENT_RUNS__);
-  }, []);
 
   // The menu tree is ~250 leaves and every leaf is a fresh object; the palette
   // build below walks all of them again. Both used to re-run on every render of
@@ -2601,6 +2673,7 @@ export function MenuBar() {
       commandId: 'editor.window.agent-run',
       commandAliasTitle: 'Agent Run',
       label: ASK_ENTRY_COPY.menu,
+      shortcut: SHORTCUTS.ask,
       disabled: legacyRunActive,
       disabledReason: legacyRunActive ? ASK_ENTRY_COPY.legacyBusy : undefined,
       // The Agent sheet isolates every sibling branch with `inert`, this menu's
@@ -2993,7 +3066,7 @@ export function MenuBar() {
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
           { label: '-' },
-          { label: 'Preferences…', opensDialog: true, onSelect: () => setPreferencesDialogOpen(true) },
+          { label: 'Preferences…', opensDialog: true, shortcut: SHORTCUTS.preferences, onSelect: () => setPreferencesDialogOpen(true) },
         ],
       },
       {
@@ -4077,6 +4150,63 @@ export function MenuBar() {
         .filter((menu) => menu.items.length > 0)
     : menusWithDisabledReasons), [hubOpen, menusWithDisabledReasons]);
 
+  const visibleMenusRef = useRef(visibleMenus);
+  visibleMenusRef.current = visibleMenus;
+  const effectiveActiveMenuIndex = visibleMenus.length > 0
+    ? Math.min(activeMenuIndex, visibleMenus.length - 1)
+    : 0;
+
+  const registerMenuTrigger = useCallback((label: string, node: HTMLButtonElement | null) => {
+    if (node) menuTriggerElementsRef.current.set(label, node);
+    else menuTriggerElementsRef.current.delete(label);
+    if (label === 'Window') windowMenuTriggerRef.current = node;
+  }, []);
+
+  const handleMenuOpenChange = useCallback((label: string, index: number, open: boolean) => {
+    if (open) {
+      setActiveMenuIndex(index);
+      setOpenMenuLabel(label);
+    } else {
+      setOpenMenuLabel((current) => (current === label ? null : current));
+    }
+  }, []);
+
+  const handleMenuHorizontalExit = useCallback((index: number, direction: -1 | 1) => {
+    const menus = visibleMenusRef.current;
+    const nextIndex = nextMenuBarIndex(direction === 1 ? 'ArrowRight' : 'ArrowLeft', index, menus.length);
+    if (nextIndex === null) return;
+    const nextLabel = menus[nextIndex]?.label;
+    if (!nextLabel) return;
+    setActiveMenuIndex(nextIndex);
+    setOpenMenuLabel(nextLabel);
+  }, []);
+
+  const handleMenuTriggerFocus = useCallback((index: number) => {
+    setActiveMenuIndex(index);
+  }, []);
+
+  const handleMenuTriggerKeyDown = useCallback((index: number, event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const menus = visibleMenusRef.current;
+    const nextIndex = nextMenuBarIndex(event.key, index, menus.length);
+    if (nextIndex === null) return;
+    const nextLabel = menus[nextIndex]?.label;
+    if (!nextLabel) return;
+    event.preventDefault();
+    setActiveMenuIndex(nextIndex);
+    if (openMenuLabelRef.current !== null) {
+      setOpenMenuLabel(nextLabel);
+    } else {
+      menuTriggerElementsRef.current.get(nextLabel)?.focus();
+    }
+  }, []);
+
+  const handleMenuTriggerPointerEnter = useCallback((label: string, index: number) => {
+    if (openMenuLabelRef.current === null || openMenuLabelRef.current === label) return;
+    setActiveMenuIndex(index);
+    setOpenMenuLabel(label);
+  }, []);
+
   // ~330 commands, every one a fresh object with derived automation metadata.
   // Keyed on the memoized menu tree plus the four preset lists and the
   // eligibility flags the non-menu commands read.
@@ -4134,6 +4264,18 @@ export function MenuBar() {
       enabled: hasActiveLayer,
       ...(hasActiveLayer ? {} : { disabledReason: hasDocument ? HISTOGRAM_COPY.needsLayer : menuCommandsCopy.openOrCreateDocument }),
       run: openHistogram,
+    });
+
+    paletteCommands.push({
+      id: 'human:inspector:looks',
+      title: 'Browse Looks',
+      group: 'Look Presets',
+      keywords: 'looks presets styles filter gallery preview audition',
+      humanOnly: true,
+      managesFocusOnClose: true,
+      enabled: hasActiveLayer,
+      ...(hasActiveLayer ? {} : { disabledReason: hasDocument ? 'Select a layer to browse Looks' : menuCommandsCopy.openOrCreateDocument }),
+      run: openLooks,
     });
 
     for (const toolId of Object.keys(TOOL_LABELS) as ToolId[]) {
@@ -4196,7 +4338,7 @@ export function MenuBar() {
   }, [
     applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
     canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
-    hasActiveLayer, menusWithDisabledReasons, openHistogram, setActiveTool, updateToolOptions, actions, hasDocument,
+    hasActiveLayer, menusWithDisabledReasons, openHistogram, openLooks, setActiveTool, updateToolOptions, actions, hasDocument,
   ]);
 
   const hubScopedPaletteCommands = useMemo(() => (hubOpen
@@ -4490,14 +4632,22 @@ export function MenuBar() {
         >
           {/* One measurable child, so the overflow observer sees the row's own
               width change when a mode switch adds or removes a menu. */}
-          <div className="flex min-w-max items-center">
-            {visibleMenus.map((menu) => (
+          <div aria-label="Application menus" className="flex min-w-max items-center" role="menubar">
+            {visibleMenus.map((menu, index) => (
               <MenuBarMenu
                 admit={menuAdmission.admitMenuItem}
+                index={index}
+                isActive={effectiveActiveMenuIndex === index}
+                isOpen={openMenuLabel === menu.label}
                 items={displayMenuItems(menu.items, isDesktopAccountsHost(getPlatformHost()))}
                 key={menu.label}
                 label={menu.label}
-                triggerRef={menu.label === 'Window' ? windowMenuTriggerRef : undefined}
+                onHorizontalExit={handleMenuHorizontalExit}
+                onOpenChange={handleMenuOpenChange}
+                onTriggerFocus={handleMenuTriggerFocus}
+                onTriggerKeyDown={handleMenuTriggerKeyDown}
+                onTriggerPointerEnter={handleMenuTriggerPointerEnter}
+                registerTrigger={registerMenuTrigger}
               />
             ))}
           </div>

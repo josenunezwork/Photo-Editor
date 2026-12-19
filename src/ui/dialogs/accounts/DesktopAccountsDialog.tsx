@@ -75,6 +75,8 @@ function cliShortStatus(cli: DesktopAccountCli): string {
 export interface DesktopAccountsDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /** Opens Preferences when Accounts was reached directly (Settings… / Cmd+,) rather than from inside Preferences. */
+  readonly onOpenPreferences?: () => void;
   /** The installed host (`getPlatformHost()`), passed by the opener so this chunk imports no runtime from it. */
   readonly host: PlatformHost;
   /** For tests; the app passes nothing. */
@@ -83,7 +85,7 @@ export interface DesktopAccountsDialogProps {
 }
 
 export function DesktopAccountsDialog({
-  open, onOpenChange, host: hostProp, actions: actionsProp, keyStore = providerKeyStoreForAccounts,
+  open, onOpenChange, onOpenPreferences, host: hostProp, actions: actionsProp, keyStore = providerKeyStoreForAccounts,
 }: DesktopAccountsDialogProps) {
   // Read once per mount: the host is installed before the app mounts and never changes after.
   const [host] = useState(() => hostProp);
@@ -118,8 +120,20 @@ export function DesktopAccountsDialog({
   const clis = state.clis === null ? (host.accounts === null ? null : undefined) : state.clis === 'unreadable' ? null : state.clis.clis;
   const readiness = setup === null ? null : plannerReadiness(setup.planner, clis, keyTests);
 
+  const footer = onOpenPreferences ? (
+    <div className="mr-auto flex items-center">
+      <button
+        className={`btn btn-ghost focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]`}
+        onClick={onOpenPreferences}
+        type="button"
+      >
+        {COPY.openPreferences}
+      </button>
+    </div>
+  ) : undefined;
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={COPY.title} description={COPY.description} icon={UserRoundCog} tone="ask"
+    <Dialog open={open} onOpenChange={onOpenChange} footer={footer} title={COPY.title} description={COPY.description} icon={UserRoundCog} tone="ask"
       surfaceWidthClass="w-[min(620px,calc(100vw-32px))]" initialFocusRef={bodyRef as RefObject<HTMLElement>}>
       <div ref={bodyRef} tabIndex={-1} className="grid gap-4 pt-2 text-[12px] text-secondary outline-none" data-desktop-accounts="true">
         {readiness !== null && setup !== null ? <PlannerNotice readiness={readiness} clis={clis ?? undefined} canCheck={host.accounts !== null}

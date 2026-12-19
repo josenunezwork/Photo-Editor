@@ -98,6 +98,7 @@ export function PreferencesDialog({
   // than dropping it on the page: the button that opened Accounts no longer exists while Preferences is closed.
   const accountsButtonRef = useRef<HTMLButtonElement>(null);
   const accountsFromPreferencesRef = useRef(false);
+  const [accountsFromPreferences, setAccountsFromPreferences] = useState(false);
   const [returnToAccountsButton, setReturnToAccountsButton] = useState(false);
   // What first opened Preferences, kept across the trip through Accounts so the final close still returns there.
   const preferencesOpenerRef = useRef<HTMLElement | null>(null);
@@ -115,18 +116,28 @@ export function PreferencesDialog({
   }, [open, returnToAccountsButton]);
   const openAccountsFromPreferences = () => {
     accountsFromPreferencesRef.current = true;
+    setAccountsFromPreferences(true);
     openAccounts();
   };
   const closeAccounts = () => {
     setAccountsOpen(false);
+    setAccountsFromPreferences(false);
     if (!accountsFromPreferencesRef.current) return;
     accountsFromPreferencesRef.current = false;
     setReturnToAccountsButton(true);
     onOpenChange(true);
   };
+  const openPreferencesFromAccounts = () => {
+    accountsFromPreferencesRef.current = false;
+    setAccountsFromPreferences(false);
+    setAccountsOpen(false);
+    setReturnToAccountsButton(false);
+    onOpenChange(true);
+  };
   useEffect(() => {
     if (!accountsRequest || !desktopAccounts) return;
     accountsFromPreferencesRef.current = false;
+    setAccountsFromPreferences(false);
     openAccounts();
     onAccountsRequestHandled?.(accountsRequest);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request opens Accounts; new callback identities are not one
@@ -299,7 +310,12 @@ export function PreferencesDialog({
     </Dialog>
     {accountsOpen ? (
       <Suspense fallback={null}>
-        <DesktopAccountsDialog host={host} onOpenChange={(next) => { if (!next) closeAccounts(); }} open />
+        <DesktopAccountsDialog
+          host={host}
+          onOpenChange={(next) => { if (!next) closeAccounts(); }}
+          onOpenPreferences={accountsFromPreferences ? undefined : openPreferencesFromAccounts}
+          open
+        />
       </Suspense>
     ) : null}
     </>

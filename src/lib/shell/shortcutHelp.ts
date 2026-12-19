@@ -21,6 +21,8 @@ const displayShortcut = (shortcut: string) => shortcutDisplayLabel(shortcut);
 
 const PRIMARY_SHORTCUT_KEYS = [
   'commandPalette',
+  'ask',
+  'preferences',
   'newDocument',
   'open',
   'save',
@@ -111,6 +113,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     // lives with the palette's own keys and Project Hub's with the hub's, so
     // General keeps only what has no section of its own.
     rows: [
+      { action: 'Open Ask', shortcut: SHORTCUTS.ask },
+      { action: 'Preferences', shortcut: SHORTCUTS.preferences },
       { action: 'Keyboard shortcuts', shortcut: SHORTCUTS.keyboardShortcuts },
       // Not folded into the row above: that row is pinned to
       // `SHORTCUTS.keyboardShortcuts` byte-for-byte, and '? or F1' would break
@@ -332,7 +336,15 @@ export function shortcutSectionsForContext(context: ShortcutContext): ShortcutHe
     case 'editor':
       return editorSections;
     case 'ask':
-      return [...sectionTitled('Ask'), ...editorSections];
+      // `Ask` already lists `Open Ask` at the top of its section, so drop the duplicate row from `General`.
+      return [
+        ...sectionTitled('Ask'),
+        ...editorSections.map((section) => (
+          section.title === 'General'
+            ? { ...section, rows: section.rows.filter((row) => row.shortcut !== SHORTCUTS.ask) }
+            : section
+        )),
+      ];
     case 'hub': {
       const hubSection = KEYBOARD_SHORTCUT_SECTIONS.find((candidate) => candidate.title === 'Project Hub');
       return [

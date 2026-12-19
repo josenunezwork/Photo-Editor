@@ -519,6 +519,7 @@
           },
           {
             "label": "Preferences…",
+            "shortcut": "Ctrl+,",
             "opensDialog": true
           }
         ],
@@ -2554,6 +2555,7 @@
               },
               {
                 "label": "Ask…",
+                "shortcut": "Ctrl+/",
                 "disabled": false,
                 "commandId": "editor.window.agent-run"
               },
@@ -3253,6 +3255,7 @@
           },
           {
             "label": "Preferences…",
+            "shortcut": "Ctrl+,",
             "opensDialog": true
           }
         ],
@@ -5322,6 +5325,7 @@
               },
               {
                 "label": "Ask…",
+                "shortcut": "Ctrl+/",
                 "disabled": false,
                 "commandId": "editor.window.agent-run"
               },
@@ -5996,6 +6000,7 @@
           },
           {
             "label": "Preferences…",
+            "shortcut": "Ctrl+,",
             "opensDialog": true
           }
         ],
@@ -8035,6 +8040,7 @@
               },
               {
                 "label": "Ask…",
+                "shortcut": "Ctrl+/",
                 "disabled": false,
                 "commandId": "editor.window.agent-run"
               },
@@ -8238,6 +8244,7 @@
         "items": [
           {
             "label": "Preferences…",
+            "shortcut": "Ctrl+,",
             "opensDialog": true
           }
         ],
