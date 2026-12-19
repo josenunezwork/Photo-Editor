@@ -5,7 +5,7 @@ import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootp
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { buildTier0SceneModel, createScenePartMaskHandle, pixelBoxToNormalizedBox } from '@/lib/automation/generalImage/sceneModel';
 import type { RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
-import { OVERLAY_STROKES_RUNG, PRODUCT_COVER_EDIT_COPY, createSceneModelQueryResolver, runLayerProgramFlow } from './layerProgramFlow';
+import { OVERLAY_STROKES_RUNG, PRODUCT_COVER_EDIT_COPY, PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK, createSceneModelQueryResolver, runLayerProgramFlow, type GeneralImageDevLastRun } from './layerProgramFlow';
 
 // Lettering printed over most of a product, through the Ask flow with a scripted planner on the synthetic caption scene
 // (overlayCaption.fixture.ts). The local removal is refused for covering the product; with the image service allowed
@@ -242,6 +242,11 @@ describe('large lettering over a product takes the paid regional edit when the l
     expect(run.paid).toHaveLength(1);
     expect(run.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', stage: 'comparison', admitted: false }));
     expect(run.journal.some(text => text.startsWith(PRODUCT_COVER_EDIT_COPY.leftover))).toBe(true);
+    // The trace names the refusing check and its numbers, for the run diagnostic.
+    const refused = run.trace.find(event => event.route === 'product-cover' && event.stage === 'comparison' && !event.admitted);
+    expect(refused?.coverCheck?.check).toBe('lettering-left');
+    expect(refused?.coverCheck?.numbers).toEqual(expect.objectContaining({ maxKeptShare: PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK }));
+    expect(refused!.coverCheck!.numbers.keptShare).toBeGreaterThan(PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK);
     expect(run.attempts.some(attempt => attempt.includes(OVERLAY_STROKES_RUNG))).toBe(false);
     // The paid draft is not what the run keeps.
     expect([...run.programs.at(-1)!.pre].some(layer => layer.kind === 'patch' && 'generative' in layer.source)).toBe(false);
@@ -266,6 +271,13 @@ describe('large lettering over a product takes the paid regional edit when the l
     const run = await runTextRemoval(scene, { provider: relit, area: extent });
     expect(run.paid).toHaveLength(1);
     expect(run.journal.some(text => text.startsWith(PRODUCT_COVER_EDIT_COPY.coversProduct(0).split(' 0%')[0]!))).toBe(true);
+    expect(run.trace.find(event => event.route === 'product-cover' && event.stage === 'comparison')?.coverCheck)
+      .toEqual(expect.objectContaining({ check: 'covers-product', numbers: expect.objectContaining({ maxSolidShare: 0.5 }) }));
+    // Development builds keep the run's program, layer kinds and product-cover box on the page for the offline harness.
+    const dev = (globalThis as { __giaDevLastRun?: GeneralImageDevLastRun }).__giaDevLastRun;
+    expect(dev?.layerKinds).toContain('patch');
+    expect(dev?.productCover?.layerId).toBe('remove-text');
+    expect(() => JSON.stringify(dev)).not.toThrow();
     expect([...run.programs.at(-1)!.pre].some(layer => layer.kind === 'patch' && 'generative' in layer.source)).toBe(false);
   });
   it('scuffs, dust or a label refused for covering the product keep the free strokes retry: no paid call', async () => {

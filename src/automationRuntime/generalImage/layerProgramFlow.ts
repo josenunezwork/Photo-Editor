@@ -245,7 +245,7 @@ import {
 } from '@/lib/automation/generalImage/reviewContract';
 import { buildLayerProgramOperationRaster, renderNativeLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import type { Size } from '@/lib/marketplace/types';
-import type { GeneralImageActivityEvent, GeneralImageGroundingQuestion, GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase, PaidRescueLayerReason, PaidRescueTraceEvent, RegionalRepairMaskExtent, RegionalRepairTraceEvent, RegionalRepairWitnessRead } from '@/lib/automation/generalImage/types';
+import type { GeneralImageActivityEvent, GeneralImageGroundingQuestion, GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase, PaidRescueLayerReason, PaidRescueTraceEvent, RegionalRepairCoverCheck, RegionalRepairMaskExtent, RegionalRepairTraceEvent, RegionalRepairWitnessRead } from '@/lib/automation/generalImage/types';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Flow contracts and measurements — Define stage ports and verify the source and output grids.
@@ -1263,6 +1263,35 @@ export function adoptCoincidentProtectedMarks(
   const pre = program.pre.map(adopt), post = program.reframe ? program.post : program.post.map(adopt);
   if (pre.every((layer, i) => layer === program.pre[i]) && post.every((layer, i) => layer === program.post[i])) return program;
   return Object.freeze({ ...program, pre: Object.freeze(pre), post: Object.freeze(post) });
+}
+
+/**
+ * Development builds only (`import.meta.env.DEV`; the branches are removed from production): the last layer program
+ * the planner returned in this tab, its layer kinds, and the product-cover box, on `globalThis.__giaDevLastRun`, so a
+ * live program can be copied into an offline harness. JSON only: no pixels, no keys. The flow runs on the page's main
+ * thread, so the page reads it as `globalThis.__giaDevLastRun`.
+ */
+export interface GeneralImageDevLastRun {
+  readonly programId: string;
+  readonly program: unknown;
+  readonly layerKinds: readonly string[];
+  readonly workingSize: Readonly<{ width: number; height: number }>;
+  readonly productCover: Readonly<{ layerId: string; box: Readonly<{ x: number; y: number; width: number; height: number }> }> | null;
+}
+function devKeepPlannerProgram(program: LayerProgram, workingSize: Readonly<{ width: number; height: number }>): void {
+  if (!import.meta.env.DEV) return;
+  try {
+    const record: GeneralImageDevLastRun = { programId: program.programId, program: JSON.parse(JSON.stringify(program)) as unknown,
+      layerKinds: [...program.pre, ...program.post].map(layer => layer.kind), workingSize: { width: workingSize.width, height: workingSize.height }, productCover: null };
+    (globalThis as { __giaDevLastRun?: GeneralImageDevLastRun }).__giaDevLastRun = record;
+  } catch { /* diagnostics only */ }
+}
+function devKeepProductCoverBox(layerId: string, box: Readonly<{ x: number; y: number; width: number; height: number }>): void {
+  if (!import.meta.env.DEV) return;
+  const holder = globalThis as { __giaDevLastRun?: GeneralImageDevLastRun };
+  if (holder.__giaDevLastRun) {
+    holder.__giaDevLastRun = { ...holder.__giaDevLastRun, productCover: { layerId, box: { x: box.x, y: box.y, width: box.width, height: box.height } } };
+  }
 }
 
 /** The attempt a product-cover refusal records: against the matte, never against the Source it would have run. */
@@ -2962,6 +2991,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         steerEpoch,
         attempts: Object.freeze([]),
       });
+      devKeepPlannerProgram(program, workingSource);
       onProgram?.(program);
       return null;
     }
@@ -2994,6 +3024,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       post: parsed.post,
       attempts: Object.freeze([]),
     });
+    devKeepPlannerProgram(program, workingSource);
     onProgram?.(program);
     return null;
   };
@@ -3096,6 +3127,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         for (const query of parsed.queries) retainedQueryIds.delete(query.id);
         if (!parsed.keepReframe) steeredLayerIds.add('reframe');
         program = applyLayerProgramDiff(program, parsed, steerEpoch);
+        devKeepPlannerProgram(program, workingSource);
         onProgram?.(program);
       }
     }
@@ -4254,11 +4286,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
    * Why a refused cover's paid draft (route 'product-cover') cannot stand, or null. Its comparison is against the photo
    * as it was, so these hold it on its own, in order: the product-cover guard on what it changed (a pixel moved more
    * than `PRODUCT_COVER_EDIT_CHANGE_LEVELS` on any channel, over the whole frame), measured as the guard measures a local
-   * removal's writes; the lettering it left unmoved; the removal witness on its zone. They only add refusals.
+   * removal's writes; the lettering it left unmoved; the removal witness on its zone. They only add refusals. The
+   * refusal carries its check's name and numbers for the run diagnostic (`RegionalRepairCoverCheck`).
    */
-  const productCoverPaidRefusal = (evidence: PendingPaidRepair, paid: Raster, matte: ResolvedMatte): string | null => {
+  const productCoverPaidRefusal = (evidence: PendingPaidRepair, paid: Raster, matte: ResolvedMatte)
+    : Readonly<{ reason: string; check: RegionalRepairCoverCheck }> | null => {
+    const refuse = (reason: string, check: RegionalRepairCoverCheck['check'], numbers: Record<string, number>, kinds?: readonly string[]) =>
+      Object.freeze({ reason, check: Object.freeze({ check, numbers: Object.freeze(numbers), ...(kinds ? { kinds: Object.freeze([...kinds]) } : {}) }) });
     const { width, height } = workingSource;
-    if (paid.width !== width || paid.height !== height) return PRODUCT_COVER_EDIT_COPY.offGrid;
+    if (paid.width !== width || paid.height !== height) {
+      return refuse(PRODUCT_COVER_EDIT_COPY.offGrid, 'off-grid', { width: paid.width, height: paid.height, workingWidth: width, workingHeight: height });
+    }
     const moved = (i: number) => {
       const at = i * 4;
       return Math.max(Math.abs(paid.data[at]! - workingSource.data[at]!), Math.abs(paid.data[at + 1]! - workingSource.data[at + 1]!),
@@ -4269,14 +4307,19 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const cover = measureRemovalProductCover(atlas, 'working', atlas.workingSize, [{ roi: { x: 0, y: 0, width, height }, alpha: changed,
       where: evidence.layer.where, intent: evidence.localProgram.intent.find(entry => entry.layerId === evidence.layer.id)?.say }],
     objectQueryPart(evidence.localProgram));
-    if (cover) return PRODUCT_COVER_EDIT_COPY.coversProduct(cover.solidShare);
+    if (cover) {
+      return refuse(PRODUCT_COVER_EDIT_COPY.coversProduct(cover.solidShare), 'covers-product', { solidShare: cover.solidShare,
+        maxSolidShare: LOCAL_REMOVAL_MAX_SOLID_PRODUCT_SHARE, share: cover.share, productPixels: cover.productPixels,
+        changeLevels: PRODUCT_COVER_EDIT_CHANGE_LEVELS });
+    }
     // The witness and the retained-contour read skip lettering the answer left untouched; the overlay's own strokes
     // (`measureLetteringLeft`, read on the photo) do not.
     const { roi } = evidence;
     const strokes = extractOverlayStrokes(workingSource, roi);
     const left = measureLetteringLeft(workingSource, paid, roi, evidence.core, strokes);
     if (left && left.ink && left.kept > PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK * left.ink) {
-      return `${PRODUCT_COVER_EDIT_COPY.leftover} (${left.kept} of ${left.ink} lettering pixels still visible)`;
+      return refuse(`${PRODUCT_COVER_EDIT_COPY.leftover} (${left.kept} of ${left.ink} lettering pixels still visible)`, 'lettering-left',
+        { kept: left.kept, ink: left.ink, keptShare: left.kept / left.ink, maxKeptShare: PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK });
     }
     // Product detail beside the lettering. Main's detail-retention veto weighs structure a local draft recovered, and
     // from the guard entry the local draft is the photo itself, so it can never fire; this holds the photo's own strong edges outside the
@@ -4336,11 +4379,19 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         }
       }
       if (edges >= PRODUCT_COVER_EDIT_DETAIL_MIN_EDGES && gone > PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION * sum) {
-        return `${PRODUCT_COVER_EDIT_COPY.detail} (${Math.round(100 * gone / sum)}% of the edges in one area)`;
+        return refuse(`${PRODUCT_COVER_EDIT_COPY.detail} (${Math.round(100 * gone / sum)}% of the edges in one area)`, 'detail-lost', {
+          lostShare: gone / sum, maxLostShare: PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION, strongEdges: edges,
+          minStrongEdges: PRODUCT_COVER_EDIT_DETAIL_MIN_EDGES, pooled: strong[at]! < PRODUCT_COVER_EDIT_DETAIL_MIN_EDGES ? 1 : 0,
+          tileColumn: at % columns, tileRow: Math.floor(at / columns), tilePx: tile, edgeLevel: PRODUCT_COVER_EDIT_DETAIL_EDGE,
+          strokesFound: strokes.status === 'found' ? 1 : 0 });
       }
     }
-    const witness = shouldEscalateRemoval(measureWitness({ before: workingSource, draft: paid, matte, core: evidence.core }));
-    return witness.escalate ? `${PRODUCT_COVER_EDIT_COPY.witness} (${witness.reason})` : null;
+    const defects = measureWitness({ before: workingSource, draft: paid, matte, core: evidence.core });
+    const witness = shouldEscalateRemoval(defects);
+    if (!witness.escalate) return null;
+    const numbers: Record<string, number> = {};
+    for (const [key, value] of Object.entries(defects.scores)) if (typeof value === 'number' && Number.isFinite(value)) numbers[key] = value;
+    return refuse(`${PRODUCT_COVER_EDIT_COPY.witness} (${witness.reason})`, 'witness', numbers, defects.kinds);
   };
   let productCoverConsentNoted = false;
   /**
@@ -4417,6 +4468,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const roi = productCoverEditRect(layer.where, shadowAtlas(active, atlas), shadowResolve(active, resolveMatte),
       secondDraftLayer === layerId ? 2 : 1);
     if (!roi) return trace('matte', 'The lettering area could not be resolved.');
+    devKeepProductCoverBox(layerId, roi);
     // The service is bound to the original task photo: an earlier layer writing inside the box (main's "depends on an
     // earlier pixel edit", read there from the retained patch) needs its own input.
     const sectionLayers = section === 'pre' ? active.pre : [...active.pre, ...active.post];
@@ -5923,8 +5975,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const showdownRead = (draft: Raster) => witnessMemo.peek({ before: evidence.before, draft, matte: comparedMatte, core: evidence.core });
           const escapedScope = evidence.surgicalScope && !boundedRepairDelta(evidence.localExecution.raster,
             execution.raster, surgicalScopeAt(evidence.surgicalScope, evidence.localExecution.raster));
-          const coverCheck = evidence.regionalRoute === 'product-cover' && !measured.fastFailed && !escapedScope && !vetoed
+          const coverRefusal = evidence.regionalRoute === 'product-cover' && !measured.fastFailed && !escapedScope && !vetoed
             ? productCoverPaidRefusal(evidence, paidAlone, comparedMatte) : null;
+          const coverCheck = coverRefusal?.reason ?? null;
           const comparison = measured.fastFailed || escapedScope || vetoed || coverCheck
             ? { winner: 'local' as const, rankCalls: 0,
               reason: measured.fastFailed ? 'measured checks failed' : escapedScope ? 'escaped surgical scope'
@@ -5942,6 +5995,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               admitted: comparison.winner === 'paid', gate: null, stage: 'comparison' as const,
               ...(localWitness ? { witness: describeWitness(localWitness) } : {}),
               witnessRead: pass1Read ? 'pass-1' as const : 'comparison' as const,
+              ...(coverRefusal ? { coverCheck: coverRefusal.check } : {}),
               ...(() => {
                 const local = readLocal(), paid = local ? readPaid() : null;
                 return local ? { reads: Object.freeze([witnessReadNumbers('local', local, local.defects),

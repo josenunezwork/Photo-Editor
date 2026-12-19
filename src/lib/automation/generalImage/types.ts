@@ -851,6 +851,25 @@ export interface RegionalRepairTraceEvent {
   readonly witnessRead?: 'pass-1' | 'comparison';
   /** The witness reads behind this decision, numbers only: 'local' at 'pass-1', 'local' and 'paid' at 'comparison'. */
   readonly reads?: readonly RegionalRepairWitnessRead[];
+  /**
+   * At 'comparison' on route 'product-cover', when the device check refused the paid draft (dropped branch
+   * 'device-check'): which check refused it, with its measured numbers and limits. Absent on every other entry.
+   */
+  readonly coverCheck?: RegionalRepairCoverCheck;
+}
+
+/** The product-cover device check that refused a paid draft (layerProgramFlow `productCoverPaidRefusal`), numbers only. */
+export interface RegionalRepairCoverCheck {
+  /**
+   * 'off-grid': the answer is not the working size; 'covers-product': it changed too much of the product as one solid
+   * area; 'lettering-left': too much of the lettering is still visible; 'detail-lost': one tile lost too many of the
+   * photo's strong edges outside the lettering; 'witness': the removal witness flagged the answer on its zone.
+   */
+  readonly check: 'off-grid' | 'covers-product' | 'lettering-left' | 'detail-lost' | 'witness';
+  /** Measured values and the limits they were held to (for example `solidShare` and `maxSolidShare`). */
+  readonly numbers: Readonly<Record<string, number>>;
+  /** At 'witness': the defect kinds it named. */
+  readonly kinds?: readonly string[];
 }
 
 /** A mask's extent on the 0..10000 working grid and its pixel count (alpha >= 128); box null when empty. */
