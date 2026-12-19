@@ -535,9 +535,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   useEffect(() => {
     if (!pendingAutoNewScope.current || !coverage || !runTarget) return;
     pendingAutoNewScope.current = false;
-    if (newPhotoIdsFor(runTarget.version.methodId)?.length) setRunScope('new');
+    if (runNewPhotoIds?.length) setRunScope('new');
     else if (runWaitingIds.length > 0) setRunScope('waiting');
-  }, [coverage, newPhotoIdsFor, runTarget, runWaitingIds]);
+  }, [coverage, runNewPhotoIds, runTarget, runWaitingIds]);
   const runMatchingGroup = useMemo(() => {
     if (fixedScope || !runTarget || runTarget.sizeChoice || projectSizeSplit.groups.length < 2) return undefined;
     return matchingProjectMethodSizeGroup(
@@ -1614,13 +1614,21 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                   {latest.stale ? !fixedScope && <button aria-describedby={titleId} className={TINTED} onClick={() => void retryStale(method, latest)} type="button">{COPY.retryStaleLook}</button> : fixedScope ? (
                     !newPhotoLimit && fixedScope.length > 0 ? <button aria-describedby={titleId} className={applyIsPrimary ? PRIMARY : TINTED} onClick={() => { pendingAutoNewScope.current = false; setRunScope('selection'); setRunTarget(latest); setView('run'); }} type="button">{COPY.applySelected}</button> : null
                   ) : newPhotoLimit ? (
-                    uncoveredInNotice?.length ? <button aria-describedby={titleId} className={PRIMARY} onClick={() => {
+                    coverage === null ? (
+                      <span className="text-[12px] text-secondary" data-project-method-coverage-loading="true" role="status">
+                        {COPY.checkingLookCoverage}
+                      </span>
+                    ) : uncoveredInNotice?.length ? <button aria-describedby={titleId} className={PRIMARY} onClick={() => {
                       pendingAutoNewScope.current = false;
                       setRunTarget({ ...latest, newPhotoIds: uncoveredInNotice });
                       setView('run');
                     }} type="button">
                       {uncoveredInNotice.length === newPhotoIds?.length ? COPY.applyNew(uncoveredInNotice.length) : COPY.applyWaiting(uncoveredInNotice.length)}
-                    </button> : null
+                    </button> : (
+                      <span className="text-[12px] text-secondary" data-project-method-already-covered="true">
+                        {COPY.alreadyCoversNewPhotos}
+                      </span>
+                    )
                   ) : <>
                     {newPhotoIds?.length ? <button aria-describedby={titleId} className={applyIsPrimary ? PRIMARY : TINTED} onClick={() => openRun(method.methodId, latest, 'new')} type="button">
                       {COPY.applyNew(newPhotoIds.length)}

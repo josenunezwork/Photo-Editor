@@ -627,6 +627,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   applySelected: 'Apply to Selection',
   applyNew: (count: number) => `Apply to ${countNoun(count, 'New Photo')}`,
   applyWaiting: (count: number) => `Apply to ${countNoun(count, 'Photo')}`,
+  checkingLookCoverage: 'Checking which photos need this look…',
+  alreadyCoversNewPhotos: 'Already covers these photos',
   newScopeUnavailable: 'These photos or their saved look are no longer available.',
   rerun: 'Run…',
   chooseSamplesToRename: 'Choose 3–5 sample photos to confirm the new name.',
