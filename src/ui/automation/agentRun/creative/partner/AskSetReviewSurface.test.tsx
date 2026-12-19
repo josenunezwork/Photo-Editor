@@ -803,4 +803,99 @@ describe('Close Review and Escape guard for live image engine work', () => {
     fireEvent.click(within(confirmDialog).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    {
+      label: 'pending engineQuestion while engineRunning is false',
+      tiles: [makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'needs-engine', afterUrl: null, engineQuestion: { text: 'Which shade?', intentRevision: 1 } })],
+      expectedBody: ASK_SET_REVIEW_COPY.closeGuardBody({ sending: true, unkeptCount: 0, keptCount: 0 }),
+    },
+    {
+      label: 'pending engineWholePhotoQuestion while engineRunning is false',
+      tiles: [makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'needs-engine', afterUrl: null, engineWholePhotoQuestion: { taskId: 'task-1', intentRevision: 2 } })],
+      expectedBody: ASK_SET_REVIEW_COPY.closeGuardBody({ sending: true, unkeptCount: 0, keptCount: 0 }),
+    },
+    {
+      label: 'sending with 2 unkept engine drafts and 1 already-kept photo',
+      engineRunning: true,
+      tiles: [
+        makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'ready', engineDraft: true }),
+        makeTile({ id: 't-2', ordinal: 2, name: 'shoe-02.jpg', status: 'ready', engineDraft: true }),
+        makeTile({ id: 't-3', ordinal: 3, name: 'shoe-03.jpg', status: 'kept', engineDraft: true }),
+      ],
+      expectedBody: ASK_SET_REVIEW_COPY.closeGuardBody({ sending: true, unkeptCount: 2, keptCount: 1 }),
+    },
+    {
+      label: 'idle with 1 unkept engine draft and 2 already-kept photos',
+      tiles: [
+        makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'ready', engineDraft: true }),
+        makeTile({ id: 't-2', ordinal: 2, name: 'shoe-02.jpg', status: 'kept', engineDraft: true }),
+        makeTile({ id: 't-3', ordinal: 3, name: 'shoe-03.jpg', status: 'kept', engineDraft: true }),
+      ],
+      expectedBody: ASK_SET_REVIEW_COPY.closeGuardBody({ sending: false, unkeptCount: 1, keptCount: 2 }),
+    },
+  ])('guards Close Review and reports accurate counts for $label, focusing Keep Open by default', async ({ engineRunning = false, tiles, expectedBody }) => {
+    const props = surfaceProps(makeView({ engineRunning, tiles }));
+    render(<AskSetReviewSurface {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
+    expect(props.onClose).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: ASK_SET_REVIEW_COPY.closeGuardTitle });
+    expect(within(dialog).getByText(expectedBody)).toBeTruthy();
+    const keepOpen = within(dialog).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeGuardCancel });
+    await waitFor(() => expect(document.activeElement).toBe(keepOpen));
+  });
+
+  it('closes immediately without a guard once every engine draft has already been kept', () => {
+    const props = surfaceProps(makeView({
+      engineRunning: false,
+      engineStarted: true,
+      tiles: [
+        makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'kept', engineDraft: true }),
+        makeTile({ id: 't-2', ordinal: 2, name: 'shoe-02.jpg', status: 'undone', engineDraft: true }),
+      ],
+    }));
+    render(<AskSetReviewSurface {...props} />);
+    const surface = document.querySelector('[data-ask-set-review]') as HTMLElement;
+    fireEvent.keyDown(surface, { key: 'Escape' });
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('blocks Close Review and Escape while Keep All is in progress, and dismisses an open Close Drafts guard if the review hides', () => {
+    const props = surfaceProps(makeView({
+      keepingAll: true,
+      keepProgress: { done: 1, total: 3 },
+      tiles: [makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'ready', engineDraft: true })],
+    }));
+    const rendered = render(<AskSetReviewSurface {...props} />);
+    const surface = document.querySelector('[data-ask-set-review]') as HTMLElement;
+    const closeButton = screen.getByRole<HTMLButtonElement>('button', { name: ASK_SET_REVIEW_COPY.closeSurface });
+    expect(closeButton.disabled).toBe(true);
+    fireEvent.keyDown(surface, { key: 'Escape' });
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // Once Keep All finishes, Close Review opens the guard; moving the set onto the grid closes the guard cleanly.
+    rendered.rerender(<AskSetReviewSurface {...props} view={makeView({
+      keepingAll: false,
+      tiles: [makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'ready', engineDraft: true })],
+    })} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
+    expect(screen.getByRole('dialog', { name: ASK_SET_REVIEW_COPY.closeGuardTitle })).toBeTruthy();
+
+    rendered.rerender(<AskSetReviewSurface {...props} view={makeView({
+      open: true,
+      onGrid: true,
+      tiles: [makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'ready', engineDraft: true })],
+    })} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // Returning from the grid must not reopen the stale Close Drafts guard.
+    rendered.rerender(<AskSetReviewSurface {...props} view={makeView({
+      open: true,
+      onGrid: false,
+      tiles: [makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'ready', engineDraft: true })],
+    })} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });
