@@ -247,6 +247,7 @@ it('round 15: changeScope while a follow-up renders is refused; the follow-up fi
 const ASK_SET_SOURCE_FILES = [
   'useAskSetController.ts', 'useAskSetScope.ts', 'useDeferredAskSet.tsx', 'scope/askScopeFacts.ts', 'scope/askSetScope.ts',
   'askSetTypes.ts', 'askSetTilePure.ts',
+  'useAskSetSession.ts',
   '../../../../hooks/useRealUnmount.ts',
 ];
 

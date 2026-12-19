@@ -25,6 +25,7 @@ const ASK_SET_FOLDER = 'src/ui/automation/agentRun/creative/partner';
 const ASK_SET_SOURCE_FILES = [
   'useAskSetController.ts', 'useAskSetScope.ts', 'useDeferredAskSet.tsx', 'scope/askScopeFacts.ts', 'scope/askSetScope.ts',
   'askSetTypes.ts', 'askSetTilePure.ts',
+  'useAskSetSession.ts',
   '../../../../hooks/useRealUnmount.ts',
 ];
 
