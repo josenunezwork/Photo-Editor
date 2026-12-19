@@ -148,15 +148,13 @@ export interface RealWorkerSetupOptions {
   readonly sourceScale?: number;
   /** Photo 0 is a linked file with these bytes at run time (the witness records the setup's own bytes). */
   readonly linkedFileBytes?: Uint8Array;
-  /** The job's id (default `method-job`). The worker pool keeps per-tab retry memory by job id. */
-  readonly jobId?: string;
-  /** Photos neither path can read: no snapshot pixels, and the host's `readSource` port throws. */
+  /** Photos neither path can read: no snapshot pixels, and the serial `readSource` port throws. */
   readonly unreadable?: readonly number[];
 }
 
 /**
  * `methodJobTestSetup` with every photo shaped as the worker reads it: a snapshot photo's source carries the revision,
- * decoder and byte digest `readProjectMethodPixels` builds, so the host's `readSource` port and the worker's own read
+ * decoder and byte digest `readProjectMethodPixels` builds, so the serial `readSource` port and the worker's own read
  * give the same witness. Fills `snapshots` with each photo's pixels under its tile id `head-<ordinal>`.
  */
 export async function realWorkerJobSetup(snapshots: ProjectMethodSnapshotPixels, options: RealWorkerSetupOptions = {}) {
@@ -186,7 +184,7 @@ export async function realWorkerJobSetup(snapshots: ProjectMethodSnapshotPixels,
       originalByteDigest: await sha256Bytes(fileBytes), originalByteLength: fileBytes.byteLength };
     witnessSources = [witnessed, ...sources.slice(1)];
     const changed = options.linkedFileBytes;
-    // What the page's own decode of the changed file gives the in-thread driver: other pixels under the same revision.
+    // What the page's own decode of the changed file gives the serial path: other pixels under the same revision.
     readSources[0] = { ...witnessed, rgba: new Uint8Array(changed), originalByteDigest: await sha256Bytes(changed) };
     const file = new File([new Uint8Array(changed)], 'photo.png', { type: 'image/png', lastModified: 1234 });
     project.documents[0]!.source = { kind: 'handle', handle: { kind: 'file', name: 'photo.png', getFile: async () => file } as unknown as FileSystemFileHandle };
@@ -194,12 +192,11 @@ export async function realWorkerJobSetup(snapshots: ProjectMethodSnapshotPixels,
   const unreadable = new Set((options.unreadable ?? []).map(ordinal => sources[ordinal]!.identity));
   for (const ordinal of options.unreadable ?? []) snapshots.delete(`head-${ordinal}`);
   const witnesses = await Promise.all(witnessSources.map(source => methodSampleWitness(source.identity, source)));
-  const submission = await createProjectMethodSubmission({ id: options.jobId ?? 'method-job', dedupeKey: 'run-1', project, version, proof,
+  const submission = await createProjectMethodSubmission({ id: 'method-job', dedupeKey: 'run-1', project, version, proof,
     ...(options.reviewDrafts ? { reviewDrafts: true } : {}),
     targets: witnesses.map((witness, index) => ({ documentRefId: sources[index]!.identity, source: witness! })) });
-  const indexedDb = new IDBFactory();
-  const databaseName = `method-${crypto.randomUUID()}`;
-  const database = new AutomationJobsDatabase({ indexedDb, databaseName, now: options.now, readProject: async () => project });
+  const database = new AutomationJobsDatabase({ indexedDb: new IDBFactory(), databaseName: `method-${crypto.randomUUID()}`,
+    now: options.now, readProject: async () => project });
   await database.submit(submission);
   const readSource = vi.fn(async (_project: LibraryProject, id: string) => {
     const source = readSources.find(row => row.identity === id);
@@ -237,18 +234,7 @@ export async function realWorkerJobSetup(snapshots: ProjectMethodSnapshotPixels,
       return true;
     }),
   };
-  /** Every row of `storeName` exactly as IndexedDB holds it, before any decoder reads it. */
-  const readRawRows = (storeName: string) => new Promise<unknown[]>((resolve, reject) => {
-    const open = indexedDb.open(databaseName);
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const db = open.result;
-      const request = db.transaction(storeName, 'readonly').objectStore(storeName).getAll();
-      request.onerror = () => { db.close(); reject(request.error); };
-      request.onsuccess = () => { db.close(); resolve(request.result as unknown[]); };
-    };
-  });
-  return { database, coordinator, sources, project, version, proof, submission, publication, commands: () => commands, readRawRows };
+  return { database, coordinator, sources, project, version, proof, submission, publication, commands: () => commands };
 }
 
 export type RealWorkerSetup = Awaited<ReturnType<typeof realWorkerJobSetup>>;

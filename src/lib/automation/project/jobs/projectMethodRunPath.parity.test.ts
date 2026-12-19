@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
-import { AUTOMATION_METHOD_CANDIDATES_STORE } from './database';
-import { projectMethodWorkerRetryOrdinal } from './projectMethodBatchPool';
 import { runProjectMethodJob, type ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import { keepProjectMethodResults } from './projectMethodKeep';
 import { undoProjectMethodResults } from './projectMethodUndoAll';
@@ -49,7 +47,7 @@ afterEach(() => {
   shared.snapshots.clear(); shared.snapshotReads = 0; shared.held.clear(); shared.throws.clear(); shared.markError.clear(); shared.onRun.clear();
 });
 
-type Driver = 'in-thread' | 'worker';
+type Driver = 'serial' | 'worker';
 
 interface Scenario {
   readonly name: string;
@@ -76,8 +74,8 @@ const json = (value: unknown) => JSON.stringify(value, (_key, item: unknown) =>
 
 /** Every typed array in a decoded candidate becomes the sha256 of its bytes, so planes compare by content. */
 async function hashPlanes(value: unknown): Promise<unknown> {
-  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
-    const view = value instanceof ArrayBuffer ? new Uint8Array(value) : value as Uint8Array;
+  if (ArrayBuffer.isView(value)) {
+    const view = value as Uint8Array;
     return `sha256:${await sha256Bytes(new Uint8Array(view.buffer, view.byteOffset, view.byteLength))}`;
   }
   if (Array.isArray(value)) return Promise.all(value.map(hashPlanes));
@@ -89,18 +87,15 @@ async function hashPlanes(value: unknown): Promise<unknown> {
 }
 
 /**
- * One run of `scenario` through `driver` (in-thread: no `Worker`, so the executor makes the photos on this thread; worker: the real
+ * One run of `scenario` through `driver` (serial: no `Worker`, so the executor takes its serial loop; worker: the real
  * worker module), observed as a flat map of named values: the run's error; every job field (the batch summary field by
- * field, events as type and message); every item field and its stored candidate, decoded and as IndexedDB holds it,
- * hashed plane by plane; the shadow notes and scene log; the calls seen at the ports (progress, in-flight tiles, pixel reads, workers, each job write by
+ * field, events as type and message); every item field and its stored candidate, hashed plane by plane; the shadow
+ * notes and scene log; the calls seen at the ports (progress, in-flight tiles, pixel reads, workers, each job write by
  * name); and with `keep`, Keep of every ready photo then Undo of all.
  */
 async function observe(scenario: Scenario, driver: Driver): Promise<Map<string, string>> {
   shared.snapshots.clear(); shared.snapshotReads = 0; shared.held.clear(); shared.throws.clear(); shared.markError.clear();
-  // Its own job id per scenario, the same for both drivers: the pool's per-tab retry memory is kept by job id, so a
-  // shared id would let an earlier scenario's retries hide this one's notes.
-  const jobId = `job-${SCENARIOS.findIndex(row => row.name === scenario.name)}`;
-  const s = await realWorkerJobSetup(shared.snapshots, { now: () => 5_000, ...scenario.setup, jobId });
+  const s = await realWorkerJobSetup(shared.snapshots, { now: () => 5_000, ...scenario.setup });
   for (const [list, ordinals] of [[shared.held, scenario.held], [shared.throws, scenario.throws], [shared.markError, scenario.markError]] as const) {
     for (const ordinal of ordinals ?? []) list.add(s.sources[ordinal]!.identity);
   }
@@ -112,7 +107,7 @@ async function observe(scenario: Scenario, driver: Driver): Promise<Map<string, 
   scenario.before?.(s);
   const startDocuments = s.project.documents.map(ref => json(ref));
   const trace = driver === 'worker' ? realProjectMethodWorkers() : null;
-  if (driver === 'in-thread') expect(typeof Worker).toBe('undefined');
+  if (driver === 'serial') expect(typeof Worker).toBe('undefined');
 
   const calls = new Map<string, number>();
   const order: string[] = [];
@@ -127,7 +122,7 @@ async function observe(scenario: Scenario, driver: Driver): Promise<Map<string, 
       const control = scenario.control;
       if (control && (name === 'stageMethodCandidate' || name === 'stageNextMethodItem')) {
         const ordinal = (args[2] as { ordinal: number }).ordinal;
-        if (ordinal === control.after) await s.database.requestControl(jobId, control.action, 'person');
+        if (ordinal === control.after) await s.database.requestControl('method-job', control.action, 'person');
       }
       return result;
     }) as never);
@@ -141,7 +136,7 @@ async function observe(scenario: Scenario, driver: Driver): Promise<Map<string, 
     recordReleasedScene: (_run, entry) => { scenes.push(entry.ordinal); order.push(`scene:${entry.ordinal}`); },
   } : {};
   let progress = 0;
-  const claimed = await s.database.claim(jobId, 'tab', 100_000);
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
   if (claimed.status !== 'claimed') throw new Error('Missing method job');
   let runError: string | null = null;
   try {
@@ -156,31 +151,20 @@ async function observe(scenario: Scenario, driver: Driver): Promise<Map<string, 
 
   const out = new Map<string, string>();
   out.set('run.error', json(runError));
-  const { job } = await s.database.load(jobId);
+  const { job } = await s.database.load('method-job');
   for (const [key, value] of Object.entries(job ?? {})) {
     if (key === 'batchSummary' && value) for (const [field, item] of Object.entries(value)) out.set(`job.batchSummary.${field}`, json(item));
     // A report's creation time is the wall clock, not the job's clock.
     else if (key === 'artifacts') out.set('job.artifacts', json((value as { createdAt?: number }[]).map(({ createdAt: _at, ...rest }) => rest)));
     else out.set(`job.${key}`, json(value));
   }
-  const { events } = await s.database.listEvents(jobId);
-  // Retry notes apart and sorted: in the pool, photos fail and restart together, so which note is written first is
-  // the workers' timing, not the driver's. Every other event stays in its order.
-  const retryNote = (event: (typeof events)[number]) =>
-    event.payload.type === 'info' && projectMethodWorkerRetryOrdinal(event.payload.message) !== null;
-  out.set('job.events', json(events.filter(event => !retryNote(event))
-    .map(event => [event.payload.type, 'message' in event.payload ? event.payload.message : null])));
-  out.set('job.retryNotes', json(events.filter(retryNote)
-    .map(event => projectMethodWorkerRetryOrdinal('message' in event.payload ? event.payload.message : '')).sort()));
-  const { items } = await s.database.listItems(jobId);
+  const { events } = await s.database.listEvents('method-job');
+  out.set('job.events', json(events.map(event => [event.payload.type, 'message' in event.payload ? event.payload.message : null])));
+  const { items } = await s.database.listItems('method-job');
   for (const item of items) {
     for (const [field, value] of Object.entries(item)) out.set(`item.${item.ordinal}.${field}`, json(value));
-    const record = await s.database.readMethodCandidate(jobId, item.ordinal);
+    const record = await s.database.readMethodCandidate('method-job', item.ordinal);
     out.set(`candidate.${item.ordinal}`, record ? json(await hashPlanes(record)) : 'none');
-  }
-  // The compressed rows exactly as IndexedDB holds them: what Keep reads back, byte for byte.
-  for (const row of await s.readRawRows(AUTOMATION_METHOD_CANDIDATES_STORE)) {
-    out.set(`stored.${(row as { id: string }).id}`, json(await hashPlanes(row)));
   }
   out.set('shadow.notes', json(notes.map(note => [note.ordinal, note.holdReason, note.wouldApply])));
   out.set('shadow.scenes', json(scenes));
@@ -195,9 +179,9 @@ async function observe(scenario: Scenario, driver: Driver): Promise<Map<string, 
   if (scenario.keep) {
     const ready = items.filter(item => item.status === 'succeeded').map(item => item.ordinal);
     const keepPorts = { database: s.database, ...s.publication };
-    out.set('keep.outcomes', json(await keepProjectMethodResults(jobId, ready, keepPorts, undefined, 'ready-only')));
+    out.set('keep.outcomes', json(await keepProjectMethodResults('method-job', ready, keepPorts, undefined, 'ready-only')));
     out.set('keep.commands', json(s.commands()));
-    await undoProjectMethodResults(jobId, ready, keepPorts);
+    await undoProjectMethodResults('method-job', ready, keepPorts);
     out.set('keep.undoneToStart', json(json(s.project.documents.map(ref => json(ref))) === json(startDocuments)));
   }
   vi.unstubAllGlobals();
@@ -205,10 +189,10 @@ async function observe(scenario: Scenario, driver: Driver): Promise<Map<string, 
   return out;
 }
 
-function differences(inThread: Map<string, string>, worker: Map<string, string>): Map<string, [string, string]> {
+function differences(serial: Map<string, string>, worker: Map<string, string>): Map<string, [string, string]> {
   const out = new Map<string, [string, string]>();
-  for (const key of [...new Set([...inThread.keys(), ...worker.keys()])].sort().filter(name => !name.startsWith('seq.'))) {
-    const a = inThread.get(key) ?? 'absent', b = worker.get(key) ?? 'absent';
+  for (const key of [...new Set([...serial.keys(), ...worker.keys()])].sort().filter(name => !name.startsWith('seq.'))) {
+    const a = serial.get(key) ?? 'absent', b = worker.get(key) ?? 'absent';
     if (a !== b) out.set(key, [a, b]);
   }
   return out;
@@ -235,8 +219,8 @@ type ScenarioName = (typeof SCENARIOS)[number]['name'];
 
 /**
  * Every observable allowed to differ between the two paths today, each naming its row of the run-path divergence
- * inventory and its verdict: intended (a deliberate property of one driver), latent (a defect on the in-thread driver,
- * which no browser takes) or live (a defect on the worker path, which every browser takes). Keys are observable names;
+ * inventory and its verdict: intended (a deliberate property of one path), latent (a defect on the serial path, which
+ * no browser takes) or live (a defect on the worker path, which every browser takes). Keys are observable names;
  * `*` matches any run of characters. A difference no entry covers fails, and so does an entry none of whose keys
  * differs in one of its scenarios: this list shrinks only on purpose, when a path changes.
  */
@@ -254,30 +238,90 @@ interface DriverDifference {
   readonly pins?: Readonly<Record<string, string | RegExp>>;
 }
 
+const SKIPPING: readonly ScenarioName[] = ['held photos with notes', 'photo replaced before it is made', 'unreadable source',
+  'changed linked file', 'prepare throws once', 'prepare throws on three photos in a row', 'a photo raises a mark error'];
+
 const DRIVER_DIFFERENCES: readonly DriverDifference[] = [
-  // Pixels: the in-thread driver reads them through the host's `readSource` port (then applies the worker's file digest
-  // and pixel bound to what it read); a worker reads them itself. Kept until the in-thread driver uses the worker's
-  // own readers, together with the subject and cached-matte ports of rows 20-22.
-  { row: 13, verdict: 'intended', scenarios: 'every', keys: ['calls.readSource', 'calls.workerSnapshotReads'] },
+  // Serial claims each photo (`beginItem`) before making it; the worker path never claims. The claim is one more job
+  // write per photo, so the job's write clock ends further on.
+  { row: 3, verdict: 'intended', scenarios: 'every', keys: ['calls.db.beginItem', 'job.updatedAt'] },
+  // Serial stores into the claimed item; the worker path stores into the next pending one (same transaction otherwise).
+  { row: 30, verdict: 'intended', scenarios: 'every', keys: ['calls.db.stageMethodCandidate', 'calls.db.stageNextMethodItem'] },
+  { row: 30, verdict: 'intended', scenarios: [...SKIPPING, 'photo replaced while it is made'],
+    keys: ['calls.db.skipItem', 'calls.db.skipNextMethodItem'] },
+  // The worker path notices a waiting pause or cancel when its next write is refused (a refused stage, then a refused
+  // skip), the serial path at the top of the next photo. The stored outcome is the same.
+  { row: 7, verdict: 'intended', scenarios: ['pause requested mid-run', 'cancel requested mid-run'], keys: ['calls.db.skipNextMethodItem'] },
+  // Serial reads pixels through the host's `readSource` port, without the file digest or pixel bound; the worker
+  // reads them itself. (The worker never reads a photo it already knows is stale or a file whose digest changed.)
+  { row: 13, verdict: 'latent', scenarios: 'every', keys: ['calls.readSource', 'calls.workerSnapshotReads'] },
+  // Serial never reports progress, so the screen hears nothing until the run ends.
+  { row: 39, verdict: 'latent', scenarios: 'every', keys: ['calls.onProgress'] },
+  // The worker path publishes the photos being made; the serial path's tiles fall back to the stored progress.
+  { row: 40, verdict: 'intended', scenarios: 'every', keys: ['calls.inFlightPublished'] },
   // The driver itself: the worker path ran in workers.
   { row: 43, verdict: 'intended', scenarios: 'every', keys: ['calls.workers'] },
+  // A photo replaced while its result was being made: the worker path checks it again at commit and skips it as
+  // stale; serial stages the result made from the old photo.
+  { row: 11, verdict: 'latent', scenarios: ['photo replaced while it is made'],
+    keys: ['item.2.*', 'candidate.2', 'job.batchSummary.*', 'job.artifacts'],
+    pins: {
+      'item.2.methodFailureSourceHead': '{"headTileDocumentId":"head-2","revisionAtAdd":1,"versionCount":0}',
+      'item.2.methodResult': 'absent', 'item.2.needsCheck': 'true', 'item.2.status': '"skipped"',
+      'item.2.skipReason': '"The source photo changed. Run the method again on this photo."', 'candidate.2': 'none',
+      'job.batchSummary.candidateStorageBytes': /^[1-9]\d*$/u, 'job.batchSummary.needsCheck': '1', 'job.batchSummary.processed': '4',
+      'job.batchSummary.skipped': '1',
+      'job.artifacts': '[{"kind":"report","id":"report:method-job","name":"Project Method Results","summary":"Done: 4 results prepared, 1 needs a check","metrics":{"processed":4,"skipped":1,"exported":0}}]',
+    } },
+  // A changed linked file: serial decodes it, the witness differs and the photo gets a hold note; the worker stops
+  // at the file digest, before the prepare step, so it reports no context and gets no note.
+  { row: 15, verdict: 'live', scenarios: ['changed linked file'], keys: ['shadow.notes'] },
+  // The photo's own code throws: serial skips it as "could not be read" with no receipt; the worker path tries it on
+  // a second worker, then holds it as "needs a check" with `internal-method-error`.
+  { row: 16, verdict: 'latent', scenarios: ['prepare throws once'], keys: ['item.2.methodFailureJson', 'item.2.skipReason'] },
+  // ... and on three such photos in a row the worker path fails the run with the cause, leaving the rest pending
+  // (the coordinator then records the failure); serial skips every one and the run succeeds.
+  { row: 16, verdict: 'latent', scenarios: ['prepare throws on three photos in a row'],
+    keys: ['run.error', 'job.status', 'job.steps', 'job.attempts', 'job.lease', 'job.outcome', 'job.artifacts', 'job.batchSummary.*',
+      'item.1.*', 'item.2.*', 'item.3.*', 'item.4.*', 'candidate.4', 'calls.db.transition'],
+    pins: {
+      'run.error': '"The method broke on this photo."', 'job.status': '"running"', 'job.outcome': 'null', 'job.artifacts': '[]',
+      'job.lease': '{"ownerId":"tab","fencingEpoch":1,"expiresAt":105000}', 'candidate.4': 'none', 'calls.db.transition': '0',
+      'job.steps': '[{"status":"running","id":"run-batch","label":"Prepare Method Results","sideEffect":"none","startedAt":5000,"endedAt":null,"error":null},{"status":"pending","id":"record-report","label":"Record Results","sideEffect":"none","startedAt":null,"endedAt":null,"error":null}]',
+      'job.attempts': '[{"status":"running","number":1,"ownerId":"tab","fencingEpoch":1,"startedAt":5000,"endedAt":null,"error":null}]',
+      'item.1.methodFailureJson': '"{\\"failures\\":[\\"internal-method-error\\"]}"', 'item.2.methodFailureJson': '"{\\"failures\\":[\\"internal-method-error\\"]}"',
+      'item.1.skipReason': '"This photo needs a check before it can continue."', 'item.2.skipReason': '"This photo needs a check before it can continue."',
+      'item.3.endedAt': 'null', 'item.3.methodFailureSourceHead': 'absent', 'item.3.needsCheck': 'absent', 'item.3.skipReason': 'null',
+      'item.3.startedAt': 'null', 'item.3.status': '"pending"',
+      'item.4.endedAt': 'null', 'item.4.methodResult': 'absent', 'item.4.startedAt': 'null', 'item.4.status': '"pending"',
+      'job.batchSummary.candidateStorageBytes': /^[1-9]\d*$/u, 'job.batchSummary.completed': '3', 'job.batchSummary.needsCheck': '2',
+      'job.batchSummary.nextOrdinal': '3', 'job.batchSummary.processed': '1', 'job.batchSummary.skipped': '2',
+    } },
+  // The saved "needed another worker" note for each retried photo.
+  { row: 18, verdict: 'intended', scenarios: ['prepare throws once', 'prepare throws on three photos in a row'],
+    keys: ['job.events', 'job.nextEventSequence', 'calls.db.appendEvent'] },
+  // The plan asks for review drafts; the worker makes them, serial always makes the full-size result.
+  { row: 19, verdict: 'latent', scenarios: ['review drafts on'],
+    keys: ['candidate.*', 'item.*.methodResult', 'job.batchSummary.candidateStorageBytes'],
+    pins: {
+      // The draft's candidate carries the deferred full-size raster the serial one lacks, and still passes every check.
+      'candidate.*': /"deferredRaster":\{"margin":0\.1,"maxMainPieces":1,"requiresSubject":true\}.*"failures":\[\]/u,
+      'item.*.methodResult': /^\{"candidateId":"method:method-job:\d","payloadDigest":"[0-9a-f]{64}","storageBytes":[1-9]\d*,"executionJson":".*\\"failures\\":\[\]/u,
+      'job.batchSummary.candidateStorageBytes': /^[1-9]\d*$/u,
+    } },
 ];
-// The in-thread driver also differs from the pool in ways no observable above can show: it makes one photo at a time
-// and starts the next only after the last is stored (rows 43, 44); it has no watchdog, so a hung photo hangs the run
-// (row 17); it keeps no pool progress (row 41); and it uses the host's subject and cached-matte ports (rows 20-22).
 // Inventory rows this test cannot see, and why, so a reader knows the list above is not the whole inventory:
-// - 4, 5, 6 (item `startedAt`, a tab death or a full checkpoint mid-photo): neither driver claims a photo any more.
+// - 4 (item `startedAt`): both runs use one fixed clock, so claim time and settle time are equal.
+// - 5, 6 (a tab death or a full checkpoint mid-photo): not simulated; with `browserWorker` passed both paths use the
+//   coordinator's light checkpoint.
 // - 8, 9, 10, 23, 24, 42: no difference in stored outcome (lease fields, renewals, stop signals).
 // - 12, 20, 21, 22 (the two project readers, subject evidence, `photoAnalysis`, the cached matte): this look needs
 //   no subject model and no photo has a prepared matte; the outputs compared equal here.
 // - 17 (time limit), 26 (a capability with no session), 25 (capability order): no capability-bound look here.
 // - 27, 28, 29 (packing, plan check, compression): the stored rows compare equal plane by plane.
-// - 31, 32, 33 (storage limit, device full): not simulated here; one committer writes them for both drivers.
+// - 31, 32, 33 (storage limit, device full): not simulated. 34, 35 (mark errors): the stored outcome compared equal.
 // - 36, 37 (notes and scene log): compared equal in 'held photos with notes'.
-// - 18 (retry notes): compared as a set, since the pool's order is its workers' timing; every note is stored before
-//   the run returns, also when it fails (projectMethodExecutor.notesOnStop.test.ts).
-// - 38 (notes queued when a run stops early): projectMethodExecutor.notesOnStop.test.ts runs it on both drivers.
-// - 41, 44 (pool progress, 256-photo chunks), 45, 46: not observable here.
+// - 38 (notes queued when a run stops early), 41, 44 (pool progress, 256-photo chunks), 45, 46: not observable here.
 
 function matches(pattern: string, key: string): boolean {
   return new RegExp(`^${pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/gu, '\\$&')).join('.*')}$`, 'u').test(key);
@@ -288,7 +332,7 @@ function checkDriverDifferences(name: ScenarioName, diff: ReadonlyMap<string, [s
   list: readonly DriverDifference[] = DRIVER_DIFFERENCES) {
   const entries = list.filter(entry => entry.scenarios === 'every' || entry.scenarios.includes(name));
   const unlisted = [...diff].filter(([key]) => !entries.some(entry => entry.keys.some(pattern => matches(pattern, key))))
-    .map(([key, [inThread, worker]]) => `${key}: in-thread ${inThread.slice(0, 200)} | worker ${worker.slice(0, 200)}`);
+    .map(([key, [serial, worker]]) => `${key}: serial ${serial.slice(0, 200)} | worker ${worker.slice(0, 200)}`);
   // A wide entry also pins the worker path's own value for each key it covers.
   const unpinned = [...diff].flatMap(([key, [, worker]]) => entries.flatMap(entry => {
     if (!entry.pins || !entry.keys.some(pattern => matches(pattern, key))) return [];
@@ -314,30 +358,16 @@ const WORKER_WRITE_ORDER: Partial<Record<ScenarioName, readonly string[]>> = {
     'stageNextMethodItem:3', 'stageNextMethodItem:4', 'transition'],
 };
 
-describe('one project look run through the in-thread driver and through the real workers', () => {
+describe('one project look run through the serial loop and through the real workers', () => {
   it.each(SCENARIOS)('$name', async (scenario: Scenario & { readonly name: ScenarioName }) => {
-    const inThread = await observe(scenario, 'in-thread');
+    const serial = await observe(scenario, 'serial');
     const worker = await observe(scenario, 'worker');
-    const diff = differences(inThread, worker);
-    expect(checkDriverDifferences(scenario.name, diff)).toEqual({ unlisted: [], unpinned: [], stale: [] });
-    // The output the saved-Look digest stands for: every item row and every stored candidate, decoded and as stored,
-    // is the same on both drivers, whatever the list above allows.
-    expect([...diff.keys()].filter(key => /^(item|candidate|stored)\./u.test(key))).toEqual([]);
-    expect([...inThread.keys()].filter(key => key.startsWith('stored.')).sort())
-      .toEqual([...worker.keys()].filter(key => key.startsWith('stored.')).sort());
-    // Not vacuous: one compressed row per stored candidate (beside the storage total), its planes compared by content.
-    const stored = [...inThread].filter(([key]) => key.startsWith('stored.method:'));
-    expect(stored.length).toBe([...inThread].filter(([key, value]) => key.startsWith('candidate.') && value !== 'none').length);
-    expect(stored.every(([, row]) => row.includes('"deflateRaw":"sha256:'))).toBe(true);
+    expect(checkDriverDifferences(scenario.name, differences(serial, worker))).toEqual({ unlisted: [], unpinned: [], stale: [] });
     const order = WORKER_WRITE_ORDER[scenario.name];
     if (order) expect(JSON.parse(worker.get('seq.writes')!)).toEqual(order);
-    if (scenario.name === 'prepare throws on three photos in a row') {
-      // The run fails on the third photo in a row; every retry note is stored first, on both drivers.
-      expect(worker.get('job.retryNotes')).toBe(json([1, 2, 3]));
-    }
     if ('keep' in scenario) {
       // Keep then Undo leaves the project as it started, with one History command per kept photo, on both paths.
-      expect(inThread.get('keep.undoneToStart')).toBe('true');
+      expect(serial.get('keep.undoneToStart')).toBe('true');
       expect(worker.get('keep.undoneToStart')).toBe('true');
     }
   }, 120_000);

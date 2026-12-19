@@ -2,24 +2,17 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GroupRunPhase } from '@/lib/automation/project/groupEngine';
-import { useEditorStore } from '@/state/editorStore';
-import { useLibraryStore } from '@/state/libraryStore';
 import { publishGroupEngineBoard, type GroupEngineBoardPublication } from './groupEngineBoard';
 import { GROUP_ENGINE_BOARD_COPY, groupEngineSendDate } from './groupEngineBoardCopy';
 import { GroupEngineBoardLine } from './GroupEngineBoardLine';
 
 const openAgentWorkspace = vi.hoisted(() => vi.fn(() => true));
 vi.mock('@/lib/shell/agentWorkspaceLayout', () => ({ openAgentWorkspace }));
-const openHubProjectAskEntry = vi.hoisted(() => vi.fn((_available: boolean, _projectId: string) => true));
-vi.mock('@/lib/shell/askEntryRouting', () => ({ openHubProjectAskEntry }));
 
 afterEach(() => {
   act(() => publishGroupEngineBoard(null));
   cleanup();
   openAgentWorkspace.mockClear();
-  openHubProjectAskEntry.mockClear();
-  useEditorStore.setState({ hubOpen: false });
-  useLibraryStore.setState(useLibraryStore.getInitialState(), true);
 });
 
 const publish = (overrides: Partial<GroupEngineBoardPublication> = {}) =>
@@ -146,43 +139,8 @@ describe('GroupEngineBoardLine', () => {
     const phases: readonly GroupRunPhase[] = ['offered', 'first-sending', 'first-shown', 'rest-sending', 'done', 'stopped'];
     render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" lastSend={{ count: 12, at: 0, spentMicros: null }} />);
     for (const phase of phases) {
-      publish({ phase, cameBack: 1, onOpenFirst: () => undefined, onStop: () => undefined });
-      for (const button of screen.getAllByRole('button')) expect(['Open Ask', 'Open the First', 'Stop', 'Stop the Rest']).toContain(button.textContent);
+      publish({ phase, cameBack: 1, onOpenFirst: () => undefined });
+      for (const button of screen.getAllByRole('button')) expect(['Open Ask', 'Open the First']).toContain(button.textContent);
     }
-  });
-
-  it.each<[GroupRunPhase, string, 'person' | 'not-right']>([
-    ['first-sending', 'Stop', 'person'],
-    ['rest-sending', 'Stop the Rest', 'not-right'],
-  ])('while photos are with the image engine (%s) the line has the card\'s %s beside Open Ask; it goes once the run stopped', (phase, label, cause) => {
-    const onStop = vi.fn();
-    render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" onOpenAsk={() => true} />);
-    publish({ phase, sent: 3, cameBack: 2, onStop });
-    expect(screen.getAllByRole('button').map(each => each.textContent)).toEqual(['Open Ask', label]);
-    fireEvent.click(screen.getByRole('button', { name: label }));
-    expect(onStop.mock.calls).toEqual([[cause]]);
-    publish({ phase: 'stopped', sent: 3, cameBack: 2, onStop });
-    expect(screen.getByRole('status').textContent).toBe('The image engine stopped · 2 of 12 back');
-    expect(screen.getAllByRole('button').map(each => each.textContent)).toEqual(['Open Ask']);
-    expect(onStop).toHaveBeenCalledTimes(1);
-  });
-
-  it.each<GroupRunPhase>(['offered', 'first-shown', 'done', 'stopped'])('has no Stop when no photo is with the image engine: %s', phase => {
-    render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" onOpenAsk={() => true} />);
-    publish({ phase, cameBack: 1, onStop: vi.fn() });
-    expect(screen.queryByRole('button', { name: /^Stop/ })).toBeNull();
-  });
-
-  it('with the hub on this project\'s page, Open Ask seats Ask beside it as the hub\'s Ask chip does', () => {
-    act(() => {
-      useLibraryStore.getState().setHubSection('projects');
-      useLibraryStore.getState().selectHubProject('project-1');
-      useEditorStore.setState({ hubOpen: true });
-    });
-    render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" />);
-    publish({ phase: 'rest-sending', sent: 3, cameBack: 2 });
-    fireEvent.click(screen.getByRole('button', { name: 'Open Ask' }));
-    expect(openHubProjectAskEntry.mock.calls).toEqual([[true, 'project-1']]);
-    expect(openAgentWorkspace).not.toHaveBeenCalled();
   });
 });

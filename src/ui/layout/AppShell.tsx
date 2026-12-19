@@ -25,7 +25,6 @@ import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
-import { useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { CanvasActionsProvider, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type {
@@ -653,10 +652,8 @@ export function AppShell() {
     agentHubAskProjectId !== null && (agentHubAskTransientLease || automationDocumentIsolationActive);
   useHubAskRetirement();
   const effectiveHubOpen = hubOpen || hubTransientLease;
-  // Beside the project page it was opened for, or anywhere in the hub while a group run is sending (its Stop in reach).
-  const askSeatForSendingRun = useAskSeatForSendingRun();
-  const hubProjectAskActive = effectiveHubOpen && agentWorkspaceOpen && agentWorkspaceSurface === 'ask'
-    && ((agentHubAskProjectId !== null && hubProjectMatch) || askSeatForSendingRun);
+  const hubProjectAskActive =
+    effectiveHubOpen && agentWorkspaceOpen && agentWorkspaceSurface === 'ask' && agentHubAskProjectId !== null && hubProjectMatch;
   const AgentWorkspaceMountedVisible = agentWorkspaceOpen || photoReserved;
   const agentWorkspaceActive =
     effectiveHubOpen ? hubProjectAskActive : AgentWorkspaceMountedVisible && !zenMode;

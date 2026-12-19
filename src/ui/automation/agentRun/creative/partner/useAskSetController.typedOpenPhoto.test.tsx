@@ -126,9 +126,7 @@ it.each([
   await waitFor(() => expect(review()).toBeNull());
 });
 
-// The photo on screen outranks Ask's scope (W1 in the scope rule's table): before, the scope moving to another
-// project closed the set though the editor still showed one of its photos.
-it('keeps the typed set when Ask\'s scope moves to another project while the editor still shows a photo of the set\'s project', { timeout: 30_000 }, async () => {
+it('closes the typed set when the project is switched', { timeout: 30_000 }, async () => {
   await renderAndSubmit();
   await waitFor(() => expect(review()).not.toBeNull(), { timeout: 5_000 });
 
@@ -136,8 +134,7 @@ it('keeps the typed set when Ask\'s scope moves to another project while the edi
     useAgentWorkspaceStore.setState({ projectScopeId: otherProject.id });
     useLibraryStore.setState({ hubProjectId: otherProject.id });
   });
-  for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
-  expect(review()).not.toBeNull();
+  await waitFor(() => expect(review()).toBeNull());
 });
 
 it.each([

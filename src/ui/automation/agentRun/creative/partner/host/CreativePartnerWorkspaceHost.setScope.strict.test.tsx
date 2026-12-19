@@ -3,7 +3,7 @@
 // controller, group run and review. States are reached through the moves the app makes (`askApp`), never by writing
 // Ask's scope, hub Ask or the hub's project into a store; the source check at the end holds that.
 import { readFileSync } from 'node:fs';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -11,34 +11,22 @@ import { recordContextNote } from '@/lib/automation/project/context/contextNotes
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
-import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { createBlankDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import type { GeneralImageTaskEntry as Entry } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry';
-import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
-import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
-import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { ASK_SET_HEADER_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { GROUP_ENGINE_COPY } from '@/ui/automation/agentRun/creative/partner/group-engine/groupEngineCopy';
-import { askApp, askSetReview, expectSetReviewStays, hiddenByTheHub, renderAskHost, resetAskApp } from '@/ui/automation/agentRun/creative/partner/testing/renderAskHost';
-import { GroupEngineBoardLine } from '@/ui/projects/group-engine/GroupEngineBoardLine';
-import { GROUP_ENGINE_BOARD_COPY } from '@/ui/projects/group-engine/groupEngineBoardCopy';
+import { askApp, askSetReview, expectSetReviewStays, renderAskHost, resetAskApp } from '@/ui/automation/agentRun/creative/partner/testing/renderAskHost';
 
 type EntryProps = Parameters<typeof Entry>[0];
 const effects = vi.hoisted(() => ({ createSession: vi.fn(), reads: [] as string[], clients: 0, entry: null as null | EntryProps,
   sets: [] as { readonly open: boolean; readonly started: boolean; readonly projectId: string | null }[],
-  thumbnailReads: [] as Promise<unknown>[],
-  /** Set by `engineInFlight`: the paired engine, and how the set reads a photo for it. Null: no engine is reachable. */
-  worker: null as unknown,
-  visit: null as null | ((source: { readonly tileDocumentId: string }, visit: (lease: { documentId: string; assertActive: () => void }) => Promise<unknown>) => Promise<unknown>),
-  capture: null as null | (() => Promise<unknown>) }));
+  thumbnailReads: [] as Promise<unknown>[] }));
 // Records what each render of the real controller showed; it changes nothing the controller does.
 vi.mock('@/ui/automation/agentRun/creative/partner/useAskSetController', async importOriginal => {
   const actual = await importOriginal<typeof import('@/ui/automation/agentRun/creative/partner/useAskSetController')>();
@@ -53,11 +41,8 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async im
   return { ...actual, probeEngineOnAskOpen: async () => {}, generalImageConnection: { ...actual.generalImageConnection, discover: vi.fn(async () => {}) } };
 });
 vi.mock('@/ui/canvas/CanvasActionsContext', () => {
-  const actions = { createCreativePartnerSession: effects.createSession, sampleMergedPixels: () => null,
-    generalImage: { capture: vi.fn(async () => effects.capture ? effects.capture() : null) },
+  const actions = { createCreativePartnerSession: effects.createSession, sampleMergedPixels: () => null, generalImage: { capture: vi.fn(async () => null) },
     applyAskSetFullSize: vi.fn(),
-    withTransientLibrarySnapshotDocument: vi.fn((source: { readonly tileDocumentId: string }, visit: (lease: { documentId: string; assertActive: () => void }) => Promise<unknown>) =>
-      effects.visit ? effects.visit(source, visit) : Promise.reject(new Error('No photo read in this test.'))),
     sampleAskSetDocument: async (doc: { readonly id: string }) => {
       effects.reads.push(`open:${doc.id}`);
       return { width: 20, height: 20, data: new Uint8Array(1600).fill(160) };
@@ -71,7 +56,7 @@ vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', () => ({
 // Any engine connection opened before the group card's approval would be a send.
 vi.mock('@/lib/automation/generalImage/client', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/automation/generalImage/client')>(),
-  createGeneralImageWorkerClient: () => { effects.clients += 1; return effects.worker; },
+  createGeneralImageWorkerClient: () => { effects.clients += 1; return null; },
 }));
 // The set's first read (the project's stored thumbnails), recorded so a test can wait for it to finish.
 vi.mock('@/lib/library/libraryDb', async importOriginal => {
@@ -163,9 +148,6 @@ async function quietSession() {
   effects.createSession.mockResolvedValue(session);
 }
 
-const idleWork = new Map<number, () => void>();
-let idleIds = 0;
-
 beforeAll(() => preloadAskOpenSurfaces());
 beforeEach(async () => {
   resetAskApp();
@@ -175,9 +157,6 @@ beforeEach(async () => {
   effects.entry = null;
   effects.sets.length = 0;
   effects.thumbnailReads.length = 0;
-  effects.worker = null;
-  effects.visit = null;
-  effects.capture = null;
   useEditorStore.setState({ experienceMode: 'pro' });
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
@@ -189,10 +168,6 @@ beforeEach(async () => {
     recordContextNote(P.id, { jobId: RUN.id, ordinal, holdReason: 'source-enlargement-required', wouldApply: 'none',
       why: { sentence: '', evidence: { outcome: 'keep-size', reason: 'source-enlargement-required', photos: 0, runs: 0 } } }, 10);
   }
-  // Idle-time work (the host's measured "enhance" reading) is queued and never run: a reading started in a StrictMode
-  // render that never commits has no effect to cancel it, and would otherwise fire after the file's environment is gone.
-  vi.stubGlobal('requestIdleCallback', (run: () => void) => { idleWork.set(++idleIds, run); return idleIds; });
-  vi.stubGlobal('cancelIdleCallback', (id: number) => { idleWork.delete(id); });
   vi.stubGlobal('URL', class extends URL {
     static createObjectURL() { return 'blob:preview'; }
     static revokeObjectURL() {}
@@ -202,9 +177,6 @@ beforeEach(async () => {
 });
 afterEach(() => {
   cleanup();
-  idleWork.clear();
-  generalImageSessionSetup.clear();
-  generalImageConnection.disconnect();
   resetAskApp();
   localStorage.clear();
   vi.restoreAllMocks();
@@ -214,12 +186,12 @@ afterEach(() => {
 const scope = () => useAgentWorkspaceStore.getState();
 
 /** Row 2: Ask open in the editor, Ask beside P's page, then a P photo opened from Review. Hub Ask retires; no scope. */
-function besidePPhotoNoScope(options?: Parameters<typeof renderAskHost>[0]) {
+function besidePPhotoNoScope() {
   askApp.openPhoto('Earlier photo');
   askApp.openAsk();
   askApp.showProjectPage(P.id);
   askApp.openHubAsk(P.id);
-  renderAskHost(options);
+  renderAskHost();
   const photo = askApp.openPhoto('Jar 1', P_PHOTO);
   expect([scope().projectScopeId, scope().hubAskProjectId]).toEqual([null, null]);
   return photo;
@@ -244,59 +216,6 @@ function keepEngineFix() {
     state.commitDocumentChange('Engine edit', document, { ...document, layers: [...document.layers, layer], activeLayerId: layer.id });
     effects.entry!.onKept!({ outcome: 'kept', before, layerId: layer.id, request: { words: KEPT_WORDS, markedArea: false } });
   });
-}
-
-const ENGINE_STATUS = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'model', providerReady: true,
-  modelRouting: GENERAL_IMAGE_TEST_POLICY, modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true as const },
-  generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
-  imageService: null };
-
-/**
- * A paired image engine whose planning turns stay in flight until aborted, as a real send's do, and the set's reads of
- * P's photos for it. Returns the abort signal of each send and the worker, so a test can tell a run was stopped.
- */
-function engineInFlight() {
-  const signals: AbortSignal[] = [];
-  const worker = {
-    status: vi.fn(async () => ENGINE_STATUS), deliveryGateStatus: vi.fn(async () => null),
-    spendLedger: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, ledgerState: 'ready' as const, assignment: null, unconfirmed: [] })),
-    propose: vi.fn(async (_request: unknown, signal: AbortSignal) => {
-      signals.push(signal);
-      return new Promise((_, reject) => { signal.addEventListener('abort', () => { reject(new DOMException('Aborted', 'AbortError')); }, { once: true }); });
-    }),
-    imageEdit: vi.fn(), experiment: vi.fn(), cancel: vi.fn(async (_taskId: string) => undefined),
-  } as unknown as GeneralImageWorkerPort;
-  effects.worker = worker;
-  effects.visit = async (source, visit) => {
-    const ref = P.documents.find(item => item.source.kind === 'snapshot' && item.source.tileDocumentId === source.tileDocumentId)!;
-    const doc = createBlankDocument(1, 1, ref.title);
-    rememberProjectDocumentLink(doc.id, { projectId: P.id, refId: ref.id, projectCreatedAt: P.createdAt });
-    const editor = useEditorStore.getState();
-    const previous = editor.captureDocumentSession();
-    editor.setDocument(doc);
-    try { return await visit({ documentId: doc.id, assertActive: () => {} }); } finally {
-      if (previous) editor.restoreDocumentSession(previous); else editor.setDocument(null);
-    }
-  };
-  effects.capture = async () => {
-    const doc = useEditorStore.getState().document!;
-    return { binding: { documentId: doc.id, revision: doc.revision, generation: 1 }, sourceKey: null,
-      asset: { id: 'source', name: doc.name, role: 'source' as const, width: 1, height: 1, rgbaBase64: 'CgAA/w==' } };
-  };
-  generalImageSessionSetup.set({ pairingAddress: 'test', sharePreviews: true, maxModelCostMicros: 1_000_000, pace: 'until-complete',
-    allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
-  generalImageConnection.paired(ENGINE_STATUS);
-  return { worker, signals };
-}
-
-/** Keeps an engine fix on the open P photo, presses the offer and approves the group card: the first photo is sent. */
-async function approveGroupRun(signals: readonly AbortSignal[]) {
-  await waitFor(() => expect(effects.entry).not.toBeNull());
-  keepEngineFix();
-  await userEvent.click(await screen.findByRole('button', { name: OFFER }, { timeout: 10_000 }));
-  await userEvent.click(await screen.findByRole('button', { name: GROUP_ENGINE_COPY.approve(4) }, { timeout: 10_000 }));
-  await waitFor(() => expect(signals).toHaveLength(1), { timeout: 15_000 });
-  await waitFor(() => expect(groupCard()?.getAttribute('data-group-engine-card')).toBe('first-sending'));
 }
 
 describe('a typed set in the real Ask host under StrictMode', () => {
@@ -392,29 +311,44 @@ describe('the repeat offer under an engine fix kept in the real Ask host under S
 });
 
 /**
- * Cells the place rule fixed. Each test names the fix, and what the person saw before it.
+ * Today's outcome in the cells the scope design marks wrong. Each test pins what the host does now and is tagged
+ * `known-wrong`: the lane that fixes the cell flips its assertion to the intended outcome named beside it.
  */
-describe('cells fixed by the place rule', () => {
+describe('known-wrong cells, as the host behaves today', () => {
   it.each([
-    ['row 5: a photo of no project', undefined, 'Elsewhere', '1 photo'],
-    ['row 6: a Q photo', Q_PHOTO, 'Bottle 1', '1 photo · Bottles'],
-  ] as const)('W1 %s with Ask still carrying P\'s scope: a typed set follows the photo on screen and stays (before: it bound P and was retired before it showed)', { timeout: 30_000 }, async (_, link, tile, label) => {
+    ['row 5: a photo of no project', undefined],
+    ['row 6: a Q photo', Q_PHOTO],
+  ] as const)('known-wrong %s with Ask still carrying P\'s scope: a typed set binds P and is retired before it shows (intended: it follows the photo on screen)', { timeout: 30_000 }, async (_, link) => {
     askApp.showProjectPage(P.id);
     askApp.openAsk();
     renderAskHost();
     askApp.openPhoto('Elsewhere', link);
     expect(scope().projectScopeId).toBe(P.id);
-    const sentBefore = effects.clients;
     await askApp.send(SET_WORDS);
-    await expectSetReviewStays();
-    expect(askSetReview()!.textContent).toContain(tile);
-    expect(askSetReview()!.textContent).toContain(label);
-    expect(askSetReview()!.textContent).not.toContain('Jar');
-    expect(effects.sets.at(-1)!.projectId).toBe(link?.projectId ?? null);
-    expect(effects.clients).toBe(sentBefore);
+    // The set bound P as started in project scope while a photo is shown, so the scope watcher retired it during
+    // its first read: the read finished, nothing opened, and no review was drawn.
+    await waitFor(() => expect(effects.thumbnailReads.length).toBeGreaterThan(0), { timeout: 10_000 });
+    await act(async () => { await Promise.all(effects.thumbnailReads); });
+    for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
+    expect(effects.sets.length).toBeGreaterThan(0);
+    expect(effects.sets.some(set => set.open || set.started)).toBe(false);
+    expect(askSetReview()).toBeNull();
   });
 
-  it('W2 row 12: a hub set on P closes when the hub moves to Q\'s page with a P photo behind it (before: it stayed live, hidden, with Ask\'s header still naming it)', { timeout: 30_000 }, async () => {
+  it('known-wrong row 10: a set beside a P photo reached while the hub remembers Q closes when the photo tab closes (intended: it stays)', { timeout: 30_000 }, async () => {
+    askApp.openPhoto('Earlier photo');
+    askApp.openAsk();
+    askApp.showProjectPage(Q.id);
+    renderAskHost();
+    askApp.openPhoto('Jar 1', P_PHOTO);
+    expect(scope().projectScopeId).toBeNull();
+    await askApp.send(SET_WORDS);
+    await expectSetReviewStays();
+    askApp.closePhoto();
+    await waitFor(() => expect(askSetReview()).toBeNull());
+  });
+
+  it('known-wrong row 12: a hub set on P stays live when the hub moves to Q\'s page with a P photo behind it (intended: it closes)', { timeout: 30_000 }, async () => {
     askApp.openPhoto('Jar 1', P_PHOTO);
     askApp.openAsk();
     askApp.showProjectPage(P.id);
@@ -424,225 +358,13 @@ describe('cells fixed by the place rule', () => {
     await expectSetReviewStays();
     const setLabel = ASK_SET_HEADER_COPY.project(P.name, REFS.length);
     expect(screen.getAllByText(setLabel).length).toBeGreaterThan(0);
-    const sentBefore = effects.clients;
     askApp.showProjectPage(Q.id);
     expect([scope().projectScopeId, scope().hubAskProjectId]).toEqual([null, null]);
+    // The review hides (the hub is open and Ask has no project), but the P set is still live: Ask's header still
+    // names it, and words would still go to it.
     await waitFor(() => expect(askSetReview()).toBeNull());
     for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
-    // The set is gone, not hidden: Ask's header no longer names it, and the controller holds no set.
-    expect(screen.queryAllByText(setLabel)).toEqual([]);
-    expect(effects.sets.at(-1)).toEqual({ open: false, started: false, projectId: null });
-    expect(effects.clients).toBe(sentBefore);
-  });
-
-  it('W3 row 10: a set beside a P photo reached while the hub remembers Q stays when the photo tab closes (before: it closed)', { timeout: 30_000 }, async () => {
-    askApp.openPhoto('Earlier photo');
-    askApp.openAsk();
-    askApp.showProjectPage(Q.id);
-    renderAskHost();
-    askApp.openPhoto('Jar 1', P_PHOTO);
-    expect(scope().projectScopeId).toBeNull();
-    await askApp.send(SET_WORDS);
-    await expectSetReviewStays();
-    const sentBefore = effects.clients;
-    askApp.closePhoto();
-    await expectSetReviewStays();
-    expect(askSetReview()!.textContent).toContain('Jar 5');
-    expect(effects.clients).toBe(sentBefore);
-  });
-
-  it('W8: a hub set on P closes at once when the hub shows Start over a Q photo (closing the hub would show the Q photo; the set does not wait for it)', { timeout: 30_000 }, async () => {
-    askApp.openPhoto('Bottle 1', Q_PHOTO);
-    askApp.openAsk();
-    askApp.showProjectPage(P.id);
-    askApp.openHubAsk(P.id);
-    renderAskHost();
-    await askApp.send(SET_WORDS);
-    await expectSetReviewStays();
-    const sentBefore = effects.clients;
-    askApp.showStart();
-    await waitFor(() => expect(effects.sets.at(-1)).toEqual({ open: false, started: false, projectId: null }));
-    expect(askSetReview()).toBeNull();
-    expect(effects.clients).toBe(sentBefore);
-  });
-
-  it('W8: a hub set on P stays, and its review stays on screen, while the hub shows Start with nothing behind it (before: Start closed it)', { timeout: 30_000 }, async () => {
-    askApp.openPhoto('Earlier photo');
-    askApp.openAsk();
-    askApp.showProjectPage(P.id);
-    askApp.openHubAsk(P.id);
-    renderAskHost();
-    await askApp.send(SET_WORDS);
-    await expectSetReviewStays();
-    askApp.closePhoto();
-    askApp.showStart();
-    expect(scope().projectScopeId).toBeNull();
-    await expectSetReviewStays();
-    expect(hiddenByTheHub(askSetReview()!)).toBe(false);
-    expect(askSetReview()!.textContent).toContain('Jar 5');
-    expect(effects.sets.at(-1)).toEqual({ open: true, started: true, projectId: P.id });
-  });
-
-  it('W7 row 14: a set asked for beside P\'s page stays when a P photo is opened from Review (before: it closed)', { timeout: 30_000 }, async () => {
-    askApp.openPhoto('Earlier photo');
-    askApp.openAsk();
-    askApp.showProjectPage(P.id);
-    askApp.openHubAsk(P.id);
-    renderAskHost();
-    await askApp.send(SET_WORDS);
-    await expectSetReviewStays();
-    const sentBefore = effects.clients;
-    askApp.openPhoto('Jar 3', P_SIBLING);
-    await expectSetReviewStays();
-    expect(askSetReview()!.textContent).toContain('Jar 5');
-    expect(effects.sets.at(-1)!.projectId).toBe(P.id);
-    // Another project's photo still closes it.
-    askApp.openPhoto('Bottle 1', Q_PHOTO);
-    await waitFor(() => expect(askSetReview()).toBeNull());
-    expect(effects.clients).toBe(sentBefore);
-  });
-});
-
-/**
- * An approved group run never goes on sending without its Stop on screen, and is never stopped without the person
- * seeing why: where the scope rule keeps its set the review (with the card and Stop) is drawn, the open hub included;
- * where the rule closes it the run is stopped through the set's own retire, at once.
- */
-describe('a group run in flight when the person moves', () => {
-  it('the hub opens on Start over the run\'s own photo: the set stays, the shell seats Ask, its group card and Stop stay on screen', { timeout: 40_000 }, async () => {
-    const { worker, signals } = engineInFlight();
-    // The shell's own seat: before, this passed only because the test drew Ask's column whatever the shell would do.
-    besidePPhotoNoScope({ shellSeat: true });
-    await approveGroupRun(signals);
-    const stopNow = () => within(groupCard() as HTMLElement).getByRole('button', { name: GROUP_ENGINE_COPY.stop });
-    // With the hub closed the review is drawn over the canvas, where it is today.
-    expect(stopNow().closest('#canvas-workspace')).not.toBeNull();
-    expect(hiddenByTheHub(stopNow())).toBe(false);
-    askApp.showStart();
-    expect(scope().projectScopeId).toBeNull();
-    for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
-    // Before: the hub hid the review (Ask has no project on Start), so the run went on with no Stop in reach. Drawn
-    // over the canvas it would still be hidden, since the open hub hides the canvas area: it moves to Ask's column.
-    expect(askSetReview()).not.toBeNull();
-    expect(groupCard()?.getAttribute('data-group-engine-card')).toBe('first-sending');
-    const stop = stopNow();
-    expect(stop.closest('#canvas-workspace')).toBeNull();
-    expect(hiddenByTheHub(stop)).toBe(false);
-    expect(signals[0]!.aborted).toBe(false);
-    await userEvent.click(stop);
-    await waitFor(() => expect(signals[0]!.aborted).toBe(true));
-    expect(worker.propose).toHaveBeenCalledTimes(1);
-  });
-
-  it('on Start the seat taken for a sending run stays once the run stopped; with no run sending the hub seats nothing', { timeout: 40_000 }, async () => {
-    const { signals } = engineInFlight();
-    besidePPhotoNoScope({ shellSeat: true });
-    await approveGroupRun(signals);
-    askApp.showStart();
-    const stop = await waitFor(() => {
-      const button = within(groupCard() as HTMLElement).getByRole('button', { name: GROUP_ENGINE_COPY.stop });
-      expect(hiddenByTheHub(button)).toBe(false);
-      return button;
-    });
-    await userEvent.click(stop);
-    await waitFor(() => expect(groupCard()?.getAttribute('data-group-engine-card')).toBe('stopped'));
-    for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
-    // Ask is left where it is: the stopped card is still on screen.
-    expect(hiddenByTheHub(groupCard()!)).toBe(false);
-    cleanup();
-    resetAskApp();
-    // No run: Ask open in the editor, the hub on Start, and Ask's column stays hidden behind the hub.
-    besidePPhotoNoScope({ shellSeat: true });
-    askApp.showStart();
-    await waitFor(() => expect(document.querySelector('.hidden')).not.toBeNull());
-  });
-
-  it('back to P\'s page with Ask still in the editor: the page\'s run line Open Ask seats Ask, and the card\'s Stop is on screen (before: Open Ask did nothing and no Stop was in reach)', { timeout: 40_000 }, async () => {
-    const { worker, signals } = engineInFlight();
-    besidePPhotoNoScope({ shellSeat: true });
-    await approveGroupRun(signals);
-    askApp.showProjectPage(P.id);
-    render(<GroupEngineBoardLine projectId={P.id} jobId={RUN.id} />);
-    const runLine = () => document.querySelector<HTMLElement>('[data-group-engine-board]')!;
-    await waitFor(() => expect(runLine().getAttribute('data-group-engine-board')).toBe('first-sending'));
-    const stopNow = () => within(groupCard() as HTMLElement).queryByRole('button', { name: GROUP_ENGINE_COPY.stop });
-    // Ask is open from the editor but not seated beside the page: the shell hides its column, and the card's Stop.
-    await waitFor(() => expect(stopNow() === null || hiddenByTheHub(stopNow()!)).toBe(true));
-    await userEvent.click(within(runLine()).getByRole('button', { name: GROUP_ENGINE_BOARD_COPY.openAsk }));
-    expect(scope().hubAskProjectId).toBe(P.id);
-    await waitFor(() => {
-      expect(stopNow()).not.toBeNull();
-      expect(stopNow()!.closest('#canvas-workspace')).toBeNull();
-      expect(hiddenByTheHub(stopNow()!)).toBe(false);
-    });
-    await userEvent.click(stopNow()!);
-    await waitFor(() => expect(signals[0]!.aborted).toBe(true));
-    expect(worker.propose).toHaveBeenCalledTimes(1);
-  });
-
-  it('back to P\'s page: the run line\'s own Stop stops the run through the card\'s Stop, and leaves the line once it stopped', { timeout: 40_000 }, async () => {
-    const { worker, signals } = engineInFlight();
-    besidePPhotoNoScope();
-    await approveGroupRun(signals);
-    askApp.showProjectPage(P.id);
-    render(<GroupEngineBoardLine projectId={P.id} jobId={RUN.id} />);
-    const runLine = () => document.querySelector<HTMLElement>('[data-group-engine-board]')!;
-    await waitFor(() => expect(runLine().getAttribute('data-group-engine-board')).toBe('first-sending'));
-    expect(signals[0]!.aborted).toBe(false);
-    await userEvent.click(within(runLine()).getByRole('button', { name: GROUP_ENGINE_BOARD_COPY.stop }));
-    await waitFor(() => expect(signals[0]!.aborted).toBe(true));
-    await waitFor(() => expect(runLine().getAttribute('data-group-engine-board')).toBe('stopped'));
-    expect(within(runLine()).queryByRole('button', { name: GROUP_ENGINE_BOARD_COPY.stop })).toBeNull();
-    expect(worker.propose).toHaveBeenCalledTimes(1);
-  });
-
-  it('the photo behind the hub on Start becomes a Q photo: the set closes at once and the send in flight is stopped', { timeout: 40_000 }, async () => {
-    const { worker, signals } = engineInFlight();
-    const qPhoto = askApp.openPhoto('Bottle 1', Q_PHOTO);
-    besidePPhotoNoScope();
-    await approveGroupRun(signals);
-    const inFlight = vi.mocked(worker.propose).mock.calls[0]![0].taskId;
-    askApp.showStart();
-    await expectSetReviewStays();
-    askApp.showTab(qPhoto);
-    // Closed while the hub is still open, by the set's retire: the send is aborted and cancelled with the worker.
-    await waitFor(() => expect(effects.sets.at(-1)).toEqual({ open: false, started: false, projectId: null }));
-    expect(useEditorStore.getState().hubOpen).toBe(true);
-    expect(askSetReview()).toBeNull();
-    expect(signals[0]!.aborted).toBe(true);
-    expect(vi.mocked(worker.cancel).mock.calls).toEqual([[inFlight]]);
-    expect(worker.propose).toHaveBeenCalledTimes(1);
-  });
-
-  it('W6: approved in the hub, the first read holds the editor and a hub lease; a Q photo shown then closes the set and stops the run (before: the hold kept it)', { timeout: 40_000 }, async () => {
-    const { worker, signals } = engineInFlight();
-    let releaseRead!: () => void;
-    const reading = new Promise<void>(resolve => { releaseRead = resolve; });
-    const read = effects.visit!;
-    let readsStarted = 0;
-    // The first photo's read waits, so the run still holds the editor when the person moves.
-    effects.visit = async (source, visit) => { readsStarted += 1; await reading; return read(source, visit); };
-    besidePPhotoNoScope();
-    await waitFor(() => expect(effects.entry).not.toBeNull());
-    keepEngineFix();
-    await userEvent.click(await screen.findByRole('button', { name: OFFER }, { timeout: 10_000 }));
-    await screen.findByRole('button', { name: GROUP_ENGINE_COPY.approve(4) }, { timeout: 10_000 });
-    askApp.showStart();
-    await expectSetReviewStays();
-    // The card moved to Ask's column with the hub open, where the person can press it.
-    const approve = await screen.findByRole('button', { name: GROUP_ENGINE_COPY.approve(4) });
-    expect(hiddenByTheHub(approve)).toBe(false);
-    await userEvent.click(approve);
-    await waitFor(() => expect(readsStarted).toBe(1), { timeout: 15_000 });
-    expect(scope().hubAskTransientLeaseCount).toBe(1);
-    askApp.openPhoto('Bottle 1', Q_PHOTO);
-    await waitFor(() => expect(effects.sets.at(-1)).toEqual({ open: false, started: false, projectId: null }));
-    await act(async () => { releaseRead(); await new Promise(settle => setTimeout(settle, 20)); });
-    // The photo whose read was waiting is never sent, the hub lease is let go, and the person stays on the Q photo.
-    expect(signals).toEqual([]);
-    expect(worker.propose).not.toHaveBeenCalled();
-    expect(scope().hubAskTransientLeaseCount).toBe(0);
-    expect(useEditorStore.getState().document?.name).toBe('Bottle 1');
+    expect(screen.getAllByText(setLabel).length).toBeGreaterThan(0);
   });
 });
 

@@ -244,7 +244,7 @@ describe('project run shadow context notes on the worker path', () => {
 
     const s = await workerSetup();
     const configs = realProjectMethodWorkers().configs;
-    const claims = vi.spyOn(s.database, 'beginItem');
+    const serialClaims = vi.spyOn(s.database, 'beginItem');
     const storage = memoryStorage();
     const appShadow = createProjectMethodContextShadow({ loadProject: async () => s.project, database: s.database, now: () => 50,
       readEvents: async () => [
@@ -258,7 +258,7 @@ describe('project run shadow context notes on the worker path', () => {
     await run(s, { ...worker, contextShadow: async run => (shadow = await appShadow(run)),
       recordReleasedScene: (_run, entry) => { scenes.push(entry.ordinal); } });
 
-    expect(claims).not.toHaveBeenCalled();
+    expect(serialClaims).not.toHaveBeenCalled();
     expect(configs.length).toBeGreaterThan(0);
     expect(configs.every(config => config.photoContext === true)).toBe(true);
     // No waitFor: the notes are stored when the job reaches its terminal state.
@@ -267,7 +267,7 @@ describe('project run shadow context notes on the worker path', () => {
     expect(stored.map(job => job.jobId)).toEqual(['method-job']);
     expect(stored[0]!.notes.map(note => [note.ordinal, note.holdReason, note.wouldApply])).toEqual(
       HELD.map(ordinal => [ordinal, 'source-enlargement-required', 'keep-size']));
-    // Released photos' scenes go where the in-thread driver sends them, and nowhere into the notes.
+    // Released photos' scenes go where the serial path sends them, and nowhere into the notes.
     expect(scenes).toEqual([0, 1, 2, 4, 6]);
     // The app's shadow refuses a note for another job.
     shadow!.recordContextNote({ ...stored[0]!.notes[0]!, jobId: 'another-run' });

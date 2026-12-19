@@ -1,0 +1,12 @@
+{
+  "lane": "revert-8a0135dd4",
+  "files": [
+    "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
+    "src/lib/automation/project/jobs/projectMethodExecutor.ts",
+    "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
+    "src/lib/automation/project/jobs/projectMethodRunCommit.ts",
+    "src/lib/automation/project/jobs/projectMethodRunDriver.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Automatic revert of 8a0135dd4 (Merge branch cx/mb-gwave) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+}

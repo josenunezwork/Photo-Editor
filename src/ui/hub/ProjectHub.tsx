@@ -28,7 +28,7 @@ import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
 import { HUB_SEARCH_PAGE_SIZE, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchResult } from '@/lib/library/hubSearch';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
-import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRouting';
+import { openAskEntry, openHubAskEntry } from '@/lib/shell/askEntryRouting';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
@@ -784,7 +784,9 @@ export function ProjectHub(props: ProjectHubProps) {
     // A control from the previous route must not open Ask in the wrong workspace.
     if (currentProjectId !== askProjectId) return;
     if (askProjectId !== null) {
-      openHubProjectAskEntry(__AGENT_RUNS__, askProjectId);
+      if (openHubAskEntry(__AGENT_RUNS__, askProjectId)) {
+        rememberAskTriageProject(askProjectId, useEditorStore.getState().document?.id ?? null);
+      }
       return;
     }
     if (openAskEntry(__AGENT_RUNS__)) {

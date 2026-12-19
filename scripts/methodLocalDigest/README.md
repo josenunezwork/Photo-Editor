@@ -17,9 +17,6 @@ list or removing one counts as a change):
 ```
 
 - `equivalent`: no saved Look can produce different output or holds. Cite the evidence.
-  The identity tracks the default (worker) path's output, so moving a non-default driver onto the worker path's
-  already-proven output is equivalent, when a test shows the worker path's stored rows unchanged and the moved driver's
-  stored rows now equal to them.
 - `identity-change`: saved Looks must be qualified again. Say which saved-Look behaviour changed. Optional `runner` (a
   label for Looks bound to the old digest) and `op` (a helper op, default `frame-subject`).
 
