@@ -3,12 +3,17 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ColorImage } from '@/lib/matchColor';
+import type { TransientDocumentPreviewRequest } from '@/lib/shell/transientDocumentPreview';
 import { MATCH_COLOR_COPY as COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import type { MatchColorReference, MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
 import { MatchColorDialog } from './MatchColorDialog';
 
+let nextMockNodeId = 0;
 vi.mock('@/lib/layer/lutEffect', () => ({
-  buildLutEffect: () => ({ after: { revision: 1 }, node: { id: 'node-1' } }),
+  buildLutEffect: () => {
+    nextMockNodeId += 1;
+    return { after: { revision: 1 }, node: { id: `node-${nextMockNodeId}` } };
+  },
 }));
 vi.mock('@/lib/matchColor', () => ({ createMatchColorCube: () => ({}) }));
 vi.mock('@/model/LutAsset', () => ({ createLutAsset: async (id: string) => ({ id }) }));
@@ -136,5 +141,89 @@ describe('MatchColorDialog header, preselection, swatches, and disabled Keep rea
     await waitFor(() => expect(keepBtn.disabled).toBe(false));
     expect(screen.queryByText(COPY.keepZeroStrength)).toBeNull();
     expect(keepBtn.hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('requests viewport-resolution draft preview and replaces in place without clear flicker or new node ids across strength drags', async () => {
+    const requests: TransientDocumentPreviewRequest[] = [];
+    let leaseSeq = 0;
+    let activeOnCleared: ((reason: 'owner-cleared' | 'source-changed' | 'replaced' | 'renderer-unavailable') => void) | undefined;
+    const sample = vi.fn(async () => samplePixels);
+    const preview = vi.fn((request: TransientDocumentPreviewRequest) => {
+      requests.push(request);
+      if (request.kind === 'clear') {
+        activeOnCleared = undefined;
+        return { code: 'cleared' as const };
+      }
+      const prevCleared = activeOnCleared;
+      activeOnCleared = request.onCleared;
+      prevCleared?.('replaced');
+      leaseSeq += 1;
+      return { code: 'shown' as const, leaseToken: `lease-${leaseSeq}` };
+    });
+
+    const { unmount } = render(
+      <MatchColorDialog review={singleRefReview} sample={sample} preview={preview} keep={vi.fn(() => true)} close={vi.fn()} />,
+    );
+    const keepBtn = screen.getByRole('button', { name: COPY.keep }) as HTMLButtonElement;
+    await waitFor(() => expect(keepBtn.disabled).toBe(false));
+
+    const slider = screen.getByRole('slider');
+    slider.focus();
+    const user = userEvent.setup();
+    // 100% -> 70%
+    await user.keyboard('{PageDown}{PageDown}{PageDown}');
+    // 70% -> 50%
+    await user.keyboard('{PageDown}{PageDown}');
+    await waitFor(() => expect(keepBtn.disabled).toBe(false));
+
+    // No intermediate clear between 100% -> 70% -> 50%, every show uses previewAtViewport and one stable node id.
+    expect(requests.length).toBeGreaterThanOrEqual(3);
+    expect(requests.every(req => req.kind === 'show')).toBe(true);
+    const showRequests = requests.filter((req): req is Extract<TransientDocumentPreviewRequest, { kind: 'show' }> => req.kind === 'show');
+    expect(showRequests.every(req => req.presentation.previewAtViewport === true)).toBe(true);
+    const firstNodeId = showRequests[0]?.affectedEffectNodeIds[0];
+    expect(firstNodeId).toBeTruthy();
+    expect(showRequests.every(req => req.affectedEffectNodeIds.length === 1 && req.affectedEffectNodeIds[0] === firstNodeId)).toBe(true);
+    expect(screen.queryByText(COPY.changed)).toBeNull();
+
+    // Unmounting clears the latest active lease once.
+    unmount();
+    expect(requests.at(-1)).toEqual(expect.objectContaining({ kind: 'clear', leaseToken: `lease-${leaseSeq}` }));
+  });
+
+  it('offers Turn Off Compare when preview is occupied and retries immediately when clicked', async () => {
+    let compareEnabled = true;
+    const sample = vi.fn(async () => samplePixels);
+    const preview = vi.fn((request: TransientDocumentPreviewRequest) => {
+      if (request.kind === 'clear') return { code: 'cleared' as const };
+      if (compareEnabled) return { code: 'occupied' as const };
+      return { code: 'shown' as const, leaseToken: 'lease-recovered' };
+    });
+    const turnOffCompare = vi.fn(() => {
+      compareEnabled = false;
+    });
+
+    render(
+      <MatchColorDialog
+        review={singleRefReview}
+        sample={sample}
+        preview={preview}
+        keep={vi.fn(() => true)}
+        close={vi.fn()}
+        turnOffCompare={turnOffCompare}
+      />,
+    );
+
+    const keepBtn = screen.getByRole('button', { name: COPY.keep }) as HTMLButtonElement;
+    expect(await screen.findByText(COPY.occupied)).toBeTruthy();
+    expect(keepBtn.disabled).toBe(true);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: COPY.turnOffCompare }));
+
+    expect(turnOffCompare).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(keepBtn.disabled).toBe(false));
+    expect(screen.queryByText(COPY.occupied)).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.turnOffCompare })).toBeNull();
   });
 });

@@ -8671,6 +8671,10 @@ export function CanvasView() {
 
   const [matchColorReview, setMatchColorReview] = useState<MatchColorReview | null>(null);
   const closeMatchColorReview = useCallback(() => setMatchColorReview(null), []);
+  const turnOffCompareForMatchColor = useCallback(() => {
+    setCompareEffectsPeek(false);
+    setCompareEffectsEnabled(false);
+  }, [setCompareEffectsEnabled, setCompareEffectsPeek]);
   const openMatchColorReference = useCallback(() => {
     const { document } = useEditorStore.getState();
     const target = activeRasterLayer(document);
@@ -12042,7 +12046,7 @@ export function CanvasView() {
       )}
       {matchColorReview && (
         <Suspense fallback={null}>
-          <MatchColorDialog review={matchColorReview} sample={sampleMatchColor} preview={previewTransientDocument} keep={keepMatchColor} close={closeMatchColorReview} onLoadClose={closeMatchColorReview} />
+          <MatchColorDialog review={matchColorReview} sample={sampleMatchColor} preview={previewTransientDocument} keep={keepMatchColor} close={closeMatchColorReview} turnOffCompare={turnOffCompareForMatchColor} onLoadClose={closeMatchColorReview} />
         </Suspense>
       )}
       <OpenDocumentCloseReviewHost launcher={documentCloseReview} />
