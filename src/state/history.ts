@@ -187,6 +187,7 @@ const TRANSFORM_LABEL_TERMS = [
   'crop',
   'resize',
   'scale',
+  'upscale',
   'flip',
   'canvas size',
   'image size',
@@ -449,6 +450,7 @@ export function pushCommand(
 
 /** Computes a push transition without invoking disposers or callbacks. */
 export function planPushCommand(history: HistoryState, command: Command): HistoryPushPlan {
+  stampHistoryCommand(command, Date.now());
   const coalescing =
     command.coalesceKey && history.undoStack[history.undoStack.length - 1]?.coalesceKey === command.coalesceKey;
   const superseded = coalescing ? history.undoStack[history.undoStack.length - 1] : undefined;
@@ -728,6 +730,37 @@ export function historyTimelineStats(history: HistoryState): HistoryTimelineStat
     maxDepth: history.maxDepth,
     maxMemoryBytes: history.maxMemoryBytes,
   };
+}
+
+/**
+ * When each command was first pushed (or first seen by History if constructed outside `planPushCommand`).
+ * Keyed weakly so a trimmed or cleared command takes its stamp with it.
+ */
+const historyCommandSeenAt = new WeakMap<Command, number>();
+
+/** Idempotent: a command keeps the first timestamp it was given. */
+export function stampHistoryCommand(command: Command, now: number): boolean {
+  if (historyCommandSeenAt.has(command)) return false;
+  historyCommandSeenAt.set(command, now);
+  return true;
+}
+
+/** Idempotent: each command keeps the first timestamp it was given. */
+export function stampHistoryCommands(entries: readonly { command: Command | null }[], now: number): boolean {
+  let stamped = false;
+  for (const entry of entries) {
+    if (entry.command && stampHistoryCommand(entry.command, now)) {
+      stamped = true;
+    }
+  }
+  return stamped;
+}
+
+/** The clock reading shown for a step, or null when the step was never stamped (the opening state). */
+export function historyStepTimeLabel(command: Command | null): string | null {
+  const at = command ? historyCommandSeenAt.get(command) : undefined;
+  if (at === undefined) return null;
+  return new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 }
 
 /** A command's full name where its label is a short form (a long Ask Keep), shown as the History row's tooltip. */

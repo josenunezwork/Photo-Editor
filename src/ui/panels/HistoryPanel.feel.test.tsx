@@ -91,4 +91,28 @@ describe('History row feel', () => {
     expect(hit.textContent).toContain(expected);
     expect(hit.textContent).toContain('Paint 0');
   });
+
+  it('preserves real push times when edits happen before HistoryPanel mounts', () => {
+    vi.useFakeTimers();
+    const timeA = new Date(2026, 11, 15, 14, 0, 0);
+    const timeB = new Date(2026, 11, 15, 14, 5, 30);
+    const timeOpen = new Date(2026, 11, 15, 14, 10, 0);
+    const format = (date: Date) =>
+      date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Stamps'));
+    vi.setSystemTime(timeA);
+    useEditorStore.getState().commitCompletedResourceCommand('First edit', () => undefined, () => undefined);
+    vi.setSystemTime(timeB);
+    useEditorStore.getState().commitCompletedResourceCommand('Second edit', () => undefined, () => undefined);
+
+    vi.setSystemTime(timeOpen);
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    const [first, second] = useEditorStore.getState().history.undoStack;
+    expect(historyStepTimeLabel(first!)).toBe(format(timeA));
+    expect(historyStepTimeLabel(second!)).toBe(format(timeB));
+    expect(historyStepTimeLabel(first!)).not.toBe(format(timeOpen));
+    expect(historyStepTimeLabel(second!)).not.toBe(format(timeOpen));
+  });
 });

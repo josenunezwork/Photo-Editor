@@ -88,8 +88,10 @@ import {
   historyPanelActionMeta,
   historyPanelEmptyState,
   historyPanelSearchMeta,
+  historyStepTimeLabel,
   historyTimelineStats,
   historyTimelineEntries,
+  stampHistoryCommands,
   type Command,
   type HistoryEntryPhase,
   type HistoryIcon,
@@ -280,30 +282,7 @@ export interface HistoryRowAnnotationV1 {
 /** Pure and side-effect free: it must never mint an identity while rendering. */
 export type HistoryRowAnnotationSourceV1 = (command: Command) => HistoryRowAnnotationV1 | null;
 
-/**
- * When this panel first saw each command. A command carries no clock of its own, so the hover tooltip
- * says when the step showed up in this session. Keyed weakly: a trimmed command takes its stamp with it.
- */
-const historyCommandSeenAt = new WeakMap<Command, number>();
-
-/** Idempotent: a command keeps the first stamp it was given. */
-export function stampHistoryCommands(entries: readonly { command: Command | null }[], now: number): boolean {
-  let stamped = false;
-  for (const entry of entries) {
-    if (entry.command && !historyCommandSeenAt.has(entry.command)) {
-      historyCommandSeenAt.set(entry.command, now);
-      stamped = true;
-    }
-  }
-  return stamped;
-}
-
-/** The clock reading shown for a step, or null when the step was never stamped (the opening state). */
-export function historyStepTimeLabel(command: Command | null): string | null {
-  const at = command ? historyCommandSeenAt.get(command) : undefined;
-  if (at === undefined) return null;
-  return new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
-}
+export { historyStepTimeLabel, stampHistoryCommands };
 
 let historyRowAnnotationSource: HistoryRowAnnotationSourceV1 | null = null;
 let historyRowAnnotationVersion = 0;

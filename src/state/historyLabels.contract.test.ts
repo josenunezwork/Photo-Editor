@@ -19,6 +19,11 @@ import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import { LAYER_STYLE_SELECTION_COMMAND_LABEL } from '@/lib/layer/layerStyleSelection';
 import { multiLayerMergeLabel } from '@/lib/multiLayerMerge';
 import { AGENT_PLAN_PRESETS_V1 } from '@/lib/automation/agent/plan/agentPlanPresets';
+import { GENERAL_IMAGE_UPSCALE_COPY } from '@/lib/automation/generalImage/upscale';
+import {
+  GENERAL_IMAGE_COMPOSITION_KEEP_HISTORY_LABEL,
+  GENERAL_IMAGE_KEEP_HISTORY_LABEL,
+} from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 import { WHOLE_LAYER_FILTER_CATALOG } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
 import { geometryEditHistoryLabel } from '@/ui/canvas/geometryEditCopy';
 import { SHAPE_SELECTION_COPY } from '@/ui/layout/shapeSelectionCopy';
@@ -132,5 +137,13 @@ describe('Registered History label sources', () => {
     expect(askLabel).toBe('Ask: brighter, warmer');
     assertPlainHistoryLabel('creativeAssignmentHistoryLabelV1', askLabel);
     expect(historyIconForCommand({ label: askLabel, do: () => {}, undo: () => {} })).toBe('adjustment');
+
+    // Ask Image Engine Keep history labels and upscale keep label
+    assertPlainHistoryLabel('GENERAL_IMAGE_KEEP_HISTORY_LABEL', GENERAL_IMAGE_KEEP_HISTORY_LABEL);
+    expect(historyIconForCommand({ label: GENERAL_IMAGE_KEEP_HISTORY_LABEL, do: () => {}, undo: () => {} })).toBe('adjustment');
+    assertPlainHistoryLabel('GENERAL_IMAGE_COMPOSITION_KEEP_HISTORY_LABEL', GENERAL_IMAGE_COMPOSITION_KEEP_HISTORY_LABEL);
+    expect(historyIconForCommand({ label: GENERAL_IMAGE_COMPOSITION_KEEP_HISTORY_LABEL, do: () => {}, undo: () => {} })).toBe('adjustment');
+    assertPlainHistoryLabel('GENERAL_IMAGE_UPSCALE_COPY.keepHistory', GENERAL_IMAGE_UPSCALE_COPY.keepHistory);
+    expect(historyIconForCommand({ label: GENERAL_IMAGE_UPSCALE_COPY.keepHistory, do: () => {}, undo: () => {} })).toBe('transform');
   });
 });
