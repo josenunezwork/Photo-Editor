@@ -1985,15 +1985,16 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const clampedEffectiveAlpha = effectiveLimit ? limitWriteAlpha(permittedMatte.alpha, effectiveLimit) : null;
       if (paidZone && layer.kind === 'patch') {
         // What is sent keeps the request scope; only the paste-back of the reply uses the wider `effectiveLimit`.
-        const asked = paidZoneWriteScope(layer, sectionAtlas, [writePermission, permission], 'request')(matteGrid, permittedMatte.roi, undefined, softEdges);
-        const limited = productLimit ? limitWriteAlpha(asked, productLimit) : asked;
-        const request = limitWriteAlpha(permittedMatte.alpha, structuralConstraint
-          ? excludeProtectedStructuralLines(limited, permittedMatte.roi, current, structuralConstraint) : limited);
+        const scope = paidZoneWriteScope(layer, sectionAtlas, [writePermission, permission], 'request')(matteGrid, permittedMatte.roi, undefined, softEdges);
         // A lettering box asks for its whole lettering (`PaidRemovalZone.core`, inside the zone): letters its strokes
         // missed are still the request's, and an answer not asked to remove them leaves them. The crop is the same box.
-        const lettering = paidZone.box && paidZone.core.length === request.length
+        // The lettering joins the scope before the product limit and the protected structural lines cut it (review 4, L1).
+        const asked = paidZone.box && paidZone.core.length === scope.length
           && JSON.stringify(paidZone.roi) === JSON.stringify(permittedMatte.roi)
-          ? request.map((value, i) => paidZone.core[i] && permittedMatte.alpha[i] ? 255 : value) : request;
+          ? scope.map((value, i) => paidZone.core[i] ? 255 : value) : scope;
+        const limited = productLimit ? limitWriteAlpha(asked, productLimit) : asked;
+        const lettering = limitWriteAlpha(permittedMatte.alpha, structuralConstraint
+          ? excludeProtectedStructuralLines(limited, permittedMatte.roi, current, structuralConstraint) : limited);
         // Nor may the follow allowance, which is for the reply's lifted shadow alone.
         registerPaidRequestMask(layer.source, paidZone.follow ? lettering.map((value, i) => paidZone.follow![i] ? 0 : value) : lettering);
       }
