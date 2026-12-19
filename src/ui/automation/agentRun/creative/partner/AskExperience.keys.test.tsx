@@ -324,6 +324,23 @@ describe('Ask review keys', () => {
     expect(document.activeElement).toBe(composer());
   });
 
+  it('Esc clears the words at once when every matching job was filtered out by recent edits', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const keptWarm: CreativeAssignmentViewV1 = { ...checked, publication: 'committed' };
+    const onDraftChange = vi.fn();
+    render(<AskExperience {...props(keptWarm, {
+      onDraftChange,
+      messages: [{ id: 'm1', role: 'user', text: 'Make it warmer', unkept: false }],
+      draft: { text: 'warmer', context: keptWarm.inputContext },
+    })} />);
+    expect(document.querySelector('[data-ask-job-list]')).toBeNull();
+    expect(document.querySelector('[data-ask-job-list-seat]')?.className).toBe('contents');
+    expect(chip().getAttribute('aria-expanded')).toBe('false');
+    composer().focus();
+    fireEvent.keyDown(composer(), { key: 'Escape' });
+    expect(onDraftChange).toHaveBeenCalledExactlyOnceWith({ text: '', context: null });
+  });
+
   it('shows the Enter keycap on Keep when the empty composer is focused over a keepable draft, and hides it when typing or blurring', async () => {
     vi.useFakeTimers();
     try {

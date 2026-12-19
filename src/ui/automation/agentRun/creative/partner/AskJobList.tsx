@@ -1,6 +1,8 @@
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
+import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
 import { AskLooksStrip, type AskLooksStripHandle } from './AskLooksStrip';
 import { askJobList, askJobLooks, type AskJobRow } from './askJobRows';
 import { ASK_JOB_LIST_COPY, ASK_JOB_SET_STRIP_PHOTOS } from './askJobListCopy';
@@ -11,13 +13,21 @@ export type AskJobListHandle = Readonly<{ focusFirst: () => boolean }>;
 
 const ROW = 'button[data-ask-job-row]';
 
+function SetPhotoTile({ value }: Readonly<{ value: string }>) {
+  const isRef = isLibraryThumbnailReference(value);
+  const resolved = useLibraryThumbnailSource(isRef ? value : null);
+  const src = isRef ? resolved : value;
+  return src ? <img src={src} alt="" decoding="async" draggable={false} className="h-11 w-5 object-cover" /> : null;
+}
+
 function JobThumbnail({ row, thumbnails, setPhotos }: Readonly<{ row: AskJobRow;
   thumbnails: Pick<AskStarterThumbnailsView, 'plainUrl' | 'looks'> | null; setPhotos: readonly string[] | null }>) {
   const plainUrl = thumbnails?.plainUrl ?? null;
   const lookUrl = row.thumb ? thumbnails?.looks[row.thumb] ?? null : null;
   if (setPhotos) {
-    return <span aria-hidden="true" data-ask-job-thumb="set" className="flex h-11 shrink-0 gap-px overflow-hidden rounded bg-panel-raised">
-      {setPhotos.slice(0, ASK_JOB_SET_STRIP_PHOTOS).map((url, index) => <img key={`${index}-${url}`} src={url} alt="" decoding="async" draggable={false} className="h-11 w-5 object-cover" />)}
+    const shown = setPhotos.slice(0, ASK_JOB_SET_STRIP_PHOTOS);
+    return <span aria-hidden="true" data-ask-job-thumb="set" className={`flex h-11 shrink-0 gap-px overflow-hidden rounded bg-panel-raised${shown.length === 0 ? ' w-11' : ''}`}>
+      {shown.map((url, index) => <SetPhotoTile key={`${index}-${url}`} value={url} />)}
     </span>;
   }
   if (row.hero) {

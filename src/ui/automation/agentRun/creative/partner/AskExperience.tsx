@@ -9,7 +9,13 @@ import { askEditorCommands } from '@/lib/command/askEditorCommands';
 import { isSpotHealRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { AskEditorTools } from './AskEditorTools';
 import { createPortal } from 'react-dom';
-import { Fragment, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { Fragment, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { useLibraryStore } from '@/state/libraryStore';
+import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
+import { ASK_JOB_SET_STRIP_PHOTOS } from './askJobListCopy';
 import { ASK_SHORTCUT_HINTS, askEscapeClosesOverlay, askKeyAction, askKeyEndsBefore } from '@/lib/shell/askKeys';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
@@ -669,6 +675,27 @@ export function AskExperience(props: AskExperienceProps) {
     });
   };
   const hasOpenPhoto = Boolean(view.source && view.sourceStatus !== 'unavailable') || canAdmitCurrentPhoto;
+  const setScopeId = useEffectiveAskProjectScopeId();
+  const setOpenDocId = useEditorStore(state => state.document?.id ?? null);
+  const setHubProjectId = useLibraryStore(state => state.hubProjectId);
+  const setProjects = useLibraryStore(state => state.projects);
+  const setSelectionRevision = useSyncExternalStore(subscribeProjectPhotoSelection, projectPhotoSelectionRevision, projectPhotoSelectionRevision);
+  const { setSelectedCount, setJobPhotos } = useMemo(() => {
+    void setSelectionRevision;
+    if (hasOpenPhoto || !canAdmitProjectSet) return { setSelectedCount: 0, setJobPhotos: [] as readonly string[] };
+    const linkedProjectId = setOpenDocId ? getProjectDocumentLink(setOpenDocId)?.projectId ?? null : null;
+    const projectId = setScopeId ?? linkedProjectId ?? setHubProjectId;
+    const project = projectId ? setProjects.find(item => item.id === projectId) ?? null : null;
+    if (!project) return { setSelectedCount: 0, setJobPhotos: [] as readonly string[] };
+    const usable = project.documents.filter(doc => doc.source.kind !== 'placeholder');
+    const selected = new Set(projectPhotoSelection(project.id));
+    const chosen = usable.filter(doc => selected.has(doc.id));
+    const targets = chosen.length > 0 ? chosen : usable;
+    return {
+      setSelectedCount: chosen.length,
+      setJobPhotos: targets.map(doc => doc.thumbnail).filter(hasLibraryThumbnail).slice(0, ASK_JOB_SET_STRIP_PHOTOS),
+    };
+  }, [canAdmitProjectSet, hasOpenPhoto, setHubProjectId, setOpenDocId, setProjects, setScopeId, setSelectionRevision]);
   const starterThumbnails = photo?.starterThumbnails ?? null;
   const endStarterAudition = photo?.endAudition;
   useEffect(() => {
@@ -707,6 +734,11 @@ export function AskExperience(props: AskExperienceProps) {
     setJobListState('auto');
     if (row.action === 'open-setup') { (onOpenEngineDoor ?? openEngineOptions)(); return; }
     if (row.action === 'write') { writeStarter(row.text); return; }
+    if (row.id === 'set-consistent' && setSelectedCount === 0 && props.onMakeConsistent) {
+      closeOptions();
+      props.onMakeConsistent();
+      return;
+    }
     if (row.engine && props.onOpenEngineStarter) { props.onOpenEngineStarter(row.text); return; }
     if (!pickSendable) { writeStarter(row.text); return; }
     submitPick(row.text, row.name);
@@ -719,13 +751,6 @@ export function AskExperience(props: AskExperienceProps) {
     activeStarter.current = row.id;
     photo.audition(row.text);
   };
-  // Seated only beside an open photo; open on a fresh photo, then only once the person asks for it (typing, Down Arrow,
-  // Ideas, the mark's More). Esc closes it until the box is emptied; a send puts it back to `auto`.
-  const jobListSeated = !setReviewOpen && !taskWorkspaceActive && hasOpenPhoto && !showHelp;
-  const jobEngine = props.onOpenEngineStarter && props.engineConnected !== false ? 'on' as const : 'off' as const;
-  // Open only when a row fits: words that match no job leave nothing open, so Esc and Down Arrow keep their box meaning.
-  const jobListOpen = jobListSeated && (jobListState === 'open' || jobListState === 'auto' && (!hasRequests || draft.text.trim().length > 0))
-    && askJobList({ text: draft.text, area: areaStarters, engine: jobEngine, measuredEnhance: photo?.measuredEnhance ?? null, looks: starterThumbnails?.looks }) !== null;
   useEffect(() => { setJobListState('auto'); }, [sendCount]);
   const [stopSeatArmed, setStopSeatArmed] = useState(true);
   useEffect(() => {
@@ -896,6 +921,27 @@ export function AskExperience(props: AskExperienceProps) {
     discarded: messages.filter(message => message.role === 'user' && message.discarded === true).map(message => message.text),
     refused: messages.filter(message => message.role === 'user' && message.replyDrafted === false).map(message => message.text),
   };
+  // Seated beside an open photo or a project set; opens automatically on a fresh photo or a fresh subset selection, and
+  // otherwise on typing, Down Arrow, Ideas, or the mark's More. Esc closes it until the box empties; a send resets to `auto`.
+  const setJobListSeated = !hasOpenPhoto && !setReviewOpen && !taskWorkspaceActive && canAdmitProjectSet && !showHelp;
+  const jobListSeated = (hasOpenPhoto && !setReviewOpen && !taskWorkspaceActive && !showHelp) || setJobListSeated;
+  const jobListMode = setJobListSeated ? 'set' as const : 'photo' as const;
+  const jobEngine = props.onOpenEngineStarter && props.engineConnected !== false ? 'on' as const : 'off' as const;
+  const jobListRecent = recentKinds(suggestionStack);
+  const jobListAutoOpen = jobListMode === 'set'
+    ? (setSelectedCount > 0 && !hasRequests) || draft.text.trim().length > 0
+    : !hasRequests || draft.text.trim().length > 0;
+  // Open only when a row fits (using the same `recent` filter as AskJobList), so Esc and Down Arrow never hit an empty list.
+  const jobListOpen = jobListSeated && (jobListState === 'open' || jobListState === 'auto' && jobListAutoOpen)
+    && askJobList({
+      text: draft.text,
+      area: jobListMode === 'photo' ? areaStarters : false,
+      engine: jobEngine,
+      jobs: jobListMode,
+      measuredEnhance: jobListMode === 'photo' ? photo?.measuredEnhance ?? null : null,
+      recent: jobListRecent,
+      looks: jobListMode === 'photo' ? starterThumbnails?.looks : undefined,
+    }) !== null;
   const viewSettled = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
   const replySettled = viewSettled && pickedAt.current === null;
   // The request a one-click extension answered: its reply says what happened and its button is gone.
@@ -1797,8 +1843,11 @@ export function AskExperience(props: AskExperienceProps) {
         <AskJobList text={draft.text} open={jobListOpen} onPick={pickJob} onPreview={previewJob} handleRef={jobListRef}
           onClose={() => { setJobListState('closed'); inputRef.current?.focus({ preventScroll: true }); }}
           onExitUp={() => inputRef.current?.focus({ preventScroll: true })}
-          onLooksOpenChange={photo?.onMoreMoodsOpenChange} area={areaStarters} engine={jobEngine}
-          measuredEnhance={photo?.measuredEnhance ?? null} recent={recentKinds(suggestionStack)} thumbnails={starterThumbnails} />
+          onLooksOpenChange={jobListMode === 'photo' ? photo?.onMoreMoodsOpenChange : undefined}
+          area={jobListMode === 'photo' ? areaStarters : false} engine={jobEngine} jobs={jobListMode}
+          measuredEnhance={jobListMode === 'photo' ? photo?.measuredEnhance ?? null : null}
+          recent={jobListRecent} thumbnails={jobListMode === 'photo' ? starterThumbnails : null}
+          setPhotos={jobListMode === 'set' ? setJobPhotos : undefined} />
       </div> : null}
       <div data-ask-engine-receipt="true" className="px-3 empty:hidden" />
       <AskComposer estimate={hasOpenPhoto && draft.text.trim() ? slots?.engineEstimate : null} text={draft.text} continuation={view.brief !== null} canSubmit={taskWorkspaceActive ? onEngineFollowUp !== undefined && draft.text.trim().length > 0 : canSubmit}

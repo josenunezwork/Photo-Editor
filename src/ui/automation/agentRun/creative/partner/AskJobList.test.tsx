@@ -2,18 +2,26 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { askStarterModelKey } from '@/ui/canvas/agent/partner/askStarterThumbnails';
 import type { CreativePartnerCanvasSessionV1, CreativePartnerStarterThumbnailsJobV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import { AskExperience } from './AskExperience';
 import { AskJobList, type AskJobListHandle } from './AskJobList';
 import type { AskJobRow } from './askJobRows';
-import { ASK_JOB_LIST_COPY, ASK_JOB_LOOKS } from './askJobListCopy';
+import { ASK_JOB_LIST_COPY, ASK_JOB_LOOKS, ASK_JOBS_SET } from './askJobListCopy';
 import { useAskStarterThumbnails } from './host/useAskStarterThumbnails';
 
 afterEach(() => {
   cleanup();
-  act(() => useEditorStore.getState().setDocument(null));
+  rememberProjectPhotoSelection('set-jobs-proj', []);
+  act(() => {
+    useEditorStore.getState().setDocument(null);
+    useLibraryStore.setState({ projects: [], hubProjectId: null });
+  });
 });
 
 const thumbnails = { plainUrl: 'blob:plain', looks: { enhance: 'blob:enhance', 'make the background pure white': 'blob:white', noir: 'blob:noir' } };
@@ -154,5 +162,108 @@ describe('starter thumbnails for the job list', () => {
     expect(jobs[0]!.subjectStarters!.map(starter => starter.text)).toEqual(['make the background pure white', 'Blur the background']);
     act(() => { hook.result.current.onMoreMoodsOpenChange(true); });
     expect(jobs.at(-1)!.starters.map(starter => starter.text)).toEqual(['enhance', ...ASK_JOB_LOOKS.map(job => job.text)]);
+  });
+});
+
+describe('AskExperience set job list', () => {
+  const unboundView = () => {
+    const base = creativeAssignmentViewFixtureV1({ source: null, sourceStatus: 'unavailable', inputContext: null, brief: null });
+    return {
+      ...base,
+      actions: {
+        ...base.actions,
+        submit: { enabled: false, reason: 'needs-source' as const },
+        steer: { enabled: false, reason: 'needs-source' as const },
+      },
+    };
+  };
+
+  const makeProject = () => {
+    const thumb = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    return {
+      id: 'set-jobs-proj',
+      name: 'Catalogue',
+      createdAt: 1,
+      updatedAt: 1,
+      documents: [1, 2, 3, 4].map(n => ({
+        id: `p-${n}`,
+        title: `Photo ${n}`,
+        width: 4000,
+        height: 3000,
+        layerCount: 1,
+        thumbnail: thumb,
+        addedAt: 1,
+        source: { kind: 'snapshot' as const, tileDocumentId: `tile-${n}` },
+      })),
+    };
+  };
+
+  it('shows the four set suggestions and Ideas button when project photos are selected, and submits picks on click', () => {
+    const project = makeProject();
+    act(() => {
+      useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+      rememberProjectPhotoSelection(project.id, ['p-1', 'p-2', 'p-3']);
+    });
+    const onInput = vi.fn();
+    const onMakeConsistent = vi.fn();
+    render(
+      <AskExperience
+        view={unboundView()}
+        draft={{ text: '', context: null }}
+        onDraftChange={vi.fn()}
+        onInput={onInput}
+        onKeep={vi.fn()}
+        onMakeConsistent={onMakeConsistent}
+        canAdmitProjectSet
+        presentation="column"
+        activeBody="conversation"
+        onBodyChange={vi.fn()}
+        onShowEditorPanels={vi.fn()}
+        onRequestReview={vi.fn()}
+      />,
+    );
+    expect(document.querySelector('[data-ask-job-list="set"]')).not.toBeNull();
+    expect(document.querySelector('[data-ask-composer-ideas]')).not.toBeNull();
+    expect(rowNames()).toEqual(ASK_JOBS_SET.map(job => job.name));
+    expect(document.querySelectorAll('[data-ask-job-row="set-white-background"] [data-ask-job-thumb="set"] img')).toHaveLength(3);
+
+    fireEvent.click(rowButton('White background'));
+    expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: ASK_JOBS_SET[1]!.text, context: null }));
+
+    fireEvent.click(rowButton('Make these consistent'));
+    expect(onMakeConsistent).not.toHaveBeenCalled();
+    expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'submit', text: ASK_JOBS_SET[0]!.text, context: null }));
+  });
+
+  it('keeps the set job list closed on a whole project until Ideas is clicked, and routes Make these consistent to onMakeConsistent', () => {
+    const project = makeProject();
+    act(() => {
+      useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+      rememberProjectPhotoSelection(project.id, []);
+    });
+    const onInput = vi.fn();
+    const onMakeConsistent = vi.fn();
+    render(
+      <AskExperience
+        view={unboundView()}
+        draft={{ text: '', context: null }}
+        onDraftChange={vi.fn()}
+        onInput={onInput}
+        onKeep={vi.fn()}
+        onMakeConsistent={onMakeConsistent}
+        canAdmitProjectSet
+        presentation="column"
+        activeBody="conversation"
+        onBodyChange={vi.fn()}
+        onShowEditorPanels={vi.fn()}
+        onRequestReview={vi.fn()}
+      />,
+    );
+    expect(document.querySelector('[data-ask-job-list="set"]')).toBeNull();
+    fireEvent.click(document.querySelector('[data-ask-composer-ideas]')!);
+    expect(document.querySelector('[data-ask-job-list="set"]')).not.toBeNull();
+    fireEvent.click(rowButton('Make these consistent'));
+    expect(onMakeConsistent).toHaveBeenCalledTimes(1);
+    expect(onInput).not.toHaveBeenCalled();
   });
 });
