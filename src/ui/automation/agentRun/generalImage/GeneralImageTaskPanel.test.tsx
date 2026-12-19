@@ -2618,3 +2618,66 @@ describe('which draft Keep invites', () => {
     expect(screen.queryByText(/without erosion/)).toBeNull();
   });
 });
+
+describe('Back to Ask confirmation', () => {
+  async function mountPaired(view: GeneralImageTaskView) {
+    const onClose = vi.fn();
+    const task = controller(view);
+    const pairWorker = vi.fn(async () => ({ controller: task, status: worker }));
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Replace the sign" onClose={onClose} pairWorker={pairWorker}
+      readAsset={vi.fn(async () => source)}
+      captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(pairWorker).toHaveBeenCalledWith('pair', expect.any(AbortSignal)));
+    await waitFor(() => expect(screen.queryByRole('button', { name: SETUP_COPY.checkWorker })).toBeNull());
+    return { onClose, task };
+  }
+
+  it.each([
+    ['the Send card (idle)', idle],
+    ['a kept result (published)', { ...idle, taskId: 'task-1', phase: 'published' as const, source, candidates: [candidate], selectedCandidateId: candidate.id }],
+    ['a failed task with nothing keepable', { ...idle, taskId: 'task-1', phase: 'failed' as const, source, error: 'Could not finish' }],
+  ])('closes immediately from %s without asking', async (_label, view) => {
+    const { onClose } = await mountPaired(view);
+    fireEvent.click(screen.getByRole('button', { name: COPY.backToAsk }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('asks before leaving a running request; Stay keeps it and Leave Request closes', async () => {
+    const { onClose } = await mountPaired({ ...idle, taskId: 'task-1', phase: 'planning', source });
+    fireEvent.click(screen.getByRole('button', { name: COPY.backToAsk }));
+    expect(onClose).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(COPY.leaveEngineTitle)).toBeTruthy();
+    expect(within(dialog).getByText(COPY.leaveEngineRunning)).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: COPY.stayInRequest }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: COPY.backToAsk }));
+    const reopened = screen.getByRole('dialog');
+    fireEvent.click(within(reopened).getByRole('button', { name: COPY.leaveEngineConfirm }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks before leaving an unkept ready result; Stay keeps it and Leave Request closes', async () => {
+    const { onClose } = await mountPaired({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [candidate], selectedCandidateId: candidate.id });
+    fireEvent.click(screen.getByRole('button', { name: COPY.backToAsk }));
+    expect(onClose).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(COPY.leaveEngineTitle)).toBeTruthy();
+    expect(within(dialog).getByText(COPY.leaveEngineUnkept)).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: COPY.stayInRequest }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: COPY.backToAsk }));
+    const reopened = screen.getByRole('dialog');
+    fireEvent.click(within(reopened).getByRole('button', { name: COPY.leaveEngineConfirm }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

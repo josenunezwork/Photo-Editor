@@ -315,6 +315,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const startedInitialUpscale = useRef(false);
   const currentController = useRef<GeneralImageTaskController | null>(null);
   const confirmationCancel = useRef<HTMLButtonElement>(null);
+  const leaveCancel = useRef<HTMLButtonElement>(null);
   const announcedMinuteTask = useRef<string | null>(null);
   const focusNewGoal = useRef(false);
   const mounted = useRef(true);
@@ -420,6 +421,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const [upscaleFollowUpNotice, setUpscaleFollowUpNotice] = useState<string | null>(null);
   const [questionReferences, setQuestionReferences] = useState<Readonly<{ taskId: string; revision: number; assets: readonly GeneralImageAsset[] }> | null>(null);
   const [confirmNew, setConfirmNew] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
   // Once a person starts over, the words are theirs to edit: the request box opens instead of quoting Ask's words.
   const [requestFromAskShown, setRequestFromAskShown] = useState(true);
   // Exactly what the latest Start used. Try Again is offered only while every one of these is still the same object,
@@ -1627,6 +1629,29 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     if (current && generalImageStartOverLoses(current)) setConfirmNew(true);
     else void replaceAssignment();
   }
+  const leaveRunning = !!state.view && (
+    ACTIVE.has(state.view.phase)
+    || state.view.phase === 'held'
+    || state.view.phase === 'needs-input'
+    || !!state.view.imageVariantsPending
+  );
+  /** Back to Ask asks first when leaving would stop an active run or drop an unkept result or queued direction. */
+  function requestClose() {
+    if (starting || state.view?.transitionPending) return;
+    const current = state.view;
+    if (leaveRunning || (current && generalImageStartOverLoses(current))) {
+      setConfirmClose(true);
+      return;
+    }
+    revokeCapture();
+    onClose();
+  }
+  function confirmLeave() {
+    if (starting || state.view?.transitionPending) return;
+    setConfirmClose(false);
+    revokeCapture();
+    onClose();
+  }
   function startChoices(): Readonly<Record<string, unknown>> {
     return { controller: state.controller, worker: state.worker, goal, individualCriteria, assets, approvedImageReferenceIds, sourceCapture, sharePreviews, allowImageServices, maxCostMicros, maxModelCostMicros, selectionMode, selectedMethods, projectId };
   }
@@ -2400,7 +2425,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         </div>
         {onBackToCollection ? <button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS} min-h-11 shrink-0`} disabled={!!view?.transitionPending} aria-disabled={starting || undefined} onClick={() => { if (starting) return; revokeCapture(); onBackToCollection(); }}>{LEARNING_COPY.back}</button> : null}
         <button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS} min-h-11 shrink-0`}
-          disabled={!!view?.transitionPending} aria-disabled={starting || undefined} onClick={() => { if (starting) return; revokeCapture(); onClose(); }}>{COPY.backToAsk}</button>
+          disabled={!!view?.transitionPending} aria-disabled={starting || undefined} onClick={requestClose}>{COPY.backToAsk}</button>
       </header>
       <div className={inThread ? 'min-w-0 p-3' : 'min-h-0 flex-1 overflow-y-auto p-3'} data-general-image-body="true">
         <div className="grid min-w-0 grid-cols-1 gap-3 pb-2">
@@ -2923,6 +2948,15 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             onClick={() => setConfirmNew(false)}>{COPY.cancel}</button>
           <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`}
             disabled={!!view?.transitionPending || view?.imageVariantsPending} onClick={() => void replaceAssignment()}>{COPY.newAssignmentConfirm}</button>
+        </div>
+      </Dialog>
+      <Dialog open={confirmClose} onOpenChange={setConfirmClose} title={COPY.leaveEngineTitle}
+        description={leaveRunning ? COPY.leaveEngineRunning : COPY.leaveEngineUnkept} initialFocusRef={leaveCancel}>
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <button ref={leaveCancel} type="button" className={`${ASK_CONTROL_CLASS} min-h-11`}
+            onClick={() => setConfirmClose(false)}>{COPY.stayInRequest}</button>
+          <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`}
+            disabled={!!view?.transitionPending} onClick={confirmLeave}>{COPY.leaveEngineConfirm}</button>
         </div>
       </Dialog>
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
