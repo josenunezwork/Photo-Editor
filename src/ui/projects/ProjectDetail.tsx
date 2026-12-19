@@ -1227,10 +1227,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (ref.source.kind === 'placeholder') return;
     // A first-row tile opens the look-through on that result, at full size, instead of the editor.
     if (firstRow.rowIds.has(ref.id) && openResultWalk({ at: ref.id, opener })) return;
+    // With no export running the guard proceeds at once and the open behaves as before; only an open
+    // that waited on Stop and Leave is held until the stopping export lets go of the page.
+    let asked = false;
     guardExportDeparture(() => {
-      if (documentWorkRef.current) pendingOpenAfterExportRef.current = { ref, opener };
+      if (asked && documentWorkRef.current) pendingOpenAfterExportRef.current = { ref, opener };
       else openGridPhotoNow(ref, opener);
     });
+    asked = true;
   };
   // "Open in editor" from Run Automation: the first selected photo, else the first shown one.
   const runAutomationEditorPhoto = (visibleDocuments.find(ref => selection.ids.has(ref.id) && ref.source.kind !== 'placeholder')

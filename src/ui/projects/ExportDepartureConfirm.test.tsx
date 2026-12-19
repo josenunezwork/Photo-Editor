@@ -100,4 +100,17 @@ describe('ExportDepartureConfirm', () => {
     window.dispatchEvent(afterSettled);
     expect(afterSettled.defaultPrevented).toBe(false);
   });
+
+  it('lets the unload go once the desktop quit sheet was answered, and refuses again if that quit is withdrawn', () => {
+    render(<Page delivery="folder" onLeave={vi.fn()} onStop={vi.fn()} running />);
+    window.dispatchEvent(new Event('gimpshop-desktop-quit-answered'));
+    const answered = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(answered);
+    expect(answered.defaultPrevented).toBe(false);
+
+    window.dispatchEvent(new Event('gimpshop-desktop-quit-withdrawn'));
+    const withdrawn = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(withdrawn);
+    expect(withdrawn.defaultPrevented).toBe(true);
+  });
 });

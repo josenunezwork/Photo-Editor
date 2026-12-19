@@ -122,6 +122,21 @@ describe('ProjectDetail band export failures', () => {
     fireEvent.click(screen.getByRole('button', { name: PROJECT_BATCH_EXPORT_COPY.departure.keep }));
     expect(mocks.stop).not.toHaveBeenCalled();
     expect(openLibrarySnapshotInTab).not.toHaveBeenCalled();
+
+    fireEvent.doubleClick(document.querySelector<HTMLButtonElement>('[data-project-photo-target="r1"]')!);
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_BATCH_EXPORT_COPY.departure.stop }));
+    expect(mocks.stop).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(openLibrarySnapshotInTab).toHaveBeenCalledTimes(1));
+  });
+
+  it('opens a photo tile at once when no export is running', async () => {
+    const openLibrarySnapshotInTab = vi.fn();
+    render(tree({ canAddDocumentTab: true, openLibrarySnapshotInTab, showToast: vi.fn() } as unknown as CanvasActions));
+
+    fireEvent.doubleClick(document.querySelector<HTMLButtonElement>('[data-project-photo-target="r1"]')!);
+    await waitFor(() => expect(openLibrarySnapshotInTab).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   it('surfaces Export Remaining Photos as the export-problem primary button and shows the real failure cause', async () => {

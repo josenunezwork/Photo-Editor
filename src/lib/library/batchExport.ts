@@ -308,7 +308,7 @@ export async function runControlledProjectExport(
         const mapped = handoffStarted && deps.delivery?.kind === 'folder' ? mapFolderWriterError(error) : error;
         const quota = mapped instanceof StorageFullError
           ? mapped
-          : storageFullErrorFor(mapped, STORAGE_FULL_OPERATION.exportFile, fileBytes, deps.delivery?.kind === 'folder' ? 'drive' : undefined);
+          : storageFullErrorFor(mapped, STORAGE_FULL_OPERATION.exportFile, fileBytes, handoffStarted && deps.delivery?.kind === 'folder' ? 'drive' : undefined);
         const effective = quota ?? mapped;
         const detail = failureDetail(effective);
         failed.push({ id: ref.id, title: ref.title, ...detail });

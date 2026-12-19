@@ -15,6 +15,10 @@ interface ExportDepartureConfirmProps {
   onStop: () => void;
 }
 
+// The same strings as desktop/src/main.ts and AutomationJobCoordinatorProvider (not imported: that module is heavy).
+const DESKTOP_QUIT_ANSWERED_EVENT = 'gimpshop-desktop-quit-answered';
+const DESKTOP_QUIT_WITHDRAWN_EVENT = 'gimpshop-desktop-quit-withdrawn';
+
 /** What leaving does to a folder or Downloads export, as the confirmation's rows. */
 const DEPARTURE_FACTS: readonly DialogFact[] = [
   { label: 'The export stops', tone: 'warn' },
@@ -40,14 +44,23 @@ export function ExportDepartureConfirm({ running, delivery, onStop }: ExportDepa
   useEffect(() => {
     if (!running) { setPending(null); return; }
     const unregisterGuard = registerExportDepartureGuard(proceed => setPending({ proceed }));
+    // The desktop app's own "still working" quit sheet already asked; refusing again would add an unsaved-edits sheet.
+    let quitAnswered = false;
+    const onQuitAnswered = () => { quitAnswered = true; };
+    const onQuitWithdrawn = () => { quitAnswered = false; };
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (quitAnswered) return;
       event.preventDefault();
       // Chromium before 119 and Safari still need returnValue to show the prompt.
       event.returnValue = '';
     };
+    window.addEventListener(DESKTOP_QUIT_ANSWERED_EVENT, onQuitAnswered);
+    window.addEventListener(DESKTOP_QUIT_WITHDRAWN_EVENT, onQuitWithdrawn);
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       unregisterGuard();
+      window.removeEventListener(DESKTOP_QUIT_ANSWERED_EVENT, onQuitAnswered);
+      window.removeEventListener(DESKTOP_QUIT_WITHDRAWN_EVENT, onQuitWithdrawn);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
   }, [running]);
