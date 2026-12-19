@@ -164,9 +164,9 @@ const MASK_THUMB_MAX_SIDE = 32;
 const CIRCLE_IT_HOST_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
 
 const SECONDARY_BUTTON_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-3 text-[12px] font-medium text-primary ` +
+  `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary ` +
   'transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro ' +
-  'hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100';
+  'hover:bg-button-fill-hover';
 
 /**
  * Downsamples a candidate mask + ring pair once into run-length-encoded SVG
@@ -532,7 +532,7 @@ export function CircleItCandidateHost({
         ) : null}
         {status === 'idle' ? (
           <button
-            className="focus-ring flex min-h-11 w-full items-center justify-center gap-2 rounded-floating bg-control-fill px-3 py-2 text-[13px] font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98] md:min-h-9 [@media(pointer:coarse)]:min-h-11"
+            className="btn btn-quiet focus-ring mo-press flex min-h-11 w-full items-center justify-center gap-2 rounded-floating bg-button-fill px-3 py-2 text-[13px] font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover md:min-h-9 [@media(pointer:coarse)]:min-h-11"
             onClick={findMatch}
             type="button"
           >

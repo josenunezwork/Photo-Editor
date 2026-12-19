@@ -85,7 +85,7 @@ describe('toast state families', () => {
     );
     const className = screen.getByRole('button', { name: 'Undo' }).className;
     expect(className).not.toMatch(/\bborder\b|border-current|bg-black/);
-    for (const token of ['bg-control-fill', 'hover:bg-control-fill-hover', 'min-h-8', 'focus-ring', '[@media(pointer:coarse)]:min-h-11']) {
+    for (const token of ['bg-button-fill', 'hover:bg-button-fill-hover', 'min-h-8', 'focus-ring', '[@media(pointer:coarse)]:min-h-11']) {
       expect(className).toContain(token);
     }
   });

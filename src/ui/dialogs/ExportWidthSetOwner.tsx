@@ -154,7 +154,7 @@ export function ExportWidthSetOwner({ context, getCurrent, onApply, children }: 
     {children(<div className={load.phase === 'ready' && !statusText ? 'contents' : 'space-y-1'}>
       <button aria-disabled={Boolean(context.unavailableReason) || load.phase === 'loading' || load.phase === 'ready'}
         aria-expanded={load.phase === 'ready'} aria-controls={load.phase === 'ready' ? 'export-width-set-review' : undefined}
-        className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98] aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:active:scale-100 [@media(pointer:coarse)]:min-h-11"
+        className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
         hidden={load.phase === 'ready'}
         onClick={(event) => launch(event.currentTarget)} type="button">
         {load.phase === 'failed' ? COPY.retry : COPY.launch}

@@ -19,7 +19,7 @@ type WidthSetReview = { phase: 'reviewed'; plan: ExportWidthSetPlan }
   | { phase: 'pending' | 'applied'; plan: ExportWidthSetPlan; replacement: ExportQueueDraft }
   | { phase: 'retired'; plan: ExportWidthSetPlan | null };
 
-const CHECK_BUTTON_CLASS = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
+const CHECK_BUTTON_CLASS = `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
 
 const TEXTAREA_CLASS = 'focus-ring min-h-14 w-full resize-y rounded-floating border-0 bg-control-fill px-3 py-2 font-mono text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:opacity-40';
 

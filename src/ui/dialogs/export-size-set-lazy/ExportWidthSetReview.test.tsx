@@ -151,7 +151,7 @@ describe('ExportWidthSetReview primary action contrast and dialogParts layout', 
     const cancel = screen.getByRole('button', { name: COPY.cancel });
     expect(cancel.className.split(/\s+/)).not.toContain('bg-panel');
     const check = screen.getByRole('button', { name: COPY.review });
-    expect(check.className.split(/\s+/)).toContain('bg-control-fill');
+    expect(check.className.split(/\s+/)).toContain('bg-button-fill');
     expect(check.className.split(/\s+/)).not.toContain('bg-panel');
   });
 
