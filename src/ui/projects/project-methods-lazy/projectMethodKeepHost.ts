@@ -247,6 +247,18 @@ export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, 
   }
 }
 
+type LibraryThumbnailRecordMap = Awaited<ReturnType<typeof readLibraryThumbnailRecords>>;
+
+async function readLibraryThumbnailRecordsChunked(values: readonly (string | null | undefined)[]): Promise<LibraryThumbnailRecordMap> {
+  if (values.length <= PROJECT_METHOD_APPLY_CHUNK_SIZE) return readLibraryThumbnailRecords(values);
+  const merged: LibraryThumbnailRecordMap = new Map();
+  for (let start = 0; start < values.length; start += PROJECT_METHOD_APPLY_CHUNK_SIZE) {
+    const chunk = await readLibraryThumbnailRecords(values.slice(start, start + PROJECT_METHOD_APPLY_CHUNK_SIZE));
+    for (const [key, value] of chunk) merged.set(key, value);
+  }
+  return merged;
+}
+
 function prepareKeep(jobId: string, ordinals: readonly number[], project: LibraryProject,
   plan: Awaited<ReturnType<typeof readProjectMethodPlan>>, signal?: AbortSignal, makeWorker?: () => Worker,
   stageSnapshots = false, reviewRasters?: ProjectMethodReviewRasters) {
@@ -269,8 +281,8 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
       ...(ref.source.kind === 'handle' ? { sourceHandle: ref.source.handle } : ref.source.kind === 'folder' ? { sourceFolder: true as const } : {}) };
   });
   if (!refs.size) return null;
-  const priorThumbnails = stageSnapshots && refs.size <= PROJECT_METHOD_APPLY_CHUNK_SIZE ? measureProjectMethodTiming('keep.prior-thumbnails',
-    () => readLibraryThumbnailRecords([...refs.values()].map(ref => ref.thumbnail))).catch(() => null) : null;
+  const priorThumbnails = stageSnapshots ? measureProjectMethodTiming('keep.prior-thumbnails',
+    () => readLibraryThumbnailRecordsChunked([...refs.values()].map(ref => ref.thumbnail))).catch(() => null) : null;
   const memory = (performance as Performance & { memory?: { jsHeapSizeLimit: number; usedJSHeapSize: number } }).memory;
   const limits = projectMethodKeepPoolLimits(refs.size, {
     hardwareConcurrency: navigator.hardwareConcurrency,

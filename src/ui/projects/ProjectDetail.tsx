@@ -11,7 +11,7 @@ import { ASK_SET_GRID_COPY } from './askSetGridCopy';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
-import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
+import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, catalogueStageHidesCleanImport, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
 import { useProvideAskProjectStanding } from './askProjectStanding';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
@@ -311,6 +311,7 @@ const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await imp
 const ProjectRunAutomationPicker = retryableSurface(async () => ({ default: (await import('@/ui/projects/recorded-lazy/ProjectRunAutomationPicker')).ProjectRunAutomationPicker }), PROJECT_RUN_AUTOMATION_MENU_COPY.label);
 // Photos that need the person, grouped by reason with their decisions; it shares Review's chunk, so it loads on first use.
 const CatalogueNeedYou = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueNeedYou }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
+const CatalogueRunningDetails = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueRunningDetails }), CATALOGUE_BAND_COPY.runSection, 'inline');
 // The suggested look is loaded only on a project with photos and no look; it shares the authoring code with the dialog.
 const CatalogueLookProposal = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueLookProposal')).CatalogueLookProposal }), CATALOGUE_LOOK_PROPOSAL_COPY.region, 'inline');
 /** Details' two sections about the newest run, and the left-alone line: each loads with the project-methods chunk. */
@@ -1142,7 +1143,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveTurn);
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
   const grid = useProjectGridInteraction({
-    projectId: project.id, documents: project.documents, shown: windowedDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
+    projectId: project.id, documents: project.documents, shown: windowedDocuments, allShown: gridDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
     reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef, selectionBarVisible,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     savingMarks: () => selection.savingMarks() && !(versionInspectionBlocked || restoreTarget !== null || photoRename.open),
@@ -1162,7 +1163,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const showingHub = useEditorStore(state => state.hubOpen);
   // The suggested look tries its samples on this device; background prep would take the same cores.
   const [lookTrying, setLookTrying] = useState(false);
-  const prepBlocked = !showingHub || working || dragActive || ingestPhase !== null || methodsOpen !== null || methodJobActive || lookTrying;
+  const prepBlocked = !showingHub || working || dragActive || ingestPhase !== null || methodsOpen !== null
+    || methodJobActive || lookTrying || keepingReady !== null || fullSize.pendingPhotoIds.size > 0;
   const canStartPrep = !prepBlocked && project.documents.length > 0;
   useLayoutEffect(() => {
     latestPrepView.current = { project, visible: grid.window.items };
@@ -2175,6 +2177,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   // Every entry point hands its reserved owner here after resolving sources.
   // The heavy ingest module remains lazy and Stop retains file-boundary writes.
+  const postImportStageInputsRef = useRef<{ inputs: CatalogueStageInputs; proposalPutAway: boolean } | null>(null);
   const runIngest = useCallback(async (owner: DetailIngestOwner, sources: IngestSource[]) => {
     if (!isCurrentIngest(owner) || owner.controller.signal.aborted || sources.length === 0) {
       releaseIngest(owner);
@@ -2210,8 +2213,29 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           kind: 'returned', summary, sources, scanLimitReached: owner.scanLimitReached,
           ...(written.length > 0 ? { written } : {}),
         }) ?? false;
+        const cleanImport = !summary.stopped
+          && !owner.scanLimitReached
+          && summary.skipped.length === 0
+          && (summary.alreadyInProject ?? 0) === 0
+          && summary.added > 0;
         if (!published) {
           projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'info'));
+        } else if (cleanImport && postImportStageInputsRef.current) {
+          const { inputs, proposalPutAway } = postImportStageInputsRef.current;
+          const nextPhotoCount = Math.max(inputs.photoCount, summary.added);
+          const willShowProposal = inputs.proposal === 'showing'
+            || (inputs.photoCount === 0 && nextPhotoCount >= 3 && !inputs.waiting && inputs.withLook === 0 && !proposalPutAway);
+          const postStage = catalogueStage({
+            ...inputs,
+            photoCount: nextPhotoCount,
+            canChooseLook: inputs.canChooseLook || nextPhotoCount >= 3,
+            proposal: willShowProposal ? 'showing' : inputs.proposal,
+            importing: null,
+            importResult: { needsLook: false },
+          });
+          if (catalogueStageHidesCleanImport(postStage)) {
+            projectImportFeedback(() => actions?.showToast(`Added ${countNoun(summary.added, 'photo')}.`, 'success'));
+          }
         }
       }
     } catch {
@@ -2480,6 +2504,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     dismissNewPhotos();
     methodsTriggerRef.current?.focus({ preventScroll: true });
   };
+  const openFullReview = (
+    destination: Extract<ProjectWaitingDestination, { kind: 'review' }>,
+    opener: HTMLButtonElement,
+    reviewPhotoId?: string,
+  ) => {
+    const flow = projectWaitingMethodsFlow(destination);
+    if (!flow) return;
+    rememberDialogOpener(opener);
+    setMethodsOpen(reviewPhotoId ? { ...flow, reviewPhotoId } : flow);
+  };
   const openWaitingDestination = (destination: ProjectWaitingDestination, opener: HTMLButtonElement) => {
     const query = projectWaitingCullQuery(destination);
     if (query) {
@@ -2650,7 +2684,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const liveStageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {
-      ready: runReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel',
+      ready: runReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel', pausing: runJob.control.kind === 'pause',
       // `completed` is every photo the run has finished; `processed` leaves out the ones that need the person.
       ...(runJob.batchSummary ? { done: runJob.batchSummary.completed, total: runJob.batchSummary.total } : {}),
     } : measuredRun,
@@ -2704,6 +2738,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     keeping: keepingReady,
     proposal: lookProposalPutAway ? 'dismissed' : lookProposalAvailable && !methodsOpen ? 'showing' : null,
   };
+  postImportStageInputsRef.current = { inputs: liveStageInputs, proposalPutAway: lookProposalPutAway };
   // After a Keep the band and Ask hold its last line until the photo states and the waiting items agree (no flash of a
   // state that was never true); a photo this page's Keep took that still reads ready means they do not yet.
   const stageInputs = useKeepSettle(liveStageInputs, lastKeep?.ids.some(id => photoResolvedStates.get(id) === 'ready') ?? false);
@@ -3790,10 +3825,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             {roomShown ? roomLine : null}
           </div> : null,
           'not-looked-after': runDetails ? <Suspense fallback={null}><NotLookedAfter input={runDetails} /></Suspense> : null,
-          // Review is no longer the band's destination; it stays one click into Details.
-          'full-review': waiting?.destination.kind === 'review' ? <button type="button" className={RESULT_FULL_REVIEW_BUTTON}
-            data-catalogue-band-full-review="true" data-project-method-review-open="true"
-            onClick={event => openWaitingDestination(waiting.destination, event.currentTarget)}>{CATALOGUE_BAND_COPY.fullReview}</button> : null,
+          run: runJobId ? <Suspense fallback={<div className="min-h-7" />}><CatalogueRunningDetails project={project} jobId={runJobId} /></Suspense> : null,
+          // Full Review stays one click into Details for every review stage, opening Review directly instead of bouncing to NeedYouRow.
+          'full-review': waiting?.destination.kind === 'review' ? (() => {
+            const destination = waiting.destination;
+            return <button type="button" className={RESULT_FULL_REVIEW_BUTTON}
+              data-catalogue-band-full-review="true" data-project-method-review-open="true"
+              onClick={event => openFullReview(destination, event.currentTarget)}>{CATALOGUE_BAND_COPY.fullReview}</button>;
+          })() : null,
           'secondary-waiting': waiting && secondaryWaiting ? <ProjectWaitingNotice waiting={secondaryWaiting}
             onOpen={openWaitingDestination} onDismissNewPhotos={dismissWaitingNewPhotos} /> : null,
           import: importNotice ? <section aria-label={CATALOGUE_BAND_COPY.importSection}>{importNotice}</section> : null,
@@ -3831,6 +3870,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onKeepReady: (jobId, _opener, count) => keepReadyFromBand(jobId, count),
           onLookThrough: (_jobId, opener) => { openResultWalk({ at: null, rest: true, opener }); },
           onStopKeep: () => stopCatalogueKeepAll(project.id),
+          onPauseRun: (jobId, opener) => {
+            const coordinator = publishedAutomationJobCoordinator();
+            if (coordinator) void coordinator.requestJobControl(jobId, 'pause');
+            else if (waiting) openWaitingDestination(waiting.destination, opener);
+          },
           // The same cancel Review's Stop sends. Before the job runner has loaded there is nothing to stop here, so the
           // run opens in Review as the band's View did.
           onStopRun: (jobId, opener) => {
@@ -4019,7 +4063,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {productList.dialog}
       {photoRename.notice}
       {photoRename.dialog}
-      {grid.quickLook ? <ProjectQuickLook count={visibleDocuments.length} index={grid.quickLookIndex} onClose={grid.closeQuickLook} onNavigate={grid.stepQuickLook} photo={grid.quickLook} /> : null}
+      {grid.quickLook ? <ProjectQuickLook count={gridDocuments.length} index={grid.quickLookIndex} onClose={grid.closeQuickLook} onNavigate={grid.stepQuickLook} photo={grid.quickLook} /> : null}
       <ProjectDocumentOpenStatus
         busy={working}
         onDismiss={documentOpenWorkflow.dismiss}
@@ -4053,7 +4097,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       ) : grid.scope.groupByProduct ? (
         <Suspense fallback={null}>
           <ProjectProductFamiliesGrid
-            lookStates={photoLookStates}
+            lookStates={photoResolvedStates}
             methodsRefusal={methodsRefusal}
             onActivatePhoto={(ref, event, ordered) => {
               if (working) return;
@@ -4098,6 +4142,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           // Grouped by reason with each group's decisions once its chunk is in; the plain row holds the place until then.
           return resultRunId ? <Suspense fallback={resultPinned.length > 0 ? plainRow : null}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned}
             runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
+            onOpenFullReview={(photoId, opener) => openFullReview({ kind: 'review', jobId: resultRunId, section: 'checks' }, opener, photoId)}
             setAside={setAside.refs} onPutBack={refs => setAside.putBack(refs)} readyCount={bandKeepCount(stageModel.primary)}
             renderThumb={ref => <Suspense fallback={null}><NeedYouThumb photo={ref} /></Suspense>}
             onChoicesRecorded={remembered.refresh} secondLine={needYouSecondLine}

@@ -4,7 +4,7 @@ import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedge
 import { resolveProjectWaitingPair, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
 import {
-  catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueBandShown, catalogueStage, nextRunPace, runPaceLine, type CatalogueStageInputs,
+  catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueBandShown, catalogueStage, catalogueStageHidesCleanImport, nextRunPace, runPaceLine, type CatalogueStageInputs,
 } from './catalogueStage';
 import { PROJECT_METHOD_RUNNING_COPY as RUN_COPY } from '@/ui/projects/project-methods-lazy/projectMethodRunningCopy';
 
@@ -105,7 +105,7 @@ describe('catalogueStage: priority', () => {
       exportRun: { pending: false, stopping: false, label: 'x', problem: true }, delivery: { ...current, changed: 3 } });
     expect(model.stage).toBe('checking');
     expect(model.secondary).toBe(COPY.changedSince(3));
-    expect(model.details).toEqual(['export-run', 'delivery']);
+    expect(model.details).toEqual(['full-review', 'export-run', 'delivery']);
   });
 
   it('keeps the second waiting signal as the secondary line and in Details', () => {
@@ -120,11 +120,15 @@ describe('catalogueStage: priority', () => {
     expect(catalogueStage({ ...base, importResult: plain }).details).toEqual(['import']);
     // Results on the grid, and after Keep: only the look's own details are left.
     expect(catalogueStage({ ...base, importResult: plain, waiting: ready }).details).toEqual(['full-review']);
-    expect(catalogueStage({ ...base, importResult: plain, waiting: checks }).details).toEqual([]);
+    expect(catalogueStage({ ...base, importResult: plain, waiting: checks }).details).toEqual(['full-review']);
     expect(catalogueStage({ ...base, importResult: plain, withLook: 8 }).details).toEqual([]);
     // Skipped files or other diagnostics stay reachable, and so does an import still landing (its Stop is there).
     expect(catalogueStage({ ...base, importResult: { needsLook: true }, waiting: ready }).details).toEqual(['full-review', 'import']);
     expect(catalogueStage({ ...base, importResult: plain, withLook: 8, importing: { label: 'Adding 2 of 5…', stopping: false } }).details).toEqual(['import']);
+    expect(catalogueStageHidesCleanImport(catalogueStage({ ...base, importResult: plain, proposal: 'showing' }))).toBe(true);
+    expect(catalogueStageHidesCleanImport(catalogueStage({ ...base, importResult: plain, withLook: 8 }))).toBe(true);
+    expect(catalogueStageHidesCleanImport(catalogueStage({ ...base, importResult: plain, waiting: ready }))).toBe(true);
+    expect(catalogueStageHidesCleanImport(catalogueStage({ ...base, importResult: plain }))).toBe(false);
   });
 
   it('keeps import refusals and the export receipt reachable from Details', () => {
@@ -176,11 +180,12 @@ describe('catalogueStage: checks and Keep All Ready on the page', () => {
     expect(catalogueStage({ ...base, waiting: readyRun }).headline).toBe('8 ready');
   });
 
-  it('moves Review into Details as Full Review for finished results, and only for them', () => {
+  it('keeps Full Review in Details for every review stage (ready, checks, stopped, and live run)', () => {
     expect(catalogueStage({ ...base, waiting: readyRun }).details).toEqual(['full-review']);
     expect(catalogueStage({ ...base, waiting: ready }).details).toEqual(['full-review']);
-    expect(catalogueStage({ ...base, waiting: checks }).details).toEqual([]);
-    expect(catalogueStage({ ...base, waiting: live }).details).toEqual(['run']);
+    expect(catalogueStage({ ...base, waiting: checks }).details).toEqual(['full-review']);
+    expect(catalogueStage({ ...base, waiting: stopped }).details).toEqual(['full-review']);
+    expect(catalogueStage({ ...base, waiting: live }).details).toEqual(['run', 'full-review']);
   });
 
   it('gives held drafts alone no band button: they are pinned on the grid', () => {
@@ -285,7 +290,7 @@ describe('catalogueStage: the band is the running screen', () => {
       primary: { kind: 'stop', label: COPY.stopRun, disabled: false, jobId: 'run' },
       work: { progress: 40 / 120 }, split: { ready: 31, held: 6, done: 40, total: 120 },
     });
-    expect(model.details).toEqual(['run']);
+    expect(model.details).toEqual(['run', 'full-review']);
     expect(catalogueBandFillsPrimary(model)).toBe(false);
   });
 

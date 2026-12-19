@@ -250,6 +250,7 @@ function resolveMarkLearningDocuments(
 async function storedPhotoContentIdentity(
   doc: LibraryDocumentRef,
   targetWitness?: MethodSampleWitness,
+  reuseFreshWitness = false,
 ) {
   const head = projectPhotoHead(doc);
   const provenance = isValidImportedSnapshotProvenance(doc.importedSnapshot) ? doc.importedSnapshot : null;
@@ -275,10 +276,20 @@ async function storedPhotoContentIdentity(
           : 'granted';
         if (permission === 'granted') {
           const file = await handle.getFile();
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          handleByteDigest = await sha256Bytes(bytes);
-          handleByteLength = bytes.byteLength;
-          handleReadable = true;
+          // On a fresh run submission, parallel workers already hashed every target's bytes into its witness;
+          // reuse that digest when file metadata still matches instead of serially re-reading up to 256 files.
+          if (reuseFreshWitness
+            && targetWitness?.originalByteDigest
+            && targetWitness.revision === `file:${file.lastModified}:${file.size}`) {
+            handleByteDigest = targetWitness.originalByteDigest;
+            handleByteLength = file.size;
+            handleReadable = true;
+          } else {
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            handleByteDigest = await sha256Bytes(bytes);
+            handleByteLength = bytes.byteLength;
+            handleReadable = true;
+          }
         }
       } catch {
         // Handle unreadable without prompt; fall back to stored provenance or target witness.
@@ -342,6 +353,7 @@ async function computePhotoSetDigest(
   scope: Awaited<ReturnType<typeof readProjectMethodPlan>>['scope'],
   learningDocs: readonly LibraryDocumentRef[],
   assertActive: () => void,
+  reuseFreshWitness = false,
 ): Promise<string> {
   const targetById = new Map<string, MethodSampleWitness>();
   const targetDigests: string[] = [];
@@ -356,7 +368,7 @@ async function computePhotoSetDigest(
   const learningDigests: string[] = [];
   for (const doc of learningDocs) {
     assertActive();
-    const identity = await storedPhotoContentIdentity(doc, targetById.get(doc.id));
+    const identity = await storedPhotoContentIdentity(doc, targetById.get(doc.id), reuseFreshWitness);
     learningDigests.push(await sha256Text(methodJobJson(identity)));
   }
   learningDigests.sort();
@@ -383,14 +395,14 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
   markProjectMethodTiming('prepare.start');
   const parsed = await readProjectMethodPlan(job.plan);
   const { scope, version, projectId } = parsed;
+  const hadPriorAttempt = job.attempts.some(
+    attempt => attempt.fencingEpoch !== fence.fencingEpoch || attempt.endedAt !== null,
+  );
   try {
     await requireCurrentProjectLook(version);
   } catch (error) {
     // A run with any prior attempt under an earlier editor version cannot resume with mismatched capabilities,
     // even if interrupted before the first photo settled, while already-kept photos stay untouched.
-    const hadPriorAttempt = job.attempts.some(
-      attempt => attempt.fencingEpoch !== fence.fencingEpoch || attempt.endedAt !== null,
-    );
     if (hadPriorAttempt && error instanceof Error && error.message === COPY.staleLook) {
       throw new Error(COPY.staleRun);
     }
@@ -438,7 +450,8 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
     const project = await getProject(projectId);
     guard.assertActive();
     const learningDocs = resolveMarkLearningDocuments(project, scope);
-    photoSetDigest = await measureProjectMethodTiming('prepare.photo-set-digest', () => computePhotoSetDigest(projectId, scope, learningDocs, () => guard.assertActive()));
+    photoSetDigest = await measureProjectMethodTiming('prepare.photo-set-digest',
+      () => computePhotoSetDigest(projectId, scope, learningDocs, () => guard.assertActive(), !hadPriorAttempt));
     guard.assertActive();
     if (markCheckError !== null) {
       // Ensure any previously staged candidates are withdrawn and the failure is latched durably.

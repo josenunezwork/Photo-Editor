@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
@@ -51,5 +51,25 @@ describe('the left-alone filter', () => {
     expect(hook.result.current.visibleDocuments.map(item => item.id)).toEqual(['c']);
     act(() => hook.result.current.clear());
     expect(hook.result.current.visibleDocuments).toHaveLength(3);
+  });
+
+  it('debounces localStorage persistence during rapid typing and flushes after 150 ms', () => {
+    vi.useFakeTimers();
+    const setItem = vi.spyOn(localStorage, 'setItem');
+    try {
+      const hook = renderHook(() => useProjectPhotoQuery('debounce-proj', [], 'added'));
+      setItem.mockClear();
+      act(() => { hook.result.current.change({ title: 'b' }); });
+      act(() => { hook.result.current.change({ title: 'bo' }); });
+      act(() => { hook.result.current.change({ title: 'bot' }); });
+      act(() => { hook.result.current.change({ title: 'bottle' }); });
+      expect(setItem).not.toHaveBeenCalled();
+      act(() => { vi.advanceTimersByTime(150); });
+      expect(setItem).toHaveBeenCalledTimes(1);
+      expect(readProjectGridView('debounce-proj').query.title).toBe('bottle');
+    } finally {
+      setItem.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });

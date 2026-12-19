@@ -15,7 +15,7 @@ import {
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { AlertTriangle, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { isRecord } from '@/lib/guards';
-import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { isProductFamilyOverride } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProductFamilyOverride } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -53,7 +53,7 @@ const MENU_ITEM_CLASS =
 export interface ProjectProductFamiliesGridProps {
   readonly projectId: string;
   readonly photos: readonly LibraryDocumentRef[];
-  readonly lookStates?: ReadonlyMap<string, ProjectPhotoLookState>;
+  readonly lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>;
   readonly selectedIds: ReadonlySet<string>;
   readonly selectionMode: boolean;
   readonly showProductSlot?: boolean;
@@ -578,7 +578,7 @@ export function ProjectProductFamiliesGrid({
 
   const renderVariantTile = (photo: LibraryDocumentRef, owningFamily: ProductFamilyGroup | null, position: CSSProperties) => {
     const selected = selectedIds.has(photo.id);
-    const lookState: ProjectPhotoLookState = lookStates?.get(photo.id) ?? 'none';
+    const lookState: ProjectPhotoResolvedLookState = lookStates?.get(photo.id) ?? 'none';
     const productLabel = projectPhotoProductLabel(photo);
     const isPlaceholder = photo.source.kind === 'placeholder';
     const rating = documentRating(photo);

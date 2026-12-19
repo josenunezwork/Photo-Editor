@@ -9,6 +9,8 @@ const io = vi.hoisted(() => ({
   reviewRasterValid: false,
   handler: null as null | ((event: { data: unknown }) => Promise<void>),
   posted: [] as unknown[],
+  listCasHashes: vi.fn(async () => new Set<string>(['existing-hash'])),
+  throwPrepare: false,
 }));
 const pixels = () => ({ width: 1, height: 1, data: new Uint8Array(4) });
 vi.mock('@/engine/Compositor', () => ({
@@ -55,11 +57,14 @@ vi.mock('@/lib/image/decodeImageSurface', () => ({ decodeImageSurface: vi.fn() }
 vi.mock('@/lib/image/decodeWorkerClient', () => ({ unpackDecodedImageSurface: vi.fn() }));
 vi.mock('@/lib/library/projectDocuments', () => ({
   estimateProjectSnapshotBytes: () => 0, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES: 1, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID: 'composite',
-  listProjectSnapshotCasHashes: async () => new Set<string>(),
+  listProjectSnapshotCasHashes: () => io.listCasHashes(),
   loadProjectDocumentSnapshotHeader: async () => ({ document: { id: 'doc', name: 'Photo', revision: 1, selection: null, layers: [] },
     layerSourceResourceIds: new Map(), layerMaskResourceIds: new Map() }),
   loadProjectDocumentSnapshotResource: async () => pixels(),
-  prepareProjectDocumentSnapshot: () => ({ document: { width: 1, height: 1 }, casWrites: [] }),
+  prepareProjectDocumentSnapshot: () => {
+    if (io.throwPrepare) throw new Error('encode failed');
+    return { document: { width: 1, height: 1 }, casWrites: [] };
+  },
 }));
 vi.mock('@/lib/platform/gpuTextureLimits', () => ({ assertDocumentFitsTextureLimit: () => undefined }));
 vi.mock('@/model/Document', () => ({
@@ -91,6 +96,8 @@ beforeEach(() => {
   io.materialized = full;
   io.reviewRasterValid = false;
   io.posted = [];
+  io.throwPrepare = false;
+  io.listCasHashes.mockClear();
 });
 
 async function keep(request: ProjectMethodKeepWork = work): Promise<ProjectMethodKeepWorkResult> {
@@ -128,4 +135,31 @@ it('keeps the rest of its answer as before: the same fields beside the new one',
   expect(fullSize).toBeDefined();
   expect(Object.keys(rest).sort()).toEqual(['candidateId', 'jobId', 'ordinal', 'originalSnapshot', 'payloadDigest', 'rasterPayloadDigest',
     'snapshot', 'thumbnail', ...('timings' in rest ? ['timings'] : [])].sort());
+});
+
+it('lists CAS hashes once across multiple keeps in one worker lifetime and invalidates the cache on error', async () => {
+  // Force a fresh cache by triggering a preparation error first, then clear the mock counter.
+  io.throwPrepare = true;
+  await io.handler!({ data: work });
+  expect(io.posted).toEqual([null]);
+  io.throwPrepare = false;
+  io.posted = [];
+  io.listCasHashes.mockClear();
+
+  for (let i = 0; i < 5; i++) {
+    io.posted = [];
+    const result = await keep({ ...work, ordinal: i });
+    expect(result.ordinal).toBe(i);
+  }
+  expect(io.listCasHashes).toHaveBeenCalledTimes(1);
+
+  // An error clears the cached key set so the next keep rescans CAS fresh.
+  io.throwPrepare = true;
+  io.posted = [];
+  await io.handler!({ data: work });
+  expect(io.posted).toEqual([null]);
+  io.throwPrepare = false;
+  io.posted = [];
+  await keep();
+  expect(io.listCasHashes).toHaveBeenCalledTimes(2);
 });

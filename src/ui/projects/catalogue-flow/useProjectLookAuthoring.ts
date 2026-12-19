@@ -387,9 +387,19 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     () => markScopePhotos.map(documentContentVersionKey).sort().join('|'),
     [markScopePhotos],
   );
-  const [brandMarksState, setBrandMarksState] = useState<{ readonly key: string; readonly markSet: BrandMarkSet | null } | null>(null);
+  const [brandMarksState, setBrandMarksState] = useState<{
+    readonly key: string;
+    readonly markSet: BrandMarkSet | null;
+    readonly complete: boolean;
+  } | null>(null);
   const brandMarksReady = markScopePhotos.length === 0 || brandMarksState?.key === markScopeKey;
+  const brandMarksComplete = markScopePhotos.length === 0 || (brandMarksState?.key === markScopeKey && brandMarksState.complete);
   const markSet = brandMarksState?.key === markScopeKey ? brandMarksState.markSet : null;
+  // Pass null while no logos/overlays exist so finishing the full pass with 0 marks does not restart sample checks.
+  const sampleCheckMarkSet = useMemo(() => {
+    if (!markSet) return null;
+    return markSet.templates.length > 0 || (markSet.overlayTemplates?.length ?? 0) > 0 ? markSet : null;
+  }, [markSet]);
   // Live previews never prompt for folder access and never learn marks; they reuse a complete mark set when one is held.
   const livePreview = useMemo(() => createProjectMethodLivePreview(project, readSourceWithoutPrompt, browserProjectMethodSubjectEvidence,
     markSet && !markSet.unreadablePhotos ? markSet : null), [project, markSet]);
@@ -420,28 +430,39 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
   const sampleOtherSizeCount = sizeChoice?.kind === 'all' ? sizeChoice.otherPhotoIds.filter(id => eligibleIds.has(id)).length : 0;
   const choosingSizeGroup = view === 'samples' && hasMixedSizes && sizeChoice === null;
   const needsMarkLearning = (view === 'samples' && !choosingSizeGroup) || view === 'request' || (view === 'proof' && options !== null);
+  const brandMarksLearning = needsMarkLearning && !brandMarksComplete;
   // Resolves with the first usable mark set (first pass or full), or null when this learning run was cancelled.
   const markFirstPass = useRef<{ readonly key: string; readonly promise: Promise<{ readonly markSet: BrandMarkSet | null } | null> } | null>(null);
   useEffect(() => {
-    if (!needsMarkLearning || markScopePhotos.length === 0 || brandMarksState?.key === markScopeKey) return;
+    if (!needsMarkLearning || markScopePhotos.length === 0 || brandMarksComplete) return;
     const controller = new AbortController();
     const markScopeProject: LibraryProject = markScopePhotos.length === project.documents.length
       ? project
       : { ...project, documents: [...markScopePhotos] };
     let settle!: (value: { readonly markSet: BrandMarkSet | null } | null) => void;
     markFirstPass.current = { key: markScopeKey, promise: new Promise(resolve => { settle = resolve; }) };
-    void learnProjectBrandMarks(markScopeProject, readSourceWithoutPrompt, controller.signal, undefined,
-      { onPreliminary: first => { if (!controller.signal.aborted) settle({ markSet: first }); } })
+    void learnProjectBrandMarks(markScopeProject, readSourceWithoutPrompt, controller.signal, undefined, {
+      useWorkers: true,
+      onPreliminary: first => {
+        if (controller.signal.aborted) return;
+        settle({ markSet: first });
+        // Unblock sample readiness on the preliminary pass without aborting the full 256-photo pass.
+        if (live.current) {
+          setBrandMarksState(current =>
+            current?.key === markScopeKey && current.complete ? current : { key: markScopeKey, markSet: first, complete: false });
+        }
+      },
+    })
       .then(learned => {
         settle({ markSet: learned });
-        if (!controller.signal.aborted && live.current) setBrandMarksState({ key: markScopeKey, markSet: learned });
+        if (!controller.signal.aborted && live.current) setBrandMarksState({ key: markScopeKey, markSet: learned, complete: true });
       })
       .catch(() => {
         settle({ markSet: null });
-        if (!controller.signal.aborted && live.current) setBrandMarksState({ key: markScopeKey, markSet: null });
+        if (!controller.signal.aborted && live.current) setBrandMarksState({ key: markScopeKey, markSet: null, complete: true });
       });
     return () => { controller.abort(); settle(null); };
-  }, [brandMarksState?.key, markScopeKey, markScopePhotos, needsMarkLearning, project]);
+  }, [brandMarksComplete, markScopeKey, markScopePhotos, needsMarkLearning, project]);
   const automaticSettings = !base && !reproof && !importedLook && !authoredSettings;
   const inSampleSetup = view === 'samples' || view === 'request' || view === 'proof';
   // Warm one trial worker while samples are being picked, so the first Try skips the worker module load.
@@ -476,7 +497,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
   // Wait for brand-mark learning before checking individual samples so corner-logo photos are not mislabelled.
   const { exactSubjects, suggested, substituteId } = useProjectSampleSubjectChecks(
     brandMarksReady && inSampleSetup,
-    options, seedOptions, selectedSamples, suggestSamples, project, anchorClipped, markSet, chooseSubstitute,
+    options, seedOptions, selectedSamples, suggestSamples, project, anchorClipped, sampleCheckMarkSet, chooseSubstitute,
   );
   const assessedOptions = useMemo(() => options?.map(option => {
     const subject = exactSubjects?.get(option.sample.id);
@@ -882,6 +903,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     live,
     sampleTrial,
     brandMarksReady,
+    brandMarksLearning,
     markSet,
     livePreview,
     markScopeLabel,

@@ -96,6 +96,7 @@ export const CATALOGUE_BAND_COPY = {
   checkedWhenKept: 'Keep measures each one at full size',
   /** Review stays reachable from Details, no longer from the band itself. */
   fullReview: 'Full Review…',
+  openInFullReview: 'Open in Full Review…',
   fullReviewSection: 'Review',
   /** The band passes its pace (null while working it out); Review's button passes none and keeps its short form. */
   keeping: (done: number, total: number, pace?: ExportPace | null) =>
@@ -104,6 +105,8 @@ export const CATALOGUE_BAND_COPY = {
   runCount: (done: number, total: number) => `${done.toString()} of ${countNoun(total, 'photo')}`,
   runSplit: (ready: number, held: number) => [ready > 0 ? `${ready.toString()} ready` : '', held > 0 ? needsYou(held) : '']
     .filter(Boolean).join(' · '),
+  pauseRun: 'Pause',
+  pausingRun: 'Pausing…',
   stopRun: 'Stop',
   stoppingRun: 'Stopping…',
   /** The two Details sections about a run's results: each one's heading, and its name if it fails to load. */

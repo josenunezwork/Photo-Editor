@@ -4,12 +4,53 @@ import type { ProjectMethodBatchPool } from '@/lib/automation/project/jobs/proje
 import { validateMethodCandidate, type ProjectMethodMaterialization } from '@/lib/automation/project/jobs/projectMethodCandidate';
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { projectMethodTargetCurrent, readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
-import { projectMethodRunIsLive, type ProjectMethodCandidateRecord } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { projectMethodRunIsLive, projectMethodSource, type ProjectMethodCandidateRecord } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobPlan, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from '@/ui/projects/catalogue-flow/catalogueKeepAllState';
+import { projectMethodKeepPoolLimits, projectMethodKeepWorkingBytes } from './projectMethodKeepPool';
+
+const FULL_SIZE_PASS_MAX_WORKERS = 3;
+const FULL_SIZE_PASS_LARGE_PHOTO_PIXELS = 12_000_000;
+
+function targetPixels(target: { readonly sourceJson?: string } | undefined): number {
+  if (!target?.sourceJson) return 0;
+  try {
+    const source = projectMethodSource(target as Parameters<typeof projectMethodSource>[0]);
+    return Number.isFinite(source.width) && Number.isFinite(source.height) ? source.width * source.height : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Memory-bounded concurrency for the full-size pass: up to 3 workers via `projectMethodKeepPoolLimits`
+ * within the working-bytes budget, capped at 1 whenever any target exceeds 12 MP.
+ */
+export function fullSizePassConcurrency(
+  targets: readonly ({ readonly sourceJson?: string } | undefined)[],
+  count: number,
+  capacity?: Parameters<typeof projectMethodKeepPoolLimits>[1],
+): number {
+  if (count <= 1) return 1;
+  let maxPixels = 0;
+  for (const target of targets) maxPixels = Math.max(maxPixels, targetPixels(target));
+  if (maxPixels > FULL_SIZE_PASS_LARGE_PHOTO_PIXELS) return 1;
+  const memory = typeof performance !== 'undefined'
+    ? (performance as Performance & { memory?: { jsHeapSizeLimit: number; usedJSHeapSize: number } }).memory
+    : undefined;
+  const resolvedCapacity = capacity ?? {
+    hardwareConcurrency: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4,
+    deviceMemory: typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory : undefined,
+    heapLimit: memory?.jsHeapSizeLimit,
+    heapUsed: memory?.usedJSHeapSize,
+  };
+  const limits = projectMethodKeepPoolLimits(count, resolvedCapacity);
+  const memCap = Math.max(1, Math.floor(limits.budget / projectMethodKeepWorkingBytes(maxPixels)));
+  return Math.max(1, Math.min(FULL_SIZE_PASS_MAX_WORKERS, limits.workers, memCap));
+}
 
 /**
  * The full-size pass: after a review-draft run finishes, each ready draft is materialized at full size in the
@@ -37,6 +78,8 @@ export interface FullSizePassPorts {
    * run starts rather than competing with it. Without it the pass still re-asks every `FULL_SIZE_PASS_WAIT_MS`.
    */
   readonly subscribeMayWork?: (listener: () => void) => () => void;
+  /** Maximum drafts materialized concurrently; defaults to 1. */
+  readonly concurrency?: number | ((job: AutomationJobRecord, ordinals: readonly number[]) => number);
 }
 
 export interface FullSizePassState {
@@ -115,34 +158,81 @@ export function startFullSizePass(job: AutomationJobRecord, ordinals: readonly n
     return !signal.aborted;
   };
 
-  const measureOne = async (ordinal: number, photo: AbortSignal): Promise<'passed' | 'failed' | null> => {
+  type PreparedMeasurement =
+    | { readonly kind: 'passed'; readonly recordInput?: Parameters<FullSizePassPorts['recordPassed']>[0] }
+    | { readonly kind: 'failed'; readonly payloadDigest: string; readonly receipt?: LocalMethodReceipt }
+    | { readonly kind: 'unmeasured' };
+
+  const prepareOne = async (ordinal: number, photo: AbortSignal): Promise<PreparedMeasurement | null> => {
     const draft = await ports.readDraft(jobId, ordinal);
     if (photo.aborted || !draft || draft.jobId !== jobId || draft.ordinal !== ordinal) return null;
     // Keyed by digest, so a draft made again (a Review choice) is measured afresh.
-    if (failedDrafts.get(jobId)?.get(ordinal) === draft.payloadDigest) return 'failed';
+    if (failedDrafts.get(jobId)?.get(ordinal) === draft.payloadDigest) {
+      return { kind: 'failed', payloadDigest: draft.payloadDigest };
+    }
     // A draft made at full size already passed every full-size check when it was made.
-    if (!draft.candidate.deferredRaster) return draft.nativePixels ? 'passed' : null;
+    if (!draft.candidate.deferredRaster) return draft.nativePixels ? { kind: 'passed' } : { kind: 'unmeasured' };
     const result = await ports.materialize(job.plan, draft, photo);
     if (photo.aborted) return null;
     if (result.kind === 'needs-check') {
-      if (!await ports.recordFailed(job.plan, jobId, ordinal, draft.payloadDigest, result.receipt)) return null;
-      if (!failedDrafts.has(jobId)) failedDrafts.set(jobId, new Map());
-      failedDrafts.get(jobId)!.set(ordinal, draft.payloadDigest);
-      return 'failed';
+      return { kind: 'failed', payloadDigest: draft.payloadDigest, receipt: result.receipt };
     }
-    if (result.kind !== 'full') return null;
+    if (result.kind !== 'full') return { kind: 'unmeasured' };
     // The same acceptance Keep applies before publishing; the record is not kept past this check.
     const { record } = result;
     if (record.id !== draft.id || record.receipt.planDigest !== draft.receipt.planDigest
-      || record.candidate.deferredRaster || !record.nativePixels) return null;
+      || record.candidate.deferredRaster || !record.nativePixels) return { kind: 'unmeasured' };
     if (!await validateMethodCandidate(job.plan, record) || photo.aborted) return null;
     const refId = job.plan.projectMethod?.targets[ordinal]?.documentRefId;
-    if (!refId) return null;
-    // A record that cannot be written still counts for this visit.
-    await ports.recordPassed({
-      jobId, ordinal, refId, receipt: record.receipt, ...(record.reviewOverride !== undefined ? { reviewOverride: record.reviewOverride } : {}),
-    }).catch(() => undefined);
-    return 'passed';
+    if (!refId) return { kind: 'unmeasured' };
+    return {
+      kind: 'passed',
+      recordInput: {
+        jobId, ordinal, refId, receipt: record.receipt, ...(record.reviewOverride !== undefined ? { reviewOverride: record.reviewOverride } : {}),
+      },
+    };
+  };
+
+  const runPrepared = async (ordinal: number): Promise<PreparedMeasurement> => {
+    for (;;) {
+      if (!await waitForTurn()) return { kind: 'unmeasured' };
+      // Given up, not failed, when the machine is wanted mid-photo: the same draft is tried again once it is free.
+      const yielded = new AbortController();
+      const yieldIfBusy = () => { if (!ports.mayWork()) yielded.abort(); };
+      const unsubscribe = ports.subscribeMayWork?.(yieldIfBusy);
+      const poll = setInterval(yieldIfBusy, FULL_SIZE_PASS_WAIT_MS);
+      let prepared: PreparedMeasurement | null = null;
+      try {
+        prepared = await prepareOne(ordinal, AbortSignal.any([signal, yielded.signal]));
+      } catch {
+        prepared = { kind: 'unmeasured' }; /* Tried again on the next start. */
+      } finally {
+        unsubscribe?.();
+        clearInterval(poll);
+      }
+      if (signal.aborted) return { kind: 'unmeasured' };
+      if (prepared !== null) return prepared;
+      if (!yielded.signal.aborted) return { kind: 'unmeasured' };
+    }
+  };
+
+  const commitPrepared = async (ordinal: number, prepared: PreparedMeasurement): Promise<'passed' | 'failed' | null> => {
+    if (signal.aborted) return null;
+    if (prepared.kind === 'passed') {
+      if (prepared.recordInput) {
+        // A record that cannot be written still counts for this visit.
+        await ports.recordPassed(prepared.recordInput).catch(() => undefined);
+      }
+      return 'passed';
+    }
+    if (prepared.kind === 'failed') {
+      if (!prepared.receipt) return 'failed';
+      if (!await ports.recordFailed(job.plan, jobId, ordinal, prepared.payloadDigest, prepared.receipt)) return null;
+      if (!failedDrafts.has(jobId)) failedDrafts.set(jobId, new Map());
+      failedDrafts.get(jobId)!.set(ordinal, prepared.payloadDigest);
+      return 'failed';
+    }
+    return null;
   };
 
   void (async () => {
@@ -151,28 +241,60 @@ export function startFullSizePass(job: AutomationJobRecord, ordinals: readonly n
     if (signal.aborted) return;
     for (const ordinal of walk) if (before.has(ordinal)) passed.add(ordinal);
     update(true);
-    for (const ordinal of walk) {
-      if (passed.has(ordinal)) continue;
-      let outcome: 'passed' | 'failed' | null = null;
-      for (;;) {
-        if (!await waitForTurn()) return;
-        // Given up, not failed, when the machine is wanted mid-photo: the same draft is tried again once it is free.
-        const yielded = new AbortController();
-        const yieldIfBusy = () => { if (!ports.mayWork()) yielded.abort(); };
-        const unsubscribe = ports.subscribeMayWork?.(yieldIfBusy);
-        const poll = setInterval(yieldIfBusy, FULL_SIZE_PASS_WAIT_MS);
-        try { outcome = await measureOne(ordinal, AbortSignal.any([signal, yielded.signal])); } catch { outcome = null; /* Tried again on the next start. */ } finally {
-          unsubscribe?.();
-          clearInterval(poll);
-        }
-        if (signal.aborted) return;
-        // An answer reached before the yield stands: its record is already written.
-        if (outcome !== null || !yielded.signal.aborted) break;
+    const remaining = walk.filter(ordinal => !passed.has(ordinal));
+    const width = Math.max(1, typeof ports.concurrency === 'function' ? ports.concurrency(job, remaining) : (ports.concurrency ?? 1));
+    const slots = new Map<number, { result?: PreparedMeasurement }>();
+    let nextIdx = 0;
+    let active = 0;
+    let wake: (() => void) | undefined;
+    const notify = () => { wake?.(); wake = undefined; };
+    const onAbort = () => notify();
+    signal.addEventListener('abort', onAbort, { once: true });
+    const fill = () => {
+      while (!signal.aborted && ports.mayWork() && nextIdx < remaining.length && active < width && slots.size < width) {
+        const ordinal = remaining[nextIdx++]!;
+        const slot: { result?: PreparedMeasurement } = {};
+        slots.set(ordinal, slot);
+        active++;
+        void runPrepared(ordinal).then(result => {
+          active--;
+          slot.result = result;
+          notify();
+          fill();
+        });
       }
-      if (outcome === 'passed') passed.add(ordinal);
-      if (outcome === 'failed') failedOrdinals.add(ordinal);
-      if (outcome === null) unmeasured.add(ordinal);
-      update(true);
+    };
+    try {
+      for (const ordinal of remaining) {
+        if (signal.aborted) return;
+        if (!slots.has(ordinal)) {
+          if (!await waitForTurn()) return;
+          fill();
+        }
+        let slot = slots.get(ordinal);
+        while (!signal.aborted && (!slot || !slot.result)) {
+          if (!slot) {
+            if (!await waitForTurn()) return;
+            fill();
+            slot = slots.get(ordinal);
+            continue;
+          }
+          await new Promise<void>(resolve => { wake = resolve; });
+          slot = slots.get(ordinal);
+        }
+        if (signal.aborted || !slot?.result) return;
+        const outcome = await commitPrepared(ordinal, slot.result);
+        slots.delete(ordinal);
+        if (signal.aborted) return;
+        if (outcome === 'passed') passed.add(ordinal);
+        if (outcome === 'failed') failedOrdinals.add(ordinal);
+        if (outcome === null) unmeasured.add(ordinal);
+        update(true);
+        fill();
+      }
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+      slots.clear();
     }
     if (running.get(jobId) === controller) running.delete(jobId);
     update(false);
@@ -197,21 +319,31 @@ export function startFullSizePass(job: AutomationJobRecord, ordinals: readonly n
 export function createFullSizePassPorts(projectId: string,
   record: Pick<FullSizePassPorts, 'recordPassed' | 'measuredBefore'>): FullSizePassPorts & { dispose(): void } {
   let pool: ProjectMethodBatchPool | undefined;
+  let poolWidth = 1;
   return {
     ...record,
+    concurrency(job, ordinals) {
+      const targets = job.plan.projectMethod?.targets;
+      const selected = targets ? ordinals.map(ordinal => targets[ordinal]) : [];
+      poolWidth = fullSizePassConcurrency(selected, ordinals.length);
+      return poolWidth;
+    },
     readDraft: (jobId, ordinal) => automationJobsDatabase.readMethodCandidate(jobId, ordinal),
-    // Keep's own materialize, in one worker. Without a worker it measures nothing: work on the main thread would
-    // freeze a page the person did not ask to wait on, so those drafts are left to Keep, which measures for itself.
+    // Keep's own materialize, in a memory-bounded worker pool. Without a worker it measures nothing: work on the main
+    // thread would freeze a page the person did not ask to wait on, so those drafts are left to Keep.
     async materialize(plan, candidate, signal) {
       if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || signal.aborted) return { kind: 'unavailable' };
       const { ProjectMethodBatchPool: Pool } = await import('@/lib/automation/project/jobs/projectMethodBatchPool');
-      pool ??= new Pool(1);
+      const width = pool ? pool.width : (poolWidth > 1 ? poolWidth : fullSizePassConcurrency(plan.projectMethod?.targets ?? [], plan.projectMethod?.targets.length ?? 1));
+      const activePool = pool ??= new Pool(width);
       try {
-        return await pool.materialize(plan, candidate, signal);
+        return await activePool.materialize(plan, candidate, signal);
       } catch {
-        // Also the path of a yield to Keep All: ending the worker frees its full-size picture before Keep's starts.
-        pool.dispose();
-        pool = undefined;
+        // On a yield to Keep All, ending the pool frees every worker's full-size picture before Keep's starts.
+        if (signal.aborted && pool === activePool) {
+          activePool.dispose();
+          pool = undefined;
+        }
         return { kind: 'unavailable' };
       }
     },

@@ -179,9 +179,9 @@ export function startProjectIdlePrep(initial: LibraryProject, options: ProjectId
     const ordered = [...refs.filter(ref => visible.has(ref.id)), ...refs.filter(ref => !visible.has(ref.id))];
     const cached = await readValidPhotoPreps(project, ordered.map(ref => ref.id), { signal });
     signal.throwIfAborted();
-    pending = ordered.filter(ref => !cached.has(ref.id)
-      || (ref.source.kind === 'handle' && !readCachedProjectThumbnail(ref, 320)))
-      .map(ref => ({ ref }));
+    // Never re-run full photo prep solely because a 320 px thumbnail was evicted from the 128-entry LRU:
+    // projectGridThumbnails renders sharp visible thumbnails on demand.
+    pending = ordered.filter(ref => !cached.has(ref.id)).map(ref => ({ ref }));
     handleAccessConfirmed = false;
     refresh = false;
   };
