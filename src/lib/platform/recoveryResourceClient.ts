@@ -22,6 +22,7 @@ interface WorkerSlot {
   readonly id: number;
   worker: RecoveryResourceWorkerLike | null;
   pendingInit: Promise<RecoveryResourceWorkerLike | null> | null;
+  idleTimer: ReturnType<typeof setTimeout> | null;
   readonly inFlight: Set<number>;
   disposed: boolean;
 }
@@ -38,6 +39,8 @@ class NotDispatchedError extends Error {}
 const MIN_POOL_SIZE = 1;
 const MAX_POOL_SIZE = 4;
 const DEFAULT_HARDWARE_CONCURRENCY = 4;
+/** Idle recovery codec workers retire after 15 s so autosave and import bursts do not pin worker heaps. */
+export const RECOVERY_RESOURCE_IDLE_MS = 15_000;
 
 let customWorkerFactory: RecoveryResourceWorkerFactory | null = null;
 let poolGeneration = 0;
@@ -46,6 +49,84 @@ let nextTieBreakIndex = 0;
 const workerPool: WorkerSlot[] = [];
 let nextRequestId = 0;
 const pendingJobs = new Map<number, PendingJob>();
+let attachedDocument: Pick<Document, 'addEventListener' | 'removeEventListener'> | null = null;
+let attachedWindow: Pick<Window, 'addEventListener' | 'removeEventListener'> | null = null;
+
+function isDocumentHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+function clearSlotIdleTimer(slot: WorkerSlot): void {
+  if (slot.idleTimer !== null) {
+    clearTimeout(slot.idleTimer);
+    slot.idleTimer = null;
+  }
+}
+
+function isSlotIdle(slot: WorkerSlot): boolean {
+  return !slot.disposed && slot.inFlight.size === 0 && slot.pendingInit === null;
+}
+
+function retireAllIdleSlots(): void {
+  for (const slot of [...workerPool]) {
+    retireIdleSlot(slot);
+  }
+}
+
+function onVisibilityChange(): void {
+  if (isDocumentHidden()) retireAllIdleSlots();
+}
+
+function onPageHide(): void {
+  retireAllIdleSlots();
+}
+
+function syncLifecycleListeners(): void {
+  if (workerPool.length > 0) {
+    if (!attachedDocument && typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      attachedDocument = document;
+    }
+    if (!attachedWindow && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pagehide', onPageHide);
+      attachedWindow = window;
+    }
+  } else {
+    if (attachedDocument) {
+      attachedDocument.removeEventListener('visibilitychange', onVisibilityChange);
+      attachedDocument = null;
+    }
+    if (attachedWindow) {
+      attachedWindow.removeEventListener('pagehide', onPageHide);
+      attachedWindow = null;
+    }
+  }
+}
+
+function retireIdleSlot(slot: WorkerSlot): void {
+  if (!isSlotIdle(slot)) return;
+  clearSlotIdleTimer(slot);
+  slot.disposed = true;
+  const idx = workerPool.indexOf(slot);
+  if (idx >= 0) workerPool.splice(idx, 1);
+  const worker = slot.worker;
+  slot.worker = null;
+  terminateWorkerQuietly(worker);
+  syncLifecycleListeners();
+}
+
+function scheduleSlotIdleTimer(slot: WorkerSlot): void {
+  clearSlotIdleTimer(slot);
+  if (!isSlotIdle(slot)) return;
+  if (isDocumentHidden()) {
+    retireIdleSlot(slot);
+    return;
+  }
+  slot.idleTimer = setTimeout(() => {
+    slot.idleTimer = null;
+    retireIdleSlot(slot);
+  }, RECOVERY_RESOURCE_IDLE_MS);
+}
 
 /**
  * Bounded pool size for parallel recovery and snapshot pixel codecs:
@@ -111,6 +192,7 @@ function terminateWorkerQuietly(worker: RecoveryResourceWorkerLike | null): void
 }
 
 function tearDownSlot(slot: WorkerSlot, reason: Error): void {
+  clearSlotIdleTimer(slot);
   slot.disposed = true;
   const idx = workerPool.indexOf(slot);
   if (idx >= 0) {
@@ -120,6 +202,7 @@ function tearDownSlot(slot: WorkerSlot, reason: Error): void {
   slot.worker = null;
   slot.pendingInit = null;
   terminateWorkerQuietly(worker);
+  syncLifecycleListeners();
 
   const slotRequestIds = [...slot.inFlight];
   slot.inFlight.clear();
@@ -135,6 +218,7 @@ function tearDownPool(reason: Error): void {
   poolGeneration += 1;
   const slots = workerPool.splice(0, workerPool.length);
   for (const slot of slots) {
+    clearSlotIdleTimer(slot);
     slot.disposed = true;
     const worker = slot.worker;
     slot.worker = null;
@@ -142,6 +226,7 @@ function tearDownPool(reason: Error): void {
     slot.inFlight.clear();
     terminateWorkerQuietly(worker);
   }
+  syncLifecycleListeners();
   const waiting = [...pendingJobs.values()];
   pendingJobs.clear();
   for (const job of waiting) {
@@ -159,9 +244,10 @@ function bindWorkerEvents(slot: WorkerSlot, worker: RecoveryResourceWorkerLike):
     job.slot.inFlight.delete(response.requestId);
     if (response.type === 'error') {
       job.reject(new Error(response.message));
-      return;
+    } else {
+      job.resolve(response);
     }
-    job.resolve(response);
+    scheduleSlotIdleTimer(job.slot);
   };
   worker.onerror = (event: ErrorEvent) => {
     tearDownSlot(slot, new Error(event.message || 'Recovery resource worker terminated unexpectedly.'));
@@ -175,6 +261,7 @@ function createWorkerSlot(): WorkerSlot {
     id: nextSlotId,
     worker: null,
     pendingInit: null,
+    idleTimer: null,
     inFlight: new Set<number>(),
     disposed: false,
   };
@@ -183,6 +270,7 @@ function createWorkerSlot(): WorkerSlot {
   // Register before init starts: a synchronous factory throw runs the catch below
   // inside the IIFE, which must find (and remove) the slot rather than leak it later.
   workerPool.push(slot);
+  syncLifecycleListeners();
   slot.pendingInit = (async () => {
     try {
       const worker = factory
@@ -194,13 +282,16 @@ function createWorkerSlot(): WorkerSlot {
       }
       slot.worker = bindWorkerEvents(slot, worker);
       slot.pendingInit = null;
+      if (slot.inFlight.size === 0) scheduleSlotIdleTimer(slot);
       return slot.worker;
     } catch {
       slot.pendingInit = null;
       if (!slot.disposed && generation === poolGeneration) {
+        clearSlotIdleTimer(slot);
         slot.disposed = true;
         const idx = workerPool.indexOf(slot);
         if (idx >= 0) workerPool.splice(idx, 1);
+        syncLifecycleListeners();
       }
       return null;
     }
@@ -212,6 +303,7 @@ function reserveLeastLoadedSlot(requestId: number): WorkerSlot {
   // Reuse an idle live slot first so serial callers keep the pool lazy (1 worker).
   for (const slot of workerPool) {
     if (!slot.disposed && slot.inFlight.size === 0) {
+      clearSlotIdleTimer(slot);
       slot.inFlight.add(requestId);
       return slot;
     }
@@ -236,6 +328,7 @@ function reserveLeastLoadedSlot(requestId: number): WorkerSlot {
       bestSlot = candidate;
     }
   }
+  clearSlotIdleTimer(bestSlot);
   bestSlot.inFlight.add(requestId);
   return bestSlot;
 }
@@ -256,6 +349,7 @@ function dispatchWorkerRequest(
   return new Promise<RecoveryResourceWorkerResponse>((resolve, reject) => {
     if (slot.disposed || slot.worker !== worker) {
       slot.inFlight.delete(request.requestId);
+      scheduleSlotIdleTimer(slot);
       reject(new NotDispatchedError('Recovery worker was reset before dispatch.'));
       return;
     }
@@ -265,6 +359,7 @@ function dispatchWorkerRequest(
     } catch (error) {
       pendingJobs.delete(request.requestId);
       slot.inFlight.delete(request.requestId);
+      scheduleSlotIdleTimer(slot);
       reject(new NotDispatchedError(error instanceof Error ? error.message : 'Unable to post message to recovery worker.'));
     }
   });

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  RECOVERY_RESOURCE_IDLE_MS,
   decodeRecoveryPixelResourceAsync,
   encodeRecoveryPixelResourceAsync,
   getRecoveryResourcePoolSize,
@@ -114,6 +115,7 @@ function makePureWorker(onPost?: () => void, holdFirst = false): RecoveryResourc
 
 describe('recoveryResourceClient worker pool', () => {
   afterEach(() => {
+    vi.useRealTimers();
     resetRecoveryResourceWorkerClient();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -489,5 +491,166 @@ describe('recoveryResourceClient worker pool', () => {
     const encoded = await pending;
     expect(lateTerminate).toHaveBeenCalledTimes(1);
     expect(encoded.contentHash).toBe(encodeRecoveryPixelResource({ kind: 'rgba8', width: 8, height: 8, pixels }).contentHash);
+  });
+
+  it('retires idle slots after 15 s without dropping in-flight or initializing jobs, and respawns cleanly', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
+    const flushMicrotasks = async () => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); };
+    const workers: Array<{
+      worker: RecoveryResourceWorkerLike;
+      terminate: ReturnType<typeof vi.fn>;
+      pendingCount: () => number;
+      flush: () => void;
+    }> = [];
+    let releaseInit!: (worker: RecoveryResourceWorkerLike) => void;
+    let factoryCalls = 0;
+
+    setRecoveryResourceWorkerFactoryForTests(() => {
+      factoryCalls += 1;
+      const makeTracked = () => {
+        const pending: Array<() => void> = [];
+        const terminate = vi.fn();
+        const worker: RecoveryResourceWorkerLike = {
+          onmessage: null,
+          onerror: null,
+          postMessage(request, transfer = []) {
+            const cloned = structuredClone(request, { transfer });
+            pending.push(() => {
+              const { response, transfer: resTransfer } = runPureWorkerRequest(cloned);
+              worker.onmessage?.({ data: structuredClone(response, { transfer: resTransfer }) } as MessageEvent<RecoveryResourceWorkerResponse>);
+            });
+          },
+          terminate,
+        };
+        const entry = {
+          worker,
+          terminate,
+          pendingCount: () => pending.length,
+          flush: () => { while (pending.length > 0) pending.shift()!(); },
+        };
+        workers.push(entry);
+        return worker;
+      };
+      if (factoryCalls === 2) {
+        return new Promise<RecoveryResourceWorkerLike>((resolve) => {
+          releaseInit = resolve;
+        });
+      }
+      return makeTracked();
+    });
+
+    const p0Pixels = makeSyntheticRgba(8, 8, 1);
+    const p1Pixels = makeSyntheticRgba(8, 8, 2);
+    const p0 = encodeRecoveryPixelResourceAsync({ kind: 'rgba8', width: 8, height: 8, pixels: p0Pixels });
+    const p1 = encodeRecoveryPixelResourceAsync({ kind: 'rgba8', width: 8, height: 8, pixels: p1Pixels });
+    await flushMicrotasks();
+
+    // Finish slot 0 so it becomes idle while slot 1 is still in pendingInit.
+    expect(workers[0]!.pendingCount()).toBe(1);
+    workers[0]!.flush();
+    const res0 = await p0;
+    expect(workers[0]!.terminate).not.toHaveBeenCalled();
+
+    // Advance 14.999 s -> slot 0 still alive; +1 ms -> slot 0 retires, slot 1 pendingInit untouched.
+    vi.advanceTimersByTime(RECOVERY_RESOURCE_IDLE_MS - 1);
+    expect(workers[0]!.terminate).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(workers[0]!.terminate).toHaveBeenCalledOnce();
+
+    // Resolve slot 1's init and verify its queued job completes intact.
+    const slowWorker = makePureWorker();
+    releaseInit(slowWorker);
+    const res1 = await p1;
+    expect(res1.contentHash).toBe(encodeRecoveryPixelResource({ kind: 'rgba8', width: 8, height: 8, pixels: p1Pixels }).contentHash);
+
+    // Slot 1 retires 15 s after completing.
+    vi.advanceTimersByTime(RECOVERY_RESOURCE_IDLE_MS);
+    expect(slowWorker.terminate).toHaveBeenCalledOnce();
+
+    // Next encode/decode respawns a fresh worker and matches bit-for-bit.
+    const respawned = encodeRecoveryPixelResourceAsync({ kind: 'rgba8', width: 8, height: 8, pixels: p0Pixels });
+    await flushMicrotasks();
+    expect(workers).toHaveLength(2);
+    expect(workers[1]!.pendingCount()).toBe(1);
+    workers[1]!.flush();
+    const res2 = await respawned;
+    expect(res2.contentHash).toBe(res0.contentHash);
+    expect(res2.compressed).toEqual(res0.compressed);
+
+    const decodedPromise = decodeRecoveryPixelResourceAsync({
+      contentHash: res2.contentHash,
+      format: res2.format,
+      width: res2.width,
+      height: res2.height,
+      rawByteLength: res2.rawByteLength,
+      compression: res2.compression,
+      compressedChecksum: res2.compressedChecksum,
+      compressed: res2.compressed!,
+    });
+    await flushMicrotasks();
+    expect(workers[1]!.pendingCount()).toBe(1);
+    workers[1]!.flush();
+    const decoded = await decodedPromise;
+    expect(decoded?.data).toEqual(p0Pixels);
+  });
+
+  it('retires idle slots immediately on visibility hidden and pagehide without touching busy slots', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
+    const flushMicrotasks = async () => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); };
+    const fakeDocument = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    const fakeWindow = new EventTarget();
+    vi.stubGlobal('document', fakeDocument);
+    vi.stubGlobal('window', fakeWindow);
+
+    const workers: Array<{ terminate: ReturnType<typeof vi.fn>; pendingCount: () => number; flush: () => void }> = [];
+    setRecoveryResourceWorkerFactoryForTests(() => {
+      const pending: Array<() => void> = [];
+      const terminate = vi.fn();
+      const worker: RecoveryResourceWorkerLike = {
+        onmessage: null,
+        onerror: null,
+        postMessage(request, transfer = []) {
+          const cloned = structuredClone(request, { transfer });
+          pending.push(() => {
+            const { response, transfer: resTransfer } = runPureWorkerRequest(cloned);
+            worker.onmessage?.({ data: structuredClone(response, { transfer: resTransfer }) } as MessageEvent<RecoveryResourceWorkerResponse>);
+          });
+        },
+        terminate,
+      };
+      workers.push({
+        terminate,
+        pendingCount: () => pending.length,
+        flush: () => { while (pending.length > 0) pending.shift()!(); },
+      });
+      return worker;
+    });
+
+    const busy = encodeRecoveryPixelResourceAsync({ kind: 'rgba8', width: 8, height: 8, pixels: makeSyntheticRgba(8, 8, 1) });
+    const idleJob = encodeRecoveryPixelResourceAsync({ kind: 'rgba8', width: 8, height: 8, pixels: makeSyntheticRgba(8, 8, 2) });
+    await flushMicrotasks();
+
+    // Finish slot 1 only, keeping slot 0 busy.
+    expect(workers[0]!.pendingCount()).toBe(1);
+    expect(workers[1]!.pendingCount()).toBe(1);
+    workers[1]!.flush();
+    await idleJob;
+
+    fakeDocument.visibilityState = 'hidden';
+    fakeDocument.dispatchEvent(new Event('visibilitychange'));
+    expect(workers[1]!.terminate).toHaveBeenCalledOnce();
+    expect(workers[0]!.terminate).not.toHaveBeenCalled();
+
+    // Return visible, finish slot 0, then verify pagehide terminates it immediately.
+    fakeDocument.visibilityState = 'visible';
+    fakeDocument.dispatchEvent(new Event('visibilitychange'));
+    workers[0]!.flush();
+    await busy;
+    expect(workers[0]!.terminate).not.toHaveBeenCalled();
+
+    fakeWindow.dispatchEvent(new Event('pagehide'));
+    expect(workers[0]!.terminate).toHaveBeenCalledOnce();
   });
 });

@@ -33,12 +33,63 @@ export function encodeDeepInWorker(pixels: PixelBuffer16, options: DeepEncodeOpt
   return signal ? encodeCancelableRequest(request, signal) : send(request);
 }
 
+export const EXPORT_SAMPLE_WORKER_IDLE_MS = 15_000;
+
 let sampleWorker: Worker | null = null;
+let sampleWorkerIdleTimer: ReturnType<typeof setTimeout> | null = null;
+let sampleLifecycleAttached = false;
+
+function clearSampleWorkerIdleTimer(): void {
+  if (sampleWorkerIdleTimer !== null) {
+    clearTimeout(sampleWorkerIdleTimer);
+    sampleWorkerIdleTimer = null;
+  }
+}
+
+function onSamplePageHide(): void {
+  disposeWarmExportSampleEncoder();
+}
+
+function syncSampleLifecycle(): void {
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  if (sampleWorker && !sampleLifecycleAttached) {
+    sampleLifecycleAttached = true;
+    window.addEventListener('pagehide', onSamplePageHide);
+  } else if (!sampleWorker && sampleLifecycleAttached) {
+    sampleLifecycleAttached = false;
+    window.removeEventListener('pagehide', onSamplePageHide);
+  }
+}
+
+/** Terminates an unclaimed warmed preview worker if one is still idle. */
+export function disposeWarmExportSampleEncoder(): void {
+  clearSampleWorkerIdleTimer();
+  const worker = sampleWorker;
+  sampleWorker = null;
+  syncSampleLifecycle();
+  if (!worker) return;
+  worker.onmessage = null;
+  worker.onerror = null;
+  worker.terminate();
+}
+
 /** Starts the first preview's worker while the dialog opens; `encodePreviewInWorker` takes it over. */
 export function warmExportSampleEncoder(): void {
-  if (sampleWorker) return;
-  sampleWorker = new Worker(new URL('./exportEncode.worker.ts', import.meta.url), { type: 'module' });
-  sampleWorker.onerror = () => { sampleWorker?.terminate(); sampleWorker = null; };
+  if (sampleWorker) {
+    clearSampleWorkerIdleTimer();
+  } else {
+    const created = new Worker(new URL('./exportEncode.worker.ts', import.meta.url), { type: 'module' });
+    sampleWorker = created;
+    created.onerror = () => {
+      if (sampleWorker === created) disposeWarmExportSampleEncoder();
+    };
+    syncSampleLifecycle();
+  }
+  const target = sampleWorker;
+  sampleWorkerIdleTimer = setTimeout(() => {
+    sampleWorkerIdleTimer = null;
+    if (sampleWorker === target) disposeWarmExportSampleEncoder();
+  }, EXPORT_SAMPLE_WORKER_IDLE_MS);
 }
 
 export function encodeBlobInWorker(blob: Blob, options: EncodeOptions, signal?: AbortSignal): Promise<Blob> {
@@ -85,8 +136,10 @@ export function encodePreviewInWorker(
   options: EncodeOptions, signal: AbortSignal, onThumbnail?: (blob: Blob) => void,
 ): Promise<{ blob: Blob; estimate?: number }> {
   if (signal.aborted) return Promise.reject(new Error('Preview canceled.'));
+  clearSampleWorkerIdleTimer();
   const active = sampleWorker ?? new Worker(new URL('./exportEncode.worker.ts', import.meta.url), { type: 'module' });
   sampleWorker = null;
+  syncSampleLifecycle();
   return new Promise((resolve, reject) => {
     const stop = () => { active.onmessage = null; active.onerror = null; active.terminate(); signal.removeEventListener('abort', abort); };
     const abort = () => { stop(); reject(new Error('Preview canceled.')); };

@@ -10,16 +10,57 @@ import type { RefinementWorkerRequest, RefinementWorkerResponse } from './refine
 
 const REFINEMENT_DRAFT_MAX_SIDE = 576;
 const REFINEMENT_SLIDER_DEBOUNCE_MS = 24;
+/** Idle refinement worker retires 15 s after the panel closes so reopening immediately reuses it while leaving it closed frees the heap. */
+export const REFINEMENT_WORKER_IDLE_MS = 15_000;
 
 let sharedRefinementWorker: Worker | null = null;
 let sharedWorkerSourceId: string | null = null;
+let mountedRefinementPreviews = 0;
+let refinementWorkerIdleTimer: ReturnType<typeof setTimeout> | null = null;
+let refinementLifecycleAttached = false;
 // Replies can outlive a panel visit because the worker is reused on reopen.
 let nextRequestId = 0;
 
+function clearRefinementWorkerIdleTimer(): void {
+  if (refinementWorkerIdleTimer !== null) {
+    clearTimeout(refinementWorkerIdleTimer);
+    refinementWorkerIdleTimer = null;
+  }
+}
+
+function detachRefinementPageHide(): void {
+  if (!refinementLifecycleAttached) return;
+  refinementLifecycleAttached = false;
+  if (typeof window !== 'undefined') window.removeEventListener('pagehide', onRefinementPageHide);
+}
+
+function disposeSharedRefinementWorker(): void {
+  clearRefinementWorkerIdleTimer();
+  detachRefinementPageHide();
+  const worker = sharedRefinementWorker;
+  sharedRefinementWorker = null;
+  sharedWorkerSourceId = null;
+  if (worker && typeof worker.terminate === 'function') worker.terminate();
+}
+
+function onRefinementPageHide(): void {
+  if (mountedRefinementPreviews === 0 && sharedRefinementWorker) {
+    disposeSharedRefinementWorker();
+  }
+}
+
+function attachRefinementPageHide(): void {
+  if (refinementLifecycleAttached || typeof window === 'undefined') return;
+  refinementLifecycleAttached = true;
+  window.addEventListener('pagehide', onRefinementPageHide);
+}
+
 function getSharedRefinementWorker(): Worker {
+  clearRefinementWorkerIdleTimer();
   if (!sharedRefinementWorker) {
     sharedRefinementWorker = new Worker(new URL('./refinement.worker.ts', import.meta.url), { type: 'module' });
     sharedWorkerSourceId = null;
+    attachRefinementPageHide();
   }
   return sharedRefinementWorker;
 }
@@ -36,9 +77,24 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
   const radius = radii[kind];
   const hasPreview = Boolean(view.preview);
 
-  useEffect(() => () => {
-    sharedWorkerSourceId = null;
-    sharedRefinementWorker?.postMessage({ type: 'release' } satisfies RefinementWorkerRequest);
+  useEffect(() => {
+    mountedRefinementPreviews += 1;
+    clearRefinementWorkerIdleTimer();
+    return () => {
+      sharedWorkerSourceId = null;
+      sharedRefinementWorker?.postMessage({ type: 'release' } satisfies RefinementWorkerRequest);
+      mountedRefinementPreviews = Math.max(0, mountedRefinementPreviews - 1);
+      if (mountedRefinementPreviews === 0 && sharedRefinementWorker) {
+        clearRefinementWorkerIdleTimer();
+        const target = sharedRefinementWorker;
+        refinementWorkerIdleTimer = setTimeout(() => {
+          refinementWorkerIdleTimer = null;
+          if (mountedRefinementPreviews === 0 && sharedRefinementWorker === target) {
+            disposeSharedRefinementWorker();
+          }
+        }, REFINEMENT_WORKER_IDLE_MS);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -105,9 +161,8 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
           publish(token, decision, data.result);
         };
         const onerror = () => {
-          worker.terminate();
-          sharedRefinementWorker = null;
-          sharedWorkerSourceId = null;
+          if (sharedRefinementWorker === worker) disposeSharedRefinementWorker();
+          else if (typeof worker.terminate === 'function') worker.terminate();
           if (!signal.aborted) publish(token, decision, null);
           requestLifetime.abort();
         };
