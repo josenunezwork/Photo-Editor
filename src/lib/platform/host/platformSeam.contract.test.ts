@@ -26,7 +26,7 @@ const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
 // The seam guards production code; a unit test or Vitest-only test fixture may install a host to exercise a capability.
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/u;
 const TEST_HELPER_PATH = /(?:^src\/test\/|(?:[Tt]estFixtures?|[Tt]estHelpers?)\.[cm]?[jt]sx?$)/u;
-const VITEST_IMPORT = /\bfrom\s+['"]vitest['"]/u;
+const VITEST_IMPORT = /\bimport\s+(?!type\b)[^'";]*?\bfrom\s+['"]vitest['"]/u;
 
 const PLATFORM_NAMES: readonly { readonly label: string; readonly pattern: RegExp }[] = [
   { label: 'the bridge global', pattern: /\bgimpshopDesktop\b/u },
@@ -165,6 +165,7 @@ describe('platform seam drift check', () => {
     ['a re-export of the contract', { path: 'src/lib/x.ts', text: "export { parseRequest } from './platform/host/desktopBridgeContract';" }],
     ['a production file naming installPlatformHost beside a test', { path: 'src/lib/platform/runWakeLock.ts', text: 'installPlatformHost(fakeHost);' }],
     ['a non-vitest fixture file naming installPlatformHost', { path: 'src/lib/automation/project/jobs/projectMethodTestFixtures.ts', text: 'installPlatformHost(fakeHost);' }],
+    ['a type-only vitest fixture file naming installPlatformHost', { path: 'src/lib/automation/project/jobs/projectMethodTestFixtures.ts', text: "import type { Mock } from 'vitest';\ninstallPlatformHost(fakeHost);" }],
     ['a desktop import of src/ui', { path: 'desktop/src/main.ts', text: "import { App } from '../../src/ui/App';" }],
     ['a desktop alias import of src', { path: 'desktop/src/main.ts', text: "import { x } from '@/lib/platform/fsAccess';" }],
     ['a desktop tsx file', { path: 'desktop/x.tsx', text: '' }],
