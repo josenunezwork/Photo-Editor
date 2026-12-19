@@ -25,7 +25,7 @@ export function AskOptionAction({ onAction, children, tone = 'default', glyph, l
   const closeOptions = useCloseAskOptions();
   const lead = glyph ?? (tone === 'stop' ? <AskStopGlyph /> : null);
   return <button type="button" data-ask-option-tone={tone === 'stop' ? 'stop' : undefined}
-    className={tone === 'stop' && live ? `${ASK_MENU_ROW_CLASS} !text-danger` : ASK_MENU_ROW_CLASS} onClick={() => { closeOptions(); onAction(); }}>
+    className={tone === 'stop' && live ? `${ASK_MENU_ROW_CLASS} !text-ai-error-raised` : ASK_MENU_ROW_CLASS} onClick={() => { closeOptions(); onAction(); }}>
     {lead ? <span data-ask-option-lead="true" className="mr-2 inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-secondary">{lead}</span> : null}
     <span className="min-w-0">{children}</span></button>;
 }

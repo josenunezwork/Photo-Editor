@@ -43,7 +43,27 @@ function contrast(a: Rgb, b: Rgb): number {
   return (high + 0.05) / (low + 0.05);
 }
 
+/** Resolve a colour token (`#rrggbb`, `var(--...)`, or `color-mix(in srgb, ...)`) within one theme. */
+function resolveColor(key: string, value: Map<string, string>, seen = new Set<string>()): Rgb {
+  if (seen.has(key)) throw new Error(`cyclic token ${key}`);
+  seen.add(key);
+  const raw = value.get(key);
+  if (!raw) throw new Error(`missing token ${key}`);
+  if (/^#[0-9a-f]{6}$/i.test(raw)) return hex(raw);
+  const ref = /^var\(--([\w-]+)\)$/.exec(raw);
+  if (ref) return resolveColor(ref[1]!, value, seen);
+  const mix = /^color-mix\(in srgb,\s*var\(--([\w-]+)\)\s*([\d.]+)%,\s*var\(--([\w-]+)\)\)$/.exec(raw);
+  if (mix) {
+    const a = resolveColor(mix[1]!, value, seen);
+    const weight = Number(mix[2]) / 100;
+    const b = resolveColor(mix[3]!, value, seen);
+    return a.map((channel, at) => channel * weight + b[at]! * (1 - weight)) as Rgb;
+  }
+  throw new Error(`unsupported color token ${key}: ${raw}`);
+}
+
 const SURFACES = ['bg-app', 'bg-panel', 'bg-panel-raised', 'bg-input', 'bg-elevated'] as const;
+const DANGER_GHOST_SURFACES = ['bg-app', 'bg-panel', 'bg-panel-raised', 'bg-elevated', 'danger-surface'] as const;
 const recipes = Object.entries(styles).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
 
 describe('the button system', () => {
@@ -112,6 +132,15 @@ describe('the button system', () => {
         expect(contrast(fill, host), `${surface} disabled fill`).toBeLessThan(contrast(over(token('button-fill'), host), host));
         expect(words, `${surface} disabled words`).toBeGreaterThanOrEqual(2);
         expect(words, `${surface} disabled words`).toBeLessThan(contrast(hex(token('text-secondary')), host));
+      }
+    });
+
+    it(`${name}: BUTTON_DANGER_GHOST's label token clears 4.5:1 on every host surface including danger-surface`, () => {
+      const labelClass = styles.BUTTON_DANGER_GHOST.split(' ').find(cls => cls.startsWith('text-') && !cls.startsWith('text-['));
+      expect(labelClass).toBe('text-ai-error-raised');
+      const label = resolveColor(labelClass!.slice('text-'.length), value);
+      for (const surface of DANGER_GHOST_SURFACES) {
+        expect(contrast(label, resolveColor(surface, value)), `${surface} danger-ghost label`).toBeGreaterThanOrEqual(4.5);
       }
     });
 

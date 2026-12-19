@@ -277,7 +277,7 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
         </DialogDetails>
       </fieldset>
     </fieldset>
-    <p className={'min-h-4 text-[11px] leading-4 ' + (invalidField !== null ? 'font-medium text-danger' : 'text-muted')} id={validationId} role="status">
+    <p className={'min-h-4 text-[11px] leading-4 ' + (invalidField !== null ? 'font-medium text-ai-error-raised' : 'text-muted')} id={validationId} role="status">
       {disabled ? '' : invalidField !== null ? invalidMessage(invalidField) : change === 'empty' ? COPY.noChanges : ''}
     </p>
     <button aria-describedby={validationId} aria-disabled={disabled || applicable === null}
