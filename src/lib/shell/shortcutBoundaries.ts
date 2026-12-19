@@ -207,6 +207,7 @@ export interface HubKeymapEvent {
  *
  * Allowed in hub mode:
  * - `Cmd/Ctrl+K` — command palette;
+ * - `Cmd/Ctrl+/` — open Ask;
  * - `Cmd/Ctrl+N` (no Shift) — new document (Shift+N is New Layer, which needs a
  *   live document and stays gated out);
  * - `Cmd/Ctrl+O` (no Shift/Alt) — open a photo or project file;
@@ -219,6 +220,10 @@ export function editorKeymapAllowedInHub(event: HubKeymapEvent, canSaveProjectPh
   const key = event.key.toLowerCase();
 
   if (command && key === 'k') {
+    return true;
+  }
+
+  if (command && !event.shiftKey && !event.altKey && key === '/') {
     return true;
   }
 

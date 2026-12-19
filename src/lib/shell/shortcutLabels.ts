@@ -55,6 +55,7 @@ const displayShortcut = (shortcut: string) => shortcutDisplayLabel(shortcut);
 
 export const SHORTCUTS = {
   commandPalette: displayShortcut('Cmd+K'),
+  ask: displayShortcut('Cmd+/'),
   keyboardShortcuts: '?',
   newDocument: displayShortcut('Cmd+N'),
   open: displayShortcut('Cmd+O'),
@@ -148,8 +149,8 @@ function splitChord(chord: string): { mods: string[]; key: string } {
   return { mods: parts.slice(0, -1), key: parts[parts.length - 1] ?? '' };
 }
 
-/** One real key, or alternatives of one such as `Home/End`. */
-const isPlainKey = (key: string) => key.split('/').every((part) => PLAIN_KEY.test(part));
+/** One real key (including `/` itself), or alternatives of one such as `Home/End`. */
+const isPlainKey = (key: string) => PLAIN_KEY.test(key) || key.split('/').every((part) => PLAIN_KEY.test(part));
 
 /**
  * A chord spelled for the viewer: Mac glyphs in Apple's order (⇧⌘E), or words in the Windows order elsewhere

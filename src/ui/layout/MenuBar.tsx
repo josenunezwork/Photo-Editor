@@ -2300,10 +2300,47 @@ export function MenuBar() {
     }
   }, [actions]);
 
+  /*
+   * Agent Run has its own full-height workspace, so opening it changes exactly
+   * one thing — this workspace opens — and closing it changes exactly that
+   * thing back. It must not touch experience mode, panel visibility or the
+   * dock split: Essentials stays Essentials.
+   *
+   * The *Automation panel* (recipes, jobs, handoffs) genuinely is Pro-only, so
+   * `openAutomationPanel` below keeps its mode switch. That one stays honest
+   * because its menu label says "in Pro Workspace" before you pick it, and the
+   * Workspace menu reverses it.
+   */
+  const openAgentRunWorkspace = useCallback((): void => {
+    const focusMountedComposer = () => {
+      const composer = document.querySelector<HTMLElement>('[data-ask-composer="true"]');
+      if (composer && composer.isConnected && !composer.closest('[inert], [hidden]')) {
+        composer.focus({ preventScroll: true });
+      }
+    };
+    const editor = useEditorStore.getState();
+    if (editor.hubOpen) {
+      const library = useLibraryStore.getState();
+      const askProjectId = library.hubSection === 'projects' ? library.hubProjectId : null;
+      if (askProjectId !== null) {
+        if (openHubProjectAskEntry(__AGENT_RUNS__, askProjectId)) focusMountedComposer();
+        return;
+      }
+      if (openAskEntry(__AGENT_RUNS__)) {
+        rememberAskTriageProject(library.hubProjectId, editor.document?.id ?? null);
+        useEditorStore.getState().leaveHubForAsk();
+        focusMountedComposer();
+      }
+      return;
+    }
+    if (openAskEntry(__AGENT_RUNS__)) focusMountedComposer();
+  }, []);
+
   const dialogActions = useMemo(
     () => ({
       toggleCommandPalette: () => setCommandPaletteOpen((open) => !open),
       toggleShortcuts: () => setShortcutsDialogOpen((open) => !open),
+      openAsk: __AGENT_RUNS__ ? openAgentRunWorkspace : undefined,
       openNewDocument: openNewDialog,
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
@@ -2317,7 +2354,7 @@ export function MenuBar() {
       openCanvasSize: () => setCanvasDialogOpen(true),
       copyEditorHandoffPack,
     }),
-    [copyEditorHandoffPack, openExportDialog, quickExportLast, openMergeDownDialog, openNewDialog, openNewLayerDialog],
+    [copyEditorHandoffPack, openAgentRunWorkspace, openExportDialog, quickExportLast, openMergeDownDialog, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -2349,35 +2386,6 @@ export function MenuBar() {
 
     dispatchAutomationPanelCommand(focus ? 'focus' : 'show');
   }, [actions]);
-
-  /*
-   * Agent Run has its own full-height workspace, so opening it changes exactly
-   * one thing — this workspace opens — and closing it changes exactly that
-   * thing back. It must not touch experience mode, panel visibility or the
-   * dock split: Essentials stays Essentials.
-   *
-   * The *Automation panel* (recipes, jobs, handoffs) genuinely is Pro-only, so
-   * `openAutomationPanel` above keeps its mode switch. That one stays honest
-   * because its menu label says "in Pro Workspace" before you pick it, and the
-   * Workspace menu reverses it.
-   */
-  const openAgentRunWorkspace = useCallback((): void => {
-    const editor = useEditorStore.getState();
-    if (editor.hubOpen) {
-      const library = useLibraryStore.getState();
-      const askProjectId = library.hubSection === 'projects' ? library.hubProjectId : null;
-      if (askProjectId !== null) {
-        openHubProjectAskEntry(__AGENT_RUNS__, askProjectId);
-        return;
-      }
-      if (openAskEntry(__AGENT_RUNS__)) {
-        rememberAskTriageProject(library.hubProjectId, editor.document?.id ?? null);
-        useEditorStore.getState().leaveHubForAsk();
-      }
-      return;
-    }
-    openAskEntry(__AGENT_RUNS__);
-  }, []);
 
   // The menu tree is ~250 leaves and every leaf is a fresh object; the palette
   // build below walks all of them again. Both used to re-run on every render of
@@ -2601,6 +2609,7 @@ export function MenuBar() {
       commandId: 'editor.window.agent-run',
       commandAliasTitle: 'Agent Run',
       label: ASK_ENTRY_COPY.menu,
+      shortcut: SHORTCUTS.ask,
       disabled: legacyRunActive,
       disabledReason: legacyRunActive ? ASK_ENTRY_COPY.legacyBusy : undefined,
       // The Agent sheet isolates every sibling branch with `inert`, this menu's

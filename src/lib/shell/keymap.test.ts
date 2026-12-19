@@ -39,6 +39,7 @@ import { TOOL_IDS, toolDefinition } from '@/model/toolRegistry';
 describe('SHORTCUTS', () => {
   it('exposes the documented command bindings', () => {
     expect(SHORTCUTS.undo).toBe('Cmd+Z');
+    expect(SHORTCUTS.ask).toBe('Cmd+/');
     expect(SHORTCUTS.redo).toBe('Shift+Cmd+Z');
     expect(SHORTCUTS.redoAlt).toBe('Ctrl+Y');
     expect(SHORTCUTS.save).toBe('Cmd+S');
@@ -426,9 +427,14 @@ describe('editorKeymapAllowedInHub', () => {
   const base: HubKeymapEvent = { key: '', metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
   const evt = (over: Partial<HubKeymapEvent>): HubKeymapEvent => ({ ...base, ...over });
 
-  it('allows the palette, new document, open file, hub toggle, and shortcuts help', () => {
+  it('allows the palette, open Ask, new document, open file, hub toggle, and shortcuts help', () => {
     expect(editorKeymapAllowedInHub(evt({ key: 'k', metaKey: true }))).toBe(true);
     expect(editorKeymapAllowedInHub(evt({ key: 'k', ctrlKey: true }))).toBe(true);
+    expect(editorKeymapAllowedInHub(evt({ key: '/', metaKey: true }))).toBe(true);
+    expect(editorKeymapAllowedInHub(evt({ key: '/', ctrlKey: true }))).toBe(true);
+    expect(editorKeymapAllowedInHub(evt({ key: '/', metaKey: true, shiftKey: true }))).toBe(false);
+    expect(editorKeymapAllowedInHub(evt({ key: '/', metaKey: true, altKey: true }))).toBe(false);
+    expect(editorKeymapAllowedInHub(evt({ key: '/' }))).toBe(false);
     expect(editorKeymapAllowedInHub(evt({ key: 'n', metaKey: true }))).toBe(true);
     expect(editorKeymapAllowedInHub(evt({ key: 'o', metaKey: true }))).toBe(true);
     expect(editorKeymapAllowedInHub(evt({ key: 'o', ctrlKey: true }))).toBe(true);

@@ -97,6 +97,7 @@ export interface GlobalKeymapActions {
 interface KeymapDialogs {
   toggleCommandPalette: () => void;
   toggleShortcuts: () => void;
+  openAsk?: () => void;
   openNewDocument: () => void;
   openNewLayer: () => void;
   openExport: () => void;
@@ -343,6 +344,14 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           return;
         }
 
+        if (key === '/') {
+          if (dialogs.openAsk) {
+            dialogs.openAsk();
+            event.preventDefault();
+          }
+          return;
+        }
+
         if (key === 'o') {
           void actions?.openFilePicker();
           event.preventDefault();
@@ -521,6 +530,16 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
             }
             event.preventDefault();
           }
+        }
+        return;
+      }
+
+      // Bare `/` opens Ask when it is closed; if Ask is already open and visible,
+      // `AskComposer`'s document listener handles `/` first and calls `preventDefault`.
+      if (event.key === '/' && !event.shiftKey && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
+        if (dialogs.openAsk) {
+          dialogs.openAsk();
+          event.preventDefault();
         }
         return;
       }

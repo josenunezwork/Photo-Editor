@@ -2554,6 +2554,7 @@
               },
               {
                 "label": "Ask…",
+                "shortcut": "Ctrl+/",
                 "disabled": false,
                 "commandId": "editor.window.agent-run"
               },
@@ -5322,6 +5323,7 @@
               },
               {
                 "label": "Ask…",
+                "shortcut": "Ctrl+/",
                 "disabled": false,
                 "commandId": "editor.window.agent-run"
               },
@@ -8035,6 +8037,7 @@
               },
               {
                 "label": "Ask…",
+                "shortcut": "Ctrl+/",
                 "disabled": false,
                 "commandId": "editor.window.agent-run"
               },

@@ -3,8 +3,13 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+const tooltipContentMock = vi.hoisted(() => ({ last: null as React.ReactNode }));
+
 vi.mock('@/ui/primitives', () => ({
-  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Tooltip: ({ children, content }: { children: React.ReactNode; content: React.ReactNode }) => {
+    tooltipContentMock.last = content;
+    return <>{children}</>;
+  },
 }));
 
 import { LocalAgentRunShortcut } from './LocalAgentRunShortcut';
@@ -92,6 +97,10 @@ describe('LocalAgentRunShortcut', () => {
 
     const shortcut = screen.getByRole('button', { name: ASK_ENTRY_COPY.open });
     expect(shortcut.getAttribute('data-agent-run-topbar-shortcut')).not.toBeNull();
+    expect(shortcut.getAttribute('aria-keyshortcuts')).toBe('Meta+/ Control+/');
+    const tip = render(<>{tooltipContentMock.last}</>);
+    expect(tip.container.textContent).toMatch(/Open Ask \((⌘\/|Ctrl\+\/)\)/);
+    tip.unmount();
     await user.click(shortcut);
 
     expect(onOpen).toHaveBeenCalledOnce();

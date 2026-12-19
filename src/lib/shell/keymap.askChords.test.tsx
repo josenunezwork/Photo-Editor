@@ -27,10 +27,11 @@ afterEach(() => {
   useDocumentTabsStore.setState({ busy, transitioning, automationLease, automationIsolation });
 });
 
-function Keymap() {
+function Keymap({ openAsk }: { openAsk?: () => void } = {}) {
   useGlobalKeymap(null, {
     toggleCommandPalette: vi.fn(),
     toggleShortcuts: vi.fn(),
+    openAsk,
     openNewDocument: vi.fn(),
     openNewLayer: vi.fn(),
     openExport: vi.fn(),
@@ -156,5 +157,49 @@ describe('document chords from Ask controls', () => {
     useDocumentTabsStore.setState({ automationLease: null });
     expect(pressUndo()).toBe(false);
     expect(undo).toHaveBeenCalledOnce();
+  });
+});
+
+describe('opening Ask from the keyboard', () => {
+  it('opens Ask on Cmd+/, Ctrl+/, and bare / from the editor while ignoring editable targets', () => {
+    const openAsk = vi.fn();
+    useEditorStore.setState({ hubOpen: false });
+    render(<>
+      <Keymap openAsk={openAsk} />
+      <button type="button">Canvas</button>
+      <input aria-label="Layer name" />
+      <div role="menu"><button role="menuitem" type="button">Menu item</button></div>
+    </>);
+
+    const canvas = screen.getByRole('button', { name: 'Canvas' });
+    expect(fireEvent.keyDown(canvas, { key: '/', metaKey: true })).toBe(false);
+    expect(fireEvent.keyDown(canvas, { key: '/', ctrlKey: true })).toBe(false);
+    expect(fireEvent.keyDown(canvas, { key: '/' })).toBe(false);
+    expect(openAsk).toHaveBeenCalledTimes(3);
+
+    // Cmd+Shift+/ (macOS Help menu) and Alt chords do not open Ask.
+    expect(fireEvent.keyDown(canvas, { key: '/', metaKey: true, shiftKey: true })).toBe(true);
+    expect(fireEvent.keyDown(canvas, { key: '/', metaKey: true, altKey: true })).toBe(true);
+
+    // Editable inputs and menu items keep their own `/` and `Cmd+/`.
+    const input = screen.getByRole('textbox', { name: 'Layer name' });
+    expect(fireEvent.keyDown(input, { key: '/' })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: '/', metaKey: true })).toBe(true);
+    expect(fireEvent.keyDown(screen.getByRole('menuitem'), { key: '/' })).toBe(true);
+    expect(openAsk).toHaveBeenCalledTimes(3);
+  });
+
+  it('allows Cmd/Ctrl+/ from the Project Hub while keeping bare / off Hub search and grids', () => {
+    const openAsk = vi.fn();
+    useEditorStore.setState({ hubOpen: true });
+    render(<><Keymap openAsk={openAsk} /><button type="button">Hub tile</button></>);
+    const tile = screen.getByRole('button', { name: 'Hub tile' });
+
+    expect(fireEvent.keyDown(tile, { key: '/' })).toBe(true);
+    expect(openAsk).not.toHaveBeenCalled();
+
+    expect(fireEvent.keyDown(tile, { key: '/', metaKey: true })).toBe(false);
+    expect(fireEvent.keyDown(tile, { key: '/', ctrlKey: true })).toBe(false);
+    expect(openAsk).toHaveBeenCalledTimes(2);
   });
 });
