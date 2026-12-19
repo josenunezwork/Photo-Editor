@@ -153,7 +153,9 @@ it('with no sizing fix there is no reason line and no actions', async () => {
   expect(why()).toBeNull();
   expect(document.querySelector('[data-catalogue-look-proposal-fill-more]')).toBeNull();
   expect(document.querySelector('[data-catalogue-look-proposal-smaller-size]')).toBeNull();
-  // The status line under the look holds only what it held before this change.
-  const line = document.querySelector('[role="status"]')!.parentElement!;
-  expect([...line.children].map(child => child.tagName)).toEqual(['P']);
+  // The status line under the look holds only the visible status paragraph and its sr-only live region (no margin-why line).
+  const status = document.querySelector('[role="status"]')!;
+  expect(status.className).toContain('sr-only');
+  const line = status.parentElement!;
+  expect([...line.children].map(child => child.tagName)).toEqual(['P', 'SPAN']);
 });

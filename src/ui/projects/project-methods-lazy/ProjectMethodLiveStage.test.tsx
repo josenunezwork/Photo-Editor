@@ -99,7 +99,8 @@ it('shows the held reason for a sample without a result and renders nothing whil
   expect(preview).not.toHaveBeenCalled();
   view.rerender(<ProjectMethodLiveStage documents={documents} preview={preview} samples={['a']} settings={settings} />);
   await flush(DEBOUNCE);
-  expect(screen.getByText('Photo could not be read.')).toBeTruthy();
+  expect(screen.getByText('Photo could not be read.', { selector: 'p' })).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe('Photo could not be read.');
   expect(screen.queryByRole('button', { name: INSPECT.inspect })).toBeNull();
 });
 
@@ -130,13 +131,33 @@ it('says the look model is downloading while the first preview waits on it, and 
   const preview = vi.fn(() => new Promise<ProjectSampleTrial>(resolve => { pending.push(resolve); }));
   render(<ProjectMethodLiveStage documents={documents} preview={preview} samples={['a']} settings={settings} />);
   await flush(DEBOUNCE);
-  expect(screen.getByText(COPY.updating)).toBeTruthy();
+  expect(screen.getByText(COPY.updating, { selector: 'p' })).toBeTruthy();
+  const emitted: string[] = [];
+  const record = () => {
+    const text = screen.getByRole('status').textContent ?? '';
+    if (emitted.at(-1) !== text) emitted.push(text);
+  };
   act(() => reportObjectModelDownload({ loaded: 17_600_000, total: 176_000_000 }));
-  expect(screen.getByText('Downloading the look model (176 MB, once)… 10%')).toBeTruthy();
-  expect(screen.queryByText(COPY.updating)).toBeNull();
+  expect(screen.getByText('Downloading the look model (176 MB, once)… 10%', { selector: 'p' })).toBeTruthy();
+  expect(screen.queryByText(COPY.updating, { selector: 'p' })).toBeNull();
+  record();
+  for (let pct = 11; pct <= 99; pct += 1) {
+    vi.setSystemTime(Date.now() + 20);
+    act(() => reportObjectModelDownload({ loaded: pct * 1_760_000, total: 176_000_000 }));
+    record();
+  }
+  expect(screen.getByText('Downloading the look model (176 MB, once)… 99%', { selector: 'p' })).toBeTruthy();
   act(() => reportObjectModelDownload(null));
   expect(screen.queryByText(/Downloading the look model/)).toBeNull();
-  expect(screen.getByText(COPY.updating)).toBeTruthy();
+  expect(screen.getByText(COPY.updating, { selector: 'p' })).toBeTruthy();
+  record();
+  expect(emitted).toEqual([
+    'Downloading the look model (176 MB, once)… 10%',
+    'Downloading the look model (176 MB, once)… 25%',
+    'Downloading the look model (176 MB, once)… 50%',
+    'Downloading the look model (176 MB, once)… 75%',
+    COPY.updating,
+  ]);
   // A cached model never reports a download, so the line never shows once the preview is in either.
   await act(async () => { pending[0]!(passing); await Promise.resolve(); });
   expect(screen.queryByText(/Downloading the look model/)).toBeNull();

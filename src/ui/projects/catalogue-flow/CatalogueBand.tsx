@@ -21,6 +21,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useExportRecord } from '@/ui/projects/export-record/useExportRecord';
 
 import { Tooltip } from '@/ui/primitives';
+import { useThrottledLiveAnnouncement, type ThrottledLiveAnnouncementOptions } from '@/ui/hooks/useThrottledLiveAnnouncement';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
@@ -164,6 +165,44 @@ export interface CatalogueBatch {
 }
 
 const COUNT_IN_WORDS = /(\d+)\s+of\s+(\d+)/;
+const MEASURING_IN_WORDS = /^(\d+)\s+drafts?\s+·\s+(\d+)\s+measured at full size/;
+const ACTIVE_PROGRESS_STAGES: ReadonlySet<CatalogueStage['stage']> = new Set(['importing', 'exporting', 'keeping', 'running']);
+
+function catalogueBandLiveInput(
+  model: CatalogueStage,
+  batch: CatalogueBatch | null,
+  split: CatalogueRunSplit | null,
+): ThrottledLiveAnnouncementOptions {
+  if (!catalogueBandShown(model)) return { phase: 'hidden', text: '', progress: null, throttle: false };
+  const checks = model.secondaryChecks;
+  const line = [model.headline, model.secondary].filter(Boolean).join(' · ');
+  const defaultText = checks ? model.headline : line;
+  const { primary } = model;
+  if (primary?.kind === 'stop' && primary.disabled) return { phase: 'running:stopping', text: defaultText, progress: null, throttle: false };
+  if (primary?.kind === 'stop' && primary.pausing === true) return { phase: 'running:pausing', text: defaultText, progress: null, throttle: false };
+  if (primary?.kind === 'stop-keep' && primary.settling === true) return { phase: 'keeping:settling', text: defaultText, progress: null, throttle: false };
+  if (primary?.kind === 'stop-keep' && primary.disabled) return { phase: 'keeping:stopping', text: defaultText, progress: null, throttle: false };
+  if (primary?.kind === 'stop-import' && primary.disabled) return { phase: 'importing:stopping', text: defaultText, progress: null, throttle: false };
+  if (primary?.kind === 'stop-export' && primary.disabled) return { phase: 'exporting:stopping', text: defaultText, progress: null, throttle: false };
+
+  if (ACTIVE_PROGRESS_STAGES.has(model.stage)) {
+    const progress = split ? split.done / split.total
+      : model.work?.progress != null ? model.work.progress
+        : batch && batch.total > 0 ? batch.done / batch.total : null;
+    // Omit ETA jitter and per-photo filenames from mid-run speech while keeping counts clear.
+    const text = model.stage === 'keeping' && batch ? COPY.keeping(batch.done, batch.total)
+      : model.stage === 'exporting' && batch ? COPY.runCount(batch.done, batch.total) : defaultText;
+    return { phase: model.stage, text, progress, throttle: true };
+  }
+  if (model.stage === 'ready') {
+    const measuring = MEASURING_IN_WORDS.exec(model.headline);
+    if (measuring) {
+      const drafts = Number(measuring[1]), measured = Number(measuring[2]);
+      if (drafts > 0) return { phase: 'ready:measuring', text: defaultText, progress: Math.min(1, measured / drafts), throttle: true };
+    }
+  }
+  return { phase: model.stage, text: defaultText, progress: null, throttle: false };
+}
 const SEGMENT_LIMIT = 16;
 const TRACK_WIDTH = 160;
 const TRACK_HEIGHT = 8;
@@ -444,6 +483,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const trackTone = useRef('var(--accent)');
   if (batch && !split) trackTone.current = model.work ? 'var(--ask)' : 'var(--accent)';
   const exportHeld = useExportHeldUnderPointer(model.primary?.kind);
+  const liveAnnouncement = useThrottledLiveAnnouncement(catalogueBandLiveInput(model, batch, split));
   if (!catalogueBandShown(model)) return null;
   const { primary } = model;
   const sections = model.details.filter(key => details[key] != null);
@@ -539,7 +579,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       </span> : <StatusGlyph tone={restTone(model)} stage={model.stage} />}
       {split ? <RunSplitTrack split={split} />
         : track.shown ? <BatchTrack batch={track.shown} sweeping={track.sweeping} tone={trackTone.current} /> : null}
-      <p aria-atomic="true" aria-live="polite" className={`min-w-0 truncate${checks || filesShown ? '' : ' flex-1'}`} title={line}
+      <p className={`min-w-0 truncate${checks || filesShown ? '' : ' flex-1'}`} title={line}
         data-ingest-progress={model.stage === 'importing' ? 'true' : undefined}>
         {model.headline ? <span>{model.headline}</span> : null}
         {model.secondary && !checks ? <span className="text-secondary">{model.headline ? ' · ' : ''}{model.secondary}</span> : null}
@@ -620,6 +660,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
         <div className="flex min-h-9 w-full min-w-0 items-center gap-2 pl-3 pr-1">{row}</div>
         <div data-catalogue-band-below="true" className="mo-reveal flex min-w-0 flex-col gap-1 pb-2 pl-3 pr-1">{below}</div>
       </> : row}
+      <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">{liveAnnouncement}</span>
     </section>
   );
 }

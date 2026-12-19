@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncEx
 import { Check } from 'lucide-react';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useThrottledLiveAnnouncement } from '@/ui/hooks/useThrottledLiveAnnouncement';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { MOTION_EASE, playLoop } from '@/ui/primitives/motion';
 import { ENERGY_REST, energyView } from '@/ui/primitives/energy';
@@ -500,7 +501,6 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   useEffect(() => () => publishAskProjectStandingLook(project.id, null), [project.id]);
   // Called before the early return below, so the hook order never changes.
   const sampleSlots = useSampleSlots(proposal.authoring.samples.slice(0, 5));
-  if (availability !== 'available') return null;
   const { samples, trials, previousTrials, trialProgress, version, documentById } = authoring;
   // After a chip change, a result counts only once it was made with the settings shown; until then the previous
   // result stays on screen, dimmed, so the panel never empties.
@@ -514,7 +514,6 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const tried = chips.adjusted ? authoring.settings : version ? handBuiltSettingsOf(version) : null;
   // The look in words, and the changes to it, once its framing has settled.
   const shown = settled || settlesNow ? tried : null;
-  askLook.current = { proposal, shown };
   const failedCount = samples.filter(id => { const trial = trialFor(id); return trial && trial.trial?.result.status !== 'checks-passed'; }).length;
   // The batch can be the first use of the model too (samples tried elsewhere): the download line stands in for 0 of N.
   const status = starting ? (modelDownload ? COPY.downloadingModel(modelDownload) : COPY.starting(starting.done, starting.total))
@@ -531,6 +530,29 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
             : chips.busy ? COPY.updating
               : chips.adjusted && failedCount ? COPY.changeLeftChecks(failedCount)
                 : !version ? COPY.choosingSamples : null;
+  const message = [status, proposal.note, proposal.message].filter(Boolean).join(' ');
+  const downloaded = modelDownload && modelDownload.total > 0 ? Math.min(1, Math.max(0, modelDownload.loaded / modelDownload.total)) : 0;
+  const livePhase = availability !== 'available' ? 'unavailable'
+    : modelDownload ? 'downloading'
+      : starting ? 'starting'
+        : committing ? 'saving'
+          : modelReady === false ? 'waiting-for-model'
+            : step.kind === 'stuck' ? 'stuck'
+              : step.kind === 'sizing-fix' ? 'sizing-fix'
+                : trialProgress !== null && current ? 'trying'
+                  : chips.busy ? 'updating'
+                    : !version ? 'choosing' : 'ready';
+  const liveProgress = livePhase === 'downloading' ? (modelDownload && modelDownload.total > 0 ? downloaded : null)
+    : livePhase === 'starting' && starting && starting.total > 0 ? starting.done / starting.total
+      : livePhase === 'trying' && samples.length > 0 ? doneCount / samples.length : null;
+  const liveAnnouncement = useThrottledLiveAnnouncement({
+    phase: livePhase,
+    text: availability === 'available' ? message : '',
+    progress: liveProgress,
+    throttle: livePhase === 'downloading' || livePhase === 'starting' || livePhase === 'trying',
+  });
+  if (availability !== 'available') return null;
+  askLook.current = { proposal, shown };
   const otherSizes = otherSizeCount(chips.view, authoring.sizeChoice?.kind === 'all' ? authoring.sizeChoice.otherPhotoIds.length : 0);
   const lookSize = tried ? tried.size ?? HAND_BUILT_DEFAULTS.size : null;
   // The Size chip and the summary read the same value: when the chip says the look follows the photos' size, so does the line.
@@ -546,9 +568,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     if (!proposal.canAdjust) return;
     chips.revise({ ...authoring.settings, logos: { policy: 'keep' } }, chips.view.size === 'photos');
   };
-  const message = [status, proposal.note, proposal.message].filter(Boolean).join(' ');
   const lookKey = tried ? lookSummary(tried, ownSize) : '';
-  const downloaded = modelDownload && modelDownload.total > 0 ? Math.min(1, Math.max(0, modelDownload.loaded / modelDownload.total)) : 0;
   const adjustable = shown !== null && !nothingToShow;
   // Every photo left alone: no primary, because it would start a run on nothing.
   const nothingToRun = proposal.runCount === 0;
@@ -588,7 +608,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       </div>}
       {/* One reserved line under the look: what is happening now, then what the look leaves for a check. */}
       <div className="flex min-h-4 flex-wrap items-baseline gap-x-3 text-[11px] text-secondary">
-        <p aria-live="polite" className="empty:-mr-3" role="status">{message}</p>
+        <p className="empty:-mr-3">{message}</p>
+        <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">{liveAnnouncement}</span>
         {/* After the automatic sizing fix: why the products sit smaller, and the two ways back to a fuller frame. */}
         {proposal.marginWhy ? <p className="flex flex-wrap items-baseline gap-x-2" data-catalogue-look-proposal-margin-why>
           <span>{COPY.marginWidened(proposal.marginWhy.percent)}</span>
