@@ -94,6 +94,26 @@ describe('toolPressBlock', () => {
     expect(toolPressBlock(input(raster({ locked: true }), { settingSource: true }))?.kind).toBe('locked');
   });
 
+  it('allows Alt-sampling through raster-mutation blocks on paint and fill tools when Sample Merged is enabled', () => {
+    const group = createGroupLayer({ id: 'g', name: 'G', width: 32, height: 32 });
+    const text = { ...raster(), text: createTextContent(20, 10) };
+    const shape = { ...raster(), vector: {} as Layer['vector'] };
+    for (const activeTool of ['brush', 'pencil', 'bucket', 'gradient'] as const) {
+      expect(toolPressBlock(input(raster({ visible: false }), { activeTool, altKey: true, settingSource: true, pickerSampleMerged: true })), activeTool).toBeNull();
+      expect(toolPressBlock(input(raster({ locked: true }), { activeTool, altKey: true, settingSource: true, pickerSampleMerged: true })), activeTool).toBeNull();
+      expect(toolPressBlock(input(text, { activeTool, altKey: true, settingSource: true, pickerSampleMerged: true })), activeTool).toBeNull();
+      expect(toolPressBlock(input(shape, { activeTool, altKey: true, settingSource: true, pickerSampleMerged: true })), activeTool).toBeNull();
+      expect(toolPressBlock({ ...input(raster(), { activeTool, altKey: true, settingSource: true, pickerSampleMerged: true }), document: docWith(group) }), activeTool).toBeNull();
+      // Without Sample Merged, the raster-mutation block still applies.
+      expect(toolPressBlock(input(raster({ locked: true }), { activeTool, altKey: true, settingSource: true, pickerSampleMerged: false }))?.kind, activeTool).toBe('locked');
+      // Clone's armed Set source toggle alone (altKey: false) never bypasses Brush/Fill blocks.
+      expect(toolPressBlock(input(raster({ locked: true }), { activeTool, altKey: false, settingSource: true, pickerSampleMerged: true }))?.kind, activeTool).toBe('locked');
+    }
+    // Quick Mask still pauses Bucket and Gradient even with Alt held.
+    expect(toolPressBlock(input(raster(), { activeTool: 'bucket', quickMaskActive: true, altKey: true, settingSource: true, pickerSampleMerged: true }))?.kind).toBe('quick-mask');
+    expect(toolPressBlock(input(raster(), { activeTool: 'gradient', quickMaskActive: true, altKey: true, settingSource: true, pickerSampleMerged: true }))?.kind).toBe('quick-mask');
+  });
+
   it('names a locked layer for Move only when the press is certain to target it', () => {
     const locked = raster({ locked: true });
     expect(toolPressBlock(input(locked, { activeTool: 'move', moveAutoSelect: 'off' }))?.kind).toBe('move-locked');

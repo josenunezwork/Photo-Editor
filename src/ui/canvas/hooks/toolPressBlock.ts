@@ -4,6 +4,7 @@ import { activeLayerOf } from '@/model/Layer';
 import { toolsInFamily, type ToolId } from '@/model/toolRegistry';
 import type { ActiveEditTarget } from '@/state/editorStore';
 
+import { ALT_EYEDROPPER_TOOLS } from './toolCursor';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
 
 export type ToolPressBlockKind =
@@ -17,6 +18,10 @@ export interface ToolPressBlockInput {
   readonly quickMaskActive: boolean;
   /** Alt held or the options-bar "Set source" armed: a Clone/Heal press then sets the source. */
   readonly settingSource: boolean;
+  /** Alt held on the canvas (distinct from Clone's options-bar "Set source" arm). */
+  readonly altKey?: boolean;
+  /** Picker's merged-sample option: when true, Alt+Click on paint/fill tools reads the composite regardless of layer state. */
+  readonly pickerSampleMerged?: boolean;
   /**
    * Ask is waiting for a spot to be marked: a Healing Brush press then marks it
    * instead of healing. Read from `askSpotPointActive`; absent means not armed.
@@ -63,6 +68,12 @@ export function toolPressBlock(input: ToolPressBlockInput): ToolPressBlock | nul
   if (activeTool === 'move' || activeTool === 'transform') return layerToolBlock(input, document, block);
   if (!RASTER_PRESS_TOOLS.has(activeTool)) return null;
   if (quickMaskActive) return QUICK_MASK_PAINT.has(activeTool) ? null : block('quick-mask');
+  // Alt+Click on Brush/Pencil/Bucket/Gradient samples the composite when Sample Merged is on,
+  // matching Clone/Heal sourcePress by bypassing raster-mutation layer blocks.
+  const altSampling = (input.altKey ?? settingSource)
+    && ALT_EYEDROPPER_TOOLS.has(activeTool)
+    && input.pickerSampleMerged === true;
+  if (altSampling) return null;
   const sourcePress = settingSource && (activeTool === 'clone' || activeTool === 'heal');
   const layer = activeLayerOf(document);
   if (!layer) return null;
