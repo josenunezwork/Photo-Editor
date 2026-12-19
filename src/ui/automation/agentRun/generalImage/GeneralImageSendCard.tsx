@@ -387,7 +387,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
       </div>
       : null;
   const areaTools = onAdjustArea ? <div role="group" aria-label={COPY.markArea} title={markEmpty ? COPY.markAreaHint : undefined} className="inline-flex shrink-0 overflow-hidden rounded bg-button-fill">
-    {(['point', 'brush'] as const).map((mode, index) => <button key={mode} type="button" data-general-image-send-area-tool={mode} aria-pressed={areaToolMode === mode}
+    {(['point', 'brush'] as const).map(mode => <button key={mode} type="button" data-general-image-send-area-tool={mode} aria-pressed={areaToolMode === mode}
       className={`${SEGMENT_CLASS} ${areaToolMode === mode ? 'bg-ask-muted text-primary' : 'text-primary hover:bg-button-fill-hover'}`}
       disabled={sending || areaFinding} onClick={() => onAdjustArea(mode)}>{mode === 'point' ? ASK_AREA_COPY.pointToolShort : ASK_AREA_COPY.brushToolShort}</button>)}
   </div> : null;
