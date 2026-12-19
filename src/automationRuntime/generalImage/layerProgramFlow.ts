@@ -1,7 +1,8 @@
 import { planCatalogueFramePlacement } from './catalogueFramePlacement';
 import { evaluatePaidEligibleMarks } from '@/lib/automation/generalImage/markGroundingConfirmation';
 import {
-  isLocalProductRemovalRefusal, isProductCoverCheckedSource, localProductRemovalRefusal, localRemovalProductCover,
+  isLocalProductRemovalRefusal, isProductCoverCheckedSource, localProductRemovalRefusal,
+  measureRemovalProductCover, type CheckedRemovalWrite,
 } from '@/lib/automation/generalImage/removalProductCover';
 import { classifyPaidRescueMembership, firstFailingOperand } from '@/lib/automation/generalImage/paidRescueApplicability';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
@@ -44,6 +45,7 @@ import {
   type RemovalDraftDefectWitness,
 } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
 import { isFrameExtensionMatte } from '@/lib/automation/generalImage/frameExtensionMatte';
+import { isMarkOrOverlayNoun } from '@/lib/automation/generalImage/markSegmentGrounding';
 import type { Layer, MatteExpr, PartId, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createFindingLedger, partitionReviewFindings } from './layerProgramFindings';
 import { isStillPresentClaim, measurementsContradictStillPresent, recheckStillPresentClaim, withoutContradictedClaims } from './criticClaimCheck';
@@ -1193,30 +1195,109 @@ function clampResolvedMatteToUserMask(
   return Object.freeze({ ...matte, roi: Object.freeze({ ...matte.roi }), alpha: alphaCopy, band: bandCopy, ...(matte.edge ? { edge: 'bounded' as const } : {}) });
 }
 
+/** The attempt a product-cover refusal records: against the matte, never against the Source it would have run. */
+export const PRODUCT_COVER_RUNG = 'matte:product-cover';
+/** A find query's object (not lettering or a mark): a removal naming it on a product removes that object. */
+function objectQueryPart(program: LayerProgram): (partId: string) => boolean {
+  return partId => program.queries.some(entry => entry.id === partId && entry.query.kind === 'find'
+    && !isMarkOrOverlayNoun(entry.query.noun));
+}
+
+/** The writes one checked layer would make on the working grid: its matte, cut by the runner's own write limits. */
+function checkedRemovalWrite(
+  program: LayerProgram, layer: Layer, atlas: PartAtlas, resolve: ResolveMatteFn, options: ProductCoverCheckOptions,
+): CheckedRemovalWrite | null {
+  const say = program.intent.find(entry => entry.layerId === layer.id)?.say;
+  if (layer.kind !== 'patch' || !isProductCoverCheckedSource(layer.source, say)) return null;
+  let resolved: ResolvedMatte;
+  try {
+    resolved = resolve(layer.where, layer.protect, atlas, 'working');
+  } catch {
+    return null; // The runner resolves the same matte and reports its own error.
+  }
+  const matte = clampResolvedMatteToUserMask(resolved, atlas.workingSize, options.userPermissionMask);
+  // The same limits the runner applies to a local removal (layerProgramRunner, patch writes): the grounded mark's scope,
+  // protected parts and the selection, then the continuous-surface exclusion.
+  const markTarget = localRemovalTarget(program, layer, atlas, options.goal);
+  const scope = layerWriteScope(program, layer, matte, atlas, options.writePermissionMask, markTarget);
+  const scoped = scope?.('working', matte.roi, undefined, admitsSoftWithin(layer.source));
+  const limit = markTarget && options.workingSource
+    ? limitLocalRemovalWrites(layer, matte, options.workingSource, scoped, options.userPermissionMask).limit
+    : scoped;
+  return { roi: matte.roi, alpha: matte.alpha, ...(limit ? { limit } : {}), where: layer.where, intent: say };
+}
+
+export interface ProductCoverCheckOptions {
+  readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
+  readonly writePermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
+  readonly goal?: string;
+  /** The pre section's base raster; without it the continuous-surface exclusion is not applied (a larger, safer write). */
+  readonly workingSource?: Raster;
+}
+
 /**
- * Refuses, before anything renders, a local removal layer (`isProductCoverCheckedSource`) on the working grid whose
- * matte covers most of a product it does not name (`removalProductCover.ts`). The matte bounds the layer's writes from above; the runner's write limits
- * only shrink it and cannot tell overlaid lettering from the product under it. Post layers under a reframe sit on
- * another grid and are not checked here.
+ * Refuses, before anything renders, local removal layers (`isProductCoverCheckedSource`) whose writes together cover
+ * most of a product none of them removes (`removalProductCover.ts`). Each layer's writes are its matte cut by the
+ * runner's own write limits, and the layers of a section are measured as one union, so a caption planned as one
+ * layer per line is refused as a whole. The refused layer is the one writing most of the product. Post layers under a
+ * reframe sit on the reframed grid and are checked as they resolve (`guardReframedPostRemovals`).
  */
 export function refuseProductCoveringRemoval(
   program: LayerProgram, atlas: PartAtlas, resolve: ResolveMatteFn,
-  userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null,
+  options: ProductCoverCheckOptions | Readonly<{ alpha: Uint8Array; size: Size }> | null = {},
 ): void {
-  const layers = program.reframe ? program.pre : [...program.pre, ...program.post];
-  for (const layer of layers) {
-    const say = program.intent.find(entry => entry.layerId === layer.id)?.say;
-    if (layer.kind !== 'patch' || !isProductCoverCheckedSource(layer.source, say)) continue;
-    let resolved: ResolvedMatte;
-    try {
-      resolved = resolve(layer.where, layer.protect, atlas, 'working');
-    } catch {
-      continue; // The runner resolves the same matte and reports its own error.
+  const settings: ProductCoverCheckOptions = options && 'alpha' in options ? { userPermissionMask: options } : options ?? {};
+  for (const section of program.reframe ? [program.pre] : [program.pre, program.post]) {
+    const layers: Layer[] = [];
+    const writes: CheckedRemovalWrite[] = [];
+    for (const layer of section) {
+      const write = checkedRemovalWrite(program, layer, atlas, resolve, section === program.pre ? settings
+        : { ...settings, workingSource: undefined });
+      if (write) { layers.push(layer); writes.push(write); }
     }
-    const matte = clampResolvedMatteToUserMask(resolved, atlas.workingSize, userPermissionMask);
-    const cover = localRemovalProductCover(atlas, 'working', atlas.workingSize, matte, layer.where, say);
-    if (cover) throw new LayerSourceRefusedError(layer.id, describeSourceKind(layer.source), localProductRemovalRefusal(cover));
+    if (!writes.length) continue;
+    const cover = measureRemovalProductCover(atlas, 'working', atlas.workingSize, writes, objectQueryPart(program));
+    if (!cover) continue;
+    const layer = layers[cover.writeIndex]!;
+    throw new LayerSourceRefusedError(layer.id, describeSourceKind((layer as Extract<Layer, { kind: 'patch' }>).source),
+      localProductRemovalRefusal(cover));
   }
+}
+
+/**
+ * The matte resolver the runner gets, checking post layers under a reframe as the runner resolves them on the reframed
+ * grid: their mattes (write limits there are the runner's own) join one union per reframed atlas, measured like
+ * `refuseProductCoveringRemoval`. Other resolutions pass through.
+ */
+export function guardReframedPostRemovals(program: LayerProgram, preAtlas: PartAtlas, resolve: ResolveMatteFn): ResolveMatteFn {
+  if (!program.reframe) return resolve;
+  const checked = new Map<MatteExpr, Extract<Layer, { kind: 'patch' }>>();
+  for (const layer of program.post) {
+    const say = program.intent.find(entry => entry.layerId === layer.id)?.say;
+    if (layer.kind === 'patch' && isProductCoverCheckedSource(layer.source, say) && !isFrameExtensionMatte(layer.where)) {
+      checked.set(layer.where, layer);
+    }
+  }
+  if (!checked.size) return resolve;
+  const unions = new WeakMap<PartAtlas, Map<string, CheckedRemovalWrite>>();
+  const objectPart = objectQueryPart(program);
+  return (where, protect, atlas, grid, ...rest) => {
+    const matte = resolve(where, protect, atlas, grid, ...rest);
+    const layer = checked.get(where);
+    if (!layer || atlas === preAtlas || grid !== 'working') return matte;
+    let writes = unions.get(atlas);
+    if (!writes) unions.set(atlas, writes = new Map());
+    writes.set(layer.id, { roi: matte.roi, alpha: matte.alpha, where,
+      intent: program.intent.find(entry => entry.layerId === layer.id)?.say });
+    const list = [...writes.values()];
+    const cover = measureRemovalProductCover(atlas, 'working', atlas.workingSize, list, objectPart);
+    if (cover) {
+      const refused = [...writes.keys()][cover.writeIndex]!;
+      const refusedLayer = program.post.find(item => item.id === refused) as Extract<Layer, { kind: 'patch' }>;
+      throw new LayerSourceRefusedError(refused, describeSourceKind(refusedLayer.source), localProductRemovalRefusal(cover));
+    }
+    return matte;
+  };
 }
 
 function resolveEffectivePersonMask(
@@ -1440,12 +1521,14 @@ function hostStepSourceUnavailableReason(
   return null;
 }
 
-function collectRefusedRungs(program: LayerProgram, imageServicesAllowed: boolean, layerId?: string): readonly string[] {
+/** Rungs and Source kinds a repair of `layerId` (or any layer) may not retry, from the program's refused attempts. */
+export function collectRefusedRungs(program: LayerProgram, imageServicesAllowed: boolean, layerId?: string): readonly string[] {
   const refused = new Set<string>();
   const lineage = layerId === undefined ? null : repairLayerLineage(program, layerId);
   if (!imageServicesAllowed) refused.add('source:generative');
   for (const attempt of program.attempts) {
-    if (attempt.outcome !== 'refused') continue;
+    // A product-cover refusal faults the matte; it excludes no Source.
+    if (attempt.outcome !== 'refused' || isLocalProductRemovalRefusal(attempt.reason)) continue;
     if (lineage?.has(attempt.layerId)) refused.add(attempt.rung);
     if (lineage?.has(attempt.layerId) || isSessionGlobalRefusal(attempt.sourceKind, attempt.reason)) {
       refused.add(attempt.sourceKind);
@@ -4749,7 +4832,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         stagedScopedExecution = null;
       } else {
         try {
-          refuseProductCoveringRemoval(activeProgram, shadowAtlas(activeProgram, atlas), shadowResolve(activeProgram, resolveMatte), userPermissionMask);
+          refuseProductCoveringRemoval(activeProgram, shadowAtlas(activeProgram, atlas), shadowResolve(activeProgram, resolveMatte),
+            { userPermissionMask, writePermissionMask: input.writePermissionMask, goal: input.goal, workingSource });
           execution = await executeLayerProgram({
             bevelRimExclusion: getBevelRimExclusion(),
             program: activeProgram,
@@ -4763,7 +4847,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             workingSource,
             nativeSource,
             readNativeRoi,
-            resolveMatte: shadowResolve(activeProgram, resolveMatte),
+            resolveMatte: guardReframedPostRemovals(activeProgram, shadowAtlas(activeProgram, atlas),
+              shadowResolve(activeProgram, resolveMatte)),
             runSource,
             readToneReference: input.readToneReference,
             requireGenerativeProtection,
@@ -4791,7 +4876,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         if (pendingPaidRepair) {
           const failed: PendingPaidRepair = pendingPaidRepair, wasEvaluating = evaluatingRepair;
           program = restorePaidIncumbent(program, error.message, 'device-check');
-          if (await sendSecondPaidDraft(failed, program, wasEvaluating)) onProgram?.(program);
+          // A sibling local layer refused for covering a product says nothing about the paid draft: no second draft.
+          const siblingCover = isLocalProductRemovalRefusal(error.message) && error instanceof LayerSourceRefusedError
+            && error.layerId !== failed.layer.id;
+          if (!siblingCover && await sendSecondPaidDraft(failed, program, wasEvaluating)) onProgram?.(program);
+          else if (siblingCover) onProgram?.(program);
           continue;
         }
         if (replayingRecipe) {
@@ -4823,7 +4912,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         }
         if (evaluatingRepair && bestExecution && lastRepairTargetDoubt) {
           surgicalModelCheck = null;
-          program = rollBackRepair(program, error.message);
+          // A product-cover refusal faults the matte, not the Source: the Source stays open to a tighter matte.
+          program = rollBackRepair(program, error.message, !isLocalProductRemovalRefusal(error.message));
           pendingForcedDoubt = lastRepairTargetDoubt;
           continue;
         }
@@ -4839,8 +4929,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           && (refusedLayer.source.op === 'remove-mark' || refusedLayer.source.op === 'remove-corner-mark')) {
           attemptedRemovalUnmix.add(refusedLayerId);
         }
-        // Worker refusal labels can describe transport or decoding. Exclude the Source actually dispatched.
-        const refusedSourceKind = canonicalSourceRefusalKind(
+        // Worker refusal labels can describe transport or decoding. Exclude the Source actually dispatched. A
+        // product-cover refusal is the matte's fault and is recorded against the matte, so no Source is excluded.
+        const coverRefusal = isLocalProductRemovalRefusal(error.message);
+        const refusedSourceKind = coverRefusal ? PRODUCT_COVER_RUNG : canonicalSourceRefusalKind(
           refusedLayer?.kind === 'patch' ? describeSourceKind(refusedLayer.source) : error.sourceKind,
         );
         program = recordLayerProgramAttempt(program, {
@@ -4869,8 +4961,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         repairDoubt = refusalDoubt;
         sourceRefusal = refusalDoubt;
 
-        // A matte covering the product refuses every local removal Source alike, so only a new matte can help.
-        if (refusedLayer?.kind === 'patch' && !isLocalProductRemovalRefusal(error.message)) {
+        if (refusedLayer?.kind === 'patch' && !coverRefusal) {
           // Refill the candidate list after refusals so the initial competition cap cannot hide an available Source.
           const [next] = proposeLayerCandidates(refusedLayer, {
             inpaintDonorAvailable: scene.inpaintDonorAvailable === true,

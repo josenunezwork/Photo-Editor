@@ -1,235 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { refuseProductCoveringRemoval } from '@/automationRuntime/generalImage/layerProgramFlow';
-import { colorRegionQuery } from './colorRegionQuery';
+import {
+  PRODUCT_COVER_RUNG, collectRefusedRungs, guardReframedPostRemovals, refuseProductCoveringRemoval,
+} from '@/automationRuntime/generalImage/layerProgramFlow';
+import { triedRungsForLayer } from './layerProgramRepair';
+import { describeSourceKind } from './sources/types';
 import { classifyFailureReason } from './failureBrief';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { LayerSourceRefusedError } from './layerProgramRunner';
-import type { LayerProgram, MatteExpr, PartAtlas, PartAtlasPartMeta, ResolvedMatte, ResolveMatteFn } from './layerProgramTypes';
+import { proposeLayerCandidates, runLayerCompetition } from './sources';
+import type { Attempt, Layer, LayerProgram, MatteExpr, PartAtlas, PartAtlasPartMeta, ResolveMatteFn, RunSourceFn } from './layerProgramTypes';
 import {
   LOCAL_REMOVAL_MAX_SOLID_PRODUCT_SHARE,
+  intentRemovesMark,
   isLocalProductRemovalRefusal,
+  removalTargetHead,
   localProductRemovalRefusal,
   localRemovalProductCover,
   namesProductAsRemovalTarget,
 } from './removalProductCover';
 
-// Synthetic scene: a textured light-grey product with panel seams and dark door numbers on a white sweep, saturated
-// italic lettering with a soft drop shadow printed across it and past both sides, the class that came back with the
-// whole product filled white. No photo is read.
-const W = 400, H = 400;
-const PRODUCT = { x0: 110, y0: 120, x1: 290, y1: 300 };
-type Rgb = readonly [number, number, number];
-const COLOURS: Readonly<Record<string, Rgb>> = { red: [222, 62, 52], blue: [38, 84, 218], green: [36, 168, 64] };
-
-// Arbitrary 5x7 glyph bitmaps (bold, letter-like) cycled across the caption.
-const GLYPHS: readonly (readonly number[])[] = [
-  [0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110],
-  [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-  [0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110],
-  [0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
-  [0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-  [0b10001, 0b11011, 0b10101, 0b10101, 0b10001, 0b10001, 0b10001],
-];
-const DIGIT: readonly number[] = [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110];
-
-interface Scene {
-  readonly clean: Uint8Array;
-  readonly marked: Uint8Array;
-  readonly product: Uint8Array;
-  readonly ink: Uint8Array;
-  readonly numbers: Uint8Array;
-  /** Drop-shadow strength 0..1 per pixel. */
-  readonly shade: Float32Array;
-  /** Matte margin that takes in the shadow (offset plus blur plus one). */
-  readonly margin: number;
-  readonly extent: { x0: number; y0: number; x1: number; y1: number };
-  readonly seed: { x: number; y: number };
-}
-
-function noise(x: number, y: number): number {
-  const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
-  return v - Math.floor(v);
-}
-
-function makeScene(colour: Rgb, cell: number): Scene {
-  const clean = new Uint8Array(W * H * 4).fill(255);
-  const product = new Uint8Array(W * H);
-  const numbers = new Uint8Array(W * H);
-  for (let y = PRODUCT.y0; y < PRODUCT.y1; y++) for (let x = PRODUCT.x0; x < PRODUCT.x1; x++) {
-    const i = y * W + x;
-    product[i] = 255;
-    const seam = (y - PRODUCT.y0) % 45 < 2 || x === 200 || x === 201;
-    const v = seam ? 150 : Math.round(212 + 14 * (noise(x, y) - 0.5));
-    clean.set([v, v, v + 2, 255], i * 4);
-  }
-  // Door numbers belong to the product: dark, unsaturated, small.
-  for (let d = 0; d < 3; d++) {
-    const ox = 130 + d * 60, oy = 140;
-    for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) if (DIGIT[r]! & (1 << (4 - c))) {
-      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
-        const i = (oy + r * 2 + dy) * W + ox + c * 2 + dx;
-        numbers[i] = 255;
-        clean.set([40, 40, 42, 255], i * 4);
-      }
-    }
-  }
-  const marked = clean.slice();
-  const ink = new Uint8Array(W * H);
-  const shadow = new Float32Array(W * H);
-  // A caption of a few lines, centred on the product and wider than it.
-  const glyphW = 5 * cell, glyphH = 7 * cell, advance = glyphW + cell, lineStep = glyphH + 2 * cell;
-  const perLine = Math.max(1, Math.floor((W - 60) / advance));
-  const lines = cell <= 6 ? 4 : 2;
-  const left = Math.floor((W - perLine * advance + cell) / 2);
-  const top = Math.round((PRODUCT.y0 + PRODUCT.y1 - lines * lineStep + 2 * cell) / 2);
-  let x0 = W, y0 = H, x1 = 0, y1 = 0;
-  for (let line = 0; line < lines; line++) for (let g = 0; g < perLine; g++) {
-    const glyph = GLYPHS[(line * perLine + g) % GLYPHS.length]!;
-    for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) if (glyph[r]! & (1 << (4 - c))) {
-      for (let dy = 0; dy < cell; dy++) for (let dx = 0; dx < cell; dx++) {
-        const yy = top + line * lineStep + r * cell + dy;
-        const xx = left + g * advance + c * cell + dx + Math.round((glyphH - (r * cell + dy)) * 0.2); // italic shear
-        if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
-        ink[yy * W + xx] = 255;
-        x0 = Math.min(x0, xx); y0 = Math.min(y0, yy); x1 = Math.max(x1, xx + 1); y1 = Math.max(y1, yy + 1);
-      }
-    }
-  }
-  // Soft shadow scaled with the type, as captions are set: offset a quarter of a cell, box-blurred, darkening by up to 35%.
-  const off = Math.max(1, Math.round(cell / 4)), blur = Math.max(1, Math.round(cell / 6));
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    let sum = 0, n = 0;
-    for (let dy = -blur; dy <= blur; dy++) for (let dx = -blur; dx <= blur; dx++) {
-      const sx = x - off + dx, sy = y - off + dy;
-      if (sx >= 0 && sy >= 0 && sx < W && sy < H) { sum += ink[sy * W + sx]! / 255; n++; }
-    }
-    shadow[y * W + x] = n ? sum / n : 0;
-  }
-  for (let i = 0; i < W * H; i++) {
-    const p = i * 4;
-    if (ink[i]) { marked.set([colour[0], colour[1], colour[2], 255], p); continue; }
-    const k = 1 - 0.35 * shadow[i]!;
-    for (let c = 0; c < 3; c++) marked[p + c] = Math.round(marked[p + c]! * k);
-  }
-  // The planner's colour-region seed: the first ink pixel whose 3x3 neighbourhood is all ink.
-  let seed = { x: 0, y: 0 };
-  for (let i = W + 1; i < W * (H - 1); i++) {
-    if ([-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1].every(d => ink[i + d])) { seed = { x: i % W, y: Math.floor(i / W) }; break; }
-  }
-  return { clean, marked, product, ink, numbers, shade: shadow, margin: off + blur + 1, extent: { x0, y0, x1, y1 }, seed };
-}
-
-function fullMatte(alpha: Uint8Array): ResolvedMatte {
-  return { roi: { x: 0, y: 0, width: W, height: H }, alpha, band: new Uint8Array(W * H), reliable: true };
-}
-
-function boxAlpha(box: { x0: number; y0: number; x1: number; y1: number }, pad = 0): Uint8Array {
-  const alpha = new Uint8Array(W * H);
-  for (let y = Math.max(0, box.y0 - pad); y < Math.min(H, box.y1 + pad); y++) {
-    for (let x = Math.max(0, box.x0 - pad); x < Math.min(W, box.x1 + pad); x++) alpha[y * W + x] = 255;
-  }
-  return alpha;
-}
-
-function dilate(mask: Uint8Array, radius: number): Uint8Array {
-  const out = new Uint8Array(mask.length);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    if (!mask[y * W + x]) continue;
-    for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
-      const yy = y + dy, xx = x + dx;
-      if (xx >= 0 && yy >= 0 && xx < W && yy < H) out[yy * W + xx] = 255;
-    }
-  }
-  return out;
-}
-
-/** The repair-turn colour-region route: stroke colour sampled on a glyph, limited to the caption, then a shadow margin. */
-function glyphMatte(scene: Scene, margin: number): Uint8Array {
-  const within = boxAlpha(scene.extent, 2);
-  const result = colorRegionQuery({
-    image: { data: scene.marked, width: W, height: H },
-    sampleBox: { x: scene.seed.x - 1, y: scene.seed.y - 1, width: 3, height: 3 },
-    toleranceDe: 18, within, minThicknessPx: 1,
-  });
-  return dilate(result.matte, margin);
-}
-
-/**
- * Stand-in for a local fill (LaMa, ring fill): harmonic fill from the matte boundary, which takes the surround's tone
- * like the live fill did. It is not LaMa; it shows what a surround-driven fill does with each matte.
- */
-function surroundFill(image: Uint8Array, alpha: Uint8Array): Uint8Array {
-  const out = image.slice();
-  const idx: number[] = [];
-  for (let i = 0; i < alpha.length; i++) if (alpha[i]) idx.push(i);
-  for (const i of idx) out.set([128, 128, 128], i * 4);
-  for (let iter = 0; iter < 400; iter++) {
-    for (const i of idx) {
-      const x = i % W, y = (i - x) / W;
-      for (let c = 0; c < 3; c++) {
-        let s = 0, n = 0;
-        if (x > 0) { s += out[(i - 1) * 4 + c]!; n++; }
-        if (x < W - 1) { s += out[(i + 1) * 4 + c]!; n++; }
-        if (y > 0) { s += out[(i - W) * 4 + c]!; n++; }
-        if (y < H - 1) { s += out[(i + W) * 4 + c]!; n++; }
-        out[i * 4 + c] = Math.round(s / n);
-      }
-    }
-  }
-  return out;
-}
-
-/**
- * Share of the product the caption never touched (no ink, no shadow) still within 16 levels of the clean product: the
- * subject area a removal must keep.
- */
-function productRetained(scene: Scene, result: Uint8Array): number {
-  let kept = 0, total = 0;
-  for (let i = 0; i < W * H; i++) {
-    if (!scene.product[i] || scene.ink[i] || scene.shade[i]! > 0.01) continue;
-    total++;
-    const p = i * 4;
-    if (Math.abs(result[p]! - scene.clean[p]!) <= 16 && Math.abs(result[p + 1]! - scene.clean[p + 1]!) <= 16
-      && Math.abs(result[p + 2]! - scene.clean[p + 2]!) <= 16) kept++;
-  }
-  return kept / total;
-}
-
-/** Share of overlaid ink pixels whose result is within 24 levels of what the clean photo holds there. */
-function inkRemoved(scene: Scene, result: Uint8Array): number {
-  let gone = 0, total = 0;
-  for (let i = 0; i < W * H; i++) {
-    if (!scene.ink[i]) continue;
-    total++;
-    const p = i * 4;
-    if (Math.max(Math.abs(result[p]! - scene.clean[p]!), Math.abs(result[p + 1]! - scene.clean[p + 1]!),
-      Math.abs(result[p + 2]! - scene.clean[p + 2]!)) <= 24) gone++;
-  }
-  return gone / total;
-}
-
-/** Share of overlaid ink pixels that no longer carry colour (the product is neutral grey). */
-function inkColourGone(scene: Scene, result: Uint8Array): number {
-  let gone = 0, total = 0;
-  for (let i = 0; i < W * H; i++) {
-    if (!scene.ink[i]) continue;
-    total++;
-    const p = i * 4;
-    if (Math.max(result[p]!, result[p + 1]!, result[p + 2]!) - Math.min(result[p]!, result[p + 1]!, result[p + 2]!) < 24) gone++;
-  }
-  return gone / total;
-}
-
-/** Door-number pixels the written matte left alone that still match the clean product. */
-function numbersKept(scene: Scene, result: Uint8Array, written: Uint8Array): number {
-  let kept = 0, total = 0;
-  for (let i = 0; i < W * H; i++) {
-    if (!scene.numbers[i] || scene.ink[i] || written[i]) continue;
-    total++;
-    if (Math.abs(result[i * 4]! - scene.clean[i * 4]!) <= 16) kept++;
-  }
-  return total ? kept / total : 1;
-}
+import {
+  COLOURS, H, W, boxAlpha, fullMatte, glyphMatte, inkColourGone, inkRemoved, makeScene, numbersKept, productRetained, surroundFill,
+} from './overlayCaption.fixture';
 
 function atlasFor(product: Uint8Array, extra: readonly PartAtlasPartMeta[] = [], masks: Record<string, Uint8Array> = {}): PartAtlas {
   const meta: PartAtlasPartMeta[] = [
@@ -344,11 +136,12 @@ describe('local removal product cover', () => {
 
 describe('refuseProductCoveringRemoval (Ask flow, before rendering)', () => {
   const scene = makeScene(COLOURS.red!, 12);
-  const atlas = atlasFor(scene.product, [{ id: 'overlay-text', kind: 'text', label: 'text', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, coverage: 0.3, dominantRgb: [222, 62, 52], reliable: true }]);
+  const atlas = atlasFor(scene.product, [{ id: 'overlay-text', kind: 'text', label: 'text', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, coverage: 0.3, dominantRgb: [222, 62, 52], reliable: true }],
+    { 'overlay-text': boxAlpha(scene.extent) });
   const resolveWith = (alpha: Uint8Array): ResolveMatteFn => () => fullMatte(alpha);
   const program = (source: object, say = INTENT) => ({
     pre: [{ id: 'remove-text', kind: 'patch', where: TEXT, source, detail: 'none' }], post: [], reframe: null,
-    intent: [{ layerId: 'remove-text', say }],
+    intent: [{ layerId: 'remove-text', say }], queries: [], attempts: [],
   }) as unknown as LayerProgram;
 
   it('throws a layer refusal with the measured share for every local removal source on the extent', () => {
@@ -367,5 +160,178 @@ describe('refuseProductCoveringRemoval (Ask flow, before rendering)', () => {
     expect(() => refuseProductCoveringRemoval(program({ fill: [40, 90, 200] }, 'Paint the front panel blue'), atlas,
       resolveWith(boxAlpha(scene.extent)))).not.toThrow();
     expect(() => refuseProductCoveringRemoval(program({ inpaint: 'lama' }), atlas, () => { throw new Error('unresolved'); })).not.toThrow();
+  });
+});
+
+/** The caption's extent cut into one box per line, with `gap` unwritten rows between them. */
+function lineBoxes(scene: ReturnType<typeof makeScene>, lines: number, gap: number): Uint8Array[] {
+  const { x0, y0, x1, y1 } = scene.extent;
+  const step = (y1 - y0) / lines;
+  return Array.from({ length: lines }, (_, line) => boxAlpha({ x0, x1, y0: Math.round(y0 + line * step),
+    y1: Math.round(y0 + (line + 1) * step) - (line < lines - 1 ? gap : 0) }));
+}
+
+describe('product cover across layers and gaps (review of the first guard)', () => {
+  const scene = makeScene(COLOURS.red!, 6);
+  const atlas = atlasFor(scene.product);
+  const size = { width: W, height: H };
+  const programOf = (wheres: readonly MatteExpr[], says: readonly string[], queries: LayerProgram['queries'] = []) => ({
+    pre: wheres.map((where, index) => ({ id: `remove-${index}`, kind: 'patch', where, source: { inpaint: 'lama' }, detail: 'none' })),
+    post: [], reframe: null, queries, attempts: [],
+    intent: says.map((say, index) => ({ id: `i${index}`, layerId: `remove-${index}`, say })),
+  }) as unknown as LayerProgram;
+
+  it.each([4, 6])('refuses a caption split into 4 per-line layers with %i px gaps, each of which passes alone', gap => {
+    const boxes = lineBoxes(scene, 4, gap);
+    for (const box of boxes) expect(localRemovalProductCover(atlas, 'working', size, fullMatte(box), TEXT, INTENT)).toBeNull();
+    const masks = Object.fromEntries(boxes.map((box, index) => [`line-${index}`, box]));
+    const resolve: ResolveMatteFn = where => fullMatte('part' in where ? masks[where.part]! : new Uint8Array(W * H));
+    let caught: unknown = null;
+    try {
+      refuseProductCoveringRemoval(programOf(boxes.map((_, index) => ({ part: `line-${index}` })), boxes.map(() => INTENT)), atlas, resolve);
+    } catch (error) { caught = error; }
+    expect(caught).toBeInstanceOf(LayerSourceRefusedError);
+    expect(isLocalProductRemovalRefusal((caught as Error).message)).toBe(true);
+    // The glyph matte split the same way still passes.
+    const glyph = glyphMatte(scene, scene.margin);
+    const glyphLines = boxes.map(box => Uint8Array.from(box, (value, i) => value && glyph[i] ? 255 : 0));
+    const glyphMasks = Object.fromEntries(glyphLines.map((box, index) => [`line-${index}`, box]));
+    expect(() => refuseProductCoveringRemoval(programOf(glyphLines.map((_, index) => ({ part: `line-${index}` })), glyphLines.map(() => INTENT)),
+      atlas, where => fullMatte(glyphMasks['part' in where ? where.part : '']!))).not.toThrow();
+  });
+
+  it('refuses one matte striped by thin unwritten gaps (density, not depth)', () => {
+    const striped = boxAlpha(scene.extent);
+    for (let y = scene.extent.y0 + 4; y < scene.extent.y1; y += 24) striped.fill(0, y * W, (y + 1) * W);
+    const cover = localRemovalProductCover(atlas, 'working', size, fullMatte(striped), TEXT, INTENT);
+    expect(cover?.solidShare).toBeGreaterThan(0.75);
+  });
+
+  it('reads the head noun of the layer\'s own intent, not every mark word in it', () => {
+    expect(removalTargetHead('Remove the extra mailbox and its logo')).toBe('mailbox');
+    expect(removalTargetHead('Remove the dust bin')).toBe('bin');
+    expect(removalTargetHead('Remove the red text printed over the unit')).toBe('text');
+    expect(removalTargetHead('erase all the lettering on the product')).toBe('lettering');
+    for (const say of ['Remove the extra mailbox and its logo', 'Remove the extra mailbox and its door numbers', 'Remove the dust bin',
+      'Remove the label printer', 'Remove the badge reader']) {
+      expect(intentRemovesMark(say)).toBe(false);
+      expect(localRemovalProductCover(atlas, 'working', size, fullMatte(scene.product), { pick: 1 }, say)).toBeNull();
+    }
+    for (const say of [INTENT, 'Remove the corner logo', 'Erase the caption across the unit']) expect(intentRemovesMark(say)).toBe(true);
+    expect(localRemovalProductCover(atlas, 'working', size, fullMatte(scene.product), { pick: 1 }, INTENT)?.partId).toBe('product');
+  });
+
+  it('exempts a find query\'s object on the product, but not a find for lettering', () => {
+    const left = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) if (scene.product[i] && i % W < 240) left[i] = 255;
+    const withLeft = atlasFor(scene.product, [], { unit: left });
+    const resolve: ResolveMatteFn = () => fullMatte(left);
+    const find = (noun: string) => [{ id: 'unit', query: { kind: 'find', noun, count: 'one' } }] as unknown as LayerProgram['queries'];
+    expect(() => refuseProductCoveringRemoval(programOf([{ part: 'unit' }], ['Remove the left unit'], find('left unit')), withLeft, resolve)).not.toThrow();
+    expect(() => refuseProductCoveringRemoval(programOf([{ part: 'unit' }], [INTENT], find('red text')), withLeft, resolve))
+      .toThrow(LayerSourceRefusedError);
+  });
+
+  it('applies the runner\'s write limits: a remove-mark whose grounded mark is the letters is admitted on a wider matte', () => {
+    const meta: PartAtlasPartMeta = { id: 'overlay-text', kind: 'mark', label: 'text', box: { left: 0, top: 0, right: 10000, bottom: 10000 },
+      coverage: 0.2, dominantRgb: [222, 62, 52], reliable: true };
+    // The grounded mark is the extent in one atlas and the letters in the other; the resolved matte is the extent in both.
+    const marked = atlasFor(scene.product, [meta], { 'overlay-text': boxAlpha(scene.extent) });
+    const withCore = atlasFor(scene.product, [meta], { 'overlay-text': glyphMatte(scene, 1) });
+    const program = (source: object) => ({
+      pre: [{ id: 'remove-text', kind: 'patch', where: TEXT, source, detail: 'none' }], post: [], reframe: null, queries: [], attempts: [],
+      intent: [{ id: 'i', layerId: 'remove-text', say: INTENT }],
+    }) as unknown as LayerProgram;
+    const resolve: ResolveMatteFn = () => fullMatte(boxAlpha(scene.extent));
+    // The runner writes only inside the grounded mark (its exact write scope), so the letters' mark is admitted.
+    expect(() => refuseProductCoveringRemoval(program({ op: 'remove-mark', params: {} }), marked, resolve)).toThrow(LayerSourceRefusedError);
+    expect(() => refuseProductCoveringRemoval(program({ op: 'remove-mark', params: {} }), withCore, resolve)).not.toThrow();
+  });
+
+  it('compete refuses every local candidate on the extent and runs them on the glyph matte', async () => {
+    const layer: Extract<Layer, { kind: 'patch' }> = { id: 'remove-text', kind: 'patch', where: TEXT, source: { inpaint: 'lama' }, detail: 'none' };
+    const baseRaster = { width: W, height: H, data: scene.marked };
+    const run = async (alpha: Uint8Array) => {
+      const calls: string[] = [];
+      const runSource = Object.assign((async (source, crop) => { calls.push(JSON.stringify(source)); return crop; }) as RunSourceFn,
+        { forCompetition: () => runSource });
+      const result = await runLayerCompetition({
+        layer, intent: INTENT, baseRaster, matte: fullMatte(alpha), runSource, sharePreviews: false,
+        proposals: proposeLayerCandidates(layer, { inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: true }),
+        stage: { atlas, grid: 'working', frame: null },
+      }).catch((error: unknown) => error);
+      return { calls, result };
+    };
+    // Every candidate is refused before its Source runs, so the competition has no winner.
+    const extent = await run(boxAlpha(scene.extent));
+    expect(extent.calls).toEqual([]);
+    expect(extent.result).toBeNull();
+    const glyph = await run(glyphMatte(scene, scene.margin));
+    expect(glyph.calls.length).toBeGreaterThan(0);
+  });
+});
+
+describe('post-reframe removals and the matte-fault record (review items 2 and 4)', () => {
+  const scene = makeScene(COLOURS.red!, 6);
+  const preAtlas = atlasFor(scene.product);
+  // The reframed grid is its own atlas; here it holds the same product so the measure is comparable.
+  const reframed = atlasFor(scene.product);
+  const boxes = lineBoxes(scene, 4, 4);
+  const masks: Record<string, Uint8Array> = { 'overlay-text': boxAlpha(scene.extent), glyph: glyphMatte(scene, scene.margin),
+    ...Object.fromEntries(boxes.map((box, index) => [`line-${index}`, box])) };
+  const resolve: ResolveMatteFn = where => fullMatte(masks['part' in where ? where.part : '']!);
+  const reframedProgram = (wheres: readonly MatteExpr[]) => ({
+    pre: [], reframe: { kind: 'canvas' },
+    post: wheres.map((where, index) => ({ id: `post-${index}`, kind: 'patch', where, source: { inpaint: 'lama' }, detail: 'none' })),
+    intent: wheres.map((_, index) => ({ id: `i${index}`, layerId: `post-${index}`, say: INTENT })), queries: [], attempts: [],
+  }) as unknown as LayerProgram;
+  const refusal = (call: () => unknown): LayerSourceRefusedError | null => {
+    try { call(); } catch (error) { if (error instanceof LayerSourceRefusedError) return error; throw error; }
+    return null;
+  };
+
+  it('the pre-render check skips post layers under a reframe; the guarded resolver refuses them on the reframed grid', () => {
+    const program = reframedProgram([TEXT]);
+    // Before rendering, the post layer's matte lives on a grid that does not exist yet, so the flow check leaves it.
+    expect(refusal(() => refuseProductCoveringRemoval(program, preAtlas, resolve))).toBeNull();
+    const guarded = guardReframedPostRemovals(program, preAtlas, resolve);
+    // Resolving on the pre-reframe atlas, or on the native grid, is not the post write.
+    expect(refusal(() => guarded(TEXT, undefined, preAtlas, 'working'))).toBeNull();
+    expect(refusal(() => guarded(TEXT, undefined, reframed, 'native-roi'))).toBeNull();
+    const refused = refusal(() => guarded(TEXT, undefined, reframed, 'working'));
+    expect(refused?.layerId).toBe('post-0');
+    expect(isLocalProductRemovalRefusal(refused?.message)).toBe(true);
+  });
+
+  it('admits the glyph matte after a reframe, and refuses per-line post layers by their union', () => {
+    const glyph = guardReframedPostRemovals(reframedProgram([{ part: 'glyph' }]), preAtlas, resolve);
+    expect(refusal(() => glyph({ part: 'glyph' }, undefined, reframed, 'working'))).toBeNull();
+    const wheres = boxes.map((_, index) => ({ part: `line-${index}` }));
+    const guarded = guardReframedPostRemovals(reframedProgram(wheres), preAtlas, resolve);
+    const caught = wheres.map(where => refusal(() => guarded(where, undefined, reframed, 'working')));
+    // Each line passes when it is first resolved; the union refuses once enough of the product is solidly written.
+    expect(caught[0]).toBeNull();
+    expect(caught.some(error => error !== null && isLocalProductRemovalRefusal(error.message))).toBe(true);
+    // A program without a reframe gets the resolver back unchanged.
+    expect(guardReframedPostRemovals({ ...reframedProgram(wheres), reframe: null }, preAtlas, resolve)).toBe(resolve);
+  });
+
+  it('a cover refusal faults the matte: the layer\'s Source stays available to the repair and the ladder', () => {
+    const source = { op: 'remove-mark', params: { left: 1000, top: 2700, right: 9000, bottom: 7800 } } as const;
+    const kind = describeSourceKind(source);
+    const base = {
+      pre: [{ id: 'remove-text', kind: 'patch', where: TEXT, source, detail: 'none' }], post: [], reframe: null,
+      intent: [{ id: 'i0', layerId: 'remove-text', say: INTENT }], queries: [],
+    };
+    const cover: Attempt = { attemptId: 'a1', layerId: 'remove-text', rung: PRODUCT_COVER_RUNG, sourceKind: PRODUCT_COVER_RUNG,
+      outcome: 'refused', reason: localProductRemovalRefusal({ share: 1, solidShare: 0.75 }), costMicros: 0 } as Attempt;
+    const program = { ...base, attempts: [cover] } as unknown as LayerProgram;
+    expect(collectRefusedRungs(program, true, 'remove-text')).not.toContain(kind);
+    expect(collectRefusedRungs(program, true)).not.toContain(kind);
+    expect(triedRungsForLayer(program, 'remove-text').has(kind)).toBe(false);
+    // An ordinary Source refusal on the same layer still excludes that Source.
+    const sourceFault = { ...base, attempts: [{ ...cover, rung: kind, sourceKind: kind, reason: 'The worker could not run that Source.' }] } as unknown as LayerProgram;
+    expect(collectRefusedRungs(sourceFault, true, 'remove-text')).toContain(kind);
+    expect(triedRungsForLayer(sourceFault, 'remove-text').has(kind)).toBe(true);
   });
 });

@@ -4,7 +4,7 @@ import {
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { parseSource } from '@/lib/automation/generalImage/layerProgramContract';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
-import { isProductCoverCheckedSource, localProductRemovalRefusal, localRemovalProductCover } from '@/lib/automation/generalImage/removalProductCover';
+import { isProductCoverCheckedSource, localProductRemovalRefusal, localRemovalProductCover, type ProductRemovalCover } from '@/lib/automation/generalImage/removalProductCover';
 import { measureProductReview } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { recolorReviewTarget, resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { physicalRecolorSettings, physicalRecolorWriteScope } from '@/lib/automation/generalImage/recolorLayer';
@@ -683,6 +683,16 @@ function blocksLocalPersonCandidate(
     || (personMask != null && maskCoversPersonHalf(personMask, baseRaster, matte.roi, matte.alpha, limit));
 }
 
+/** The product a local removal candidate's writes would cover solidly without naming it (`removalProductCover.ts`). */
+function coversUnnamedProduct(
+  input: RunLayerCompetitionInput, source: Source, matte: ResolvedMatte, limit?: Uint8Array,
+): ProductRemovalCover | null {
+  const { stage } = input;
+  return stage && isProductCoverCheckedSource(source, input.intent)
+    ? localRemovalProductCover(stage.atlas, stage.grid, input.baseRaster, matte, input.layer.where, input.intent, limit)
+    : null;
+}
+
 async function renderCompetingSources(
   input: RunLayerCompetitionInput, rgbCrop: RgbCrop, swatch: RecolorTarget | null,
   tryCornerBaseline?: (render: CompletedCandidateRender) => Promise<boolean>,
@@ -779,9 +789,7 @@ async function renderCompetingSources(
         if (blocksLocalPersonCandidate(input, proposal.source, matte, limit)) {
           throw new SourceUnavailableError(proposal.sourceKind, COPY.localPersonRemovalRefused);
         }
-        const productCover = input.stage && isProductCoverCheckedSource(proposal.source, input.intent)
-          ? localRemovalProductCover(input.stage.atlas, input.stage.grid, input.baseRaster, matte, input.layer.where, input.intent, limit)
-          : null;
+        const productCover = coversUnnamedProduct(input, proposal.source, matte, limit);
         if (productCover) throw new SourceUnavailableError(proposal.sourceKind, localProductRemovalRefusal(productCover));
         // Rank the reconstructed surface before synthesis can make it look like preserved texture.
         const scoringProposal = proposal.sourceKind === 'fill:match-ring' && proposal.detail === 'match-grain'
@@ -915,7 +923,7 @@ async function competeStructuralFill(
   const removal = input.localRemovalScope?.(source);
   const limit = removal ? removal.limit : input.writeLimit?.(source);
   const matte = removal?.matte ?? (limit ? { ...input.matte, alpha: limitWriteAlpha(input.matte.alpha, limit) } : input.matte);
-  if (blocksLocalPersonCandidate(input, source, matte, limit)) return;
+  if (blocksLocalPersonCandidate(input, source, matte, limit) || coversUnnamedProduct(input, source, matte, limit)) return;
   let composited: CompositedLayerSource;
   try {
     composited = await renderLayerSource(source, crop, matte, undefined, runLocalSource, baseRaster, 'none', undefined,
@@ -965,7 +973,7 @@ async function recoverSmoothSurface(
   const source = { fill: 'match-ring' } as const;
   const limit = input.writeLimit?.(source);
   if (!smoothSurface || !matte.reliable || !limit || signal?.aborted) return;
-  if (blocksLocalPersonCandidate(input, source, matte, limit)) return;
+  if (blocksLocalPersonCandidate(input, source, matte, limit) || coversUnnamedProduct(input, source, matte, limit)) return;
   const excluded = input.structuralExclusion ?? matte.alpha;
   if (excluded.length !== matte.alpha.length || matte.alpha.some((value, i) => value && !excluded[i])) return;
   // A full candidate list can omit match-ring. Keep its exact-flat witness ahead of smooth recovery.
