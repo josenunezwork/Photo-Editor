@@ -2313,16 +2313,15 @@ export function LayersPanel() {
     onSelect: (layer: Layer, event: MouseEvent<HTMLElement>) => { useMaskViewStore.getState().clear(); selectLayerFromPointer(layer.id, event); },
     onSelectPixels: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
       if (event.ctrlKey || event.metaKey) {
-        if (layer.type === 'raster') {
-          const combineMode: SelectionCombineMode = event.shiftKey && event.altKey ? 'intersect' : event.altKey ? 'subtract' : event.shiftKey ? 'add' : 'replace';
-          void useEditorStore.getState().alphaToSelection(layer.id, combineMode).then((result) => {
-            if (result === 'empty') {
-              actions?.showToast(MENU_BAR_SELECTION_COPY.alphaEmpty, 'info');
-            } else if (result !== 'applied' && result !== 'superseded') {
-              actions?.showToast(MENU_BAR_SELECTION_COPY.alphaUnavailable, 'error');
-            }
-          });
-        }
+        // A non-raster row resolves to 'no-layer' and says so rather than doing nothing.
+        const combineMode: SelectionCombineMode = event.shiftKey && event.altKey ? 'intersect' : event.altKey ? 'subtract' : event.shiftKey ? 'add' : 'replace';
+        void useEditorStore.getState().alphaToSelection(layer.id, combineMode).then((result) => {
+          if (result === 'empty') {
+            actions?.showToast(MENU_BAR_SELECTION_COPY.alphaEmpty, 'info');
+          } else if (result !== 'applied' && result !== 'superseded') {
+            actions?.showToast(MENU_BAR_SELECTION_COPY.alphaUnavailable, 'error');
+          }
+        });
         return;
       }
       useMaskViewStore.getState().clear();

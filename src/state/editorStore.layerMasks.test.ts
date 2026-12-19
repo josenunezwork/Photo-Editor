@@ -255,8 +255,10 @@ describe('layer mask history', () => {
     state().setActiveLayer('b'); state().addLayerMask('white'); masks.set('b', new Float32Array([0, 1]));
     state().setActiveLayer('a');
     expect(state().activeLayerId).toBe('a');
+    const count = state().history.undoStack.length;
 
     expect(await state().selectFromActiveLayerMask('replace', undefined, 'b')).toBe('applied');
+    expect(state().history.undoStack.length).toBe(count + 1);
     expect(state().activeLayerId).toBe('a');
     expect(state().document?.activeLayerId).toBe('a');
     expect(state().document?.selection?.data).toEqual(new Float32Array([0, 1]));

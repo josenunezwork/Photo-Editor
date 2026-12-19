@@ -1117,6 +1117,8 @@ describe('LayersPanel selection and direct row actions', () => {
 
       expect(useEditorStore.getState().activeLayerId).toBe(base.id);
       expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'layer', layerId: base.id });
+      // Cmd/Ctrl+Alt loads with subtract; it must not also open the mask alone.
+      expect(useMaskViewStore.getState().mode).toBeNull();
       expect(selectFromActiveLayerMask.mock.calls).toEqual([
         ['replace', undefined, hero.id],
         ['add', undefined, hero.id],
@@ -1179,12 +1181,15 @@ describe('LayersPanel selection and direct row actions', () => {
       fireEvent.click(baseThumb, { metaKey: true });
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(MENU_BAR_SELECTION_COPY.alphaUnavailable, 'error'));
 
-      // Non-raster thumbnail ignores Cmd+Click without switching active layer or calling alphaToSelection.
+      // A non-raster thumbnail keeps the active layer and says alpha is unavailable rather than doing nothing.
       alphaToSelection.mockClear();
+      showToast.mockClear();
+      alphaToSelection.mockResolvedValueOnce('no-layer');
       const groupThumb = within(row(group.name)).getByRole('button', { name: `Select group ${group.name}` });
       fireEvent.click(groupThumb, { metaKey: true });
       expect(useEditorStore.getState().activeLayerId).toBe(hero.id);
-      expect(alphaToSelection).not.toHaveBeenCalled();
+      expect(alphaToSelection.mock.calls).toEqual([[group.id, 'replace']]);
+      await waitFor(() => expect(showToast).toHaveBeenCalledExactlyOnceWith(MENU_BAR_SELECTION_COPY.alphaUnavailable, 'error'));
     } finally {
       useMaskViewStore.getState().clear();
       useEditorStore.setState({ alphaToSelection: originalAlpha });
