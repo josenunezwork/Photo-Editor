@@ -1429,10 +1429,20 @@ export const PRODUCT_COVER_EDIT_INK_CAST_SHARE = 0.25;
  * under some of them: 10-15% in clean answers on two shop photos (2026-12-19), against 58-100% for a recoloured caption.
  */
 export const PRODUCT_COVER_EDIT_RECOLOURED_SHARE = 0.4;
+/**
+ * The share of a letter's edge across which an answer must step (`recolouredLetters`) for the letter to read as redrawn
+ * in another colour rather than as product detail the letter hid.
+ */
+export const PRODUCT_COVER_EDIT_REDRAWN_OUTLINE_SHARE = 0.6;
 /** The least colour distance (sRGB levels) from the ink's mean within which a pixel between letters is ink. */
 const LETTERING_INK_MIN_TOLERANCE = 12;
 /** The least colour cast (sRGB levels, the ink's mean less its grey) for which a pixel between letters is ink by cast. */
 const LETTERING_INK_MIN_CAST = 24;
+/**
+ * The least reach (px) at which a stroke pixel the grounding left out still joins the grounded lettering; the reach is
+ * otherwise the strokes' depth (half a stroke's width): a letter's missed edge lies within it, a product line runs on.
+ */
+const LETTERING_JOIN_MIN_REACH_PX = 2;
 /**
  * Product detail outside the lettering: a photo edge at least this strong (sRGB levels to a right or lower neighbour)
  * that the paid draft must keep. Fine surface grain stays under it.
@@ -1514,18 +1524,35 @@ export function letteringStrokes(
   // Only what is joined to the grounded lettering's own strokes (8-connected, through joinable pixels) is lettering: a
   // letter's missed part continues a stroke, while a product mark of the ink's colour between or beside the letters is set
   // apart from them by the surface (review 3 and 4, H1: a ring beside the caption, a red mark between letters, a black
-  // door number in a black caption's rows).
-  const queue: number[] = [];
-  found.forEach((value, at) => { if (value && touch[at]) { core[at] = 255; queue.push(at); } });
-  for (let head = 0; head < queue.length; head++) {
-    const at = queue[head]!, x = at % roi.width, y = (at - x) / roi.width;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const nx = x + dx, ny = y + dy, next = ny * roi.width + nx;
-      if (nx < 0 || ny < 0 || nx >= roi.width || ny >= roi.height || core[next] || !joinable[next]) continue;
-      core[next] = 255;
-      queue.push(next);
+  // door number in a black caption's rows). The join is bounded (review 5, H1): off the lettering's rows a stroke pixel
+  // the grounding left out joins only within `reach` of the strokes on them, so a door gap, seam or outline of the ink's
+  // colour that crosses the caption is not taken above or below it along its length. On the lettering's rows the
+  // caption's own strokes join as before: the grounding can miss a whole word that touches a grounded one (live
+  // 2026-12-19, about 2,400 px of a top line) and a box can clip a word. The pixels the strokes missed (`joinable` but not
+  // `found`: letters over a product edge or an open door, the gap-fill's) carry the join on as before.
+  const reach = Math.max(LETTERING_JOIN_MIN_REACH_PX, Math.ceil(strokes.strokeDepthPx));
+  const letterRow = new Uint8Array(roi.height);
+  lettering.forEach((value, at) => { if (value) letterRow[Math.floor(at / roi.width)] = 1; });
+  // Steps off the lettering's rows through found strokes, per pixel (-1 unreached), taken in order by bucket.
+  const distance = new Int32Array(roi.width * roi.height).fill(-1);
+  const buckets: number[][] = Array.from({ length: reach + 1 }, () => []);
+  found.forEach((value, at) => { if (value && touch[at]) { distance[at] = 0; buckets[0]!.push(at); } });
+  for (let level = 0; level <= reach; level++) {
+    const bucket = buckets[level]!;
+    for (let head = 0; head < bucket.length; head++) {
+      const at = bucket[head]!, x = at % roi.width, y = (at - x) / roi.width;
+      if (distance[at] !== level) continue;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy, next = ny * roi.width + nx;
+        if (nx < 0 || ny < 0 || nx >= roi.width || ny >= roi.height || !joinable[next]) continue;
+        const step = found[next] && !letterRow[ny] ? level + 1 : level;
+        if (step > reach || distance[next]! >= 0 && distance[next]! <= step) continue;
+        distance[next] = step;
+        buckets[step]!.push(next);
+      }
     }
   }
+  distance.forEach((value, at) => { if (value >= 0) core[at] = 255; });
   // The strokes' soft edges and shadow (their mask) where they border that lettering.
   const rim = dilateSquare(core, roi.width, roi.height, 2 + Math.ceil(strokes.strokeDepthPx));
   for (let at = 0; at < mask.length; at++) if (core[at] || rim[at] && !found[at] && strokes.mask[frame(at)]) mask[at] = 255;
@@ -1622,6 +1649,33 @@ function letteringShadowReach(strokeDepthPx: number): Readonly<{ reach: number; 
 }
 
 /**
+ * The lettering pixels (`core`, `roi` grid) a product line of the ink's colour runs under: a straight run of them, along a
+ * row or a column, with the photo's strokes (`found`, frame grid) that are not lettering on both of its ends. A door gap
+ * or seam in the ink's colour that crosses a letter enters and leaves it there, and a clean answer shows it again across
+ * the letter (review 5, H1); a letter's own stroke ends on the surface.
+ */
+function productLinesUnderLettering(found: Uint8Array, frameWidth: number, roi: PixelRect, core: Uint8Array): Uint8Array {
+  const crossing = new Uint8Array(core.length);
+  const line = (x: number, y: number) => x >= 0 && y >= 0 && x < roi.width && y < roi.height && !core[y * roi.width + x]
+    && found[(y + roi.y) * frameWidth + x + roi.x] !== 0;
+  for (const dx of [1, 0] as const) {
+    const lines = dx ? roi.height : roi.width, length = dx ? roi.width : roi.height;
+    for (let l = 0; l < lines; l++) {
+      for (let k = 0; k < length;) {
+        const at = (n: number) => dx ? l * roi.width + n : n * roi.width + l;
+        if (!core[at(k)]) { k++; continue; }
+        let end = k;
+        while (end + 1 < length && core[at(end + 1)]) end++;
+        const before = dx ? line(k - 1, l) : line(l, k - 1), after = dx ? line(end + 1, l) : line(l, end + 1);
+        if (before && after) for (let n = k; n <= end; n++) crossing[at(n)] = 1;
+        k = end + 1;
+      }
+    }
+  }
+  return crossing;
+}
+
+/**
  * The overlay lettering inside `roi` of `photo` that `answer` still shows: `ink` stroke core pixels that stand out from
  * the surface around them in the photo, `kept` of them still lettering in the answer. Null when no overlay strokes are
  * found (`extractOverlayStrokes`). A core pixel is gone only when the answer brought it near the surface around it (the
@@ -1638,6 +1692,7 @@ export function measureLetteringLeft(
   if (strokes.status !== 'found') return null;
   const { width } = photo;
   const own = letteringStrokes(strokes, photo, roi, lettering);
+  const crossing = productLinesUnderLettering(strokes.core, photo.width, roi, own.core);
   const radius = Math.max(4, Math.ceil(3 * strokes.strokeDepthPx));
   const rw = roi.width + 1, sums = new Float64Array(rw * (roi.height + 1) * 4);
   for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
@@ -1648,10 +1703,12 @@ export function measureLetteringLeft(
       sums[cell + c] = value + sums[up + c]! + sums[left + c]! - sums[diagonal + c]!;
     }
   }
+  // Per lettering pixel read: 1 ink, 2 ink standing out in the answer, 3 ink the answer kept.
+  const read = new Uint8Array(roi.width * roi.height);
   let ink = 0, kept = 0, standing = 0;
   for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
     const i = (y + roi.y) * width + x + roi.x;
-    if (!own.core[y * roi.width + x]) continue;
+    if (!own.core[y * roi.width + x] || crossing[y * roi.width + x]) continue;
     const x0 = Math.max(0, x - radius), y0 = Math.max(0, y - radius);
     const x1 = Math.min(roi.width, x + radius + 1), y1 = Math.min(roi.height, y + radius + 1);
     const box = (c: number) => sums[(y1 * rw + x1) * 4 + c]! - sums[(y0 * rw + x1) * 4 + c]!
@@ -1679,12 +1736,77 @@ export function measureLetteringLeft(
     const castLeft = inkChroma < PRODUCT_COVER_EDIT_INK_CAST_SHARE ** 2 * inkDistance
       || answerChroma > PRODUCT_COVER_EDIT_GHOST_CONTRAST * inkChroma;
     const standsOut = answerDistance > PRODUCT_COVER_EDIT_GHOST_CONTRAST ** 2 * inkDistance;
+    read[y * roi.width + x] = standsOut ? 2 : 1;
     if (standsOut) standing++;
-    if (castLeft && standsOut && fromInk < (1 - PRODUCT_COVER_EDIT_GHOST_CONTRAST) ** 2 * inkDistance) kept++;
+    if (castLeft && standsOut && fromInk < (1 - PRODUCT_COVER_EDIT_GHOST_CONTRAST) ** 2 * inkDistance) {
+      kept++;
+      read[y * roi.width + x] = 3;
+    }
   }
   // A caption the answer redrew in another colour is still lettering (review 4, H2): the cast and near-ink tests above
   // read it as gone, so a lettering-wide share standing out counts whole.
-  return { ink, kept: standing > PRODUCT_COVER_EDIT_RECOLOURED_SHARE * ink ? Math.max(kept, standing) : kept };
+  if (standing > PRODUCT_COVER_EDIT_RECOLOURED_SHARE * ink) return { ink, kept: Math.max(kept, standing) };
+  // So does a letter (a connected piece of the lettering: a letter, or a word whose letters touch) redrawn in another
+  // colour while the rest is removed (review 5, M1: one grey word read 0% kept): most of its pixels stand out, and the
+  // answer draws its outline (`recolouredLetters`). Product detail the letter hid stands out too (a dark opening under
+  // letters, live 2026-12-19, up to 90% of one letter), but continues past the letter's outline.
+  return { ink, kept: Math.max(kept, recolouredLetters(photo, answer, roi, read, strokes, own.core)) };
+}
+
+/**
+ * The lettering pixels of the letters `answer` redrew in another colour (`measureLetteringLeft`): `read` holds, per
+ * `roi` pixel, 1 for ink, 2 for ink standing out in the answer, 3 for ink the answer kept. A connected piece of it counts
+ * its standing pixels when more than `PRODUCT_COVER_EDIT_RECOLOURED_SHARE` of them stand out and the answer draws its
+ * outline: across more than `PRODUCT_COVER_EDIT_REDRAWN_OUTLINE_SHARE` of its edge pixels (to the first pixel outside
+ * the strokes' mask, straight out) the answer steps by `PRODUCT_COVER_EDIT_GHOST_CONTRAST` of the photo's step there.
+ * Product detail a letter hid continues past its outline, so a clean answer steps there only where that detail's own
+ * edges cross it. Else the piece counts its kept pixels.
+ */
+function recolouredLetters(
+  photo: Raster, answer: Raster, roi: PixelRect, read: Uint8Array,
+  strokes: Extract<ReturnType<typeof extractOverlayStrokes>, { status: 'found' }>, core: Uint8Array,
+): number {
+  const { width } = photo;
+  const label = new Int32Array(read.length).fill(-1);
+  const stack: number[] = [];
+  const frame = (x: number, y: number) => (y + roi.y) * width + x + roi.x;
+  const step = (raster: Raster, from: number, to: number) => Math.hypot(...[0, 1, 2].map(c => raster.data[from * 4 + c]! - raster.data[to * 4 + c]!));
+  const span = Math.ceil(strokes.strokeDepthPx) + 6;
+  let total = 0;
+  for (let start = 0; start < read.length; start++) {
+    if (!read[start] || label[start]! >= 0) continue;
+    let ink = 0, standing = 0, kept = 0, edges = 0, drawn = 0;
+    label[start] = start;
+    stack.push(start);
+    while (stack.length) {
+      const at = stack.pop()!, x = at % roi.width, y = (at - x) / roi.width;
+      ink++;
+      if (read[at]! >= 2) standing++;
+      if (read[at] === 3) kept++;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= roi.width || ny >= roi.height || core[ny * roi.width + nx]) continue;
+        // An edge pixel: straight out to the first pixel outside the strokes' mask.
+        for (let k = 1; k <= span; k++) {
+          const ox = x + k * dx, oy = y + k * dy;
+          if (ox < 0 || oy < 0 || ox >= roi.width || oy >= roi.height || core[oy * roi.width + ox]) break;
+          if (strokes.mask[frame(ox, oy)]) continue;
+          edges++;
+          if (step(answer, frame(x, y), frame(ox, oy)) > PRODUCT_COVER_EDIT_GHOST_CONTRAST * step(photo, frame(x, y), frame(ox, oy))) drawn++;
+          break;
+        }
+      }
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy, next = ny * roi.width + nx;
+        if (nx < 0 || ny < 0 || nx >= roi.width || ny >= roi.height || !read[next] || label[next]! >= 0) continue;
+        label[next] = start;
+        stack.push(next);
+      }
+    }
+    const redrawn = standing > PRODUCT_COVER_EDIT_RECOLOURED_SHARE * ink && drawn > PRODUCT_COVER_EDIT_REDRAWN_OUTLINE_SHARE * edges;
+    total += redrawn ? standing : kept;
+  }
+  return total;
 }
 
 /** A find query's object (not lettering or a mark): a removal naming it on a product removes that object. */

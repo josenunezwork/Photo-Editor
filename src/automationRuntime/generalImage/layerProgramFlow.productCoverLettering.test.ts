@@ -102,6 +102,66 @@ describe('the lettering a product-cover edit reads is the layer\'s own', () => {
     expect(clean.kept).toBeLessThanOrEqual(PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK * clean.ink);
   });
 
+  it('a product line of the ink\'s colour that crosses a letter is lettering only where the letter covers it (review 5, H1)', () => {
+    for (const [colour, line, shift] of [[[30, 30, 32], [34, 34, 36], 0], [[30, 30, 32], [62, 62, 64], 30], [COLOURS.red!, [190, 55, 50], 0],
+      [COLOURS.red!, [190, 55, 50], 20]] as const) {
+      const scene = makeScene(colour, 12, 212, false);
+      const roi = roiOf(scene.extent, 30);
+      // A 3 px seam (a door gap) down the whole box, through the caption's first letter on the product.
+      let column = -1;
+      for (let x = PRODUCT.x0 + 40; x < scene.extent.x1 && column < 0; x++) {
+        for (let y = scene.extent.y0; y < scene.extent.y1; y++) if (scene.ink[y * W + x]) { column = x + shift; break; }
+      }
+      const clean = scene.clean.slice(), marked = scene.marked.slice(), seam = new Uint8Array(W * H);
+      for (let y = roi.y; y < roi.y + roi.height; y++) for (let x = column; x < column + 3; x++) {
+        const i = y * W + x;
+        seam[i] = 255;
+        clean.set([...line, 255], i * 4);
+        if (!scene.ink[i]) marked.set([...line, 255], i * 4);
+      }
+      const photo = raster(marked), strokes = extractOverlayStrokes(photo, roi);
+      if (strokes.status !== 'found') throw new Error('no strokes');
+      const lettering = onRoi(scene.ink, roi), own = letteringStrokes(strokes, photo, roi, lettering);
+      // The seam off the caption's rows (above, below and between its lines) by more than half a stroke (6 px), and a
+      // stroke width (12 px) or more from every letter, is neither the lettering's core nor its soft edge: the detail
+      // check holds it, and the answer is not written over it.
+      const captionRow = (y: number) => scene.ink.subarray(Math.max(0, y - 6) * W, Math.min(H, y + 7) * W).some(Boolean);
+      let far = 0, taken = 0;
+      for (let y = roi.y; y < roi.y + roi.height; y++) for (let x = column; x < column + 3; x++) {
+        let near = captionRow(y);
+        for (let dy = -12; dy <= 12 && !near; dy++) for (let dx = -12; dx <= 12; dx++) if (scene.ink[(y + dy) * W + x + dx]) { near = true; break; }
+        if (near) continue;
+        far++;
+        const at = (y - roi.y) * roi.width + x - roi.x;
+        if (own.core[at] || own.mask[at]) taken++;
+      }
+      expect(far, `seam ${line.join(',')}`).toBeGreaterThan(100);
+      expect(taken, `seam ${line.join(',')}`).toBe(0);
+      // The letters are still the lettering.
+      const letters = lettering.reduce((n, value) => n + (value ? 1 : 0), 0);
+      expect(lettering.reduce((n, value, at) => n + (value && own.core[at] ? 1 : 0), 0)).toBeGreaterThan(0.95 * letters);
+      // A clean removal that keeps the seam, across the letter too, leaves no lettering.
+      const left = measureLetteringLeft(photo, raster(clean), roi, lettering, strokes)!;
+      expect(left.kept, `seam ${line.join(',')}`).toBeLessThanOrEqual(PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK * left.ink);
+      // An answer that leaves the caption is still read as leaving it.
+      const kept = measureLetteringLeft(photo, photo, roi, lettering, strokes)!;
+      expect(kept.kept).toBeGreaterThan(0.9 * kept.ink);
+    }
+  });
+
+  it('an answer that redraws part of the caption in grey or another colour still shows that part (review 5, M1)', () => {
+    const scene = makeScene(COLOURS.red!, 12, 212, false);
+    const roi = roiOf(scene.extent, 8), photo = raster(scene.marked), lettering = onRoi(scene.ink, roi);
+    for (const share of [0.15, 0.25, 0.35]) for (const colour of [[60, 60, 60], [150, 150, 150], [40, 70, 200]]) {
+      // The first letters (one or more words) redrawn in `colour`, the rest removed.
+      const answer = scene.clean.slice(), cut = scene.extent.x0 + share * (scene.extent.x1 - scene.extent.x0);
+      scene.ink.forEach((value, i) => { if (value && i % W < cut) answer.set([...colour, 255], i * 4); });
+      const left = measureLetteringLeft(photo, raster(answer), roi, lettering)!;
+      expect(left.kept, `${share} in ${colour.join(',')}`).toBeGreaterThan(0.5 * share * left.ink);
+      expect(left.kept).toBeGreaterThan(PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK * left.ink);
+    }
+  });
+
   it('letters the strokes missed where the caption crosses a dark part keep the ink\'s colour cast and are lettering', () => {
     const scene = makeScene(COLOURS.red!, 12, 212, false);
     const roi = roiOf(scene.extent, 8);
