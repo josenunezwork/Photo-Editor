@@ -158,16 +158,16 @@ describe('Merge Down locks and look changes', () => {
     return createDocument({ name: 'Pair', width: 10, height: 10, layers: [...extra, lower, upper, ...above], activeLayerId: upper.id });
   }
 
-  it('disables Merge Down and offers no confirmation while either layer is locked', () => {
+  it('disables Merge Down and offers no confirmation while the lower layer is locked', () => {
     const lower = { ...makeRasterLayer({ id: 'lower', name: 'Lower' }), locked: true };
     const upper = makeRasterLayer({ id: 'upper', name: 'Upper' });
-    const doc = pairDocument(lower, upper);
 
-    expect(layerMergeDownActionMeta(doc, upper)).toEqual({ disabled: true, disabledReason: 'Unlock “Lower” first', label: 'Merge Down' });
-    expect(layerMergeDownSummary(doc, upper.id)).toBeNull();
-    const bothLocked = pairDocument(lower, { ...upper, locked: true });
-    expect(layerMergeDownActionMeta(bothLocked, { ...upper, locked: true }).disabledReason).toBe('Unlock “Lower” and “Upper” first');
-    expect(layerMergeDownLockReason(upper, makeRasterLayer({ id: 'free', name: 'Free' }))).toBeNull();
+    expect(layerMergeDownActionMeta(pairDocument(lower, upper), upper)).toEqual({ disabled: true, disabledReason: 'Unlock “Lower” first', label: 'Merge Down' });
+    expect(layerMergeDownSummary(pairDocument(lower, upper), upper.id)).toBeNull();
+    const lockedUpper = { ...upper, locked: true };
+    const unlockedLower = { ...lower, locked: false };
+    expect(layerMergeDownActionMeta(pairDocument(unlockedLower, lockedUpper), lockedUpper)).toEqual({ disabled: false, label: 'Merge Down' });
+    expect(layerMergeDownLockReason(unlockedLower)).toBeNull();
   });
 
   it('promises nothing extra when the merge keeps the look', () => {

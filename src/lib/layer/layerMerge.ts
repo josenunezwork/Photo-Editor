@@ -37,10 +37,12 @@ function lowerLayerForMerge(document: Document, activeLayer: Layer, activeIndex:
     .find((layer) => layer.parentId === activeLayer.parentId) ?? null;
 }
 
-/** Merge Down rewrites the lower layer and deletes the active one, so a lock on either refuses it. */
-export function layerMergeDownLockReason(activeLayer: Layer, lowerLayer: Layer): string | null {
-  const locked = [lowerLayer, activeLayer].filter((layer) => layer.locked).map((layer) => quoted(layer.name));
-  return locked.length > 0 ? 'Unlock ' + joinCopyList(locked) + ' first' : null;
+/**
+ * Merge Down replaces the lower layer's pixels, so a locked lower layer refuses it. A locked upper
+ * layer only moves into the new layer and is removed, which confirmed Delete already allows.
+ */
+export function layerMergeDownLockReason(lowerLayer: Layer): string | null {
+  return lowerLayer.locked ? 'Unlock ' + quoted(lowerLayer.name) + ' first' : null;
 }
 
 /**
@@ -136,7 +138,7 @@ export function layerMergeDownActionMeta(document: Document | null, layer: Layer
     };
   }
 
-  const lockReason = layerMergeDownLockReason(layer, lowerLayer);
+  const lockReason = layerMergeDownLockReason(lowerLayer);
 
   if (lockReason) {
     return { disabled: true, disabledReason: lockReason, label };
@@ -163,7 +165,7 @@ export function layerMergeDownSummary(document: Document | null, layerId: string
   const lowerLayer = lowerLayerForMerge(document, activeLayer, activeIndex);
 
   // A locked pair gets no confirmation; callers fall through to `mergeDown`, which says why it refused.
-  if (!lowerLayer || lowerLayer.type === 'group' || layerMergeDownLockReason(activeLayer, lowerLayer)) {
+  if (!lowerLayer || lowerLayer.type === 'group' || layerMergeDownLockReason(lowerLayer)) {
     return null;
   }
 
