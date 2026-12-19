@@ -24,7 +24,7 @@ describe('project import admits the shared single-image list', () => {
 
 const heicBytes = new Uint8Array(readFileSync(join(import.meta.dirname, '../../../tests/fixtures/formats/heic.heic')));
 
-function ftypBox(major: string, compatible: string[]): Uint8Array {
+function ftypBox(major: string, compatible: string[]): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(16 + compatible.length * 4);
   const view = new DataView(bytes.buffer);
   view.setUint32(0, bytes.length, false);

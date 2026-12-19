@@ -468,4 +468,48 @@ describe('Project card import ownership', () => {
       expect(notice?.textContent).toContain('1 skipped');
     });
   });
+
+  it('reports skipped camera RAW files in a dropped folder, ignores .DS_Store, and forwards no-handle unsupported files', async () => {
+    const first = new File(['pixels'], 'first.jpg');
+    const second = new File(['pixels'], 'second.jpg');
+    const firstHandle = { kind: 'file', name: first.name, getFile: async () => first };
+    const secondHandle = { kind: 'file', name: second.name, getFile: async () => second };
+    const rawHandle = { kind: 'file', name: 'shot.cr2', getFile: vi.fn() };
+    const dsStoreHandle = { kind: 'file', name: '.DS_Store', getFile: vi.fn() };
+    const directory = {
+      kind: 'directory',
+      name: 'shoot',
+      values: vi.fn(async function* () {
+        yield firstHandle;
+        yield rawHandle;
+        yield dsStoreHandle;
+        yield secondHandle;
+      }),
+    };
+    getHandle.mockResolvedValueOnce(directory as unknown as FileSystemDirectoryHandle);
+    ingest.mockResolvedValueOnce({ added: 2, skipped: [], total: 2, stopped: false });
+    useEditorStore.setState({ hubOpen: true });
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: null });
+    renderProjects({ showToast: vi.fn() } as unknown as CanvasActions);
+
+    dropFile('first', 'shoot');
+
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    expect(ingest.mock.calls[0]?.[0]).toEqual([
+      { file: first, handle: firstHandle },
+      { file: second, handle: secondHandle },
+    ]);
+    expect(rawHandle.getFile).not.toHaveBeenCalled();
+    expect(dsStoreHandle.getFile).not.toHaveBeenCalled();
+    await waitFor(() => {
+      const notice = document.querySelector('[data-project-import-results]');
+      expect(notice?.textContent).toContain('1 skipped');
+    });
+
+    // No-handle drop of an unsupported file reaches bulkIngest so Import Results reports it consistently with ProjectDetail.
+    ingest.mockResolvedValueOnce({ added: 0, skipped: [{ name: 'only.cr2', reason: 'camera RAW' }], total: 1, stopped: false });
+    dropFile('second', 'only.cr2', false);
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(2));
+    expect(ingest.mock.calls[1]?.[0].map((source) => source.file.name)).toEqual(['only.cr2']);
+  });
 });

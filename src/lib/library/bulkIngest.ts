@@ -39,6 +39,7 @@
  */
 
 import { recordDiagnostic } from '@/lib/platform/errorLog';
+import { DESKTOP_MAX_TRANSFER_BYTES } from '@/lib/platform/host/desktopBridgeContract';
 import { createId } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
@@ -108,7 +109,7 @@ export interface IngestSource {
    * `file` then only names the photo (it may hold no bytes): the bytes are read through the
    * shell when this photo's turn comes and released after it, so a large folder never sits in memory.
    */
-  folder?: { readonly grantId: string; readonly path: string };
+  folder?: { readonly grantId: string; readonly path: string; readonly size?: number };
   /** Optional collection metadata preserved when materializing an archive entry. */
   title?: string;
   addedAt?: number;
@@ -503,7 +504,7 @@ async function ingestOne(
  */
 async function ingestAsFolder(
   source: IngestSource,
-  folder: { readonly grantId: string; readonly path: string },
+  folder: { readonly grantId: string; readonly path: string; readonly size?: number },
   existingFolderKeys: ReadonlySet<string> | null,
   existingIndex: ExistingPhotoCandidateIndex | null,
   readCurrentDocuments: () => Promise<readonly LibraryDocumentRef[] | null>,
@@ -520,6 +521,9 @@ async function ingestAsFolder(
     if (buildExistingFolderFileKeys(current)?.has(key)) return { alreadyInProject: true };
   }
   if (!classifyFileName(source.file.name)) return unsupportedFileTypeReason(source.file.name);
+  if (folder.size !== undefined && folder.size > DESKTOP_MAX_TRANSFER_BYTES) {
+    return INGEST_SKIP_REASONS.exceedsImportLimit;
+  }
   const read = await readLinkedFile(link, { prompt: false });
   if (!read.ok) {
     if (read.reason === 'missing') return 'no longer in the folder';

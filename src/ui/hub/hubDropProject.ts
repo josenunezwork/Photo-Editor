@@ -95,6 +95,8 @@ export interface DropProjectRequest {
   readonly folderSource?: LibraryProjectFolderSource;
   /** Index-aligned with `files`: each photo's path inside `folderSource`'s folder. */
   readonly paths?: readonly string[];
+  /** Index-aligned with `files`: each granted file's byte size as reported by the desktop shell. */
+  readonly sizes?: readonly number[];
   /** Photos beyond the project limit, left out before the import reads them. */
   readonly omitted?: number;
   /** Entries skipped during folder scanning (unreadable files, unsupported images) to include in Import Results. */
@@ -112,11 +114,14 @@ export interface DropProjectRequest {
  * What the import reads for each dropped photo: a granted folder's file by grant and path, a browser
  * file with its handle when it has one, otherwise the file alone (its pixels are then copied).
  */
-export function dropIngestSources(drop: Pick<DropProjectRequest, 'files' | 'handles' | 'folderSource' | 'paths'>): IngestSource[] {
-  const grant = drop.folderSource && drop.paths ? { grantId: drop.folderSource.grantId, paths: drop.paths } : null;
+export function dropIngestSources(drop: Pick<DropProjectRequest, 'files' | 'handles' | 'folderSource' | 'paths' | 'sizes'>): IngestSource[] {
+  const grant = drop.folderSource && drop.paths ? { grantId: drop.folderSource.grantId, paths: drop.paths, sizes: drop.sizes } : null;
   return drop.files.map((file, index) => {
     const path = grant?.paths[index];
-    if (grant && path !== undefined) return { file, folder: { grantId: grant.grantId, path } };
+    if (grant && path !== undefined) {
+      const size = grant.sizes?.[index];
+      return { file, folder: { grantId: grant.grantId, path, ...(size !== undefined ? { size } : {}) } };
+    }
     const handle = drop.handles[index];
     return handle ? { file, handle } : { file };
   });

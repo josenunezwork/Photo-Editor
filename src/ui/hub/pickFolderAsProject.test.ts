@@ -231,6 +231,22 @@ describe('pickFolderAsProject', () => {
     expect(deps.showToast).toHaveBeenCalledWith(folderScanUnreadableSubfoldersNotice(1), 'info');
   });
 
+  it('reports skipped camera RAW files from a picked folder and ignores .DS_Store', async () => {
+    const first = fileEntry('first.jpg');
+    const second = fileEntry('second.jpg');
+    const raw = fileEntry('shot.cr2');
+    const dsStore = fileEntry('.DS_Store');
+    stubPicker(directoryEntry('Campaign', [first.handle, raw.handle, dsStore.handle, second.handle]));
+    const deps = ports();
+
+    expect(await pickFolderAsProject(deps)).toBe('requested');
+    const request = takeDropProjectRequest();
+    expect(request?.files).toEqual([first.file, second.file]);
+    expect(request?.preSkipped).toEqual([{ name: 'shot.cr2', reason: INGEST_SKIP_REASONS.rawConvert }]);
+    expect(raw.handle.getFile).not.toHaveBeenCalled();
+    expect(dsStore.handle.getFile).not.toHaveBeenCalled();
+  });
+
   it('does not open tabs or modify existing projects, documents, or originals when requesting a project', async () => {
     const entry = fileEntry('photo.jpg');
     stubPicker(directoryEntry('Campaign', [entry.handle]));

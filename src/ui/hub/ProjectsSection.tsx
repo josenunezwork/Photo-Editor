@@ -643,6 +643,7 @@ export function ProjectsSection() {
     const handledNames = new Set<string>();
     const written: { id: string; fileName?: string }[] = [];
     const unreadableFiles: UnreadableDirectoryFile[] = [];
+    const skippedImages: PreSkippedImportFile[] = [];
     let scanned = 0;
     let skippedDirectoriesAtMaxDepth = 0;
     let unreadableDirectories = 0;
@@ -670,8 +671,20 @@ export function ProjectsSection() {
       if (handlePromises.length > 0) {
         const handles = await Promise.all(handlePromises);
         if (abortIfStale()) return;
-        for (const handle of handles) {
+        let skippedFolderImageReason: ((name: string) => string | null) | null = null;
+        if (handles.some((handle) => handle?.kind === 'directory')) {
+          ({ skippedFolderImageReason } = await import('@/lib/library/bulkIngestSummary'));
           if (abortIfStale()) return;
+        }
+        const acceptFolderFile = (name: string): boolean => {
+          if (isIngestableFileName(name)) return true;
+          const reason = skippedFolderImageReason?.(name) ?? null;
+          if (reason) skippedImages.push({ name, reason });
+          return false;
+        };
+        for (let index = 0; index < handles.length; index += 1) {
+          if (abortIfStale()) return;
+          const handle = handles[index];
           if (!handle) continue;
           if (handle.kind === 'file') {
             try {
@@ -683,7 +696,9 @@ export function ProjectsSection() {
               // Unreadable handle — the plain-File fallback below may still cover it.
             }
           } else if (handle.kind === 'directory') {
-            const scan = await scanOpenableFilesInDirectory(handle, isIngestableFileName, {
+            if (files[index]) handledNames.add(files[index]!.name);
+            if (handle.name) handledNames.add(handle.name);
+            const scan = await scanOpenableFilesInDirectory(handle, acceptFolderFile, {
               maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
               maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
               signal: request.controller.signal,
@@ -721,8 +736,10 @@ export function ProjectsSection() {
       }
 
       // Safari/Firefox (no handle API) and any file a handle did not already cover.
+      // Pass all remaining dropped files to `ingestFilesToProject` so unsupported files
+      // (such as camera RAW) are reported consistently with `ProjectDetail.tsx`.
       for (const file of files) {
-        if (!handledNames.has(file.name) && isIngestableFileName(file.name)) {
+        if (!handledNames.has(file.name)) {
           sources.push({ file });
         }
       }
@@ -734,12 +751,13 @@ export function ProjectsSection() {
       if (unreadableDirectories > 0) {
         projectImportFeedback(() => actions?.showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info'));
       }
-      const preSkipped: PreSkippedImportFile[] = unreadableFiles.length > 0
+      const unreadablePreSkipped: PreSkippedImportFile[] = unreadableFiles.length > 0
         ? await (async () => {
           const { classifyError } = await import('@/lib/library/bulkIngestSummary');
           return unreadableFiles.map((entry) => ({ name: entry.name, reason: classifyError(entry.error) }));
         })()
         : [];
+      const preSkipped: PreSkippedImportFile[] = [...unreadablePreSkipped, ...skippedImages];
       if (abortIfStale()) return;
       if (sources.length === 0 && preSkipped.length === 0) {
         const published = publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,

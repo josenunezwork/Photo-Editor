@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { classifyError, INGEST_SKIP_REASONS } from './bulkIngestSummary';
+import { FolderLinkedReadError } from './linkedSource';
+import { classifyError, INGEST_SKIP_REASONS, skippedFolderImageReason } from './bulkIngestSummary';
 
 describe('the reason an imported file was skipped', () => {
   it('asks for a connection when the HEIC or Photoshop decoder did not download', () => {
@@ -48,6 +49,13 @@ describe('the reason an imported file was skipped', () => {
     }
   });
 
+  it('classifies FolderLinkedReadError codes plainly instead of as damaged', () => {
+    expect(classifyError(new FolderLinkedReadError('too-large'))).toBe(INGEST_SKIP_REASONS.exceedsImportLimit);
+    expect(classifyError(new FolderLinkedReadError('not-found'))).toBe(INGEST_SKIP_REASONS.notFound);
+    expect(classifyError(new FolderLinkedReadError('denied'))).toBe(INGEST_SKIP_REASONS.permissionDenied);
+    expect(classifyError(new FolderLinkedReadError('failed'))).toBe(INGEST_SKIP_REASONS.damagedOrUnreadable);
+  });
+
   it('never leaks raw parser or browser exception text for unknown failures', () => {
     for (const raw of [
       new Error('TypeError: bad offset 0x42'),
@@ -59,6 +67,26 @@ describe('the reason an imported file was skipped', () => {
       expect(reason).toBe(INGEST_SKIP_REASONS.damagedOrUnreadable);
       expect(reason).not.toContain('0x42');
       expect(reason).not.toContain('raw string');
+    }
+  });
+});
+
+describe('skippedFolderImageReason', () => {
+  it('reports camera RAW files with the RAW conversion reason', () => {
+    for (const name of ['shot.cr2', 'IMG_001.NEF', 'frame.arw', 'scan.dng']) {
+      expect(skippedFolderImageReason(name)).toBe(INGEST_SKIP_REASONS.rawConvert);
+    }
+  });
+
+  it('reports recognised unsupported image and design files as unsupported', () => {
+    for (const name of ['logo.svg', 'draft.xcf', 'vector.ai', 'print.eps', 'next.jxl', 'scan.jp2']) {
+      expect(skippedFolderImageReason(name)).toBe(INGEST_SKIP_REASONS.unsupportedFileType);
+    }
+  });
+
+  it('returns null for OS clutter and non-image sidecars', () => {
+    for (const name of ['.DS_Store', 'Thumbs.db', 'photo.xmp', 'notes.txt', 'catalogue.csv', 'meta.json']) {
+      expect(skippedFolderImageReason(name)).toBeNull();
     }
   });
 });
