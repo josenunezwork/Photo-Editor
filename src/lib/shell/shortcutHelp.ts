@@ -142,7 +142,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Leave Zen mode', shortcut: 'Esc' },
       { action: 'Set the clone or heal source', shortcut: 'Alt+click' },
       { action: 'Sample the opposite color target', shortcut: 'Alt+click' },
-      { action: 'Temporarily use Eyedropper with paint or fill tools', shortcut: 'Alt+click' },
+      { action: 'Sample color with Eyedropper while painting or filling', shortcut: 'Alt+click' },
       { action: 'Zoom out with the Zoom tool', shortcut: 'Alt+click' },
       // The canvas has honoured pinch-zoom and two-finger pan since
       // `viewportForPinch`, and no user-facing string in the product said so:
