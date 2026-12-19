@@ -240,6 +240,44 @@ describe('canvas Space ownership', () => {
     expect(ports.setSpacePanning).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { label: 'tool options bar', tag: 'section', attr: ['data-tool-options-bar', 'true'] as const, controlTag: 'button' as const, role: null },
+    { label: 'document tab strip', tag: 'nav', attr: ['data-document-tab-strip', 'true'] as const, controlTag: 'button' as const, role: 'tab' },
+    { label: 'panel dock', tag: 'aside', attr: ['id', 'editor-panel-dock'] as const, controlTag: 'button' as const, role: null },
+  ])('hands Space to canvas pan after pointer focus inside $label while hovering canvas, and preserves keyboard/off-canvas activation', ({ tag, attr, controlTag, role }) => {
+    const ports = mountKeyboard();
+    const container = document.createElement(tag);
+    container.setAttribute(attr[0], attr[1]);
+    const clicked = document.createElement(controlTag);
+    if (role) clicked.setAttribute('role', role);
+    const next = document.createElement(controlTag);
+    if (role) next.setAttribute('role', role);
+    container.append(clicked, next);
+    document.body.append(container);
+
+    clickToFocus(clicked);
+    const canvas = hoverCanvas();
+
+    expect(pressSpace(clicked).defaultPrevented).toBe(true);
+    expect(ports.spacePressedRef.current).toBe(true);
+    expect(ports.setSpacePanning).toHaveBeenLastCalledWith(true);
+    expect(releaseSpace(clicked).defaultPrevented).toBe(true);
+    expect(ports.spacePressedRef.current).toBe(false);
+    expect(ports.setSpacePanning).toHaveBeenLastCalledWith(false);
+
+    // Leaving the canvas restores native Space activation on the control.
+    canvas.dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: clicked }));
+    expect(pressSpace(clicked).defaultPrevented).toBe(false);
+    expect(ports.spacePressedRef.current).toBe(false);
+
+    // Keyboard Tab navigation also restores native Space activation even while hovering the canvas.
+    canvas.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+    clicked.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true }));
+    next.focus();
+    expect(pressSpace(next).defaultPrevented).toBe(false);
+    expect(ports.spacePressedRef.current).toBe(false);
+  });
+
   it.each(['editable', 'automation'])('leaves Space to a pointer-focused control inside the %s boundary', (boundary) => {
     const control = document.createElement('button');
     const ports = mountKeyboard({
