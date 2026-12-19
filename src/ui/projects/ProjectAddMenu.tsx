@@ -6,7 +6,7 @@ import { ChevronDown, Plus } from 'lucide-react';
 import type { PersonEvent } from '@/lib/platform/photosLibraryImport';
 import type { ProjectOptionsAction } from './ProjectOptionsMenu';
 
-const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-secondary outline-none data-[highlighted]:bg-hover data-[highlighted]:text-primary aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
+const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
 
 /**
  * An Add item. `onSelect` receives the person's own event that chose it: Radix's select event is
@@ -44,7 +44,7 @@ export function ProjectAddMenu({ label, items, triggerClassName, triggerRef }: {
         <button className={triggerClassName} data-project-add-menu="true" ref={triggerRef} type="button">
           <Plus aria-hidden="true" className="h-3.5 w-3.5" />
           {label}
-          <ChevronDown aria-hidden="true" className="h-3 w-3 text-muted" />
+          <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>

@@ -993,7 +993,7 @@ export function CullMode() {
           aria-disabled={interactionBlocked}
           aria-label={focusLabel}
           aria-pressed={focused}
-          className="focus-ring flex h-7 min-w-0 flex-1 items-center gap-2 rounded px-2 text-left text-[12px] text-secondary hover:bg-control-fill-hover aria-pressed:text-primary"
+          className="focus-ring flex h-7 min-w-0 flex-1 items-center gap-2 rounded px-2 text-left text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-pressed:text-primary"
           data-cull-focus-side={side}
           onClick={() => selectSide(side)}
           onFocus={() => selectSide(side)}
@@ -1329,7 +1329,7 @@ export function CullMode() {
         <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline bg-elevated px-3 py-1.5 sm:flex-nowrap sm:px-4" data-cull-persistence-saving="true">
           <span
             aria-live={closing ? 'polite' : 'off'}
-            className="min-w-0 shrink truncate text-[12px] leading-4 text-secondary"
+            className="min-w-0 shrink break-words text-[12px] leading-4 text-secondary"
             role={closing ? 'status' : undefined}
           >
             {closing
@@ -1345,7 +1345,7 @@ export function CullMode() {
           >
             {CULL_PERSISTENCE_CLOSE_NOW_LABEL}
           </button>
-          <span className={`${waitingMarks > 0 ? 'max-w-full shrink-0 break-words' : 'min-w-0 truncate'} text-[11px] leading-4 text-muted`}>
+          <span className={`${waitingMarks > 0 ? 'max-w-full shrink-0 break-words' : 'min-w-0 break-words'} text-[11px] leading-4 text-muted`}>
             {waitingMarks > 0 ? cullPersistenceCloseNowDrops(waitingMarks) : CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION}
           </span>
         </div>

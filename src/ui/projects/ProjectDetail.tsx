@@ -3148,7 +3148,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 onClick={() => { if (!working && !isPlaceholder) void handleOpenDocument(ref); }}
                 type="button"
               >
-                <ExternalLink aria-hidden="true" className="h-3 w-3" />
+                <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
                 <span>{hasSessionAbove ? PROJECT_OPEN_SESSION_COPY.savedVersion : PROJECT_OPEN_SESSION_COPY.savedSource}</span>
               </button>
             </Tooltip>
@@ -3167,7 +3167,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   onClick={() => { if (!working) void handleExportDocument(ref); }}
                   type="button"
                 >
-                  <Download aria-hidden="true" className="h-3 w-3" />
+                  <Download aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
               </Tooltip>
             ) : null}
@@ -3195,7 +3195,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                       }}
                       type="button"
                     >
-                      <History aria-hidden="true" className="h-3 w-3" />
+                      <History aria-hidden="true" className="h-3.5 w-3.5" />
                       <span className="numeric text-[11px] font-medium">{reviewSourceCount.toString()}</span>
                     </button>
                   </Popover.Trigger>
@@ -3226,7 +3226,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                       }} type="button">{PROJECT_VERSION_REVIEW_COPY.launch}</button> : null}
                     {reviewSourceCount === 0 ? (
                       <p
-                        className="rounded bg-input px-2 py-2.5 text-[11px] leading-4 text-muted"
+                        className="p-6 text-center text-[11px] leading-4 text-secondary"
                         data-doc-versions-empty={ref.id}
                       >
                         {PROJECT_DETAIL_COPY.noEarlierVersions}
@@ -3288,7 +3288,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                   }}
                                   type="button"
                                 >
-                                  <Pin aria-hidden="true" className="h-3 w-3" />
+                                  <Pin aria-hidden="true" className="h-3.5 w-3.5" />
                                 </button>
                               </Tooltip>
                               <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Open a copy in a new tab'} side="top">
@@ -3300,7 +3300,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                   onClick={() => { if (!working) void handleOpenVersionCopy(ref, version, description); }}
                                   type="button"
                                 >
-                                  <Copy aria-hidden="true" className="h-3 w-3" />
+                                  <Copy aria-hidden="true" className="h-3.5 w-3.5" />
                                 </button>
                               </Tooltip>
                               <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Restore this version'} side="top">
@@ -3312,7 +3312,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                   onClick={() => { if (!working) beginRestoreVersion(ref, version, description); }}
                                   type="button"
                                 >
-                                  <RotateCcw aria-hidden="true" className="h-3 w-3" />
+                                  <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
                                 </button>
                               </Tooltip>
                             </li>
@@ -3336,7 +3336,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 onClick={() => { if (!working) beginRemoveOne(ref); }}
                 type="button"
               >
-                <X aria-hidden="true" className="h-3 w-3" />
+                <X aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
             </Tooltip>
           </div>
@@ -3799,8 +3799,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </div> : null}
       {/* Once the person asks Ask for something the proposal folds to its title row; it stays mounted, so Show brings it back as it was. */}
       {lookProposalShown && lookFolded ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
-        <p className="min-w-0 truncate">{CATALOGUE_LOOK_PROPOSAL_COPY.title}</p>
-        <button className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center rounded bg-button-fill px-2 font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+        <p className="min-w-0 flex-1">{CATALOGUE_LOOK_PROPOSAL_COPY.title}</p>
+        <button className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 shrink-0 items-center rounded bg-button-fill px-2 font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
           onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>
       </div> : null}
       {lookProposalShown && !lookFolded && !lookHiddenForSelection && modelAsking ? <div className="px-3"><Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} /></Suspense></div> : null}
@@ -3871,7 +3871,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   onClick={() => { if (exportShownRefusal === null) beginShownExportReview(); }}
                   type="button"
                 >
-                  <Download aria-hidden="true" className="h-3 w-3" />
+                  <Download aria-hidden="true" className="h-3.5 w-3.5" />
                   {photoQueryBatchExportLabel(photoQuery.query)}
                 </button>
               </Tooltip>
@@ -3886,7 +3886,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   onClick={() => { if (removeRejectsRefusal === null) setRemoveRejectsOpen(true); }}
                   type="button"
                 >
-                  <Trash2 aria-hidden="true" className="h-3 w-3" />
+                  <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                   {PROJECT_PHOTO_QUERY_COPY.removeRejects}
                 </button>
               </Tooltip>

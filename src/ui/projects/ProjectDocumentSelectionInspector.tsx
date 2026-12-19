@@ -37,7 +37,7 @@ export function ProjectDocumentSelectionInspector({ id, documents, selected, sho
         if (isCurrentView() && projection.page + 1 < projection.pages) setPage(projection.page + 1);
       }} type="button">{COPY.next}</button>
     </div>
-    {projection.rows.length === 0 ? <p>{COPY.empty}</p> : <ul className="max-h-72 space-y-1 overflow-y-auto" ref={list}>
+    {projection.rows.length === 0 ? <p className="p-6 text-center text-[12px] text-secondary">{COPY.empty}</p> : <ul className="max-h-72 space-y-1 overflow-y-auto" ref={list}>
       {projection.rows.map(row => <li className="flex flex-wrap items-center justify-between gap-3 rounded bg-panel-raised px-3 py-2" key={row.id}>
         <div className="min-w-0 flex-1">
           <p className="break-words text-[13px] font-medium text-primary">{row.title}</p>

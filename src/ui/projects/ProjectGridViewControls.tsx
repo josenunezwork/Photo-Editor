@@ -29,7 +29,7 @@ export function ProjectGridViewControls({
     <Popover.Root>
       <Popover.Trigger asChild>
         <button className={PROJECT_TOOLBAR_GHOST} type="button">
-          {COPY.view}<ChevronDown aria-hidden="true" className="h-3 w-3 text-muted" />
+          {COPY.view}<ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
         </button>
       </Popover.Trigger>
       <Popover.Portal>

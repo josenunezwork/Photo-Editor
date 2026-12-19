@@ -204,7 +204,7 @@ function focusAfterCardLeaves(ownerDocument: Document, archivedId: string, neigh
   target?.focus();
 }
 
-/** The card menu's rows: the same 16 px icon column as the project page's Project options menu. */
+/** The card menu's rows: the same 14 px icon column as the project page's Project options menu. */
 const MENU_ITEM = 'focus-ring flex min-h-7 cursor-default select-none items-center gap-2 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro aria-disabled:opacity-60 data-[highlighted]:bg-hover data-[highlighted]:text-primary';
 const DANGER_MENU_ITEM = MENU_ITEM.replace('text-secondary', 'text-danger').replace('data-[highlighted]:text-primary', 'data-[highlighted]:text-danger');
 
@@ -238,7 +238,7 @@ function RefusableMenuItem({ children, className, data, label, onSelect, refusal
 }
 
 function MenuIcon({ icon: Icon }: { icon: LucideIcon }) {
-  return <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />;
+  return <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />;
 }
 
 /** Reasons the card's Rename… is unavailable, shown beside the button. */
@@ -678,7 +678,7 @@ export function ProjectCard({
               <MenuIcon icon={Archive} />
               {PROJECT_LIFECYCLE_COPY.archive}
             </RefusableMenuItem>
-            <DropdownMenu.Separator className="my-1 h-px bg-border" />
+            <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
             <RefusableMenuItem
               className={DANGER_MENU_ITEM}
               data={{ 'data-project-card-delete': project.id }}

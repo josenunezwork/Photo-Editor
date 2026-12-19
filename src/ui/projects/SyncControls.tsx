@@ -315,7 +315,7 @@ function HostedRemoteProjectActions({
               className="focus-ring inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1 rounded bg-control-fill px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro"
               dataAttributes={{ 'data-remote-download': remoteId }}
             >
-              <Download aria-hidden="true" className="h-3 w-3" />
+              <Download aria-hidden="true" className="h-3.5 w-3.5" />
               {busy ? busyLabel : CLOUD_DOWNLOAD}
             </DisabledCloudAction>
           </Tooltip>
@@ -326,7 +326,7 @@ function HostedRemoteProjectActions({
           onClick={download}
           type="button"
         >
-          <Download aria-hidden="true" className="h-3 w-3" />
+          <Download aria-hidden="true" className="h-3.5 w-3.5" />
           {busy ? busyLabel : CLOUD_DOWNLOAD}
         </button>)}
         {deleteDisabled ? (
@@ -336,7 +336,7 @@ function HostedRemoteProjectActions({
               className="focus-ring ml-auto inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro"
               dataAttributes={{ 'data-remote-delete': remoteId }}
             >
-              <Trash2 aria-hidden="true" className="h-3 w-3" />
+              <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
             </DisabledCloudAction>
           </Tooltip>
         ) : <button
@@ -346,7 +346,7 @@ function HostedRemoteProjectActions({
           onClick={() => setDialog(true)}
           type="button"
         >
-          <Trash2 aria-hidden="true" className="h-3 w-3" />
+          <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
         </button>}
       </div>
       {actionError ? <p className="mt-1 text-[11px] text-primary" role="alert">{actionError}</p> : null}
@@ -392,11 +392,11 @@ function HostedPlaceholderDownloadButton({ projectId, documentId, title, source,
     {disabled ? <DisabledCloudAction ariaLabel={RECOVERY_COPY.launchOne(title)}
       className="focus-ring inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary"
       dataAttributes={{ 'data-project-doc-download': documentId }}>
-      <Download aria-hidden="true" className="h-3 w-3" />
+      <Download aria-hidden="true" className="h-3.5 w-3.5" />
     </DisabledCloudAction> : <button aria-label={RECOVERY_COPY.launchOne(title)}
-      className="focus-ring inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary hover:bg-control-fill-hover hover:text-primary"
+      className="focus-ring inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
       data-project-doc-download={documentId} onClick={event => onRecover(event.currentTarget, documentId)} type="button">
-      <Download aria-hidden="true" className="h-3 w-3" />
+      <Download aria-hidden="true" className="h-3.5 w-3.5" />
     </button>}
   </Tooltip>;
 }
