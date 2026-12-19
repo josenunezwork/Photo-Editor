@@ -1,8 +1,10 @@
 export const LAZY_SURFACE_COPY = {
-  message: (name: string) => `Couldn't load ${name}. Check your connection and try again.`,
+  message: (name: string) => `Couldn’t load ${name}. Check your connection and try again.`,
+  offline: (name: string) => `You’re offline, so ${name} couldn’t load yet. Your open work is unchanged. Reconnect to the internet, then choose Try Again.`,
+  backOnline: (name: string) => `You’re back online. Choose Try Again to open ${name}.`,
   broken: (name: string) => `${name} stopped working. Your work is still open. Close this, then open ${name} again.`,
   updated: 'The editor was updated, so this part needs a reload to open.',
-  stillFailing: (name: string) => `${name} still couldn't load, so the editor needs a reload to get it.`,
+  stillFailing: (name: string) => `${name} still couldn’t load, so the editor needs a reload to get it.`,
   retry: 'Try Again',
   reloadToUpdate: 'Reload to Update',
   unsafeReload: 'Reload and Risk Unsaved Work',
