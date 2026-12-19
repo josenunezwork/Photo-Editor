@@ -50,11 +50,12 @@ describe('a single file the decoder refuses with a plain reason', () => {
     expect(text).not.toContain('DNG');
     expect(text).not.toContain('opened elsewhere');
 
-    const dng = documentIO(async () => { throw new Error('decode failed'); });
+    const dng = documentIO(async () => { throw bigTiff(); });
     await dng.io.current.openPickedFiles([new File(['II*'], 'shot.dng', { type: 'image/x-adobe-dng' })], 'open');
     const dngText = toastText(dng.showToast);
     expect(dngText).toContain('“shot.dng” is a camera RAW file the editor can’t read yet.');
     expect(dngText).toContain('Convert it to JPEG, PNG or TIFF');
+    expect(dngText).not.toContain('TIFF layout');
     expect(dngText).not.toContain('Try a');
     expect(dngText).not.toContain('DNG');
   });

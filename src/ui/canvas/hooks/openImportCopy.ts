@@ -32,7 +32,9 @@ export type OpenDecodeReason = 'tiff-layout' | 'raw' | 'heic-download';
  */
 export function openDecodeReason(error: unknown, fileName?: string): OpenDecodeReason | null {
   for (let at = error, depth = 0; at instanceof Error && depth < 4; at = at.cause, depth++) {
-    if (at.name === 'TiffDecodeError' && (at as { code?: unknown }).code === 'unsupported') return 'tiff-layout';
+    if (at.name === 'TiffDecodeError' && (at as { code?: unknown }).code === 'unsupported') {
+      return fileName !== undefined && hasRawImageExtension(fileName) ? 'raw' : 'tiff-layout';
+    }
     if (at.message.startsWith('Camera RAW (')) return 'raw';
     if (at.name === 'HeicDecoderUnavailableError') return 'heic-download';
   }

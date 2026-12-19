@@ -33,6 +33,8 @@ describe('open failure copy', () => {
   it('recognises plain-reason decode failures by name, code and cause, never a damaged file', () => {
     const tiff = (code: string) => Object.assign(new Error('x'), { name: 'TiffDecodeError', code });
     expect(openDecodeReason(tiff('unsupported'), 'a.tif')).toBe('tiff-layout');
+    expect(openDecodeReason(tiff('unsupported'), 'shot.dng')).toBe('raw');
+    expect(openDecodeReason(tiff('unsupported'), 'shot.NEF')).toBe('raw');
     expect(openDecodeReason(tiff('corrupt'), 'a.tif')).toBeNull();
     expect(openDecodeReason(new Error('wrapped', { cause: new Error('Camera RAW (CR2) is not supported yet; convert it to DNG first.') }), 'x.tif')).toBe('raw');
     expect(openDecodeReason(new Error('decode failed'), 'shot.NEF')).toBe('raw');
