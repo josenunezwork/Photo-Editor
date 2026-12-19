@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
-import { BOX_ANSWER_FEATHER_PX, boxAnswerArea, boxAnswerChangedArea, boxAnswerRimStepOf, boxAnswerWriteArea, registerPaidRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { BOX_ANSWER_FEATHER_PX, boxAnswerArea, boxAnswerRimStep, boxAnswerChangedArea, boxAnswerRimStepOf, boxAnswerWriteArea, registerPaidRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { generativeSourcePlugin } from './generativeSource';
 
 // A lettering box answer (`PaidRemovalZone.box`) is written only where it changed the photo: the letter and its soft
@@ -138,5 +138,23 @@ describe('a lettering box answer is written where it changed the photo', () => {
       protect: new Uint8Array(W * H), bounds: crop.roi, haloPx: 0, box: true, letterArea });
     await generativeSourcePlugin.execute(plain, crop, alpha, new Uint8Array(W * H), { runGenerative: async () => answer() });
     expect(boxAnswerRimStepOf(plain)).toBeLessThanOrEqual(6);
+  });
+
+  it('reads the rim step on the surface only: a product edge the area ends along, redrawn a pixel or two off, is not a step (live 2026-12-19)', () => {
+    // A light panel with a 2 px dark product edge (left half) running just under the area's bottom edge, the area above.
+    const size = { width: W, height: H };
+    const panel = (edgeRow: number, lift = 0) => {
+      const data = new Uint8Array(W * H * 4);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        grey(data, y * W + x, (x < 24 && (y === edgeRow || y === edgeRow + 1) ? 60 : 210) + (y > edgeRow + 1 ? 0 : lift));
+      }
+      return { ...size, data };
+    };
+    const area = new Uint8Array(W * H);
+    area.fill(255, 0, 22 * W);
+    // The answer redrew the edge 1 px lower: along the rim it is dark where the photo is light and the reverse.
+    expect(boxAnswerRimStep(panel(22), panel(23), area)).toBeLessThanOrEqual(2);
+    // A tint of the surface past the area still reads, beside the same redrawn edge.
+    expect(boxAnswerRimStep(panel(22), panel(23, 30), area)).toBeGreaterThanOrEqual(28);
   });
 });

@@ -264,6 +264,11 @@ export interface PaidRemovalZone {
    * box's); those changes are not written, so product detail beside the letters stays the photo's own pixels.
    */
   readonly letterArea?: Uint8Array;
+  /**
+   * A lettering box only: the lettering's found stroke core, `roi` grid, from which the caption's look is read for the
+   * letters the strokes missed that the answer lifted (`answerLiftedLettering`); those are written too.
+   */
+  readonly letterCore?: Uint8Array;
 }
 
 /**
@@ -347,17 +352,112 @@ export function boxAnswerWriteWeight(area: Uint8Array, core: Uint8Array, width: 
   return area.map((value, at) => !value ? 0 : core[at] || !distance[at] ? 255 : Math.round(255 * distance[at]! / steps));
 }
 
+/**
+ * The least step (sRGB levels, colour distance) between the surface an answer shows under a missed letter and the one
+ * it shows under the found lettering, for the caption's own translucency to be read there. On the same surface the
+ * strokes and their join already judged the pixel.
+ */
+const LIFTED_LETTERING_MIN_SURFACE_STEP = 48;
+/** The share of the surface a translucent caption lets through (`1 - opacity`) must lie inside this range. */
+const LIFTED_LETTERING_MIN_SHOW_THROUGH = 0.1;
+const LIFTED_LETTERING_MAX_SHOW_THROUGH = 0.9;
+/** The least colour cast (sRGB levels) the found letters carry over their own surface; a neutral caption is not read. */
+const LIFTED_LETTERING_MIN_CAST = 24;
+/** The least colour fit tolerance (sRGB levels); otherwise the found letters' own 90th-percentile spread. */
+const LIFTED_LETTERING_MIN_TOLERANCE = 16;
+/** The fewest found letter pixels the caption's look is read from, and the fewest pixels a lifted piece needs. */
+const LIFTED_LETTERING_MIN_PIXELS = 24;
+
+/**
+ * The lettering a box answer lifted where the strokes missed it (crop grid, 255 or 0): a translucent caption over a much
+ * darker or lighter part of the product (an open door, a dark slot) shows a different colour there, so neither the
+ * grounding nor the strokes take it, and a letter that lies wholly over it is not joined to the found ones (live
+ * 2026-12-19: one letter over an open door's dark interior, erased by a clean answer and read as product detail lost).
+ * The caption's look is read from `letters` (the found stroke core): the photo `P0` and the answer's surface `A0` there.
+ * A pixel is lifted lettering when the answer changed it on the caption's rows (`letters` rows, inside `within`), its
+ * surface differs from `A0` by `LIFTED_LETTERING_MIN_SURFACE_STEP`, and the photo is the same caption over the answer's
+ * surface: `P - P0 = k (A - A0)` on all three channels with one show-through `k` in range, within the found letters'
+ * own colour spread. Only a coloured caption is read (`LIFTED_LETTERING_MIN_CAST`): its cast over the new surface is what
+ * a product mark or edge the answer erased does not carry. Pieces under `LIFTED_LETTERING_MIN_PIXELS` are dropped.
+ */
+export function answerLiftedLettering(
+  photo: Readonly<{ width: number; height: number; data: Uint8Array }>, answer: Readonly<{ data: Uint8Array }>,
+  letters: Uint8Array, within: Uint8Array,
+): Uint8Array {
+  const { width, height, data } = photo;
+  const lifted = new Uint8Array(width * height);
+  const moved = (at: number) => Math.max(...[0, 1, 2].map(c => Math.abs(answer.data[at * 4 + c]! - data[at * 4 + c]!))) > BOX_ANSWER_CHANGE_LEVELS;
+  const found: number[] = [];
+  const letterRow = new Uint8Array(height);
+  letters.forEach((value, at) => {
+    if (!value) return;
+    letterRow[Math.floor(at / width)] = 1;
+    if (moved(at)) found.push(at);
+  });
+  if (found.length < LIFTED_LETTERING_MIN_PIXELS) return lifted;
+  const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
+  const look = [0, 1, 2].map(c => median(found.map(at => data[at * 4 + c]!)));
+  const under = [0, 1, 2].map(c => median(found.map(at => answer.data[at * 4 + c]!)));
+  const cast = (rgb: readonly number[]) => { const grey = (rgb[0]! + rgb[1]! + rgb[2]!) / 3; return rgb.map(value => value - grey); };
+  const lookCast = cast(look), underCast = cast(under);
+  if (Math.hypot(...[0, 1, 2].map(c => lookCast[c]! - underCast[c]!)) < LIFTED_LETTERING_MIN_CAST) return lifted;
+  const spread = found.map(at => Math.hypot(...[0, 1, 2].map(c => data[at * 4 + c]! - look[c]!))).sort((a, b) => a - b);
+  const tolerance = Math.max(LIFTED_LETTERING_MIN_TOLERANCE, spread[Math.floor(0.9 * (spread.length - 1))]!);
+  const candidate = new Uint8Array(width * height);
+  for (let at = 0; at < candidate.length; at++) {
+    if (letters[at] || !within[at] || !letterRow[Math.floor(at / width)] || !moved(at)) continue;
+    const surface = [0, 1, 2].map(c => answer.data[at * 4 + c]! - under[c]!);
+    const step = Math.hypot(...surface);
+    if (step < LIFTED_LETTERING_MIN_SURFACE_STEP) continue;
+    const shift = [0, 1, 2].map(c => data[at * 4 + c]! - look[c]!);
+    const k = (shift[0]! * surface[0]! + shift[1]! * surface[1]! + shift[2]! * surface[2]!) / (step * step);
+    if (k < LIFTED_LETTERING_MIN_SHOW_THROUGH || k > LIFTED_LETTERING_MAX_SHOW_THROUGH) continue;
+    if (Math.hypot(...[0, 1, 2].map(c => shift[c]! - k * surface[c]!)) <= tolerance) candidate[at] = 1;
+  }
+  const { labels, components } = labelComponents(candidate, width, height, 8);
+  const kept = new Set(components.filter(piece => piece.pixels >= LIFTED_LETTERING_MIN_PIXELS).map(piece => piece.id));
+  labels.forEach((label, at) => { if (kept.has(label)) lifted[at] = 255; });
+  return lifted;
+}
+
+/** How far (px) lifted lettering is grown before it is written: the found letters' 2 px margin and the feather. */
+const LIFTED_LETTERING_GROW_PX = 2 + BOX_ANSWER_FEATHER_PX;
+
+/**
+ * Where a lettering box answer may be written (crop grid): the zone's `letterArea` and the lettering the answer lifted
+ * where the strokes missed it (`answerLiftedLettering` from `letterCore`, inside `within`), grown as the found letters
+ * are. Without `letterArea` it is null (the whole changed area is written, as before).
+ */
+export function boxAnswerLetterArea(
+  zone: Pick<PaidRemovalZone, 'letterArea' | 'letterCore'>, photo: Readonly<{ width: number; height: number; data: Uint8Array }>,
+  answer: Readonly<{ data: Uint8Array }>, within: Uint8Array,
+): Uint8Array | null {
+  const { letterArea, letterCore } = zone;
+  const size = photo.width * photo.height;
+  if (letterArea?.length !== size) return null;
+  if (letterCore?.length !== size) return letterArea;
+  const lifted = dilateSquare(answerLiftedLettering(photo, answer, letterCore, within), photo.width, photo.height, LIFTED_LETTERING_GROW_PX);
+  return letterArea.map((value, at) => value || lifted[at] && within[at] ? 255 : 0);
+}
+
 /** The side (px) of the tiles along a lettering box answer's write edge its tone step is read in. */
 const BOX_ANSWER_RIM_TILE = 24;
 /** The fewest rim pixels a tile needs for its tone step to be read. */
 const BOX_ANSWER_RIM_MIN_PIXELS = 24;
+/**
+ * A rim pixel whose photo or answer differs from a neighbour by this many sRGB levels (largest channel) lies on an edge
+ * and is not read: the step is the surface's.
+ */
+const BOX_ANSWER_RIM_EDGE_LEVELS = 24;
 
 /**
  * The largest tone step (sRGB levels, largest channel) a lettering box answer leaves where its write area (`area`, crop
  * grid) ends: per tile of the rim just outside the area (2 px wide), the median of the answer less the photo there, per
  * channel. Inside the area the answer is written and outside it the photo stays, so a surface the answer shifted in tone
- * or tinted beyond the area meets the photo in a letter-shaped step that size; a product edge the answer redrew a pixel
- * off changes too few rim pixels to move the median.
+ * or tinted beyond the area meets the photo in a letter-shaped step that size. Only flat rim pixels are read (no edge of
+ * `BOX_ANSWER_RIM_EDGE_LEVELS` to a neighbour in the photo or the answer): a product edge the answer redrew a pixel off
+ * runs along the rim where the area ends at it, and there it took most of a tile's rim (live 2026-12-19: a door's top
+ * edge under a line of letters read 45 levels in a clean answer).
  */
 export function boxAnswerRimStep(
   photo: Readonly<{ width: number; height: number; data: Uint8Array }>, answer: Readonly<{ data: Uint8Array }>, area: Uint8Array,
@@ -366,9 +466,20 @@ export function boxAnswerRimStep(
   const near = dilateSquare(area.map(value => value ? 1 : 0), width, height, 2);
   const columns = Math.ceil(width / BOX_ANSWER_RIM_TILE);
   const tiles = new Map<number, number[][]>();
+  const onEdge = (image: Uint8Array, x: number, y: number) => {
+    const at = (y * width + x) * 4;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      const to = (ny * width + nx) * 4;
+      for (let c = 0; c < 3; c++) if (Math.abs(image[to + c]! - image[at + c]!) >= BOX_ANSWER_RIM_EDGE_LEVELS) return true;
+    }
+    return false;
+  };
   for (let at = 0; at < area.length; at++) {
     if (area[at] || !near[at]) continue;
     const x = at % width, y = (at - x) / width;
+    if (onEdge(data, x, y) || onEdge(answer.data, x, y)) continue;
     const tile = Math.floor(y / BOX_ANSWER_RIM_TILE) * columns + Math.floor(x / BOX_ANSWER_RIM_TILE);
     const gaps = tiles.get(tile) ?? [[], [], []];
     for (let c = 0; c < 3; c++) gaps[c]!.push(answer.data[at * 4 + c]! - data[at * 4 + c]!);

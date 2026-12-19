@@ -17,6 +17,7 @@ import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneMode
 import { PAID_REMOVAL_FALLBACK_TARGET, paidRemovalBrief, paidRemovalBriefFields, plainPartLabel } from '@/lib/automation/generalImage/paidRemovalBrief';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import {
+  answerLiftedLettering,
   boxAnswerArea,
   boxAnswerChangedArea,
   boxAnswerRimStepOf,
@@ -1473,6 +1474,16 @@ export const PRODUCT_COVER_EDIT_COPY = Object.freeze({
   coversProduct: (solidShare: number) => `The paid image changed ${Math.round(solidShare * 100)}% of the product as one solid area, `
     + `more than the ${Math.round(LOCAL_REMOVAL_MAX_SOLID_PRODUCT_SHARE * 100)}% allowed, so it was not used.`,
 });
+
+/** `raster`'s pixels inside `roi` as a raster of their own. */
+function cropRaster(raster: Raster, roi: PixelRect): Raster {
+  const data = new Uint8Array(roi.width * roi.height * 4);
+  for (let y = 0; y < roi.height; y++) {
+    const from = ((y + roi.y) * raster.width + roi.x) * 4;
+    data.set(raster.data.subarray(from, from + roi.width * 4), y * roi.width * 4);
+  }
+  return { width: roi.width, height: roi.height, data };
+}
 
 /**
  * The overlay strokes that are the layer's own lettering, on the `roi` grid: the stroke core (`extractOverlayStrokes`
@@ -4553,6 +4564,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       // takes them back to the product's own (live 2026-12-19: a base edge read 52 levels under the shadow and 21 in a
       // clean answer). Dark product detail under it is not shadow and stays checked.
       letteringShadowOf(strokes, own.core, roi).forEach((value, index) => { if (value) near[index] = 255; });
+      // Letters the strokes missed that the answer lifted (`answerLiftedLettering`, as the write reads them): a translucent
+      // caption over a dark opening is lettering, not the product's detail (live 2026-12-19: one letter over an open
+      // door's dark interior read 75% of its tile's edges lost). An edge the answer erased that is not that caption over
+      // the surface the answer shows stays checked.
+      const lifted = answerLiftedLettering(cropRaster(workingSource, roi), cropRaster(paid, roi), own.core, matte.alpha);
+      dilateSquare(lifted, roi.width, roi.height, 2).forEach((value, index) => { if (value) near[index] = 255; });
     } else near = dilateSquare(evidence.core, roi.width, roi.height, 2);
     const edgeAt = (raster: Raster, x: number, y: number) => {
       if (x < 0 || y < 0 || x + 1 >= width || y + 1 >= height) return 0;
@@ -4755,9 +4772,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const letters = Uint8Array.from(lettering);
     // `inked`: the letters themselves, for the write area: the lettering's own strokes when they are found (a grounding
     // can be a box around the caption), else the grounded lettering.
-    let inked: Uint8Array = lettering, shadow: Uint8Array | null = null;
+    let inked: Uint8Array = lettering, shadow: Uint8Array | null = null, letterCore: Uint8Array | undefined;
     if (strokes.status === 'found') {
       const own = letteringStrokes(strokes, workingSource, roi, lettering);
+      letterCore = own.core;
       inked = dilateSquare(own.core.map((value, index) => value || own.mask[index]!), roi.width, roi.height, 2);
       inked.forEach((value, index) => { if (value) letters[index] = 255; });
       shadow = letteringShadowOf(strokes, own.core, roi);
@@ -4800,7 +4818,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     // `box`: the runner writes the answer over the zone without the lettering's own fence, and sends the mask its
     // request scope gives (the lettering), as for every paid zone.
     registerPaidRemovalZone(source, Object.freeze({ roi, frameSize: atlas.workingSize, core: limitWriteAlpha(letters, admitted), zone: written,
-      protect, bounds: roi, haloPx: 0, box: true, letterArea }));
+      protect, bounds: roi, haloPx: 0, box: true, letterArea, ...(letterCore ? { letterCore } : {}) }));
     productCoverSourceLayer.set(source, layerId);
     admittedPaidSource = source;
     // Booked before the call as main books it; `restorePaidIncumbent` releases both when the request never goes out.

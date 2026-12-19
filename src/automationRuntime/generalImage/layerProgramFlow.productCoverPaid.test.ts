@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Layer, LayerProgram, PixelRect, Raster, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
-import { COLOURS, H, W, dilate, inkColourGone, makeScene, productRetained, surroundFill, type Scene } from '@/lib/automation/generalImage/overlayCaption.fixture';
+import { COLOURS, H, PRODUCT, W, dilate, inkColourGone, makeScene, productRetained, surroundFill, type Scene } from '@/lib/automation/generalImage/overlayCaption.fixture';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { generativeSourcePlugin } from '@/lib/automation/generalImage/sources/generativeSource';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -217,6 +217,56 @@ async function runLiveShaped(provider?: Provider) {
     const scene: Scene = { ...base, marked };
     // The local fill leaves the lettering at half its contrast, as LaMa left it live.
     return { scene, run: await runTextRemoval(scene, { liveShaped: true, localFill: 'ghost', extraParts: { 'corner-logo': logo }, ...(provider ? { provider } : {}) }) };
+}
+
+/** A light shelf inside the open door of `doorScene`, on the caption's first line: its rows. */
+const SHELF_Y = 175, SHELF_ROWS = 6;
+const onShelf = (y: number) => y >= SHELF_Y && y < SHELF_Y + SHELF_ROWS;
+
+/**
+ * The open door of `doorScene` on row `y`: its dark interior's columns [left, right), slanted with the caption's italic so
+ * its edges run in the gaps beside the caption's third letter of each line (cell 12: glyphs every 72 px from x 62, lines
+ * every 108 px from y 114, sheared by a fifth of their 84 px height).
+ */
+function doorColumns(y: number): readonly [number, number] {
+  const row = Math.min(84, Math.max(0, (y - 114) % 108));
+  const shear = Math.round((84 - row) * 0.2);
+  return [200 + shear, 272 + shear];
+}
+
+/**
+ * Live-shaped (shop photo, 2026-12-19): the band caption printed at half opacity over a product with an open door whose
+ * dark interior one whole letter of each line lies over. There the caption is a dark red the overlay strokes do not take,
+ * so the grounding misses those letters, and they touch no letter it found.
+ */
+function doorScene(): Scene {
+  const base = bandScene(makeScene(COLOURS.red!, 12, 212, false), BAND);
+  const clean = base.clean.slice(), marked = base.clean.slice();
+  for (let y = PRODUCT.y0; y < PRODUCT.y1; y++) {
+    const [left, right] = doorColumns(y);
+    for (let x = left; x < right; x++) {
+      const v = onShelf(y) ? 196 : 40 + (x * 7 + y * 3) % 5;
+      clean.set([v, v, v + 1, 255], (y * W + x) * 4);
+    }
+  }
+  const red = COLOURS.red!;
+  for (let i = 0; i < W * H; i++) {
+    const p = i * 4;
+    if (base.ink[i]) { for (let c = 0; c < 3; c++) marked[p + c] = Math.round(0.5 * red[c]! + 0.5 * clean[p + c]!); continue; }
+    const k = 1 - 0.35 * base.shade[i]!;
+    for (let c = 0; c < 3; c++) marked[p + c] = Math.round(clean[p + c]! * k);
+  }
+  return { ...base, clean, marked };
+}
+
+/** Ink pixels over the open door's interior. */
+function inkOverDoor(scene: Scene): number {
+  let count = 0;
+  for (let y = 0; y < H; y++) {
+    const [left, right] = doorColumns(y);
+    for (let x = left; x < right; x++) if (scene.ink[y * W + x] && scene.product[y * W + x]) count++;
+  }
+  return count;
 }
 
 describe('large lettering over a product takes the paid regional edit when the local fill is refused', () => {
@@ -485,6 +535,78 @@ describe('large lettering over a product takes the paid regional edit when the l
     });
     expect(letters).toBeGreaterThan(1000);
     expect(paidPixels).toBeLessThan(0.02 * letters);
+  });
+
+  it('a clean answer that also lifts a translucent letter the grounding missed over a dark opening is kept (live 2026-12-19)', async () => {
+    const scene = doorScene();
+    const run = await runTextRemoval(scene, { liveShaped: true, localFill: 'ghost', extraParts: { 'corner-logo': { x: W - 40, y: H - 30, width: 32, height: 22 } } });
+    expect(run.paid).toHaveLength(1);
+    expect(run.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', layerId: 'remove-text', stage: 'comparison', admitted: true }));
+    expect(run.outcome.status).toBe('completed');
+    const after = delivered(run)!;
+    // Every letter is gone, those over the open door too, and the door's interior and shelf edge are the photo's.
+    expect(inkOverDoor(scene)).toBeGreaterThan(500);
+    let left = 0, total = 0;
+    scene.ink.forEach((value, i) => {
+      if (!value) return;
+      total++;
+      if (Math.max(...[0, 1, 2].map(c => Math.abs(after[i * 4 + c]! - scene.clean[i * 4 + c]!))) > 24) left++;
+    });
+    expect(left).toBeLessThan(0.02 * total);
+    expect(productRetained(scene, after)).toBeGreaterThan(0.98);
+  });
+
+  it('an answer that fills the open door with the product\'s surface is not used: the letters over it are not lifted by it', async () => {
+    const scene = doorScene();
+    const filled: Provider = (s, roi, inZone, crop) => {
+      const out = cleanProvider(s, roi, inZone, crop);
+      for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
+        const gx = x + roi.x, gy = y + roi.y, [left, right] = doorColumns(gy);
+        if (inZone(gx, gy) && gx >= left && gx < right && s.product[gy * W + gx]) out.set([212, 212, 214, 255], (y * crop.width + x) * 4);
+      }
+      return out;
+    };
+    const run = await runTextRemoval(scene, { liveShaped: true, localFill: 'ghost', provider: filled, extraParts: { 'corner-logo': { x: W - 40, y: H - 30, width: 32, height: 22 } } });
+    expect(run.paid).toHaveLength(1);
+    expect(run.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', layerId: 'remove-text', stage: 'comparison', admitted: false }));
+    // No pixel of the rejected answer reaches the photo: the door's interior is still dark where it is delivered.
+    const after = delivered(run);
+    let lit = 0;
+    if (after) for (let y = BAND.y; y < BAND.y + BAND.height; y++) {
+      const [left, right] = doorColumns(y);
+      for (let x = left; x < right; x++) if (after[(y * W + x) * 4]! >= 200 && after[(y * W + x) * 4 + 1]! >= 200 && !onShelf(y)) lit++;
+    }
+    expect(lit).toBe(0);
+  });
+
+  it('an answer that erases the open door\'s shelf does not deliver that erasure away from the letters', async () => {
+    const scene = doorScene();
+    const noShelf: Provider = (s, roi, inZone, crop) => {
+      const out = cleanProvider(s, roi, inZone, crop);
+      for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
+        const gx = x + roi.x, gy = y + roi.y, [left, right] = doorColumns(gy);
+        if (inZone(gx, gy) && onShelf(gy) && gx >= left && gx < right) out.set([42, 42, 43, 255], (y * crop.width + x) * 4);
+      }
+      return out;
+    };
+    const run = await runTextRemoval(scene, { liveShaped: true, localFill: 'ghost', provider: noShelf, extraParts: { 'corner-logo': { x: W - 40, y: H - 30, width: 32, height: 22 } } });
+    expect(run.paid).toHaveLength(1);
+    // The shelf is not the caption over the dark interior (its cast is not the caption's), so the answer is not written
+    // over it as lifted lettering: away from the letters and their shadow the shelf stays the photo's, but for the few
+    // pixels the found letters' own write area (their strokes' soft edges and the feather) reaches.
+    const after = delivered(run)!;
+    const nearInk = dilate(scene.ink.map((value, i) => value || scene.shade[i]! > 0.01 ? 255 : 0), 6);
+    let away = 0, erased = 0;
+    for (let y = SHELF_Y; y < SHELF_Y + SHELF_ROWS; y++) {
+      const [left, right] = doorColumns(y);
+      for (let x = left; x < right; x++) {
+        if (nearInk[y * W + x]) continue;
+        away++;
+        if (after[(y * W + x) * 4]! < 120) erased++;
+      }
+    }
+    expect(away).toBeGreaterThan(100);
+    expect(erased).toBeLessThan(0.25 * away);
   });
 
   it('a second paid try asks for a wider box than the first, as main widens its second halo', async () => {
