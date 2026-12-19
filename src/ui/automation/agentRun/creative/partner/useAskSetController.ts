@@ -1,5 +1,5 @@
 import { readAskScopeFacts } from './scope/askScopeFacts';
-import { askActiveScope } from './scope/askSetScope';
+import { askActiveScope, type AskSetCloseReason } from './scope/askSetScope';
 import { useAskSetScopeWatcher } from './useAskSetScope';
 import { useRealUnmount } from '@/ui/hooks/useRealUnmount';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -23,7 +23,7 @@ import {
 } from './askSetToProjectLook';
 import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 import type { AskSetResolvedScope, AskSetSessionView, AskSetReplanTileData } from './askSetTypes';
-import { sameWords, abortEngineRuns, compileTileOperations } from './askSetTilePure';
+import { sameWords, abortEngineRuns, compileTileOperations, engineTaskWorking } from './askSetTilePure';
 import { useAskSetSession } from './useAskSetSession';
 import { useAskSetFollowUps } from './useAskSetFollowUps';
 import { useAskSetInspection } from './useAskSetInspection';
@@ -324,7 +324,17 @@ export function useAskSetController(options: {
     return true;
   }, [captureReply, setBusy]);
 
-  const retire = useCallback(() => {
+  const retire = useCallback((reason?: AskSetCloseReason) => {
+    const hadActiveWork = preparingRef.current
+      || keepAbortRef.current !== null
+      || engineRunActiveRef.current
+      || engineRepliesRunningRef.current > 0
+      || followUpTurnRef.current !== null
+      || prepRetryAbortsRef.current.size > 0
+      || [...engineControllersRef.current].some(engineTaskWorking)
+      || tilesRef.current.some(tile => tile.busyAction !== null);
+    const hadUnkeptEngineResults = tilesRef.current.some(tile => tile.engineDraft && tile.status === 'ready');
+    const keptCount = tilesRef.current.filter(tile => tile.status === 'kept').length;
     beginSetLifecycleEvent('retire');
     engineValidityEpochRef.current += 1;
     enginePollFenceRef.current += 1;
@@ -370,7 +380,10 @@ export function useAskSetController(options: {
     setFirstPreviewMs(null);
     setAllPreviewsMs(null);
     setInspection(null);
-  }, [abortPrepRetries, beginSetLifecycleEvent, bindingRef, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls, chosenScopeRef, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineSpendSourceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setScope, setStorageNotice]);
+    if (reason && (hadActiveWork || hadUnkeptEngineResults)) {
+      actionsRef.current?.showToast?.(COPY.retiredByMove(reason, keptCount), 'info');
+    }
+  }, [abortPrepRetries, actionsRef, beginSetLifecycleEvent, bindingRef, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls, chosenScopeRef, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineRepliesRunningRef, engineRunActiveRef, engineSpendSourceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, followUpTurnRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, prepRetryAbortsRef, preparingRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setScope, setStorageNotice, tilesRef]);
 
   useEffect(() => () => {
     engineValidityEpochRef.current += 1;

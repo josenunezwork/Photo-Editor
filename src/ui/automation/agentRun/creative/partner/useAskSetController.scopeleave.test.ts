@@ -9,7 +9,9 @@ import { createBlankDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { useAskSetController } from './useAskSetController';
 
 const thumbnails = vi.hoisted(() => ({
@@ -280,5 +282,66 @@ describe('useAskSetController scope transitions (set-leak)', () => {
     expect(result.current.view.open).toBe(true);
     expect(result.current.view.projectId).toBe(projectB.id);
     expect(result.current.view.tiles).toHaveLength(3);
+  });
+
+  it('explains why an active preparation stopped when switching to another project page or standalone photo, and stays quiet when idle', async () => {
+    const showToast = vi.fn();
+    const actions = { showToast } as unknown as CanvasActions;
+    useAgentWorkspaceStore.getState().openHubProjectAsk(projectA.id);
+    const { result } = renderHook(() => useAskSetController({ actions }));
+
+    // Quiet idle review: closing on project switch emits no toast.
+    await act(() => result.current.startSetDraft(compileSet('make all photos warmer', 6)));
+    expect(result.current.view.open).toBe(true);
+    expect(result.current.view.preparing).toBe(false);
+    act(() => {
+      useLibraryStore.setState({ hubProjectId: projectB.id });
+      useAgentWorkspaceStore.getState().openHubProjectAsk(projectB.id);
+    });
+    expect(result.current.view.open).toBe(false);
+    expect(showToast).not.toHaveBeenCalled();
+
+    // Active preparation interrupted by switching to another project page: emits matching info toast.
+    let releaseOtherProject!: () => void;
+    thumbnails.hold = new Promise<void>(resolve => { releaseOtherProject = resolve; });
+    let pendingOtherProject!: Promise<void>;
+    act(() => {
+      pendingOtherProject = result.current.startSetDraft(compileSet('make all photos warmer', 3));
+    });
+    await waitFor(() => expect(thumbnails.waiting).toBe(1));
+    act(() => {
+      useLibraryStore.setState({ hubProjectId: projectA.id });
+      useAgentWorkspaceStore.getState().openHubProjectAsk(projectA.id);
+    });
+    expect(showToast).toHaveBeenCalledWith(COPY.retiredByMove('other-project-page', 0), 'info');
+    thumbnails.hold = null;
+    releaseOtherProject();
+    await act(() => pendingOtherProject);
+
+    // Active preparation interrupted by opening a standalone photo outside the project.
+    showToast.mockClear();
+    let releaseLoosePhoto!: () => void;
+    thumbnails.hold = new Promise<void>(resolve => { releaseLoosePhoto = resolve; });
+    let pendingLoosePhoto!: Promise<void>;
+    act(() => {
+      pendingLoosePhoto = result.current.startSetDraft(compileSet('make all photos warmer', 6));
+    });
+    await waitFor(() => expect(thumbnails.waiting).toBe(2));
+    const standalone = createBlankDocument(20, 20, 'Standalone');
+    act(() => {
+      useAgentWorkspaceStore.getState().retireHubProjectAsk();
+      useEditorStore.setState({ hubOpen: false, document: standalone });
+    });
+    expect(showToast).toHaveBeenCalledWith(COPY.retiredByMove('photo-of-no-project', 0), 'info');
+    thumbnails.hold = null;
+    releaseLoosePhoto();
+    await act(() => pendingLoosePhoto);
+
+    // Verify all closed-reason sentences including kept-photos suffix.
+    expect(COPY.retiredByMove('project-gone', 0)).toBe('Stopped the set run because the project was removed.');
+    expect(COPY.retiredByMove('seated-on-project', 0)).toBe('Stopped the open-tabs set because you switched to a project.');
+    expect(COPY.retiredByMove('other-project-page', 2)).toBe(
+      'Stopped the set run because you opened another project. Already-kept photos stay saved.',
+    );
   });
 });

@@ -1,4 +1,5 @@
 import type { AskSetReviewCounts } from './askSetProgress';
+import type { AskSetCloseReason } from './scope/askSetScope';
 import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { ASK_SET_COPY, ASK_SET_REVIEW_THREAD_COPY } from './askSetCopy';
@@ -228,6 +229,25 @@ export const ASK_SET_REVIEW_COPY = {
     `Name which tile number to undo (#1–#${total}), for example “undo #3”.`,
   replyOutOfRange: (requested: number, total: number) =>
     `Tile #${requested} is outside this review (#1–#${total}).`,
+  retiredByMove: (reason: AskSetCloseReason, keptCount: number) => {
+    let base: string;
+    switch (reason) {
+      case 'other-project-page':
+        base = 'Stopped the set run because you opened another project.';
+        break;
+      case 'photo-of-other-project':
+      case 'photo-of-no-project':
+        base = 'Stopped the set run because you opened a photo outside this project.';
+        break;
+      case 'project-gone':
+        base = 'Stopped the set run because the project was removed.';
+        break;
+      case 'seated-on-project':
+        base = 'Stopped the open-tabs set because you switched to a project.';
+        break;
+    }
+    return keptCount > 0 ? `${base} Already-kept photos stay saved.` : base;
+  },
 };
 
 /**
