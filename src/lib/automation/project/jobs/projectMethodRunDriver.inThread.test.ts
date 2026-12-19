@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { runProjectMethodJob, type ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { projectMethodWorkerRetryNote } from './projectMethodBatchPool';
+import { encodeStoredCandidate } from './projectMethodCandidateCodec';
 import { projectMethodInFlight, subscribeProjectMethodInFlight } from './projectMethodTypes';
 import { realWorkerJobSetup, type ProjectMethodSnapshotPixels } from './projectMethodBatchWorker.testFixture';
 
@@ -18,6 +19,12 @@ vi.mock('@/lib/automation/generalImage/methodLocalRunner', async importOriginal 
     return shared.markError.has(identity)
       ? { status: 'needs-check' as const, receipt: { ...result.receipt, failures: ['stale-mark-evidence'] } } : result;
   }) };
+});
+
+// The real codec, recording how each candidate is compressed.
+vi.mock('./projectMethodCandidateCodec', async importOriginal => {
+  const actual = await importOriginal<typeof import('./projectMethodCandidateCodec')>();
+  return { ...actual, encodeStoredCandidate: vi.fn(actual.encodeStoredCandidate) };
 });
 
 afterEach(() => { vi.restoreAllMocks(); shared.throws.clear(); shared.markError.clear(); shared.runs.clear(); });
@@ -57,6 +64,8 @@ it('stores every photo through the run committer, one at a time, and reports pro
   unsubscribe();
   expect(claims).not.toHaveBeenCalled();
   expect(stages.mock.calls.map(call => call[2].ordinal)).toEqual([0, 1, 2, 3, 4]);
+  // Each photo is compressed on this thread with waits between slices, never in one long task.
+  expect(vi.mocked(encodeStoredCandidate).mock.calls.map(call => call[1])).toEqual(Array(5).fill({ yieldBetweenSlices: true }));
   expect(storedAtRead).toEqual([0, 1, 2, 3, 4]);
   expect(inFlight.every(ordinals => ordinals.length <= 1)).toBe(true);
   expect(inFlight.flat()).toEqual(expect.arrayContaining([0, 1, 2, 3, 4]));

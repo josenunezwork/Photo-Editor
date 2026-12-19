@@ -41,6 +41,11 @@ export interface ProjectMethodPhotoServices {
   readonly subjectEvidence?: ((photo: LocalMethodSource, readClassical: PreparedClassicalReader | undefined)
     => Promise<LocalMethodSource['evidence']>) | null;
   readonly getObjectModel: ObjectModelOpener;
+  /**
+   * Wait for a timer between compression slices, for a host that runs this on the page's own thread; a worker leaves it
+   * unset (no waits). It changes only when the work runs, never the bytes.
+   */
+  readonly yieldBetweenSlices?: boolean;
   /** Called once the photo no longer needs the shared services (SAM, model, capabilities), before packing. */
   readonly portsDone: () => void;
   readonly assertActive: () => void;
@@ -123,8 +128,9 @@ export async function prepareProjectMethodPhoto(task: ProjectMethodPhotoTask, se
     }))) {
       return { kind: 'skip', reason: COPY.storageRefused };
     }
-    // Compress here, off the main thread; a compression failure refuses the photo like any other packing failure.
-    const stored = await measureProjectMethodTiming('prepare.encode-candidate', () => encodeStoredCandidate(record, { yieldBetweenSlices: false }));
+    // Compress here; a compression failure refuses the photo like any other packing failure.
+    const stored = await measureProjectMethodTiming('prepare.encode-candidate',
+      () => encodeStoredCandidate(record, { yieldBetweenSlices: services.yieldBetweenSlices ?? false }));
     return { kind: 'candidate', record, stored, ...(context ? { context } : {}) };
   } catch {
     return { kind: 'skip', reason: COPY.storageRefused };

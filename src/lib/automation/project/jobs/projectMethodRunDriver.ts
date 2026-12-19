@@ -112,6 +112,8 @@ export function createInThreadProjectMethodDriver(services: ProjectMethodInThrea
             return options ? subjectEvidence(photo, signal, options) : subjectEvidence(photo, signal);
           } : null,
           getObjectModel: async () => { throw new Error('Local object segmentation is unavailable.'); },
+          // This is the page's own thread: compression yields between slices, as staging's own compression does.
+          yieldBetweenSlices: true,
           portsDone: () => undefined,
           assertActive,
         });
