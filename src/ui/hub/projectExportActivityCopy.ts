@@ -34,7 +34,7 @@ export const PROJECT_EXPORT_ACTIVITY_COPY = {
   },
   unavailableProject: 'Project no longer available',
   archived: 'Archived',
-  showAll: (count: number) => `Show all ${count.toString()} exports`,
+  showAll: (count: number) => `Show all ${countNoun(count, 'export')}`,
   showFewer: 'Show fewer exports',
   openLabel: (projectName: string, summary: string) => `Open ${projectName} · ${summary}`,
   /** The one-line result. Only a complete attempt reads as plain delivery; every other state names itself and keeps its counts. */

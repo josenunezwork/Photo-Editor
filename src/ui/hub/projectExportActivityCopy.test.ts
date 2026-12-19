@@ -104,6 +104,7 @@ describe('PROJECT_EXPORT_ACTIVITY_COPY', () => {
   });
 
   it('formats the export list expansion toggle copy', () => {
+    expect(COPY.showAll(1)).toBe('Show all 1 export');
     expect(COPY.showAll(12)).toBe('Show all 12 exports');
     expect(COPY.showFewer).toBe('Show fewer exports');
   });
