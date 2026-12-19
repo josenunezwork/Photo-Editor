@@ -33,7 +33,7 @@ export function RememberedList({ rows, onShow, onForget }: RememberedListProps) 
     <ul role="list">
       {ordered.map((row, index) => {
         const sentence = `${heading}-${index.toString()}`;
-        return <li className="flex min-h-7 items-center gap-1" data-remembered-row={row.fixId} key={row.fixId}>
+        return <li className="flex min-h-7 items-center gap-2" data-remembered-row={row.fixId} key={row.fixId}>
           <span className="min-w-0 flex-1 truncate tabular-nums" id={sentence}>{COPY.listRow(row.choice, row.usedOn)}</span>
           {/* Every row has a Forget and most a Show: the sentence beside each says which choice it acts on. */}
           {row.usedOn > 0 ? <button aria-describedby={sentence} className={GHOST} data-remembered-control="show"

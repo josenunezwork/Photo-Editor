@@ -31,12 +31,12 @@ const CHECKERBOARD_STYLE: CSSProperties = {
 
 const SEGMENT_TRACK_CLASS = 'inline-flex flex-wrap items-center gap-0.5 rounded bg-control-fill-hover p-0.5';
 const SEGMENT_BTN_BASE =
-  'focus-ring inline-flex min-h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-[12px] transition-[color,background-color,box-shadow] duration-150 ease-pro [@media(pointer:coarse)]:min-h-11';
+  'focus-ring inline-flex min-h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-[12px] font-medium transition-[color,background-color,box-shadow] duration-150 ease-pro motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11';
 const SEGMENT_BTN_ACTIVE =
   'bg-elevated font-medium text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]';
 const SEGMENT_BTN_IDLE = 'text-secondary hover:text-primary';
 const SECONDARY_ACTION_CLASS =
-  `btn btn-quiet focus-ring mo-press inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
+  `btn btn-quiet focus-ring mo-press inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`;
 
 function VersionLayer({
   label,
@@ -127,23 +127,23 @@ function PaneHeader({
 }) {
   const metadata = 'metadata' in preview ? preview.metadata : undefined;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 pb-2 text-[11px]">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 pb-2 text-[12px]">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span aria-hidden="true" className={'h-2 w-2 shrink-0 rounded-full ' + (accent ? 'bg-accent' : 'bg-muted')} />
-        <h3 className="text-[12px] font-semibold text-primary">{label}</h3>
+        <h3 className="text-[13px] font-medium text-primary">{label}</h3>
         <span className="truncate text-secondary">{source.title}</span>
-        <span className="numeric rounded-full bg-elevated px-2 py-0.5 text-[10px] font-medium text-secondary">
+        <span className="numeric inline-flex h-6 items-center rounded-full bg-elevated px-2.5 text-[12px] font-medium text-secondary">
           {metadata ? COPY.metadata(metadata) : isOriginalVersionSource(source) ? COPY.original : COPY.fidelity(source.fidelity)}
         </span>
       </div>
       <div className="flex items-center gap-2 text-muted">
         {time ? <span className="tabular-nums">{time}</span> : null}
         {!isOriginalVersionSource(source) ? <details className="group/snap relative">
-          <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [&::-webkit-details-marker]:hidden">
+          <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-0.5 rounded px-1.5 py-0.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [&::-webkit-details-marker]:hidden">
             <ChevronRight aria-hidden="true" className="h-3 w-3 transition-transform duration-[var(--motion-fast)] ease-pro group-open/snap:rotate-90" />
             {COPY.details}
           </summary>
-          <p className="mt-1 break-all rounded bg-elevated px-2 py-1.5 text-[11px] text-secondary shadow-[inset_0_0_0_1px_var(--hairline)]">
+          <p className="mt-1 break-all rounded bg-elevated px-2 py-1.5 text-[12px] text-secondary">
             {COPY.snapshot(source.tileDocumentId)}
           </p>
         </details> : null}
@@ -182,7 +182,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
   const footerActions = (
     <>
       {originalSelected ? (
-        <p className="text-[11px] leading-4 text-muted">
+        <p className="text-[12px] leading-4 text-muted">
           {COPY.originalNotice}
         </p>
       ) : (
@@ -217,7 +217,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
       data-version-review-detail-state={viewport.detailState}
       data-version-review-surface="true"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-floating bg-control-fill px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-floating bg-control-fill p-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <span className={DIALOG_SECTION_LABEL_CLASS + ' shrink-0'}>
             {COPY.choose}
@@ -274,7 +274,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
             <Minus aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
           <span
-            className="numeric min-w-[4.5rem] px-1 text-center text-[11px] font-medium tabular-nums text-primary"
+            className="numeric min-w-[4.5rem] px-1 text-center text-[12px] font-medium tabular-nums text-primary"
             data-version-review-zoom-readout="true"
           >
             {COPY.zoomPercent(viewport.effectiveScale, viewport.zoomMode === 'fit')}
@@ -349,7 +349,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2"
           data-version-review-grid="side-by-side"
         >
-          <section className="flex min-w-0 flex-col rounded-floating bg-control-fill p-2.5">
+          <section className="flex min-w-0 flex-col rounded-floating bg-control-fill p-3">
             <PaneHeader
               accent
               label={COPY.head}
@@ -383,7 +383,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
             </div>
           </section>
 
-          <section className="flex min-w-0 flex-col rounded-floating bg-control-fill p-2.5">
+          <section className="flex min-w-0 flex-col rounded-floating bg-control-fill p-3">
             <PaneHeader
               label={COPY.version}
               preview={previews.version}
@@ -420,7 +420,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
       ) : (
         <section
           aria-busy={previews.busy}
-          className="flex min-w-0 flex-col rounded-floating bg-control-fill p-2.5"
+          className="flex min-w-0 flex-col rounded-floating bg-control-fill p-3"
           data-version-review-grid="split"
         >
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -487,18 +487,18 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
             </div>
             <ComparePills after={COPY.version} before={COPY.head} percent={viewport.splitPercent} />
           </div>
-          <div className="mt-2 flex items-center gap-3 rounded bg-elevated px-3 py-1.5">
-            <span className="shrink-0 text-[11px] font-medium text-secondary">{COPY.head}</span>
+          <div className="mt-2 flex min-h-8 items-center gap-3 rounded bg-elevated px-3 py-2">
+            <span className="shrink-0 text-[12px] font-medium text-secondary">{COPY.head}</span>
             <CompareSplitSlider
               label={COPY.splitSliderLabel}
               onChange={(next) => viewport.setSplitPercent(next)}
               value={Math.round(viewport.splitPercent)}
               valueText={COPY.splitValueText(viewport.splitPercent)}
             />
-            <span className="min-w-[3rem] shrink-0 text-right text-[11px] font-medium tabular-nums text-primary">
+            <span className="min-w-[3rem] shrink-0 text-right text-[12px] font-medium tabular-nums text-primary">
               {`${Math.round(viewport.splitPercent).toString()}%`}
             </span>
-            <span className="shrink-0 text-[11px] font-medium text-secondary">{COPY.version}</span>
+            <span className="shrink-0 text-[12px] font-medium text-secondary">{COPY.version}</span>
           </div>
         </section>
       )}
@@ -514,7 +514,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
       {props.footerHost ? (
         createPortal(footerActions, props.footerHost)
       ) : (
-        <div className="flex flex-wrap items-center justify-end gap-2 pt-0.5">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
           {footerActions}
         </div>
       )}
