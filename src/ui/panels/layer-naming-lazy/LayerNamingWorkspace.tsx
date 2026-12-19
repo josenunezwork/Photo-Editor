@@ -59,7 +59,7 @@ export function LayerNamingWorkspace({ review, documentName, phase, message, bin
     descriptionClassName="mb-4 text-[12px] leading-5 text-secondary"
     footer={<>
       <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{closeLabel}</button>
-      <button aria-disabled={!enabled} className={DIALOG_SUBMIT_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100'}
+      <button aria-disabled={!enabled} className={DIALOG_SUBMIT_BUTTON_CLASS + ' aria-disabled:hover:ring-0'}
         onClick={apply} type="button">{COPY.apply}</button>
     </>}
     icon={Pencil}

@@ -1388,9 +1388,9 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
                       <button
                         aria-pressed={active}
                         className={clsx(
-                          'focus-ring inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] transition-colors duration-150 ease-pro',
+                          'focus-ring inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px] transition-colors duration-150 ease-pro',
                           active
-                            ? 'bg-accent-surface text-primary [&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--accent)]'
+                            ? 'bg-accent-surface font-medium text-primary'
                             : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
                         )}
                         onClick={() => {
@@ -1411,7 +1411,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
                 <Tooltip content={HISTORY_CLEAR_FILTERS_LABEL} side="bottom">
                   <button
                     aria-label={HISTORY_CLEAR_FILTERS_LABEL}
-                    className="focus-ring inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                    className="focus-ring inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                     onClick={clearHistoryFilters}
                     type="button"
                   >
@@ -1496,7 +1496,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       ) : null}
       {hasDocument && !filtering && entries.length === 1 ? <div className="px-3 py-2 text-[11px] leading-4 text-secondary" data-history-first-edit="true">
               <p>{FIRST_RUN_EMPTY_COPY.historyFirstEdit}</p>
-              {__AGENT_RUNS__ ? <button type="button" className="btn btn-quiet focus-ring mo-press mt-2 rounded bg-button-fill px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-button-fill-hover"
+              {__AGENT_RUNS__ ? <button type="button" className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
                 onClick={() => openAskEntry(__AGENT_RUNS__)}>{FIRST_RUN_EMPTY_COPY.historyAsk}</button> : null}
             </div> : null}
       <div

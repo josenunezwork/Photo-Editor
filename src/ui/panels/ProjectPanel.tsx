@@ -450,7 +450,7 @@ export function ProjectPanel() {
         <Tooltip content="Create a new project" side="left">
           <button
             aria-busy={creation.pending}
-            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded bg-accent-surface px-2.5 text-[12px] font-medium text-accent transition-colors duration-150 ease-pro hover:bg-action hover:text-on-action aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:h-11"
+            className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
             data-project-create="true"
             aria-disabled={creation.busy || undefined}
             onClick={event => { if (!creation.busy) creation.begin(event.currentTarget); }}
@@ -529,7 +529,7 @@ export function ProjectPanel() {
                 <Tooltip content="Open in the Projects browser" side="left">
                   <button
                     aria-label={'Open ' + project.name + ' in the Projects browser'}
-                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary"
+                    className="btn btn-ghost focus-ring mo-press inline-flex h-7 w-7 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                     data-project-open-browser={project.id}
                     onClick={() => {
                       const target = { section: 'projects' as const, projectId: project.id };
@@ -593,7 +593,7 @@ export function ProjectPanel() {
                           </span>
                           {isPlaceholder ? (
                             <span
-                              className="rounded-full bg-elevated px-2 py-0.5 text-[11px] font-medium text-muted"
+                              className="inline-flex h-6 items-center rounded-full bg-elevated px-2.5 text-[12px] font-medium text-muted"
                               data-project-document-remote={ref.id}
                             >
                               On another device
@@ -607,7 +607,7 @@ export function ProjectPanel() {
                       >
                         <button
                           aria-label={refusedProjectControlName('Open ' + ref.title, working ? PROJECT_BUSY_REFUSAL : (isPlaceholder ? PROJECT_PLACEHOLDER_REFUSAL : null))}
-                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-panel-raised hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                          className="btn btn-ghost focus-ring mo-press inline-flex h-7 w-7 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                           data-project-document-open={ref.id}
                           aria-disabled={working || isPlaceholder || undefined}
                           onClick={() => { if (!working && !isPlaceholder) void handleOpenDocument(project, ref); }}
@@ -619,7 +619,7 @@ export function ProjectPanel() {
                       <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Remove from project'} side="left">
                         <button
                           aria-label={refusedProjectControlName('Remove ' + ref.title + ' from ' + project.name, working ? PROJECT_BUSY_REFUSAL : null)}
-                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                          className="btn btn-ghost focus-ring mo-press inline-flex h-7 w-7 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger"
                           data-project-document-remove={ref.id}
                           aria-disabled={working || undefined}
                           onClick={() => { if (!documentWorkBusy()) setRemoveTarget({ project, ref }); }}

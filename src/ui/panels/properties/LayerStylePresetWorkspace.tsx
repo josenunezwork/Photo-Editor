@@ -42,7 +42,7 @@ export function StylePresetWorkspace({ review, title, description, showLabel, se
     <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} disabled={writing} onClick={onClose}>{stored ? STYLE_PRESET_COPY.done : STYLE_PRESET_COPY.cancel}</button>
     {stored
       ? <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={writing} onClick={onShow}>{showLabel}</button>
-      : <button type="submit" form={formId} className={`${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={!canSave} aria-describedby={needsName ? reasonId : undefined}>
+      : <button type="submit" form={formId} className={DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={!canSave} aria-describedby={needsName ? reasonId : undefined}>
         {review.result ? STYLE_PRESET_COPY.retry : STYLE_PRESET_COPY.save}</button>}
   </> : null;
   return <Dialog open={Boolean(review)} onOpenChange={open => { if (!open && !writing) onClose(); }} title={title} icon={kind === 'type' ? TypeIcon : Layers} tone="tool" subtitle={subtitle} footer={footer}

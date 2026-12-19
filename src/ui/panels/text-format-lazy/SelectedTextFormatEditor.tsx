@@ -14,11 +14,11 @@ import {
 
 const SET_OPTIONS = [{ value: 'unchanged', label: COPY.unchanged }, { value: 'set', label: COPY.set }];
 const FIELD_CLASS =
-  'focus-ring h-8 min-w-0 w-full rounded bg-elevated px-2 text-[12px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40 aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)] [@media(pointer:coarse)]:min-h-11';
+  'focus-ring h-8 min-w-0 w-full rounded bg-elevated px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:text-muted aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)] [@media(pointer:coarse)]:min-h-11';
 const PRESET_PILL_BASE =
-  'focus-ring min-h-6 rounded px-2 text-[11px] font-medium transition-colors duration-150 ease-pro active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100 [@media(pointer:coarse)]:min-h-11';
+  'focus-ring inline-flex h-6 items-center justify-center rounded-full px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro disabled:cursor-default disabled:text-muted [@media(pointer:coarse)]:min-h-11';
 const SUBMIT_REASON_CLASS =
-  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+  'aria-disabled:hover:ring-0';
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const labels = { fontSize: COPY.size, fontWeight: COPY.weight, fontStretch: COPY.width, letterSpacing: COPY.tracking };
 const messageLabels: Record<TextFormatField, string> = {
@@ -171,12 +171,12 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
       {field === 'fontStretch' ? <p className="text-[11px] leading-4 text-muted" id={`${id}-${field}-help`}>{COPY.widthHelp}</p> : null}
       {field === 'fontWeight' ? <div className="flex flex-wrap gap-1.5">
         <button className={PRESET_PILL_BASE + ' ' + (draft.fontWeight === '400'
-          ? 'bg-accent-surface text-accent shadow-[inset_0_0_0_1px_var(--accent)]'
-          : 'bg-elevated text-secondary shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover hover:text-primary')}
+          ? 'bg-accent-surface text-primary'
+          : 'text-secondary hover:bg-control-fill-hover hover:text-primary')}
           onClick={() => setDraft(previous => ({ ...previous, fontWeight: '400' }))} type="button">{COPY.regular}</button>
         <button className={PRESET_PILL_BASE + ' ' + (draft.fontWeight === '700'
-          ? 'bg-accent-surface text-accent shadow-[inset_0_0_0_1px_var(--accent)]'
-          : 'bg-elevated text-secondary shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover hover:text-primary')}
+          ? 'bg-accent-surface text-primary'
+          : 'text-secondary hover:bg-control-fill-hover hover:text-primary')}
           onClick={() => setDraft(previous => ({ ...previous, fontWeight: '700' }))} type="button">{COPY.bold}</button>
       </div> : null}
     </div>;

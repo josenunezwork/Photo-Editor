@@ -50,8 +50,7 @@ export function TextActionButton({
   tooltip: string;
 }) {
   const className = clsx(
-    'focus-ring grid h-7 place-items-center rounded border border-border bg-panel text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
-    disabled && 'cursor-not-allowed opacity-40 hover:bg-panel hover:text-secondary',
+    'btn btn-quiet focus-ring mo-press grid h-7 place-items-center rounded bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover',
   );
 
   if (disabled) {

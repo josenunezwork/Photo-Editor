@@ -257,7 +257,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   const title = mode === 'check' ? RECORDED_CHECK_COPY.title : askModelCardTitleV1(undecided);
   const whatIsSent = sentPicture ? RECORDED_ASK_SEND_COPY.whatIsSentWithPicture : withPicture && picture === null ? RECORDED_ASK_SEND_COPY.whatIsSentPictureWaiting : RECORDED_ASK_SEND_COPY.whatIsSent;
   return (
-    <section className="min-w-0 space-y-2 overflow-hidden rounded border border-border bg-panel-raised p-2.5">
+    <section className="min-w-0 space-y-2 overflow-hidden rounded-floating bg-panel-raised p-2.5">
       <AskCardHeaderV1 headingRef={focus.headingRef} title={title}>{mode === 'check' ? RECORDED_CHECK_COPY.body : RECORDED_ASK_MODEL_COPY.body}</AskCardHeaderV1>
       {mode === 'check' && undecided === 0 ? <p className="text-[11px] text-secondary">{RECORDED_CHECK_COPY.nothingToCheck}</p> : null}
       {undecided === 0 && mode === 'check' ? null : sources && sources.length === 0 ? <NoRecipientV1 /> : null}
@@ -303,7 +303,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
             {prompt ? (
               <details className="text-[11px] text-secondary">
                 <summary className="cursor-pointer hover:text-primary">{RECORDED_ASK_SEND_COPY.showText}</summary>
-                <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-1 text-[10px]">{prompt}</pre>
+                <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-inset p-2 text-[11px]">{prompt}</pre>
               </details>
             ) : null}
           </div>

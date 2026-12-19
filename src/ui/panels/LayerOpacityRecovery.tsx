@@ -114,13 +114,13 @@ export function LayerOpacityRecovery() {
     }
   };
   const conflict = draft?.phase === 'conflict';
-  const buttonClass = 'btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-2 py-1 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-[44px]';
+  const buttonClass = 'btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-[44px]';
   return <section data-layer-opacity-recovery="true" ref={sectionRef} tabIndex={-1}
-    className={draft ? conflict ? 'absolute inset-x-0 top-full z-30 space-y-2 rounded border border-warn-border bg-warn-surface p-2' : 'absolute inset-x-0 top-full z-30 space-y-2 rounded border border-border bg-panel p-2' : announcement.text ? 'focus-ring absolute inset-x-0 top-full z-30 rounded border border-border bg-panel p-2 text-[11px] text-secondary' : 'sr-only'}
+    className={draft ? conflict ? 'absolute inset-x-0 top-full z-30 space-y-2 rounded border border-warn-border bg-warn-surface p-2' : 'absolute inset-x-0 top-full z-30 space-y-2 rounded bg-panel p-2' : announcement.text ? 'focus-ring absolute inset-x-0 top-full z-30 rounded bg-panel p-2 text-[12px] text-secondary' : 'sr-only'}
     aria-label={conflict ? LAYER_OPACITY_DRAFT_COPY.conflictTitle : LAYER_OPACITY_DRAFT_COPY.recoveryTitle}>
     {draft ? <>
       <h3 className={conflict ? 'text-[12px] font-medium text-primary' : 'sr-only'}>{conflict ? LAYER_OPACITY_DRAFT_COPY.conflictTitle : LAYER_OPACITY_DRAFT_COPY.activeTitle}</h3>
-      <p className="text-[11px] leading-4 text-secondary">{conflict ? LAYER_OPACITY_DRAFT_COPY.conflictBody : LAYER_OPACITY_DRAFT_COPY.activeBody}</p>
+      <p className="text-[12px] leading-4 text-secondary">{conflict ? LAYER_OPACITY_DRAFT_COPY.conflictBody : LAYER_OPACITY_DRAFT_COPY.activeBody}</p>
       <div className="flex flex-wrap gap-2">
         {conflict ? <button className={buttonClass} type="button" onPointerDown={(event) => { if (event.button === 0) event.preventDefault(); }} onClick={(event) => settle(event, useEditorStore.getState().keepLayerOpacityCurrentState)}>{LAYER_OPACITY_DRAFT_COPY.keep}</button> : <>
           <button className={buttonClass} type="button" onPointerDown={(event) => { if (event.button === 0) event.preventDefault(); }} onClick={(event) => settle(event, useEditorStore.getState().commitLayerOpacityChange)}>{LAYER_OPACITY_DRAFT_COPY.finish}</button>

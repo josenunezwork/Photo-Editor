@@ -73,7 +73,7 @@ export function CapturedColorComparisonLauncher() {
   };
 
   return <>
-    <button className="btn btn-quiet focus-ring mo-press min-h-7 w-full rounded border border-transparent bg-button-fill px-2 py-1.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+    <button className="btn btn-quiet focus-ring mo-press min-h-7 w-full rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
       onClick={open} type="button">{COPY.launch}</button>
     <Dialog description={COPY.description} icon={Contrast} onOpenChange={(isOpen) => { if (!isOpen) close(); }}
       open={isOpen} surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" title={COPY.title}>
