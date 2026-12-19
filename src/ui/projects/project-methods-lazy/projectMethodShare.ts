@@ -17,7 +17,7 @@ import type { SavedCapability } from '@/lib/automation/generalImage/capability/c
 import type { StoredCapabilityVerificationBundle } from '@/lib/automation/generalImage/methodLibrary';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodDefinition, GeneralImageMethodScalar, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
-import { loadProjectsStrict } from '@/lib/library/libraryDb';
+import { loadProjectsStrict, readProjectLookLabels } from '@/lib/library/libraryDb';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryProject } from '@/lib/library/types';
 import { readSavedProjectMethods, type ProjectSampleTrial, type SavedProjectMethod, type SavedProjectMethodVersion } from './projectMethodFlow';
@@ -193,10 +193,27 @@ function otherProjectLookFromMethod(
   };
 }
 
+/**
+ * Pre-filters candidate projects in one readonly IndexedDB transaction so projects with no
+ * non-stale Looks never open per-project transactions that restore file handles. Falls back to
+ * scanning every candidate only if the batch label read throws.
+ */
+async function projectsWithReusableLookCandidates(others: readonly LibraryProject[]): Promise<readonly LibraryProject[]> {
+  if (!others.length) return [];
+  try {
+    const labels = await readProjectLookLabels(others.map(project => project.id));
+    return others.filter(project => labels.get(project.id)?.some(label => !label.stale) === true);
+  } catch {
+    return others;
+  }
+}
+
 export async function hasOtherProjectMethods(currentProjectId: string, projects?: readonly LibraryProject[]): Promise<boolean> {
   try {
     const allProjects = projects ?? await loadProjectsStrict();
-    const others = allProjects.filter(project => project.id !== currentProjectId);
+    const others = await projectsWithReusableLookCandidates(
+      allProjects.filter(project => project.id !== currentProjectId && project.deletedAt === undefined),
+    );
     if (!others.length) return false;
     let found = false;
     let nextIndex = 0;
@@ -228,9 +245,12 @@ export async function readOtherProjectMethods(
   if (signal?.aborted) return [];
   const allProjects = projects ?? await loadProjectsStrict();
   if (signal?.aborted) return [];
-  const others = allProjects
-    .filter(project => project.id !== currentProjectId)
-    .sort((a, b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name));
+  const others = await projectsWithReusableLookCandidates(
+    allProjects
+      .filter(project => project.id !== currentProjectId && project.deletedAt === undefined)
+      .sort((a, b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name)),
+  );
+  if (signal?.aborted || !others.length) return [];
   const perProject: OtherProjectSavedLook[][] = Array.from({ length: others.length }, () => []);
   let nextIndex = 0;
   const worker = async () => {
