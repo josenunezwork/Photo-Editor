@@ -458,6 +458,7 @@ import {
 } from './pixelOps/regionTileHistory';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './pixelOps/boundedRegionPixelOpTransaction';
 import { applySelectionEdit } from './pixelOps/selectionEdit';
+import { createTransientGpuTrimController, type TransientGpuTrimController } from './transientGpuTrim';
 import { scopedExportPixelsAsync, scopedExportPixels, selectedLayerClipboardRegion, selectedLayerPixelsToClipboardBuffer } from './snapshot/exportRegions';
 import {
   assertSnapshotResourcePixels,
@@ -1900,6 +1901,8 @@ export function CanvasView() {
   const historyScrubPreviewDocumentRef = useRef<EditorDocument | null>(null);
   const transientRenderRevisionRef = useRef(INITIAL_TRANSIENT_RENDER_REVISION);
   const renderHaltedRef = useRef(false);
+  const transientGpuTrimmedCompositorRef = useRef<Compositor | null>(null);
+  const transientGpuTrimControllerRef = useRef<TransientGpuTrimController | null>(null);
   const contextRestorePendingRef = useRef(false);
   const contextResourceOwnerRef = useRef<ResourceManager | null>(null);
   const resourceCheckpointRef = useRef<{
@@ -3622,6 +3625,64 @@ export function CanvasView() {
   }, [hubOpen, setLayerPicker]);
 
   useEffect(() => {
+    const trimController = createTransientGpuTrimController({
+      isBusy: () => {
+        const compositor = compositorRef.current;
+        return !compositor
+          || renderHaltedRef.current
+          || compositor.isContextLost()
+          || compositor.hasActiveTransientGpuOp()
+          || sourceDocumentEditIsActive()
+          || hasPendingRasterCommit()
+          || tabTransitionRef.current
+          || tabOperationBusyRef.current
+          || contextRestorePendingRef.current
+          || canvasPresentationHeld()
+          || deferHeavyWorkRef.current.size > 0
+          || pendingDisplayedFrameCaptureRef.current !== null;
+      },
+      releaseTransientGpuMemory: () => {
+        const compositor = compositorRef.current;
+        if (!compositor || renderHaltedRef.current || compositor.isContextLost()) {
+          return false;
+        }
+        try {
+          compositor.releaseTransientGpuMemory();
+          transientGpuTrimmedCompositorRef.current = compositor;
+          cancelIdleRetirementRef.current();
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      wakeAfterTrim: () => {
+        transientGpuTrimmedCompositorRef.current = null;
+        dirtyRef.current = true;
+        scheduleRenderRef.current();
+      },
+    });
+    transientGpuTrimControllerRef.current = trimController;
+    const syncVisibility = () => {
+      trimController.setHidden(window.document.visibilityState === 'hidden');
+    };
+    trimController.setHubOpen(useEditorStore.getState().hubOpen);
+    syncVisibility();
+    window.document.addEventListener('visibilitychange', syncVisibility);
+    return () => {
+      window.document.removeEventListener('visibilitychange', syncVisibility);
+      trimController.dispose();
+      if (transientGpuTrimControllerRef.current === trimController) {
+        transientGpuTrimControllerRef.current = null;
+      }
+      transientGpuTrimmedCompositorRef.current = null;
+    };
+  }, [sourceDocumentEditIsActive, tabOperationBusyRef, tabTransitionRef]);
+
+  useEffect(() => {
+    transientGpuTrimControllerRef.current?.setHubOpen(hubOpen);
+  }, [hubOpen]);
+
+  useEffect(() => {
     const container = containerRef.current;
 
     if (!container) {
@@ -3701,6 +3762,11 @@ export function CanvasView() {
         return false;
       }
     };
+    const documentTrimmedHidden = () => (
+      latestRef.current.document !== null
+      && transientGpuTrimmedCompositorRef.current === compositorRef.current
+      && pendingDisplayedFrameCaptureRef.current === null
+    );
     const canWake = () => Boolean(
       pendingPaintFlushRef.current !== null
       || (
@@ -3708,6 +3774,7 @@ export function CanvasView() {
         && !renderHaltedRef.current
         && !compositorRef.current.isContextLost()
         && !canvasPresentationHeld()
+        && !documentTrimmedHidden()
       ),
     );
     const needsAnotherFrame = () => {
@@ -3718,6 +3785,7 @@ export function CanvasView() {
         || renderHaltedRef.current
         || compositor.isContextLost()
         || canvasPresentationHeld()
+        || documentTrimmedHidden()
       ) {
         return false;
       }
@@ -3771,6 +3839,7 @@ export function CanvasView() {
       if (resizingLayerId === null && resizingLayerDrawn) dirtyRef.current = true;
 
       if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost() && !canvasPresentationHeld()
+        && !documentTrimmedHidden()
         && !latestRef.current.document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
         const latest = latestRef.current;
 
