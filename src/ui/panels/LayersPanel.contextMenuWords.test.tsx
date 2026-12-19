@@ -145,6 +145,7 @@ describe('Layers row context menu words', () => {
     expect(shortcutOf(pixelItems, 'rename')).toBe('F2');
     expect(shortcutOf(pixelItems, 'duplicate')).toBe(SHORTCUTS.duplicateLayer);
     expect(shortcutOf(pixelItems, 'merge-down')).toBe(SHORTCUTS.mergeDown);
+    expect(shortcutOf(pixelItems, 'delete')).toBe('Delete');
     expect(shortcutOf(pixelItems, 'clipping-toggle')).toBe(SHORTCUTS.toggleClippingMask);
     expect(shortcutOf(pixelItems, 'group')).toBe(SHORTCUTS.groupLayer);
     expect(shortcutOf(pixelItems, 'mask-overlay')).toBe(SHORTCUTS.peekBeforeEffects);
@@ -152,6 +153,22 @@ describe('Layers row context menu words', () => {
     const group = createGroupLayer({ id: 'words-group', name: 'Group', width: 100, height: 80 });
     const groupItems = flatten(menuFor(group));
     expect(shortcutOf(groupItems, 'ungroup')).toBe(SHORTCUTS.ungroupLayer);
+  });
+
+  it('offers both Group N Selected Layers and Ungroup when right-clicking a group in a multi-selection', () => {
+    const group = createGroupLayer({ id: 'words-group-multi', name: 'Group', width: 100, height: 80 });
+    const document = createDocument({
+      activeLayerId: group.id,
+      id: 'words-group-multi-doc',
+      layers: [plate, group],
+      name: 'Words',
+      width: 100,
+      height: 80,
+    });
+    const items = flatten(layerContextMenuItems(document, group, false, true, 2, false));
+    expect(items.find((item) => item.action === 'group')?.label).toBe('Group 2 Selected Layers');
+    expect(items.find((item) => item.action === 'ungroup')?.label).toBe('Ungroup');
+    expect(items.filter((item) => item.action === 'group')).toHaveLength(1);
   });
 
   it('renders platform-formatted shortcut hints in the Layers context menu without altering accessible names', async () => {
@@ -188,6 +205,7 @@ describe('Layers row context menu words', () => {
     expectShortcut('Rename', 'F2');
     expectShortcut('Duplicate', SHORTCUTS.duplicateLayer);
     expectShortcut('Merge Down', SHORTCUTS.mergeDown);
+    expectShortcut('Delete', 'Delete');
     expectShortcut('Create Clipping Mask', SHORTCUTS.toggleClippingMask);
 
     const groupsTrigger = screen.getByRole('menuitem', { name: 'Groups' });

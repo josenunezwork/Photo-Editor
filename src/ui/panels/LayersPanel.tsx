@@ -58,7 +58,7 @@ import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
-import { croppedLayerRefusal, LAYER_STACK_END_REASON, layerAlignTargetBounds, layerMoveEndRefusal, type LayerAlignTarget } from '@/lib/layer/layerAlign';
+import { croppedLayerRefusal, LAYER_STACK_END_REASON, layerAlignTargetBounds, layerSetMoveEndRefusal, type LayerAlignTarget } from '@/lib/layer/layerAlign';
 import { clippingReleaseNoteForRemoval, layerDeleteSummary } from '@/lib/layer/layerDelete';
 import { canCreateLayerMask, hasVisibleLayerBelowMask, LAYER_MASK_TARGET_COPY, layerMaskApplyDisabledReason, layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWorkflowFilterKey, type LayerWorkflowFilters as WorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
@@ -419,7 +419,7 @@ function contextMenuItems(
       disabledReason: stampVisibleMeta.disabledReason,
       label: stampVisibleMeta.label,
     },
-    { label: batchSelection ? 'Delete ' + selectedLayerCountLabel : 'Delete', action: 'delete' },
+    { label: batchSelection ? 'Delete ' + selectedLayerCountLabel : 'Delete', action: 'delete', shortcut: 'Delete' },
     { label: '-' },
     {
       label: batchSelection
@@ -933,7 +933,8 @@ function contextMenuItems(
       : []),
   ];
   const groups = [
-    ...(layer.type === 'group' ? take('ungroup') : take('group')),
+    ...(batchSelection ? take('group') : []),
+    ...(layer.type === 'group' ? take('ungroup') : batchSelection ? [] : take('group')),
     ...take('collapse-all-groups', 'expand-all-groups'),
     ...(layer.type === 'group' ? take('group-pass-through', 'group-normal') : []),
   ];
@@ -1126,6 +1127,8 @@ export function LayersPanel() {
   const layerListRef = useRef<HTMLDivElement | null>(null);
   const layerScrollRef = useRef<HTMLDivElement | null>(null);
   const initialRevealRef = useRef({ documentId: document?.id, pending: true });
+  const activeLayerHasMask = Boolean(findLayerById(document?.layers, activeLayerId)?.hasMask);
+  const hasDocumentSelection = Boolean(document?.selection?.bounds);
   useLayoutEffect(() => {
     const panel = panelRef.current;
     const list = layerListRef.current;
@@ -1188,7 +1191,7 @@ export function LayersPanel() {
     observer.observe(panel);
     observer.observe(list);
     return () => { observer.disconnect(); cancelAnimationFrame(revealFrame); };
-  }, [document?.id, layerFilterKey, activeLayerId]);
+  }, [document?.id, layerFilterKey, activeLayerId, findLayersRevealed, layerToolsOpen, layerFiltersExpanded, activeLayerHasMask, hasDocumentSelection]);
   const maskReuseWorkflow = useMaskReuseWorkflow(panelRef, layerListRef);
   const MaskReuseWorkspace = maskReuseWorkflow.presentation?.workspace;
   const clippingWorkflow = useLayerClippingWorkflow(panelRef);
@@ -1315,7 +1318,7 @@ export function LayersPanel() {
   const layerToolActive = Boolean(photographicMergeWorkflow.presentation || namingWorkflow.presentation || alignmentWorkflow.presentation
     || styleSelectionWorkflow.presentation || clippingWorkflow.presentation || maskReuseWorkflow.presentation);
   // A running tool keeps its launcher visible for focus restoration.
-  useEffect(() => { if (layerToolActive) { setLayerToolsOpen(true); setFindLayersRevealed(true); } }, [layerToolActive]);
+  useEffect(() => { if (layerToolActive) setLayerToolsOpen(true); }, [layerToolActive]);
   const PhotographicMergeWorkspace = photographicMergeWorkflow.presentation?.workspace;
   const selectedOutsideFilteredViewCount = layerFilterActive
     ? selectedLayerIds.filter((layerId) => !filteredLayerIdSet.has(layerId)).length
@@ -1520,8 +1523,14 @@ export function LayersPanel() {
         tooltip: 'Delete ' + selectionCount.toString() + ' selected layers',
       }
     : layerPanelFooterActionMeta('delete', footerActionContext);
-  const canMoveLayerDown = Boolean(document && activeLayer && !layerMoveEndRefusal(document.layers, activeLayer, -1));
-  const canMoveLayerUp = Boolean(document && activeLayer && !layerMoveEndRefusal(document.layers, activeLayer, 1));
+  const moveTargetLayers = useMemo(() => {
+    if (!document || !activeLayer) return [];
+    return selectedLayerIdSet.has(activeLayer.id)
+      ? document.layers.filter((layer) => selectedLayerIdSet.has(layer.id))
+      : [activeLayer];
+  }, [activeLayer, document, selectedLayerIdSet]);
+  const canMoveLayerDown = Boolean(document && activeLayer && !layerSetMoveEndRefusal(document.layers, moveTargetLayers, -1));
+  const canMoveLayerUp = Boolean(document && activeLayer && !layerSetMoveEndRefusal(document.layers, moveTargetLayers, 1));
   // Reorder controls appear only where there is somewhere to move. Move down/up stay mounted at the ends of the stack,
   // refused with the reason as their name, so a press that reaches the end keeps focus.
   const showMoveControls = Boolean(activeLayer) && ((document?.layers.length ?? 0) > 1 || layerFilterActive);
@@ -1630,6 +1639,20 @@ export function LayersPanel() {
       if (!renameTarget) return;
       event.preventDefault();
       startRename(renameTarget);
+      return;
+    }
+
+    if (
+      (event.key === 'Delete' || event.key === 'Backspace')
+      && !event.metaKey
+      && !event.ctrlKey
+      && !event.altKey
+      && !event.shiftKey
+    ) {
+      const target = document?.layers.find((candidate) => candidate.id === layerId);
+      if (!target || !admitEdit()) return;
+      event.preventDefault();
+      requestDeleteLayer(target);
       return;
     }
 
@@ -2303,6 +2326,10 @@ export function LayersPanel() {
         cancelRename(event.currentTarget);
       }
     },
+    onDeleteRequest: (layer: Layer) => {
+      if (!admitEdit()) return;
+      requestDeleteLayer(layer);
+    },
     onRenameStart: (layer: Layer) => startRename(layer),
     onNamePointerDown: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
       // Shift/Cmd/Ctrl presses extend the selection; they never start a rename.
@@ -2363,13 +2390,28 @@ export function LayersPanel() {
     document, hasSelection, onContextAction: rowHandlers.onContextAction, selectedLayerCount: selectionCount, selectedLayerIds: selectedLayerIdSet,
   } : null), [document, hasSelection, rowHandlers, selectionCount, selectedLayerIdSet]);
 
+  const showTopStripAdjustmentScope = activeLayer?.type === 'adjustment' && selectedLayerIds.length === 1;
+
   return (
-    <div className={clsx('relative flex h-full min-h-0 flex-col gap-1 p-2', (findToolsShown || layerToolActive) && 'overflow-y-auto overscroll-contain')} data-testid="drive-layers-panel" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
+    <div className={clsx('relative flex h-full min-h-0 flex-col gap-1 p-2', (findToolsShown || layerToolsOpen || layerToolActive) && 'overflow-y-auto overscroll-contain')} data-testid="drive-layers-panel" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
       {/* `shrink-0`: a short panel body scrolls to this strip; the column must not crush it to a rule. */}
       <div className="relative shrink-0" data-selected-layer-strip="true">
         <div className={clsx('grid items-center gap-2', headerActions ? 'grid-cols-[minmax(0,1fr)_104px]' : 'grid-cols-[minmax(0,1fr)_104px_auto]')}>
-          <LayerBlendModeControl document={document} activeLayer={activeLayer}
-            selectedLayerIds={selectedLayerIds} filterKey={layerFilterKey} />
+          {showTopStripAdjustmentScope ? (
+            <div className="min-w-0" data-layer-adjustment-scope-control="true">
+              <Select
+                className="w-full"
+                label={'Adjustment scope for ' + activeLayer.name}
+                onChange={(value) => setAdjustmentScope(activeLayer.id, value as AdjustmentScope)}
+                options={adjustmentScopeOptions}
+                tooltip="Choose which layers this adjustment changes"
+                value={activeLayer.adjustmentScope}
+              />
+            </div>
+          ) : (
+            <LayerBlendModeControl document={document} activeLayer={activeLayer}
+              selectedLayerIds={selectedLayerIds} filterKey={layerFilterKey} />
+          )}
           <LayerOpacityControl layerId={activeLayer?.id ?? null} value={opacity} mixed={selectedOpacityMixed}
             label={opacityControlLabel} tooltip={opacityControlTooltip} />
           {headerActions ? null : headerButtons}
@@ -2380,9 +2422,9 @@ export function LayersPanel() {
       </div>
 
       {headerActions ? createPortal(headerButtons, headerActions) : null}
-      <div className={clsx('absolute inset-x-2 top-[44px] z-20 flex-col gap-1 rounded bg-panel-raised p-2 shadow-xl shadow-black/30', !findToolsShown && !layerToolActive ? 'hidden' : 'flex')}
-        onKeyDown={(event) => { if (event.key === 'Escape' && !layerToolActive) { event.stopPropagation(); hideFindLayers(); } }}
-        data-layer-find-surface="true" hidden={!findToolsShown && !layerToolActive}>
+      <div className={clsx('shrink-0 flex-col gap-1 rounded bg-panel-raised p-2', !findToolsShown ? 'hidden' : 'flex')}
+        onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); hideFindLayers(); } }}
+        data-layer-find-surface="true" hidden={!findToolsShown}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
         <SearchInput clearLabel="Clear layer search" countLabel={layerFilterCount?.label} countTooltip={layerFilterCount?.tooltip}
           disabled={!document} disabledLabel={layerSearchMeta.ariaLabel} disabledTooltip={layerSearchMeta.tooltip}
@@ -2541,6 +2583,7 @@ export function LayersPanel() {
           onReviewControlRemoved={() => setRestoreFilterDisclosureFocus(true)}
         />
       ) : null}
+      </div>
 
       {/* A running tool keeps its disclosure open so its launcher can receive focus when the review closes. */}
       <details className="shrink-0 border-t border-border" data-layer-tools="true" open={layerToolsOpen || layerToolActive}
@@ -2565,16 +2608,18 @@ export function LayersPanel() {
             {activeLayer?.locked ? <Lock aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlock aria-hidden="true" className="h-3.5 w-3.5" />}
           </TooltipIconButton>
           {activeLayer?.type === 'adjustment' ? (
-            <div className="pointer-events-auto w-[160px] min-w-0 shrink">
-              <Select
-                className="w-full"
-                label={'Adjustment scope for ' + activeLayer.name}
-                onChange={(value) => setAdjustmentScope(activeLayer.id, value as AdjustmentScope)}
-                options={adjustmentScopeOptions}
-                tooltip="Choose which layers this adjustment changes"
-                value={activeLayer.adjustmentScope}
-              />
-            </div>
+            showTopStripAdjustmentScope ? null : (
+              <div className="pointer-events-auto w-[160px] min-w-0 shrink">
+                <Select
+                  className="w-full"
+                  label={'Adjustment scope for ' + activeLayer.name}
+                  onChange={(value) => setAdjustmentScope(activeLayer.id, value as AdjustmentScope)}
+                  options={adjustmentScopeOptions}
+                  tooltip="Choose which layers this adjustment changes"
+                  value={activeLayer.adjustmentScope}
+                />
+              </div>
+            )
           ) : (
             <Tooltip content={clippingControlTooltip} side="bottom">
               {/*
@@ -2773,12 +2818,8 @@ export function LayersPanel() {
                 readDocument={maskReuseWorkflow.readDocument} review={maskReuseWorkflow.presentation.review} />
             ) : null}
           </div>
-          {activeLayer?.hasMask && document ? <MaskProperties layer={activeLayer} documentId={document.id}
-            maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer.id} /> : null}
-
         </div>
       </details>
-      </div>
 
       {showSelectionMaskAction ? (
         <button
@@ -2793,6 +2834,12 @@ export function LayersPanel() {
         >
           {LAYER_MASK_TARGET_COPY.fromSelection}
         </button>
+      ) : null}
+      {activeLayer?.hasMask && document ? (
+        <div className="flex shrink-0 items-center" data-layer-mask-properties-slot="true">
+          <MaskProperties layer={activeLayer} documentId={document.id}
+            maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer.id} />
+        </div>
       ) : null}
       {showMaskBackdropHint ? (
         <p className="px-1 text-[11px] leading-4 text-secondary">{LAYER_MASK_TARGET_COPY.backdrop}</p>
@@ -3255,6 +3302,7 @@ interface LayerRowHandlers {
   onKeyDown: (layer: Layer, event: KeyboardEvent<HTMLDivElement>) => void;
   onRenameCommit: (layerId: string) => void;
   onRenameKeyDown: (layer: Layer, event: KeyboardEvent<HTMLInputElement>) => void;
+  onDeleteRequest: (layer: Layer) => void;
   onRenameStart: (layer: Layer) => void;
   onNamePointerDown: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => void;
   onRenameValueChange: (value: string) => void;
@@ -3443,11 +3491,14 @@ const LayerRow = memo(function LayerRow({
           ) : null}
           {dropIndicator ? (
             <span
+              data-layer-drop-indicator={dropIndicator}
               className={clsx(
-                'pointer-events-none absolute left-1 right-1 h-[2px] bg-accent',
+                'pointer-events-none absolute',
+                dropIndicator === 'inside'
+                  ? 'inset-0.5 rounded bg-transparent ring-2 ring-inset ring-accent'
+                  : 'left-1 right-1 h-[2px] bg-accent',
                 dropIndicator === 'above' && 'top-0',
                 dropIndicator === 'below' && 'bottom-0',
-                dropIndicator === 'inside' && 'inset-x-2 top-1/2 h-[2px] -translate-y-1/2 rounded bg-accent',
               )}
             />
           ) : null}
@@ -3573,6 +3624,16 @@ const LayerRow = memo(function LayerRow({
                         event.preventDefault();
                         event.stopPropagation();
                         handlers.onRenameStart(layer);
+                      } else if (
+                        (event.key === 'Delete' || event.key === 'Backspace')
+                        && !event.metaKey
+                        && !event.ctrlKey
+                        && !event.altKey
+                        && !event.shiftKey
+                      ) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        handlers.onDeleteRequest(layer);
                       }
                     }}
                     tabIndex={focusable ? 0 : -1}

@@ -13,8 +13,8 @@ import {
   isolateLayerVisibilityInDocument,
   layerCountHistoryLabel,
   layerFillColor,
-  moveLayerOneStep,
-  moveLayerToSiblingBoundary,
+  moveLayerSetOneStep,
+  moveLayerSetToSiblingBoundary,
   normalizeSelectedLayerIds,
   operationLayerIdsForRequestedLayer,
   parentForNewLayer,
@@ -328,9 +328,11 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
         return;
       }
 
-      runDocumentCommand(direction > 0 ? 'Move layer up' : 'Move layer down', (current) =>
-        moveLayerOneStep(current, document.activeLayerId ?? '', direction),
-      );
+      runDocumentCommand(direction > 0 ? 'Move layer up' : 'Move layer down', (current) => {
+        const activeId = current.activeLayerId ?? '';
+        const layerIds = operationLayerIdsForRequestedLayer(current, get().selectedLayerIds, activeId, 'structural');
+        return moveLayerSetOneStep(current, layerIds, direction);
+      });
     },
     moveActiveLayerToBoundary: (direction) => {
       const document = get().document;
@@ -339,9 +341,11 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
         return;
       }
 
-      runDocumentCommand(direction > 0 ? 'Move layer to top' : 'Move layer to bottom', (current) =>
-        moveLayerToSiblingBoundary(current, document.activeLayerId ?? '', direction),
-      );
+      runDocumentCommand(direction > 0 ? 'Move layer to top' : 'Move layer to bottom', (current) => {
+        const activeId = current.activeLayerId ?? '';
+        const layerIds = operationLayerIdsForRequestedLayer(current, get().selectedLayerIds, activeId, 'structural');
+        return moveLayerSetToSiblingBoundary(current, layerIds, direction);
+      });
     },
     reorderLayer: (layerId, targetId, position) => {
       runDocumentCommand('Reorder layer', (document) => {
