@@ -2,20 +2,26 @@
 import { createRef, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
+import { activeNonTitleFilterCount, ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { peelProjectDetailEscape } from './projectDetailEscape';
-import { EMPTY_PROJECT_PHOTO_QUERY, projectPhotoQueryActive } from './projectPhotoQueryModel';
+import { EMPTY_PROJECT_PHOTO_QUERY, projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoShownCount } from './projectPhotoQueryCopy';
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 afterEach(cleanup);
 
-function Filters({ photosOnly = true, shown, docs = [] }: { photosOnly?: boolean; shown?: number; docs?: readonly LibraryDocumentRef[] }) {
-  const [query, setQuery] = useState({ ...EMPTY_PROJECT_PHOTO_QUERY });
+function Filters({ photosOnly = true, shown, docs = [], initialQuery, cameraOptions = [] }: {
+  photosOnly?: boolean;
+  shown?: number;
+  docs?: readonly LibraryDocumentRef[];
+  initialQuery?: Partial<ProjectPhotoQuery>;
+  cameraOptions?: { value: string; label: string }[];
+}) {
+  const [query, setQuery] = useState<ProjectPhotoQuery>({ ...EMPTY_PROJECT_PHOTO_QUERY, ...initialQuery });
   const [expanded, setExpanded] = useState(false);
   const computedShown = shown ?? (query.size === 'under-1000' || query.lookState === 'needs-check' ? 1 : 2);
-  return <ProjectPhotoFilterBar active={projectPhotoQueryActive(query)} cameraOptions={[]} dateError={null} expanded={expanded}
+  return <ProjectPhotoFilterBar active={projectPhotoQueryActive(query)} cameraOptions={cameraOptions} dateError={null} expanded={expanded}
     onChange={patch => setQuery(current => ({ ...current, ...patch }))} onClear={() => setQuery({ ...EMPTY_PROJECT_PHOTO_QUERY })}
     onExpandedChange={setExpanded} photosOnly={photosOnly} query={query} resetVersion={0} shown={computedShown} sourceInventory={projectSourceInventory(docs)}
     titleInputRef={createRef<HTMLInputElement>()} total={2} />;
@@ -140,6 +146,66 @@ describe('compact photo filters', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.filters }));
     fireEvent.click(screen.getByRole('button', { name: COPY.moreFilters }));
     expect(linked.container.querySelector('[data-project-source-filters]')).not.toBeNull();
+  });
+
+  it.each([
+    ['left-alone', COPY.leftAloneLook],
+    ['usual-choice', COPY.usualChoiceLook],
+    ['changed-since-export', COPY.changedSinceExport],
+  ] as const)('displays %s in the Look select trigger instead of blank when active', (lookState, label) => {
+    render(<Filters initialQuery={{ lookState }} />);
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${COPY.filters}`, 'u') }));
+    const lookTrigger = screen.getByRole('combobox', { name: COPY.lookState });
+    expect(lookTrigger.textContent).toContain(label);
+  });
+
+  it('excludes always-visible quick chips from the Filters badge and auto-opens More Filters when a More Filters criterion is active', () => {
+    expect(activeNonTitleFilterCount({
+      ...EMPTY_PROJECT_PHOTO_QUERY,
+      flag: 'pick',
+      rating: 4,
+      size: 'under-1000',
+      lookState: 'needs-check',
+    })).toBe(0);
+    expect(activeNonTitleFilterCount({
+      ...EMPTY_PROJECT_PHOTO_QUERY,
+      flag: 'reject',
+      rating: 'unrated',
+    })).toBe(0);
+    expect(activeNonTitleFilterCount({
+      ...EMPTY_PROJECT_PHOTO_QUERY,
+      shape: 'square',
+      flag: 'unflagged',
+      rating: 5,
+      size: 'under-500',
+      lookState: 'left-alone',
+      camera: 'camera:Canon',
+    })).toBe(6);
+
+    const { container, unmount } = render(<Filters />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.picks }));
+    expect(container.querySelector('[data-project-photo-filter-count]')).toBeNull();
+    unmount();
+
+    const shapeOnly = render(<Filters initialQuery={{ shape: 'square' }} />);
+    expect(shapeOnly.container.querySelector('[data-project-photo-filter-count]')?.textContent).toBe('1');
+    fireEvent.click(shapeOnly.container.querySelector<HTMLButtonElement>('[data-project-photo-disclosure]')!);
+    expect(screen.queryByRole('group', { name: COPY.group })).toBeNull();
+    shapeOnly.unmount();
+
+    const withCamera = render(
+      <Filters
+        cameraOptions={[{ value: 'camera:Canon', label: 'Canon' }]}
+        initialQuery={{ camera: 'camera:Canon' }}
+      />,
+    );
+    expect(withCamera.container.querySelector('[data-project-photo-filter-count]')?.textContent).toBe('1');
+    fireEvent.click(withCamera.container.querySelector<HTMLButtonElement>('[data-project-photo-disclosure]')!);
+    expect(screen.getByRole('group', { name: COPY.group })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: COPY.camera }).textContent).toContain('Canon');
+    // The user can still manually collapse More Filters after auto-open.
+    fireEvent.click(screen.getByRole('button', { name: COPY.moreFilters }));
+    expect(screen.queryByRole('group', { name: COPY.group })).toBeNull();
   });
 });
 
