@@ -115,12 +115,13 @@ function createFakeTexture(width: number, height: number): Texture {
   } as unknown as Texture;
 }
 
-function createEvaluator(width: number, height: number) {
+function createEvaluator(width: number, height: number, options?: { selectionTexture?: Texture | null }) {
   const { gl, shaderSources, uniformInts, uniformFloats } = createFakeGl();
   const dest = createFakeTexture(width, height);
   const backup = createFakeTexture(width, height);
   const ensureLazyBackupBeforeRegionWrite = vi.fn();
   const bumpLayerSourceRevisionRegion = vi.fn();
+  const selectionTexture = vi.fn(() => options?.selectionTexture ?? null);
   const setPaintCoverageUniforms = vi.fn((_kind, _erase, _effect, program: Program) => {
     program.setUniform('uMode', { kind: 'int', value: 0 });
     program.setUniform('uExposure', 0);
@@ -148,16 +149,18 @@ function createEvaluator(width: number, height: number) {
     captureMergedWitness: vi.fn(() => null),
     mergedWitnessMatches: vi.fn(() => false),
     copyTexture: vi.fn(),
-    selectionTexture: vi.fn(() => null),
+    selectionTexture,
   };
 
   return {
     evaluator: new GpuPaintEvaluator(host),
+    gl,
     shaderSources,
     uniformInts,
     uniformFloats,
     ensureLazyBackupBeforeRegionWrite,
     bumpLayerSourceRevisionRegion,
+    selectionTexture,
   };
 }
 
@@ -270,5 +273,61 @@ describe('GpuPaintEvaluator convolve mode (uMode == 5)', () => {
       { x: 100, y: 100, w: 40, h: 40 },
     );
     expect(uniformFloats.get('uConvolveCenterWeight')).toBe(0);
+  });
+});
+
+describe('GpuPaintEvaluator.applyCloneDabs selection clipping', () => {
+  const selection = {
+    width: 512,
+    height: 512,
+    mask: new Float32Array(512 * 512),
+    feather: 0,
+    bounds: { x: 100, y: 100, w: 120, h: 120 },
+  };
+  const geometry = { offset: { x: 0, y: 0 }, rotation: 0, size: { w: 512, h: 512 } };
+
+  it('compiles and binds the clipped dab shader and uSelection when selectionClip resolves', () => {
+    const selTex = createFakeTexture(512, 512);
+    const { evaluator, gl, shaderSources, uniformInts, selectionTexture, ensureLazyBackupBeforeRegionWrite } = createEvaluator(512, 512, { selectionTexture: selTex });
+
+    const applied = evaluator.applyCloneDabs(
+      'layer-1', 'backup-1', 'clone-1', 512, 512,
+      { x: 100, y: 100, w: 64, h: 64 },
+      [{ x: 132, y: 132, radiusX: 20, radiusY: 20, flow: 0.8, hardness: 0.6, pencil: false }],
+      true,
+      0.75,
+      false,
+      { x: -40, y: -30 },
+      geometry,
+      { selection, shiftX: 12, shiftY: -8 },
+    );
+
+    expect(applied).toBe(true);
+    expect(selectionTexture).toHaveBeenCalledWith(selection);
+    expect(selTex.bind).toHaveBeenCalledWith(0);
+    expect(uniformInts.get('uSelection')).toBe(0);
+    expect(gl.uniform2f).toHaveBeenCalledWith(expect.objectContaining({ name: 'uSelectionShift' }), 12, -8);
+    expect(shaderSources.some((src) => src.includes('uniform sampler2D uSelection;') && src.includes('uSelectionShift'))).toBe(true);
+    expect(ensureLazyBackupBeforeRegionWrite).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns false without touching lazy backup when the selection texture cannot be resolved', () => {
+    const { evaluator, selectionTexture, ensureLazyBackupBeforeRegionWrite } = createEvaluator(512, 512, { selectionTexture: null });
+
+    const applied = evaluator.applyCloneDabs(
+      'layer-1', 'backup-1', 'clone-2', 512, 512,
+      { x: 100, y: 100, w: 64, h: 64 },
+      [{ x: 132, y: 132, radiusX: 20, radiusY: 20, flow: 0.8, hardness: 0.6, pencil: false }],
+      true,
+      1,
+      false,
+      { x: -20, y: -20 },
+      geometry,
+      { selection, shiftX: 0, shiftY: 0 },
+    );
+
+    expect(applied).toBe(false);
+    expect(selectionTexture).toHaveBeenCalledWith(selection);
+    expect(ensureLazyBackupBeforeRegionWrite).not.toHaveBeenCalled();
   });
 });

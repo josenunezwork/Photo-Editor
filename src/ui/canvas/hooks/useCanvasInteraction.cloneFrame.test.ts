@@ -582,4 +582,75 @@ describe('applyCloneFrame inside a selection', () => {
     expect((ports.applyImageRegion as ReturnType<typeof vi.fn>).mock.calls[2]![2]).toEqual(firstDirty);
     expect(session.needsCumulativeFlush).toBe(false);
   });
+
+  it('keeps Clone Stamp on the GPU when a selection is active on a translation-only layer and forwards strokeSelectionClip', () => {
+    const original = makePatternPixels(WIDTH, HEIGHT);
+    const mask = new Float32Array(WIDTH * HEIGHT);
+    for (let y = 100; y < 260; y += 1) {
+      for (let x = 120; x < 300; x += 1) {
+        mask[y * WIDTH + x] = 1;
+      }
+    }
+    const selection = createSelectionFromNormalizedMask(WIDTH, HEIGHT, mask, 0, { x: 120, y: 100, w: 180, h: 160 });
+    const backend = createCloneBackend(original);
+    const applyGpuCloneDabs = vi.fn(() => true);
+    backend.bridge.applyGpuCloneDabs = applyGpuCloneDabs;
+    openClonePhoto(backend, { selection, sourcePoint: { x: 60, y: 60 }, brushOpacity: 100, brushSize: 32 });
+
+    const { result, unmount } = renderHook(() => useCloneHarness(backend.compositor));
+    act(() => result.current.api.onPointerDown(pointer('pointerdown', 180, 160)));
+    expect(result.current.cloneRef.current?.gpuClone).not.toBeNull();
+    act(() => result.current.api.onPointerMove(pointer('pointermove', 220, 180)));
+    act(() => result.current.api.endPointer(pointer('pointerup', 220, 180)));
+    unmount();
+
+    expect(applyGpuCloneDabs).toHaveBeenCalled();
+    // 13th argument (index 12) is selectionClip matching the active selection with zero shift.
+    expect(applyGpuCloneDabs.mock.calls[0]![12]).toEqual({ selection, shiftX: 0, shiftY: 0 });
+    // Stayed on the GPU: zero CPU source tile readbacks or CPU region uploads.
+    expect(backend.sourceReads).toHaveLength(0);
+    expect(backend.uploads).toHaveLength(0);
+  });
+
+  it('falls back cleanly to CPU when a rotated layer has an active selection without writing outside the selection', () => {
+    const original = makePatternPixels(WIDTH, HEIGHT);
+    const mask = new Float32Array(WIDTH * HEIGHT);
+    for (let y = 140; y < 220; y += 1) {
+      for (let x = 180; x < 260; x += 1) {
+        mask[y * WIDTH + x] = 1;
+      }
+    }
+    const selection = createSelectionFromNormalizedMask(WIDTH, HEIGHT, mask, 0, { x: 180, y: 140, w: 80, h: 80 });
+    const backend = createCloneBackend(original);
+    const applyGpuCloneDabs = vi.fn(() => true);
+    backend.bridge.applyGpuCloneDabs = applyGpuCloneDabs;
+    openClonePhoto(backend, {
+      selection,
+      sourcePoint: { x: 200, y: 200 },
+      brushOpacity: 100,
+      brushSize: 48,
+      rotation: 0.25,
+    });
+
+    const { result, unmount } = renderHook(() => useCloneHarness(backend.compositor));
+    act(() => result.current.api.onPointerDown(pointer('pointerdown', 220, 180)));
+    expect(result.current.cloneRef.current?.gpuClone).toBeNull();
+    act(() => result.current.api.onPointerMove(pointer('pointermove', 250, 180)));
+    act(() => result.current.api.endPointer(pointer('pointerup', 250, 180)));
+    unmount();
+
+    expect(applyGpuCloneDabs).not.toHaveBeenCalled();
+    expect(backend.uploads.length).toBeGreaterThan(0);
+    // Pixels well outside the rotated selection footprint must remain untouched.
+    const actual = backend.drawables.get(LAYER_ID)!;
+    for (let y = 0; y < 80; y += 1) {
+      for (let x = 0; x < 80; x += 1) {
+        const i = (y * WIDTH + x) * 4;
+        expect(actual[i]).toBe(original[i]);
+        expect(actual[i + 1]).toBe(original[i + 1]);
+        expect(actual[i + 2]).toBe(original[i + 2]);
+        expect(actual[i + 3]).toBe(original[i + 3]);
+      }
+    }
+  });
 });

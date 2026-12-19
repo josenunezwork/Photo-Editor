@@ -583,7 +583,10 @@ function tryPrepareGpuCloneSource(
   target: DrawableTarget,
   sampleMerged: boolean,
 ): ExportPixelBuffer | null {
-  if (currentDocument.selection || target.layer.quad) {
+  if (
+    target.layer.quad
+    || (currentDocument.selection && selectionClipTexelShift({ ...target.layer, offset: target.offset }, target.width, target.height) === null)
+  ) {
     return null;
   }
   const bridge = useEditorStore.getState().resourceBridge;
@@ -651,6 +654,7 @@ function flushGpuCloneSession(
     gpu.sampleMerged,
     session.sampleOffset,
     session.layerGeometry,
+    strokeSelectionClip([session.stroke]),
   );
   if (!applied) {
     return false;
