@@ -10,9 +10,11 @@ import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePar
 import type { AskMessage } from './askPresentationTypes';
 import { ASK_CHIP_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
 import { AskStepStack, type AskStepHistory } from './AskStepRow';
+import { AskTurnAgain, AskTurnCopy, canCopyAskTurn } from './AskTurnActions';
 import { AskWaitingRow } from './AskWaitingRow';
 import { ASK_STEP_COPY } from './askStepCopy';
 import { askTurnWords, formatAskReplySentence, type AskTurnMessage } from './askTurnSummary';
+import { isAskRestoredTurn } from './host/askDocumentConversations';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { AskProjectEarlierLine } from './AskProjectEarlierLine';
 import { AskTurnGlyph, AskTurnMark, useAskKeepStanding } from './AskTurnGlyph';
@@ -537,6 +539,28 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
     </details> : null}
   </>;
   const reuse = onReviewRequestReplacement ?? onUseRequestAsDraft;
+  // Offer Ask Again and Copy on the latest user turn once it has settled; active drafts already show refine/discard controls.
+  const latestIsActiveDraft = Boolean(latestMessage?.unkept)
+    || (draftPresented && view.currentDraft !== null && view.publication !== 'committed'
+      && outcome === null && !latestMessage?.discarded && latestMessage?.replyDrafted !== false);
+  const latestInFlight = working !== null
+    || seatTaken
+    || (acknowledged !== null && acknowledged.id === latestRequestId)
+    || (view.execution !== 'idle' && view.execution !== 'stopped' && view.execution !== 'paused' && view.execution !== 'awaiting-choice')
+    || view.publication === 'committing'
+    || view.publication === 'preparing-review';
+  const latestHasSettlement = latestMessage !== undefined && (
+    latestMessage.reply !== undefined
+    || latestMessage.discarded === true
+    || outcome !== null
+    || reply !== null
+    || hasLaterOutcome
+    || isAskRestoredTurn(latestMessage)
+    || view.publication === 'committed'
+  );
+  const latestSettled = latestRequestId !== null && !latestInFlight && !latestIsActiveDraft && latestHasSettlement;
+  const canCopy = canCopyAskTurn();
+  const singleTurnEarlier = settled.length === 0 && inProgress.some(isAskRestoredTurn);
   // E1-3: the thread reads top to bottom, oldest to newest; the frame anchors it to the bottom of the scroll area so
   // the turn in progress sits directly above the composer.
   return <div ref={threadRef} data-ask-conversation="true" className="relative grid min-w-0 grid-cols-1 gap-3 text-[13px] leading-5 text-primary">
@@ -544,11 +568,13 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
         (including that nothing changes until Keep) lives in Ask's More Options disclosure. */}
     <AskStepStack turns={settled} keeps={keepStanding} rowAction={rowAction} history={stepHistory} details={turnDetails} next={inProgress.find(message => message.role === 'user') ?? null}
       again={reuse ? { onAgain: reuse, review: onReviewRequestReplacement !== undefined, disabledReason: requestDraftDisabledReason, reasonId: requestDraftReasonId } : null} />
+    {singleTurnEarlier ? <p data-ask-step-earlier="true" className="px-1 text-[11px] leading-4 text-muted">{ASK_STEP_COPY.earlierSession}</p> : null}
     {/* The turn in progress: the person's words, whole, then Ask's reply under them. The request's number stays the
         item's name for assistive technology and Latest Request. */}
     {inProgress.length || engineTurnRow ? <ol data-ask-now="true" className="grid min-w-0 grid-cols-1 gap-2">{inProgress.map(message => {
       const ordinal = ordinals.get(message.id) ?? null;
       const fate = askTurnFate(message, keepStanding);
+      const showLatestActions = message.id === latestRequestId && latestSettled && (reuse !== undefined || canCopy);
       return <li key={message.id} data-ask-row-id={message.id} tabIndex={ordinal !== null ? -1 : undefined}
       ref={message.id === latestRequestId ? latestRequestRef : undefined}
       aria-label={ordinal !== null ? askRequestLabel(ordinal) : undefined}
@@ -560,6 +586,11 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
         : message.via === 'picked' ? <p data-ask-turn-pill="true" className="ml-auto inline-flex min-h-6 w-fit min-w-0 max-w-[85%] items-center gap-1.5 rounded-full bg-button-fill px-2.5 py-0.5 text-[12px] font-medium leading-5 text-primary">
           <AskGlyph name="spark" size={12} className="shrink-0" /><span className="min-w-0 break-words">{askTurnWords(message)}</span></p>
         : <p data-ask-turn-bubble="true" className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{message.text}</p>}
+      {showLatestActions ? <div data-ask-latest-actions="true" className="flex min-w-0 flex-wrap items-center justify-end gap-x-2">
+        {reuse ? <AskTurnAgain messageId={message.id} onUseRequestAsDraft={reuse} label={onReviewRequestReplacement !== undefined ? ASK_STEP_COPY.askAgainReview : undefined}
+          disabledReason={requestDraftDisabledReason} reasonId={requestDraftReasonId} /> : null}
+        {canCopy ? <AskTurnCopy text={message.text} /> : null}
+      </div> : null}
       {turnDetails(message)}
       {/* Once something followed the request, its reply is Ask's words under it, whole, at the left. */}
       {message.discarded ? <div data-ask-turn-fate="discarded" className="flex min-w-0 items-start gap-1 justify-self-stretch">
