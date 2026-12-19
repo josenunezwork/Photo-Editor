@@ -92,6 +92,42 @@ it('says nothing about keeping the drafts when a newer saved version of other co
   expect(dialog.textContent).not.toContain('can still be kept');
 });
 
+it('keeps saying drafts can still be kept when the only newer saved version is a rename-only successor', async () => {
+  const version = await sampleTestVersion();
+  if (version.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  const { editMethodVersion } = await import('@/lib/automation/generalImage/methodVersionModel');
+  const renamedDef = {
+    ...version.definition,
+    name: 'Renamed studio look',
+    artifact: { ...version.definition.artifact, recipe: { ...version.definition.artifact.recipe, name: 'Renamed studio look' } },
+  };
+  const renamed = (await editMethodVersion(version, [version], { definition: renamedDef }))!;
+  const { proof, sources } = await sampleTestProof(version, 5);
+  const project: LibraryProject = { id: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1, documents: sources.map(source => ({
+    id: source.identity, title: source.identity, width: source.width, height: source.height, layerCount: 1,
+    thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: source.identity },
+  })) };
+  const method = {
+    methodId: version.methodId,
+    name: renamed.definition.name,
+    versions: [{ version, proof, stale: false }, { version: renamed, proof, stale: false }],
+  };
+  const use = { kept: 0, drafts: 3, running: false };
+  ports.saved.mockResolvedValue({ methods: [method] });
+  ports.coverage.mockReturnValue(new Map());
+  ports.remove.mockResolvedValue(undefined);
+  ports.use.mockReturnValue(Promise.resolve(new Map([[version.contentDigest, use]])));
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  const user = userEvent.setup();
+  await screen.findByText(method.name);
+  await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.versions }));
+  await user.click((await screen.findAllByRole('button', { name: COPY.deleteVersion }))[0]!);
+  const dialog = await screen.findByRole('alertdialog');
+  await waitFor(() => expect(dialog.textContent).toContain(lookVersionDeleteText(version.definition.name, version.version, use, LOOK_VERSION_FACTS, true).text));
+  expect(dialog.textContent).toContain('can still be kept');
+});
+
 it('reads the runs again at the press and refuses Delete when a run started while the confirmation was open', async () => {
   const version = await sampleTestVersion();
   const { user, dialog, confirm } = await openDelete(Promise.resolve(new Map([[version.contentDigest, { kept: 0, drafts: 0, running: false }]])));

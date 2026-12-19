@@ -695,19 +695,28 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
   // What deleting the version would cost: undefined while it is read, null when the runs could not be read.
   const [deleteUse, setDeleteUse] = useState<LookVersionUse | null | undefined>(undefined);
+  // A newer saved version with other content (not rename-only) already makes Keep refuse this version's drafts.
+  const [deletingNewestContent, setDeletingNewestContent] = useState<boolean | undefined>(undefined);
   useEffect(() => {
-    if (!deleting) { setDeleteUse(undefined); return undefined; }
-    let live = true;
+    if (!deleting) { setDeleteUse(undefined); setDeletingNewestContent(undefined); return undefined; }
+    let active = true;
     setDeleteUse(undefined);
-    void readLookVersionUse(project.id, deleting.methodId).then(use => {
-      if (live) setDeleteUse(use ? use.get(deleting.contentDigest) ?? { kept: 0, drafts: 0, running: false } : null);
+    setDeletingNewestContent(undefined);
+    const newerCandidates = (saved ?? [])
+      .filter(method => method.methodId === deleting.methodId)
+      .flatMap(method => method.versions)
+      .filter(entry => entry.version.version > deleting.version && entry.version.contentDigest !== deleting.contentDigest);
+    void Promise.all([
+      readLookVersionUse(project.id, deleting.methodId),
+      Promise.all(newerCandidates.map(entry => isRenameEquivalentVersion(deleting, entry.version))),
+    ]).then(([use, equivalents]) => {
+      if (!active) return;
+      setDeleteUse(use ? use.get(deleting.contentDigest) ?? { kept: 0, drafts: 0, running: false } : null);
+      setDeletingNewestContent(equivalents.every(Boolean));
     });
-    return () => { live = false; };
-  }, [deleting, project.id]);
-  // A newer saved version with other content already makes Keep refuse this version's drafts.
-  const deletingNewestContent = !deleting || !(saved ?? []).some(method => method.methodId === deleting.methodId
-    && method.versions.some(entry => entry.version.version > deleting.version && entry.version.contentDigest !== deleting.contentDigest));
-  const deleteNote = deleting && deleteUse !== undefined
+    return () => { active = false; };
+  }, [deleting, project.id, saved]);
+  const deleteNote = deleting && deleteUse !== undefined && deletingNewestContent !== undefined
     ? lookVersionDeleteText(deleting.definition.name, deleting.version, deleteUse, LOOK_VERSION_FACTS, deletingNewestContent) : null;
   // Delete reads the runs again at the press: a run started while the confirmation was open refuses it.
   const confirmDelete = (target: GeneralImageMethodVersion) => {
@@ -750,7 +759,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     return () => { active = false; };
   }, [expanded, saved]);
   const [pendingCandidate, setPendingCandidate] = useState<{
-    readonly kind: 'revert';
+    readonly kind: 'revert' | 'rename';
     readonly next: GeneralImageMethodVersion;
     readonly fromSamples: boolean;
   } | null>(null);
@@ -1244,29 +1253,41 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   const startRename = async () => {
     if (!renaming) return;
-    const latest = renaming.method.versions.at(-1)!;
-    const fromSaved = handBuiltSettingsOf(latest.version);
-    if (!fromSaved) return;
+    const trimmedName = renaming.name.trim();
+    if (!trimmedName) return;
+    const method = renaming.method;
+    const latest = method.versions.at(-1);
+    if (!latest) return;
     setSettingsFromTeach(false);
-    if (latest.version.provenance.model !== 'on-device') {
-      const definition = { ...latest.version.definition, name: renaming.name.trim() };
-      const renamed = await newProjectMethodVersion(definition, latest.version.provenance.model);
-      const next = await successorProjectMethod(latest.version, renaming.method.versions.map(v => v.version), renamed);
-      if (!next) { setMessage(COPY.saveRefused); return; }
-      const ids = latest.proof.trials.map(trial => trial.sample.id);
-      setImportedLook(null); setBase(renaming.method); setSizeChoice(null); setRenaming(null); setManualSamples(ids); setLookName(next.definition.name);
-      await tryVersion(next, ids);
-      return;
-    }
+    const prevDef = latest.version.definition;
+    const definition = prevDef.schema === 'general-image-method-v6'
+      ? { ...prevDef, name: trimmedName, artifact: { ...prevDef.artifact, recipe: { ...prevDef.artifact.recipe, name: trimmedName } } }
+      : { ...prevDef, name: trimmedName };
+    const renamed = await newProjectMethodVersion(definition, latest.version.provenance.model);
+    const next = await successorProjectMethod(latest.version, method.versions.map(v => v.version), renamed);
+    if (!live.current) return;
+    if (!next) { setMessage(COPY.saveRefused); return; }
+    const photoIds = new Set(projectMethodPhotos(project).map(ref => ref.id));
+    const sampleIds = [...new Set(latest.proof.trials.map(trial => trial.sample.id).filter(id => photoIds.has(id)))];
     setImportedLook(null);
-    setBase(renaming.method);
+    setReproof(null);
+    setBase(method);
     setSizeChoice(null);
-    handSettingsEdited.current = true;
     setAuthoredSettings(null);
-    setSettings({ ...fromSaved, name: renaming.name });
-    setManualSamples(latest.proof.trials.map(t => t.sample.id).filter(id => documentById.has(id)));
-    setRenaming(null); resetProof();
-    setView('request');
+    setRenaming(null);
+    setLookName(next.definition.name);
+    if (sampleIds.length >= 3) {
+      setManualSamples(sampleIds);
+      setPendingCandidate({ kind: 'rename', next, fromSamples: false });
+      await tryVersion(next, sampleIds);
+    } else {
+      resetProof();
+      setInventory(null);
+      setManualSamples(sampleIds.length ? sampleIds : null);
+      setPendingCandidate({ kind: 'rename', next, fromSamples: true });
+      setMessage(null);
+      setView('samples');
+    }
   };
   const renameForm = (lookExists: boolean) => renaming ? <div className="grid gap-2">
     <label className="grid gap-1 text-[12px] text-primary">{COPY.renameTo}
@@ -1767,7 +1788,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             onTry={continueFromSamples} settingsSummary={projectMethodSettingsSummary(settings)}
             sourceProjectName={importedLook.sourceProjectName} /> : null}
           {pendingCandidate ? <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[12px] text-primary">{COPY.chooseSamplesToReuseVersion}</p>
+            <p className="text-[12px] text-primary">
+              {pendingCandidate.kind === 'revert' ? COPY.chooseSamplesToReuseVersion : COPY.chooseSamplesToRename}
+            </p>
             {!keptTrials.length && scopeIds.length >= 3 ? <button className={PRIMARY} disabled={!selection?.canTry}
               onClick={() => void tryPendingCandidate()} type="button">{COPY.tryOnSamples}</button> : null}
           </div> : null}
