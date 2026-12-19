@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8a0135dd45f569dcd2e44b15f4e1b62c93157989",
-  "editorRevision": "8a0135dd45f569dcd2e44b15f4e1b62c93157989",
+  "qualifiedBase": "8834f4268b48bb55716fe9e747cd7e1fa4ba88c7",
+  "editorRevision": "8834f4268b48bb55716fe9e747cd7e1fa4ba88c7",
   "files": [
     {
       "path": "index.html",
@@ -11041,13 +11041,13 @@
     },
     {
       "path": "src/lib/shell/askEntryCopy.ts",
-      "sha256": "b26e85e49bad9fca530c06f141a789cc0a0d4ce57f2923226ecd20c8190e1a0e",
-      "bytes": 3119
+      "sha256": "d83477dabfd66834184c566389968b7d08ac665eb4454920fbdf423740e5997c",
+      "bytes": 3729
     },
     {
       "path": "src/lib/shell/askEntryRouting.ts",
-      "sha256": "0fa0bb4eccad8e32d9174a805f744e8549e1f28ff86a6f0a2e87925da661fa5a",
-      "bytes": 2195
+      "sha256": "1e37940011619e10f987e6a92413d6ea05e3051d89af6ff4243c504622876df4",
+      "bytes": 5916
     },
     {
       "path": "src/lib/shell/askIdleScheduler.ts",
@@ -11071,8 +11071,8 @@
     },
     {
       "path": "src/lib/shell/askWorkspaceDraft.ts",
-      "sha256": "d0dd15390c55b61356f0879d126fad0fd4d8cb8472f99d4f6e660ed56ef95b04",
-      "bytes": 2717
+      "sha256": "4528e6e2fa4dd22747743a1403437b46b2bdc67a48543fac5106e1138d3e80cd",
+      "bytes": 3561
     },
     {
       "path": "src/lib/shell/autoEnhanceCopy.ts",
@@ -13321,8 +13321,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "7d019be018788417aa4c44032561506c92587202facaff88d4695691654e2022",
-      "bytes": 200703
+      "sha256": "2d57b81dbbb2fb39c3a2bc8ec4fef170a647b50c07e4f0f6d0ca024fa88a0cb7",
+      "bytes": 201068
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/afterNextPaint.ts",
@@ -13416,8 +13416,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/useAskWorkspaceIngress.ts",
-      "sha256": "a692367aba0df2b853f3b186b55133ff3908a0000c9de04f594eaa05afd3383d",
-      "bytes": 1827
+      "sha256": "2425fe944a6a84f17fcdc786256136bc3236e0a2f15ef6175fae2e31848bd6c7",
+      "bytes": 2446
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls.tsx",
@@ -19211,8 +19211,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "56d258144de2c6d04ed34c1de1b86c1fbf04190d01e3fc7a061e8feb963fe9bd",
-      "bytes": 284854
+      "sha256": "b2fcfdd90d860cc11d0300272465f9fa6cdf493e5fc15132011a3fdd35d34a4e",
+      "bytes": 286098
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
