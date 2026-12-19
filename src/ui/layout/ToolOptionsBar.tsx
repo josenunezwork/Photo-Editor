@@ -22,7 +22,7 @@ import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboard/clipboardText';
 import { decodeBrushTipPngFile, decodeStoredBrushTip, MAX_CUSTOM_BRUSH_TIPS } from '@/lib/shell/brushTipLibrary';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
-import { ariaKeyShortcut } from '@/lib/shell/keymap';
+import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { TEXT_FONT_OPTIONS, textFontLabel } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT, QUICK_MASK_REFUSED_TOOL_IDS, toolTooltipMeta } from '@/lib/shell/toolHints';
@@ -2330,10 +2330,20 @@ function ToolGuidePill({ content, text }: { content: string; text: string }) {
  */
 function QuickMaskStatePill({ paused }: { paused: boolean }) {
   return (
-    <ToolGuidePill
-      content={paused ? QUICK_MASK_REFUSAL_HINT : QUICK_MASK_PAINT_HINT}
-      text={paused ? toolOptionsBarCopy.quickMaskPausedState : toolOptionsBarCopy.quickMaskPaintState}
-    />
+    <div className="flex shrink-0 items-center gap-1">
+      <ToolGuidePill
+        content={paused ? QUICK_MASK_REFUSAL_HINT : QUICK_MASK_PAINT_HINT}
+        text={paused ? toolOptionsBarCopy.quickMaskPausedState : toolOptionsBarCopy.quickMaskPaintState}
+      />
+      <button
+        aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.quickMask)}
+        className={GHOST_OPTION_BUTTON_CLASS}
+        onClick={() => useEditorStore.getState().toggleQuickMask()}
+        type="button"
+      >
+        {toolOptionsBarCopy.exitQuickMask}
+      </button>
+    </div>
   );
 }
 

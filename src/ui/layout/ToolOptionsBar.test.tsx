@@ -806,7 +806,31 @@ describe('ToolOptionsBar Quick Mask truth', () => {
 
     expect(screen.getByLabelText('Move auto-select')).not.toBeNull();
     expect(screen.queryByText(/^Quick Mask ·/)).toBeNull();
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.exitQuickMask })).toBeNull();
     expect(useEditorStore.getState().quickMaskActive).toBe(true);
+  });
+
+  it('exits Quick Mask mode from the Exit Quick Mask button on both paint and paused pills without writing History', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('brush');
+    const historyDepth = useEditorStore.getState().history.undoStack.length;
+
+    act(() => useEditorStore.setState({ quickMaskActive: true }));
+    const paintExit = screen.getByRole('button', { name: toolOptionsBarCopy.exitQuickMask });
+    await user.click(paintExit);
+
+    expect(useEditorStore.getState().quickMaskActive).toBe(false);
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.exitQuickMask })).toBeNull();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyDepth);
+
+    setTool('clone');
+    act(() => useEditorStore.setState({ quickMaskActive: true }));
+    const pausedExit = screen.getByRole('button', { name: toolOptionsBarCopy.exitQuickMask });
+    await user.click(pausedExit);
+
+    expect(useEditorStore.getState().quickMaskActive).toBe(false);
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.exitQuickMask })).toBeNull();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyDepth);
   });
 });
 
