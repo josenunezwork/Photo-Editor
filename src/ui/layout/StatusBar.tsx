@@ -51,10 +51,10 @@ function SaveDetailsLoadNotice({ failed, onClose, onRetry }: { failed: boolean; 
       {failed ? SAVE_COPY.loadFailure : SAVE_COPY.loadPending}
     </p>
     <div className="mt-4 flex justify-end gap-2">
-      {onRetry ? <button type="button" className="btn btn-quiet focus-ring mo-press min-h-9 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover" onClick={onRetry}>
+      {onRetry ? <button type="button" className="btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover" onClick={onRetry}>
         {LAZY_SURFACE_COPY.retry}
       </button> : null}
-      <button type="button" className="btn btn-quiet focus-ring mo-press min-h-9 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover" onClick={onClose}>
+      <button type="button" className="btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover" onClick={onClose}>
         {SAVE_COPY.close}
       </button>
     </div>

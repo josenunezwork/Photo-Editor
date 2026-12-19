@@ -25,7 +25,7 @@ interface Props {
   readonly apply: (draft: VectorGeometryDraft) => VectorGeometrySnapshot | null;
 }
 
-const FIELD_CLASS = 'focus-ring numeric h-8 w-full min-w-0 rounded border border-control bg-control-fill px-2 text-[12px] text-primary disabled:opacity-40';
+const FIELD_CLASS = 'focus-ring numeric h-8 w-full min-w-0 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)]';
 const APPLY_REFUSED_CLASS = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
 /** A 40 x 28 diagram of the point being edited: a curve with its anchor and two handles, the chosen one in accent. */
@@ -152,7 +152,7 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
             {(['anchor', 'hIn', 'hOut'] as const).map(kind => <ChoiceControl key={kind} type="radio" name={id + '-target'} value={kind} checked={draft.kind === kind}
               disabled={!editable || !targetPoint(source, kind)} onChange={() => choose(kind)}
               className={'relative focus-ring-within [&_input:checked]:sr-only !flex rounded-floating px-2 py-1.5 transition-colors duration-150 ease-pro ' + (draft.kind === kind
-                ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]' : 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover')}
+                ? 'bg-accent-surface text-primary' : 'bg-control-fill hover:bg-control-fill-hover')}
               rowClassName="min-h-8 w-full items-start"
               label={<span className="flex min-w-0 flex-col items-start gap-1"><TargetDiagram kind={kind} /><span>{kind === 'anchor' ? COPY.anchor : kind === 'hIn' ? COPY.incoming : COPY.outgoing}</span></span>} />)}
           </div>

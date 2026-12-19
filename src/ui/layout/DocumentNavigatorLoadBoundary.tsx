@@ -40,7 +40,7 @@ export function DocumentNavigatorLoadFailureNotice({ onDismiss }: { onDismiss: (
     <div aria-atomic="true" aria-live="assertive" className="fixed bottom-10 left-1/2 z-[60] flex w-[min(440px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded border border-danger bg-danger-surface px-3 py-2.5 text-[12px] text-primary shadow-xl shadow-black/30" role="alert">
       <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-danger" />
       <p className="min-w-0 flex-1">{copy.loadFailure}</p>
-      <button aria-label={copy.dismissLoadFailure} className="btn btn-quiet focus-ring mo-press min-h-9 shrink-0 rounded border border-transparent bg-button-fill px-2 py-1 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={onDismiss} type="button">{copy.dismiss}</button>
+      <button aria-label={copy.dismissLoadFailure} className="btn btn-quiet focus-ring mo-press min-h-7 shrink-0 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={onDismiss} type="button">{copy.dismiss}</button>
     </div>,
     globalThis.document.body,
   );

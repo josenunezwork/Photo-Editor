@@ -424,7 +424,7 @@ export function DocumentTabStrip() {
               <button
                 aria-label={`Close ${tab.title}${tabDirty ? ', unsaved changes' : ''}`}
                 aria-disabled={transitionBusy || undefined}
-                className={`focus-ring mr-1 grid h-5 w-5 shrink-0 place-items-center rounded text-muted opacity-70 transition-colors duration-150 ease-pro group-hover:opacity-100 focus:opacity-100 ${transitionBusy ? 'cursor-not-allowed' : 'hover:bg-active hover:text-primary'}`}
+                className={`focus-ring mr-1 grid h-5 w-5 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro ${transitionBusy ? 'cursor-default text-[var(--button-disabled-text)]' : 'text-muted opacity-70 hover:bg-active hover:text-primary group-hover:opacity-100 focus:opacity-100'}`}
                 onClick={(event) => {
                   // aria-disabled, not disabled: a disabled native button opens no tooltip.
                   if (transitionBusy) return;
@@ -479,7 +479,7 @@ export function DocumentTabStrip() {
           <button
             aria-disabled={newTabUnavailable || undefined}
             aria-label={DOCUMENT_TAB_STRIP_COPY.newTabLabel}
-            className={`focus-ring grid h-6 w-7 place-items-center rounded text-muted transition-colors duration-150 ease-pro ${newTabUnavailable ? 'cursor-not-allowed opacity-40' : 'hover:bg-hover hover:text-primary'}`}
+            className={`focus-ring grid h-6 w-7 place-items-center rounded transition-colors duration-150 ease-pro ${newTabUnavailable ? 'cursor-default text-[var(--button-disabled-text)]' : 'text-muted hover:bg-hover hover:text-primary'}`}
             onClick={() => {
               if (newTabUnavailable) return;
               recovery.dismiss();

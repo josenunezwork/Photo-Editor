@@ -14,10 +14,10 @@ type Point = { x: number; y: number };
 
 const MARK_AREA_BUTTON_CLASS =
   `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center justify-center gap-1.5 rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary ` +
-  'transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] ' +
+  'transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] ' +
   'hover:bg-control-fill-hover ' +
   'aria-pressed:bg-accent-surface aria-pressed:font-semibold aria-pressed:text-primary ' +
-  'disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100';
+  'disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)] disabled:active:scale-100';
 
 export function EdgeRefinementArea({ workflow, view }: SelectionRefinementPanelProps) {
   const host = globalThis.document.getElementById('canvas-workspace');
@@ -69,7 +69,7 @@ export function EdgeRefinementArea({ workflow, view }: SelectionRefinementPanelP
           ref={armButton}
           disabled={!view.ready}
           aria-pressed={drawing}
-          className={drawing ? `${MARK_AREA_BUTTON_CLASS} [&:not(:focus-visible)]:shadow-[inset_0_0_0_1.5px_var(--accent)]` : MARK_AREA_BUTTON_CLASS}
+          className={MARK_AREA_BUTTON_CLASS}
           onClick={() => {
             if (drawing) { complete(null); return; }
             const seed = view.bounds ?? { x: 0, y: 0, w: width, h: height };
