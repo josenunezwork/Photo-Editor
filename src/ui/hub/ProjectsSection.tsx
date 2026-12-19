@@ -3,7 +3,7 @@ import { projectsInView, type ProjectLifecycleView } from '@/lib/library/project
 import { takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BrandKitsButton } from './BrandKitsButton';
-import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
+import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 import { Cloud, FolderInput, FolderKanban, FolderPlus, HardDrive } from 'lucide-react';
 
@@ -52,6 +52,7 @@ import {
   type HubProjectRollupKind,
 } from './projectsSectionCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { inferGridColumnsFromContainer, nextGridIndex } from '@/lib/shell/gridRoving';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
 import { isCleanImportResult, PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
@@ -1235,6 +1236,32 @@ export function ProjectsSection() {
     setStatusFilter(new Set());
   };
 
+  // Roving 2D keyboard navigation across project cards: one Tab stop for the grid,
+  // while Arrow keys, Home, and End move across rows and columns.
+  const projectGridRef = useRef<HTMLDivElement>(null);
+  const [activeProjectCardId, setActiveProjectCardId] = useState<string | null>(null);
+  const rovingProjectId = visibleProjects.some((project) => project.id === activeProjectCardId)
+    ? activeProjectCardId
+    : visibleProjects[0]?.id ?? null;
+
+  const handleProjectCardKeyDown = (projectId: string, event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) {
+      return;
+    }
+    const currentIndex = visibleProjects.findIndex((candidate) => candidate.id === projectId);
+    if (currentIndex < 0) return;
+    const columns = inferGridColumnsFromContainer(projectGridRef.current, ':scope > [data-project-card-wrap]', 1);
+    const nextIndex = nextGridIndex(event.key, currentIndex, visibleProjects.length, columns);
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextProject = visibleProjects[nextIndex];
+    if (!nextProject) return;
+    setActiveProjectCardId(nextProject.id);
+    const target = Array.from(projectGridRef.current?.querySelectorAll<HTMLButtonElement>('button[data-project-card]') ?? [])
+      .find((card) => card.dataset.projectCard === nextProject.id);
+    target?.focus();
+  };
+
   // A first project is published only once its photos are read, so an import in flight is not an
   // empty Library: its progress strip stands alone instead of beside "No projects yet".
   const landingInFlight = dropLanding?.phase === 'adding' || dropLanding?.phase === 'stopping' || dropLanding?.phase === 'saving';
@@ -1620,6 +1647,7 @@ export function ProjectsSection() {
                 <div
                   className="grid gap-x-6 gap-y-8"
                   data-project-grid="true"
+                  ref={projectGridRef}
                   style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(224px, 1fr))' }}
                 >
                   {visibleProjects.map((project) => (
@@ -1633,6 +1661,8 @@ export function ProjectsSection() {
                       onCardDragLeave={(event) => handleCardDragLeave(project.id, event)}
                       onCardDragOver={(event) => handleCardDragOver(project.id, event)}
                       onCardDrop={(event) => handleCardDrop(project.id, event)}
+                      onCardFocus={() => setActiveProjectCardId(project.id)}
+                      onCardKeyDown={(event) => handleProjectCardKeyDown(project.id, event)}
                       onOpen={openProject}
                       onOpenIntent={ProjectDetailLazy.preload}
                       onDuplicate={duplicate.begin}
@@ -1643,6 +1673,7 @@ export function ProjectsSection() {
                       }
                       hubStatus
                       project={project}
+                      rovingActive={project.id === rovingProjectId}
                       waitingInputs={{ jobs: jobsByProject.get(project.id), looks: lookLabels?.get(project.id) }}
                     />
                   ))}

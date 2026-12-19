@@ -621,3 +621,77 @@ describe('status rollup chips, Needs-you sort and folder-first empty state', () 
     expect(fallbackPrimary.getAttribute('data-project-create-first')).toBe('true');
   });
 });
+
+describe('2D roving keyboard navigation across project cards', () => {
+  it('keeps one Tab stop across the project grid, moves with Arrow/Home/End, and opens Rename on F2', async () => {
+    const projects = [
+      project({ id: 'p1', name: 'One', updatedAt: 6_000 }),
+      project({ id: 'p2', name: 'Two', updatedAt: 5_000 }),
+      project({ id: 'p3', name: 'Three', updatedAt: 4_000 }),
+      project({ id: 'p4', name: 'Four', updatedAt: 3_000 }),
+      project({ id: 'p5', name: 'Five', updatedAt: 2_000 }),
+    ];
+    seed(projects);
+    const { container } = renderSection();
+
+    // Simulate a 3-column layout via offsetTop on each card wrapper.
+    const wraps = Array.from(container.querySelectorAll<HTMLElement>('[data-project-grid="true"] > [data-project-card-wrap]'));
+    expect(wraps).toHaveLength(5);
+    wraps.forEach((wrap, index) => {
+      Object.defineProperty(wrap, 'offsetTop', { configurable: true, value: Math.floor(index / 3) * 240 });
+    });
+
+    const card = (id: string) => container.querySelector<HTMLButtonElement>(`button[data-project-card="${id}"]`)!;
+    const menu = (id: string) => container.querySelector<HTMLButtonElement>(`button[data-project-card-menu="${id}"]`)!;
+
+    // Only the active card (first by default) and its menu button sit in the Tab sequence.
+    expect(card('p1').tabIndex).toBe(0);
+    expect(menu('p1').tabIndex).toBe(0);
+    for (const id of ['p2', 'p3', 'p4', 'p5']) {
+      expect(card(id).tabIndex).toBe(-1);
+      expect(menu(id).tabIndex).toBe(-1);
+    }
+
+    const user = userEvent.setup();
+    card('p1').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(card('p2'));
+    expect(card('p2').tabIndex).toBe(0);
+    expect(card('p1').tabIndex).toBe(-1);
+
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(card('p5'));
+    expect(card('p5').tabIndex).toBe(0);
+
+    await user.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(card('p2'));
+
+    await user.keyboard('{End}');
+    expect(document.activeElement).toBe(card('p5'));
+
+    await user.keyboard('{Home}');
+    expect(document.activeElement).toBe(card('p1'));
+
+    // F2 opens Rename directly from the focused project card and returns focus to it on Cancel.
+    await user.keyboard('{F2}');
+    expect(await screen.findByRole('dialog', { name: 'Rename Project' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(document.activeElement).toBe(card('p1')));
+  });
+
+  it('hands focus and the active Tab stop to the neighbor when the focused card is filtered out', async () => {
+    seed([
+      project({ id: 'p-red', name: 'Red', updatedAt: 3_000, colorTag: 'red' }),
+      project({ id: 'p-blue', name: 'Blue', updatedAt: 2_000, colorTag: 'blue' }),
+    ]);
+    const { container } = renderSection();
+    const user = userEvent.setup();
+    const redCard = container.querySelector<HTMLButtonElement>('button[data-project-card="p-red"]')!;
+    redCard.focus();
+    await user.click(screen.getByRole('button', { name: 'Filter by blue' }));
+
+    const blueCard = container.querySelector<HTMLButtonElement>('button[data-project-card="p-blue"]')!;
+    expect(container.querySelector('button[data-project-card="p-red"]')).toBeNull();
+    expect(blueCard.tabIndex).toBe(0);
+  });
+});

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { installPlatformHost, webPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
@@ -75,4 +76,47 @@ it('drops the file-picker hint and labels saved project files Open on desktop', 
   fireEvent.click(open);
   fireEvent.click(reopen);
   expect(onOpenRecent.mock.calls).toEqual([[savedProject], [source]]);
+});
+
+it('navigates recent cards as one Tab stop with Arrow keys, Home, and End', async () => {
+  const entries = Array.from({ length: 6 }, (_, index) => ({
+    id: `recent-${index}`,
+    name: `Photo-${index}.jpg`,
+    kind: 'image' as const,
+    timestamp: 100 - index,
+  }));
+  const { container } = render(
+    <TooltipProvider>
+      <RecentsSection
+        onOpenFilePicker={vi.fn()}
+        onOpenRecent={vi.fn()}
+        recentAssets={{}}
+        recentPreview={entries}
+      />
+    </TooltipProvider>,
+  );
+
+  const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-recents-grid="true"] button'));
+  expect(buttons).toHaveLength(6);
+  expect(buttons.map((button) => button.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
+
+  const user = userEvent.setup();
+  buttons[0]!.focus();
+
+  await user.keyboard('{ArrowRight}');
+  expect(document.activeElement).toBe(buttons[1]);
+  expect(buttons.map((button) => button.tabIndex)).toEqual([-1, 0, -1, -1, -1, -1]);
+
+  // Default desktop grid is 4 columns: index 1 + 4 -> index 5.
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement).toBe(buttons[5]);
+
+  await user.keyboard('{ArrowUp}');
+  expect(document.activeElement).toBe(buttons[1]);
+
+  await user.keyboard('{End}');
+  expect(document.activeElement).toBe(buttons[5]);
+
+  await user.keyboard('{Home}');
+  expect(document.activeElement).toBe(buttons[0]);
 });
