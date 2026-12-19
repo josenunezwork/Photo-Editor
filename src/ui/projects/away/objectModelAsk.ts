@@ -6,9 +6,11 @@
 // The worker client and the model runtime are reached only through import(): a static import here would put the model
 // worker on the project page's first load. The pinned model facts have no imports and are read directly.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
-import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
+import {
+  currentObjectModelDownloadSettlement, subscribeObjectModelDownloadSettlement, type ObjectModelDownload,
+} from '@/lib/segmentation/objectModelDownload';
 import { SALIENT_OBJECT_MODEL_BYTES } from '@/lib/segmentation/salientObjectModelFacts';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 
@@ -119,11 +121,14 @@ const browserOffline = () => (globalThis as { navigator?: { onLine?: boolean } }
 /** The question's state for this device. Mounting it reads the cache and storage only; it never starts a download. */
 export function useObjectModelAsk(): ObjectModelAsk {
   const progress = useObjectModelDownload();
+  const settlement = useSyncExternalStore(subscribeObjectModelDownloadSettlement, currentObjectModelDownloadSettlement, () => null);
   const [onDevice, setOnDevice] = useState(null as boolean | null);
   const [allowed, setAllowed] = useState(objectModelAllowed);
   const [attempt, setAttempt] = useState<'idle' | 'started' | 'failed'>('idle');
   const [offline, setOffline] = useState(false);
   const reported = useRef(false);
+  const attemptAfterSeq = useRef(0);
+  const handledExternalSeq = useRef(currentObjectModelDownloadSettlement()?.seq ?? 0);
 
   useEffect(() => {
     let live = true;
@@ -131,24 +136,29 @@ export function useObjectModelAsk(): ObjectModelAsk {
     return () => { live = false; };
   }, []);
 
-  // Settles the person's attempt: at once when a download that reported progress ends, or when the browser is already
-  // offline; otherwise after the no-progress wait. A download someone else started is re-read when it ends, too.
+  // Settles the person's attempt: at once when a download that reported progress ends, when the worker reports a
+  // settlement (including pre-first-byte failures), or when the browser is already offline; otherwise after the
+  // no-progress wait. A download someone else started is re-read when it ends, too.
   useEffect(() => {
     if (progress) { reported.current = true; return; }
     const ended = reported.current;
-    reported.current = false;
-    if (attempt !== 'started' && !ended) return;
+    const settledForAttempt = attempt === 'started' && settlement !== null && settlement.seq > attemptAfterSeq.current;
+    const settledExternal = attempt !== 'started' && settlement !== null && settlement.seq > handledExternalSeq.current;
+    if (attempt !== 'started' && !ended && !settledExternal) return;
     let live = true;
+    const immediate = ended || settledForAttempt || settledExternal || browserOffline();
     const timer = setTimeout(() => {
       void objectModelOnDevice().then(here => {
         if (!live) return;
+        reported.current = false;
+        if (settlement) handledExternalSeq.current = Math.max(handledExternalSeq.current, settlement.seq);
         setOnDevice(here);
         setAttempt(current => here ? 'idle' : current === 'started' ? 'failed' : current);
         setOffline(!here && browserOffline());
       });
-    }, ended || browserOffline() ? 0 : OBJECT_MODEL_NO_PROGRESS_MS);
+    }, immediate ? 0 : OBJECT_MODEL_NO_PROGRESS_MS);
     return () => { live = false; clearTimeout(timer); };
-  }, [progress, attempt]);
+  }, [progress, attempt, settlement]);
 
   const state: ObjectModelAskState = progress ? 'downloading'
     : attempt === 'failed' ? 'failed'
@@ -163,6 +173,8 @@ export function useObjectModelAsk(): ObjectModelAsk {
     progress,
     ready: state === 'on-device' || state === 'downloading' || state === 'allowed',
     download() {
+      reported.current = false;
+      attemptAfterSeq.current = currentObjectModelDownloadSettlement()?.seq ?? 0;
       allowObjectModelDownload();
       setAllowed(true);
       setOffline(false);

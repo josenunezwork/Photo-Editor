@@ -659,11 +659,6 @@ describe('ExportDialog', () => {
       expect(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value })).toHaveProperty('value', '230000');
       expect(screen.getByRole('combobox', { name: EXPORT_BYTE_LIMIT_COPY.unit })).toHaveProperty('value', 'bytes');
 
-      if (route === 'reselect') {
-        await selectValue(user, EXPORT_FLOW_COPY.presets, 'jpeg');
-        expect(limitEnabled.checked).toBe(true);
-      }
-
       const scale = sizeField(EXPORT_WORKSPACE_COPY.scale);
       await user.click(scale);
       fireEvent.change(scale, { target: { value: '200' } });
@@ -673,6 +668,32 @@ describe('ExportDialog', () => {
         maxBytes: 230_000, quality: 0.92,
         targets: [{ format: 'jpeg', scale: 2, width: 2_400, height: 1_600, maxBytes: 230_000 }],
       });
+    } finally {
+      localStorage.removeItem('gimpshop:export-last-used:v1');
+    }
+  });
+
+  it.each(['png', 'jpeg'] as const)('clears a remembered Last used byte limit when switching to %s so Export succeeds', async (nextPreset) => {
+    const user = userEvent.setup({ delay: null });
+    const onSubmit = vi.fn(requestDownloads);
+    expect(saveLastExportPreset({ ...rememberedJpeg, quality: 0.92, size: { kind: 'full' }, maxBytes: 200_000 })).toBe(true);
+    try {
+      renderExportDialog({ onSubmit });
+      expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets })).toHaveProperty('value', 'last-used');
+      const limitPanel = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
+      if (limitPanel.getAttribute('aria-expanded') === 'false') await user.click(limitPanel);
+      const limitEnabled = screen.getByRole<HTMLInputElement>('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable });
+      expect(limitEnabled.checked).toBe(true);
+
+      await selectValue(user, EXPORT_FLOW_COPY.presets, nextPreset);
+
+      expect(limitEnabled.checked).toBe(false);
+      expect(screen.getByText(EXPORT_BYTE_LIMIT_COPY.unlimited)).toBeTruthy();
+      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      expect(onSubmit).toHaveBeenCalledOnce();
+      expect(onSubmit.mock.calls[0]?.[0].format).toBe(nextPreset);
+      expect(onSubmit.mock.calls[0]?.[0].maxBytes).toBeUndefined();
+      expect(onSubmit.mock.calls[0]?.[0].targets[0]?.maxBytes).toBeUndefined();
     } finally {
       localStorage.removeItem('gimpshop:export-last-used:v1');
     }
@@ -2042,16 +2063,8 @@ describe('Export for Web keeps its raised header on a token that carries prose',
   });
 });
 
-/*
- * Round 7, dialogs-and-forms-4 (Export's half). G14/G26 measured Cancel and
- * Export at 44px on the 1024 touch tablet while the chips that build the size
- * queue stayed at 24 — in the same dialog, three inches apart. jsdom resolves no
- * media query, so the emitted class is the assertable fact; the arbitrary variant
- * is Tailwind's last `height` declaration, which is what makes it win on a wide
- * touch screen without touching fine-pointer density.
- */
-describe('Export for Web gives its size chips the coarse-pointer floor its footer already has', () => {
-  it('raises Add size and every quick scale on a touch pointer', () => {
+describe('Export for Web size chips keep desktop density', () => {
+  it('keeps Add size at 28 px and quick scales at 24 px', () => {
     renderExportDialog();
 
     const addSize = screen.getByRole('button', { name: /^Add size/u });
@@ -2059,11 +2072,9 @@ describe('Export for Web gives its size chips the coarse-pointer floor its foote
 
     // Add size matches the 28 px (h-7) More button beside it; quick-scale pills stay 24 px (h-6).
     expect(addSize.className).toContain('h-7');
-    expect(addSize.className).toContain('[@media(pointer:coarse)]:h-9');
     expect(quickScales).toHaveLength(4);
     for (const chip of quickScales) {
       expect(chip.className).toContain('h-6');
-      expect(chip.className).toContain('[@media(pointer:coarse)]:h-9');
     }
   });
 });

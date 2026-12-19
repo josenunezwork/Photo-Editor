@@ -161,6 +161,49 @@ describe('watchForServiceWorkerUpdate', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['activating', 'activated'] as const)(
+    'announces an update worker already in %s state when the page is controlled',
+    (state) => {
+      const registration = new MockRegistration();
+      const container = new MockContainer({ scriptURL: 'sw.js' });
+      const onUpdateReady = vi.fn();
+
+      watchForServiceWorkerUpdate(registration, onUpdateReady, { container, reload: () => {} });
+
+      // public/sw.js calls skipWaiting() inside install, so a worker can already be
+      // activating or activated before updatefound attaches statechange.
+      registration.fireUpdateFound(new MockWorker(state));
+
+      expect(onUpdateReady).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('allows Reload to be clicked again if the page stays alive after a cancelled beforeunload', async () => {
+    const registration = new MockRegistration();
+    const container = new MockContainer({ scriptURL: 'sw.js' });
+    const reload = vi.fn();
+    let requestReload = null as (() => void) | null;
+
+    watchForServiceWorkerUpdate(
+      registration,
+      (r) => { requestReload = r; },
+      { container, reload },
+    );
+
+    const worker = new MockWorker();
+    registration.fireUpdateFound(worker);
+    worker.transitionTo('installed');
+
+    // First click triggers reload; user cancels beforeunload so the page stays alive.
+    requestReload?.();
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    // After the in-flight guard clears, clicking Reload again still works.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    requestReload?.();
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+
   it('does not auto-reload on controllerchange when the user never asked', () => {
     const registration = new MockRegistration();
     const container = new MockContainer(null); // first install

@@ -386,7 +386,7 @@ interface RecoverySavepoint {
   readonly stillSaved: () => boolean;
 }
 
-/** The last save each tab completed, in any destination (file, download, Library project). */
+/** The last confirmed save each tab completed (on-disk file handle or Library project; never an unconfirmed browser download). */
 const savepointByTab = new Map<string, RecoverySavepoint>();
 
 function savepointHolds(savepoint: RecoverySavepoint | undefined): savepoint is RecoverySavepoint {

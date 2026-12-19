@@ -45,7 +45,7 @@ export function HostedAccountButton() {
     <>
       <button
         aria-label={`Hosted account. ${paid ? 'Pro subscriber' : 'Free seat'}.`}
-        className="btn btn-quiet focus-ring mo-press mr-2 inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-transparent bg-button-fill px-2 text-[10px] font-medium text-primary hover:bg-button-fill-hover"
+        className="btn btn-quiet focus-ring mo-press mr-2 inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover"
         onClick={() => {
           setAccountStaleError(hosted.error);
           setOpen(true);
@@ -64,9 +64,9 @@ export function HostedAccountButton() {
         <div className="flex items-center justify-between rounded border border-border bg-input px-3 py-3">
           <div>
             <div className="text-[12px] font-medium">{paid ? 'Pro access' : 'Free active seat'}</div>
-            <div className="mt-0.5 text-[10px] text-muted">{paid ? 'Guaranteed admission' : `${hosted.grant.activeFreeSeats} of ${hosted.grant.freeSeatLimit} free seats active`}</div>
+            <div className="mt-0.5 text-[11px] text-muted">{paid ? 'Guaranteed admission' : `${hosted.grant.activeFreeSeats} of ${hosted.grant.freeSeatLimit} free seats active`}</div>
           </div>
-          <span className="rounded-full bg-accent-muted px-2 py-1 text-[10px] font-semibold text-accent-hover">{paid ? 'PAID' : 'FREE'}</span>
+          <span className="rounded-full bg-accent-muted px-2 py-1 text-[11px] font-semibold text-accent-hover">{paid ? 'PAID' : 'FREE'}</span>
         </div>
         {accountError ? <p className="mt-3 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{accountError}</p> : null}
         <button
@@ -81,7 +81,7 @@ export function HostedAccountButton() {
           {hosted.billingBusy ? <span aria-hidden="true" className="inline-flex h-4 w-4 items-center justify-center"><BusyMark size={16} /></span> : <CreditCard aria-hidden="true" className="h-4 w-4" />}
           {paid ? 'Manage subscription' : 'Review Pro options'}
         </button>
-        {!paid ? <p className="mt-2 text-[10px] leading-4 text-muted">The current price, taxes, and renewal terms are shown by Stripe before you pay.</p> : null}
+        {!paid ? <p className="mt-2 text-[11px] leading-4 text-muted">The current price, taxes, and renewal terms are shown by Stripe before you pay.</p> : null}
         <div className="mt-3 flex items-center justify-between border-t border-border pt-3">
           <button
             className="focus-ring inline-flex items-center gap-1.5 rounded px-3 py-2 text-[11px] text-primary hover:bg-danger-surface disabled:opacity-60"
@@ -137,7 +137,7 @@ export function HostedAccountButton() {
           disabled={hosted.deleteBusy}
           label="I understand local-only documents are not deleted automatically and will remain on this browser."
           onChange={(event) => setUnderstandsLocalFiles(event.target.checked)}
-          rowClassName="items-start text-[10px] leading-4 text-secondary [&>input]:mt-0.5"
+          rowClassName="items-start text-[11px] leading-4 text-secondary [&>input]:mt-0.5"
         />
         {deleteError ? <p className="mt-3 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{deleteError}</p> : null}
         <button

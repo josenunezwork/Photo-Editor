@@ -231,6 +231,43 @@ export function regionExceedsBudget(region: LivewireRegion, budget = MAX_LIVEWIR
   return regionPixelCount(region) > budget;
 }
 
+function blurSeparablePlane(
+  plane: Float32Array,
+  scratch: Float32Array,
+  haloWidth: number,
+  haloHeight: number,
+  kernel: Float32Array,
+  kernelRadius: number,
+): void {
+  for (let hy = 0; hy < haloHeight; hy += 1) {
+    const row = hy * haloWidth;
+
+    for (let hx = 0; hx < haloWidth; hx += 1) {
+      let acc = 0;
+
+      for (let t = -kernelRadius; t <= kernelRadius; t += 1) {
+        acc += plane[row + clamp(hx + t, 0, haloWidth - 1)] * kernel[t + kernelRadius];
+      }
+
+      scratch[row + hx] = acc;
+    }
+  }
+
+  for (let hy = 0; hy < haloHeight; hy += 1) {
+    const row = hy * haloWidth;
+
+    for (let hx = 0; hx < haloWidth; hx += 1) {
+      let acc = 0;
+
+      for (let t = -kernelRadius; t <= kernelRadius; t += 1) {
+        acc += scratch[clamp(hy + t, 0, haloHeight - 1) * haloWidth + hx] * kernel[t + kernelRadius];
+      }
+
+      plane[row + hx] = acc;
+    }
+  }
+}
+
 /**
  * Builds the gradient-magnitude / gradient-direction map for one region.
  *
@@ -260,6 +297,7 @@ export function buildCostMap(
   const maxX = Math.max(0, source.width - 1);
   const maxY = Math.max(0, source.height - 1);
   const luminance = new Float32Array(haloWidth * haloHeight);
+  let hasTransparency = false;
 
   for (let hy = 0; hy < haloHeight; hy += 1) {
     const sy = clamp(originY - pad + hy, 0, maxY);
@@ -273,37 +311,29 @@ export function buildCostMap(
         source.data[index] * REC709_R +
         source.data[index + 1] * REC709_G +
         source.data[index + 2] * REC709_B;
+      if (source.data[index + 3] < 255) {
+        hasTransparency = true;
+      }
     }
   }
 
   const scratch = new Float32Array(haloWidth * haloHeight);
+  blurSeparablePlane(luminance, scratch, haloWidth, haloHeight, kernel, kernelRadius);
 
-  for (let hy = 0; hy < haloHeight; hy += 1) {
-    const row = hy * haloWidth;
+  let alphaPlane: Float32Array | null = null;
+  if (hasTransparency) {
+    alphaPlane = new Float32Array(haloWidth * haloHeight);
+    for (let hy = 0; hy < haloHeight; hy += 1) {
+      const sy = clamp(originY - pad + hy, 0, maxY);
+      const sourceRow = sy * source.width;
+      const haloRow = hy * haloWidth;
 
-    for (let hx = 0; hx < haloWidth; hx += 1) {
-      let acc = 0;
-
-      for (let t = -kernelRadius; t <= kernelRadius; t += 1) {
-        acc += luminance[row + clamp(hx + t, 0, haloWidth - 1)] * kernel[t + kernelRadius];
+      for (let hx = 0; hx < haloWidth; hx += 1) {
+        const sx = clamp(originX - pad + hx, 0, maxX);
+        alphaPlane[haloRow + hx] = source.data[(sourceRow + sx) * 4 + 3];
       }
-
-      scratch[row + hx] = acc;
     }
-  }
-
-  for (let hy = 0; hy < haloHeight; hy += 1) {
-    const row = hy * haloWidth;
-
-    for (let hx = 0; hx < haloWidth; hx += 1) {
-      let acc = 0;
-
-      for (let t = -kernelRadius; t <= kernelRadius; t += 1) {
-        acc += scratch[clamp(hy + t, 0, haloHeight - 1) * haloWidth + hx] * kernel[t + kernelRadius];
-      }
-
-      luminance[row + hx] = acc;
-    }
+    blurSeparablePlane(alphaPlane, scratch, haloWidth, haloHeight, kernel, kernelRadius);
   }
 
   const inversePi = 254 / Math.PI;
@@ -322,9 +352,29 @@ export function buildCostMap(
       const bottomLeft = luminance[center + haloWidth - 1];
       const bottom = luminance[center + haloWidth];
       const bottomRight = luminance[center + haloWidth + 1];
-      const gx = topRight + 2 * right + bottomRight - (topLeft + 2 * left + bottomLeft);
-      const gy = bottomLeft + 2 * bottom + bottomRight - (topLeft + 2 * top + topRight);
-      const raw = Math.sqrt(gx * gx + gy * gy) / SOBEL_NORMALIZATION;
+      let gx = topRight + 2 * right + bottomRight - (topLeft + 2 * left + bottomLeft);
+      let gy = bottomLeft + 2 * bottom + bottomRight - (topLeft + 2 * top + topRight);
+      let raw = Math.sqrt(gx * gx + gy * gy) / SOBEL_NORMALIZATION;
+
+      if (alphaPlane) {
+        const aTopLeft = alphaPlane[center - haloWidth - 1];
+        const aTop = alphaPlane[center - haloWidth];
+        const aTopRight = alphaPlane[center - haloWidth + 1];
+        const aLeft = alphaPlane[center - 1];
+        const aRight = alphaPlane[center + 1];
+        const aBottomLeft = alphaPlane[center + haloWidth - 1];
+        const aBottom = alphaPlane[center + haloWidth];
+        const aBottomRight = alphaPlane[center + haloWidth + 1];
+        const agx = aTopRight + 2 * aRight + aBottomRight - (aTopLeft + 2 * aLeft + aBottomLeft);
+        const agy = aBottomLeft + 2 * aBottom + aBottomRight - (aTopLeft + 2 * aTop + aTopRight);
+        const alphaRaw = Math.sqrt(agx * agx + agy * agy) / SOBEL_NORMALIZATION;
+        if (alphaRaw > raw) {
+          raw = alphaRaw;
+          gx = agx;
+          gy = agy;
+        }
+      }
+
       const magnitude = Math.round(clamp(raw * contrastGain, 0, 255));
       const outIndex = outRow + x;
       gradient[outIndex] = magnitude;

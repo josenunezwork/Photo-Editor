@@ -109,3 +109,20 @@ it.each([
   expect(door).not.toBeNull();
   expect(door!.querySelector('[data-test-engine-status]')?.textContent).toBe('Recovery steps in the Engine Door.');
 });
+
+it('opens AskEngineDoorPopover from Engine… on AskEnginePausedLine without calling paused.onOpen', async () => {
+  const onOpen = vi.fn();
+  render(<AskExperience {...props({
+    enginePaused: { id: 1, goal: 'Put it on a beach', express: false, available: false, onOpen },
+  })} />);
+  // The host's own Engine… switch is in the header too; this is the paused card's button.
+  await screen.findByRole('region', { name: ENGINE_FAILURE_COPY.title });
+  const card = document.querySelector<HTMLElement>('[data-ask-engine-paused]')!;
+  const button = within(card).getByRole('button', { name: ENGINE_FAILURE_COPY.actions.engine });
+  expect(document.querySelector('[data-ask-engine-door]')).toBeNull();
+  fireEvent.click(button);
+  const door = document.querySelector<HTMLElement>('[data-ask-engine-door]');
+  expect(door).not.toBeNull();
+  expect(door!.querySelector('[data-test-engine-status]')?.textContent).toBe('The image engine is off.');
+  expect(onOpen).not.toHaveBeenCalled();
+});

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
+import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { createCanvasSubjectSelection, createCanvasSubjectSelectionController, type SubjectPartsReview } from './subjectSelectionCanvas';
@@ -281,4 +282,47 @@ it('warms a small photo once through the async full-size read without a synchron
     vi.useRealTimers();
     vi.unstubAllGlobals();
   }
+});
+
+it('forwards the AbortSignal to refineSubjectCutoutGpu and skips markDirty when cancelled during refinement', async () => {
+  useEditorStore.getState().newDocument(2001, 1500, 'white');
+  useEditorStore.getState().clearHistory();
+  const before = useEditorStore.getState().document;
+  const markDirty = vi.fn();
+  let finishRefine!: (alpha: Uint8Array | null) => void;
+  let receivedSignal = null as AbortSignal | null;
+  const refineSubjectCutoutGpu = vi.fn(
+    (_document: unknown, _seed: Uint8Array, _grid: { width: number; height: number }, signal?: AbortSignal) => {
+      receivedSignal = signal ?? null;
+      return new Promise<Uint8Array | null>((resolve) => {
+        finishRefine = resolve;
+      });
+    },
+  );
+  const renderer = {
+    getSourceRevision: () => 1,
+    resources: { getTexture: () => true, getMaskGeneration: () => 0 },
+    captureCompositeSample: () => ({ width: 300, height: 200, data: new Uint8Array(240_000).fill(255) }),
+    warmSubjectCutoutGpuRefiner: vi.fn(),
+    refineSubjectCutoutGpu,
+  } as unknown as Compositor;
+
+  const service = createCanvasSubjectSelection(() => renderer, () => false, vi.fn(), markDirty);
+  const controller = new AbortController();
+  const pending = service.select('subject', 'replace', controller.signal);
+
+  await vi.waitFor(() => expect(refineSubjectCutoutGpu).toHaveBeenCalledTimes(1));
+  expect(receivedSignal).toBeInstanceOf(AbortSignal);
+  expect(receivedSignal?.aborted).toBe(false);
+
+  const dirtyBeforeRefine = markDirty.mock.calls.length;
+  controller.abort();
+  expect(receivedSignal?.aborted).toBe(true);
+
+  finishRefine(new Uint8Array(2001 * 1500).fill(255));
+  await expect(pending).resolves.toEqual({ status: 'no-op', reason: SUBJECT_SELECTION_COPY.cancelled });
+  expect(markDirty).toHaveBeenCalledTimes(dirtyBeforeRefine);
+  expect(useEditorStore.getState().document).toBe(before);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  service.dispose();
 });

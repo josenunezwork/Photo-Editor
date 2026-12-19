@@ -7,7 +7,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BatchExportResume } from '@/lib/library/batchExportNamePlanner';
-import { BATCH_EXPORT_PRESETS_STORAGE_KEY, writeBatchExportPresets, type BatchExportPreset } from '@/lib/library/batchExportPresets';
+import {
+  BATCH_EXPORT_PRESETS_STORAGE_KEY,
+  BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY,
+  writeBatchExportPresets,
+  type BatchExportPreset,
+} from '@/lib/library/batchExportPresets';
 import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
   DEFAULT_BATCH_EXPORT_SETTINGS,
@@ -74,6 +79,7 @@ const onlyLeft = (names: readonly { id: string }[]) => names.filter(entry => ent
 
 beforeEach(() => {
   window.localStorage.removeItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
+  window.localStorage.removeItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY);
   writeBatchExportPresets(presets);
   Element.prototype.hasPointerCapture ??= () => false;
   Element.prototype.releasePointerCapture ??= () => undefined;
@@ -83,6 +89,7 @@ afterEach(() => {
   cleanup();
   window.localStorage.removeItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
   window.localStorage.removeItem(BATCH_EXPORT_PRESETS_STORAGE_KEY);
+  window.localStorage.removeItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY);
 });
 
 describe('finishing a several-preset export', () => {

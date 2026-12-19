@@ -1448,7 +1448,7 @@ export function AskAreaCanvasOverlay({
         tabIndex={interactive ? 0 : undefined}
         role={interactive ? 'application' : undefined}
         aria-label={interactive ? (area.toolMode === 'point' ? ASK_AREA_COPY.keyboardPoint : ASK_AREA_COPY.keyboardMark) : undefined}
-        className={`absolute ${interactive ? `${passesToCanvas ? 'pointer-events-none' : `pointer-events-auto ${area.toolMode === 'point' ? ASK_AREA_POINT_CURSOR_CLASS : 'cursor-crosshair'}`} touch-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--ask)] focus-visible:ring-offset-0` : 'pointer-events-none'}`}
+        className={`absolute ${interactive ? `${passesToCanvas ? 'pointer-events-none' : `pointer-events-auto ${area.toolMode === 'point' ? ASK_AREA_POINT_CURSOR_CLASS : 'cursor-crosshair'}`} touch-none focus-ring ask-focus-ring` : 'pointer-events-none'}`}
         style={frame}
         onKeyDown={handleKeyDown}
         onFocus={() => { if (interactive) setAskAreaSurfaceFocused(true); }}

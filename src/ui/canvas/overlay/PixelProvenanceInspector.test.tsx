@@ -103,6 +103,19 @@ describe('PixelProvenanceInspector opens on the answer', () => {
     expect(scrollers).toHaveLength(1);
   });
 
+  it('uses the shared focus-ring class without suppressing outlines', () => {
+    const result: PixelProvenanceInspection = {
+      ...inspection(),
+      layers: [inspection().layers[0]!],
+    };
+    render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={result} /></TooltipProvider>);
+    const dialog = screen.getByRole('dialog');
+    const toggle = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(button => button.hasAttribute('aria-expanded'));
+    expect(toggle?.className ?? '').toContain('focus-ring');
+    expect(toggle?.className ?? '').not.toContain('outline-none');
+    expect(toggle?.className ?? '').not.toContain('focus-visible:ring-');
+  });
+
   it('names the agent step in the answer when one made a stage', () => {
     const result: PixelProvenanceInspection = {
       ...inspection(),

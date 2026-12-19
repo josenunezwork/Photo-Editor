@@ -561,3 +561,46 @@ describe('decimatePath', () => {
     expect(decimatePath(points, 0)).toEqual(points);
   });
 });
+
+describe('transparent silhouette edges', () => {
+  it('snaps to an opaque black (0,0,0,255) silhouette over transparent (0,0,0,0)', () => {
+    const width = 40;
+    const height = 40;
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 20; x < width; x += 1) {
+        // Same RGB (0, 0, 0) as the transparent left half; only alpha changes.
+        data[(y * width + x) * 4 + 3] = 255;
+      }
+    }
+    const source: LivewireSource = { data, width, height };
+    const map = buildCostMap(source, fullRegion(source));
+    const at = (x: number, y: number) => map.gradient[y * width + x] ?? 0;
+
+    expect(at(19, 20)).toBeGreaterThan(120);
+    expect(at(20, 20)).toBeGreaterThan(120);
+    expect(map.direction[20 * width + 19]).toBe(0);
+    expect(at(5, 20)).toBe(0);
+    expect(at(35, 20)).toBe(0);
+
+    // Path between two points offset to the left of the silhouette should pull onto x=19..20.
+    const path = livewirePath(map, { x: 15, y: 4 }, { x: 15, y: 35 });
+    const midpoints = path.filter((point) => point.y >= 12 && point.y <= 28);
+    expect(midpoints.length).toBeGreaterThan(10);
+    expect(midpoints.every((point) => point.x >= 18 && point.x <= 21)).toBe(true);
+  });
+
+  it('stays bit-identical on fully opaque images', () => {
+    const source = verticalEdgeImage(32, 24, 16);
+    const map = buildCostMap(source, fullRegion(source));
+    // Verify opaque pixels follow the unchanged luminance-only gradient and orientation values.
+    const atGrad = (x: number, y: number) => map.gradient[y * 32 + x] ?? 0;
+    const atDir = (x: number, y: number) => map.direction[y * 32 + x] ?? 0;
+
+    expect(atGrad(15, 12)).toBeGreaterThan(120);
+    expect(atGrad(16, 12)).toBeGreaterThan(120);
+    expect(atDir(15, 12)).toBe(0);
+    expect(atGrad(0, 0)).toBe(0);
+    expect(atDir(0, 0)).toBe(DIRECTION_UNDEFINED);
+  });
+});

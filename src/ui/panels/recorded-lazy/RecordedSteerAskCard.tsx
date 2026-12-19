@@ -378,7 +378,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
           <AskWhatIsSentV1 parts={askSentPartsV1('steer')} sentence={RECORDED_STEER_ASK_COPY.whatIsSent} />
           {prompt ? (
             <details className="text-[11px] text-secondary">
-              <summary className="cursor-pointer hover:text-primary">{RECORDED_ASK_SEND_COPY.showText}</summary>
+              <summary className="focus-ring cursor-pointer rounded hover:text-primary">{RECORDED_ASK_SEND_COPY.showText}</summary>
               <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-inset p-2 text-[11px]">{prompt}</pre>
             </details>
           ) : null}

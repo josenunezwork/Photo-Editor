@@ -106,7 +106,7 @@ export function LayerClippingWorkspace({ review, documentName, documentNameShort
           <p className="text-[12px] leading-5 text-secondary">{COPY.description}</p>
           <fieldset className="min-w-0 space-y-2" disabled={!enabled}>
             <legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.choose}</legend>
-            <div className="flex max-h-44 flex-col gap-0.5 overflow-y-auto rounded-floating bg-control-fill p-1">
+            <div className="flex flex-col gap-0.5 rounded-floating bg-control-fill p-1">
               {review.rows.filter((row) => row.selectable).map((row) => {
                 const selected = row.id === review.targetId;
                 return <ChoiceControl checked={selected}

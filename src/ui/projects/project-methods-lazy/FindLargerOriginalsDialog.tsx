@@ -185,7 +185,7 @@ export function FindLargerOriginalsDialog({
             <div className={DIALOG_SECTION_LABEL_CLASS}>Photos to replace</div>
             <ul
               aria-label={COPY.findLargerOriginalsTitle}
-              className="max-h-64 divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill"
+              className="divide-y divide-hairline rounded-floating bg-control-fill"
             >
               {files.map(file => (
                 <LargerOriginalRow file={file} key={file.id} photo={photoById.get(file.id)} />

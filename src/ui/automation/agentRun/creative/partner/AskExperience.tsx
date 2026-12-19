@@ -1671,7 +1671,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The engine reply's one button, directly under its sentence. It opens the engine's panel; it sends nothing. */}
         {engineReplyShown && !hasTools && !retouchReply ? <div data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
           aria-describedby={statusId} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
-        {props.enginePaused ? <AskEnginePausedLine paused={props.enginePaused} onOpenEngineDoor={onOpenEngineDoor} /> : null}
+        {props.enginePaused ? <AskEnginePausedLine paused={props.enginePaused} onOpenEngineDoor={onOpenEngineDoor ?? (engineDoorAvailable ? openEngineOptions : undefined)} /> : null}
         {view.successor && !statusShown && (view.successor.status === 'blocked' || stageLine !== ASK_COPY.keepQueued) ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
         {/* A set's photos and starting points load as their own small chunk; selecting photos in a project warms it. */}
         {!view.source && canAdmitProjectSet && !setReviewOpen ? <Suspense fallback={null}><AskSetStartingPoints

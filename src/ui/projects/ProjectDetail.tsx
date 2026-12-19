@@ -214,11 +214,11 @@ import { useProjectDocumentOpenWorkflow } from './useProjectDocumentOpenWorkflow
 import { useProjectRenameWorkflow } from './useProjectRenameWorkflow';
 import { handRenameFocus, ProjectRenameOutcome } from './ProjectRenameDialog';
 import { PROJECT_RENAME_COPY } from './projectRenameCopy';
-import { useProjectBatchExportWorkflow } from './useProjectBatchExportWorkflow';
+import { projectBandExportRun, useProjectBatchExportWorkflow } from './useProjectBatchExportWorkflow';
 import { ProjectBatchExportStatus, projectBatchExportStatusShown } from './ProjectBatchExportStatus';
 import { PROJECT_DELIVERY_LEDGER_COPY } from './projectDeliveryLedgerCopy';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
-import { PROJECT_BATCH_EXPORT_COPY, projectBatchExportUnconfirmedDetail } from './projectBatchExportCopy';
+import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
 import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
@@ -2634,7 +2634,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const exportFiles = useMemo(() => delivery?.record ? { last: delivery.record, documents: project.documents } : null,
     [delivery?.record, project.documents]);
   const exportView = batchExport.view;
-  const exportPending = exportView !== null && (exportView.phase === 'running' || exportView.phase === 'stopping');
   const exportDetailsElsewhere = selection.result?.operation.kind === 'export' && selection.result.outcomes.length > 0
     && (selection.result.exportDelivery != null || selection.result.outcomes.every(outcome => outcome.status === 'download-requested'));
   // A finished export or backup says what it saved on the page itself, with Show in Finder on desktop.
@@ -2744,19 +2743,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       stopTitle: ingestPhase === 'preparing' ? PROJECT_INGEST_PREPARING_STOP_TOOLTIP : PROJECT_INGEST_STOP_TOOLTIP,
     } : importStatus?.landing ? { label: importStatus.landing, stopping: false } : null,
     importResult: importStatus ? { needsLook: importStatus.needsLook } : null,
-    exportRun: !exportView && exportResultInBand ? { pending: false, stopping: false, label: '', problem: false } : exportView ? {
-      pending: exportPending,
-      stopping: exportView.phase === 'stopping',
-      label: exportPending
-        ? exportView.phase === 'stopping' ? PROJECT_BATCH_EXPORT_COPY.stoppingLine(exportView.processed, exportView.total)
-          : PROJECT_BATCH_EXPORT_COPY.runningLine(exportView.processed, exportView.total, exportView.pace, exportView.current?.title)
-        : exportView.phase === 'unconfirmed' ? projectBatchExportUnconfirmedDetail(exportView.delivery)
-          : exportView.firstFailure
-            ? `${PROJECT_BATCH_EXPORT_COPY.result(exportView.requested, exportView.failed, exportView.unrequested)} ${exportView.firstFailure}`
-            : PROJECT_BATCH_EXPORT_COPY.result(exportView.requested, exportView.failed, exportView.unrequested),
-      problem: !exportPending && !(exportView.phase === 'completed' && exportView.failed === 0 && exportView.unrequested === 0),
-      ...(exportCanRetryRemaining ? { canRetryRemaining: true } : {}),
-    } : null,
+    exportRun: projectBandExportRun(exportView, selection.result, exportResultInBand, exportCanRetryRemaining),
     waiting,
     secondaryWaiting: waiting ? secondaryWaiting : null,
     cullWaiting,
@@ -2885,7 +2872,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Read on each render (one small local read): the export dialog rewrites the remembered settings when it confirms.
   const quickExport = quickExportCode && quickExportKind && quickExportDocuments.length > 0 ? {
     count: quickExportDocuments.length,
-    summary: quickExportCode.catalogueExportSummary(quickExportCode.catalogueExportSettings(), quickExportDocuments.length),
+    summary: quickExportCode.catalogueExportSummary(
+      quickExportCode.catalogueExportSettings(),
+      quickExportDocuments.length,
+      quickExportCode.catalogueExportPresets(project.id),
+    ),
     withoutLook: quickExportDocuments.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
     // Only a plain Export of photos with no edits sends "originals"; Export Changed sends photos changed by definition.
     asOriginals: quickExportKind === 'export'
@@ -2901,6 +2892,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     // The dialog names photos with unsaved edits and waits for the look ledger; one click never skips either.
     if (photoLookSnapshot.status !== 'ready' || quickExportDocuments.some(ref => unsaved.has(ref.id))) { openDialog(); return; }
     const review = quickExportCode.catalogueQuickExport({
+      projectId: project.id,
       documents: quickExportDocuments,
       namingUniverse: exportableProjectDocuments,
       projectName: project.name,

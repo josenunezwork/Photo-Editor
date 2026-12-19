@@ -45,7 +45,7 @@ const TRYING_ENERGY = energyView('working');
 const FRAME_LINE = 'rounded border border-[var(--border-strong)] bg-inset';
 const FRAME = `relative grid aspect-square w-full place-items-center overflow-hidden ${FRAME_LINE}`;
 const PICTURE_EDGE = 'rounded-[2px] outline outline-1 outline-[var(--border-strong)]';
-const CAPTION = 'pointer-events-none absolute left-1 top-1 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] leading-4 text-secondary';
+const CAPTION = 'pointer-events-none absolute left-1 top-1 rounded-full bg-[var(--bg-floating)] px-1.5 text-[11px] leading-4 text-secondary';
 
 function backgroundName(settings: HandBuiltMethodSettings): string {
   const value = settings.background.toLowerCase();
@@ -219,7 +219,7 @@ function SamplePair({ refId, photo, trial, state, updating = null, motion = null
       {pixels && crossfade.leaving ? <LeavingAfter dimmed={crossfade.leaving.dimmed} label="" onDone={crossfade.done} pixels={crossfade.leaving.after} /> : null}
       {sheen && !pixels && !trial ? <SkeletonSheen index={1} /> : null}
       <figcaption className={CAPTION}>{METHODS_COPY.after}</figcaption>
-      {updating ? <span className="pointer-events-none absolute bottom-1 right-1 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] leading-4 text-secondary"
+      {updating ? <span className="pointer-events-none absolute bottom-1 right-1 rounded-full bg-[var(--bg-floating)] px-1.5 text-[11px] leading-4 text-secondary"
         data-catalogue-look-proposal-sample-updating={updating}>{updating === 'trying' ? COPY.sampleUpdating : COPY.waiting}</span> : null}
     </figure>
     </div>

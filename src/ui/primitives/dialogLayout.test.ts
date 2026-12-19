@@ -188,25 +188,16 @@ describe('dialog layout classes', () => {
     expect(DIALOG_FOOTER_CLASS).toContain('justify-end');
   });
 
-  it('makes dialog actions pressable on a phone without changing desktop density', () => {
+  it('keeps desktop dialog action height at 32px without fixed h-8 clipping', () => {
     // 44px below `md`, the shipped 32px above it. `md:min-h-8`, not `md:h-8`:
     // CSS resolves min-height after height, so `min-h-11 md:h-8` would render
-    // 44px at every width and quietly change desktop density and every
-    // docs screenshot with it.
-    //
-    // The coarse-pointer clause is third and last on purpose: Tailwind emits
-    // arbitrary variants after the breakpoint variants, so it is the final
-    // `min-height` declaration and it is what a tablet in landscape — a coarse
-    // pointer at 1024-1366px, where `md:min-h-8` matches — resolves to. Spelled
-    // `min-h` for the same cascade reason as the clause before it.
-    expect(DIALOG_ACTION_HEIGHT_CLASS).toBe('min-h-11 md:min-h-8 [@media(pointer:coarse)]:min-h-11');
+    // 44px at every width and quietly change desktop density.
+    expect(DIALOG_ACTION_HEIGHT_CLASS.split(' ')).toEqual(expect.arrayContaining(['min-h-11', 'md:min-h-8']));
     expect(DIALOG_ACTION_HEIGHT_CLASS).not.toContain('md:h-8');
-    expect(DIALOG_ACTION_HEIGHT_CLASS).not.toContain('[@media(pointer:coarse)]:h-11');
 
     for (const buttonClass of [DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS]) {
       expect(buttonClass).toContain('min-h-11');
       expect(buttonClass).toContain('md:min-h-8');
-      expect(buttonClass).toContain('[@media(pointer:coarse)]:min-h-11');
       expect(buttonClass).toContain('focus-ring');
       // A fixed height would win nothing back and would clip the taller row.
       expect(buttonClass).not.toMatch(/(^| )h-8( |$)/);

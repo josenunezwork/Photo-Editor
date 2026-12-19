@@ -26,7 +26,7 @@ describe('typecheck compiler choice', () => {
       '-b tsconfig.app.json',
       '--noEmit -p tsconfig.tests.automation.json',
       '--noEmit -p tsconfig.tests.app.json',
-      '-p tsconfig.scripts.json',
+      '--noEmit -p tsconfig.scripts.json',
       '--noEmit -p desktop/tsconfig.json',
     ]);
     const expected = result.runs.map(run => TSC_ONLY_PROJECTS.has(run.project) ? 'tsc' : 'tsgo');
@@ -116,15 +116,16 @@ async function parallelHarness(options: { fail?: string[]; ms?: Record<string, n
 }
 
 describe('typecheck side by side', () => {
-  it('starts the test projects after app passes and together; scripts and desktop start at once', async () => {
+  it('starts tests and scripts together after app passes; desktop starts at once', async () => {
     const { result, events, printed } = await parallelHarness({ ms: { app: 40 } });
     expect(result.status).toBe(0);
     const at = (event: string) => events.indexOf(event);
-    expect(at('start scripts')).toBeLessThan(at('end app'));
     expect(at('start desktop')).toBeLessThan(at('end app'));
     expect(at('start tests.automation')).toBeGreaterThan(at('end app'));
     expect(at('start tests.app')).toBeGreaterThan(at('end app'));
-    expect(at('start tests.app')).toBeLessThan(at('end tests.automation'));   // the two test projects overlap
+    expect(at('start scripts')).toBeGreaterThan(at('end app'));
+    expect(at('start tests.app')).toBeLessThan(at('end tests.automation'));   // the test and script projects overlap
+    expect(at('start scripts')).toBeLessThan(at('end tests.automation'));
     // Reported in the old order with the old log lines, whatever order they finished in.
     expect(printed.filter(line => line.startsWith('out:'))).toEqual(
       ['out:app', 'out:tests.automation', 'out:tests.app', 'out:scripts', 'out:desktop']);
@@ -133,11 +134,12 @@ describe('typecheck side by side', () => {
       ['app:tsgo', 'tests.automation:tsgo', 'tests.app:tsgo', 'scripts:tsgo', 'desktop:tsgo']);
   });
 
-  it('a failing app skips both test projects and reports app only', async () => {
+  it('a failing app skips tests and scripts and reports app only', async () => {
     const { result, events, printed } = await parallelHarness({ fail: ['app'] });
     expect(result.status).toBe(2);
     expect(events).not.toContain('start tests.automation');
     expect(events).not.toContain('start tests.app');
+    expect(events).not.toContain('start scripts');
     expect(printed).toEqual(['typecheck app: tsgo -b tsconfig.app.json', 'out:app']);
   });
 
@@ -156,12 +158,59 @@ describe('typecheck side by side', () => {
     expect(named.result.runs.find(run => run.project === 'scripts')?.compiler).toBe('tsc');
   });
 
-  it('a test project asked for alone does not wait for an app run that is not part of this run', async () => {
+  it('a test project asked for alone does not wait for an app run when app declarations already exist', async () => {
     const events: string[] = [];
     const result = await runTypecheckParallel({ root, projects: ['tests.app'], env: {}, exists: () => true,
       start: async (_binary, args) => { events.push(args.join(' ')); return { status: 0, output: '' }; }, log: () => {}, write: () => {} });
     expect(result.status).toBe(0);
     expect(events).toEqual(['--noEmit -p tsconfig.tests.app.json']);
+  });
+
+  it('auto-prepends app when scripts is requested alone on a cold tree without tsconfig.app.tsbuildinfo', async () => {
+    const parallelEvents: string[] = [];
+    const coldExists = (path: string) => !path.endsWith('tsconfig.app.tsbuildinfo');
+    const parallelResult = await runTypecheckParallel({
+      root,
+      projects: ['scripts'],
+      env: {},
+      exists: coldExists,
+      start: async (_binary, args) => {
+        parallelEvents.push(`start ${args.join(' ')}`);
+        await new Promise(done => setTimeout(done, 10));
+        parallelEvents.push(`end ${args.join(' ')}`);
+        return { status: 0, output: '' };
+      },
+      log: () => {},
+      write: () => {},
+    });
+    expect(parallelResult.status).toBe(0);
+    expect(parallelResult.runs.map(run => run.project)).toEqual(['app', 'scripts']);
+    expect(parallelEvents).toEqual([
+      'start -b tsconfig.app.json',
+      'end -b tsconfig.app.json',
+      'start --noEmit -p tsconfig.scripts.json',
+      'end --noEmit -p tsconfig.scripts.json',
+    ]);
+
+    const serialCalls: string[] = [];
+    const serialResult = runTypecheck({
+      root,
+      projects: ['scripts'],
+      env: {},
+      exists: coldExists,
+      run: (_binary, args) => { serialCalls.push(args.join(' ')); return 0; },
+      log: () => {},
+    });
+    expect(serialResult.status).toBe(0);
+    expect(serialCalls).toEqual(['-b tsconfig.app.json', '--noEmit -p tsconfig.scripts.json']);
+  });
+
+  it('refreshes the app declarations before scripts even when they already exist, so a stale cache cannot hide a break', () => {
+    const calls: string[] = [];
+    const result = runTypecheck({ root, projects: ['scripts'], env: {}, exists: () => true,
+      run: (_binary, args) => { calls.push(args.join(' ')); return 0; }, log: () => {} });
+    expect(result.status).toBe(0);
+    expect(calls).toEqual(['-b tsconfig.app.json', '--noEmit -p tsconfig.scripts.json']);
   });
 
   it('every project that runs beside another writes its own tsbuildinfo', () => {
@@ -174,7 +223,7 @@ describe('typecheck side by side', () => {
     const files = ['app', 'tests.automation', 'tests.app', 'scripts'].map(project => buildInfo(configOf(project)));
     expect(files.every(Boolean)).toBe(true);
     expect(new Set(files).size).toBe(files.length);
-    expect(Object.keys(DEPENDS).sort()).toEqual(['tests.app', 'tests.automation']);
+    expect(Object.keys(DEPENDS).sort()).toEqual(['scripts', 'tests.app', 'tests.automation']);
   });
 
   it('side by side is the default; GIMPSHOP_TYPECHECK_SERIAL=1 picks the old one-at-a-time runner', () => {

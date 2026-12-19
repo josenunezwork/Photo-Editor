@@ -165,11 +165,11 @@ export function BatchTargetResultsGrid({
                         src={urls.beforeUrl}
                       />
                     ) : (
-                      <div className="flex h-full items-center justify-center p-2 text-center text-[10px] text-on-canvas">
+                      <div className="flex h-full items-center justify-center p-2 text-center text-[11px] text-on-canvas">
                         {COPY.noBeforePreview}
                       </div>
                     )}
-                    <span className="pointer-events-none absolute left-1 top-1 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] font-medium text-primary">
+                    <span className="pointer-events-none absolute left-1 top-1 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] font-medium text-primary">
                       {COPY.before}
                     </span>
                   </div>
@@ -198,10 +198,10 @@ export function BatchTargetResultsGrid({
                         ) : isSkipped ? (
                           <AlertTriangle aria-hidden="true" className="h-4 w-4 text-warn" />
                         ) : null}
-                        <span className="text-[10px] text-on-canvas">{COPY.noAfterPreview}</span>
+                        <span className="text-[11px] text-on-canvas">{COPY.noAfterPreview}</span>
                       </div>
                     )}
-                    <span className="pointer-events-none absolute left-1 top-1 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] font-medium text-primary">
+                    <span className="pointer-events-none absolute left-1 top-1 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] font-medium text-primary">
                       {COPY.after}
                     </span>
                     <span className="pointer-events-none absolute bottom-1 right-1 inline-flex items-center gap-1 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] text-secondary opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">

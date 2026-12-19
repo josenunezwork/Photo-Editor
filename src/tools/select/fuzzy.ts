@@ -195,6 +195,14 @@ function buildPixelEvaluator(
   threshold: number,
   antialias: boolean,
 ): (base: number) => number {
+  // GIMP_ALGORITHMS.md §5.1: selecting from transparency compares alpha only;
+  // selecting from any visible pixel ignores fully transparent candidates.
+  const refAlpha = referenceData[referenceBase + 3] ?? 0;
+  if (criterion === 'alpha' || refAlpha === 0) {
+    const { lut } = buildSingleChannelTables(refAlpha, threshold, antialias);
+    return (base: number): number => lut[data[base + 3] ?? 0]!;
+  }
+
   if (criterion === 'composite') {
     const {
       diffR,
@@ -215,6 +223,7 @@ function buildPixelEvaluator(
     } = buildCompositeTables(referenceData, referenceBase, threshold, antialias);
 
     return (base: number): number => {
+      if ((data[base + 3] ?? 0) === 0) return 0;
       const r = data[base] ?? 0;
       if (r < rMin || r > rMax) return 0;
       const g = data[base + 1] ?? 0;
@@ -245,7 +254,7 @@ function buildPixelEvaluator(
       threshold,
       antialias,
     );
-    return (base: number): number => lut[data[base + offset] ?? 0]!;
+    return (base: number): number => ((data[base + 3] ?? 0) === 0 ? 0 : lut[data[base + offset] ?? 0]!);
   }
 
   if (criterion === 'value') {
@@ -256,6 +265,7 @@ function buildPixelEvaluator(
     );
     const { lut } = buildSingleChannelTables(refMax, threshold, antialias);
     return (base: number): number => {
+      if ((data[base + 3] ?? 0) === 0) return 0;
       const r = data[base] ?? 0;
       const g = data[base + 1] ?? 0;
       const b = data[base + 2] ?? 0;
@@ -273,6 +283,7 @@ function buildPixelEvaluator(
   if (criterion === 'saturation') {
     const sA = hsvA.s;
     return (base: number): number => {
+      if ((data[base + 3] ?? 0) === 0) return 0;
       const r = BYTE_TO_UNIT[data[base] ?? 0]!;
       const g = BYTE_TO_UNIT[data[base + 1] ?? 0]!;
       const b = BYTE_TO_UNIT[data[base + 2] ?? 0]!;
@@ -286,6 +297,7 @@ function buildPixelEvaluator(
   const hA = hsvA.h;
   const sAZero = hsvA.s <= EPSILON;
   return (base: number): number => {
+    if ((data[base + 3] ?? 0) === 0) return 0;
     const r = BYTE_TO_UNIT[data[base] ?? 0]!;
     const g = BYTE_TO_UNIT[data[base + 1] ?? 0]!;
     const b = BYTE_TO_UNIT[data[base + 2] ?? 0]!;
@@ -553,12 +565,34 @@ export function selectByColor(
     ? 0
     : Math.min(width * height - 1, Math.max(0, reference as number)) * 4;
   const data = source.data;
+  const refAlpha = referenceData[referenceBase + 3] ?? 0;
   let minX = width;
   let minY = height;
   let maxX = -1;
   let maxY = -1;
 
-  if (options.criterion === 'composite') {
+  if (options.criterion === 'alpha' || refAlpha === 0) {
+    const { lut, minByte, maxByte } = buildSingleChannelTables(
+      refAlpha,
+      threshold,
+      options.antialias,
+    );
+
+    for (let y = 0; y < height; y += 1) {
+      const row = y * width;
+
+      for (let x = 0; x < width; x += 1) {
+        const index = row + x;
+        const byte = data[index * 4 + 3] ?? 0;
+        if (byte < minByte || byte > maxByte) continue;
+        mask[index] = lut[byte]!;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+    }
+  } else if (options.criterion === 'composite') {
     const {
       diffR,
       diffG,
@@ -583,6 +617,7 @@ export function selectByColor(
       for (let x = 0; x < width; x += 1) {
         const index = row + x;
         const base = index * 4;
+        if ((data[base + 3] ?? 0) === 0) continue;
         const r = data[base] ?? 0;
         if (r < rMin || r > rMax) continue;
         const g = data[base + 1] ?? 0;
@@ -625,7 +660,9 @@ export function selectByColor(
 
         for (let x = 0; x < width; x += 1) {
           const index = row + x;
-          const byte = data[index * 4 + offset] ?? 0;
+          const base = index * 4;
+          if ((data[base + 3] ?? 0) === 0) continue;
+          const byte = data[base + offset] ?? 0;
           if (byte < minByte || byte > maxByte) continue;
           mask[index] = lut[byte]!;
           if (x < minX) minX = x;

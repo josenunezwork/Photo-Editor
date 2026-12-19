@@ -101,6 +101,7 @@ import {
   askDraftPreviewScale,
   askStarterThumbnailScale,
   draftLayerCoversDocument,
+  isWindowCroppedLayer,
   resolveAskDraftPreviewWindow,
   scaleAdjustmentEffectsForPreview,
   scaleAskDraftDocument,
@@ -233,6 +234,7 @@ export class Compositor {
   private askDraftDocument: Document | null = null;
   private askDraftScale = 1;
   private askDraftWindow: AskDraftPreviewWindow | null = null;
+  private activeDocumentCoordFrame: Parameters<OpExecutor['setDocumentCoordFrame']>[0] = null;
   private askDraftRenderer: Compositor | null = null;
   /** True only while `renderDraftPreview` owns the screen; false once full-res `render`/`renderComparison` settles. */
   private askDraftActive = false;
@@ -1138,7 +1140,7 @@ export class Compositor {
     child.setChannelView(this.channelView);
     child.setChannelTarget(this.channelTarget);
     child.setQuickMaskView(this.quickMaskView);
-    child.ops.setDocumentCoordFrame(
+    child.setDocumentCoordFrame(
       window.cropped
         ? {
             glOriginX: window.x,
@@ -1167,7 +1169,12 @@ export class Compositor {
       }
     }
 
+    const sourceLayerById = new Map(document.layers.map(entry => [entry.id, entry]));
     for (const layer of preview.layers) {
+      const sourceLayer = sourceLayerById.get(layer.id) ?? layer;
+      if (!sourceLayer.visible) {
+        continue;
+      }
       const source = this.resources.getTexture(layer.id);
       const mask = this.resources.getMask(layer.id);
       if (!source && !mask) {
@@ -1179,18 +1186,19 @@ export class Compositor {
         }
         continue;
       }
-      const origDisplayW = scale > 0 ? layer.size.w / scale : layer.size.w;
-      const origDisplayH = scale > 0 ? layer.size.h / scale : layer.size.h;
-      const width = window.cropped
+      const layerCropped = window.cropped && isWindowCroppedLayer(sourceLayer, document);
+      const origDisplayW = sourceLayer.size.w;
+      const origDisplayH = sourceLayer.size.h;
+      const width = layerCropped
         ? window.width
         : source ? scaledDraftSourceAxis(source.width, origDisplayW, scale) : Math.max(1, Math.round(mask!.width * scale));
-      const height = window.cropped
+      const height = layerCropped
         ? window.height
         : source ? scaledDraftSourceAxis(source.height, origDisplayH, scale) : Math.max(1, Math.round(mask!.height * scale));
-      const maskWidth = window.cropped
+      const maskWidth = layerCropped
         ? window.width
         : mask ? Math.max(1, Math.round(mask.width * scale)) : 0;
-      const maskHeight = window.cropped
+      const maskHeight = layerCropped
         ? window.height
         : mask ? Math.max(1, Math.round(mask.height * scale)) : 0;
       if (width > this.caps.maxTextureSize || height > this.caps.maxTextureSize) {
@@ -1200,8 +1208,8 @@ export class Compositor {
       // A layer over the whole photo fills the rounded draft (`windowAskDraftDocument`), so its texels are read at the
       // exact draft scale (`wholeDraftRect`). The key then needs that scale and whether the layer still covers, or a tiny
       // zoom step or a move keeps a draft up to a pixel off; panning and dragging change neither, so nothing rebuilds.
-      const covers = !window.cropped && scale < 1 && draftLayerCoversDocument(document.layers.find(entry => entry.id === layer.id) ?? layer, document);
-      const rectKey = window.cropped
+      const covers = !window.cropped && scale < 1 && draftLayerCoversDocument(sourceLayer, document);
+      const rectKey = layerCropped
         ? `crop:${window.scale}:${window.x},${window.y},${window.width},${window.height}`
         : `full:${width},${height}:${maskWidth},${maskHeight}${covers ? `:covers@${scale}` : ''}`;
       const sourceHandle = source?.handle ?? null;
@@ -1239,7 +1247,7 @@ export class Compositor {
           : undefined
       );
       if (source) {
-        if (window.cropped) {
+        if (layerCropped) {
           const sx = document.width > 0 ? source.width / document.width : 1;
           const sy = document.height > 0 ? source.height / document.height : 1;
           this.drawDraftTexture(source, target, true, {
@@ -1254,7 +1262,7 @@ export class Compositor {
       }
       if (mask) {
         const targetMask = child.resources.createMaskTexture(layer.id, maskWidth, maskHeight);
-        if (window.cropped) {
+        if (layerCropped) {
           this.drawDraftTexture(mask, targetMask, false, {
             x: window.x / scale,
             y: window.y / scale,
@@ -1381,13 +1389,18 @@ export class Compositor {
     this.askDraftIdleSinceUses = this.askDraftUseCount;
   }
 
+  private setDocumentCoordFrame(frame: Parameters<OpExecutor['setDocumentCoordFrame']>[0]): void {
+    this.activeDocumentCoordFrame = frame;
+    this.ops.setDocumentCoordFrame(frame);
+  }
+
   /**
    * For a child compositor that renders scaled copies of its parent's document: frees every
    * texture and render target the last document left behind. The child keeps its compiled
    * programs and quad geometry, so the next draft or thumbnail set pays no link time.
    */
   private releaseBorrowedDocument(): void {
-    this.ops.setDocumentCoordFrame(null);
+    this.setDocumentCoordFrame(null);
     this.layerStyles?.invalidateAll();
     this.placedCopies?.clear();
     for (const cached of this.processedMasks.values()) this.pool.release(cached.result);
@@ -6589,16 +6602,34 @@ export class Compositor {
     const effectSelection = variant === 'full' && layer.effects.some(effect => effect.enabled && effect.selection !== 'ignore')
       ? this.selectionClip(document, layer, false)
       : null;
+    // Non-covering layers inside a cropped preview window keep their own local texture space;
+    // clear the document window origin while running their effects so UV-based ops stay layer-local.
+    const activeFrame = this.activeDocumentCoordFrame ?? null;
+    const localLayerEffects = activeFrame !== null && (
+      layer.offset.x !== 0
+      || layer.offset.y !== 0
+      || layer.size.w !== document.width
+      || layer.size.h !== document.height
+      || layerTexture.width !== document.width
+      || layerTexture.height !== document.height
+    );
     const effectedTexture = variant === 'full'
-      ? this.withScissorDisabled(() => this.ops.applyLayerEffects(
-          layer.id,
-          layerTexture,
-          layer.effects,
-          sourceRevision,
-          // Effects kept for the whole layer (AdjustmentNode.selection) ignore the selection, so a marquee drag
-          // need not sync the selection or change the effect cache key when no enabled effect reads it.
-          effectSelection,
-        ))
+      ? this.withScissorDisabled(() => {
+          if (localLayerEffects) this.ops.setDocumentCoordFrame(null);
+          try {
+            return this.ops.applyLayerEffects(
+              layer.id,
+              layerTexture,
+              layer.effects,
+              sourceRevision,
+              // Effects kept for the whole layer (AdjustmentNode.selection) ignore the selection, so a marquee drag
+              // need not sync the selection or change the effect cache key when no enabled effect reads it.
+              effectSelection,
+            );
+          } finally {
+            if (localLayerEffects) this.ops.setDocumentCoordFrame(activeFrame);
+          }
+        })
       : layerTexture;
 
     const enabledEffects = variant === 'full' ? layer.effects.filter((effect) => effect.enabled) : [];

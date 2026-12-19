@@ -733,3 +733,50 @@ describe('custom name template settings', () => {
     expect(applyPresetToDraft(DEFAULT_BATCH_EXPORT_SETTINGS, read!)).toMatchObject({ nameTemplate: '{sku}-{seq:2}' });
   });
 });
+
+describe('preserveCatalogueSequence for Export Changed', () => {
+  const thousand = Array.from({ length: 1000 }, (_, index) => ({
+    id: `p-${index + 1}`,
+    title: `shot-${index + 1}.png`,
+    product: { sku: 'ALL' },
+  }));
+  const changed = [thousand[41]!, thousand[316]!];
+
+  it('keeps catalogue numbers and 4-digit padding for sequence patterns and {seq} templates', () => {
+    const projectSeq: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'project-seq' };
+    expect(
+      planConfiguredBatchExportNames(changed, 'Summer', projectSeq, undefined, thousand, undefined, { preserveCatalogueSequence: true })
+        .map(entry => entry.fileName),
+    ).toEqual(['Summer_0042.jpg', 'Summer_0317.jpg']);
+
+    const titleSeq: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'title-seq' };
+    expect(
+      planConfiguredBatchExportNames(changed, 'Summer', titleSeq, undefined, thousand, undefined, { preserveCatalogueSequence: true })
+        .map(entry => entry.fileName),
+    ).toEqual(['shot-42_0042.jpg', 'shot-317_0317.jpg']);
+
+    const prefixSeq: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'prefix-seq', customPrefix: 'item' };
+    expect(
+      planConfiguredBatchExportNames(changed, 'Summer', prefixSeq, undefined, thousand, undefined, { preserveCatalogueSequence: true })
+        .map(entry => entry.fileName),
+    ).toEqual(['item_0042.jpg', 'item_0317.jpg']);
+
+    const seqTemplate: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'template', nameTemplate: '{project}_{seq}' };
+    expect(
+      planConfiguredBatchExportNames(changed, 'Summer', seqTemplate, undefined, thousand, undefined, { preserveCatalogueSequence: true })
+        .map(entry => entry.fileName),
+    ).toEqual(['Summer_0042.jpg', 'Summer_0317.jpg']);
+  });
+
+  it('preserves per-subfolder catalogue sequence numbers in foldered presets', () => {
+    const folderedSeq: BatchExportSettings = {
+      ...DEFAULT_BATCH_EXPORT_SETTINGS,
+      namingPattern: 'project-seq',
+      folderTemplate: '{sku}',
+    };
+    expect(
+      planConfiguredBatchExportNames(changed, 'Summer', folderedSeq, undefined, thousand, undefined, { preserveCatalogueSequence: true })
+        .map(entry => entry.fileName),
+    ).toEqual(['ALL/Summer_0042.jpg', 'ALL/Summer_0317.jpg']);
+  });
+});

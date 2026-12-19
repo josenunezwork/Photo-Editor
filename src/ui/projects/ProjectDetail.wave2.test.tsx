@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -246,6 +246,12 @@ beforeEach(() => {
 afterEach(async () => {
   await waitFor(() => expect(catalogueKeepAllProgress('project-wave2')).toBeNull());
   cleanup();
+  // Drain pending microtasks and queued fake-indexeddb callbacks from useProjectRecord before unstubbing indexedDB.
+  await act(async () => {
+    await Promise.resolve();
+    await new Promise<void>(resolve => { setTimeout(resolve, 0); });
+    await Promise.resolve();
+  });
   resetLookScopeForTests();
   useAutomationJobsStore.setState({ jobs: [] });
   useLibraryStore.setState(initialLibrary);

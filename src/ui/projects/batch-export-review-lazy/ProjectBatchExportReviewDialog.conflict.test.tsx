@@ -124,4 +124,20 @@ describe('export dialog: folder choices', () => {
     await user.click(screen.getByRole('button', { name: COPY.saveToFolder(2) }));
     await vi.waitFor(() => expect(onConfirm.mock.calls[2]![0].destination).toEqual({ kind: 'folder', directory: { kind: 'directory' } }));
   });
+
+  it('surfaces the conflict selector outside More options when Where is Folder…', async () => {
+    const user = userEvent.setup();
+    open(3);
+    const moreOptions = document.querySelector('[data-batch-export-also-write]');
+    expect(moreOptions?.contains(document.querySelector('[data-batch-export-conflict]'))).toBe(true);
+    expect(screen.queryByText(COPY.conflictChangedHint)).toBeNull();
+
+    await chooseWhere(user, COPY.whereOptions.folder);
+    const surfaced = document.querySelector('[data-batch-export-conflict]');
+    expect(surfaced?.getAttribute('data-batch-export-conflict-surfaced')).toBe('true');
+    expect(moreOptions?.contains(surfaced)).toBe(false);
+    expect(screen.getByRole('combobox', { name: COPY.conflictLabel }).textContent).toContain(COPY.conflictPolicies['keep-both']);
+    // Non-changed scope does not show the changed-scope hint.
+    expect(screen.queryByText(COPY.conflictChangedHint)).toBeNull();
+  });
 });

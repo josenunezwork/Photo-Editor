@@ -59,3 +59,19 @@ it('shows no storage report on another group', () => {
   render(<ProjectMethodNeedCheckGroups {...base} rows={other} />);
   expect(screen.queryByText(REPORT_COPY.heading)).toBeNull();
 });
+
+it('reloads an open storage report when storageReportRefreshKey changes, and stays quiet while closed', async () => {
+  const { rerender } = render(<ProjectMethodNeedCheckGroups {...base} storageReportRefreshKey="1:" />);
+  expect(reportCalls.count).toBe(0);
+  rerender(<ProjectMethodNeedCheckGroups {...base} storageReportRefreshKey="2:Freed 10 MB." />);
+  expect(reportCalls.count).toBe(0);
+
+  const details = storageGroup().querySelector<HTMLDetailsElement>('details[data-project-method-storage-details]')!;
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
+  expect(await within(details).findByText('Prepared results use 40 MB on this device.')).toBeTruthy();
+  expect(reportCalls.count).toBe(1);
+
+  rerender(<ProjectMethodNeedCheckGroups {...base} storageReportRefreshKey="2:Freed 20 MB." />);
+  await vi.waitFor(() => expect(reportCalls.count).toBe(2));
+});

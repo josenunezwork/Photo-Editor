@@ -62,6 +62,12 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
       chosen: (count: number) => `${count} presets ticked. Export saves one folder for each.`,
       downloadsRefused: 'Several presets need a folder or a ZIP, so each preset gets its own folder.',
       confirm: (photos: number, presets: number) => `Export ${countNoun(photos, 'Photo', 'Photos')} × ${presets} Presets`,
+      summaryTitle: 'Preset folders',
+      editSettings: 'Edit a preset’s settings',
+      sizeFull: 'full size',
+      sizeLongEdge: (px: number) => `${px.toString()} px`,
+      sizeSquare: (px: number) => `${px.toString()} px square`,
+      summaryLine: (path: string, format: string, size: string) => `${path} · ${format}, ${size}`,
       templateProblem: (preset: string, problem: string) => `${preset}: ${problem}`,
       /** Finishing a several-preset export after presets it used were deleted: which are gone, and what runs instead. */
       resumeGone: (gone: readonly string[], several: boolean) => `${gone.join(', ')} ${gone.length === 1 ? 'was' : 'were'} deleted since this export started, so ${several
@@ -276,6 +282,8 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     replace: 'Replace it',
   } satisfies Record<BatchExportConflictPolicy, string>,
   conflictReplaceWarning: 'Replace overwrites files with the same name in the folder you pick. This choice is not remembered.',
+  /** Says what each choice does, without steering to Replace: a sequence number can differ from the older file's. */
+  conflictChangedHint: 'Exporting to the same folder? Keep both adds numbered copies beside the older files. Replace it overwrites any file with the same name, so check the file names first.',
   couldNotDecode: 'This photo could not be read. Open it in the editor to check the file.',
   linkedCompositeMissing: 'The linked file has no saved flattened image.',
   zipWriteFailed: 'The ZIP could not be finished. Try again.',

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 import { bytesToBase64, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModelTypes';
 import {
@@ -154,10 +155,10 @@ describe('scene SAM memo: packed masks at full size', () => {
     const memo = new SceneSamMemo();
     const masks = Object.freeze([Object.freeze({ alpha: blob(5), width: W, height: H, score: 0.9, scoreKind: 'predicted-iou' as const })]);
     memo.set('k', masks);
-    const started = performance.now();
-    for (let i = 0; i < 50; i++) memo.get('k');
-    const perHit = (performance.now() - started) / 50;
-    expect(perHit).toBeLessThan(50);
-    if (process.env.SAMMEMO_TIMING) process.stdout.write(`sammemo full-size hit ${perHit.toFixed(2)} ms, packed ${memo.retainedBytes} bytes\n`);
+    const perHit = measureBestCpuMs(() => {
+      for (let i = 0; i < 50; i++) memo.get('k');
+    }, { runs: 3, warmup: 1 }) / 50;
+    expect(perHit).toBeLessThan(cpuBudgetMs(50));
+    if (process.env.SAMMEMO_TIMING) process.stdout.write(`sammemo full-size hit ${perHit.toFixed(2)} ms CPU, packed ${memo.retainedBytes} bytes\n`);
   });
 });

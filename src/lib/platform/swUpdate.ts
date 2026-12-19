@@ -64,15 +64,20 @@ function defaultReload(): void {
   }
 }
 
+const READY_WORKER_STATES = new Set(['installed', 'activating', 'activated']);
+
 /**
  * Watch a service-worker registration for a *real* update — a new worker that
- * reaches the "installed" state while this page is already controlled by an
- * older worker — and invoke `onUpdateReady` exactly once when it happens.
+ * reaches the "installed", "activating", or "activated" state while this page
+ * is already controlled by an older worker — and invoke `onUpdateReady`
+ * exactly once when it happens.
  *
  * The callback receives a `reload` function it can wire to a "Reload" button;
- * calling it reloads the page at most once. A first-time install (no existing
- * controller) is intentionally ignored: there is no stale bundle to reconcile,
- * and reloading a user's very first visit would be hostile.
+ * calling it suppresses duplicate triggers within the same reload attempt while
+ * remaining usable if the page stays alive after a cancelled `beforeunload`
+ * prompt. A first-time install (no existing controller) is intentionally
+ * ignored: there is no stale bundle to reconcile, and reloading a user's very
+ * first visit would be hostile.
  */
 export function watchForServiceWorkerUpdate(
   registration: ObservableServiceWorkerRegistration,
@@ -83,19 +88,29 @@ export function watchForServiceWorkerUpdate(
   const reload = options.reload ?? defaultReload;
 
   let announced = false;
-  let reloaded = false;
+  let reloading = false;
   let reloadRequested = false;
 
-  // Reload the page at most once, and only because the user asked to. Marking
-  // reloadRequested lets the controllerchange guard below know the swap that is
-  // about to happen is expected, so it must not fire a second reload.
+  const triggerReload = () => {
+    reloading = true;
+    // Clear the in-flight guard on the next tick so a page that stays alive
+    // after a cancelled beforeunload prompt can still click Reload again.
+    setTimeout(() => {
+      reloading = false;
+      reloadRequested = false;
+    }, 0);
+    reload();
+  };
+
+  // Reload the page only because the user asked to. Marking reloadRequested
+  // and reloading suppresses duplicate same-turn clicks and controllerchange
+  // swaps within the same reload attempt.
   const runReload = () => {
     reloadRequested = true;
-    if (reloaded) {
+    if (reloading) {
       return;
     }
-    reloaded = true;
-    reload();
+    triggerReload();
   };
 
   const announce = () => {
@@ -114,14 +129,15 @@ export function watchForServiceWorkerUpdate(
     }
 
     const evaluate = () => {
-      if (worker.state === 'installed') {
+      if (READY_WORKER_STATES.has(worker.state)) {
         announce();
       }
     };
 
     worker.addEventListener('statechange', evaluate);
-    // The worker may already be 'installed' by the time we attach (e.g. a
-    // controller-check race), so evaluate its current state immediately too.
+    // The worker may already be 'installed', 'activating', or 'activated' by
+    // the time we attach (e.g. skipWaiting() inside install), so evaluate its
+    // current state immediately too.
     evaluate();
   };
 
@@ -138,12 +154,11 @@ export function watchForServiceWorkerUpdate(
       // Do NOT reload just because the controller changed — with unconditional
       // skipWaiting that happens on every deploy and would silently interrupt
       // the user's work. Only honour a reload the user already requested, and
-      // only once.
-      if (!reloadRequested || reloaded) {
+      // never twice in the same reload attempt.
+      if (!reloadRequested || reloading) {
         return;
       }
-      reloaded = true;
-      reload();
+      triggerReload();
     });
   }
 }
