@@ -113,6 +113,7 @@ import { getProjectSyncBackend, refreshCachedProjectFromStorage, useLibraryStore
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
+import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 import { ExportDepartureConfirm } from './ExportDepartureConfirm';
 import { guardExportDeparture } from './exportDepartureGuard';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -239,7 +240,7 @@ import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
 import { getProjectVersionInspectionRequest, subscribeProjectVersionInspectionRequest, consumeProjectVersionInspectionRequest } from './projectVersionInspectionRequest';
 import { PROJECT_VERSION_SAVE_COPY } from './projectVersionSaveCopy';
 import { ProjectVersionRestoreDialog, type ProjectVersionRestoreTarget, type ProjectVersionRestoreOutcome, type ProjectVersionViewOutcome } from './ProjectVersionRestoreDialog';
-import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
+import { removeRejectedDocumentsInBatches, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { openProjectPhotoWithGuard } from './openProjectPhotoGuard';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
@@ -570,7 +571,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const addDocumentsToProject = useLibraryStore((state) => state.addDocumentsToProject);
   const removeDocumentFromProject = useLibraryStore((state) => state.removeDocumentFromProject);
+  const removeDocumentsFromProject = useLibraryStore((state) => state.removeDocumentsFromProject);
   const culling = useLibraryStore((state) => state.cullRequest !== null);
+  const cullExitAction = useLibraryStore((state) => state.cullExitAction);
   const openCull = useLibraryStore((state) => state.openCull);
   const closeCull = useLibraryStore((state) => state.closeCull);
   const [cullTooltipOpen, setCullTooltipOpen] = useState(false);
@@ -826,6 +829,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (showingLeftAlone && lookScope.known && leftAloneIds.size === 0) photoQuery.change({ lookState: 'any' });
   }, [showingLeftAlone, lookScope.known, leftAloneIds, photoQuery]);
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
+  const [rejectRemovalProgress, setRejectRemovalProgress] = useState<{ done: number; total: number; stopping: boolean } | null>(null);
+  const [rejectRemovalError, setRejectRemovalError] = useState<string | null>(null);
+  const rejectRemovalStopRef = useRef(false);
+  const removeRejectsCancelRef = useRef<HTMLButtonElement>(null);
   const [rejectRemovalResult, setRejectRemovalResult] = useState<RejectRemovalResult | null>(null);
   // --- IMP9 bulk ingest (pillar 1) + portable export (pillar 5) ---
   // The owner reserves picker/scan/drop preparation before its first await.
@@ -1200,6 +1207,17 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [canStartPrep, project.id, project.createdAt]);
 
   const revealGridPhoto = grid.revealPhoto;
+  const photoQueryChangeRef = useRef(photoQuery.change);
+  photoQueryChangeRef.current = photoQuery.change;
+  useEffect(() => {
+    if (culling || !cullExitAction || cullExitAction.projectId !== project.id) return;
+    useLibraryStore.getState().clearCullExitAction();
+    if (cullExitAction.kind === 'filter-flag') {
+      photoQueryChangeRef.current({ flag: cullExitAction.flag });
+    } else if (cullExitAction.kind === 'reveal') {
+      revealGridPhoto(cullExitAction.photoId, 'center');
+    }
+  }, [cullExitAction, culling, project.id, revealGridPhoto]);
   const groupedOrderRef = useRef<readonly LibraryDocumentRef[] | null>(null);
   const openSessionBlocked = working || versionInspectionBlocked || restoreTarget !== null
     || flattenedAddPending !== null || versionsPopover !== null;
@@ -1857,24 +1875,44 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     reviewSelectedExport(refs, undefined, undefined, photoQueryBatchExportLabel(photoQuery.query));
   };
 
-  // Remove every reject-flagged document in sequence so snapshot cleanup runs
-  // per ref. The confirmation remains open while this runs; failures are
-  // aggregated so a partial result can be reviewed and retried safely.
+  // Remove every reject-flagged document in batched IDB chunks (25 per
+  // transaction) so large cleanups finish quickly with live progress and Stop.
   const confirmRemoveRejects = async () => {
+    if (rejectRemovalProgress !== null) return;
     const request = selection.reserveWork();
-    if (!request) throw new Error(PROJECT_DOCUMENT_SELECTION_COPY.busy);
+    if (!request) {
+      setRejectRemovalError(PROJECT_DOCUMENT_SELECTION_COPY.busy);
+      return;
+    }
     const projectId = project.id;
     const targets = [...rejectDocuments];
-    let projectMissing = false;
+    rejectRemovalStopRef.current = false;
+    setRejectRemovalError(null);
+    setRejectRemovalProgress({ done: 0, total: targets.length, stopping: false });
     try {
-      const result = await removeRejectedDocumentsSequentially(targets, async documentId => {
-        if (projectMissing || !request.current()) throw new Error(PROJECT_DOCUMENT_SELECTION_COPY.stopped);
-        const outcome = await removeDocumentFromProject(projectId, documentId);
-        if (outcome.status === 'missing') projectMissing = true;
-        if (outcome.status !== 'changed') throw new Error(PROJECT_DOCUMENT_SELECTION_COPY.removalUnconfirmed);
+      const result = await removeRejectedDocumentsInBatches(targets, {
+        removeChunk: (ids) => removeDocumentsFromProject(projectId, ids, { chunkSize: ids.length }),
+        removeSingle: (id) => removeDocumentFromProject(projectId, id),
+        onProgress: (done, total) => {
+          if (request.current()) {
+            setRejectRemovalProgress((current) => current ? { ...current, done, total } : null);
+          }
+        },
+        shouldStop: () => rejectRemovalStopRef.current || !request.current(),
       });
-      if (request.current()) setRejectRemovalResult(result);
-    } finally { request.finish(); }
+      if (request.current()) {
+        setRemoveRejectsOpen(false);
+        setRejectRemovalResult(result);
+      }
+    } catch {
+      if (request.current()) {
+        setRejectRemovalError(PROJECT_DOCUMENT_SELECTION_COPY.mutationFailed);
+      }
+    } finally {
+      setRejectRemovalProgress(null);
+      rejectRemovalStopRef.current = false;
+      request.finish();
+    }
   };
 
   const captureSelectedDocuments = () => {
@@ -3094,7 +3132,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           if (selection.result?.operation.kind === 'export') retryRemainingExport();
           else selection.retry();
         }}
-        onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
+        onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval} onStop={selection.stopRemoval}
         onLoadClose={() => { selection.closeRemoval(); selection.dismiss(); batchExport.dismiss(); }}
         notice={selection.markNotice} onUndoFocusLost={selection.focusPhotos}
         onUndo={selection.undoable ? () => void selection.undoMarks(selection.undoable!) : undefined} /></Suspense> : null;
@@ -4487,14 +4525,73 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {restoreTarget ? <ProjectVersionRestoreDialog target={restoreTarget} restore={confirmRestoreVersion}
         close={closeRestoreVersion} viewVersions={viewRestoreVersions} /> : null}
 
-      <ConfirmDialog
-        body={projectPhotoRemoveRejectsBody(project.name, rejectDocuments.length)}
-        confirmLabel={PROJECT_PHOTO_QUERY_COPY.removeRejects}
-        onConfirm={confirmRemoveRejects}
-        onOpenChange={setRemoveRejectsOpen}
+      <Dialog
+        description={projectPhotoRemoveRejectsBody(project.name, rejectDocuments.length)}
+        descriptionClassName="text-[13px] leading-5 text-secondary"
+        dismissable={false}
+        escapeDismissable={rejectRemovalProgress === null}
+        footer={
+          <div aria-busy={rejectRemovalProgress !== null} className="flex min-w-0 flex-1 items-center justify-end gap-2">
+            {rejectRemovalError ? (
+              <p className="mr-auto rounded border border-danger bg-danger-surface px-2 py-1 text-[11px] leading-4 text-primary" role="alert">
+                {rejectRemovalError}
+              </p>
+            ) : null}
+            {rejectRemovalProgress !== null ? (
+              <button
+                aria-disabled={rejectRemovalProgress.stopping || undefined}
+                className={CONFIRM_CANCEL_BUTTON_CLASS}
+                data-reject-removal-stop="true"
+                onClick={() => {
+                  if (rejectRemovalProgress.stopping) return;
+                  rejectRemovalStopRef.current = true;
+                  setRejectRemovalProgress((current) => current ? { ...current, stopping: true } : null);
+                }}
+                type="button"
+              >
+                {rejectRemovalProgress.stopping ? 'Stopping…' : 'Stop'}
+              </button>
+            ) : (
+              <button
+                className={CONFIRM_CANCEL_BUTTON_CLASS}
+                onClick={() => {
+                  setRejectRemovalError(null);
+                  setRemoveRejectsOpen(false);
+                }}
+                ref={removeRejectsCancelRef}
+                type="button"
+              >
+                Cancel
+              </button>
+            )}
+            <button
+              aria-disabled={rejectRemovalProgress !== null}
+              className={CONFIRM_DANGER_BUTTON_CLASS}
+              onClick={() => void confirmRemoveRejects()}
+              type="button"
+            >
+              {rejectRemovalProgress !== null ? 'Removing…' : PROJECT_PHOTO_QUERY_COPY.removeRejects}
+            </button>
+          </div>
+        }
+        initialFocusRef={removeRejectsCancelRef}
+        onOpenChange={(open) => {
+          if (rejectRemovalProgress !== null) return;
+          if (!open) setRejectRemovalError(null);
+          setRemoveRejectsOpen(open);
+        }}
         open={removeRejectsOpen}
+        role="alertdialog"
+        showCloseButton={false}
         title={PROJECT_PHOTO_QUERY_COPY.removeRejects}
-      />
+        tone="danger"
+      >
+        {rejectRemovalProgress !== null ? (
+          <p className="mt-2 text-[12px] tabular-nums text-secondary" data-reject-removal-progress="true" role="status">
+            {PROJECT_DOCUMENT_SELECTION_COPY.progress(rejectRemovalProgress.done, rejectRemovalProgress.total)}
+          </p>
+        ) : null}
+      </Dialog>
 
       {archive.presentation?.kind === 'delivery' && archive.receipt ? (
         <ProjectArchiveResultDialog

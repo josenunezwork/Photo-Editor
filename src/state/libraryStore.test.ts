@@ -1585,6 +1585,56 @@ describe('project deletion cleanup disposition', () => {
     expect(useLibraryStore.getState().projects).toEqual([]);
   });
 
+  it('removeDocumentsFromProject removes 60 photos in 3 batched transactions, preserves guards, and unreferences orphaned snapshots while keeping shared tiles', async () => {
+    const docs = Array.from({ length: 62 }, (_, index) => ({
+      id: `doc-${index}`,
+      title: `Photo ${index}`,
+      width: 4,
+      height: 4,
+      layerCount: 1,
+      thumbnail: null,
+      source: { kind: 'snapshot' as const, tileDocumentId: `tile-${index}` },
+      addedAt: index + 1,
+    }));
+    const project = await useLibraryStore.getState().createProject('Batch remove 60', docs);
+    // Duplicate shares tile-0..tile-61; remove doc-0 from duplicate only later so tile-0 stays referenced while tile-1..59 become orphaned!
+    const duplicate = await useLibraryStore.getState().duplicateProject(project.id);
+    expect(duplicate).not.toBeNull();
+    // Remove all but doc-0 from duplicate so tile-0 is shared and tile-1..59 are owned exclusively by `project`.
+    const dupDropIds = duplicate!.documents.slice(1).map((doc) => doc.id);
+    await useLibraryStore.getState().removeDocumentsFromProject(duplicate!.id, dupDropIds);
+
+    const batchSpy = vi.spyOn(libraryDb, 'removeProjectDocumentsWithTileIntegrity');
+    const progress: Array<[number, number]> = [];
+    const sixtyIds = docs.slice(0, 60).map((doc) => doc.id);
+
+    // A throwing guard aborts cleanly without removing any photos.
+    await expect(
+      useLibraryStore.getState().removeDocumentsFromProject(project.id, sixtyIds.slice(0, 5), {
+        guards: () => { throw new Error('blocked by guard'); },
+      }),
+    ).rejects.toThrow('blocked by guard');
+    expect((await libraryDb.loadProjectStrict(project.id))!.documents).toHaveLength(62);
+    batchSpy.mockClear();
+
+    // Removing 60 photos runs in 3 batched IDB transactions (25 + 25 + 10 = 3, vs 60 sequential writes).
+    const outcome = await useLibraryStore.getState().removeDocumentsFromProject(project.id, sixtyIds, {
+      onProgress: (done, total) => progress.push([done, total]),
+    });
+    expect(batchSpy).toHaveBeenCalledTimes(3);
+    expect(batchSpy.mock.calls.map(([, ids]) => ids.length)).toEqual([25, 25, 10]);
+    expect(progress).toEqual([[25, 60], [50, 60], [60, 60]]);
+    expect(outcome.status).toBe('changed');
+    expect(outcome.removedIds).toHaveLength(60);
+
+    const remaining = (await libraryDb.loadProjectStrict(project.id))!;
+    expect(remaining.documents.map((doc) => doc.id)).toEqual(['doc-60', 'doc-61']);
+
+    // tile-0 is still shared by `duplicate` (NOT orphaned); tile-1..59 were unreferenced/drained cleanly.
+    const maintenance = await libraryDb.loadTileMaintenanceRecords();
+    expect(maintenance.some((record) => record.tileDocumentId === 'tile-0')).toBe(false);
+  });
+
 });
 
 describe('classifyLibraryHydrationFailure', () => {

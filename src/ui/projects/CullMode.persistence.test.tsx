@@ -156,27 +156,33 @@ describe('CullMode persistence', () => {
     expect(currentId()).toBe('fourth');
   });
 
-  it('waits for a keyboard rating before advancing and cannot overtake a pending write', async () => {
+  it('advances immediately on a keyboard rating while draining pending writes in order', async () => {
     const first = deferred<ProjectMutationResult>();
-    const setDocumentRating = vi.fn(() => first.promise);
+    const second = deferred<ProjectMutationResult>();
+    const setDocumentRating = vi.fn()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
     open(setDocumentRating);
 
     fireEvent.keyDown(window, { key: '3' });
-    fireEvent.keyDown(window, { key: '4' });
-
-    expect(setDocumentRating).toHaveBeenCalledTimes(1);
-    expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 3);
-    expect(currentId()).toBe('first');
-
-    await act(async () => first.resolve(changed()));
     expect(currentId()).toBe('second');
     expect(document.querySelector('[data-cull-persistence-saving]')).toBeNull();
+    expect(setDocumentRating).toHaveBeenCalledTimes(1);
+    expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 3);
+
+    fireEvent.keyDown(window, { key: '4' });
+    expect(setDocumentRating).toHaveBeenCalledTimes(1);
+
+    await act(async () => first.resolve(changed()));
+    expect(setDocumentRating).toHaveBeenCalledTimes(2);
+    expect(setDocumentRating).toHaveBeenNthCalledWith(2, 'project', 'second', 4);
+    await act(async () => second.resolve(changed()));
+    expect(document.querySelector('[data-cull-persistence-saving]')).toBeNull();
     expect(screen.getByRole('button', { name: 'Keyboard shortcuts' })).toBeTruthy();
-    expect(document.querySelector('[data-cull-arrival-highlight]')).not.toBeNull();
     await waitFor(() => expect(document.querySelector('[data-cull-arrival-highlight]')).toBeNull());
   });
 
-  it('keeps the exact photo selected after a rejected flag and retries its original value once', async () => {
+  it('steps back to the exact photo after a rejected flag and retries its original value once', async () => {
     const first = deferred<ProjectMutationResult>();
     const second = deferred<ProjectMutationResult>();
     const setDocumentFlag = vi.fn()
@@ -185,7 +191,7 @@ describe('CullMode persistence', () => {
     open(vi.fn(async () => changed()), setDocumentFlag);
 
     fireEvent.keyDown(window, { key: 'p' });
-    expect(currentId()).toBe('first');
+    expect(currentId()).toBe('second');
     await act(async () => first.reject(new Error('offline')));
 
     expect(currentId()).toBe('first');
@@ -231,55 +237,62 @@ describe('CullMode persistence', () => {
     expect(document.querySelector('[data-cull-arrival-highlight]')).toBeNull();
   });
 
-  it('keeps mutation and navigation controls visibly unavailable while a write is pending', async () => {
-    const pending = deferred<ProjectMutationResult>();
-    const setDocumentRating = vi.fn(() => pending.promise);
-    open(setDocumentRating);
+  it('keeps controls responsive during fast writes and shows a non-shifting header indicator only after 250 ms', async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = deferred<ProjectMutationResult>();
+      const setDocumentRating = vi.fn(() => pending.promise);
+      open(setDocumentRating, undefined, [documentRef('first'), documentRef('second'), documentRef('third')]);
 
-    const ratingButton = screen.getByRole('button', { name: 'Rate 5 stars' });
-    ratingButton.focus();
-    fireEvent.keyDown(window, { key: '5' });
-    fireEvent.keyDown(window, { key: 'ArrowRight' });
-    fireEvent.keyDown(window, { key: '4' });
-    const savingBanner = document.querySelector('[data-cull-persistence-saving]');
-    expect(savingBanner?.textContent).toContain('Saving the rating for “First photo”…');
-    expect(savingBanner?.closest('header')).toBeNull();
-    expect(document.querySelector('[data-cull-mode] header')?.className).toContain('sm:flex-nowrap');
-    expect(ratingButton.getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Next photo' }).getAttribute('aria-disabled')).toBe('true');
-    expect(document.activeElement).toBe(ratingButton);
-    expect(setDocumentRating).toHaveBeenCalledTimes(1);
-    expect(currentId()).toBe('first');
+      const ratingButton = screen.getByRole('button', { name: 'Rate 5 stars' });
+      ratingButton.focus();
+      fireEvent.keyDown(window, { key: '5' });
+      expect(currentId()).toBe('second');
+      expect(document.querySelector('[data-cull-persistence-saving]')).toBeNull();
+      expect(ratingButton.getAttribute('aria-disabled')).toBe('false');
+      expect(screen.getByRole('button', { name: 'Next photo' }).getAttribute('aria-disabled')).toBe('false');
+      expect(document.activeElement).toBe(ratingButton);
+      expect(setDocumentRating).toHaveBeenCalledTimes(1);
 
-    await act(async () => pending.resolve(changed()));
-    expect(currentId()).toBe('second');
+      act(() => { vi.advanceTimersByTime(250); });
+      const savingIndicator = document.querySelector('[data-cull-persistence-saving]');
+      expect(savingIndicator?.textContent).toContain('Saving…');
+      expect(savingIndicator?.closest('header')).not.toBeNull();
+      expect(document.querySelector('[data-cull-mode] header')?.className).toContain('sm:flex-nowrap');
+
+      await act(async () => pending.resolve(changed()));
+      expect(document.querySelector('[data-cull-persistence-saving]')).toBeNull();
+      expect(currentId()).toBe('second');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('retains filmstrip focus while its selection action is unavailable', () => {
+  it('retains filmstrip focus while closing waits on a pending save', () => {
     const pending = deferred<ProjectMutationResult>();
     open(vi.fn(() => pending.promise));
 
     const filmstripButton = screen.getByRole('option', { name: /Cull “First photo”\. Unrated\. No flag\./ });
     filmstripButton.focus();
     fireEvent.keyDown(window, { key: '3' });
+    fireEvent.keyDown(window, { key: 'Escape' });
 
     expect(filmstripButton.getAttribute('aria-disabled')).toBe('true');
-    expect(document.activeElement).toBe(filmstripButton);
+    expect(document.activeElement).toBe(document.querySelector('[data-cull-film-current="true"]'));
   });
 
-  it('queues Escape for the exact pending write and closes on success without advancing', async () => {
+  it('queues Escape for the exact pending write and closes on success', async () => {
     const pending = deferred<ProjectMutationResult>();
     open(vi.fn(() => pending.promise));
 
     fireEvent.keyDown(window, { key: '5' });
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(useLibraryStore.getState().cullRequest).not.toBeNull();
-    expect(currentId()).toBe('first');
+    expect(currentId()).toBe('second');
     const closingStatus = document.querySelector('[data-cull-persistence-saving] [role="status"]');
     expect(closingStatus?.textContent).toContain(cullPersistenceClosingAfterSave('rating', 'First photo'));
     expect(closingStatus?.closest('[aria-busy="true"]')).toBeNull();
     expect(screen.getByRole('dialog', { name: 'Cull mode' }).getAttribute('aria-busy')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Rate this photo' }).getAttribute('aria-busy')).toBe('true');
     expect(screen.getByRole('listbox', { name: 'Photos to cull' }).getAttribute('aria-busy')).toBe('true');
     expect(screen.getByRole('button', { name: cullPersistenceCloseNowLabel('rating', 'First photo') }).textContent).toBe(CULL_PERSISTENCE_CLOSE_NOW_LABEL);
 
@@ -379,6 +392,7 @@ describe('CullMode persistence', () => {
     open(vi.fn(() => pending.promise));
 
     fireEvent.keyDown(window, { key: '5' });
+    fireEvent.keyDown(window, { key: 'Escape' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: cullPersistenceCloseNowLabel('rating', 'First photo') }));
       pending.reject(new Error('offline'));
@@ -396,12 +410,13 @@ describe('CullMode persistence', () => {
     open(setDocumentRating);
 
     fireEvent.keyDown(window, { key: '5' });
+    expect(currentId()).toBe('second');
     act(() => {
       useLibraryStore.setState({ cullRequest: { source: 'library', projectId: 'project', initialIndex: 1, documentIds: ['first', 'second'] } });
     });
-    expect(currentId()).toBe('first');
+    expect(currentId()).toBe('second');
     await act(async () => pending.resolve(changed()));
-    expect(currentId()).toBe('first');
+    expect(currentId()).toBe('second');
   });
 
   it('leaves Space available for a focused native control while other Cull shortcuts stay active', async () => {
@@ -493,23 +508,23 @@ describe('CullMode persistence', () => {
     expect(status?.getAttribute('data-cull-status-generation')).toBe('2');
   });
 
-  it('derives final-photo completion from the ordered set after a pending write settles', async () => {
+  it('reconciles back to the surviving photo when the next photo leaves the set while saving', async () => {
     const pending = deferred<ProjectMutationResult>();
     const setDocumentRating = vi.fn(() => pending.promise);
     open(setDocumentRating);
 
     const root = screen.getByRole('dialog', { name: 'Cull mode' });
     fireEvent.keyDown(root, { key: '5' });
+    expect(currentId()).toBe('second');
     act(() => {
       useLibraryStore.setState({ projects: [project([documentRef('first')])] });
     });
     await act(async () => pending.resolve(changed()));
 
-    expect(document.querySelector('[data-cull-complete]')).toBeTruthy();
     expect(currentId()).toBe('first');
   });
 
-  it('queues marking keys pressed while saving and applies every one in order without dropping', async () => {
+  it('advances optimistically on rapid marking keys while draining every write in order without dropping', async () => {
     const rateFirst = deferred<ProjectMutationResult>();
     const pickSecond = deferred<ProjectMutationResult>();
     const rejectThird = deferred<ProjectMutationResult>();
@@ -536,15 +551,13 @@ describe('CullMode persistence', () => {
     expect(setDocumentRating).toHaveBeenCalledTimes(1);
     expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 5);
     expect(setDocumentFlag).not.toHaveBeenCalled();
-    expect(currentId()).toBe('first');
+    expect(currentId()).toBe('fourth');
 
     await act(async () => rateFirst.resolve(changed()));
-    expect(currentId()).toBe('second');
     expect(setDocumentFlag).toHaveBeenCalledTimes(1);
     expect(setDocumentFlag).toHaveBeenNthCalledWith(1, 'project', 'second', 'pick');
 
     await act(async () => pickSecond.resolve(changed()));
-    expect(currentId()).toBe('third');
     expect(setDocumentFlag).toHaveBeenCalledTimes(2);
     expect(setDocumentFlag).toHaveBeenNthCalledWith(2, 'project', 'third', 'reject');
 
@@ -556,9 +569,9 @@ describe('CullMode persistence', () => {
     expect(setDocumentRating).toHaveBeenCalledTimes(2);
     expect(setDocumentRating).toHaveBeenNthCalledWith(2, 'project', 'fourth', null);
     expect(setDocumentFlag).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('[data-cull-complete]')).toBeTruthy();
 
     await act(async () => clearFourth.resolve(changed()));
-    expect(currentId()).toBe('fourth');
     expect(setDocumentFlag).toHaveBeenCalledTimes(3);
     expect(setDocumentFlag).toHaveBeenNthCalledWith(3, 'project', 'fourth', 'pick');
 
@@ -566,7 +579,7 @@ describe('CullMode persistence', () => {
     expect(document.querySelector('[data-cull-complete]')).toBeTruthy();
   });
 
-  it('queues a marking key after save settlement until the destination selection commits', async () => {
+  it('targets the next photo immediately on rapid marking keys after a rating', async () => {
     const rating = deferred<ProjectMutationResult>();
     const pick = deferred<ProjectMutationResult>();
     const setDocumentRating = vi.fn(() => rating.promise);
@@ -574,18 +587,16 @@ describe('CullMode persistence', () => {
     open(setDocumentRating, setDocumentFlag, [documentRef('first'), documentRef('second'), documentRef('third')]);
     const root = screen.getByRole('dialog', { name: 'Cull mode' });
     fireEvent.keyDown(root, { key: '5' });
+    expect(currentId()).toBe('second');
 
     await act(async () => {
       rating.resolve(changed());
       await rating.promise;
-      // The async save has scheduled navigation, but React has not committed it.
-      // A discrete key can force a higher-priority render of the old selection.
-      expect(currentId()).toBe('first');
       flushSync(() => fireEvent.keyDown(root, { key: 'p' }));
       expect(setDocumentFlag).not.toHaveBeenCalledWith('project', 'first', 'pick');
     });
 
-    expect(currentId()).toBe('second');
+    expect(currentId()).toBe('third');
     expect(setDocumentFlag).toHaveBeenCalledExactlyOnceWith('project', 'second', 'pick');
     await act(async () => pick.resolve(changed()));
     expect(currentId()).toBe('third');
@@ -727,7 +738,7 @@ describe('CullMode persistence', () => {
     const showToast = vi.fn();
     canvasActions.current = { showToast };
     const view = open(vi.fn(() => new Promise<ProjectMutationResult>(() => undefined)));
-    for (const key of ['5', '4', '3', 'p']) fireEvent.keyDown(window, { key });
+    for (const key of ['5', '4', '3', 'p', 'Escape']) fireEvent.keyDown(window, { key });
     expect(screen.getByText(cullPersistenceCloseNowDrops(1))).toBeTruthy();
     act(() => useLibraryStore.setState({ cullRequest: null }));
     view.unmount();
@@ -748,7 +759,7 @@ describe('CullMode persistence', () => {
     const showToast = vi.fn();
     canvasActions.current = { showToast };
     const view = open(vi.fn(() => new Promise<ProjectMutationResult>(() => undefined)));
-    for (const key of ['5', '4']) fireEvent.keyDown(window, { key });
+    for (const key of ['5', '4', 'Escape']) fireEvent.keyDown(window, { key });
     const warning = screen.getByText(cullPersistenceCloseNowDrops(1));
     expect(warning.classList.contains('truncate')).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: /^Close Cull now/u }));

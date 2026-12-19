@@ -77,6 +77,34 @@ export function cullTallySummary(tally: CullTally): string {
 
 export const CULL_DONE_LABEL = 'Done';
 export const CULL_REENTER_LABEL = 'Review Last Photo';
+export const CULL_SAVING_INLINE_LABEL = 'Saving…';
+
+export function cullShowRejectsLabel(count: number): string {
+  return `Show Rejects (${count.toString()})`;
+}
+
+export function cullShowPicksLabel(count: number): string {
+  return `Show Picks (${count.toString()})`;
+}
+
+export function cullUndoStatus(
+  field: 'rating' | 'flag',
+  undoneValue: number | 'pick' | 'reject' | null,
+  title: string,
+): string {
+  if (field === 'rating') {
+    return undoneValue === null
+      ? `Undid cleared rating on “${title}”.`
+      : `Undid ${countNoun(undoneValue as number, 'star')} rating on “${title}”.`;
+  }
+  if (undoneValue === 'pick') return `Undid pick on “${title}”.`;
+  if (undoneValue === 'reject') return `Undid reject on “${title}”.`;
+  return `Undid cleared flag on “${title}”.`;
+}
+
+export function cullUndoFailed(title: string): string {
+  return `Could not undo the last mark on “${title}”.`;
+}
 
 export const CULL_COMPACT_KEY_LEGEND = '← → navigate · Space next · 1–5 rate & next · P pick & next · X reject & next · Z zoom · Esc close';
 export const CULL_KEY_LEGEND = `${CULL_COMPACT_KEY_LEGEND} · C compare · L lock zoom`;

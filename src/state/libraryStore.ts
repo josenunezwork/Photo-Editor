@@ -48,6 +48,7 @@ import {
   pushProjectDocumentVersionIfCapacityV1,
   restoreProjectDocumentVersion,
   removeProjectDocumentWithTileIntegrity,
+  removeProjectDocumentsWithTileIntegrity,
   replaceProjectWithTileIntegrity,
   saveProject,
   saveRecentAsset,
@@ -55,6 +56,7 @@ import {
   type RestoreProjectDocumentVersionExpectationV1,
   type RestoreProjectDocumentVersionResultV1,
   type CapacitySafeVersionResultV1,
+  type ProjectBatchRemovalResult,
   type ProjectDocumentRemovalGuard,
   type ProjectMutationResult,
   type VersionSaveEvictionOptionsV1,
@@ -121,6 +123,27 @@ export type ProjectCollectionAppendOutcome =
  * is the starting row of the review projection, never a project-order index —
  * the ordinal a person sees comes from the job item.
  */
+export const REMOVE_DOCUMENTS_CHUNK_SIZE = 25;
+
+export interface RemoveDocumentsBatchOptions {
+  readonly guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard> | ProjectDocumentRemovalGuard;
+  readonly chunkSize?: number;
+  readonly onProgress?: (done: number, total: number) => void;
+  readonly shouldStop?: () => boolean;
+}
+
+export type RemoveDocumentsBatchResult = ProjectBatchRemovalResult & {
+  readonly stopped?: boolean;
+};
+
+/**
+ * Navigation or filter intent handoff when Cull closes back to ProjectDetail.
+ * Ephemeral UI state consumed once by the project page; never persisted.
+ */
+export type CullExitAction =
+  | { readonly projectId: string; readonly kind: 'reveal'; readonly photoId: string }
+  | { readonly projectId: string; readonly kind: 'filter-flag'; readonly flag: 'pick' | 'reject' };
+
 export type CullRequest =
   | {
       readonly source: 'library';
@@ -331,6 +354,8 @@ interface LibraryState {
    * reset on reload.
    */
   cullRequest: CullRequest | null;
+  /** Ephemeral exit handoff from Cull (e.g. reveal current photo or filter to picks/rejects). */
+  cullExitAction: CullExitAction | null;
   /**
    * Ephemeral document-ref id to transiently flash in `ProjectDetail` after a
    * hub-search jump lands on a document row (rendered as `data-doc-search-hit`).
@@ -401,6 +426,12 @@ interface LibraryState {
   addDocumentsToProject: (projectId: string, refs: readonly LibraryDocumentRef[]) => Promise<void>;
   /** Removes a document ref and returns the native result after cache publication. */
   removeDocumentFromProject: (projectId: string, documentId: string, guard?: ProjectDocumentRemovalGuard) => Promise<ProjectMutationResult>;
+  /** Removes document refs in bounded IDB transactions (25 per chunk) with identical tile-unreference and guard checks. */
+  removeDocumentsFromProject: (
+    projectId: string,
+    documentIds: readonly string[],
+    options?: RemoveDocumentsBatchOptions,
+  ) => Promise<RemoveDocumentsBatchResult>;
   /**
    * Sets (or, with `null`, clears) a document ref's Lightroom star rating (an
    * integer 1–5), bumps `updatedAt`, and persists. Returns the native result
@@ -596,8 +627,10 @@ interface LibraryState {
    * Library head at the moment the labelled button is pressed.
    */
   openCullReview: (projectId: string, jobId: string, initialIndex: number) => void;
-  /** Closes the cull overlay (clears `cullRequest`). */
-  closeCull: () => void;
+  /** Closes the cull overlay (clears `cullRequest`) and optionally queues a one-shot exit handoff. */
+  closeCull: (exitAction?: CullExitAction) => void;
+  /** Clears a consumed `cullExitAction`. */
+  clearCullExitAction: () => void;
   /**
    * Sets (or, with `null`, clears) the transient hub-search hit ref id. The hub
    * search bar sets it when jumping to a document and clears it after the flash
@@ -868,6 +901,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   hubProjectId: null,
   projectAutomationProjectId: null,
   cullRequest: null,
+  cullExitAction: null,
   hubSearchHitRefId: null,
   remoteProjects: [],
   syncBusy: {},
@@ -1177,6 +1211,47 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const result = await removeProjectDocumentWithTileIntegrity(projectId, documentId, now, now, guard);
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
     return result;
+  },
+
+  removeDocumentsFromProject: async (projectId, documentIds, options) => {
+    const uniqueIds = [...new Set(documentIds)];
+    const chunkSize = Math.max(1, Math.floor(options?.chunkSize ?? REMOVE_DOCUMENTS_CHUNK_SIZE));
+    const removedIds: string[] = [];
+    let latestProject: LibraryProject | null = get().projects.find((candidate) => candidate.id === projectId) ?? null;
+    if (uniqueIds.length === 0) {
+      return latestProject
+        ? { status: 'no-op', project: latestProject, removedIds }
+        : { status: 'missing', removedIds };
+    }
+    let stopped = false;
+    let processed = 0;
+    for (let offset = 0; offset < uniqueIds.length; offset += chunkSize) {
+      if (options?.shouldStop?.()) {
+        stopped = true;
+        break;
+      }
+      const chunk = uniqueIds.slice(offset, offset + chunkSize);
+      const now = Date.now();
+      const result = await removeProjectDocumentsWithTileIntegrity(projectId, chunk, now, now, options?.guards);
+      set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+      processed += chunk.length;
+      if (result.status === 'missing') {
+        options?.onProgress?.(processed, uniqueIds.length);
+        return { status: 'missing', removedIds };
+      }
+      latestProject = result.project;
+      if (result.removedIds.length > 0) removedIds.push(...result.removedIds);
+      options?.onProgress?.(processed, uniqueIds.length);
+    }
+    if (!latestProject) {
+      return { status: 'missing', removedIds, ...(stopped ? { stopped: true } : {}) };
+    }
+    return {
+      status: removedIds.length > 0 ? 'changed' : 'no-op',
+      project: latestProject,
+      removedIds,
+      ...(stopped ? { stopped: true } : {}),
+    };
   },
 
   setDocumentRating: async (projectId, refId, rating) => {
@@ -1566,15 +1641,22 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   openCull: (projectId, initialIndex, documentIds, rememberPosition) => {
-    set({ cullRequest: { source: 'library', projectId, initialIndex, documentIds, ...(rememberPosition ? { rememberPosition } : {}) } });
+    set({
+      cullRequest: { source: 'library', projectId, initialIndex, documentIds, ...(rememberPosition ? { rememberPosition } : {}) },
+      cullExitAction: null,
+    });
   },
 
   openCullReview: (projectId, jobId, initialIndex) => {
-    set({ cullRequest: { source: 'review', projectId, jobId, initialIndex } });
+    set({ cullRequest: { source: 'review', projectId, jobId, initialIndex }, cullExitAction: null });
   },
 
-  closeCull: () => {
-    set({ cullRequest: null });
+  closeCull: (exitAction) => {
+    set({ cullRequest: null, cullExitAction: exitAction ?? null });
+  },
+
+  clearCullExitAction: () => {
+    set({ cullExitAction: null });
   },
 
   setHubSearchHit: (refId) => {

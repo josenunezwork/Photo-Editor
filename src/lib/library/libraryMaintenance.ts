@@ -4,7 +4,7 @@ import { clearAskPhotoEditMemory } from './askPhotoEditMemory';
 import { clearDeletedProjectProgramMemory } from '@/lib/automation/generalImage/programMemoryStorage';
 import { isRecord } from '@/lib/guards';
 import type { LibraryProject } from './types';
-import type { ProjectDocumentRemovalGuard, ProjectMutationResult, TileDeletionClaim, TileIntegrityReconcileReport } from './libraryDb';
+import type { ProjectBatchRemovalResult, ProjectDocumentRemovalGuard, ProjectMutationResult, TileDeletionClaim, TileIntegrityReconcileReport } from './libraryDb';
 import type { SeriesDraftCleanupV1 as SeriesCleanup } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import type { DeferredSeriesDraftCleanupV1 as DeferredCleanup } from '@/lib/automation/project/jobs/database';
 import { TILE_DELETE_LEASE_MS, TILE_REPAIR_ORPHAN_GRACE_MS, collectProjectTileIds, collectProjectsTileIds,
@@ -384,6 +384,126 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     return result;
   }
 
+  /**
+   * Removes a batch of document refs in a single metadata transaction with the
+   * exact same guard checks and tile-unreference/drain guarantees as
+   * {@link removeProjectDocumentWithTileIntegrity}.
+   */
+  async function removeProjectDocumentsWithTileIntegrity(
+    projectId: string,
+    documentIds: readonly string[],
+    updatedAt: number,
+    now = Date.now(),
+    guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard> | ProjectDocumentRemovalGuard,
+  ): Promise<ProjectBatchRemovalResult> {
+    const result = await removeProjectDocuments(projectId, documentIds, updatedAt, now, guards);
+    if (result.status === 'changed') {
+      for (const documentId of result.removedIds) {
+        const key = askPhotoConversationKey(projectId, result.project.createdAt, documentId);
+        clearAskPhotoConversation(key);
+        clearAskPhotoEditMemory(key);
+      }
+    }
+    return result;
+  }
+
+  function runRemovalGuards(
+    project: LibraryProject,
+    removed: readonly LibraryProject['documents'][number][],
+    guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard> | ProjectDocumentRemovalGuard,
+  ): void {
+    if (!guards) return;
+    if (typeof guards === 'function') {
+      guards(project);
+      return;
+    }
+    for (const document of removed) {
+      guards.get(document.id)?.(project);
+    }
+  }
+
+  async function removeProjectDocuments(
+    projectId: string,
+    documentIds: readonly string[],
+    updatedAt: number,
+    now = Date.now(),
+    guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard> | ProjectDocumentRemovalGuard,
+  ): Promise<ProjectBatchRemovalResult> {
+    const requested = new Set(documentIds);
+    const queueDeletion = await resolveSnapshotDeletionQueue();
+    if (!queueDeletion) {
+      return port.transact((rows, store) => {
+        const project = rows.projects.find((candidate) => candidate.id === projectId);
+        if (!project) return { status: 'missing', removedIds: [] } as const;
+        const removed = project.documents.filter((document) => requested.has(document.id));
+        if (removed.length === 0) return { status: 'no-op', project, removedIds: [] } as const;
+        runRemovalGuards(project, removed, guards);
+        const removedIds = removed.map((document) => document.id);
+        const removedSet = new Set(removedIds);
+        const next = {
+          ...project,
+          updatedAt: Math.max(updatedAt, project.updatedAt + 1),
+          documents: project.documents.filter((document) => !removedSet.has(document.id)),
+        };
+        port.assertProjectStorable(next);
+        const projectsAfter = replaceProjectRow(rows.projects, next);
+        store.put(next);
+        port.journalDroppedTiles(
+          store,
+          rows,
+          collectProjectTileIds({ ...project, documents: removed }),
+          collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds),
+          'document-remove',
+          now,
+        );
+        return { status: 'changed', project: next, removedIds } as const;
+      });
+    }
+
+    let committedResult: ProjectBatchRemovalResult | undefined;
+    try {
+      return await queueDeletion(async (deleteSnapshotNow) => {
+        const claimNow = Date.now();
+        const leaseOwner = `document-remove-batch:${projectId}:${claimNow}`;
+        const outcome = await port.transact((rows, store) => {
+          const project = rows.projects.find((candidate) => candidate.id === projectId);
+          if (!project) return { result: { status: 'missing', removedIds: [] } as const, claims: [] as TileDeletionClaim[] };
+          const removed = project.documents.filter((document) => requested.has(document.id));
+          if (removed.length === 0) return { result: { status: 'no-op', project, removedIds: [] } as const, claims: [] as TileDeletionClaim[] };
+          runRemovalGuards(project, removed, guards);
+          const removedIds = removed.map((document) => document.id);
+          const removedSet = new Set(removedIds);
+          const next = {
+            ...project,
+            updatedAt: Math.max(updatedAt, project.updatedAt + 1),
+            documents: project.documents.filter((document) => !removedSet.has(document.id)),
+          };
+          port.assertProjectStorable(next);
+          const projectsAfter = replaceProjectRow(rows.projects, next);
+          store.put(next);
+          const claims = claimDroppedProjectTiles(
+            store,
+            rows,
+            collectProjectTileIds({ ...project, documents: removed }),
+            collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds),
+            leaseOwner,
+            claimNow,
+            'document-remove',
+          );
+          return { result: { status: 'changed', project: next, removedIds } as const, claims };
+        });
+        committedResult = outcome.result;
+        if (outcome.claims.length > 0) {
+          await drainProjectTileDeletions(outcome.claims, deleteSnapshotNow);
+        }
+        return outcome.result;
+      });
+    } catch (error) {
+      if (committedResult) return committedResult;
+      throw error;
+    }
+  }
+
   async function removeProjectDocument(
     projectId: string,
     documentId: string,
@@ -739,6 +859,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     retryPendingProjectSeriesCleanupV1,
     deleteProjectWithTileIntegrity,
     removeProjectDocumentWithTileIntegrity,
+    removeProjectDocumentsWithTileIntegrity,
     mutateProjectTileReferencesWithTileIntegrity,
     claimTileDeletion,
     completeTileDeletion,
