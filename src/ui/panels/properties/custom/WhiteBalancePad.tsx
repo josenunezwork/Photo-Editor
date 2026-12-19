@@ -17,7 +17,7 @@ export interface WhiteBalancePhotoPickerControl {
   readonly active: boolean;
   readonly available: boolean;
   readonly onToggle: () => void;
-  readonly buttonRef?: RefObject<HTMLButtonElement | null>;
+  readonly buttonRef?: RefObject<HTMLButtonElement>;
 }
 
 export interface WhiteBalancePadProps {
