@@ -2,7 +2,7 @@
 // here; the sheet and the screen's own hint text read the same rows. Adding a row here documents a key, it does not
 // bind one: the handler stays in the screen.
 
-export type ShortcutContext = 'editor' | 'project' | 'quicklook' | 'checking' | 'review' | 'ask';
+export type ShortcutContext = 'editor' | 'hub' | 'project' | 'quicklook' | 'checking' | 'review' | 'ask';
 
 export interface ShortcutHint {
   readonly action: string;
@@ -70,6 +70,7 @@ export const REVIEW_INSPECTOR_SHORTCUT_HINTS: readonly ShortcutHint[] = [
 
 export const SHORTCUT_CONTEXT_LABELS: Readonly<Record<ShortcutContext, string>> = {
   editor: 'Editor',
+  hub: 'Project Hub',
   project: 'Project photos',
   quicklook: 'Quick Look',
   checking: 'Checking photos',
@@ -79,14 +80,15 @@ export const SHORTCUT_CONTEXT_LABELS: Readonly<Record<ShortcutContext, string>> 
 
 /**
  * Which screen the keyboard is in right now, read from the markers the screens already carry. Quick Look sits over
- * everything, Review over the project page, the check strip inside it, and Ask over the editor.
+ * everything, Review over the project page, the check strip inside it, a project page over the rest of the Hub, and
+ * Ask over the editor.
  */
 export function detectShortcutContext(root: ParentNode, hubOpen: boolean): ShortcutContext {
   if (root.querySelector('[data-project-quick-look]')) return 'quicklook';
   if (root.querySelector('[data-project-method-review]')) return 'review';
   // The strip's keys work only while focus is inside it, so that is when the sheet should list them.
   if (root.querySelector('[data-catalogue-check-strip]:focus-within')) return 'checking';
-  if (hubOpen) return 'project';
+  if (hubOpen) return root.querySelector('[data-project-detail]') !== null ? 'project' : 'hub';
   if (root.querySelector('[data-ask-stage="true"]')) return 'ask';
   return 'editor';
 }

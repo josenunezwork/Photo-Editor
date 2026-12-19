@@ -333,6 +333,20 @@ export function shortcutSectionsForContext(context: ShortcutContext): ShortcutHe
       return editorSections;
     case 'ask':
       return [...sectionTitled('Ask'), ...editorSections];
+    case 'hub': {
+      const hubSection = KEYBOARD_SHORTCUT_SECTIONS.find((candidate) => candidate.title === 'Project Hub');
+      return [
+        {
+          title: 'Project Hub',
+          rows: [
+            { action: 'Open file', shortcut: SHORTCUTS.open },
+            { action: 'New document', shortcut: SHORTCUTS.newDocument },
+            ...(hubSection?.rows ?? []),
+          ],
+        },
+        ...EVERYWHERE_TITLES.flatMap(sectionTitled),
+      ];
+    }
     case 'project':
       return [...sectionTitled('Project photos'), ...sectionTitled('Cull Mode'), ...sectionTitled('Project Hub'),
         ...EVERYWHERE_TITLES.flatMap(sectionTitled)];
