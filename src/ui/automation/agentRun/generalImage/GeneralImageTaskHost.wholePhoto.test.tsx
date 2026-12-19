@@ -28,6 +28,7 @@ const ASK_SET_SOURCE_FILES = [
   'useAskSetSession.ts',
   'useAskSetFollowUps.ts',
   'useAskSetInspection.ts',
+  'useAskSetKeepUndo.ts',
   '../../../../hooks/useRealUnmount.ts',
 ];
 
