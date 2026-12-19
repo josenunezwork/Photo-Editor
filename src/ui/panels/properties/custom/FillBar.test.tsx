@@ -190,8 +190,9 @@ describe('FillBar', () => {
     expect(document.querySelector('[data-centre-tick]')).not.toBeNull();
     expect(document.querySelector('[data-marker]')).toBeNull();
     fireEvent.keyDown(bar, { key: 'ArrowUp' });
-    expect(bar.className).not.toContain('focus-ring');
-    expect(bar.className.match(/shadow-\[0_0_0_/g)?.length ?? 0).toBe(1);
+    expect(bar.className).toContain('focus-ring');
+    expect(bar.className).not.toContain('focus-visible:outline-none');
+    expect(bar.className).not.toContain('focus-visible:shadow-[0_0_0_');
     cleanup();
     setup({ value: 40 });
     expect(document.querySelector<HTMLElement>('[data-marker]')?.style.transform).toBe('translateX(40%)');
