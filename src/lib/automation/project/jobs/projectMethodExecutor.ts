@@ -122,7 +122,8 @@ function startContextShadow(ports: ProjectMethodExecutionPorts,
 /**
  * One run's shadow notes, the same for every driver. Each call comes after that photo's own write
  * and queues behind the earlier ones; a note is written only while `allowed` says the run is open and its lease live.
- * The run waits (bounded) for its queue whether it finishes, pauses or is cancelled. A photo held because it changed
+ * The run waits (bounded) for its queue whether it finishes, pauses or is cancelled, and before a pause or cancel is
+ * written, so no note lands after another tab could resume the job. A photo held because it changed
  * gets a note on every source kind: a snapshot whose pixels changed, and a linked file whose bytes changed (noted at
  * its recorded size, since it is never decoded). Nothing here can change a result or fail the run.
  */
@@ -583,11 +584,8 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
       capabilitySessions, effectiveMarkSet, photoSetDigest, markCheckError, guard, workerSignal: progress?.signal, onProgress: progress?.onProgress,
       ...(contextNotes ? { contextNotes } : {}) });
     if (outcome.hold) await recordStorageHold(database, job.id, fence, outcome.hold);
-    if (outcome.stopped) {
-      // Resume starts after the photos this run settled, so their notes are written now or never.
-      await contextNotes?.settle();
-      return;
-    }
+    // A stopped run already wrote its queued notes, before the pause or cancel (the committer's `honorControl`).
+    if (outcome.stopped) return;
     markCheckError = outcome.markCheckError;
     // The notes reach storage before the run's terminal write (bounded, so a stuck source never holds the run).
     await contextNotes?.settle();

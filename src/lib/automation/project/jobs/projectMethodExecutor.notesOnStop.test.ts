@@ -29,8 +29,8 @@ type Driver = 'in-thread' | 'worker';
 
 /**
  * One run with shadow notes on, whose context source answers only after `shadowDelayMs` (a slow project read). With a
- * delay far longer than the run itself, every note is still queued when the run stops. Returns the notes stored and
- * the job's final status.
+ * delay far longer than the run itself, every note is still queued when the run stops. Returns the notes stored, the
+ * job's status as each note was written, and the job's final status.
  */
 async function runWithSlowNotes(driver: Driver, options: {
   readonly setup?: RealWorkerSetupOptions;
@@ -54,33 +54,39 @@ async function runWithSlowNotes(driver: Driver, options: {
     });
   }
   const notes: ContextNoteV1[] = [];
+  // Read in the same task as the note, so this read is ordered before any later write to the job.
+  const statusAtNote: Promise<string | undefined>[] = [];
   const claimed = await s.database.claim('method-job', 'tab', 100_000);
   if (claimed.status !== 'claimed') throw new Error('Missing method job');
   await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
     readSource: s.publication.readSource, browserWorker: { ensureReadPermission: async () => true },
-    contextShadow: () => new Promise(resolve => setTimeout(() => resolve({ adjustments: [], recordContextNote: note => { notes.push(note); } }), options.shadowDelayMs ?? 0)),
+    contextShadow: () => new Promise(resolve => setTimeout(() => resolve({ adjustments: [], recordContextNote: note => {
+      notes.push(note);
+      statusAtNote.push(s.database.load('method-job').then(({ job }) => job?.status));
+    } }), options.shadowDelayMs ?? 0)),
     recordReleasedScene: () => undefined,
   }, async () => s.project, { assertActive() {} }, { signal: new AbortController().signal, onProgress: () => undefined });
   const { job } = await s.database.load('method-job');
-  return { notes: notes.map(note => [note.ordinal, note.holdReason]), status: job?.status };
+  return { notes: notes.map(note => [note.ordinal, note.holdReason]), status: job?.status, statusAtNote: await Promise.all(statusAtNote) };
 }
 
 describe.each<Driver>(['in-thread', 'worker'])('shadow notes when a run stops early (%s)', driver => {
   it('a paused run stores the notes of the photos it held before the pause', async () => {
     const result = await runWithSlowNotes(driver, { held: [0], stopAfter: { ordinal: 1, action: 'pause' }, shadowDelayMs: 1_000 });
-    expect(result).toEqual({ status: 'paused', notes: [[0, 'source-enlargement-required']] });
+    // Written while the job was still running under this run's lease, before the pause.
+    expect(result).toEqual({ status: 'paused', notes: [[0, 'source-enlargement-required']], statusAtNote: ['running'] });
   }, 60_000);
 
   it('a cancelled run stores them too', async () => {
     const result = await runWithSlowNotes(driver, { held: [0], stopAfter: { ordinal: 1, action: 'cancel' }, shadowDelayMs: 1_000 });
-    expect(result).toEqual({ status: 'cancelled', notes: [[0, 'source-enlargement-required']] });
+    expect(result).toEqual({ status: 'cancelled', notes: [[0, 'source-enlargement-required']], statusAtNote: ['running'] });
   }, 60_000);
 });
 
 describe.each<Driver>(['in-thread', 'worker'])('a photo that changed gets a note on every source kind (%s)', driver => {
   it('a linked file whose bytes changed', async () => {
     const result = await runWithSlowNotes(driver, { setup: { linkedFileBytes: new Uint8Array(80 * 80 * 4).fill(7) } });
-    expect(result).toEqual({ status: 'succeeded', notes: [[0, 'stale-source']] });
+    expect(result).toMatchObject({ status: 'succeeded', notes: [[0, 'stale-source']] });
   }, 60_000);
 
   it('a snapshot whose pixels changed', async () => {
@@ -94,7 +100,7 @@ describe.each<Driver>(['in-thread', 'worker'])('a photo that changed gets a note
         return id === s.sources[0]!.identity ? { ...source, rgba: new Uint8Array(source.rgba.length).fill(9) } : source;
       });
     } });
-    expect(result).toEqual({ status: 'succeeded', notes: [[0, 'stale-source']] });
+    expect(result).toMatchObject({ status: 'succeeded', notes: [[0, 'stale-source']] });
   }, 60_000);
 });
 
