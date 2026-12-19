@@ -182,8 +182,9 @@ describe('catalogue release review sheet', () => {
       expect(outLines[1]).toContain('npm run catalogue:review -- --release DIR');
 
       outLines.length = 0;
-      expect(await main([])).toBe(1);
-      expect(await main(['--release', join(out, 'heldout')])).toBe(1);
+      // Usage errors keep their long-standing exit 64; scripts may branch on it.
+      expect(await main([])).toBe(64);
+      expect(await main(['--release', join(out, 'heldout')])).toBe(64);
       expect(await main(['--release', out])).toBe(1);
       expect(outLines).toEqual([]);
       expect(errLines).toHaveLength(3);

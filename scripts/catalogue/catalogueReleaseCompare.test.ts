@@ -115,18 +115,16 @@ describe('catalogueReleaseCompareCommand', () => {
     return root;
   }
   async function run(argv: string[]) {
-    const out: string[] = [];
-    const err: string[] = [];
-    const code = await catalogueReleaseCompareCommand(argv, line => out.push(line), line => err.push(line));
-    return { code, text: out.join('\n'), err: err.join('\n') };
+    const lines: string[] = [];
+    const code = await catalogueReleaseCompareCommand(argv, line => lines.push(line));
+    return { code, text: lines.join('\n') };
   }
 
-  it('prints usage to stdout on --help and -h', async () => {
+  it('prints usage on --help and -h', async () => {
     for (const flag of ['--help', '-h']) {
       const result = await run([flag]);
       expect(result.code).toBe(0);
       expect(result.text).toContain('npm run catalogue:compare -- --a PATH --b PATH [--json]');
-      expect(result.err).toBe('');
     }
   });
 
@@ -136,7 +134,6 @@ describe('catalogueReleaseCompareCommand', () => {
     await writeFile(join(root, 'b.json'), JSON.stringify(reportB()));
     const plain = await run(['--', '--a', join(root, 'a.json'), '--b', join(root, 'b.json')]);
     expect(plain.code).toBe(0);
-    expect(plain.err).toBe('');
     expect(plain.text).toBe([
       'A: 8 photos, 6 released, 2 held.',
       'B: 8 photos, 6 released, 2 held.',
@@ -148,7 +145,6 @@ describe('catalogueReleaseCompareCommand', () => {
     ].join('\n'));
     const json = await run(['--a=' + join(root, 'a.json'), '--b=' + join(root, 'b.json'), '--json']);
     expect(json.code).toBe(0);
-    expect(json.err).toBe('');
     expect(JSON.parse(json.text)).toEqual(compareCatalogueReleases(reportA(), reportB()));
   });
 
@@ -161,35 +157,30 @@ describe('catalogueReleaseCompareCommand', () => {
     await writeFile(join(flat, 'report.json'), JSON.stringify(reportB('Release in progress.')));
     const incomplete = await run(['--a', join(root, 'a.json'), '--b', flat]);
     expect(incomplete.code).toBe(0);
-    expect(incomplete.err).toBe('');
     expect(incomplete.text.split('\n')[0]).toMatch(/^INCOMPLETE: B /u);
     expect(incomplete.text.split('\n')[2]).toBe('B: 8 photos, 6 released, 2 held (incomplete).');
     expect(RELEASE_COMPARE_TREE_FILE).toBe(RELEASE_TREE_REPORT);
     await writeFile(join(flat, RELEASE_TREE_REPORT), '{}');
     const tree = await run(['--a', join(root, 'a.json'), '--b', flat]);
     expect(tree.code).toBe(1);
-    expect(tree.text).toBe('');
-    expect(tree.err).toMatch(/each folder's report\.json/u);
+    expect(tree.text).toMatch(/each folder's report\.json/u);
   });
 
-  it('exits 1 on invalid input and sends refusals to stderr with empty stdout', async () => {
+  it('exits 1 on invalid input and prints refusals through the same output as before', async () => {
     const root = await folder();
     await writeFile(join(root, 'a.json'), JSON.stringify(reportA()));
     const missingB = await run(['--a', join(root, 'a.json')]);
     expect(missingB.code).toBe(1);
-    expect(missingB.text).toBe('');
-    expect(missingB.err).toContain('Catalogue release compare refused:');
+    expect(missingB.text).toContain('Catalogue release compare refused:');
     const missingFile = await run(['--a', join(root, 'a.json'), '--b', join(root, 'missing.json')]);
     expect(missingFile.code).toBe(1);
-    expect(missingFile.text).toBe('');
-    expect(missingFile.err).toContain('Catalogue release compare refused:');
+    expect(missingFile.text).toContain('Catalogue release compare refused:');
     const held = await run(['--a', join(root, 'a.json'), '--b', join(root, 'holdout', 'report.json')]);
-    expect(held).toMatchObject({ code: 1, text: '' });
-    expect(held.err).toMatch(/held-out/u);
+    expect(held).toMatchObject({ code: 1 });
+    expect(held.text).toMatch(/held-out/u);
     await writeFile(join(root, 'bad.json'), 'not json');
     const bad = await run(['--a', join(root, 'a.json'), '--b', join(root, 'bad.json')]);
     expect(bad.code).toBe(1);
-    expect(bad.text).toBe('');
-    expect(bad.err).toContain('Catalogue release compare refused:');
+    expect(bad.text).toContain('Catalogue release compare refused:');
   });
 });

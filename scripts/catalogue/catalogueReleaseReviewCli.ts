@@ -27,7 +27,7 @@ export function parseReleaseReviewArgs(args: readonly string[]): { release: stri
 export async function main(args: readonly string[]): Promise<number> {
   let parsed: ReturnType<typeof parseReleaseReviewArgs>;
   try { parsed = parseReleaseReviewArgs(args); }
-  catch (error) { console.error(message(error) + '\n\n' + RELEASE_REVIEW_USAGE); return 1; }
+  catch (error) { console.error(message(error) + '\n\n' + RELEASE_REVIEW_USAGE); return 64; }
   if (parsed === 'help') { console.log(RELEASE_REVIEW_USAGE); return 0; }
   try {
     const written = await writeReleaseReview(parsed.release);
