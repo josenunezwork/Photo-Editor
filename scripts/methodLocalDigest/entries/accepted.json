@@ -170,7 +170,7 @@
     {
       "file": "src/lib/automation/generalImage/roleProgram.ts",
       "row": "94c4497fb5162cbfed46fee5f1b98326593b65a507dc313c05f792d85d6038c0",
-      "accepted": "94c4497fb5162cbfed46fee5f1b98326593b65a507dc313c05f792d85d6038c0"
+      "accepted": "61b5de613c9322f9ed2555c69e9dae1261ff0578ad6450e4ecc18e3acd14e28a"
     },
     {
       "file": "src/lib/automation/generalImage/roleProgramTypes.ts",
@@ -220,7 +220,7 @@
     {
       "file": "src/lib/automation/generalImage/matteWriteScope.ts",
       "row": "07a8249fe00c314babf6ba36b29788dbea1c3444b10be4166cad8bc6e26793f5",
-      "accepted": "07a8249fe00c314babf6ba36b29788dbea1c3444b10be4166cad8bc6e26793f5"
+      "accepted": "4fe5c8f8bc0e6308dfcc9c5e0bac15a4d6d8945837ec8f47c63f7fb50cfcdb31"
     },
     {
       "file": "src/lib/automation/generalImage/markCollarRepair.ts",
@@ -1040,7 +1040,7 @@
     {
       "file": "src/lib/automation/generalImage/sceneModelBuilder.ts",
       "row": "10bed44e60ae1c206f2bad3bc138d7a07638e6f4229af6143de1e85244ad5f16",
-      "accepted": "10bed44e60ae1c206f2bad3bc138d7a07638e6f4229af6143de1e85244ad5f16"
+      "accepted": "13cc6c8279ee8f1e20542c07cc2fb6275612e49d562031c0641326ebef94ef46"
     },
     {
       "file": "src/lib/automation/generalImage/sceneModelAnalysis.ts",
@@ -1196,6 +1196,10 @@
       "file": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",
       "row": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6",
       "accepted": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6"
+    },
+    {
+      "file": "src/lib/automation/generalImage/overlayStrokeMatte.ts",
+      "accepted": "ff88750a35bab9b03a9175d053b405cd1707953750968ddb2573fd42164e7e6e"
     }
   ]
 }
