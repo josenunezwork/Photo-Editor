@@ -40,7 +40,7 @@ export function JobHistoryReview({ owner, liveUpdatedAt, onRestoreFocus }: JobHi
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55" />
       <Dialog.Content
-        className="fixed inset-0 z-50 flex max-h-[100dvh] flex-col overflow-hidden border border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-[calc(100dvh-48px)] sm:max-h-[calc(100dvh-48px)] sm:w-[min(800px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
+        className="fixed inset-0 z-50 flex max-h-[100dvh] flex-col overflow-hidden border border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[calc(100dvh-48px)] sm:w-[min(800px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
         data-gimpshop-focus-layer="true"
         data-automation-workspace-host="true"
         data-automation-job-history="true"
@@ -53,7 +53,7 @@ export function JobHistoryReview({ owner, liveUpdatedAt, onRestoreFocus }: JobHi
           <Dialog.Title className="text-[14px] font-medium">{copy.title}</Dialog.Title>
           <Dialog.Close asChild><button aria-label={copy.close} className={CONTROL_CLASS} type="button"><X aria-hidden="true" className="h-4 w-4" /></button></Dialog.Close>
         </header>
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-[12px]">
+        <div className="min-h-0 space-y-3 overflow-y-auto p-4 text-[12px]">
           <Dialog.Description className="leading-5 text-secondary">{copy.description}</Dialog.Description>
           {job ? <p className="text-secondary">{jobHistoryCapture('job', job.capturedAt)} {job.outcomeLabel ?? jobHistoryStatus(job.status)}</p> : null}
           {events ? <p className="text-secondary">{jobHistoryCapture('events', events.capturedAt)}</p> : null}
