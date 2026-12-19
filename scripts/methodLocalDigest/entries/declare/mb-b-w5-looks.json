@@ -1,6 +1,0 @@
-{
-  "lane": "mb-b-w5-looks",
-  "files": ["src/lib/automation/project/jobs/projectMethodKeep.ts"],
-  "kind": "equivalent",
-  "reason": "Export-only change: exported existing private helper savedLookOnlyRenamed for reuse by ProjectMethodsDialog and projectMethodCoverage without changing any saved-Look output, holds, or Keep runtime logic."
-}
