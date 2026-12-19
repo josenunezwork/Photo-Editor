@@ -5859,13 +5859,13 @@ export function CanvasView() {
     // A lost, degraded or half-restored context holds no pixels that belong to
     // the live documents: it must never overwrite the stored recovery copy or
     // the raw checkpoint a later restore resumes from. Checked behind every await.
-    const captureStillAllowed = (): boolean => contextAutosaveStillAllowed({
+    // A live Mask Properties drag ends when the session is captured, so autosave waits for it.
+    const captureStillAllowed = (): boolean => !hasActiveMaskPropertiesDraft() && contextAutosaveStillAllowed({
       compositorLive: !!compositor && compositor === compositorRef.current && !compositor.isContextLost(),
       halted: renderHaltedRef.current || contextRestorePendingRef.current,
       tabTransitionActive: tabTransitionRef.current,
       isolationActive: useEditorStore.getState().automationDocumentIsolationActive,
-      // A live Mask Properties drag ends when the session is captured, so autosave waits for it.
-      storeBusy: contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()) || hasActiveMaskPropertiesDraft(),
+      storeBusy: contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
       signatureAtStart,
       signatureNow: signatureAtStart === null ? '' : resourceCheckpointSignature(documentTabsRef.current),
     });
@@ -5898,7 +5898,7 @@ export function CanvasView() {
       // and does not move at all during a stroke.
       const captureStillCurrent = () => {
         const store = useEditorStore.getState();
-        return contextCheckpointCaptureStillCurrent(captureBasis, {
+        return !hasActiveMaskPropertiesDraft() && contextCheckpointCaptureStillCurrent(captureBasis, {
           signature: resourceCheckpointSignature(documentTabsRef.current),
           pagedSignature: compositor.resources.pagedResourceSignature(),
           activeTabId: activeDocumentTabIdRef.current,
@@ -5909,7 +5909,7 @@ export function CanvasView() {
           halted: renderHaltedRef.current || contextRestorePendingRef.current,
           tabTransitionActive: tabTransitionRef.current,
           sourceEditActive: sourceDocumentEditIsActive() || hasPendingRasterCommit(),
-          storeBusy: contextRestoreStoreBusy(store, useDocumentTabsStore.getState()) || hasActiveMaskPropertiesDraft(),
+          storeBusy: contextRestoreStoreBusy(store, useDocumentTabsStore.getState()),
         });
       };
 
@@ -5974,7 +5974,8 @@ export function CanvasView() {
     let releaseResourceVisit: (() => void) | undefined;
     const result = await writeRecoveryCheckpointTabs(
       () => { syncLiveDocumentTab(activeDocumentTabIdRef.current); return documentTabsRef.current; },
-      (id) => id === activeDocumentTabIdRef.current
+      // During a live mask drag the tab still holds the last committed session; capturing would end the drag.
+      (id) => id === activeDocumentTabIdRef.current && !hasActiveMaskPropertiesDraft()
         ? useEditorStore.getState().captureDocumentSession()
         : documentTabsRef.current.find((tab) => tab.id === id)?.session ?? null,
       {
