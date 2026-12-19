@@ -42,7 +42,7 @@ describe('font CSS values', () => {
     expect(localFontCssFamily('Courier Prime')).toBe('"Courier Prime", monospace');
     expect(localFontCssFamily('  Georgia Pro  ')).toBe('"Georgia Pro", serif');
     expect(localFontCssFamily('</style><script>alert(1)</script>')).toBe(
-      '"\\3c \\2f style>\\3c script>alert(1)\\3c \\2f script>", sans-serif',
+      '"\\3c /style>\\3c script>alert(1)\\3c /script>", sans-serif',
     );
     expect(localFontCssFamily('</style><script>alert(1)</script>')).not.toContain('</style>');
   });

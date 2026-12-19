@@ -2935,7 +2935,7 @@ function safeFontName(value: string | undefined): string {
 // straight into copied CSS, `<style>` rawtext, and inline `style=""` attributes
 // by `textLayerCss`, `textLayerHtmlCss`, and `textLayerHtml` in `@/lib/text/textCss`.
 // Only a strict CSS custom-ident may stay unquoted; everything else is quoted and
-// escaped via `escapeCssString` (`\`, `"`, `<` -> `\3c `, `/` -> `\2f `) so
+// escaped via `escapeCssString` (`\`, `"`, `<` -> `\3c `) so
 // neither the CSS string nor an enclosing `<style>` tag can be closed early.
 const CSS_CUSTOM_IDENT = /^[A-Za-z][A-Za-z0-9-]*$/;
 

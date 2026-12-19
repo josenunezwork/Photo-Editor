@@ -869,10 +869,21 @@ describe('normalizeLayerTextStyles', () => {
     const [normalized] = normalizeLayerTextStyles([layer]);
 
     expect(normalized?.text?.color).toBe('#ffffff');
-    expect(normalized?.text?.fontFamily).toBe('"\\3c \\2f style>\\3c script>alert(1)\\3c \\2f script>"');
+    expect(normalized?.text?.fontFamily).toBe('"\\3c /style>\\3c script>alert(1)\\3c /script>"');
     expect(normalized?.text?.runs).toEqual([
       { start: 0, end: 5, style: { fontFamily: '"Inter; background:url(x)"' } },
     ]);
+  });
+
+  it('leaves stored colour and font values written before the sanitizer exactly as they were', () => {
+    const layer = createRasterLayer({ height: 10, id: 'h', name: 'H', width: 10 });
+    layer.text = textFixture({
+      content: 'Legacy',
+      color: 'rgb(0 0 0 / 50%)',
+      fontFamily: 'Font Awesome 5.0,"AC/DC Sans",serif',
+    });
+
+    expect(normalizeLayerTextStyles([layer])[0]).toBe(layer);
   });
 });
 
@@ -891,6 +902,14 @@ describe('CSS color and font-family sanitizers', () => {
       'hsl(210, 50%, 40%)',
       'hsla(210deg, 50%, 40%, 0.75)',
       'hsl(210 50% 40%)',
+      'rgb(255 0 0 / 0.5)',
+      'rgb(0 0 0 / 50%)',
+      'hsl(210deg 50% 40% / 0.25)',
+      'hwb(120 10% 20%)',
+      'oklch(70% 0.1 200 / 0.8)',
+      'lab(52% 40 -20)',
+      'rgb(none 0 0)',
+      ' #fff',
       'red',
       'rebeccapurple',
       'RebeccaPurple',
@@ -911,7 +930,11 @@ describe('CSS color and font-family sanitizers', () => {
       'url(javascript:alert(1))',
       'expression(alert(1))',
       'rgb(0, 0, 0); color: red',
-      'rgb(255 0 0 / 0.5)',
+      'rgb(0 0 0 /* x */)',
+      'rgb(0 0 0 / 1) /* x',
+      '/* x */ red',
+      'rgb(0 0 0 / 1 / 1)',
+      'rgb(0 0 0 / url(x))',
       'notacolorname',
       null,
       123,
@@ -945,6 +968,14 @@ describe('CSS color and font-family sanitizers', () => {
       'ПТ Санс, sans-serif',
       'हिन्दी, sans-serif',
       'ภาษาไทย, sans-serif',
+      // Stored values written before the sanitizer existed stay exactly as written.
+      'Inter,system-ui,sans-serif',
+      'Font Awesome 5.0',
+      'Source  Sans',
+      '"AC/DC Sans", sans-serif',
+      "'AC/DC Sans', serif",
+      '"A\\22 B", serif',
+      "'A \"quoted\" font'",
     ];
     for (const family of valid) {
       expect(sanitizeCssFontFamily(family), family).toBe(family);
@@ -958,12 +989,17 @@ describe('CSS color and font-family sanitizers', () => {
       'Inter } body { display: none',
       '"foo\\\\"; background: url(https://evil.example)',
       "'</style><script>alert(1)</script>'",
+      'Inter /* swallow',
+      'Inter (',
+      'Inter\\; color: red',
+      '"x"/* y */, serif',
+      'Inter, \u0000serif',
     ];
     for (const family of hostile) {
       const sanitized = sanitizeCssFontFamily(family);
       expect(sanitized, family).toBeDefined();
       expect(sanitized, family).not.toContain('<');
-      expect(sanitized, family).not.toContain('/');
+      expect(sanitized!.replace(/"(?:\\.|[^"\\])*"/g, '""'), family).not.toMatch(/[/\\()]/);
       expect(sanitized!.replace(/"(?:\\.|[^"\\])*"/g, '""'), family).not.toMatch(/[;{}]/);
       expect(sanitizeCssFontFamily(sanitized), `idempotent ${family}`).toBe(sanitized);
     }

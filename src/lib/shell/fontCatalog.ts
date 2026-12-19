@@ -303,8 +303,7 @@ function escapeCssString(value: string): string {
     .replace(/[\u0000-\u001f\u007f]/g, '')
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"')
-    .replace(/</g, '\\3c ')
-    .replace(/\//g, '\\2f ');
+    .replace(/</g, '\\3c ');
 }
 
 export function localFontCssFamily(family: string): string {

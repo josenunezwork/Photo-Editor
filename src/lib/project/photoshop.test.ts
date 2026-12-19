@@ -946,7 +946,7 @@ describe('Photoshop PSD import', () => {
     }
   });
 
-  it('escapes < and / in PSD font names so copied HTML+CSS cannot break out of <style>', async () => {
+  it('escapes < in PSD font names so copied HTML+CSS cannot break out of <style>', async () => {
     const bytes = sourcePsd();
     const module = await importPhotoshopWithAgPsd({
       readPsd: () => hoistedTextLayerPsd({
@@ -958,7 +958,7 @@ describe('Photoshop PSD import', () => {
     try {
       const text = module.parsePhotoshopBuffer(bytes).document.layers[0]?.text;
 
-      expect(text?.fontFamily).toBe('"\\3c \\2f style>\\3c script>alert(1)\\3c \\2f script>", sans-serif');
+      expect(text?.fontFamily).toBe('"\\3c /style>\\3c script>alert(1)\\3c /script>", sans-serif');
       const htmlCss = textLayerHtmlCss(text!, 'Hero');
       expect(htmlCss.match(/<\/style>/gi)).toHaveLength(1);
       expect(htmlCss).not.toContain('<script>');

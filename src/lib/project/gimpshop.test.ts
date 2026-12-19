@@ -1471,7 +1471,7 @@ describe('parseTextContent', () => {
     });
 
     expect(hostile?.color).toBe('#ffffff');
-    expect(hostile?.fontFamily).toBe('"\\3c \\2f style>\\3c script>alert(1)\\3c \\2f script>"');
+    expect(hostile?.fontFamily).toBe('"\\3c /style>\\3c script>alert(1)\\3c /script>"');
     expect(hostile?.runs).toEqual([
       { start: 0, end: 4, style: { fontFamily: '"Inter}body{display:none"' } },
       { start: 5, end: 10, style: { color: 'rgba(10, 20, 30, 0.5)', fontFamily: '"Helvetica Neue", Arial, sans-serif' } },
@@ -1496,6 +1496,13 @@ describe('parseTextContent', () => {
       { start: 0, end: 4, style: { fontFamily: '游ゴシック, sans-serif', color: 'rgb(10, 20, 30)' } },
       { start: 5, end: 10, style: { fontFamily: 'हिन्दी, sans-serif', color: 'hsl(210, 50%, 40%)' } },
     ]);
+  });
+
+  it('opens colour and font values saved before the sanitizer without rewriting them', () => {
+    const saved = parseTextContent({ content: 'Legacy', color: 'oklch(70% 0.1 200 / 0.8)', fontFamily: 'Inter,system-ui,sans-serif' });
+
+    expect(saved?.color).toBe('oklch(70% 0.1 200 / 0.8)');
+    expect(saved?.fontFamily).toBe('Inter,system-ui,sans-serif');
   });
 });
 

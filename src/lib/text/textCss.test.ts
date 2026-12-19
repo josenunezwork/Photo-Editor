@@ -247,7 +247,7 @@ describe('textLayerCss', () => {
 
     const css = textLayerCss(hostileLayer, '.hero');
     expect(css).toContain('  color: #ffffff;');
-    expect(css).toContain('  font-family: "\\3c \\2f style>\\3c script>alert(1)\\3c \\2f script>";');
+    expect(css).toContain('  font-family: "\\3c /style>\\3c script>alert(1)\\3c /script>";');
     expect(css).toContain('  text-align: left;');
     expect(css).not.toContain('transform: translateX');
     expect(css).not.toContain('</style>');
@@ -261,7 +261,7 @@ describe('textLayerCss', () => {
 
     const html = textLayerHtml(hostileLayer, 'Hero');
     expect(html).not.toContain('background-image');
-    expect(html).toContain('font-family: &quot;Inter; background: url(https:\\2f \\2f evil.example)&quot;;');
+    expect(html).toContain('font-family: &quot;Inter; background: url(https://evil.example)&quot;;');
     // Unquoted `; background:` outside double-quoted strings must never appear in inline styles.
     const styleAttr = /style="([^"]+)"/.exec(html)?.[1] ?? '';
     const decodedStyle = styleAttr.replace(/&quot;/g, '"');

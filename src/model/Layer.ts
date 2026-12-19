@@ -229,12 +229,20 @@ const DEFAULT_TEXT_COLOR = '#ffffff';
 const DEFAULT_TEXT_FONT_FAMILY = 'Inter, system-ui, sans-serif';
 const MAX_CSS_COLOR_LENGTH = 128;
 const MAX_CSS_FONT_FAMILY_LENGTH = 1024;
-const CSS_COLOR_FORBIDDEN = /[;{}<>\\/"'\u0000-\u001f\u007f]/;
+const CSS_COLOR_FORBIDDEN = /[;{}<>\\"'\u0000-\u001f\u007f]/;
 const CSS_HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const CSS_RGB_COMMA_COLOR = /^rgba?\(\s*[+-]?(?:\d+\.?\d*|\.\d+)%?\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%?\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%?(?:\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%?)?\s*\)$/i;
 const CSS_RGB_SPACE_COLOR = /^rgba?\(\s*[+-]?(?:\d+\.?\d*|\.\d+)%?\s+[+-]?(?:\d+\.?\d*|\.\d+)%?\s+[+-]?(?:\d+\.?\d*|\.\d+)%?\s*\)$/i;
 const CSS_HSL_COMMA_COLOR = /^hsla?\(\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:deg|grad|rad|turn)?\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%(?:\s*,\s*[+-]?(?:\d+\.?\d*|\.\d+)%?)?\s*\)$/i;
 const CSS_HSL_SPACE_COLOR = /^hsla?\(\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:deg|grad|rad|turn)?\s+[+-]?(?:\d+\.?\d*|\.\d+)%\s+[+-]?(?:\d+\.?\d*|\.\d+)%\s*\)$/i;
+// CSS Color 4 space-separated functions, optionally with ` / alpha` (`rgb(0 0 0 / 50%)`,
+// `oklch(70% 0.1 200)`). Every component is a plain number, percentage, angle or `none`, so
+// the `/` this admits can never start a `/*` comment.
+const CSS_COLOR_COMPONENT = String.raw`(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:%|deg|grad|rad|turn)?|none)`;
+const CSS_MODERN_SPACE_COLOR = new RegExp(
+  String.raw`^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(\s*${CSS_COLOR_COMPONENT}\s+${CSS_COLOR_COMPONENT}\s+${CSS_COLOR_COMPONENT}(?:\s*\/\s*${CSS_COLOR_COMPONENT})?\s*\)$`,
+  'i',
+);
 const CSS_NAMED_COLORS = new Set<string>(
   (
     'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown '
@@ -255,12 +263,15 @@ const CSS_NAMED_COLORS = new Set<string>(
   ).split(' '),
 );
 const SAFE_UNQUOTED_FONT_FAMILY = /^[\p{L}\p{M}\p{N}_-]+(?: +[\p{L}\p{M}\p{N}_-]+)*$/u;
-const CSS_SINGLE_QUOTED_UNSAFE = /[\\'"</\u0000-\u001f\u007f]/;
+const CSS_SINGLE_QUOTED_UNSAFE = /[\\'"<\u0000-\u001f\u007f]/;
+// What lets an unquoted family end its declaration or rule, open a block, comment or string, or escape.
+const CSS_UNQUOTED_FAMILY_UNSAFE = /[;{}()[\]<>\\/'"!*@:\u0000-\u001f\u007f]/;
 
 /**
  * Escapes a font family name for placement inside a CSS double-quoted string.
- * Escapes `\`, `"`, `<` (`\3c `) and `/` (`\2f `) so neither the CSS string
- * nor an enclosing HTML `<style>` rawtext element can be closed early.
+ * Escapes `\`, `"` and `<` (`\3c `) so neither the CSS string nor an enclosing
+ * HTML `<style>` rawtext element can be closed early. A `/` inside a CSS string
+ * is not a comment, and `</style>` needs a literal `<`, so `/` stays as written.
  */
 export function escapeCssString(value: string): string {
   return value
@@ -268,15 +279,15 @@ export function escapeCssString(value: string): string {
     .replace(/[\u0000-\u001f\u007f]/g, '')
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"')
-    .replace(/</g, '\\3c ')
-    .replace(/\//g, '\\2f ');
+    .replace(/</g, '\\3c ');
 }
 
 /**
  * Validates a CSS color string for text layers and handoff CSS. Allows `#hex`,
  * `rgb(...)`, `rgba(...)`, `hsl(...)`, `hsla(...)`, and standard CSS Color 4
- * named keywords with zero `;{}<>\/"'` characters; legitimate values round-trip
- * unchanged.
+ * named keywords, plus CSS Color 4 space syntax with `/ alpha` and `hwb`, `lab`,
+ * `lch`, `oklab`, `oklch`; zero `;{}<>\"'` characters. Legitimate values
+ * round-trip unchanged.
  */
 export function sanitizeCssColor(value: unknown): string | undefined {
   if (typeof value !== 'string') {
@@ -295,9 +306,11 @@ export function sanitizeCssColor(value: unknown): string | undefined {
     || CSS_RGB_SPACE_COLOR.test(trimmed)
     || CSS_HSL_COMMA_COLOR.test(trimmed)
     || CSS_HSL_SPACE_COLOR.test(trimmed)
+    || CSS_MODERN_SPACE_COLOR.test(trimmed)
     || (/^[a-zA-Z]{3,20}$/.test(trimmed) && CSS_NAMED_COLORS.has(trimmed.toLowerCase()))
   ) {
-    return trimmed;
+    // A valid stored value comes back exactly as written, so opening a file never rewrites it.
+    return CSS_COLOR_FORBIDDEN.test(value) ? trimmed : value;
   }
 
   return undefined;
@@ -389,11 +402,36 @@ function decodeCssQuotedString(token: string): { readonly quote: '"' | "'"; read
 }
 
 /**
+ * True when a stack can be written into CSS text as it stands: no literal `<` or control
+ * character anywhere, every quoted family is one well-formed CSS string, and every unquoted
+ * family is free of the characters that could end a declaration or open a block or comment.
+ */
+function cssFontFamilySafeAsWritten(value: string): boolean {
+  if (/[<\u0000-\u001f\u007f]/.test(value)) {
+    return false;
+  }
+
+  return splitCssFontFamilyList(value.trim()).every((rawToken) => {
+    const token = rawToken.trim();
+
+    if (!token) {
+      return false;
+    }
+
+    if (token[0] === '"' || token[0] === "'") {
+      return decodeCssQuotedString(token) !== null;
+    }
+
+    return !CSS_UNQUOTED_FAMILY_UNSAFE.test(token);
+  });
+}
+
+/**
  * Sanitizes a CSS `font-family` stack for storage and CSS/HTML handoff.
- * Valid unquoted identifiers and properly quoted families round-trip
- * byte-identically; any token carrying CSS syntax characters, `<`, `/`, or
- * unclosed quotes is safely double-quoted with `\`, `"`, `<` (`\3c `) and
- * `/` (`\2f `) escaped so it can never inject declarations or close `<style>`.
+ * A stack that is already safe comes back exactly as written, so opening a
+ * saved file never rewrites a stored family. Otherwise every token carrying
+ * CSS syntax characters, `<`, or unclosed quotes is double-quoted with `\`,
+ * `"` and `<` (`\3c `) escaped so it can never inject declarations or close `<style>`.
  */
 export function sanitizeCssFontFamily(value: unknown): string | undefined {
   if (typeof value !== 'string') {
@@ -404,6 +442,10 @@ export function sanitizeCssFontFamily(value: unknown): string | undefined {
 
   if (trimmed.length === 0 || trimmed.length > MAX_CSS_FONT_FAMILY_LENGTH) {
     return undefined;
+  }
+
+  if (cssFontFamilySafeAsWritten(value)) {
+    return value;
   }
 
   const sanitizedTokens: string[] = [];
