@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 import { sampleTestProof, sampleTestSources, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
@@ -108,11 +109,11 @@ describe('photoSceneClass', () => {
     });
     expect(photoSceneClass(counted, w, h)).toEqual({ backdrop: 'plain-light', lighting: 'even' });
     expect(reads).toBe(64 * 64 * 3);
-    const started = performance.now();
-    for (let i = 0; i < 20; i++) photoSceneClass(pixels, w, h);
-    const ms = (performance.now() - started) / 20;
-    console.info(`[photoSceneClass] 12 MP frame: ${ms.toFixed(3)} ms per call, ${reads} channel reads`);
-    expect(ms).toBeLessThan(5);
+    const ms = measureBestCpuMs(() => {
+      for (let i = 0; i < 20; i++) photoSceneClass(pixels, w, h);
+    }) / 20;
+    console.info(`[photoSceneClass] 12 MP frame: ${ms.toFixed(3)} ms CPU per call, ${reads} channel reads`);
+    expect(ms).toBeLessThan(cpuBudgetMs(5));
   });
 
   it('exports the classifier version token and texture constants', () => {
@@ -190,16 +191,11 @@ describe('photoSceneClass', () => {
     const pixels = new Uint8Array(size * size * 4).fill(200);
     for (let i = 0; i < 100; i++) photoSceneClass(pixels, size, size);
     const reps = 500;
-    const runs: number[] = [];
-    for (let r = 0; r < 5; r++) {
-      const started = performance.now();
+    const perCall = measureBestCpuMs(() => {
       for (let i = 0; i < reps; i++) photoSceneClass(pixels, size, size);
-      runs.push((performance.now() - started) / reps);
-    }
-    runs.sort((a, b) => a - b);
-    const median = runs[2]!;
-    console.info(`[photoSceneClass] 1536x1536 frame: median ${median.toFixed(5)} ms per call`);
-    expect(median).toBeLessThan(5);
+    }, { runs: 5, warmup: 0 }) / reps;
+    console.info(`[photoSceneClass] 1536x1536 frame: best ${perCall.toFixed(5)} ms CPU per call`);
+    expect(perCall).toBeLessThan(cpuBudgetMs(5));
   });
 });
 

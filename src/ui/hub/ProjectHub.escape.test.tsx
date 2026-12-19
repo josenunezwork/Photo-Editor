@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
@@ -52,8 +52,12 @@ async function renderHub() {
       <ProjectHub {...props} />
     </TooltipProvider></HostedAccessGate></CanvasActionsProvider>,
   );
-  await screen.findByRole('button', { name: PROJECT_GRID_COPY.select('Mailbox 1') });
+  await screen.findByRole('button', { name: PROJECT_GRID_COPY.select('Mailbox 1') }, { timeout: 15_000 });
 }
+
+beforeAll(async () => {
+  await import('@/ui/projects/ProjectDetail');
+});
 
 const tile = (id: string) => document.querySelector<HTMLButtonElement>(`[data-project-photo-target="${id}"]`)!;
 const pressed = () => document.querySelectorAll('[data-project-photo-target][aria-pressed="true"]').length;

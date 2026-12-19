@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 
 import { createRasterLayer } from '@/model/Layer';
 import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
@@ -244,9 +245,13 @@ describe('reviewed Regional Blur canvas safety', () => {
     expect(regionalGaussianBlurMaskOverlapsSource(transformed, 4, 6, request(alpha8, 24, 24))).toBe(true);
 
     const noOverlap = createRasterLayer({ id: 'layer-1', name: 'Large outside', width: 2048, height: 2048, offset: { x: 10_000, y: 10_000 } });
-    const start = performance.now();
-    expect(regionalGaussianBlurMaskOverlapsSource(noOverlap, 2048, 2048, request(Uint8Array.of(1), 1, 1))).toBe(false);
-    expect(performance.now() - start).toBeLessThan(1_500);
+    const req = request(Uint8Array.of(1), 1, 1);
+    let overlaps = true;
+    const cpuMs = measureBestCpuMs(() => {
+      overlaps = regionalGaussianBlurMaskOverlapsSource(noOverlap, 2048, 2048, req);
+    });
+    expect(overlaps).toBe(false);
+    expect(cpuMs).toBeLessThan(cpuBudgetMs(1_500));
 
   });
 

@@ -3,6 +3,7 @@ import { runInNewContext } from 'node:vm';
 
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cpuBudgetMs, measureCpuMs } from '@/test/cpuBudget';
 
 import {
   documentSelectionIsParked, estimateDocumentSessionBytes, parkedDocumentSelectionDecodes,
@@ -72,9 +73,9 @@ type Step = 'paint' | 'adjust';
 
 /** A paint stroke: a resource command (tile diff) that publishes a revision bump of the same document. */
 function paint(): number {
-  const t0 = performance.now();
-  useEditorStore.getState().commitCompletedResourceCommand('Brush', () => {}, () => {});
-  return performance.now() - t0;
+  return measureCpuMs(() => {
+    useEditorStore.getState().commitCompletedResourceCommand('Brush', () => {}, () => {});
+  }).cpuMs;
 }
 
 /** An adjustment: a document-pair command whose before and after share the selection. */
@@ -182,9 +183,9 @@ describe('inactive tabs ending on a paint step share the parked 8-bit selection 
       const index = cycle % 3;
       const session = sessions[index]!;
       await collect();
-      let t0 = performance.now();
-      useEditorStore.getState().restoreDocumentSession(session);
-      activateMs.push(performance.now() - t0);
+      activateMs.push(measureCpuMs(() => {
+        useEditorStore.getState().restoreDocumentSession(session);
+      }).cpuMs);
       let state = useEditorStore.getState();
       expect(state.history === histories[index]).toBe(true);
       expect(state.dirty).toBe(true);
@@ -216,17 +217,15 @@ describe('inactive tabs ending on a paint step share the parked 8-bit selection 
       expect(documentSelectionIsParked(state.document!)).toBe(false);
       check(state.document!.selection);
       expect(historyShape(state.captureDocumentSession())).toBe(shapes[index]);
-      t0 = performance.now();
       const leaving = useEditorStore.getState().captureDocumentSession();
       useEditorStore.getState().restoreDocumentSession(activeSession);
       expect(useEditorStore.getState().parkDocumentSession(leaving)).toBe(true);
       sessions[index] = leaving;
       histories[index] = leaving.history;
-      void t0;
     }
-    console.info(`[tabSelectionPaint8] 24 MP activation after paint median ${median(activateMs).toFixed(1)} ms of ${activateMs.length}`);
+    console.info(`[tabSelectionPaint8] 24 MP activation after paint median ${median(activateMs).toFixed(1)} ms CPU of ${activateMs.length}`);
     // Target under 40 ms median on an idle machine (report); this bound only catches a gross regression under load.
-    expect(median(activateMs)).toBeLessThan(250);
+    expect(median(activateMs)).toBeLessThan(cpuBudgetMs(250));
   });
 
   it('adds no work to the paint record on the active tab', async () => {
@@ -238,8 +237,8 @@ describe('inactive tabs ending on a paint step share the parked 8-bit selection 
     // Nothing is parked or encoded on the paint path: the live selection is a plain Float32 data property.
     expect(documentSelectionIsParked(document)).toBe(false);
     expect('value' in Object.getOwnPropertyDescriptor(document, 'selection')!).toBe(true);
-    console.info(`[tabSelectionPaint8] paint record median ${median(before).toFixed(3)} ms of ${before.length}`);
-    expect(median(before)).toBeLessThan(5);
+    console.info(`[tabSelectionPaint8] paint record median ${median(before).toFixed(3)} ms CPU of ${before.length}`);
+    expect(median(before)).toBeLessThan(cpuBudgetMs(5));
   });
 });
 

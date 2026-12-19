@@ -146,8 +146,7 @@ function qualifyProduction() {
   const mustFork = (file) => !file.startsWith('src/') || /\.(browser|process|lint)\.test\.tsx?$/.test(file)
     || file.startsWith('src/lib/automation/provider/') || file.startsWith('src/lib/security/')
     || ['src/lib/automation/spatial/localSegmentation.test.ts',
-      'src/lib/automation/benchmark/benchmarkTasks.test.ts',
-      'src/ui/automation/agentRun/look/agentLookBoundary.contract.test.ts'].includes(file);
+      'src/lib/automation/benchmark/benchmarkTasks.test.ts'].includes(file);
   for (const row of parallel) {
     const relative = row.file.slice(root.length);
     if (serialRoutes.get(row.file) !== (mustFork(relative) ? 'process-boundaries' : 'isolated-source')) {
