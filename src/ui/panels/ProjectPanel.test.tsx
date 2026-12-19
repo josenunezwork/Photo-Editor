@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   openProjectHub: vi.fn(),
   projectDocumentToFile: vi.fn(),
   readLinkedFile: vi.fn(),
+  readProjectLookLabels: vi.fn(),
   rememberLink: vi.fn(),
 }));
 
@@ -107,6 +108,10 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
 vi.mock('@/lib/shell/projectHub', () => ({
   openProjectHub: mocks.openProjectHub,
 }));
+vi.mock('@/lib/library/libraryDb', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/library/libraryDb')>()),
+  readProjectLookLabels: mocks.readProjectLookLabels,
+}));
 vi.mock('@/lib/export/encode', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/export/encode')>()),
   downloadBlob: mocks.downloadBlob,
@@ -141,6 +146,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ProjectPanel } from './ProjectPanel';
+import { APPLY_PROJECT_LOOK_LABEL, APPLY_PROJECT_LOOK_UNSAVED, takeProjectMethodsRequest } from '@/ui/projects/projectMethodsRequest';
 import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
 import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_RENAME_COPY } from '@/ui/projects/projectRenameCopy';
@@ -287,6 +293,9 @@ beforeEach(() => {
   mocks.link.current = undefined;
   mocks.openProjectHub.mockReset();
   mocks.projectDocumentToFile.mockReset();
+  mocks.readProjectLookLabels.mockReset();
+  mocks.readProjectLookLabels.mockResolvedValue(new Map());
+  takeProjectMethodsRequest('project-1');
   mocks.rememberLink.mockReset();
   mocks.rememberLink.mockImplementation((_documentId: string, link: { projectId: string; refId: string }) => {
     mocks.link.current = link;
@@ -783,5 +792,66 @@ describe('ProjectPanel deletion disposition', () => {
     expect(screen.getByRole('status').textContent).toBe(PROJECT_CLEANUP_COPY.pending(1));
     expect(screen.getByRole('button', { name: PROJECT_CLEANUP_COPY.retry })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('ProjectPanel apply project look action', () => {
+  it('offers Apply project look… for a clean linked photo when the project has a non-stale Look and disables it while unsaved', async () => {
+    const user = userEvent.setup();
+    const ref = snapshotRef();
+    const campaign = project({ documents: [ref] });
+    const doc = createBlankDocument(800, 600, ref.title);
+    mocks.link.current = { projectId: campaign.id, refId: ref.id };
+    mocks.readProjectLookLabels.mockResolvedValue(new Map([
+      [campaign.id, [{ methodId: 'look-1', name: 'White Catalogue', stale: false }]],
+    ]));
+    mocks.openProjectHub.mockImplementation((options?: { onApplied?: () => void }) => {
+      options?.onApplied?.();
+    });
+    useLibraryStore.setState({ projects: [campaign] });
+    useEditorStore.setState({ document: doc, dirty: true });
+    mocks.actions.current = makeActions();
+
+    render(<ProjectPanel />);
+    await waitFor(() => expect(mocks.readProjectLookLabels).toHaveBeenCalledWith([campaign.id]));
+
+    await user.click(screen.getByRole('button', { name: 'More actions for Campaign' }));
+    const disabledItem = await screen.findByRole('menuitem', {
+      name: `${APPLY_PROJECT_LOOK_LABEL}, unavailable: ${APPLY_PROJECT_LOOK_UNSAVED}`,
+    });
+    expect(disabledItem.getAttribute('aria-disabled')).toBe('true');
+    await user.keyboard('{Escape}');
+
+    act(() => useEditorStore.setState({ dirty: false }));
+    await chooseFromMenu(user, APPLY_PROJECT_LOOK_LABEL);
+    expect(mocks.openProjectHub).toHaveBeenCalledWith(expect.objectContaining({
+      section: 'projects',
+      projectId: campaign.id,
+      onApplied: expect.any(Function),
+    }));
+    expect(takeProjectMethodsRequest(campaign.id)).toEqual({
+      projectId: campaign.id,
+      targetPhotoIds: [ref.id],
+    });
+  });
+
+  it('hides Apply project look… when the project only has stale or no saved Looks', async () => {
+    const user = userEvent.setup();
+    const ref = snapshotRef();
+    const campaign = project({ documents: [ref] });
+    const doc = createBlankDocument(800, 600, ref.title);
+    mocks.link.current = { projectId: campaign.id, refId: ref.id };
+    mocks.readProjectLookLabels.mockResolvedValue(new Map([
+      [campaign.id, [{ methodId: 'look-old', name: 'Stale Look', stale: true }]],
+    ]));
+    useLibraryStore.setState({ projects: [campaign] });
+    useEditorStore.setState({ document: doc, dirty: false });
+    mocks.actions.current = makeActions();
+
+    render(<ProjectPanel />);
+    await waitFor(() => expect(mocks.readProjectLookLabels).toHaveBeenCalledWith([campaign.id]));
+
+    await user.click(screen.getByRole('button', { name: 'More actions for Campaign' }));
+    expect(screen.queryByRole('menuitem', { name: new RegExp(APPLY_PROJECT_LOOK_LABEL) })).toBeNull();
   });
 });

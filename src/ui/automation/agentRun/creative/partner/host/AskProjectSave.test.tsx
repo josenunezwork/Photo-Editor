@@ -12,13 +12,23 @@ import { recordProjectCollectionSave } from '@/ui/projects/projectCollectionSave
 import { clearProjectDocumentLinks, getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
+import type { ProjectLookLabel } from '@/lib/library/libraryDb';
+import { takeProjectMethodsRequest } from '@/ui/projects/projectMethodsRequest';
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { AskProjectSave } from './AskProjectSave';
 import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
 
-const mocks = vi.hoisted(() => ({ assess: vi.fn(), save: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  assess: vi.fn(),
+  save: vi.fn(),
+  readProjectLookLabels: vi.fn<(projectIds: readonly string[]) => Promise<ReadonlyMap<string, readonly ProjectLookLabel[]>>>(),
+}));
 vi.mock('@/lib/library/projectDocuments', () => ({ assessProjectSnapshotCapacity: mocks.assess }));
 vi.mock('@/ui/projects/saveProjectEdit', () => ({ saveProjectEdit: mocks.save }));
+vi.mock('@/lib/library/libraryDb', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/library/libraryDb')>()),
+  readProjectLookLabels: mocks.readProjectLookLabels,
+}));
 const actions = {} as CanvasActions;
 const document = createBlankDocument(4000, 3000, 'Photo');
 const handle = { kind: 'file', name: 'photo.jpg' } as FileSystemFileHandle;
@@ -27,6 +37,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.assess.mockResolvedValue({ decision: 'save-requested' });
   mocks.save.mockResolvedValue(project.documents[0]);
+  mocks.readProjectLookLabels.mockResolvedValue(new Map());
+  takeProjectMethodsRequest(project.id);
   useEditorStore.setState({ document, dirty: true, hubOpen: false });
   useLibraryStore.setState({ projects: [project] });
   rememberProjectDocumentLink(document.id, { projectId: project.id, refId: 'photo' });
@@ -316,4 +328,59 @@ it('does not offer Open Projects for ordinary save failures', async () => {
 
   await screen.findByText(PROJECT_LINKED_COPY.failed);
   expect(screen.queryByRole('button', { name: OPEN_PROJECTS_FOR_STORAGE })).toBeNull();
+});
+
+it('offers Apply project look… beside Saved to project. when the project has a non-stale Look and opens scoped to this photo', async () => {
+  mocks.readProjectLookLabels.mockResolvedValue(new Map([
+    [project.id, [{ methodId: 'look-1', name: 'White Catalogue', stale: false, contentDigest: 'd1' }]],
+  ]));
+  mocks.save.mockImplementation(async () => {
+    useEditorStore.setState({ dirty: false });
+    return project.documents[0];
+  });
+  rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, project.documents[0]!, document.revision, project.createdAt));
+
+  render(<AskProjectSave actions={actions} active />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.saveToProject(project.name) }));
+
+  await screen.findByText(PROJECT_LINKED_COPY.saved);
+  const applyButton = await screen.findByRole('button', { name: COPY.applyProjectLook });
+  expect(applyButton.getAttribute('aria-disabled')).toBeNull();
+
+  fireEvent.click(applyButton);
+  expect(useEditorStore.getState().hubOpen).toBe(true);
+  expect(useLibraryStore.getState().hubSection).toBe('projects');
+  expect(useLibraryStore.getState().hubProjectId).toBe(project.id);
+  expect(takeProjectMethodsRequest(project.id)).toEqual({ projectId: project.id, targetPhotoIds: ['photo'] });
+});
+
+it('disables Apply project look… when unsaved edits remain and omits it when only stale Looks exist', async () => {
+  mocks.readProjectLookLabels.mockResolvedValueOnce(new Map([
+    [project.id, [{ methodId: 'look-1', name: 'White Catalogue', stale: false }]],
+  ]));
+
+  const view = render(<AskProjectSave actions={actions} active />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.saveToProject(project.name) }));
+  await screen.findByText(PROJECT_LINKED_COPY.saved);
+
+  const disabledApply = await screen.findByRole('button', { name: COPY.applyProjectLook });
+  expect(disabledApply.getAttribute('aria-disabled')).toBe('true');
+  expect(disabledApply.getAttribute('title')).toBe(COPY.saveBeforeApplyProjectLook);
+  fireEvent.click(disabledApply);
+  expect(useEditorStore.getState().hubOpen).toBe(false);
+  expect(takeProjectMethodsRequest(project.id)).toBeNull();
+
+  view.unmount();
+  mocks.readProjectLookLabels.mockResolvedValueOnce(new Map([
+    [project.id, [{ methodId: 'look-stale', name: 'Old Look', stale: true }]],
+  ]));
+  mocks.save.mockImplementationOnce(async () => {
+    useEditorStore.setState({ dirty: false });
+    return project.documents[0];
+  });
+  render(<AskProjectSave actions={actions} active />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.saveToProject(project.name) }));
+  await screen.findByText(PROJECT_LINKED_COPY.saved);
+  await waitFor(() => expect(mocks.readProjectLookLabels).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole('button', { name: COPY.applyProjectLook })).toBeNull();
 });

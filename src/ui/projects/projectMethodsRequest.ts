@@ -10,6 +10,8 @@ export const PROJECT_METHODS_LAUNCH = 'Make These Consistent';
  */
 export const PROJECT_LOOKS_LAUNCH = 'Looks…';
 export const PROJECT_METHODS_LAUNCH_HINT = 'Your saved looks, or make one on a few photos and apply it to the rest. Nothing changes until you keep it.';
+export const APPLY_PROJECT_LOOK_LABEL = 'Apply project look…';
+export const APPLY_PROJECT_LOOK_UNSAVED = 'Save your edits to the project first.';
 
 const importGuards = new Map<string, () => boolean>();
 
@@ -22,14 +24,30 @@ export function projectMethodImportBusy(projectId: string): boolean {
   return importGuards.get(projectId)?.() ?? false;
 }
 
-let pending: { readonly projectId: string; readonly repeatGoal?: string } | null = null;
+export interface ProjectMethodsRequestOptions {
+  readonly repeatGoal?: string;
+  readonly targetPhotoIds?: readonly string[];
+}
+
+let pending: ({ readonly projectId: string } & ProjectMethodsRequestOptions) | null = null;
 const listeners = new Set<() => void>();
 
-export function requestProjectMethods(projectId: string, repeatGoal?: string): void {
-  pending = { projectId, repeatGoal };
+export function requestProjectMethods(projectId: string, options?: string | ProjectMethodsRequestOptions): void {
+  const normalized: ProjectMethodsRequestOptions = typeof options === 'string'
+    ? { repeatGoal: options }
+    : {
+      ...(options?.repeatGoal ? { repeatGoal: options.repeatGoal } : {}),
+      ...(options?.targetPhotoIds?.length ? { targetPhotoIds: [...options.targetPhotoIds] } : {}),
+    };
+  // An explicit scoped Look or repeat-goal request takes precedence over a queued Review return from Open in Editor.
+  if (normalized.targetPhotoIds?.length || normalized.repeatGoal) {
+    if (pendingReview?.projectId === projectId) pendingReview = null;
+    reviewReturns.delete(projectId);
+  }
+  pending = { projectId, ...normalized };
   for (const listener of listeners) listener();
 }
-export function takeProjectMethodsRequest(projectId: string): { readonly repeatGoal?: string } | null {
+export function takeProjectMethodsRequest(projectId: string): ProjectMethodsRequestOptions | null {
   if (pending?.projectId !== projectId) return null;
   const request = pending;
   pending = null;
