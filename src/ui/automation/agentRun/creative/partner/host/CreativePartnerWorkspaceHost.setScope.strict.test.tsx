@@ -30,6 +30,8 @@ import { GROUP_ENGINE_COPY } from '@/ui/automation/agentRun/creative/partner/gro
 import { askApp, askSetReview, expectSetReviewStays, hiddenByTheHub, renderAskHost, resetAskApp } from '@/ui/automation/agentRun/creative/partner/testing/renderAskHost';
 import { GroupEngineBoardLine } from '@/ui/projects/group-engine/GroupEngineBoardLine';
 import { GROUP_ENGINE_BOARD_COPY } from '@/ui/projects/group-engine/groupEngineBoardCopy';
+import { reopenAskForHubGroupRun } from '@/ui/projects/group-engine/groupEngineBoard';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 
 type EntryProps = Parameters<typeof Entry>[0];
 const effects = vi.hoisted(() => ({ createSession: vi.fn(), reads: [] as string[], clients: 0, entry: null as null | EntryProps,
@@ -643,6 +645,47 @@ describe('a group run in flight when the person moves', () => {
     expect(worker.propose).not.toHaveBeenCalled();
     expect(scope().hubAskTransientLeaseCount).toBe(0);
     expect(useEditorStore.getState().document?.name).toBe('Bottle 1');
+  });
+
+  it('after closing Ask while a group run is sending, moving to Start keeps Stop visible with no Show Editor Panels button, and dismissing reopens on Recents or Hub Ask', { timeout: 40_000 }, async () => {
+    const { signals } = engineInFlight();
+    besidePPhotoNoScope({ shellSeat: true });
+    await approveGroupRun(signals);
+
+    // Close Ask on the photo so editor Ask is closed (`open: false`), then move to Start in the Hub.
+    await userEvent.click(screen.getByRole('button', { name: ASK_COPY.close }));
+    expect(scope().open).toBe(false);
+    askApp.showStart();
+    expect(scope().open).toBe(false);
+    expect(scope().projectScopeId).toBeNull();
+    const stop = await waitFor(() => {
+      const button = within(groupCard() as HTMLElement).getByRole('button', { name: GROUP_ENGINE_COPY.stop });
+      expect(hiddenByTheHub(button)).toBe(false);
+      return button;
+    });
+    expect(stop.closest('#canvas-workspace')).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_COPY.showEditorPanels })).toBeNull();
+
+    // Dismiss Ask on Start: hidden on Start (without stopping the run), then reopens automatically on Recents.
+    await userEvent.click(screen.getByRole('button', { name: ASK_COPY.close }));
+    await waitFor(() => expect(groupCard() === null || hiddenByTheHub(groupCard()!)).toBe(true));
+    expect(signals[0]!.aborted).toBe(false);
+
+    askApp.showRecents();
+    await waitFor(() => {
+      expect(groupCard()).not.toBeNull();
+      expect(hiddenByTheHub(groupCard()!)).toBe(false);
+    });
+
+    // Return to Start (still dismissed there), then reopen via Hub Ask -> seated over Start without closing Hub.
+    askApp.showStart();
+    await waitFor(() => expect(groupCard() === null || hiddenByTheHub(groupCard()!)).toBe(true));
+    act(() => { reopenAskForHubGroupRun(); });
+    await waitFor(() => {
+      expect(groupCard()).not.toBeNull();
+      expect(hiddenByTheHub(groupCard()!)).toBe(false);
+    });
+    expect(useEditorStore.getState().hubOpen).toBe(true);
   });
 });
 

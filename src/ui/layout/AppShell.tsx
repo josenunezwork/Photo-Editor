@@ -25,7 +25,7 @@ import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
-import { useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
+import { dismissAskSeatForSendingRun, hasLiveGroupEngineRun, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { CanvasActionsProvider, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type {
@@ -595,8 +595,14 @@ export function AppShell() {
   const experienceMode = useEditorStore((state) => state.experienceMode);
   const closeAgentWorkspace = useCallback(() => {
     const state = useAgentWorkspaceStore.getState();
-    if (state.hubAskProjectId !== null) state.retireHubProjectAsk();
-    else state.closeWorkspace();
+    if (state.hubAskProjectId !== null) {
+      dismissAskSeatForSendingRun();
+      state.retireHubProjectAsk();
+    } else if (useEditorStore.getState().hubOpen && hasLiveGroupEngineRun()) {
+      dismissAskSeatForSendingRun();
+    } else {
+      state.closeWorkspace();
+    }
   }, []);
   const effectiveStudioPublicationQuarantine: StudioPublicationTransitionQuarantine | null = studioPublicationTransitionQuarantine
     ?? (studioPublicationRecoveryRequired ? Object.freeze({
@@ -607,8 +613,9 @@ export function AppShell() {
       documentReplacementEpoch: useEditorStore.getState().documentReplacementEpoch,
     }) : null);
   const agentSheetViewport = useAgentSheetViewport();
+  const askSeatForSendingRun = useAskSeatForSendingRun();
   const agentWorkspaceMounted =
-    AgentWorkspaceShell !== null && (agentWorkspaceOpen || agentWorkspaceRetained);
+    AgentWorkspaceShell !== null && (agentWorkspaceOpen || agentWorkspaceRetained || askSeatForSendingRun);
   const photoEligible = __AGENT_RUNS__ && !zenMode && showPanels && agentDockBesideAsk
     && !agentSheetViewport && agentWorkspaceSharedRowMaxWidth({ viewportWidth: window.innerWidth,
       toolbarWidth: experienceMode === 'pro' ? 88 : 52, dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null;
@@ -654,12 +661,14 @@ export function AppShell() {
   useHubAskRetirement();
   const effectiveHubOpen = hubOpen || hubTransientLease;
   // Beside the project page it was opened for, or anywhere in the hub while a group run is sending (its Stop in reach).
-  const askSeatForSendingRun = useAskSeatForSendingRun();
-  const hubProjectAskActive = effectiveHubOpen && agentWorkspaceOpen && agentWorkspaceSurface === 'ask'
-    && ((agentHubAskProjectId !== null && hubProjectMatch) || askSeatForSendingRun);
+  const hubProjectAskActive = effectiveHubOpen && (
+    (agentWorkspaceOpen && agentWorkspaceSurface === 'ask' && agentHubAskProjectId !== null && hubProjectMatch)
+    || askSeatForSendingRun
+  );
   const AgentWorkspaceMountedVisible = agentWorkspaceOpen || photoReserved;
   const agentWorkspaceActive =
     effectiveHubOpen ? hubProjectAskActive : AgentWorkspaceMountedVisible && !zenMode;
+  const agentWorkspaceVisible = (agentWorkspaceOpen || askSeatForSendingRun) && agentWorkspaceActive;
   const agentManualPanelsActive = !effectiveHubOpen && agentWorkspaceActive && agentEditorPanelsVisible;
   // Ask reserves only the panel rail on entry. A person may spend that room on a full panel.
   const agentSharedRowToolbarWidth = experienceMode === 'pro' ? 88 : 52;
@@ -1232,7 +1241,7 @@ export function AppShell() {
    */
   const toolRailMounted = !creativeStudioOpen && !zenMode && !hubOpen;
   // Ask's box is the one place a keyboard user types a request; without this link it sat ~48 Tab presses from the top.
-  const askSkipLinkMounted = agentWorkspaceActive && agentWorkspaceOpen && agentWorkspaceSurface === 'ask';
+  const askSkipLinkMounted = agentWorkspaceActive && ((agentWorkspaceOpen && agentWorkspaceSurface === 'ask') || askSeatForSendingRun);
   const panelDockMounted =
     !hubOpen &&
     !zenMode &&
@@ -1386,7 +1395,7 @@ export function AppShell() {
                   // guarded Close action. `hidden` preserves state while making
                   // the inactive workspace absent from layout and accessibility.
                   <div
-                    className={agentWorkspaceOpen && agentWorkspaceActive ? 'contents' : 'hidden'}
+                    className={agentWorkspaceVisible ? 'contents' : 'hidden'}
                     data-agent-workspace-preserved={
                       agentWorkspaceActive ? 'visible' : 'hidden'
                     }
@@ -1427,7 +1436,7 @@ export function AppShell() {
                       >
                         <ProjectPhotoConflictCanvasContext.Provider value={!hubOpen && !creativeStudioOpen && !agentWorkspaceModalActive}>
                           <AgentWorkspaceShell
-                            active={agentWorkspaceOpen && agentWorkspaceActive}
+                            active={agentWorkspaceVisible}
                             editorPanelsVisible={agentManualPanelsActive}
                             onClose={closeAgentWorkspace}
                             onRequestSheetMode={requestAgentSheetMode}
