@@ -628,7 +628,7 @@ export function NavigatorPanel() {
           ) : null}
         </>
       ) : (
-        <div className="flex h-28 w-full items-center justify-center px-3 text-center text-[12px] text-muted">
+        <div className="flex min-h-28 w-full items-center justify-center p-6 text-center text-[12px] text-secondary">
           Open a document to navigate it from a minimap.
         </div>
       )}

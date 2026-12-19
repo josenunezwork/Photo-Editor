@@ -230,7 +230,7 @@ export function CapturedColorComparison() {
         </div>
       </div>
       <p className="text-[11px] leading-4 text-muted">{COPY.choicesNote}</p>
-      {chooser.options.length === 0 ? <p className="text-[12px] leading-5 text-secondary">{COPY.emptyChoices}</p> : <ul className="max-h-64 space-y-1.5 overflow-y-auto">
+      {chooser.options.length === 0 ? <p className="p-6 text-center text-[12px] leading-5 text-secondary">{COPY.emptyChoices}</p> : <ul className="max-h-64 space-y-1.5 overflow-y-auto pb-2">
         {chooser.options.map((color, index) => <li key={index}>
           <button className="focus-ring w-full rounded bg-elevated p-2.5 text-left shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
             onClick={() => chooseCapture(color)} type="button">

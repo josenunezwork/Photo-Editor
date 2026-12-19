@@ -192,13 +192,13 @@ export function ScopesPanel() {
               ref={canvasRef}
             />
             {noSample ? (
-              <div className="flex h-32 items-center justify-center px-3 text-center text-[12px] text-on-canvas">
+              <div className="flex h-32 items-center justify-center p-6 text-center text-[12px] text-on-canvas">
                 Nothing visible to measure. Show a layer to see its scope.
               </div>
             ) : null}
           </>
         ) : (
-          <div className="flex h-32 items-center justify-center px-3 text-center text-[12px] text-on-canvas">
+          <div className="flex h-32 items-center justify-center p-6 text-center text-[12px] text-on-canvas">
             Open a document to read its waveform, parade, and vectorscope.
           </div>
         )}

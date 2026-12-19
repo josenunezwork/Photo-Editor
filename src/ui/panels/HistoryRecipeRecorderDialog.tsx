@@ -180,7 +180,7 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
           </div>
           <ol
             aria-label={HISTORY_RECORDER_COPY.historyList}
-            className="focus-ring max-h-64 divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill text-[12px] text-secondary"
+            className="focus-ring max-h-64 divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill pb-1 text-[12px] text-secondary"
             tabIndex={0}
           >
             {range.rows.map((row) => {
