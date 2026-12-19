@@ -170,6 +170,7 @@ import {
 import { composeQuickMaskSelection, type QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
 
+import { detectUniformTextCornerScale } from '@/state/textStateHelpers';
 import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
 import { cropOutputRect, horizonCorrection } from '@/tools/cropGeometry';
@@ -6002,7 +6003,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // final geometry. A failed claim means another mutation won the race;
       // leave that state untouched rather than restoring the drag start.
       if (after && !unchanged) {
-        commitDocumentChange(label, draft.before, after);
+        const uniformTextScale = draft.mode === 'corner' && !draft.distort && beforeLayer && afterLayer
+          ? detectUniformTextCornerScale(beforeLayer, transformCorners(beforeLayer), transformCorners(afterLayer))
+          : null;
+        if (!uniformTextScale || !useEditorStore.getState().scaleTextLayerUniformly(
+          draft.layerId,
+          uniformTextScale.scale,
+          uniformTextScale.nextOffset,
+          draft.before,
+        )) {
+          commitDocumentChange(label, draft.before, after);
+        }
       }
       setInteraction(null);
     },
@@ -7097,7 +7108,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           type: 'transform',
           mode: handle.kind === 'body' ? 'quad-move' : handle.kind,
           distort: toolOptions.transformMode === 'distort' || event.ctrlKey || event.metaKey,
-          lockAspect: !layer.text && !layer.vector,
+          lockAspect: true,
           layerId: layer.id,
           before: currentDocument ?? document,
           start: docPoint,

@@ -554,4 +554,81 @@ describe('native point-text source growth', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     expect(resources.get(layer.id)?.source.data[0]).toBe(0.125);
   });
+
+  it.each([0, 30, 90, -90])('uniformly scales point text at %i° sharply without breaking subsequent growth or Undo', (degrees) => {
+    const { layer, resources } = setup();
+    const state = useEditorStore.getState();
+    state.setTextContent(layer.id, { content: '50% OFF', fontSize: 36 });
+    if (degrees !== 0) state.rotateLayerByDegrees(layer.id, degrees);
+    const before = useEditorStore.getState().document!;
+    const beforeLayer = before.layers[0]!;
+    const beforeSource = resources.get(layer.id)!.source;
+    const beforeHistoryDepth = useEditorStore.getState().history.undoStack.length;
+    const beforeTopLeft = sourceToDocumentPoint(beforeLayer, { x: 0, y: 0 });
+    const theta = beforeLayer.rotation;
+    const ux = Math.cos(theta);
+    const uy = Math.sin(theta);
+    const vx = -uy;
+    const vy = ux;
+    const expectedAnchor = {
+      x: beforeTopLeft.x + beforeLayer.text!.x * 2 * ux + beforeLayer.text!.y * 2 * vx,
+      y: beforeTopLeft.y + beforeLayer.text!.x * 2 * uy + beforeLayer.text!.y * 2 * vy,
+    };
+
+    expect(state.scaleTextLayerUniformly(layer.id, 2, beforeTopLeft, before)).toBe(true);
+
+    const after = useEditorStore.getState().document!;
+    const scaled = after.layers[0]!;
+    expect(scaled.quad).toBeUndefined();
+    expect(scaled.rotation).toBe(beforeLayer.rotation);
+    expect(scaled.text!.fontSize).toBe(72);
+    expect(scaled.size).toEqual(scaled.sourceSize);
+    expect(scaled.sourceSize.w).toBeGreaterThan(beforeLayer.sourceSize.w);
+    expect(resources.get(layer.id)!.source.width).toBe(scaled.sourceSize.w);
+    const actualAnchor = sourceToDocumentPoint(scaled, scaled.text!);
+    expect(actualAnchor.x).toBeCloseTo(expectedAnchor.x, 8);
+    expect(actualAnchor.y).toBeCloseTo(expectedAnchor.y, 8);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(beforeHistoryDepth + 1);
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Free transform');
+
+    // Typing longer text afterward still grows the source instead of clipping.
+    state.setTextContent(layer.id, { content: '50% OFF TODAY' });
+    const grown = useEditorStore.getState().document!.layers[0]!;
+    expect(grown.sourceSize.w).toBeGreaterThan(scaled.sourceSize.w);
+    expect(grown.quad).toBeUndefined();
+
+    // Undo the typing, then Undo the Free transform to restore exact prior document and source.
+    state.undo();
+    expect(useEditorStore.getState().document).toBe(after);
+    state.undo();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(resources.get(layer.id)!.source).toEqual(beforeSource);
+  });
+
+  it('shrinks point text uniformly and refuses out-of-bounds or locked uniform scales', () => {
+    const { layer, resources } = setup();
+    const state = useEditorStore.getState();
+    state.setTextContent(layer.id, { content: '50% OFF', fontSize: 72 });
+    const before = useEditorStore.getState().document!;
+    const beforeLayer = before.layers[0]!;
+    const beforeTopLeft = sourceToDocumentPoint(beforeLayer, { x: 0, y: 0 });
+    const beforeHistory = useEditorStore.getState().history;
+
+    // Out-of-bounds scale (> 400px or < 6px) returns false without mutating document/history.
+    expect(state.scaleTextLayerUniformly(layer.id, 10, beforeTopLeft, before)).toBe(false);
+    expect(state.scaleTextLayerUniformly(layer.id, 0.05, beforeTopLeft, before)).toBe(false);
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history).toBe(beforeHistory);
+
+    // Valid shrink updates fontSize and sourceSize cleanly and restores on Undo.
+    expect(state.scaleTextLayerUniformly(layer.id, 0.5, beforeTopLeft, before)).toBe(true);
+    const shrunk = useEditorStore.getState().document!.layers[0]!;
+    expect(shrunk.text!.fontSize).toBe(36);
+    expect(shrunk.sourceSize.w).toBeLessThan(beforeLayer.sourceSize.w);
+    expect(shrunk.size).toEqual(shrunk.sourceSize);
+    expect(resources.get(layer.id)!.source.width).toBe(shrunk.sourceSize.w);
+
+    state.undo();
+    expect(useEditorStore.getState().document).toBe(before);
+  });
 });

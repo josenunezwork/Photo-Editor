@@ -170,8 +170,7 @@ export function createTextSourceHistory(options: TextSourceHistoryOptions) {
     usesGpuBackup: !grows,
     isAdmissionError: (error: unknown) => error === admissionError,
     redo(before: Document, after: Document) {
-      if (grows) {
-        if (!initialBridge) throw new Error('Text source growth is unavailable.');
+      if (grows && initialBridge) {
         redoGrowth(before, after);
         return;
       }
