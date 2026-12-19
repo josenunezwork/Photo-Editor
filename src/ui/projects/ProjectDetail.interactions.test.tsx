@@ -714,11 +714,37 @@ describe('Project Detail title row and Options', () => {
     expect(container.querySelector('[data-project-ingest-affordance]')?.textContent).toBe('');
   });
 
+  it('places Add Photos and Add Folder inside the empty project drop box without duplicating them in the header', async () => {
+    vi.mocked(supportsDirectoryPicker).mockReturnValue(true);
+    const user = userEvent.setup();
+    const { container } = renderDetail(project('empty-drop-buttons', []));
+    const title = screen.getByRole('textbox', { name: 'Project title' });
+    const headerRow = title.parentElement!;
+    const empty = container.querySelector<HTMLElement>('[data-project-documents-empty="true"]')!;
+
+    const addPhotos = within(empty).getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos });
+    const addFolder = within(empty).getByRole('button', { name: PROJECT_DETAIL_COPY.addFolder });
+    expect(addPhotos.getAttribute('data-project-add-photos')).toBe('true');
+    expect(addFolder.getAttribute('data-project-ingest-add-folder')).toBe('true');
+    expect(screen.getAllByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos })).toEqual([addPhotos]);
+    expect(screen.getAllByRole('button', { name: PROJECT_DETAIL_COPY.addFolder })).toEqual([addFolder]);
+    expect(within(headerRow).queryByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos })).toBeNull();
+    expect(within(headerRow).queryByRole('button', { name: PROJECT_DETAIL_COPY.addFolder })).toBeNull();
+    expect(empty.textContent).not.toContain('above');
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    let opened = 0;
+    input.click = () => { opened += 1; };
+    await user.click(addPhotos);
+    expect(opened).toBe(1);
+  });
+
   it.each([0, 1, 2, 3])('offers the right title-row actions for %i photos', async (count) => {
     const refs = Array.from({ length: count }, (_, index) => ({ ...versionedDocument(), id: `ref-${index + 1}` }));
     const { container } = renderDetail(project(`title-row-${count}`, refs));
     const title = screen.getByRole('textbox', { name: 'Project title' });
-    // A populated project folds Add Photos… and Add Folder… into one Add menu; an empty one keeps Add Photos… as its primary.
+    // A populated project folds Add Photos… and Add Folder… into one Add menu in the header;
+    // an empty project places Add Photos… as its primary inside the centered drop box.
     const add = screen.getByRole('button', { name: count ? PROJECT_DETAIL_COPY.add : FIRST_RUN_EMPTY_COPY.addPhotos });
     const options = screen.getByRole('button', { name: 'Project options' });
     const back = screen.getByRole('button', { name: 'Back to all projects' });
@@ -730,12 +756,15 @@ describe('Project Detail title row and Options', () => {
       element => [back, title, add, resume, exportPhotos, methods, options].includes(element as HTMLButtonElement),
     );
 
-    expect(row).toEqual(count ? [back, title, add, exportPhotos, methods, options] : [back, title, add, options]);
+    expect(row).toEqual(count ? [back, title, add, exportPhotos, methods, options] : [back, title, options]);
+    if (count === 0) {
+      expect(container.querySelector('[data-project-documents-empty="true"]')?.contains(add)).toBe(true);
+    }
     expect(resume).toBeNull();
     expect(container.querySelector('[data-project-automation-open]')).toBeNull();
     // Three photos and no look: the suggested look takes the filled button, and the header never flashes filled
-    // while the suggestion finds out whether it applies. Fewer photos: the header keeps it.
-    expect(row.filter(element => element.classList.contains('bg-action'))).toEqual(count === 3 ? [] : [count ? methods : add]);
+    // while the suggestion finds out whether it applies. Fewer photos: Looks… (or empty drop box's Add Photos…) keeps it.
+    expect(Array.from(container.querySelectorAll('.bg-action'))).toEqual(count === 3 ? [] : [count ? methods : add]);
     if (count === 3) await waitFor(() => expect(container.querySelectorAll('.bg-action')).toHaveLength(1));
     if (count > 0 && count < 3) {
       expect(methods?.getAttribute('aria-label')).toBe(refusedProjectControlName(PROJECT_LOOKS_LAUNCH, PROJECT_DETAIL_COPY.methodsNeedsPhotos));
