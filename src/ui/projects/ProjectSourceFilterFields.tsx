@@ -29,7 +29,7 @@ interface ProjectSourceFilterFieldsProps {
 
 export function ProjectSourceFilterFields({ query, inventory, onChange }: ProjectSourceFilterFieldsProps) {
   return (
-    <fieldset className="mt-3 min-w-0 rounded border border-border p-2.5" data-project-source-filters="true">
+    <fieldset className="mt-3 min-w-0 rounded-floating bg-control-fill p-3" data-project-source-filters="true">
       <legend className="px-1 text-[12px] font-medium text-primary">{COPY.group}</legend>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.source}:</span>

@@ -92,7 +92,7 @@ export const LIFECYCLE_SEGMENT_CLASS = 'focus-ring inline-flex h-6 items-center 
 
 /** The scope switch: one segmented control, the current view marked with `aria-current`. */
 export function ProjectLifecycleNavigation({ view, onChange }: { view: ProjectLifecycleView; onChange: (view: ProjectLifecycleView) => void }) {
-  return <nav aria-label={COPY.views} className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-border bg-input p-0.5" data-project-scope>
+  return <nav aria-label={COPY.views} className="inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5" data-project-scope>
     {(['active', 'archived', 'deleted'] as const).map(value => <button aria-current={value === view ? 'page' : undefined}
       className={LIFECYCLE_SEGMENT_CLASS} key={value}
       onClick={() => onChange(value)} type="button">{COPY[value]}</button>)}
@@ -150,7 +150,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
     {shown.length === 0 ? <HubEmptyState description={view === 'deleted' ? COPY.emptyDeletedDescription : COPY.emptyArchivedDescription}
       icon={view === 'deleted' ? Trash2 : Archive} title={view === 'deleted' ? COPY.emptyDeleted : COPY.emptyArchived}
       wrapperProps={{ 'data-lifecycle-empty': view }} /> :
-      <ul className="mt-5 max-w-3xl space-y-3">{shown.map(project => <li className="focus-ring flex flex-wrap items-center gap-3 rounded border border-border bg-panel-raised p-3"
+      <ul className="mt-5 max-w-3xl space-y-3">{shown.map(project => <li className="focus-ring flex flex-wrap items-center gap-3 rounded-floating bg-panel-raised p-3"
         data-project-archive-search-hit={project.id === searchHitId ? true : undefined}
         data-project-row={project.id}
         key={project.id} ref={project.id === searchHitId ? searchHit : undefined} tabIndex={project.id === searchHitId ? -1 : undefined}>

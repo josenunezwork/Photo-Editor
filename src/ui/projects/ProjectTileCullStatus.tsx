@@ -8,7 +8,7 @@ export function ProjectTileCullStatus({ outcome, onDismiss }: {
 }) {
   const pending = outcome?.status === 'pending';
   return (
-    <div className={outcome ? 'mt-2 flex flex-wrap items-center gap-2 rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary' : 'sr-only'}
+    <div className={outcome ? 'mt-2 flex flex-wrap items-center gap-2 rounded-floating bg-panel px-3 py-2 text-[12px] text-primary' : 'sr-only'}
       data-project-tile-cull-status={outcome?.status}>
       <div aria-atomic="true" aria-live="polite" className="min-w-0 flex-1 break-words" role="status">
         {outcome ? <>

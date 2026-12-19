@@ -12,7 +12,7 @@ export function ProjectVersionSaveNotice({ view, resultRef, onRetry, onDismiss, 
 }) {
   if (!view || view.phase === 'stale-head') return null;
   const terminal = ['saved', 'not-attached', 'blocked', 'unconfirmed'].includes(view.phase);
-  return <section ref={resultRef} tabIndex={-1} aria-label={COPY.title} className="focus-ring space-y-2 rounded border border-border bg-panel-raised p-2">
+  return <section ref={resultRef} tabIndex={-1} aria-label={COPY.title} className="focus-ring space-y-2 rounded-floating bg-panel-raised p-3">
     <p className="break-words text-[11px] text-secondary">{COPY.source(view.title, view.projectName, view.fidelity)}</p>
     <p className="text-[12px] text-primary" role="status" aria-live="polite" aria-atomic="true">{view.message}</p>
     {terminal ? <>

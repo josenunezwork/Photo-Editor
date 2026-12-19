@@ -128,7 +128,7 @@ const CALLOUT_CLASS =
   'flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary';
 /** A quiet text link: the footer's "Save as preset…". */
 const LINK_CLASS =
-  'focus-ring rounded px-1 text-[12px] font-medium text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-40';
+  'focus-ring rounded px-1 text-[12px] font-medium text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:no-underline';
 
 /**
  * New words for the re-laid Export Photos dialog. They live beside the JSX because batchExportReviewCopy.ts is being
@@ -328,7 +328,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, saveRequest = 0 }: {
               aria-describedby={changed ? undefined : `${id}-update-reason`}
               aria-disabled={changed ? undefined : true}
               aria-label={COPY.presets.updateLabel(chosen.name)}
-              className={`${SECONDARY} aria-disabled:cursor-default aria-disabled:opacity-50`}
+              className={SECONDARY}
               onClick={() => { if (changed) { commit(updateBatchExportPreset(presets, chosen.id, draft)); setStatus(null); } }}
               title={changed ? undefined : COPY.presets.updateUnchanged}
               type="button"

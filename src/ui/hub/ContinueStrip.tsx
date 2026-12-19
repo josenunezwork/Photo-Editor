@@ -95,7 +95,7 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
                 <button
                   aria-current={card.isCurrent ? 'page' : undefined}
                   aria-label={CONTINUE_STRIP_COPY.cardName(card.title, card.tabNumber, cardDirty)}
-                  className="btn btn-quiet group focus-ring mo-press flex max-w-[260px] shrink-0 snap-start items-center gap-2 rounded border border-transparent bg-button-fill px-3 py-2 text-left font-medium text-primary transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-button-fill-hover"
+                  className="btn btn-quiet group focus-ring mo-press flex max-w-[260px] shrink-0 snap-start items-center gap-2 rounded border border-transparent bg-button-fill px-3 py-2 text-left font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                   data-hub-tab-card={card.tabId}
                   data-hub-tab-current={card.isCurrent ? 'true' : undefined}
                   onClick={() => onContinue(card.tabId)}

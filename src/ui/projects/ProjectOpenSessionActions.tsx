@@ -28,7 +28,7 @@ export function ProjectOpenSessionActions({ refId, title, sessions, blocked, wor
     <button
       aria-disabled={blocked}
       aria-label={projectOpenSessionContinueLabel(title, sessions, blocked)}
-      className="focus-ring flex min-h-8 w-full items-center justify-between gap-2 rounded border border-control bg-input px-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+      className="btn btn-quiet focus-ring mo-press flex min-h-7 w-full items-center justify-between gap-2 rounded border border-transparent bg-button-fill px-2.5 text-left text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
       data-project-doc-continue={refId}
       onClick={event => { if (!chooser) workflow.begin(sessions, event.currentTarget); }}
       onKeyDown={preserveComposition}
@@ -47,7 +47,7 @@ export function ProjectOpenSessionActions({ refId, title, sessions, blocked, wor
           <Popover.Portal>
             <Popover.Content
               aria-label={COPY.choose}
-              className="z-[100] w-[min(360px,calc(100vw-24px))] rounded border border-border bg-panel p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+              className="z-[100] w-[min(360px,calc(100vw-24px))] rounded-floating bg-elevated p-2 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
               collisionPadding={12}
               data-project-open-session-chooser={refId}
               onCloseAutoFocus={event => { event.preventDefault(); workflow.restoreChooserFocus(chooser.visit); }}
@@ -63,7 +63,7 @@ export function ProjectOpenSessionActions({ refId, title, sessions, blocked, wor
                   <button
                     aria-current={target.current ? 'page' : undefined}
                     aria-label={projectOpenSessionChoice(target)}
-                    className="focus-ring block min-h-11 w-full rounded border border-transparent px-2 py-2 text-left transition-colors duration-150 ease-pro hover:border-border hover:bg-hover"
+                    className="focus-ring block min-h-11 w-full rounded px-2 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
                     key={target.tabId}
                     onClick={event => workflow.choose(target, event.currentTarget)}
                     onKeyDown={preserveComposition}
@@ -89,7 +89,7 @@ export function ProjectOpenSessionStatus({ status, onDismiss }: {
 }) {
   if (!status) return null;
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2 rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary"
+    <div className="mt-2 flex flex-wrap items-center gap-2 rounded-floating bg-panel px-3 py-2 text-[12px] text-primary"
       data-project-open-session-status={status.pending ? 'pending' : 'refused'} role="status">
       <p className="min-w-0 flex-1 break-words">{status.pending ? COPY.pending(status.title) : status.reason}</p>
       {!status.pending ? (
