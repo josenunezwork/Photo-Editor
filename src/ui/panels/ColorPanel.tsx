@@ -66,7 +66,7 @@ import {
 import { ColorSwatch as PickerSwatch, ConfirmDialog, Dropdown, IconButton, Tooltip, TooltipIconButton, type DropdownItem } from '@/ui/primitives';
 import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
-import { clamp01, hsvToRgb, normalizeHexColor, rgbaToHex, type HsvColor } from '@/lib/color/color';
+import { clamp01, hsvToRgb, isPartialCssColorDraft, normalizeHexColor, parseCssColorInput, rgbaToHex, type HsvColor } from '@/lib/color/color';
 import { countNoun, gridText } from '@/lib/shell/copyFormat';
 import { PaletteReviewDialog } from '@/ui/panels/color/PaletteReviewDialog';
 import { SampleColorActions } from '@/ui/panels/color/SampleColorActions';
@@ -133,6 +133,8 @@ function ColorPanelBody() {
   const [clearSavedColorsOpen, setClearSavedColorsOpen] = useState(false);
   const [clearPinnedReadoutsOpen, setClearPinnedReadoutsOpen] = useState(false);
   const [hexDraft, setHexDraft] = useState('');
+  // Set only by Enter on an unfinished draft; cleared on next keystroke or blur so partial typing never flashes red.
+  const [hexTried, setHexTried] = useState(false);
   const suppressNextColorBlur = useRef(false);
   // Async Pick/Paste belongs to its starting target and yields to newer color or draft input.
   const selectedColorTargetRef = useRef<ColorTarget>('foreground');
@@ -165,8 +167,8 @@ function ColorPanelBody() {
   const activeColor = activeColorTarget === 'foreground' ? foregroundColor : backgroundColor;
   const setActiveColor = activeColorTarget === 'foreground' ? setForegroundColor : setBackgroundColor;
   const activeColorName = activeColorTarget === 'foreground' ? 'Foreground' : 'Background';
-  const normalizedHexDraft = normalizeHexColor(hexDraft);
-  const hexInvalid = hexDraft.trim().length > 0 && normalizedHexDraft === null;
+  const parsedHexDraft = parseCssColorInput(hexDraft);
+  const hexInvalid = hexDraft.trim().length > 0 && parsedHexDraft === null && (hexTried || !isPartialCssColorDraft(hexDraft));
   const hsv = effectiveColorEntryHsv(activeColor, colorEntry.hints[activeColorTarget]);
   const hexInputMeta = colorHexInputMeta(activeColorTarget, activeColor);
   const copyHexLabel = colorHexCopyLabel(activeColorTarget, activeColor);
@@ -202,6 +204,7 @@ function ColorPanelBody() {
 
   useEffect(() => {
     setHexDraft(activeColor);
+    setHexTried(false);
   }, [activeColor, activeColorTarget]);
 
   const selectColorTarget = (target: ColorTarget) => {
@@ -216,23 +219,31 @@ function ColorPanelBody() {
     selectedColorTargetRef.current === target && colorInputIntentRef.current === intent
   );
 
-  const commitHexDraft = () => {
+  const commitHexDraft = (onInvalid: 'flag' | 'revert') => {
     if (suppressNextColorBlur.current) {
       suppressNextColorBlur.current = false;
       return true;
     }
-    if (normalizedHexDraft) {
-      if (!colorEntryController.replaceColor(activeColorTarget, normalizedHexDraft)) return false;
+    if (parsedHexDraft) {
+      if (!colorEntryController.replaceColor(activeColorTarget, parsedHexDraft)) return false;
       setHexDraft(colorEntryColor(useEditorStore.getState(), activeColorTarget));
+      setHexTried(false);
       suppressNextColorBlur.current = true;
       return true;
     }
 
-    if (hexInvalid) {
-      return false;
+    if (hexDraft.trim().length > 0) {
+      if (onInvalid === 'flag') {
+        setHexTried(true);
+        return false;
+      }
+      setHexDraft(activeColor);
+      setHexTried(false);
+      return true;
     }
 
     setHexDraft(activeColor);
+    setHexTried(false);
     return true;
   };
 
@@ -276,6 +287,7 @@ function ColorPanelBody() {
     colorInputIntentRef.current += 1;
     suppressNextColorBlur.current = false;
     setHexDraft(value);
+    setHexTried(false);
   };
 
   const copyActiveHex = async () => {
@@ -706,12 +718,12 @@ function ColorPanelBody() {
               hexInvalid ? 'border-danger text-primary' : 'border-transparent text-primary',
             )}
             id="color-panel-active-hex"
-            onBlur={commitHexDraft}
+            onBlur={() => commitHexDraft('revert')}
             onChange={(event) => updateHexDraft(event.currentTarget.value)}
             onFocus={() => { suppressNextColorBlur.current = false; }}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
-                if (commitHexDraft()) {
+                if (commitHexDraft('flag')) {
                   event.currentTarget.blur();
                 } else {
                   event.preventDefault();
@@ -721,8 +733,20 @@ function ColorPanelBody() {
               if (event.key === 'Escape') {
                 colorInputIntentRef.current += 1;
                 setHexDraft(activeColor);
+                setHexTried(false);
                 suppressNextColorBlur.current = true;
                 event.preventDefault();
+              }
+            }}
+            onPaste={(event) => {
+              const parsed = parseCssColorInput(event.clipboardData.getData('text'));
+              if (!parsed) return;
+              event.preventDefault();
+              colorEntryController.interrupt();
+              colorInputIntentRef.current += 1;
+              if (colorEntryController.replaceColor(activeColorTarget, parsed)) {
+                setHexDraft(colorEntryColor(useEditorStore.getState(), activeColorTarget));
+                setHexTried(false);
               }
             }}
             spellCheck={false}

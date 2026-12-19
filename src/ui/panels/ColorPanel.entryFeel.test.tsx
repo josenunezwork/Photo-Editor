@@ -169,4 +169,57 @@ describe('ColorPanel entry feel', () => {
       unsubscribe();
     }
   });
+
+  it('does not flash an error while typing a partial hex, flags Enter on an unfinished draft, and reverts on blur', () => {
+    useEditorStore.setState({ foregroundColor: '#112233' });
+    renderPanel();
+    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: /^Foreground HEX color/ });
+
+    for (const partial of ['#', '#f', '#f4', '#f4f', '#f4f1', '#f4f1e']) {
+      fireEvent.change(hex, { target: { value: partial } });
+      expect(hex.getAttribute('aria-invalid')).toBeNull();
+      expect(document.getElementById('color-panel-active-hex-error')).toBeNull();
+    }
+
+    // Pressing Enter on an unfinished draft shows the error; typing the next character clears it.
+    fireEvent.keyDown(hex, { key: 'Enter' });
+    expect(hex.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById('color-panel-active-hex-error')).toBeTruthy();
+    fireEvent.change(hex, { target: { value: '#f4f1ea' } });
+    expect(hex.getAttribute('aria-invalid')).toBeNull();
+    expect(document.getElementById('color-panel-active-hex-error')).toBeNull();
+    fireEvent.keyDown(hex, { key: 'Enter' });
+    expect(useEditorStore.getState().foregroundColor).toBe('#f4f1ea');
+
+    // Blurring an invalid draft cleanly reverts to the active colour.
+    fireEvent.change(hex, { target: { value: '#f4' } });
+    fireEvent.blur(hex);
+    expect(hex.value).toBe('#f4f1ea');
+    expect(hex.getAttribute('aria-invalid')).toBeNull();
+    expect(useEditorStore.getState().foregroundColor).toBe('#f4f1ea');
+  });
+
+  it('accepts pasted bare hex, rgb(), and CSS variable tokens in the ColorPanel HEX input', () => {
+    useEditorStore.setState({ foregroundColor: '#112233' });
+    renderPanel();
+    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: /^Foreground HEX color/ });
+    const paste = (text: string) => {
+      const event = new Event('paste', { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+      event.clipboardData = { getData: () => text };
+      fireEvent(hex, event);
+      return event;
+    };
+
+    expect(paste('F4F3EF').defaultPrevented).toBe(true);
+    expect(useEditorStore.getState().foregroundColor).toBe('#f4f3ef');
+    expect(hex.value).toBe('#f4f3ef');
+
+    expect(paste('rgb(244, 241, 234)').defaultPrevented).toBe(true);
+    expect(useEditorStore.getState().foregroundColor).toBe('#f4f1ea');
+    expect(hex.value).toBe('#f4f1ea');
+
+    expect(paste('--bg: #abc;').defaultPrevented).toBe(true);
+    expect(useEditorStore.getState().foregroundColor).toBe('#aabbcc');
+    expect(hex.value).toBe('#aabbcc');
+  });
 });

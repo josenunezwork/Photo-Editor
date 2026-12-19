@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ColorPickerPanel, resetRecentPickerColors } from './ColorPickerPopover';
 import { ColorSwatch } from './ColorSwatch';
@@ -54,5 +54,33 @@ describe('hex field draft', () => {
     fireEvent.keyDown(hex, { key: 'Escape' });
     await act(() => new Promise((resolve) => { setTimeout(resolve, 0); }));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('accepts rgb(), bare hex, and CSS variable tokens without truncating at 7 chars and selects text on keyboard focus', () => {
+    const onChange = vi.fn();
+    render(<ColorPickerPanel onChange={onChange} value="#336699" />);
+    const hex = hexField();
+    expect(hex.maxLength).toBe(64);
+
+    // Keyboard focus selects the whole #rrggbb value for one-keystroke overwrite.
+    fireEvent.focus(hex);
+    expect(hex.selectionStart).toBe(0);
+    expect(hex.selectionEnd).toBe(hex.value.length);
+
+    fireEvent.change(hex, { target: { value: 'rgb(244, 241, 234)' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.keyDown(hex, { key: 'Enter' });
+    expect(onChange).toHaveBeenLastCalledWith('#f4f1ea');
+
+    fireEvent.change(hex, { target: { value: '--brand-bg: F4F3EF;' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.keyDown(hex, { key: 'Enter' });
+    expect(onChange).toHaveBeenLastCalledWith('#f4f3ef');
+
+    const pasteEvent = new Event('paste', { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+    pasteEvent.clipboardData = { getData: () => 'rgb(18 171 52)' };
+    fireEvent(hex, pasteEvent);
+    expect(pasteEvent.defaultPrevented).toBe(true);
+    expect(onChange).toHaveBeenLastCalledWith('#12ab34');
   });
 });
