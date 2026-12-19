@@ -815,7 +815,17 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const current = [...lookScope.leftAloneIds].filter(id => inProject.has(id) && (photoResolvedStates.get(id) ?? 'none') === 'none');
     return current.length === lookScope.leftAloneIds.size ? lookScope.leftAloneIds : new Set(current);
   }, [lookScope.leftAloneIds, project.documents, photoResolvedStates]);
-  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, usualShownIds ?? leftAloneIds);
+  const exportableProjectDocuments = useMemo(
+    () => sortDocuments(project.documents, docSort).filter(ref => ref.source.kind !== 'placeholder'),
+    [project.documents, docSort],
+  );
+  const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
+  const changedPhotoIds = useMemo(() => new Set((delivery?.changed ?? []).map(ref => ref.id)), [delivery?.changed]);
+  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, usualShownIds ?? leftAloneIds, changedPhotoIds);
+  const showingChanged = photoQuery.query.lookState === 'changed-since-export';
+  useEffect(() => {
+    if (showingChanged && changedPhotoIds.size === 0) photoQuery.change({ lookState: 'any' });
+  }, [showingChanged, changedPhotoIds.size, photoQuery]);
   const showingUsualChoice = photoQuery.query.lookState === 'usual-choice';
   useEffect(() => {
     // The narrowed grid ends with its set: nothing left to show, or the person chose another look filter.
@@ -1356,7 +1366,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (tile) tile.scrollIntoView({ block: 'center' });
       else grid.revealPhoto(searchHitRefId, 'center');
     };
-    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates, leftAloneIds)) {
+    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates, leftAloneIds, changedPhotoIds)) {
       scrollToHit();
       return undefined;
     }
@@ -2123,10 +2133,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }
   };
   const beginSelectedExportReview = () => reviewSelectedExport(captureSelectedDocuments());
-  const exportableProjectDocuments = useMemo(
-    () => sortDocuments(project.documents, docSort).filter(ref => ref.source.kind !== 'placeholder'),
-    [project.documents, docSort],
-  );
   /** `changed` comes from the delivery receipt bar: those photos lead the scope menu and are chosen. */
   const beginProjectExportReview = (changed?: readonly LibraryDocumentRef[]) => {
     if (!actions || documentWorkRef.current || exportableProjectDocuments.length === 0) return;
@@ -2159,6 +2165,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       scopeOptions,
       // A photo the person fixed by hand counts as finished in the dialog's unfinished count.
       ...(exportFixedPhotoIds.size ? { fixedPhotoIds: exportFixedPhotoIds } : {}),
+      ...(delivery?.writtenNames?.size ? { lastExportedNames: delivery.writtenNames } : {}),
     });
   };
   const retryResult = selection.result;
@@ -2631,7 +2638,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     },
     say: message => { toastForAskEngine.current?.(message, 'error'); },
   }) : undefined, [project.id]);
-  const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
   // Show Files beside the last export: the record's files with each photo's name now.
   const exportFiles = useMemo(() => delivery?.record ? { last: delivery.record, documents: project.documents } : null,
     [delivery?.record, project.documents]);
@@ -2903,6 +2909,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           quickExportRejects?.rejectsLeftOut ?? 0)],
       lookStates: photoLookStates,
       fixKinds: photoFixKinds,
+      ...(kind === 'export-changed' && delivery?.writtenNames?.size ? { lastExportedNames: delivery.writtenNames } : {}),
     });
     if (!selection.isCurrentView()) return;
     // No review: the remembered name template needs a value one click cannot fill; the dialog says which.
@@ -3854,6 +3861,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         }}
         below={bandBelow}
         exportFiles={exportFiles}
+        showChanged={changedPhotoIds.size > 0 ? {
+          active: showingChanged,
+          onToggle: () => photoQuery.change({ lookState: showingChanged ? 'any' : 'changed-since-export' }),
+        } : null}
         handlers={{
           onOpenWaiting: openWaitingDestination,
           onDismissNewPhotos: dismissWaitingNewPhotos,

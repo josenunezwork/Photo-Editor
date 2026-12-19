@@ -17,6 +17,7 @@ import {
   type BatchExportSettings,
 } from './batchExportSettings';
 import { planConfiguredBatchExportNames, type BatchExportNamingPlan } from './batchExportNamePlanner';
+import { lastWrittenNamesOf } from './exportRecord/exportChanged';
 import {
   addBatchExportPreset, applyPresetToDraft, readBatchExportPresets, writeBatchExportPresets,
 } from './batchExportPresets';
@@ -778,5 +779,150 @@ describe('preserveCatalogueSequence for Export Changed', () => {
       planConfiguredBatchExportNames(changed, 'Summer', folderedSeq, undefined, thousand, undefined, { preserveCatalogueSequence: true })
         .map(entry => entry.fileName),
     ).toEqual(['ALL/Summer_0042.jpg', 'ALL/Summer_0317.jpg']);
+  });
+});
+
+describe('lastWrittenNames reuse for Export Changed', () => {
+  const H = '1'.repeat(64);
+  const exportedRow = (seq: number, refId: string, fileName: string, receiptId = 'r-1') => ({
+    type: 'exported', seq, at: seq, refId, receiptId, fileName, fileDigest: H, fileByteLength: 100, contentKey: null,
+  });
+  const subjects = [
+    { id: 'p1', title: 'Chair.png', product: { sku: 'SKU-A' } },
+    { id: 'p2', title: 'Stool.png', product: { sku: 'SKU-A' } },
+    { id: 'p3', title: 'Lamp.png', product: { sku: 'SKU-A' } },
+    { id: 'p4', title: 'Table.png', product: { sku: 'SKU-A' } },
+    { id: 'p5', title: 'Bench.png', product: { sku: 'SKU-B' } },
+  ];
+  const projectSeq: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'project-seq' };
+
+  it('reuses each photo’s last written name when an earlier export left held photos out or sort order changed', () => {
+    // Export 1 left out held p2, so p3 was written as Summer_002.jpg (not _003) and p4 as Summer_003.jpg.
+    const record = lastWrittenNamesOf([
+      exportedRow(1, 'p1', 'Summer_001.jpg', 'r-1'),
+      exportedRow(2, 'p3', 'Summer_002.jpg', 'r-1'),
+      exportedRow(3, 'p4', 'Summer_003.jpg', 'r-1'),
+      // Export 2 re-exported p4 only; p3 must still reuse Summer_002.jpg from Export 1.
+      exportedRow(4, 'p4', 'Summer_003.jpg', 'r-2'),
+    ]);
+    // Even with reversed sort order, p3 keeps Summer_002.jpg and p1 keeps Summer_001.jpg.
+    const reversed = [...subjects].reverse();
+    expect(
+      planConfiguredBatchExportNames([subjects[2]!, subjects[0]!], 'Summer', projectSeq, undefined, reversed, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: record,
+      }).map(entry => entry.fileName),
+    ).toEqual(['Summer_002.jpg', 'Summer_001.jpg']);
+  });
+
+  it('assigns new or previously-held photos the next free sequence numbers so Replace never overwrites another photo', () => {
+    const record = lastWrittenNamesOf([
+      exportedRow(1, 'p1', 'Summer_001.jpg'),
+      exportedRow(2, 'p3', 'Summer_002.jpg'),
+      exportedRow(3, 'p4', 'Summer_003.jpg'),
+    ]);
+    // p2 (was held) and p5 (new) must get 004 and 005 — never 002 (owned by p3).
+    expect(
+      planConfiguredBatchExportNames([subjects[1]!, subjects[2]!, subjects[4]!], 'Summer', projectSeq, undefined, subjects, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: record,
+      }).map(entry => entry.fileName),
+    ).toEqual(['Summer_004.jpg', 'Summer_002.jpg', 'Summer_005.jpg']);
+  });
+
+  it('reuses recorded names per preset size folder and inside subfolder templates', () => {
+    const record = lastWrittenNamesOf([
+      exportedRow(1, 'p1', 'Large/Summer_001.jpg'),
+      exportedRow(2, 'p3', 'Large/Summer_002.jpg'),
+      exportedRow(3, 'p4', 'Large/Summer_003.jpg'),
+      // Thumb had an earlier failure on p1, so p3 was written as Thumb/Summer_001.webp.
+      exportedRow(4, 'p3', 'Thumb/Summer_001.webp'),
+      exportedRow(5, 'p4', 'Thumb/Summer_002.webp'),
+      exportedRow(6, 'p3', 'Large/SKU-A/Summer_009.jpg'),
+    ]);
+    const thumbSeq: BatchExportSettings = { ...projectSeq, format: 'webp' };
+    expect(
+      planConfiguredBatchExportNames([subjects[2]!, subjects[1]!], 'Summer', projectSeq, undefined, subjects, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: record,
+        recordFolder: 'Large',
+      }).map(entry => entry.fileName),
+    ).toEqual(['Summer_002.jpg', 'Summer_004.jpg']);
+    expect(
+      planConfiguredBatchExportNames([subjects[2]!, subjects[1]!], 'Summer', thumbSeq, undefined, subjects, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: record,
+        recordFolder: 'Thumb',
+      }).map(entry => entry.fileName),
+    ).toEqual(['Summer_001.webp', 'Summer_003.webp']);
+    expect(
+      planConfiguredBatchExportNames(
+        [subjects[2]!],
+        'Summer',
+        { ...projectSeq, folderTemplate: '{sku}' },
+        undefined,
+        subjects,
+        undefined,
+        { preserveCatalogueSequence: true, lastWrittenNames: record, recordFolder: 'Large' },
+      ).map(entry => entry.fileName),
+    ).toEqual(['SKU-A/Summer_009.jpg']);
+  });
+
+  it('reuses matching {seq} templates and keep-both (2) renames, and ignores incompatible formats or patterns', () => {
+    const record = lastWrittenNamesOf([
+      exportedRow(1, 'p1', 'SKU-A_001.jpg'),
+      exportedRow(2, 'p3', 'SKU-A_002.jpg'),
+      exportedRow(3, 'p3', 'SKU-A_002 (2).jpg'),
+    ]);
+    const tpl: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'template', nameTemplate: '{sku}_{seq}' };
+    expect(
+      planConfiguredBatchExportNames([subjects[2]!, subjects[1]!], 'Summer', tpl, undefined, subjects, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: record,
+      }).map(entry => entry.fileName),
+    ).toEqual(['SKU-A_002 (2).jpg', 'SKU-A_003.jpg']);
+    // Switching to PNG or to photo-title naming does not force the old .jpg / template filename.
+    expect(
+      planConfiguredBatchExportNames([subjects[2]!], 'Summer', { ...tpl, format: 'png' }, undefined, subjects, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: record,
+      }).map(entry => entry.fileName),
+    ).toEqual(['SKU-A_003.png']);
+    expect(
+      planConfiguredBatchExportNames([subjects[2]!], 'Summer', DEFAULT_BATCH_EXPORT_SETTINGS, undefined, subjects, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: record,
+      }).map(entry => entry.fileName),
+    ).toEqual(['Lamp.jpg']);
+  });
+
+  it('never lets an older owner reclaim a file that another photo overwrote more recently', () => {
+    const record = lastWrittenNamesOf([
+      exportedRow(1, 'p1', 'Summer_001.jpg', 'r-1'),
+      exportedRow(2, 'p3', 'Summer_001.jpg', 'r-2'),
+    ]);
+    expect(
+      planConfiguredBatchExportNames([subjects[0]!], 'Summer', projectSeq, undefined, subjects, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: record,
+      }).map(entry => entry.fileName),
+    ).toEqual(['Summer_002.jpg']);
+  });
+
+  it('never reuses or plans onto a name two photos wrote, as an older record keeps the planned name of a keep-both copy', () => {
+    // Export 1 numbered the whole catalogue; an older Export Changed numbered p3 from 1 and recorded Summer_001.jpg,
+    // while Keep both wrote it beside p1's file. Summer_001.jpg on disk may be p1's, so neither photo takes it.
+    const record = lastWrittenNamesOf([
+      exportedRow(1, 'p1', 'Summer_001.jpg', 'r-1'),
+      exportedRow(2, 'p2', 'Summer_002.jpg', 'r-1'),
+      exportedRow(3, 'p3', 'Summer_003.jpg', 'r-1'),
+      exportedRow(4, 'p3', 'Summer_001.jpg', 'r-2'),
+    ]);
+    expect(
+      planConfiguredBatchExportNames([subjects[0]!, subjects[2]!], 'Summer', projectSeq, undefined, subjects, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: record,
+      }).map(entry => entry.fileName),
+    ).toEqual(['Summer_004.jpg', 'Summer_003.jpg']);
   });
 });

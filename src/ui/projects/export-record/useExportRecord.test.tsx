@@ -45,6 +45,7 @@ it('reads the photos that would come out the same and the last export', async ()
   expect(result.current).toBe(NO_EXPORT_RECORD);
   await waitFor(() => expect([...result.current.sameContent]).toEqual(['a']));
   expect(result.current.last?.files).toEqual([{ photoId: 'a', fileName: 'a.png' }]);
+  expect(result.current.writtenNames.get('')?.byPhoto.get('a')).toEqual(['a.png']);
 });
 
 it('stays empty when the record cannot be loaded', async () => {

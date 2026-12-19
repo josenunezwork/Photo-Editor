@@ -16,6 +16,26 @@ export interface LastExport {
   readonly files: readonly { readonly photoId: string; readonly fileName: string }[];
 }
 
+/** Recorded file names inside one export directory (flat `''`, preset folder `Large`, or subfolder `Large/SKU-1`). */
+export interface ExportDirectoryWrittenNames {
+  /** Photo id -> distinct non-digest basenames written for that photo in this directory, newest first. */
+  readonly byPhoto: ReadonlyMap<string, readonly string[]>;
+  /** Normalized basename (`NFC` + lowercase) -> photo id that most recently wrote that file in this directory. */
+  readonly latestOwnerByName: ReadonlyMap<string, string>;
+  /**
+   * Normalized basenames more than one photo has written in this directory. A record from before the export record kept
+   * real written names holds the planned name for a `keep-both` rename, so the file under such a name may be another
+   * photo's: no photo reuses it, and no other name is planned onto it.
+   */
+  readonly sharedNames: ReadonlySet<string>;
+}
+
+/** Last written file names from the project's export record, grouped by normalized directory path (`''` for flat). */
+export type ExportWrittenNames = ReadonlyMap<string, ExportDirectoryWrittenNames>;
+
+const DIGEST_PREFIX = 'sha256:';
+const nameKey = (value: string): string => value.normalize('NFC').toLowerCase();
+
 interface ExportedRow { readonly seq: number; readonly refId: string; readonly receiptId: string; readonly fileName: string; readonly contentKey: string | null }
 interface FinishedRow extends ExportFinishedPayloadV1 { readonly seq: number; readonly at: number }
 
@@ -79,4 +99,58 @@ export function sameContentIds(exported: readonly unknown[], now: ReadonlyMap<st
 /** `changedOrNew` without the photos that would come out the same; the same array when there are none. */
 export function withoutSameContent<T extends { readonly id: string }>(changedOrNew: readonly T[], same: ReadonlySet<string>): readonly T[] {
   return same.size === 0 ? changedOrNew : changedOrNew.filter(entry => !same.has(entry.id));
+}
+
+/**
+ * Each photo's recorded file names across every export, grouped by normalized directory path (`''` for flat exports,
+ * `'large'` for a preset folder `Large/`, `'large/sku-1'` for a preset with a subfolder). Skips digest values
+ * (`sha256:`), and tracks which photo most recently wrote each file name so Export Changed reuses each photo's own
+ * file and never assigns another photo's file name on disk.
+ */
+export function lastWrittenNamesOf(exported: readonly unknown[]): ExportWrittenNames {
+  const rows = exported.map(exportedRow)
+    .filter((row): row is ExportedRow => row !== null && row.fileName.length > 0 && !row.fileName.startsWith(DIGEST_PREFIX))
+    .sort((a, b) => a.seq - b.seq);
+  const buckets = new Map<string, {
+    byPhoto: Map<string, { names: string[]; keys: string[] }>;
+    latestOwnerByName: Map<string, string>;
+    sharedNames: Set<string>;
+  }>();
+  for (const row of rows) {
+    const slash = row.fileName.lastIndexOf('/');
+    const dir = slash < 0 ? '' : row.fileName.slice(0, slash);
+    const base = slash < 0 ? row.fileName : row.fileName.slice(slash + 1);
+    if (!base) continue;
+    const dirKey = nameKey(dir);
+    const baseKey = nameKey(base);
+    let bucket = buckets.get(dirKey);
+    if (!bucket) {
+      bucket = { byPhoto: new Map(), latestOwnerByName: new Map(), sharedNames: new Set() };
+      buckets.set(dirKey, bucket);
+    }
+    const previousOwner = bucket.latestOwnerByName.get(baseKey);
+    if (previousOwner !== undefined && previousOwner !== row.refId) bucket.sharedNames.add(baseKey);
+    bucket.latestOwnerByName.set(baseKey, row.refId);
+    let entry = bucket.byPhoto.get(row.refId);
+    if (!entry) {
+      entry = { names: [], keys: [] };
+      bucket.byPhoto.set(row.refId, entry);
+    }
+    const existingIndex = entry.keys.indexOf(baseKey);
+    if (existingIndex >= 0) {
+      entry.names.splice(existingIndex, 1);
+      entry.keys.splice(existingIndex, 1);
+    }
+    entry.names.push(base);
+    entry.keys.push(baseKey);
+  }
+  const result = new Map<string, ExportDirectoryWrittenNames>();
+  for (const [dirKey, bucket] of buckets) {
+    const byPhoto = new Map<string, readonly string[]>();
+    for (const [photoId, entry] of bucket.byPhoto) {
+      byPhoto.set(photoId, [...entry.names].reverse());
+    }
+    result.set(dirKey, { byPhoto, latestOwnerByName: bucket.latestOwnerByName, sharedNames: bucket.sharedNames });
+  }
+  return result;
 }
