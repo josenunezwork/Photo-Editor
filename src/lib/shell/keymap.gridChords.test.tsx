@@ -332,7 +332,7 @@ describe('mask inspection shortcut routing', () => {
       // Stays behind Solo and Compare on successive Escape presses.
       useMaskViewStore.getState().toggle(document.id, layer.id, 'alone');
       useEditorStore.setState({
-        effectSoloTarget: { layerId: layer.id, nodeId: 'node-1' },
+        effectSoloTarget: { documentId: document.id, layerId: layer.id, nodeId: 'node-1' },
         compareEffectsEnabled: true,
       });
       fireEvent.keyDown(canvas, { key: 'Escape' });
