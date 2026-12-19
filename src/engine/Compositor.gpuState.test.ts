@@ -420,9 +420,7 @@ describe('Compositor pooled allocation cleanup', () => {
       pool: { allocationStats: () => ({ estimatedTextureBytes: 0 }) },
       ops: { layerCacheRetainedBytes: () => 0, prefixCacheRetainedBytes: () => 0, intermediateBlurRetainedBytes: () => 0 },
       invalidateComparisonCapture: vi.fn(),
-    }) as unknown as Compositor & {
-      destroyCompositeTargets: () => void;
-    };
+    }) as unknown as Compositor;
     const doc = { id: 'big', width: 8688, height: 5792, revision: 1, layers: [], selection: null } as unknown as Parameters<Compositor['present']>[3];
     const fb = { texture: sourceTex } as unknown as Parameters<Compositor['present']>[0];
 
@@ -460,7 +458,7 @@ describe('Compositor pooled allocation cleanup', () => {
     // Rebuild and verify destroyCompositeTargets releases them as well.
     compositor.present(fb, { zoom: 0.14, panX: 0, panY: 0 }, { width: 1440, height: 900, dpr: 1 }, doc);
     expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(expectedPyramidBytes);
-    compositor.destroyCompositeTargets();
+    (compositor as unknown as { destroyCompositeTargets: () => void }).destroyCompositeTargets();
     expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(0);
     expect(deletedFbos).toHaveLength(4);
     expect(deletedTextures).toHaveLength(4);
