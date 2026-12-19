@@ -8175,20 +8175,31 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
         if (event.key === 'Backspace' || event.key === 'Delete') {
           if (liveInteraction.anchors.length <= 1) {
-            setInteraction(null);
+            finishLassoTrace();
             releaseMagneticSession();
           } else {
             magneticSchedulerRef.current?.clear();
             if (magneticSessionRef.current) {
               magneticSessionRef.current.solveToken += 1;
             }
-            setInteraction({
+            const nextAnchors = liveInteraction.anchors.slice(0, -1);
+            const nextSegments = liveInteraction.segments.slice(0, -1);
+            const priorClick = lassoTraceClickRef.current;
+            const next = {
               ...liveInteraction,
-              anchors: liveInteraction.anchors.slice(0, -1),
+              anchors: nextAnchors,
               livePath: [],
               livePathFallback: false,
-              segments: liveInteraction.segments.slice(0, -1),
-            });
+              segments: nextSegments,
+            };
+            interactionRef.current = next;
+            setInteraction(next);
+            if (priorClick) {
+              lassoTraceClickRef.current = { ...priorClick, vertices: nextAnchors };
+            }
+            if (liveInteraction.cursor) {
+              requestMagneticPath(nextAnchors[nextAnchors.length - 1]!, liveInteraction.cursor);
+            }
           }
 
           event.preventDefault();
@@ -8555,7 +8566,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, moveRef, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
   const setWheelTarget = useNativeWheelRef((event) => {
     const workspace = containerRef.current;
