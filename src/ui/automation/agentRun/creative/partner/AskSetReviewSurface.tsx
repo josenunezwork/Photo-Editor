@@ -354,7 +354,6 @@ function SetTileCard({
   waitingTurn,
   stoppedWithEngine,
   notSent,
-  showToneReview,
   onToggleChecked,
   onKeep,
   onToggleSkip,
@@ -383,7 +382,6 @@ function SetTileCard({
   readonly stoppedWithEngine?: boolean;
   /** True when a stopped group run never sent this photo to the image engine. */
   readonly notSent?: boolean;
-  readonly showToneReview: boolean;
   readonly onToggleChecked: (checked: boolean) => void;
   readonly onKeep: () => void;
   readonly onToggleSkip: () => void;
@@ -999,7 +997,6 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 waitingTurn={Boolean(waitingTurnTileIds?.has(tile.id))}
                 stoppedWithEngine={Boolean(stoppedWithEngineTileIds?.has(tile.id))}
                 notSent={Boolean(notSentTileIds?.has(tile.id))}
-                showToneReview={Boolean(view.toneReviewLine)}
                 onToggleChecked={checked => onToggleChecked(tile.id, checked)}
                 onKeep={() => onKeepTile(tile.id)}
                 onToggleSkip={() => onToggleSkipTile(tile.id)}
