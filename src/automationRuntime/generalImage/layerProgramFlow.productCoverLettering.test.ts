@@ -82,7 +82,7 @@ describe('the lettering a product-cover edit reads is the layer\'s own', () => {
     for (let y = MARK.y0; y < MARK.y1; y++) for (let x = MARK.x0; x < MARK.x1; x++) photo.set([40, 40, 42, 255], (y * W + x) * 4);
     const core = onRoi(scene.ink, roi);
     const shadow = letteringDropShadow(raster(photo), raster(answer), roi, core, 8, 3);
-    const shaded = onRoi(scene.shade.map((value, i) => value > 0.3 && !scene.ink[i] ? 255 : 0), roi);
+    const shaded = onRoi(Uint8Array.from(scene.shade, (value, i) => value > 0.3 && !scene.ink[i] ? 255 : 0), roi);
     const shadedCount = shaded.reduce((n, value) => n + (value ? 1 : 0), 0);
     // Where the caption's shadow darkens the photo most, the shadow region holds it.
     expect(shaded.reduce((n, value, at) => n + (value && shadow[at] ? 1 : 0), 0)).toBeGreaterThan(0.95 * shadedCount);
