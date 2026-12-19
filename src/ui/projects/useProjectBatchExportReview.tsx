@@ -32,11 +32,12 @@ function refreshedScopeOptions(
 
 interface ReviewProps {
   readonly request: BatchExportReviewRequest;
+  readonly projectId: string;
   readonly projectName: string;
   readonly onSettle: (review: ConfirmedBatchExportReview | null) => void;
 }
 
-function Review({ request, projectName, onSettle }: ReviewProps) {
+function Review({ request, projectId, projectName, onSettle }: ReviewProps) {
   return (
     <Suspense fallback={null}>
       <ProjectBatchExportReviewDialog
@@ -45,6 +46,7 @@ function Review({ request, projectName, onSettle }: ReviewProps) {
         onConfirm={onSettle}
         onLoadClose={() => onSettle(null)}
         open
+        projectId={projectId}
         projectName={projectName}
       />
     </Suspense>
@@ -58,8 +60,8 @@ function LiveProjectReview({ project, request, ...props }: ReviewProps & { proje
   return <Review {...props} request={{ ...request, scopeOptions, lookStates, lookStatus: status }} />;
 }
 
-function ProjectReview({ projectId, ...props }: ReviewProps & { projectId: string }) {
-  const project = useLibraryStore(state => state.projects.find(entry => entry.id === projectId));
+function ProjectReview(props: ReviewProps) {
+  const project = useLibraryStore(state => state.projects.find(entry => entry.id === props.projectId));
   return project ? <LiveProjectReview {...props} project={project} /> : <Review {...props} />;
 }
 

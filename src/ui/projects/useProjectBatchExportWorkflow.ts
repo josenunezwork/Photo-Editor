@@ -2,8 +2,16 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { batchExportFirstFailureDetail } from '@/lib/library/batchExportCopy';
 import { runControlledProjectExport, type ControlledProjectExportProgress, type ControlledProjectExportResult, type ProjectExportDeliveryKind, type ProjectExportDeps } from '@/lib/library/batchExport';
 import { batchExportBaseName } from '@/lib/library/batchExportNames';
-import { exportContentKeysFromRecord, writeExportRecord } from '@/lib/library/exportRecord/exportRecordWriter';
-import { teeProjectExport } from '@/lib/library/exportRecord/exportTee';
+import type { ProjectKeyV1 } from '@/lib/automation/project/record/recordPrimitives';
+import type { Sha256Hex } from '@/lib/automation/core/digest';
+import type { SettledExportResult } from '@/lib/library/exportRecord/exportAccount';
+import {
+  exportContentKeysFromRecord,
+  writeExportRecord,
+  writeMultiPresetExportRecord,
+  type ExportRecordPort,
+} from '@/lib/library/exportRecord/exportRecordWriter';
+import { teeProjectExport, type ExportTee } from '@/lib/library/exportRecord/exportTee';
 import { captureDeliveryHeads, deliveredPhotoIds, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { newProjectExportReceiptId, recordProjectExportReceipt, type ProjectExportActivityOutcome, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -13,6 +21,7 @@ import { browserRunFinishEnvironment, createRunFinishNotifier, type RunFinishNot
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { openProjectHub } from '@/lib/shell/projectHub';
+import type { ProjectDocumentBatchResult } from './projectDocumentBatch';
 import { PROJECT_BATCH_EXPORT_COPY as COPY, projectBatchExportUnconfirmedDetail } from './projectBatchExportCopy';
 import { addExportPaceSample, exportPace, isExportFinishing, type ExportFinishing, type ExportPace, type ExportPaceSample } from './projectBatchExportPace';
 
@@ -22,6 +31,8 @@ export interface ProjectBatchExportView extends Omit<ControlledProjectExportProg
   projectId: string;
   projectName: string;
   scope: string;
+  /** True while this run is one preset of a multi-preset batch, so progress shows `scope` ("Preset 2 of 3: …"). */
+  presetBatch?: true;
   phase: 'running' | 'stopping' | 'completed' | 'stopped' | 'unconfirmed';
   unrequested: number;
   firstFailure?: string;
@@ -38,35 +49,202 @@ export interface ProjectExportSaved { count: number; fileName: string }
 export interface ProjectBatchExportOutcome extends ControlledProjectExportResult {
   current: () => boolean;
 }
+export interface HeldPresetExportSettlement {
+  readonly receipt: ProjectExportReceipt;
+  readonly deliveryHeads: ReadonlyMap<string, string>;
+  readonly port: () => Promise<ExportRecordPort>;
+  readonly project: ProjectKeyV1;
+  readonly projectPhotoIds: readonly string[];
+  readonly askedIds: readonly string[];
+  readonly tee: ExportTee;
+  readonly contentKeys: Promise<ReadonlyMap<string, Sha256Hex | null>>;
+  readonly result: ControlledProjectExportResult | null;
+}
 /**
- * Holds the export receipts and delivered-photo records of exports that write into one archive saved later. Each
- * record is built when its export settles (same contents and time as an unheld one) and written only by `release`,
- * once the archive is saved; `drop` forgets them when it is not.
+ * Holds per-preset export receipts, delivery heads and export records during a multi-preset run so the batch can emit
+ * ONE aggregate receipt, ONE delivery-heads update and ONE `export-finished` record when all presets settle, or drop
+ * them when a ZIP is stopped or fails to save.
  */
 export interface ProjectExportRecordHold {
   /** `receipt` is passed with an export receipt's write, so a dropped archive can still say it was tried. */
   hold: (write: () => void, receipt?: ProjectExportReceipt) => void;
+  /** Captures one preset's structured settlement for aggregate settlement across the batch. */
+  capture?: (settlement: HeldPresetExportSettlement) => void;
   release: () => void;
   drop: () => void;
   /** Every export receipt held since the last release or drop, oldest first (one per preset that settled). */
   receipts: () => readonly ProjectExportReceipt[];
+  /** Every structured preset settlement captured since the last release or drop, oldest first. */
+  settlements?: () => readonly HeldPresetExportSettlement[];
 }
 export function createProjectExportRecordHold(): ProjectExportRecordHold {
   let pending: (() => void)[] = [];
   let receipts: ProjectExportReceipt[] = [];
+  let captured: HeldPresetExportSettlement[] = [];
   return {
     hold: (write, receipt) => {
       pending.push(write);
       if (receipt) receipts.push(receipt);
     },
+    capture: settlement => {
+      captured.push(settlement);
+    },
     release: () => {
       const writes = pending;
       pending = [];
       receipts = [];
+      captured = [];
       for (const write of writes) write();
     },
-    drop: () => { pending = []; receipts = []; },
+    drop: () => { pending = []; receipts = []; captured = []; },
     receipts: () => receipts,
+    settlements: () => captured,
+  };
+}
+/**
+ * Emits ONE aggregate receipt, ONE delivery-heads update (only photos written by every preset) and ONE
+ * `export-finished` record (carrying every preset's written `exported` rows with their folder prefixes) for a
+ * multi-preset folder or saved ZIP export. Clears the hold so nothing is written twice.
+ */
+export function recordAggregatePresetExport(
+  recordHold: ProjectExportRecordHold,
+  options: {
+    readonly outcome: ProjectExportActivityOutcome;
+    readonly merged: ControlledProjectExportResult | null;
+    /** Photos written by every preset; empty when a preset was not run, stopped early, or the ZIP was not saved. */
+    readonly delivered: readonly string[];
+    readonly filesSaved: boolean;
+  },
+): void {
+  const captured = recordHold.settlements?.() ?? [];
+  const first = captured[0] ?? null;
+  recordHold.drop();
+  if (!first) return;
+  const receiptId = newProjectExportReceiptId();
+  const at = Date.now();
+  const total = first.receipt.total;
+  const deliveredSet = new Set(options.delivered);
+  const failedCount = options.merged ? options.merged.summary.failed.length : first.receipt.failed;
+  const requestedCount = options.filesSaved ? Math.min(Math.max(0, total - failedCount), deliveredSet.size) : 0;
+  const unrequestedCount = Math.max(0, total - requestedCount - failedCount);
+  recordProjectExportReceipt({
+    id: receiptId,
+    projectId: first.receipt.projectId,
+    projectCreatedAt: first.receipt.projectCreatedAt,
+    at,
+    delivery: first.receipt.delivery,
+    total,
+    requested: requestedCount,
+    failed: failedCount,
+    unrequested: unrequestedCount,
+    outcome: options.outcome,
+  });
+  if (options.filesSaved && options.delivered.length > 0) {
+    recordProjectDeliveryHeads({
+      projectId: first.receipt.projectId,
+      projectCreatedAt: first.receipt.projectCreatedAt,
+      receiptId,
+      at,
+      heads: first.deliveryHeads,
+      delivered: options.delivered,
+    });
+  }
+  if (options.filesSaved) {
+    const mergedForRecord: SettledExportResult | null = options.merged
+      ? {
+        ...options.merged,
+        delivery: {
+          kind: first.receipt.delivery === 'zip' ? 'zip' : 'folder',
+          written: [...options.delivered],
+          skipped: options.merged.delivery?.skipped ?? [],
+        },
+      }
+      : null;
+    void writeMultiPresetExportRecord({
+      port: first.port,
+      project: first.project,
+      receiptId,
+      destination: first.receipt.delivery,
+      outcome: options.outcome,
+      projectPhotoIds: first.projectPhotoIds,
+      askedIds: first.askedIds,
+      mergedResult: mergedForRecord,
+      deliveredIds: deliveredSet,
+      parts: captured.map(entry => ({ tee: entry.tee, result: entry.result })),
+      contentKeys: first.contentKeys,
+    });
+  }
+}
+
+/**
+ * Builds the status band's `exportRun` input from the workflow's view and the selection's merged result.
+ * Includes `view.scope` while running a multi-preset batch ("Preset 2 of 3: Thumb · …") and marks `problem: true`
+ * whenever `selectionResult` (from `mergePresetOutcomes`) carries failures/skips/unattempted photos even if the final
+ * preset itself completed cleanly.
+ */
+export function projectBandExportRun(
+  exportView: ProjectBatchExportView | null,
+  selectionResult: ProjectDocumentBatchResult | null,
+  exportResultInBand: boolean,
+  canRetryRemaining: boolean,
+): {
+  readonly pending: boolean;
+  readonly stopping: boolean;
+  readonly label: string;
+  readonly problem: boolean;
+  readonly canRetryRemaining?: boolean;
+} | null {
+  const exportOutcomes = selectionResult?.operation.kind === 'export' ? selectionResult.outcomes : null;
+  const problemOutcomes = exportOutcomes?.filter(outcome =>
+    outcome.status === 'unconfirmed' || outcome.status === 'skipped' || outcome.status === 'not-attempted'
+    || outcome.status === 'missing' || outcome.status === 'absent') ?? [];
+  const selectionProblem = problemOutcomes.length > 0;
+  if (!exportView && exportResultInBand) {
+    return {
+      pending: false,
+      stopping: false,
+      label: '',
+      problem: selectionProblem,
+      ...(canRetryRemaining ? { canRetryRemaining: true } : {}),
+    };
+  }
+  if (!exportView) return null;
+  const pending = exportView.phase === 'running' || exportView.phase === 'stopping';
+  if (pending) {
+    const line = exportView.phase === 'stopping'
+      ? COPY.stoppingLine(exportView.processed, exportView.total)
+      : COPY.runningLine(exportView.processed, exportView.total, exportView.pace, exportView.current?.title);
+    return {
+      pending: true,
+      stopping: exportView.phase === 'stopping',
+      label: exportView.presetBatch ? `${exportView.scope} · ${line}` : line,
+      problem: false,
+      ...(canRetryRemaining ? { canRetryRemaining: true } : {}),
+    };
+  }
+  const viewProblem = !(exportView.phase === 'completed' && exportView.failed === 0 && exportView.unrequested === 0);
+  const problem = viewProblem || selectionProblem;
+  let label: string;
+  if (exportView.phase === 'unconfirmed') {
+    label = projectBatchExportUnconfirmedDetail(exportView.delivery);
+  } else if (!viewProblem && selectionProblem && exportOutcomes) {
+    const succeeded = exportOutcomes.filter(o => o.status === 'written' || o.status === 'download-requested').length;
+    const unrequested = exportOutcomes.filter(o => o.status === 'not-attempted').length;
+    const failed = exportOutcomes.length - succeeded - unrequested;
+    const firstReason = problemOutcomes.find(o => o.reason)?.reason;
+    const base = COPY.result(succeeded, failed, unrequested);
+    label = firstReason ? `${base} ${firstReason}` : base;
+  } else {
+    label = exportView.firstFailure
+      ? `${COPY.result(exportView.requested, exportView.failed, exportView.unrequested)} ${exportView.firstFailure}`
+      : COPY.result(exportView.requested, exportView.failed, exportView.unrequested);
+  }
+  return {
+    pending: false,
+    stopping: false,
+    label,
+    problem,
+    ...(canRetryRemaining ? { canRetryRemaining: true } : {}),
   };
 }
 /**
@@ -191,11 +369,12 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     });
     // One local receipt per attempt, written at settlement and before any departure return.
     const recordReceipt = (outcome: ProjectExportActivityOutcome, counts: { requested: number; failed: number; unrequested: number }) => {
-      if (receiptRecorded) return;
+      if (receiptRecorded) return null;
       receiptRecorded = true;
       const receipt: ProjectExportReceipt = { id: receiptId, projectId: targetId, projectCreatedAt: createdAt, at: Date.now(),
         delivery: deps.delivery?.kind ?? 'downloads', total: documents.length, outcome, ...counts };
       record(() => { recordProjectExportReceipt(receipt); }, receipt);
+      return receipt;
     };
     let reportProgress = onProgress;
     // The last name handed to Downloads, for the saved line's Show in Finder; a folder delivery never sets it.
@@ -208,8 +387,9 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     if (deps.delivery?.kind === 'zip' && !recordHold) lastDownloadName = `${batchExportBaseName(targetName)}.zip`;
     const attempt: ExportOwner = {
       pending: true, presentation: true, stopped: false, unsubscribe: () => {}, current: () => false,
-      view: { projectId: targetId, projectName: targetName, scope, total: captured.length,
-        processed: 0, requested: 0, failed: 0, current: null, delivery: deps.delivery?.kind, phase: 'running', unrequested: captured.length, pace: null },
+      view: { projectId: targetId, projectName: targetName, scope, ...(recordHold ? { presetBatch: true as const } : {}),
+        total: captured.length, processed: 0, requested: 0, failed: 0, current: null, delivery: deps.delivery?.kind, phase: 'running',
+        unrequested: captured.length, pace: null },
       paceSamples: [{ at: Date.now(), processed: 0 }],
       wakeLock: createRunWakeLock(),
     };
@@ -309,13 +489,20 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
           reportProgress?.(progress.processed);
         },
       });
-      recordReceipt(result.termination, { requested: result.summary.succeeded, failed: result.summary.failed.length, unrequested: result.unrequested });
-      const delivered = deliveredPhotoIds(documents, result);
-      if (delivered.length > 0) {
-        const heads = { projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered };
-        record(() => { recordProjectDeliveryHeads(heads); });
+      const receipt = recordReceipt(result.termination, { requested: result.summary.succeeded, failed: result.summary.failed.length, unrequested: result.unrequested });
+      if (recordHold && receipt) {
+        recordHold.capture?.({
+          receipt, deliveryHeads, port: recordDb, project: projectKey, projectPhotoIds,
+          askedIds: documents.map(ref => ref.id), tee, contentKeys: contentAtStart, result,
+        });
+      } else {
+        const delivered = deliveredPhotoIds(documents, result);
+        if (delivered.length > 0) {
+          const heads = { projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered };
+          record(() => { recordProjectDeliveryHeads(heads); });
+        }
+        writeRecord(result.termination, result);
       }
-      writeRecord(result.termination, result);
       noticeAway({ outcome: result.termination, exported: result.summary.succeeded, toCheck: result.summary.failed.length });
       if (!attempt.current()) return null;
       const failure = result.summary.failed[0];
@@ -332,8 +519,15 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     } catch {
       // No outcome came back: the receipt says unconfirmed and keeps only the counts the export reported.
       const { requested, failed } = settledCounts;
-      recordReceipt('unconfirmed', { requested, failed, unrequested: Math.max(0, documents.length - requested - failed) });
-      writeRecord('unconfirmed', null);
+      const receipt = recordReceipt('unconfirmed', { requested, failed, unrequested: Math.max(0, documents.length - requested - failed) });
+      if (recordHold && receipt) {
+        recordHold.capture?.({
+          receipt, deliveryHeads, port: recordDb, project: projectKey, projectPhotoIds,
+          askedIds: documents.map(ref => ref.id), tee, contentKeys: contentAtStart, result: null,
+        });
+      } else {
+        writeRecord('unconfirmed', null);
+      }
       noticeAway({ outcome: 'unconfirmed', exported: requested, toCheck: failed });
       if (attempt.current()) {
         attempt.view = { ...attempt.view, phase: 'unconfirmed', current: null, pace: null,

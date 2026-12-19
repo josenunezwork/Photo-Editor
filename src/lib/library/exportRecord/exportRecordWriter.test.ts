@@ -7,7 +7,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { SettledExportResult } from './exportAccount';
 import {
   EXPORT_FILE_NAME_DIGEST_PREFIX, NO_EXPORT_CONTENT_KEYS, exportContentKeysFromRecord, storedExportFileName, subscribeExportRecord,
-  writeExportRecord, type ExportRecordPort,
+  writeExportRecord, writeMultiPresetExportRecord, type ExportRecordPort,
 } from './exportRecordWriter';
 import type { ExportTee, TeeFile } from './exportTee';
 
@@ -105,6 +105,57 @@ describe('writeExportRecord', () => {
     clearInterval(timer);
     expect(rows).toHaveLength(301);
     expect(ticks).toBeGreaterThan(0);
+  });
+
+  it('writeMultiPresetExportRecord writes one export-finished row with all presets’ prefixed files and nulls contentKey on partial photos', async () => {
+    const { rows, port } = memoryPort();
+    const partFile = (photoId: string, fileName: string): TeeFile => ({
+      photoId, fileName, fileDigest: H('b'), fileByteLength: 5,
+    });
+    const keys = Promise.resolve(new Map<string, string | null>([['a', H('1')], ['b', H('2')], ['c', H('3')]]));
+    await writeMultiPresetExportRecord({
+      port: async () => port,
+      project: PROJECT,
+      receiptId: 'receipt-multi',
+      destination: 'folder',
+      outcome: 'completed',
+      projectPhotoIds: ['a', 'b', 'c'],
+      askedIds: ['a', 'b', 'c'],
+      mergedResult: result({
+        summary: { total: 3, succeeded: 2, failed: [{ id: 'b', title: 'b', reason: 'bad' }] },
+        delivery: { kind: 'folder', written: ['a', 'c'], skipped: [] },
+      }),
+      deliveredIds: new Set(['a', 'c']),
+      parts: [
+        {
+          tee: teeOf([partFile('a', 'Large/a (2).jpg'), partFile('c', 'Large/c.jpg')]),
+          result: result({
+            summary: { total: 3, succeeded: 2, failed: [{ id: 'b', title: 'b', reason: 'bad' }] },
+            delivery: { kind: 'folder', written: ['a', 'c'], skipped: [] },
+          }),
+        },
+        {
+          tee: teeOf([partFile('a', 'Thumb/a.webp'), partFile('b', 'Thumb/b.webp'), partFile('c', 'Thumb/c.webp')]),
+          result: result({ delivery: { kind: 'folder', written: ['a', 'b', 'c'], skipped: [] } }),
+        },
+      ],
+      contentKeys: keys,
+    });
+    const exported = rows.filter(row => row.type === 'exported');
+    const finished = rows.filter(row => row.type === 'export-finished');
+    expect(finished).toHaveLength(1);
+    expect(exported.map(row => [row.refId, row.fileName, row.contentKey])).toEqual([
+      ['a', 'Large/a (2).jpg', H('1')],
+      ['c', 'Large/c.jpg', H('3')],
+      ['a', 'Thumb/a.webp', H('1')],
+      ['b', 'Thumb/b.webp', null],
+      ['c', 'Thumb/c.webp', H('3')],
+    ]);
+    expect(finished[0]).toMatchObject({
+      receiptId: 'receipt-multi', destination: 'folder', outcome: 'completed',
+      inProject: 3, asked: 3, written: 2, failed: 1, notReached: 0, leftOut: 0, unhashed: 0,
+    });
+    expect(rows.every(valid)).toBe(true);
   });
 });
 

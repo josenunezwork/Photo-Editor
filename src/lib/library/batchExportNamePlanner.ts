@@ -346,6 +346,7 @@ function planFolderedBatchExportNames(
   settings: BatchExportSettings,
   namingContext: readonly NamedExportSubject[] | undefined,
   tokenValues: BatchExportNameTokenValues | undefined,
+  options?: BatchExportNamePlanOptions,
 ): BatchExportPlanEntry[] {
   const { folderTemplate: _folder, ...flat } = settings;
   const folderOf = (subject: NamedExportSubject) => folderSegment(folderParts, subject, projectName, tokenValues) || 'document';
@@ -361,7 +362,7 @@ function planFolderedBatchExportNames(
   const byId = new Map<string, string>();
   for (const { folder, subjects: members, context } of groups.values()) {
     const names = planConfiguredBatchExportNames(
-      members, projectName, flat, undefined, namingContext ? context : undefined, tokenValues,
+      members, projectName, flat, undefined, namingContext ? context : undefined, tokenValues, options,
     );
     for (const entry of names) byId.set(entry.id, `${folder}/${entry.fileName}`);
   }
@@ -459,6 +460,11 @@ function sameOutputSize(left: BatchExportSettings, right: BatchExportSettings): 
     && (left.longEdgePreset === 'square') === (right.longEdgePreset === 'square');
 }
 
+export interface BatchExportNamePlanOptions {
+  /** Keep each photo's catalogue sequence number and pad width (used for Export Changed). */
+  readonly preserveCatalogueSequence?: boolean;
+}
+
 export function planConfiguredBatchExportNames(
   subjects: readonly NamedExportSubject[],
   projectName: string,
@@ -466,6 +472,7 @@ export function planConfiguredBatchExportNames(
   previous?: BatchExportNamingPlan,
   namingContext?: readonly NamedExportSubject[],
   tokenValues?: BatchExportNameTokenValues,
+  options?: BatchExportNamePlanOptions,
 ): BatchExportPlanEntry[] {
   const suffix = sanitizeBatchExportStem(settings.customSuffix ?? '');
   const parts = templateParts(settings);
@@ -486,10 +493,13 @@ export function planConfiguredBatchExportNames(
     if (remaining.length === subjects.length) return remaining;
   }
   const folderParts = folderTemplateParts(settings);
-  if (folderParts) return planFolderedBatchExportNames(folderParts, subjects, projectName, settings, namingContext, tokenValues);
+  if (folderParts) return planFolderedBatchExportNames(folderParts, subjects, projectName, settings, namingContext, tokenValues, options);
   const { namingPattern } = settings;
   // A template without {seq} names each photo the same whatever is selected, like the title patterns.
-  const catalogueStable = namingPattern === 'sku' || namingPattern === 'title' || namingPattern === 'prefix-title'
+  // With preserveCatalogueSequence (Export Changed), sequence patterns and {seq} templates also project through
+  // the full catalogue so re-exported photos keep their catalogue sequence numbers and pad width.
+  const catalogueStable = options?.preserveCatalogueSequence === true
+    || namingPattern === 'sku' || namingPattern === 'title' || namingPattern === 'prefix-title'
     || (parts !== null && !nameTemplateUsesToken(parts, 'seq'));
   const catalogue = namingContext && catalogueStable ? catalogueNamingSubjects(subjects, namingContext) : null;
   // A catalogue photo without a value would collide on an empty part, so then only the exported photos are planned.
