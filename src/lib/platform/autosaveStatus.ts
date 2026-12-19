@@ -261,7 +261,7 @@ export interface AutosaveProtectionMeta {
 }
 
 /** Action label offered on the one-time error toast when crash recovery cannot continue. */
-export const AUTOSAVE_SAVE_PROJECT_ACTION_LABEL = 'Save Project';
+export const AUTOSAVE_SAVE_PROJECT_ACTION_LABEL = 'Save Project File';
 
 /**
  * Status-bar copy for an unprotected session, or `null` while everything is

@@ -1,12 +1,23 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const openProjectsForStorageMock = vi.hoisted(() => vi.fn());
+const canvasActionsMock = vi.hoisted(() => ({ value: null as { saveProject: ReturnType<typeof vi.fn> } | null }));
 
 vi.mock('@/ui/primitives', () => ({
   Tooltip: ({ children, content }: { children: ReactNode; content: ReactNode }) => (
     <span data-tooltip={String(content)}>{children}</span>
   ),
+}));
+vi.mock('@/lib/shell/projectHub', () => ({
+  openProjectsForStorage: openProjectsForStorageMock,
+}));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
+  useOptionalCanvasActions: () => canvasActionsMock.value,
 }));
 
 import {
@@ -20,11 +31,14 @@ import { AutosaveProtectionIndicator } from './AutosaveProtectionIndicator';
 
 beforeEach(() => {
   resetAutosaveProtection();
+  openProjectsForStorageMock.mockReset();
+  canvasActionsMock.value = { saveProject: vi.fn().mockResolvedValue(true) };
 });
 
 afterEach(() => {
   cleanup();
   resetAutosaveProtection();
+  canvasActionsMock.value = null;
 });
 
 describe('AutosaveProtectionIndicator', () => {
@@ -35,6 +49,7 @@ describe('AutosaveProtectionIndicator', () => {
 
     expect(container.childElementCount).toBe(0);
     expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it.each([
@@ -57,19 +72,46 @@ describe('AutosaveProtectionIndicator', () => {
   ] satisfies ReadonlyArray<{
     code: AutosaveProtectionCode;
     status: TiledRecoverySaveStatus;
-  }>)('renders the $code consequence and recovery guidance', ({ code, status }) => {
+  }>)('renders the $code consequence and recovery guidance as an interactive pill with polite status announcement', ({ code, status }) => {
     reportAutosaveOutcome('tab-1', status);
     const meta = autosaveProtectionMeta({ code, tabCount: 1 });
     if (!meta) throw new Error('Expected unprotected autosave metadata.');
 
     render(<AutosaveProtectionIndicator />);
 
-    const indicator = screen.getByRole('status', { name: meta.ariaLabel });
-    expect(indicator.getAttribute('aria-live')).toBe('polite');
-    expect(indicator.getAttribute('data-autosave-protection')).toBe(code);
-    expect(indicator.textContent).toContain(meta.label);
-    expect(indicator.parentElement?.getAttribute('data-tooltip')).toBe(meta.tooltip);
+    const liveStatus = screen.getByRole('status', { name: meta.ariaLabel });
+    expect(liveStatus.getAttribute('aria-live')).toBe('polite');
+
+    const button = screen.getByRole('button', { name: meta.ariaLabel });
+    expect(button.getAttribute('data-autosave-protection')).toBe(code);
+    expect(button.textContent).toContain(meta.label);
+    expect(button.parentElement?.getAttribute('data-tooltip')).toBe(meta.tooltip);
   });
+
+  it('opens Projects for storage management when clicked in quota state', () => {
+    reportAutosaveOutcome('tab-1', 'quota');
+    const meta = autosaveProtectionMeta({ code: 'quota', tabCount: 1 })!;
+
+    render(<AutosaveProtectionIndicator />);
+    fireEvent.click(screen.getByRole('button', { name: meta.ariaLabel }));
+
+    expect(openProjectsForStorageMock).toHaveBeenCalledTimes(1);
+    expect(canvasActionsMock.value?.saveProject).not.toHaveBeenCalled();
+  });
+
+  it.each(['unavailable', 'limit', 'failed'] as const)(
+    'saves a project file directly when clicked in %s state',
+    (status) => {
+      reportAutosaveOutcome('tab-1', status);
+      const meta = autosaveProtectionMeta({ code: status, tabCount: 1 })!;
+
+      render(<AutosaveProtectionIndicator />);
+      fireEvent.click(screen.getByRole('button', { name: meta.ariaLabel }));
+
+      expect(canvasActionsMock.value?.saveProject).toHaveBeenCalledTimes(1);
+      expect(openProjectsForStorageMock).not.toHaveBeenCalled();
+    },
+  );
 
   it('pluralizes affected tabs and disappears when protection returns', () => {
     reportAutosaveOutcome('tab-1', 'quota');
@@ -77,6 +119,7 @@ describe('AutosaveProtectionIndicator', () => {
     render(<AutosaveProtectionIndicator />);
 
     expect(screen.getByRole('status', { name: 'Crash recovery is out of storage in 2 tabs — free space or save the project to keep your work' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Crash recovery is out of storage in 2 tabs — free space or save the project to keep your work' })).not.toBeNull();
 
     act(() => {
       reportAutosaveOutcome('tab-1', 'saved');
@@ -84,5 +127,18 @@ describe('AutosaveProtectionIndicator', () => {
     });
 
     expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('routes the CanvasView autosave rescue toast action straight to projectSaveFeedback.save() instead of IndexedDB Library save', () => {
+    const canvasView = readFileSync(resolve(process.cwd(), 'src/ui/canvas/CanvasView.tsx'), 'utf8');
+    const start = canvasView.indexOf('autosaveSaveProjectActionRef.current = (tabId?: string) => {');
+    const end = canvasView.indexOf('const deferredRecoveryCleanupRef = useRef', start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const body = canvasView.slice(start, end);
+    expect(body).toContain('await projectSaveFeedback.save();');
+    expect(body).toContain('void projectSaveFeedback.save();');
+    expect(body).not.toContain('saveCurrentDocumentRef');
   });
 });
