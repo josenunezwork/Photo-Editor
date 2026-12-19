@@ -37,9 +37,9 @@ function setConnection(state: EngineConnection) {
 
 const hostMounts = vi.hoisted(() => ({ count: 0 }));
 vi.mock('./GeneralImageTaskHost', () => ({
-  GeneralImageTaskHost: ({ initialGoal, express, autoStartLocalUpscale, revealAddress, confirmFromAsk, reviewBeforeSend, onClose, onComplete, continueGoal, onContinueDeclined }: GeneralImageTaskHostProps) => {
+  GeneralImageTaskHost: ({ initialGoal, express, autoStartLocalUpscale, revealAddress, confirmFromAsk, reviewBeforeSend, onClose, onComplete, onOpenEngineDoor, continueGoal, onContinueDeclined }: GeneralImageTaskHostProps) => {
     useEffect(() => { hostMounts.count++; }, []);
-    return <div data-testid="task-host" data-continue-goal={continueGoal ? JSON.stringify(continueGoal) : ''} data-express={String(!!express)} data-local-upscale={String(!!autoStartLocalUpscale)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)} data-review-before-send={String(!!reviewBeforeSend)}><section tabIndex={-1} data-general-image-send-card={confirmFromAsk ? 'true' : undefined}><textarea defaultValue={initialGoal} /></section><button type="button" onClick={onClose}>close</button><button type="button" onClick={() => onContinueDeclined?.('Declined goal')}>decline-continue</button><button type="button" onClick={() => onComplete?.({ outcome: 'discarded' })}>discard</button><button type="button" onClick={() => {
+    return <div data-testid="task-host" data-continue-goal={continueGoal ? JSON.stringify(continueGoal) : ''} data-express={String(!!express)} data-local-upscale={String(!!autoStartLocalUpscale)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)} data-review-before-send={String(!!reviewBeforeSend)} data-has-open-engine-door={String(Boolean(onOpenEngineDoor))}><section tabIndex={-1} data-general-image-send-card={confirmFromAsk ? 'true' : undefined}><textarea defaultValue={initialGoal} /></section><button type="button" onClick={onClose}>close</button><button type="button" onClick={() => onOpenEngineDoor?.()}>open-engine-door</button><button type="button" onClick={() => onContinueDeclined?.('Declined goal')}>decline-continue</button><button type="button" onClick={() => onComplete?.({ outcome: 'discarded' })}>discard</button><button type="button" onClick={() => {
       const history = useEditorStore.getState().history;
       const before = { undo: [...history.undoStack], redo: [...history.redoStack] };
       useEditorStore.getState().addLayer({ name: 'Engine result' });
@@ -408,5 +408,14 @@ describe('kept request continuation', () => {
     const host = screen.getByTestId('task-host');
     expect(host.dataset.continueGoal).toBe('');
     expect(host.querySelector('textarea')!.value).toBe('Declined goal');
+  });
+
+  it('forwards onOpenEngineDoor to the task host so failure cards can open the Engine Door', async () => {
+    const onOpenEngineDoor = vi.fn();
+    render(<GeneralImageTaskEntry {...base} openRequest={{ id: 1, goal: 'Fix glare' }} onOpenEngineDoor={onOpenEngineDoor} />);
+    const host = await screen.findByTestId('task-host');
+    expect(host.dataset.hasOpenEngineDoor).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'open-engine-door' }));
+    expect(onOpenEngineDoor).toHaveBeenCalledTimes(1);
   });
 });

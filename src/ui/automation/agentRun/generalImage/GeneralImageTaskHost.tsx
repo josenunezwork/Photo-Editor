@@ -85,6 +85,7 @@ export interface GeneralImageTaskHostProps {
   readonly onClose: () => void;
   readonly onComplete?: (completion: GeneralImageTaskCompletion) => void;
   readonly onTryOnDevice?: (goal: string) => void;
+  readonly onOpenEngineDoor?: () => void;
   /** Ask's on-device version of a request, for display while the engine works on it. */
   readonly renderQuickVersion?: (text: string, longEdge: number, signal: AbortSignal) => Promise<string | null>;
 }
@@ -99,7 +100,7 @@ const localOnlyWorker: GeneralImageWorkerPort = Object.freeze({
 });
 
 /** Bridges the optional UI to typed worker and canvas ports after a human gesture. */
-export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDeclined, express = false, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, actions, projectId, projects, onClose, onComplete, onTryOnDevice, renderQuickVersion }: GeneralImageTaskHostProps) {
+export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDeclined, express = false, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, actions, projectId, projects, onClose, onComplete, onTryOnDevice, onOpenEngineDoor, renderQuickVersion }: GeneralImageTaskHostProps) {
   useEffect(() => {
     // Loading the optional local encoder here keeps module startup out of the person's Send gesture.
     void import('@/lib/automation/generalImage/pixelPreparationClient').then(({ canPreparePixelsInWorker, preparePixelsInWorker }) => {
@@ -149,7 +150,7 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
         parkedHandoff.current = next; setHandoff(next); setLearningPairingAddress(address);
       }).catch(() => { /* An unavailable optional adapter leaves the collection without a task handoff. */ });
     }} onClose={() => { if (!parkedHandoff.current) setCollection(null); }} /></Suspense></div> : null}
-    {!collection || handoff ? <GeneralImageTaskPanel key={panelScope} paidRoutes={GENERAL_IMAGE_SCREEN_PAID_ROUTES} continueGoal={handoff ? null : continueGoal} onContinueDeclined={handoff ? undefined : onContinueDeclined} express={express && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={panelProjectId} projects={projects} onClose={onClose} onComplete={onComplete} onTryOnDevice={handoff ? undefined : onTryOnDevice} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
+    {!collection || handoff ? <GeneralImageTaskPanel key={panelScope} paidRoutes={GENERAL_IMAGE_SCREEN_PAID_ROUTES} continueGoal={handoff ? null : continueGoal} onContinueDeclined={handoff ? undefined : onContinueDeclined} express={express && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={panelProjectId} projects={projects} onClose={onClose} onComplete={onComplete} onTryOnDevice={handoff ? undefined : onTryOnDevice} onOpenEngineDoor={onOpenEngineDoor} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
     onRepeatInProject={handoff ? undefined : (id, goal) => {
       requestProjectMethods(id, goal);
       const library = useLibraryStore.getState();

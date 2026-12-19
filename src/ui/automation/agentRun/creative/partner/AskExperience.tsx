@@ -114,7 +114,10 @@ const normalizeStarterWords = (text: string) => text.trim().toLowerCase().replac
 type AskPickedThen = { sessionId: string; words: string; then: string; label: string; revision: number };
 const picked = (label: string): AskInputMeta => ({ via: 'picked', label });
 
-export type AskExperienceProps = AskExperienceHostProps;
+export type AskExperienceProps = AskExperienceHostProps & Readonly<{
+  /** Incremented by the host (e.g. a task failure card's Fix in Engine…) to open Ask's engine door popover. */
+  engineDoorOpenRequest?: number;
+}>;
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   if (typeof ref === 'function') ref(value);
@@ -158,6 +161,7 @@ export function AskExperience(props: AskExperienceProps) {
   // Options (AskEngineDoorPopover); the menu closes, so it never expands a door inside it.
   const [engineDoorOpen, setEngineDoorOpen] = useState(false);
   const engineDoorPopover = useRef(false);
+  const lastEngineDoorRequest = useRef(props.engineDoorOpenRequest ?? 0);
   const optionsRef = useRef<HTMLDetailsElement | null>(null);
   const optionsSummaryRef = useRef<HTMLElement | null>(null);
   // Closes More Options after an option starts something outside it. Focus inside the closing content would be
@@ -1311,8 +1315,17 @@ export function AskExperience(props: AskExperienceProps) {
   // The engine entry stays mounted in one place (it owns the open task). It is shown while More Options is open, while
   // its task owns the body, or as the answer to a request the quick edits cannot serve when no engine is offered (its
   // one line says how to start one). With an engine offered or connected the answer is the engine reply instead.
-  const engineStatusFallback = !onOpenEngineDoor && !taskWorkspaceActive && !nativeSpotRequest && Boolean(slots?.engineStatus);
+  const engineDoorAvailable = !onOpenEngineDoor && !nativeSpotRequest && Boolean(slots?.engineStatus);
+  const engineStatusFallback = engineDoorAvailable && !taskWorkspaceActive;
   engineDoorPopover.current = engineStatusFallback;
+  useEffect(() => {
+    const next = props.engineDoorOpenRequest ?? 0;
+    if (next === lastEngineDoorRequest.current) return;
+    lastEngineDoorRequest.current = next;
+    if (next <= 0 || !engineDoorAvailable) return;
+    closeOptions();
+    setEngineDoorOpen(true);
+  }, [props.engineDoorOpenRequest, engineDoorAvailable, closeOptions]);
   // More Options shows the entry only when the menu has no Engine… row of its own; with one, an entry in the thread
   // while the menu is open was a second, stray way in.
   const menuOwnsEngine = Boolean(onOpenEngineDoor) || engineStatusFallback;
@@ -1630,9 +1643,8 @@ export function AskExperience(props: AskExperienceProps) {
       </div>
       </AskOptionsCloseContext.Provider>
     </details>
-    {engineStatusFallback ? <AskEngineDoorPopover open={engineDoorOpen} anchor={optionsSummaryRef} onClose={() => setEngineDoorOpen(false)}>{slots?.engineStatus}</AskEngineDoorPopover> : null}
   </>;
-  return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} onKeyDown={onAskKeyDown}
+  return <><AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} onKeyDown={onAskKeyDown}
     shareDocumentShortcuts={!taskWorkspaceActive && !liveDraftActive && !showProgressive && !setReviewOpen}
     header={<AskHeader view={view} selectedArea={selectedArea} onInput={input => { emit(input); }}
       onShowEditorPanels={onShowEditorPanels} onRequestPeek={onRequestPeek} onClose={onClose} sourceLabel={sourceLabel}
@@ -1820,5 +1832,5 @@ export function AskExperience(props: AskExperienceProps) {
         quiet={photoQuiet} engaged={draft.text.trim().length > 0} draftKey={draftKey} holding={holding} marking={pickingCorrectedSubject}
         splitCompare={!view.currentDraft?.graph.operations.some(op => op.kind === 'crop' || op.kind === 'frame-subject' || op.kind === 'straighten')}
         onAvailable={setBeforeAvailable} /></Suspense> : null}
-    </>} />;
+    </>} />{engineDoorAvailable ? <AskEngineDoorPopover open={engineDoorOpen} anchor={optionsSummaryRef} onClose={() => setEngineDoorOpen(false)}>{slots?.engineStatus}</AskEngineDoorPopover> : null}</>;
 }
