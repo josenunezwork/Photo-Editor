@@ -8467,6 +8467,19 @@ export function CanvasView() {
             return;
           }
 
+          // Fail fast before paying for a full-layer GPU→CPU readback when the selection misses this layer.
+          const liveSourceSize = layerSourceSize(liveLayer);
+          if (wholeLayerFilterCoverage(
+            method,
+            selectionScope,
+            liveLayer,
+            { width: liveSourceSize.w, height: liveSourceSize.h },
+            liveDocument.selection,
+          ) === 'none') {
+            noOpReason = 'The selection does not overlap the active layer.';
+            return;
+          }
+
           // Re-check immediately before the first expensive GPU→CPU readback.
           assertCanvasMutationActive(options);
           const sourcePixels = liveLayer.size.w * liveLayer.size.h > 262_144

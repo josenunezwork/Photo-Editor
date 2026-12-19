@@ -493,4 +493,100 @@ describe('PhotoActionPreviewHost', () => {
       expect(runs[1]?.coverage).toBe('none');
     });
   });
+
+  describe('preview errors and checkerboard backing', () => {
+    it('renders the shared checkerboard class behind the preview canvas', () => {
+      canvasActionsMock.current = { sampleActiveLayerPixels: () => makeSample(640, 426) };
+      render(
+        <PhotoActionPreviewHost
+          createWorkerHost={() => new Promise<WholeLayerFilterWorkerHost>(() => undefined)}
+          label="Surface Blur"
+          method="surfaceBlur"
+          values={{ radius: 4, rangeSigma: 30 }}
+        />,
+      );
+      const container = screen.getByLabelText('Surface Blur live preview').closest('[data-photo-action-preview-container="true"]');
+      expect(container?.className).toContain('checkerboard');
+    });
+
+    it('shows a visible status notice when the worker host fails to initialize', async () => {
+      canvasActionsMock.current = { sampleActiveLayerPixels: () => makeSample(640, 426) };
+      render(
+        <PhotoActionPreviewHost
+          createWorkerHost={() => Promise.reject(new Error('worker init failed'))}
+          label="Surface Blur"
+          method="surfaceBlur"
+          values={{ radius: 4, rangeSigma: 30 }}
+        />,
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const status = screen.getByRole('status');
+      expect(status.textContent).toBe('Live preview unavailable — applying the filter still works.');
+    });
+
+    it('shows a visible status notice when host.run fails and clears it on the next ok frame', async () => {
+      canvasActionsMock.current = { sampleActiveLayerPixels: () => makeSample(640, 426) };
+      let shouldFail = true;
+      let nextReq = 0;
+      const host = {
+        generation: 0,
+        busy: false,
+        nextIdentity: (d: string, l: string, r: number) => {
+          nextReq += 1;
+          return { requestId: nextReq, generation: 0, documentId: d, layerId: l, revision: r };
+        },
+        run: (input: WholeLayerFilterWorkerRunInput) => Promise.resolve(
+          shouldFail
+            ? { kind: 'failed' as const, reason: 'The selection does not overlap the active layer.' }
+            : {
+                kind: 'ok' as const,
+                width: input.width,
+                height: input.height,
+                data: new Uint8ClampedArray(input.width * input.height * 4),
+              },
+        ),
+        cancel() { /* unused */ },
+        dispose() { /* unused */ },
+      } as unknown as WholeLayerFilterWorkerHost;
+
+      const { rerender } = render(
+        <PhotoActionPreviewHost
+          createWorkerHost={() => Promise.resolve(host)}
+          label="Surface Blur"
+          method="surfaceBlur"
+          values={{ radius: 4, rangeSigma: 30 }}
+        />,
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(screen.getByRole('status').textContent).toBe('The selection does not overlap the active layer.');
+
+      shouldFail = false;
+      rerender(
+        <PhotoActionPreviewHost
+          createWorkerHost={() => Promise.resolve(host)}
+          label="Surface Blur"
+          method="surfaceBlur"
+          values={{ radius: 5, rangeSigma: 30 }}
+        />,
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.getByLabelText('Surface Blur live preview').getAttribute('data-photo-action-preview-ready')).toBe('true');
+    });
+  });
 });

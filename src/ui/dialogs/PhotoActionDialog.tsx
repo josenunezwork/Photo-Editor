@@ -21,7 +21,9 @@ import {
   type WholeLayerFilterParamTable,
 } from '@/lib/wholeLayerFilterParams';
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import { activeLayerOf, layerSourceSize } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { wholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
 import { ParamControlList, type ParamGroupGestureFactory } from '@/ui/panels/properties/ParamControl';
 import { itemSpecs, planCustomControls } from '@/ui/panels/properties/custom/customControlRegistry';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
@@ -311,6 +313,7 @@ export function PhotoActionDialog({
   readonly values: EditorCommandParameters;
 }) {
   const formId = useId();
+  const selectionNoticeId = useId();
   const paramsRef = useRef<HTMLDivElement>(null);
   const initialFocusRef = useFirstParamControlRef(paramsRef);
   const liveDocument = useEditorStore((state) => state.document);
@@ -331,6 +334,20 @@ export function PhotoActionDialog({
   // A locked seed is kept through Reset, as the lock says.
   const keepsSeed = (name: string) => name === 'seed' && isSeedLocked(node.id);
   const atDefaults = table.params.every((spec) => keepsSeed(spec.name) || values[spec.name] === table.defaults[spec.name]);
+  const activeLayer = activeLayerOf(liveDocument);
+  const selectionMissesLayer = Boolean(
+    table.clipsToSelection
+    && liveDocument?.selection
+    && activeLayer
+    && activeLayer.type === 'raster'
+    && wholeLayerFilterCoverage(
+      method,
+      'selection',
+      activeLayer,
+      { width: layerSourceSize(activeLayer).w, height: layerSourceSize(activeLayer).h },
+      liveDocument.selection,
+    ) === 'none',
+  );
   const historyLabel = photoActionHistoryLabel(method, label, values);
   const subtitle = liveDocument
     ? `${liveDocument.name.trim() || 'Untitled'} · ${dimensionText(liveDocument.width, liveDocument.height, '')} · Active layer`
@@ -343,8 +360,10 @@ export function PhotoActionDialog({
       value: 'History',
     },
     {
-      label: table.selectionClippable ? 'Respects active selection' : 'Runs on full layer',
-      tone: table.selectionClippable ? 'success' : 'muted',
+      label: selectionMissesLayer
+        ? 'Active selection does not overlap this layer'
+        : table.selectionClippable ? 'Respects active selection' : 'Runs on full layer',
+      tone: selectionMissesLayer ? 'warn' : table.selectionClippable ? 'success' : 'muted',
       value: table.selectionClippable ? 'Selection' : 'Whole layer',
     },
     {
@@ -364,8 +383,10 @@ export function PhotoActionDialog({
         Cancel
       </button>
       <button
+        aria-describedby={selectionMissesLayer ? selectionNoticeId : undefined}
         className={DIALOG_SUBMIT_BUTTON_CLASS}
         data-dialog-form-submit
+        disabled={selectionMissesLayer}
         form={formId}
         type="submit"
       >
@@ -391,10 +412,20 @@ export function PhotoActionDialog({
         id={formId}
         onSubmit={(event) => {
           event.preventDefault();
+          if (selectionMissesLayer) return;
           onSubmit();
         }}
       >
         {preview}
+        {selectionMissesLayer ? (
+          <p
+            className="rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-4 text-primary"
+            id={selectionNoticeId}
+            role="status"
+          >
+            The active selection does not overlap this layer. Clear or move the selection to apply.
+          </p>
+        ) : null}
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <span className={DIALOG_SECTION_LABEL_CLASS}>Settings</span>
@@ -447,7 +478,7 @@ export function PhotoActionDialog({
           Keeps native Enter-to-submit and DraftNumberInput's clamp-before-submit guard active
           while the visible primary button stays pinned in Dialog's footer band.
         */}
-        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
+        <button aria-hidden="true" className="sr-only" data-dialog-form-submit disabled={selectionMissesLayer} tabIndex={-1} type="submit" />
       </form>
     </Dialog>
   );
