@@ -278,6 +278,30 @@ describe('limitedUnzipSync', () => {
     expect(() => limitedUnzipSync(archive, 'Test archive')).toThrow(/damaged/i);
   });
 
+  it('reads a ZIP followed by trailing bytes, as fflate did', () => {
+    const archive = zipSync({ 'manifest.json': strToU8('{"ok":true}') });
+    const padded = new Uint8Array(archive.byteLength + 7);
+    padded.set(archive);
+
+    expect(limitedUnzipSync(padded, 'Test archive')['manifest.json']).toEqual(strToU8('{"ok":true}'));
+  });
+
+  it('reads a central directory listed out of file order', () => {
+    const archive = zipSync({ 'a.bin': new Uint8Array([1, 2, 3]), 'b.bin': strToU8('second entry') });
+    const [first, second] = centralRecords(archive);
+    const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+    const end = archive.byteLength - 22;
+    const swapped = archive.slice();
+    swapped.set(archive.subarray(second!, end), first!);
+    swapped.set(archive.subarray(first!, second!), first! + end - second!);
+    expect(view.getUint32(end, true)).toBe(0x06054b50);
+
+    const files = limitedUnzipSync(swapped, 'Test archive');
+    expect(Object.keys(files)).toEqual(['b.bin', 'a.bin']);
+    expect(files['a.bin']).toEqual(new Uint8Array([1, 2, 3]));
+    expect(files['b.bin']).toEqual(strToU8('second entry'));
+  });
+
   it('reads standard streaming ZIPs with bit-3 data descriptors cleanly', () => {
     const archive = buildDataDescriptorZip([
       { name: 'mimetype', bytes: strToU8('image/openraster'), deflate: false },

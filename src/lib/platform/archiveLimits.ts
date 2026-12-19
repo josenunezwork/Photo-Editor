@@ -71,16 +71,19 @@ export function getZipUint64(view: DataView, at: number): number {
 
 export function findZipEndRecord(tail: Uint8Array, damaged: () => Error): ZipEndRecord {
   const tailView = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
+  // Prefer the record whose comment runs exactly to the end of the file; when none does (trailing bytes after the
+  // archive, or a writer that misstates its comment length), fall back to the last signature, as fflate always did.
   let endAt = -1;
+  let lastSignatureAt = -1;
   for (let at = tail.byteLength - ZIP_END_RECORD_BYTES; at >= 0; at -= 1) {
-    if (
-      tailView.getUint32(at, true) === ZIP_END_SIGNATURE
-      && at + ZIP_END_RECORD_BYTES + tailView.getUint16(at + 20, true) === tail.byteLength
-    ) {
+    if (tailView.getUint32(at, true) !== ZIP_END_SIGNATURE) continue;
+    if (lastSignatureAt < 0) lastSignatureAt = at;
+    if (at + ZIP_END_RECORD_BYTES + tailView.getUint16(at + 20, true) === tail.byteLength) {
       endAt = at;
       break;
     }
   }
+  if (endAt < 0) endAt = lastSignatureAt;
   if (endAt < 0) throw damaged();
 
   const count = tailView.getUint16(endAt + 10, true);
