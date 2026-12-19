@@ -23,10 +23,27 @@ export interface ExportTee {
   settle(): Promise<{ readonly files: readonly TeeFile[]; readonly unhashed: number; readonly handedOff: readonly string[] }>;
 }
 
+export type ExportWrittenNameResolver = (file: File, plannedName: string) => string | undefined;
+
+const writtenNameResolvers = new WeakMap<object, ExportWrittenNameResolver>();
+
+/**
+ * Associates a written-path lookup with an export's `deps` so `teeProjectExport` records the actual path written
+ * (including preset folder prefixes and `keep-both` collision renames) without altering `ProjectExportDeps`.
+ */
+export function setExportWrittenNameResolver(deps: ProjectExportDeps, resolver: ExportWrittenNameResolver): void {
+  writtenNameResolvers.set(deps, resolver);
+}
+
 /** The default hash reads the file once more, after hand-off. */
-export function teeProjectExport(deps: ProjectExportDeps, hash: (file: File) => Promise<Sha256Hex> = file => sha256Blob(file)): ExportTee {
+export function teeProjectExport(
+  deps: ProjectExportDeps,
+  hash: (file: File) => Promise<Sha256Hex> = file => sha256Blob(file),
+  resolveWrittenName?: ExportWrittenNameResolver,
+): ExportTee {
   // Weak, so a file the export drops is not held here; only the started hash holds it, until that hash settles.
   const photoOf = new WeakMap<File, string>();
+  const actualNameOf = resolveWrittenName ?? writtenNameResolvers.get(deps);
   // One slot per hand-off, so `files` keeps hand-off order whatever order the hashes finish in.
   const slots: (TeeFile | null)[] = [];
   const started: Promise<void>[] = [];
@@ -37,12 +54,13 @@ export function teeProjectExport(deps: ProjectExportDeps, hash: (file: File) => 
     const photoId = photoOf.get(file);
     if (photoId === undefined) { unhashed += 1; return; }
     handedOffIds.push(photoId);
+    const writtenName = actualNameOf?.(file, fileName) ?? fileName;
     const fileByteLength = file.size;
     let digest: Promise<Sha256Hex>;
     try { digest = hash(file); } catch (error) { digest = Promise.reject(error); }
     const slot = slots.push(null) - 1;
     started.push(digest.then(
-      fileDigest => { slots[slot] = { photoId, fileName, fileDigest, fileByteLength }; },
+      fileDigest => { slots[slot] = { photoId, fileName: writtenName, fileDigest, fileByteLength }; },
       () => { unhashed += 1; },
     ));
   };

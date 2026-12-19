@@ -123,7 +123,11 @@ function planSingleQuickExportNames(
     if (!parsedAlt.ok || altTextTemplateNeedsLook(parsedAlt.parts, undefined)) return null;
   }
   const planOptions = preserveCatalogueSequence ? { preserveCatalogueSequence: true } as const : undefined;
-  return planConfiguredBatchExportNames(exportable, projectName, settings, undefined, namingUniverse, tokenValues, planOptions);
+  return planOptions
+    ? planConfiguredBatchExportNames(exportable, projectName, settings, undefined, namingUniverse, tokenValues, planOptions)
+    : tokenValues
+      ? planConfiguredBatchExportNames(exportable, projectName, settings, undefined, namingUniverse, tokenValues)
+      : planConfiguredBatchExportNames(exportable, projectName, settings, undefined, namingUniverse);
 }
 
 /**

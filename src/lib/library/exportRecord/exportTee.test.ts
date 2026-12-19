@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { runControlledProjectExport, type ProjectExportDeps, type ProjectExportWriter } from '@/lib/library/batchExport';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { teeProjectExport } from './exportTee';
+import { setExportWrittenNameResolver, teeProjectExport } from './exportTee';
 
 const refs = (count: number): LibraryDocumentRef[] => Array.from({ length: count }, (_, index) => ({
   id: `photo-${index}`, title: `Photo ${index}`, addedAt: 1, width: 10, height: 10, thumbnail: null, layerCount: 1,
@@ -109,5 +109,36 @@ describe('teeProjectExport', () => {
       delivery: { kind: 'folder', open: async () => ({ write: async () => true }) } }).deps.delivery!.open();
     expect(bare.finish).toBeUndefined();
     expect(bare.dispose).toBeUndefined();
+  });
+
+  it('records the actual written path from setExportWrittenNameResolver (preset prefix and keep-both rename)', async () => {
+    const documents = refs(2);
+    const made = madeDeps('folder');
+    const actualByFile = new WeakMap<File, string>();
+    const wrappedDeps: ProjectExportDeps = {
+      resolveFile: made.deps.resolveFile,
+      delivery: {
+        kind: 'folder',
+        open: async () => {
+          const inner = await made.deps.delivery!.open();
+          return {
+            ...inner,
+            write: async (file, plannedName, current) => {
+              const ok = await inner.write(file, plannedName, current);
+              if (ok) actualByFile.set(file, plannedName === 'Photo 0.png' ? 'Large/Photo 0 (2).png' : `Large/${plannedName}`);
+              return ok;
+            },
+          };
+        },
+      },
+    };
+    setExportWrittenNameResolver(wrappedDeps, file => actualByFile.get(file));
+    const tee = teeProjectExport(wrappedDeps);
+    await runControlledProjectExport(documents, tee.deps, control);
+    const settled = await tee.settle();
+    expect(settled.files.map(file => [file.photoId, file.fileName])).toEqual([
+      ['photo-0', 'Large/Photo 0 (2).png'],
+      ['photo-1', 'Large/Photo 1.png'],
+    ]);
   });
 });

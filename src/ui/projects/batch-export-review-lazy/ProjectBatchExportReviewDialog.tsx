@@ -802,9 +802,11 @@ export function ProjectBatchExportReviewDialog({
         presetName: preset.name,
         folderName: folders[index]!,
         settings: canChooseSource ? applied : { ...applied, sourceChoice: 'edited' },
-        names: planConfiguredBatchExportNames(
-          activeDocuments, projectName, applied, previous, effectiveNamingUniverse, values, namePlanOptions,
-        ),
+        names: namePlanOptions
+          ? planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, effectiveNamingUniverse, values, namePlanOptions)
+          : values
+            ? planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, effectiveNamingUniverse, values)
+            : planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, effectiveNamingUniverse),
       });
     }
     return runs.length >= MIN_PRESET_BATCH ? { runs, problem: null } : null;
@@ -836,11 +838,14 @@ export function ProjectBatchExportReviewDialog({
     });
   }, [activeDocuments, altTextLook, altTextParse, namingSettings, projectName, usesSavedAppearance]);
   const previewNames = useMemo(
-    // Look and size values go to the planner only for a template (name or subfolder), so the fixed patterns call it
-    // exactly as before.
-    () => planConfiguredBatchExportNames(
-      activeDocuments, projectName, namingSettings, resume, effectiveNamingUniverse, nameTokenValues, namePlanOptions,
-    ),
+    // Look, size and sequence options go to the planner only when needed, so the fixed patterns call it as before.
+    () => namePlanOptions
+      ? planConfiguredBatchExportNames(
+        activeDocuments, projectName, namingSettings, resume, effectiveNamingUniverse, nameTokenValues, namePlanOptions,
+      )
+      : nameTokenValues
+        ? planConfiguredBatchExportNames(activeDocuments, projectName, namingSettings, resume, effectiveNamingUniverse, nameTokenValues)
+        : planConfiguredBatchExportNames(activeDocuments, projectName, namingSettings, resume, effectiveNamingUniverse),
     [activeDocuments, effectiveNamingUniverse, namePlanOptions, nameTokenValues, namingSettings, projectName, resume],
   );
   const [alsoWriteOpen, setAlsoWriteOpen] = useState(false);
