@@ -32,15 +32,20 @@ export interface ProjectMethodStorageHold {
   readonly neededBytes: number | null;
 }
 
+/**
+ * Honours a waiting pause or cancel: true when the run stopped here. `beforeStop` runs first, while the job is still
+ * running under this lease, so the run's last writes land before another tab can claim it.
+ */
 export async function honorProjectMethodControl(database: AutomationJobsDatabase, jobId: string, fence: AutomationJobFence,
-  current?: AutomationJobRecord | null): Promise<boolean> {
+  current?: AutomationJobRecord | null, beforeStop?: () => Promise<void>): Promise<boolean> {
   const job = current ?? (await database.load(jobId)).job;
   if (!job || job.status !== 'running' || job.lease.ownerId !== fence.ownerId || job.lease.fencingEpoch !== fence.fencingEpoch) {
     throw new Error(COPY.leaseUnavailable);
   }
+  if (job.control.kind !== 'pause' && job.control.kind !== 'cancel') return false;
+  await beforeStop?.();
   const result = job.control.kind === 'pause' ? await database.transition(jobId, fence, { status: 'paused' })
-    : job.control.kind === 'cancel' ? await database.finalizeProjectBatchCancellation(jobId, fence, COPY.cancelled) : null;
-  if (!result) return false;
+    : await database.finalizeProjectBatchCancellation(jobId, fence, COPY.cancelled);
   if (result.status !== 'updated') throw new Error(COPY.checkpointRefused);
   return true;
 }
@@ -69,7 +74,8 @@ export function createProjectMethodRunCommitter(input: {
   let consecutivePhotoFailures = 0;
   const photoFailures = new Map<number, unknown>();
 
-  const honorControl = () => honorProjectMethodControl(database, job.id, fence);
+  // The run's queued shadow notes are written before the stop, while no other tab can resume the job.
+  const honorControl = () => honorProjectMethodControl(database, job.id, fence, undefined, contextNotes?.settle);
   const accept = async (result: AutomationJobMutationResult) => {
     if (result.status === 'updated') return true;
     if (result.status === 'invalid-transition' && await honorControl()) { stopped = true; return false; }

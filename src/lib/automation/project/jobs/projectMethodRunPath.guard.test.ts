@@ -61,3 +61,16 @@ it('no test that stands in for the worker or the pool prepare keeps its own copy
     expect(/\bprepareProjectMethodItem(?:WithContext)?\(/u.test(source) && /\bcreateMethodCandidateRecord\(/u.test(source)).toBe(true);
   }
 });
+
+/**
+ * A method run's photos are stored by one committer whichever driver made them, so no run file may claim a photo or
+ * store into a claimed one (`beginItem`, `skipItem`, `stageMethodCandidate`, `releaseItem`): a second copy of the
+ * write rules is how the two paths drifted apart. The coordinator's other job kinds keep those writes.
+ */
+it('no method run file writes a photo outside the run committer', () => {
+  const runFiles = ['projectMethodExecutor.ts', 'projectMethodApplyParallel.ts', 'projectMethodRunCommit.ts', 'projectMethodRunDriver.ts',
+    'projectMethodPhotoPrepare.ts', 'projectMethodBatchPool.ts', 'projectMethodBatch.worker.ts'];
+  const writers = runFiles.filter(name => /\.(?:beginItem|skipItem|stageMethodCandidate|releaseItem)\(/u.test(code(name)));
+  expect(writers).toEqual([]);
+  expect(code('projectMethodRunCommit.ts')).toMatch(/\.stageNextMethodItem\(/u);
+});
