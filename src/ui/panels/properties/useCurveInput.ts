@@ -42,6 +42,7 @@ export function buildCurveInputSignature(
       sourceRevision: getSourceRevision?.(layer.id) ?? 0,
       size: layer.size,
       sourceSize: layer.sourceSize ?? null,
+      content: { text: layer.text ?? null, vector: layer.vector ?? null, smartObject: layer.smartObject ?? null },
       effects: serializeEnabledEffects(layer.effects.slice(0, index), document.lutAssets),
     });
   }
@@ -89,6 +90,7 @@ export function buildCurveInputSignature(
       sourceSize: entry.sourceSize ?? null,
       rotation: entry.rotation,
       quad: entry.quad ?? null,
+      content: { text: entry.text ?? null, vector: entry.vector ?? null, smartObject: entry.smartObject ?? null },
       hasMask: entry.hasMask,
       maskEnabled: entry.maskEnabled,
       maskLinked: entry.maskLinked,
@@ -119,18 +121,21 @@ export function useCurveInput(nodeId?: string) {
   const document = useEditorStore(state => state.document);
   const bridge = useEditorStore(state => state.resourceBridge);
   const layer = document?.layers.find(entry => entry.effects.some(node => node.id === nodeId));
-  const [input, setInput] = useState<{ owner: string; sample: ScopeSourceData; histogram: ReturnType<typeof histogramFromPixels> } | null>(null);
+  // Bumped when the GPU pixels moved after the signature was read (see `apply`).
+  const [recheck, setRecheck] = useState(0);
+  const [input, setInput] = useState<{ owner: string; signature: string; sample: ScopeSourceData; histogram: ReturnType<typeof histogramFromPixels> } | null>(null);
   const owner = document && layer && nodeId ? `${document.id}:${layer.id}:${nodeId}` : null;
   const layerId = layer?.id;
   const isTransient = document !== null && isTransientRenderRevision(document.revision);
   const committedRef = useRef<{ owner: string; signature: string } | null>(null);
   const rawSignature = useMemo(() => {
-    if (!owner || !document || !layerId || !nodeId || isTransient) return null;
+    // `recheck` counts forced re-reads of the live per-layer pixel revisions.
+    if (recheck < 0 || !owner || !document || !layerId || !nodeId || isTransient) return null;
     const readSourceRevision = bridge?.getLayerSourceRevision
       ? (id: string) => bridge.getLayerSourceRevision!(id)
       : undefined;
     return buildCurveInputSignature(document, layerId, nodeId, readSourceRevision);
-  }, [owner, isTransient, document, layerId, nodeId, bridge]);
+  }, [owner, isTransient, document, layerId, nodeId, bridge, recheck]);
   const signature = isTransient
     ? (committedRef.current?.owner === owner ? committedRef.current.signature : null)
     : rawSignature;
@@ -150,7 +155,16 @@ export function useCurveInput(nodeId?: string) {
       if (cancelled) return;
       const apply = (sample: ScopeSourceData | null | undefined) => {
         if (cancelled) return;
-        setInput(sample ? { owner, sample, histogram: histogramFromPixels(sample.data, 256) } : null);
+        setInput(sample ? { owner, signature, sample, histogram: histogramFromPixels(sample.data, 256) } : null);
+        // Pixels can move on the GPU without a later document render (late
+        // pixel restore, async commit). Re-read the live signature once the
+        // sample lands and capture again if it no longer matches.
+        const live = useEditorStore.getState().document;
+        if (!live || isTransientRenderRevision(live.revision)) return;
+        const readRevision = bridge.getLayerSourceRevision
+          ? (id: string) => bridge.getLayerSourceRevision!(id)
+          : undefined;
+        if (buildCurveInputSignature(live, layerId, nodeId, readRevision) !== signature) setRecheck(count => count + 1);
       };
       if (bridge.captureCurveInputAsync) {
         void bridge.captureCurveInputAsync(layerId, nodeId, controller?.signal).then(apply, () => {
@@ -169,7 +183,8 @@ export function useCurveInput(nodeId?: string) {
 
   return {
     layer,
-    sample: input?.owner === owner ? input.sample : null,
-    histogram: input?.owner === owner ? input.histogram : null,
+    // Only ever show a sample taken for the pixels that enter this node now.
+    sample: input?.owner === owner && input.signature === signature ? input.sample : null,
+    histogram: input?.owner === owner && input.signature === signature ? input.histogram : null,
   };
 }

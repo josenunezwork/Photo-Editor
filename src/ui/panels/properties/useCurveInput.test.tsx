@@ -246,4 +246,64 @@ describe('useCurveInput upstream stability', () => {
     });
     await waitFor(() => expect(captureCurveInput).toHaveBeenCalledTimes(3));
   });
+  it('never shows a sample taken for older pixels: hides it at once on an upstream change and across documents', async () => {
+    const captureCurveInput = vi.fn(() => SAMPLE_A);
+    const { adjustmentLayerId, exposureId, curveId } = setupCurvesAdjustmentFixture({ captureCurveInput });
+    let latest = null as ReturnType<typeof useCurveInput> | null;
+    function Probe() {
+      latest = useCurveInput(curveId);
+      return null;
+    }
+    render(<Probe />);
+    await waitFor(() => expect(latest!.sample).toBe(SAMPLE_A));
+
+    // The new sample is still a frame away: the old one must already be hidden.
+    captureCurveInput.mockImplementation(() => SAMPLE_B);
+    act(() => {
+      useEditorStore.getState().setEffectParam(adjustmentLayerId, exposureId, 'exposure', 0.9);
+    });
+    expect(latest!.sample).toBeNull();
+    expect(latest!.histogram).toBeNull();
+    await waitFor(() => expect(latest!.sample).toBe(SAMPLE_B));
+
+    // A different document: nothing from the previous one remains.
+    act(() => {
+      useEditorStore.getState().newDocument(300, 200, 'transparent');
+    });
+    expect(latest!.sample).toBeNull();
+  });
+
+  it('captures again when a layer below gains a mask or the pixels move during the capture', async () => {
+    let sourceRev = 1;
+    const captureCurveInput = vi.fn(() => {
+      // Pixels move on the GPU while this capture runs, with no document change.
+      if (captureCurveInput.mock.calls.length === 2) sourceRev = 3;
+      return SAMPLE_A;
+    });
+    const { photoLayerId } = setupCurvesAdjustmentFixture({
+      captureCurveInput,
+      getLayerSourceRevision: (layerId: string) => (layerId === photoLayerId ? sourceRev : 0),
+    });
+    const curveId = useEditorStore.getState().document!.layers.find(l => l.type === 'adjustment')!.effects[1]!.id;
+    function Probe() {
+      useCurveInput(curveId);
+      return null;
+    }
+    render(<Probe />);
+    await waitFor(() => expect(captureCurveInput).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      const store = useEditorStore.getState();
+      const doc = store.document!;
+      store.setDocument({
+        ...doc,
+        layers: doc.layers.map(layer => layer.id === photoLayerId ? { ...layer, hasMask: true } : layer),
+        revision: doc.revision + 1,
+      });
+    });
+    // The revision moves inside the second capture: a third one follows, then it settles.
+    await waitFor(() => expect(captureCurveInput).toHaveBeenCalledTimes(3));
+    await flushFrames(3);
+    expect(captureCurveInput).toHaveBeenCalledTimes(3);
+  });
 });
