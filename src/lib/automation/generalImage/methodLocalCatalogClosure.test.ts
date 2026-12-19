@@ -94,6 +94,7 @@ const CATALOGUE_MODULE = /^scripts\/catalogue\/(methodWorker|methodBrandMarkFile
 // Reached from methodRun.ts but not deciding pixels, mattes or holds (ADR 0201). Each names why.
 const CATALOGUE_OFF_ROUTE: Readonly<Record<string, string>> = {
   'src/lib/platform/archiveLimits.ts': 'bounds the read-back of an already verified output when a completed run is delivered',
+  'scripts/catalogue/batchJournal.ts': 'output directory writer lock (batchLock) and held-out path guard (refuseHeldOutPath); no output pixel, matte or hold depends on it',
   'scripts/catalogue/catalogueFolderInput.ts': 'which folder entries are inputs',
   'scripts/catalogue/report.ts': 'exception report grouping and text after holds are decided',
   'scripts/catalogue/proofSheet.ts': 'contact sheet for people, not a product output',
