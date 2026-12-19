@@ -1449,38 +1449,35 @@ export const PRODUCT_COVER_EDIT_COPY = Object.freeze({
 });
 
 /**
- * The overlay strokes that are the layer's own lettering, on the `roi` grid: the stroke core and stroke mask (edges and
- * soft shadow) within a stroke's width (and 2 px) of `lettering` (the grounded lettering, `roi` grid), so a product mark
- * of the ink's colour elsewhere in the box (`extractOverlayStrokes` takes the box's most common far-from-surface colour)
- * is not the request's lettering. Ink-coloured pixels (within the spread of that core's own colours) between the
- * lettering's ends on the same row are lettering too: the strokes can miss letters where they cross product edges (live
- * 2026-12-19: two letters of a word over a door's edge), and those are the answer's to remove. So are pixels there with
- * the ink's colour cast (each pixel less its grey) when the ink is coloured: a translucent caption over a dark opening
- * keeps its cast but not its level (live 2026-12-19: three letters over an open door, missed by the strokes and left by
- * the local fill).
+ * The overlay strokes that are the layer's own lettering, on the `roi` grid: the stroke core (`extractOverlayStrokes`
+ * takes the box's most common far-from-surface colour, so a product mark of the ink's colour is in it too) joined to
+ * `lettering` (the grounded lettering, `roi` grid), with the ink-coloured pixels that continue it, and the stroke mask
+ * (soft edges and shadow) around that core. A mark of the ink's colour that does not touch the lettering is not the
+ * request's lettering.
  */
 export function letteringStrokes(
   strokes: Extract<ReturnType<typeof extractOverlayStrokes>, { status: 'found' }>, photo: Raster, roi: PixelRect, lettering: Uint8Array,
 ): Readonly<{ core: Uint8Array; mask: Uint8Array }> {
   const { width } = photo;
-  const reach = dilateSquare(lettering, roi.width, roi.height, 2 + Math.ceil(2 * strokes.strokeDepthPx));
-  const core = new Uint8Array(roi.width * roi.height), mask = new Uint8Array(roi.width * roi.height);
+  const touch = dilateSquare(lettering, roi.width, roi.height, 1);
+  const found = new Uint8Array(roi.width * roi.height);
   const ink = [0, 0, 0];
   let inkPixels = 0;
   for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
     const at = y * roi.width + x, i = (y + roi.y) * width + x + roi.x;
-    if (!reach[at]) continue;
-    core[at] = strokes.core[i]!;
-    mask[at] = strokes.mask[i]!;
-    if (!core[at]) continue;
+    if (!strokes.core[i]) continue;
+    found[at] = 1;
+    if (!touch[at]) continue;
     inkPixels++;
     for (let c = 0; c < 3; c++) ink[c]! += photo.data[i * 4 + c]!;
   }
+  const core = new Uint8Array(roi.width * roi.height), mask = new Uint8Array(roi.width * roi.height);
   if (!inkPixels) return { core, mask };
   for (let c = 0; c < 3; c++) ink[c]! /= inkPixels;
+  const frame = (at: number) => (Math.floor(at / roi.width) + roi.y) * width + at % roi.width + roi.x;
   const inkGap = (i: number) => Math.hypot(photo.data[i * 4]! - ink[0]!, photo.data[i * 4 + 1]! - ink[1]!, photo.data[i * 4 + 2]! - ink[2]!);
   const spread: number[] = [];
-  core.forEach((value, at) => { if (value) spread.push(inkGap((Math.floor(at / roi.width) + roi.y) * width + at % roi.width + roi.x)); });
+  found.forEach((value, at) => { if (value && touch[at]) spread.push(inkGap(frame(at))); });
   spread.sort((a, b) => a - b);
   const tolerance = Math.max(LETTERING_INK_MIN_TOLERANCE, spread[Math.floor(0.9 * (spread.length - 1))]!);
   const inkGrey = (ink[0]! + ink[1]! + ink[2]!) / 3;
@@ -1490,18 +1487,41 @@ export function letteringStrokes(
     return Math.hypot(...[0, 1, 2].map(c => photo.data[i * 4 + c]! - grey - inkCast[c]!));
   };
   const casts: number[] = [];
-  core.forEach((value, at) => { if (value) casts.push(castGap((Math.floor(at / roi.width) + roi.y) * width + at % roi.width + roi.x)); });
+  found.forEach((value, at) => { if (value && touch[at]) casts.push(castGap(frame(at))); });
   casts.sort((a, b) => a - b);
   const castTolerance = Math.hypot(...inkCast) >= LETTERING_INK_MIN_CAST
     ? Math.max(LETTERING_INK_MIN_TOLERANCE, casts[Math.floor(0.9 * (casts.length - 1))]!) : -1;
+  // What may join the lettering: the strokes found in the box, and ink-coloured pixels (by colour, or by cast when the
+  // ink is coloured) between the lettering's ends on their row. The strokes can miss letters where they cross product
+  // edges (live 2026-12-19: two letters of a word over a door's edge) or where a translucent caption darkens over a dark
+  // opening (three letters over an open door), and those are the answer's to remove.
+  const joinable = Uint8Array.from(found);
   for (let y = 0; y < roi.height; y++) {
     let first = -1, last = -1;
     for (let x = 0; x < roi.width; x++) if (lettering[y * roi.width + x]) { if (first < 0) first = x; last = x; }
     for (let x = first; first >= 0 && x <= last; x++) {
       const at = y * roi.width + x, i = (y + roi.y) * width + x + roi.x;
-      if (!core[at] && (inkGap(i) <= tolerance || castGap(i) <= castTolerance)) core[at] = mask[at] = 255;
+      if (inkGap(i) <= tolerance || castGap(i) <= castTolerance) joinable[at] = 1;
     }
   }
+  // Only what is joined to the grounded lettering's own strokes (8-connected, through joinable pixels) is lettering: a
+  // letter's missed part continues a stroke, while a product mark of the ink's colour between or beside the letters is set
+  // apart from them by the surface (review 3 and 4, H1: a ring beside the caption, a red mark between letters, a black
+  // door number in a black caption's rows).
+  const queue: number[] = [];
+  found.forEach((value, at) => { if (value && touch[at]) { core[at] = 255; queue.push(at); } });
+  for (let head = 0; head < queue.length; head++) {
+    const at = queue[head]!, x = at % roi.width, y = (at - x) / roi.width;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, ny = y + dy, next = ny * roi.width + nx;
+      if (nx < 0 || ny < 0 || nx >= roi.width || ny >= roi.height || core[next] || !joinable[next]) continue;
+      core[next] = 255;
+      queue.push(next);
+    }
+  }
+  // The strokes' soft edges and shadow (their mask) where they border that lettering.
+  const rim = dilateSquare(core, roi.width, roi.height, 2 + Math.ceil(strokes.strokeDepthPx));
+  for (let at = 0; at < mask.length; at++) if (core[at] || rim[at] && !found[at] && strokes.mask[frame(at)]) mask[at] = 255;
   return { core, mask };
 }
 
@@ -4385,7 +4405,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     let near: Uint8Array;
     if (strokes.status === 'found') {
       const own = letteringStrokes(strokes, workingSource, roi, evidence.core);
-      near = dilateSquare(own.core, roi.width, roi.height, 2 + Math.ceil(strokes.strokeDepthPx));
+      near = dilateSquare(own.mask, roi.width, roi.height, 2);
       // The letters' drop shadow as the photo shows it (`letteringDropShadow`, never the answer's): the photo's edges
       // there are the shadow's (a product edge reads stronger with a shadow darkening one side of it), and a clean answer
       // takes them back to the product's own (live 2026-12-19: a base edge read 52 levels under the shadow and 21 in a

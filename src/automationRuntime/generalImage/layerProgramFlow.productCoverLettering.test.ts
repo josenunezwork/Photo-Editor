@@ -55,6 +55,36 @@ describe('the lettering a product-cover edit reads is the layer\'s own', () => {
     expect(left.kept).toBeLessThanOrEqual(PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK * left.ink);
   });
 
+  it('a product mark in the lettering\'s colour between the letters, on their rows, is not lettering (review 4, H1)', () => {
+    const scene = makeScene(COLOURS.red!, 12, 212, false);
+    const roi = roiOf(scene.extent, 8);
+    // Short red dashes on the product between the letters, at least three pixels clear of every letter.
+    const clean = scene.clean.slice(), marked = scene.marked.slice(), mark = new Uint8Array(W * H);
+    for (let y = 160; y < 172; y++) for (let x = 140; x < 260; x++) {
+      const i = y * W + x;
+      if ((x + y) % 7 > 2) continue;
+      let near = false;
+      for (let dy = -3; dy <= 3 && !near; dy++) for (let dx = -3; dx <= 3; dx++) if (scene.ink[(y + dy) * W + x + dx]) { near = true; break; }
+      if (near) continue;
+      clean.set([...COLOURS.red!, 255], i * 4);
+      marked.set([...COLOURS.red!, 255], i * 4);
+      mark[i] = 255;
+    }
+    const placed = mark.reduce((n, value) => n + (value ? 1 : 0), 0);
+    expect(placed).toBeGreaterThan(200);
+    const photo = raster(marked), strokes = extractOverlayStrokes(photo, roi);
+    if (strokes.status !== 'found') throw new Error('no strokes');
+    const lettering = onRoi(scene.ink, roi), own = letteringStrokes(strokes, photo, roi, lettering), onGrid = onRoi(mark, roi);
+    // The mark is neither the lettering's core nor its soft edge, so an answer is never written over it.
+    expect(onGrid.every((value, at) => !value || !own.core[at] && !own.mask[at])).toBe(true);
+    // The letters themselves still are.
+    const letters = lettering.reduce((n, value) => n + (value ? 1 : 0), 0);
+    expect(lettering.reduce((n, value, at) => n + (value && own.core[at] ? 1 : 0), 0)).toBeGreaterThan(0.95 * letters);
+    // A clean local removal that keeps the mark leaves no lettering, so no paid call is weighed for it.
+    const left = measureLetteringLeft(photo, raster(clean), roi, lettering, strokes)!;
+    expect(left.kept).toBeLessThanOrEqual(PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK * left.ink);
+  });
+
   it('letters the strokes missed where the caption crosses a dark part keep the ink\'s colour cast and are lettering', () => {
     const scene = makeScene(COLOURS.red!, 12, 212, false);
     const roi = roiOf(scene.extent, 8);
