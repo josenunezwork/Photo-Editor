@@ -44,7 +44,7 @@ export function AskLooksStrip({ looks, thumbnails = null, onPick, onPreview, onC
   };
   const plainUrl = thumbnails?.plainUrl ?? null;
   return <div ref={stripRef} role="group" aria-label={ASK_JOB_LIST_COPY.looksLabel} data-ask-looks-strip="true" onKeyDown={onKeyDown}
-    className="flex gap-2 overflow-x-auto overscroll-x-contain px-1 pb-1 [scrollbar-width:thin]">
+    className="flex gap-2 overflow-x-auto overscroll-x-contain px-2 pb-1 [scrollbar-width:thin]">
     {looks.map((look, index) => {
       const url = (look.thumb ? thumbnails?.looks[look.thumb] : null) ?? plainUrl;
       return <button type="button" key={look.id} data-ask-look-tile={look.id} tabIndex={index === 0 ? 0 : -1}

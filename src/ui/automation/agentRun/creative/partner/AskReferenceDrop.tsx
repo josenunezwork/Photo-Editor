@@ -149,7 +149,7 @@ export function AskReferenceDrop({ documentId, children, className = 'relative m
       <p className="pointer-events-none rounded bg-panel-raised px-2 py-1 text-[13px] leading-5 text-primary">{COPY.panelDrop}</p>
     </div> : null}
     {refusal !== null ? <p data-ask-reference-drop-refusal="true" role="status"
-      className="pointer-events-none absolute inset-x-3 top-3 z-30 truncate rounded border border-border bg-panel-raised px-2 py-1 text-[12px] leading-4 text-secondary">{refusal}</p> : null}
+      className="pointer-events-none absolute inset-x-3 top-3 z-30 break-words rounded border border-border bg-panel-raised px-2 py-1 text-[12px] leading-4 text-secondary">{refusal}</p> : null}
     {photoHost !== null ? createPortal(<div className="contents" data-automation-workspace-host="true"><AskPhotoDropSplit onShowAsk={showAsk} onTakeOver={takeOver} /></div>, photoHost) : null}
   </div>;
 }
