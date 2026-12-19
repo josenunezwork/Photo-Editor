@@ -1,0 +1,154 @@
+/**
+ * Pure row-windowing math for `AskSetReviewSurface`'s `[data-ask-set-grid]`.
+ *
+ * Mounts only whole grid rows intersecting the scroll container's viewport plus overscan so
+ * 100–500 photo Ask sets keep preparation ticks, Skip/Keep clicks, and scrolling fast while
+ * preserving exact CSS grid columns via top/bottom padding. Zero-height jsdom containers stay unwindowed.
+ */
+
+/** Grids with this many tiles or fewer mount directly without windowing. */
+export const ASK_SET_GRID_WINDOW_THRESHOLD = 48;
+/** Whole grid rows mounted above and below the viewport. */
+export const ASK_SET_GRID_OVERSCAN_ROWS = 2;
+/** Matches `gap-3` (12 px) on the grid container. */
+export const ASK_SET_GRID_GAP = 12;
+/** Matches `minmax(240px, 1fr)` on the non-inline grid container. */
+export const ASK_SET_GRID_MIN_TILE_WIDTH = 240;
+/** Default estimated tile height before a card measures via ResizeObserver. */
+export const ASK_SET_GRID_ESTIMATED_HEIGHT = 260;
+/** Extra estimated height for tiles showing an engine question form or whole-photo prompt before measurement. */
+export const ASK_SET_GRID_QUESTION_EXTRA_HEIGHT = 84;
+
+export interface AskSetGridViewport {
+  readonly width: number;
+  readonly top: number;
+  readonly height: number;
+  readonly columns: number;
+}
+
+export interface AskSetGridLayout {
+  readonly columns: number;
+  readonly rows: number;
+  readonly gap: number;
+  /** `offsets[r]` is row `r`'s top from grid top; `offsets[rows]` is full height plus one gap. */
+  readonly offsets: Float64Array;
+}
+
+export interface AskSetGridRange {
+  readonly startRow: number;
+  readonly endRow: number;
+  readonly firstVisibleRow: number;
+  readonly startIndex: number;
+  readonly endIndex: number;
+  readonly paddingTop: number;
+  readonly paddingBottom: number;
+}
+
+/** True only when the set is large enough to benefit and the grid scroll pane has real layout. */
+export function shouldWindowAskSetGrid(
+  tileCount: number,
+  viewport: Pick<AskSetGridViewport, 'width' | 'height'> | null,
+): boolean {
+  return tileCount > ASK_SET_GRID_WINDOW_THRESHOLD && viewport !== null && viewport.width > 0 && viewport.height > 0;
+}
+
+/**
+ * Column count matching `AskSetReviewSurface`'s grid class:
+ * - `inline`: `grid-cols-1`
+ * - non-inline: `grid-cols-[repeat(auto-fill,minmax(240px,1fr))]` with `gap-3` (12 px)
+ */
+export function askSetGridColumns(containerWidth: number, inline: boolean): number {
+  if (inline || containerWidth <= 0) return 1;
+  return Math.max(1, Math.floor((containerWidth + ASK_SET_GRID_GAP) / (ASK_SET_GRID_MIN_TILE_WIDTH + ASK_SET_GRID_GAP)));
+}
+
+/**
+ * Builds cumulative row offsets from measured per-tile heights, falling back to `defaultRowHeight`
+ * (plus `ASK_SET_GRID_QUESTION_EXTRA_HEIGHT` when a tile in that row has an active engine question).
+ */
+export function buildAskSetGridLayout(
+  tileIds: readonly string[],
+  columns: number,
+  defaultRowHeight = ASK_SET_GRID_ESTIMATED_HEIGHT,
+  gap = ASK_SET_GRID_GAP,
+  measuredHeights?: ReadonlyMap<string, number>,
+  tallTileIds?: ReadonlySet<string>,
+): AskSetGridLayout {
+  const safeColumns = Math.max(1, columns);
+  const rows = Math.ceil(tileIds.length / safeColumns);
+  const offsets = new Float64Array(rows + 1);
+  for (let row = 0; row < rows; row += 1) {
+    let height = 0;
+    let hasTallUnmeasured = false;
+    const end = Math.min(tileIds.length, (row + 1) * safeColumns);
+    for (let i = row * safeColumns; i < end; i += 1) {
+      const id = tileIds[i]!;
+      const measured = measuredHeights?.get(id);
+      if (measured !== undefined && Number.isFinite(measured) && measured > height) height = measured;
+      else if (measured === undefined && tallTileIds?.has(id)) hasTallUnmeasured = true;
+    }
+    const rowHeight = height > 0
+      ? Math.max(height, hasTallUnmeasured ? defaultRowHeight + ASK_SET_GRID_QUESTION_EXTRA_HEIGHT : height)
+      : defaultRowHeight + (hasTallUnmeasured ? ASK_SET_GRID_QUESTION_EXTRA_HEIGHT : 0);
+    offsets[row + 1] = offsets[row]! + rowHeight + gap;
+  }
+  return { columns: safeColumns, rows, gap, offsets };
+}
+
+/** First row whose offset is strictly greater than `y`. */
+function rowAfter(offsets: Float64Array, rows: number, y: number): number {
+  let low = 0;
+  let high = rows + 1;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (offsets[mid]! > y) high = mid;
+    else low = mid + 1;
+  }
+  return low;
+}
+
+/** Computes the mounted row/index slice and padding offsets for `[viewportTop, viewportTop + viewportHeight)`. */
+export function computeAskSetGridRange(
+  layout: AskSetGridLayout,
+  tileCount: number,
+  viewportTop: number,
+  viewportHeight: number,
+  overscan = ASK_SET_GRID_OVERSCAN_ROWS,
+): AskSetGridRange {
+  if (layout.rows === 0 || tileCount === 0) {
+    return { startRow: 0, endRow: 0, firstVisibleRow: 0, startIndex: 0, endIndex: 0, paddingTop: 0, paddingBottom: 0 };
+  }
+  const firstVisibleRow = Math.min(layout.rows - 1, Math.max(0, rowAfter(layout.offsets, layout.rows, viewportTop) - 1));
+  const lastVisibleRow = Math.max(firstVisibleRow + 1, Math.min(layout.rows, rowAfter(layout.offsets, layout.rows, viewportTop + viewportHeight - 1)));
+  const startRow = Math.max(0, firstVisibleRow - overscan);
+  const endRow = Math.min(layout.rows, lastVisibleRow + overscan);
+  const startIndex = startRow * layout.columns;
+  const endIndex = Math.min(tileCount, endRow * layout.columns);
+  const paddingTop = layout.offsets[startRow]!;
+  const paddingBottom = Math.max(0, layout.offsets[layout.rows]! - layout.offsets[endRow]!);
+  return { startRow, endRow, firstVisibleRow, startIndex, endIndex, paddingTop, paddingBottom };
+}
+
+/**
+ * Computes the `scrollTop` on `[data-ask-set-grid]` needed to bring tile `index` into view.
+ * Returns `null` when `block === 'nearest'` and the row is already fully visible.
+ */
+export function askSetRowScrollTarget(
+  layout: AskSetGridLayout,
+  index: number,
+  gridOffsetTop: number,
+  viewportHeight: number,
+  currentScrollTop: number,
+  block: 'nearest' | 'start' | 'center' = 'nearest',
+): number | null {
+  if (layout.rows === 0 || index < 0) return null;
+  const row = Math.min(layout.rows - 1, Math.floor(index / layout.columns));
+  const rowTop = gridOffsetTop + layout.offsets[row]!;
+  const rowBottom = gridOffsetTop + layout.offsets[row + 1]! - layout.gap;
+  const visibleTop = currentScrollTop;
+  const visibleBottom = currentScrollTop + viewportHeight;
+  if (block === 'nearest' && rowTop >= visibleTop && rowBottom <= visibleBottom) return null;
+  if (block === 'center') return Math.max(0, Math.round((rowTop + rowBottom - viewportHeight) / 2));
+  if (block === 'start' || rowTop < visibleTop) return Math.max(0, Math.round(rowTop));
+  return Math.max(0, Math.round(rowBottom - viewportHeight));
+}

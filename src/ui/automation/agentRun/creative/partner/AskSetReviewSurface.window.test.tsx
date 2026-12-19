@@ -1,0 +1,384 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as copyFormat from '@/lib/shell/copyFormat';
+import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
+import { ASK_SET_COMPARE_COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
+import {
+  ASK_SET_GRID_ESTIMATED_HEIGHT,
+  ASK_SET_GRID_GAP,
+  ASK_SET_GRID_QUESTION_EXTRA_HEIGHT,
+  ASK_SET_GRID_WINDOW_THRESHOLD,
+  askSetGridColumns,
+  askSetRowScrollTarget,
+  buildAskSetGridLayout,
+  computeAskSetGridRange,
+  shouldWindowAskSetGrid,
+} from './askSetGridWindow';
+import type { AskSetInspectionView, AskSetSessionView, AskSetTileView } from './useAskSetController';
+
+vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus', () => ({
+  GeneralImageConnectionStatus: () => <div data-testid="connection-setup" />,
+}));
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
+  generalImageConnection: { discover: vi.fn(async () => undefined) },
+}));
+vi.mock('./AskSetCompareView', () => ({
+  default: () => <div data-testid="mock-compare-view">Compare</div>,
+}));
+
+const originalScrollTo = HTMLElement.prototype.scrollTo;
+
+function makeTile(index: number, overrides: Partial<AskSetTileView> = {}): AskSetTileView {
+  const ordinal = index + 1;
+  return {
+    id: `t-${ordinal}`,
+    ordinal,
+    name: `Photo ${ordinal}.jpg`,
+    projectId: 'proj-1',
+    projectRefId: `ref-${ordinal}`,
+    tabId: null,
+    status: 'ready',
+    beforeUrl: `blob:before-${ordinal}`,
+    afterUrl: `blob:after-${ordinal}`,
+    checked: true,
+    skipped: false,
+    isReferenceSource: false,
+    hasFace: false,
+    isBlurry: false,
+    matteConfidence: 'high',
+    warmthScore: 0,
+    brightnessScore: 0,
+    note: '',
+    busyAction: null,
+    canUndo: false,
+    ...overrides,
+  };
+}
+
+function makeView(tiles: readonly AskSetTileView[], overrides: Partial<AskSetSessionView> = {}): AskSetSessionView {
+  return {
+    open: true,
+    intent: {
+      originalText: 'brighten slightly',
+      summaryLabel: 'Brighten slightly',
+      scope: 'auto',
+      subjectFilter: 'all',
+      backgroundFill: null,
+      toneMatch: 'full',
+      referenceLook: null,
+      directAdjustmentWords: null,
+      engineStepWords: null,
+    },
+    scope: 'project',
+    projectId: 'proj-1',
+    projectName: 'Catalogue',
+    hasProject: true,
+    hasSelection: false,
+    selectionCount: 0,
+    selectedLibraryCount: 0,
+    openPhotoCount: 0,
+    fidelity: 'editable',
+    preparing: false,
+    preparedCount: tiles.length,
+    keepingAll: false,
+    keepProgress: null,
+    engineRunning: false,
+    engineStarted: false,
+    firstPreviewMs: 42,
+    allPreviewsMs: 120,
+    tiles,
+    error: null,
+    inspection: null,
+    ...overrides,
+  } as unknown as AskSetSessionView;
+}
+
+function makeProps(
+  view: AskSetSessionView,
+  overrides: Partial<AskSetReviewSurfaceProps> = {},
+): AskSetReviewSurfaceProps {
+  return {
+    view,
+    inline: false,
+    onToggleChecked: vi.fn(),
+    onKeepTile: vi.fn(),
+    onKeepAll: vi.fn(),
+    onToggleSkipTile: vi.fn(),
+    onUndoTile: vi.fn(),
+    onInspectTile100: vi.fn(),
+    onCloseInspection: vi.fn(),
+    onChangeScope: vi.fn(),
+    onChangeFidelity: vi.fn(),
+    onStop: vi.fn(),
+    onClose: vi.fn(),
+    ...overrides,
+  };
+}
+
+function installGridGeometry(gridWidth = 1336, paneHeight = 720) {
+  const protoRect = HTMLElement.prototype.getBoundingClientRect;
+  const protoClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+  const protoClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get() {
+      const el = this as HTMLElement;
+      if (el.dataset?.askSetGrid === 'true') return gridWidth + 24;
+      if (el.parentElement?.dataset?.askSetGrid === 'true') return gridWidth;
+      return 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get() {
+      const el = this as HTMLElement;
+      if (el.dataset?.askSetGrid === 'true') return paneHeight;
+      return 0;
+    },
+  });
+  HTMLElement.prototype.getBoundingClientRect = function getRect() {
+    const el = this as HTMLElement;
+    if (el.dataset?.askSetGrid === 'true') {
+      return { top: 100, left: 0, bottom: 100 + paneHeight, right: gridWidth + 24, width: gridWidth + 24, height: paneHeight, x: 0, y: 100, toJSON: () => ({}) };
+    }
+    if (el.parentElement?.dataset?.askSetGrid === 'true') {
+      const pane = el.parentElement;
+      const top = 112 - pane.scrollTop;
+      return { top, left: 12, bottom: top + 30_000, right: 12 + gridWidth, width: gridWidth, height: 30_000, x: 12, y: top, toJSON: () => ({}) };
+    }
+    return protoRect.call(this);
+  };
+
+  return () => {
+    HTMLElement.prototype.getBoundingClientRect = protoRect;
+    if (protoClientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', protoClientWidth);
+    if (protoClientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', protoClientHeight);
+  };
+}
+
+beforeEach(() => {
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, writable: true, value: vi.fn() });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, writable: true, value: originalScrollTo });
+});
+
+describe('askSetGridWindow pure math', () => {
+  it('only windows sets above threshold with measured layout', () => {
+    expect(shouldWindowAskSetGrid(ASK_SET_GRID_WINDOW_THRESHOLD, { width: 1336, height: 720 })).toBe(false);
+    expect(shouldWindowAskSetGrid(500, null)).toBe(false);
+    expect(shouldWindowAskSetGrid(500, { width: 1336, height: 0 })).toBe(false);
+    expect(shouldWindowAskSetGrid(500, { width: 1336, height: 720 })).toBe(true);
+  });
+
+  it('computes columns, tall question rows, 500-tile overscan window, and scroll targets', () => {
+    expect(askSetGridColumns(1336, false)).toBe(5);
+    expect(askSetGridColumns(1336, true)).toBe(1);
+
+    const ids = Array.from({ length: 500 }, (_, i) => `t-${i + 1}`);
+    const tall = new Set(['t-2']);
+    const measured = new Map<string, number>([['t-6', 320]]);
+    const layout = buildAskSetGridLayout(ids, 5, ASK_SET_GRID_ESTIMATED_HEIGHT, ASK_SET_GRID_GAP, measured, tall);
+    expect(layout.rows).toBe(100);
+    // Row 0 contains tall unmeasured tile t-2 -> default + extra + gap.
+    expect(layout.offsets[1]).toBe(ASK_SET_GRID_ESTIMATED_HEIGHT + ASK_SET_GRID_QUESTION_EXTRA_HEIGHT + ASK_SET_GRID_GAP);
+    // Row 1 contains measured tile t-6 (320px).
+    expect(layout.offsets[2]! - layout.offsets[1]!).toBe(320 + ASK_SET_GRID_GAP);
+
+    const range = computeAskSetGridRange(layout, 500, 0, 720);
+    expect(range.startRow).toBe(0);
+    expect(range.endIndex - range.startIndex).toBeLessThanOrEqual(30);
+    expect(range.paddingTop).toBe(0);
+    expect(range.paddingBottom).toBeGreaterThan(20_000);
+
+    expect(askSetRowScrollTarget(layout, 0, 12, 720, 0, 'nearest')).toBeNull();
+    const farTarget = askSetRowScrollTarget(layout, 249, 12, 720, 0, 'nearest');
+    expect(farTarget).not.toBeNull();
+    expect(farTarget!).toBeGreaterThan(10_000);
+  });
+});
+
+describe('AskSetReviewSurface virtualization and SetTileCard memoization', () => {
+  it('mounts only viewport + overscan cards for 500 photos with 1 ResizeObserver and preserves full Keep All counts', () => {
+    let resizeConstructorCount = 0;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor() { resizeConstructorCount += 1; }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    const restoreGeometry = installGridGeometry(1336, 720);
+    try {
+      const tiles = Array.from({ length: 500 }, (_, i) => makeTile(i));
+      render(<AskSetReviewSurface {...makeProps(makeView(tiles))} />);
+
+      const grid = document.querySelector<HTMLElement>('[data-ask-set-grid]')!;
+      const mountedCards = grid.querySelectorAll('article[data-ask-set-tile]');
+      const mountedImgs = grid.querySelectorAll('img');
+
+      // Before: 500 <article> cards and 1,000 <img> elements.
+      // After (5 cols, 720px viewport + 2 overscan rows): 25 <article> cards and 50 <img> elements.
+      expect(mountedCards.length).toBeGreaterThanOrEqual(15);
+      expect(mountedCards.length).toBeLessThanOrEqual(35);
+      expect(mountedImgs.length).toBe(mountedCards.length * 2);
+      expect(resizeConstructorCount).toBe(1);
+
+      // Keep All counts ALL 500 tiles even though only ~25 are mounted.
+      expect(screen.getByRole('button', { name: COPY.keepAll(500) })).toBeTruthy();
+
+      // Scrolling down updates the window to middle rows without growing DOM count.
+      grid.scrollTop = 10_000;
+      fireEvent.scroll(grid);
+      const scrolledCards = grid.querySelectorAll('article[data-ask-set-tile]');
+      expect(scrolledCards.length).toBeLessThanOrEqual(40);
+      expect(grid.querySelector('[data-ask-set-tile="1"]')).toBeNull();
+      const firstMountedOrdinal = Number(scrolledCards[0]?.getAttribute('data-ask-set-tile'));
+      expect(firstMountedOrdinal).toBeGreaterThan(150);
+    } finally {
+      restoreGeometry();
+    }
+  });
+
+  it('re-renders only the changed SetTileCard when toggling Skip or updating a tile on a progress tick', () => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    const restoreGeometry = installGridGeometry(1336, 720);
+    const shortenSpy = vi.spyOn(copyFormat, 'shortenName');
+    try {
+      const tiles = Array.from({ length: 300 }, (_, i) => makeTile(i));
+      const onToggleSkip = vi.fn();
+      const onToggleChecked = vi.fn();
+      const rendered = render(
+        <AskSetReviewSurface
+          {...makeProps(makeView(tiles), {
+            onToggleSkipTile: onToggleSkip,
+            onToggleChecked,
+          })}
+        />,
+      );
+
+      const initialMounted = document.querySelectorAll('article[data-ask-set-tile]').length;
+      expect(initialMounted).toBeGreaterThanOrEqual(15);
+      expect(initialMounted).toBeLessThanOrEqual(35);
+
+      // Click Skip and checkbox on tile #2 to confirm callbacks still carry the exact tile id.
+      fireEvent.click(document.querySelector('[data-ask-set-skip="2"]')!);
+      expect(onToggleSkip).toHaveBeenCalledExactlyOnceWith('t-2');
+      const checkbox2 = within(document.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!).getByRole('checkbox');
+      fireEvent.click(checkbox2);
+      expect(onToggleChecked).toHaveBeenCalledExactlyOnceWith('t-2', false);
+
+      // Update ONLY tile #2 (e.g. Skip toggled) while passing brand-new parent callback closures.
+      shortenSpy.mockClear();
+      const updatedTiles = tiles.map((tile, index) => (index === 1 ? { ...tile, skipped: true, checked: false } : tile));
+      rendered.rerender(
+        <AskSetReviewSurface
+          {...makeProps(makeView(updatedTiles), {
+            onToggleSkipTile: vi.fn(),
+            onToggleChecked: vi.fn(),
+            onKeepTile: vi.fn(),
+          })}
+        />,
+      );
+
+      // Before: all 300 tiles re-rendered on every tick / Skip click.
+      // After: ONLY tile #2 re-rendered (1 card out of 300).
+      expect(shortenSpy).toHaveBeenCalledTimes(1);
+      expect(shortenSpy).toHaveBeenCalledWith('Photo 2.jpg', 24);
+      expect(screen.getByRole('button', { name: COPY.keepAll(299) })).toBeTruthy();
+    } finally {
+      restoreGeometry();
+    }
+  });
+
+  it('keeps K shortcut, 100% InspectionOverlay navigation across unmounted tiles, and scroll position on return', async () => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    const restoreGeometry = installGridGeometry(1336, 720);
+    try {
+      const tiles = Array.from({ length: 300 }, (_, i) => makeTile(i));
+      const onKeepTile = vi.fn();
+      const onInspectTile100 = vi.fn();
+      const onCloseInspection = vi.fn();
+
+      const rendered = render(
+        <AskSetReviewSurface
+          {...makeProps(makeView(tiles), { onKeepTile, onInspectTile100, onCloseInspection })}
+        />,
+      );
+      const grid = document.querySelector<HTMLElement>('[data-ask-set-grid]')!;
+
+      // K shortcut on a focused mounted tile keeps that tile.
+      const keepButton3 = document.querySelector<HTMLButtonElement>('[data-ask-set-keep="3"]')!;
+      keepButton3.focus();
+      fireEvent.keyDown(keepButton3, { key: 'k' });
+      expect(onKeepTile).toHaveBeenCalledExactlyOnceWith('t-3');
+
+      // Scroll to row ~10 and open 100% inspection on tile #55 (visible at scrollTop = 2700).
+      grid.scrollTop = 2700;
+      fireEvent.scroll(grid);
+      const inspection55: AskSetInspectionView = {
+        tileId: 't-55', ordinal: 55, name: 'Photo 55.jpg', loading: false, width: 2000, height: 1500,
+        beforeUrl: 'blob:before-55', afterUrl: 'blob:after-55', error: null,
+      } as AskSetInspectionView;
+      rendered.rerender(
+        <AskSetReviewSurface
+          {...makeProps(makeView(tiles, { inspection: inspection55 }), { onKeepTile, onInspectTile100, onCloseInspection })}
+        />,
+      );
+      // Closing while still on a visible tile preserves scrollTop unchanged.
+      rendered.rerender(
+        <AskSetReviewSurface
+          {...makeProps(makeView(tiles, { inspection: null }), { onKeepTile, onInspectTile100, onCloseInspection })}
+        />,
+      );
+      expect(grid.scrollTop).toBe(2700);
+
+      // Step inside 100% InspectionOverlay to an unmounted tile (#250 -> ArrowRight -> #251) and close.
+      const inspection250: AskSetInspectionView = {
+        tileId: 't-250', ordinal: 250, name: 'Photo 250.jpg', loading: false, width: 2000, height: 1500,
+        beforeUrl: 'blob:before-250', afterUrl: 'blob:after-250', error: null,
+      } as AskSetInspectionView;
+      rendered.rerender(
+        <AskSetReviewSurface
+          {...makeProps(makeView(tiles, { inspection: inspection250 }), { onKeepTile, onInspectTile100, onCloseInspection })}
+        />,
+      );
+      const viewport = document.querySelector<HTMLElement>('[data-ask-set-inspection-viewport]')!;
+      fireEvent.keyDown(viewport, { key: 'ArrowRight' });
+      expect(onInspectTile100).toHaveBeenCalledExactlyOnceWith('t-251');
+
+      // Closing inspection on unmounted tile #250 scrolls the grid so tile #250 mounts and is visible.
+      rendered.rerender(
+        <AskSetReviewSurface
+          {...makeProps(makeView(tiles, { inspection: null }), { onKeepTile, onInspectTile100, onCloseInspection })}
+        />,
+      );
+      expect(grid.scrollTop).toBeGreaterThan(10_000);
+      await waitFor(() => expect(grid.querySelector('[data-ask-set-tile="250"]')).not.toBeNull());
+
+      // Switching to Compare and back to Results restores scrollTop.
+      const savedScroll = grid.scrollTop;
+      fireEvent.click(screen.getByRole('button', { name: ASK_SET_COMPARE_COPY.compare }));
+      await screen.findByTestId('mock-compare-view');
+      grid.scrollTop = 0;
+      fireEvent.click(screen.getByRole('button', { name: ASK_SET_COMPARE_COPY.results }));
+      expect(grid.scrollTop).toBe(savedScroll);
+    } finally {
+      restoreGeometry();
+    }
+  });
+});
