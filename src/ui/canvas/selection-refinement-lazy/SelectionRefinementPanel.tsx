@@ -20,7 +20,7 @@ export interface SelectionRefinementPanelProps {
 }
 
 const SEGMENT_BUTTON =
-  'focus-ring inline-flex min-h-7 items-center justify-center rounded-[6px] border border-transparent px-1.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:border-accent aria-pressed:bg-accent-surface aria-pressed:font-semibold aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11';
+  'focus-ring inline-flex min-h-7 items-center justify-center rounded-[6px] border border-transparent px-1.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:bg-elevated aria-pressed:font-semibold aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_var(--shadow-raised)] [@media(pointer:coarse)]:min-h-11';
 const PRIMARY_ARIA_DISABLED =
   'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 const QUIET_ARIA_DISABLED =

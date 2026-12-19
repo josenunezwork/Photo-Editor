@@ -65,7 +65,7 @@ const SURFACE_PRIMARY_BUTTON_CLASS = 'btn btn-solid focus-ring mo-press rounded 
 function SurfaceFrame({ name, onClose, presentation = 'inline', children }: Pick<LazySurfaceBoundaryProps, 'name' | 'onClose' | 'presentation' | 'children'>) {
   return presentation === 'dialog'
     ? <Dialog open title={name} onOpenChange={(open) => { if (!open) onClose?.(); }}>{children}</Dialog>
-    : <section aria-label={name} className="min-h-0 min-w-0 max-w-full overflow-y-auto border border-border bg-panel p-3" onKeyDown={(event) => { if (event.key === 'Escape' && onClose) { event.stopPropagation(); onClose(); } }}>{children}</section>;
+    : <section aria-label={name} className="min-h-0 min-w-0 max-w-full overflow-y-auto rounded bg-panel p-3" onKeyDown={(event) => { if (event.key === 'Escape' && onClose) { event.stopPropagation(); onClose(); } }}>{children}</section>;
 }
 
 /** What happened, what is safe, one action. Reload is not offered: the editor behind this is still working. */

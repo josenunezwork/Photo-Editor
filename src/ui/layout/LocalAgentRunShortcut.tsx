@@ -43,7 +43,7 @@ export function LocalAgentRunShortcut({ onOpen, disabled = false }: { onOpen: ()
       >
         {/* Grey at rest with the Ask hue on the mark only; lit by `data-ask-button-energy` (the rule is `askButtonEnergy`). */}
         <AskMark size={14} live={{ engaged: engaged && !disabled, working: energy === 'working', waiting: energy === 'waiting' }} />
-        <span className="hidden whitespace-nowrap text-[11px] font-medium min-[360px]:max-[479px]:inline min-[1180px]:inline">{ASK_ENTRY_COPY.label}</span>
+        <span className="hidden whitespace-nowrap text-[12px] font-medium min-[360px]:max-[479px]:inline min-[1180px]:inline">{ASK_ENTRY_COPY.label}</span>
       </button>
     </Tooltip>
   );
