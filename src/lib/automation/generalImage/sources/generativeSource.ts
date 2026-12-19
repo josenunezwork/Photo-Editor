@@ -1,5 +1,7 @@
 import {
+  boxAnswerRimStep,
   boxAnswerWriteArea,
+  boxAnswerWriteWeight,
   paidFollowAllowance,
   registerBoxAnswerArea,
   paidMarkSourceScope,
@@ -94,14 +96,20 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
       ...(softZone ? { softZone } : {}),
     });
     // A lettering box answer is written only where it changed the photo, and only over the lettering and its shadow
-    // (`letterArea`); elsewhere the photo stays exact.
+    // (`letterArea`); elsewhere the photo stays exact. Inside that area it fades to the photo over the feather at the
+    // area's edge (`boxAnswerWriteWeight`), and the tone step it leaves there is recorded for its comparison.
     if (removalZone?.box && softZone && reply.width === rgbCrop.width && reply.height === rgbCrop.height) {
       const changed = boxAnswerWriteArea(rgbCrop, reply, alpha);
       const { letterArea } = removalZone;
       const area = letterArea?.length === changed.length ? changed.map((value, at) => value && letterArea[at] ? 255 : 0) : changed;
-      registerBoxAnswerArea(source, area, changed);
+      registerBoxAnswerArea(source, area, changed, boxAnswerRimStep(rgbCrop, reply, area));
+      const weight = boxAnswerWriteWeight(area, removalZone.core, rgbCrop.width, rgbCrop.height);
       const data = rgbCrop.data.slice();
-      area.forEach((value, at) => { if (value) data.set(reply.data.subarray(at * 4, at * 4 + 4), at * 4); });
+      area.forEach((value, at) => {
+        if (!value) return;
+        const share = weight[at]! / 255;
+        for (let c = 0; c < 4; c++) data[at * 4 + c] = Math.round(rgbCrop.data[at * 4 + c]! + share * (reply.data[at * 4 + c]! - rgbCrop.data[at * 4 + c]!));
+      });
       return { ...reply, data };
     }
     if (!softZone || !follow) return reply;

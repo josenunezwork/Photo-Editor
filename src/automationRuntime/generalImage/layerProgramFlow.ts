@@ -19,6 +19,7 @@ import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automat
 import {
   boxAnswerArea,
   boxAnswerChangedArea,
+  boxAnswerRimStepOf,
   buildRemovalZone,
   completePaidMarkFootprint,
   PAID_MARK_MAX_PROTECTED_CLIP_RATIO,
@@ -1450,6 +1451,13 @@ const LETTERING_JOIN_MIN_REACH_PX = 2;
 export const PRODUCT_COVER_EDIT_DETAIL_EDGE = 24;
 /** The share of a lettering layer's grounded lettering that must lie on the product for the leftover entry to its paid edit. */
 export const PRODUCT_COVER_LEFTOVER_MIN_ON_PRODUCT = 0.5;
+/**
+ * The largest tone step (sRGB levels) a lettering box answer may leave where its write area ends (`boxAnswerRimStep`):
+ * past it the answer's shift of the surface shows as a letter-shaped edge even through the write's feather. Clean real
+ * answers on two shop photos read 9-29 (2026-12-19: the letters' faint glow and shadow the area leaves to the photo, and
+ * the carrier's drift), so this holds a tint or halo, not that.
+ */
+export const PRODUCT_COVER_EDIT_MAX_RIM_STEP = 40;
 /** The strong-edge pixels a detail tile needs to be judged alone; a sparser tile is judged with its neighbours. */
 const PRODUCT_COVER_EDIT_DETAIL_MIN_EDGES = 12;
 /** The side of the tiles product detail outside the lettering is judged in, so a small logo is not diluted by the rest. */
@@ -1460,6 +1468,7 @@ export const PRODUCT_COVER_EDIT_COPY = Object.freeze({
   leftover: 'The paid image left some of the lettering, so it was not used.',
   detail: 'The paid image erased product detail beside the lettering, so it was not used.',
   witness: 'The paid image did not pass the removal check on the lettering area, so it was not used.',
+  seam: 'The paid image changed the product’s tone around the lettering, which would leave a visible edge, so it was not used.',
   couldFinish: 'This lettering covers too much of the product to remove on this device, and the paid image service isn’t allowed for this request, so nothing was sent.',
   coversProduct: (solidShare: number) => `The paid image changed ${Math.round(solidShare * 100)}% of the product as one solid area, `
     + `more than the ${Math.round(LOCAL_REMOVAL_MAX_SOLID_PRODUCT_SHARE * 100)}% allowed, so it was not used.`,
@@ -4591,6 +4600,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           tileColumn: at % columns, tileRow: Math.floor(at / columns), tilePx: tile, edgeLevel: PRODUCT_COVER_EDIT_DETAIL_EDGE,
           strokesFound: strokes.status === 'found' ? 1 : 0 });
       }
+    }
+    // The edge of the area the answer was written over (`boxAnswerRimStep`): the witness reads everything the answer
+    // changed, so a tone shift or tint the answer carried past the lettering area meets the photo there unread (review 5,
+    // M3). The write fades over the feather, which a step this large still shows as a letter-shaped halo.
+    const rimStep = boxAnswerRimStepOf(evidence.source);
+    if (rimStep !== undefined && rimStep > PRODUCT_COVER_EDIT_MAX_RIM_STEP) {
+      return refuse(`${PRODUCT_COVER_EDIT_COPY.seam} (${Math.round(rimStep)} levels)`, 'seam',
+        { rimStep, maxRimStep: PRODUCT_COVER_EDIT_MAX_RIM_STEP });
     }
     const defects = measureWitness({ before: workingSource, draft: paid, matte: witnessMatte, core: evidence.core });
     const witness = shouldEscalateRemoval(defects);

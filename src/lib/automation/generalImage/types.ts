@@ -863,9 +863,10 @@ export interface RegionalRepairCoverCheck {
   /**
    * 'off-grid': the answer is not the working size; 'covers-product': it changed too much of the product as one solid
    * area; 'lettering-left': too much of the lettering is still visible; 'detail-lost': one tile lost too many of the
-   * photo's strong edges outside the lettering; 'witness': the removal witness flagged the answer on its zone.
+   * photo's strong edges outside the lettering; 'seam': the answer shifted the surface's tone where its write area
+   * ends; 'witness': the removal witness flagged the answer on its zone.
    */
-  readonly check: 'off-grid' | 'covers-product' | 'lettering-left' | 'detail-lost' | 'witness';
+  readonly check: 'off-grid' | 'covers-product' | 'lettering-left' | 'detail-lost' | 'seam' | 'witness';
   /** Measured values and the limits they were held to (for example `solidShare` and `maxSolidShare`). */
   readonly numbers: Readonly<Record<string, number>>;
   /** At 'witness': the defect kinds it named. */

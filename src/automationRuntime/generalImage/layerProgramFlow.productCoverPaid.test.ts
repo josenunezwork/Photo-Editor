@@ -6,7 +6,7 @@ import { generativeSourcePlugin } from '@/lib/automation/generalImage/sources/ge
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { buildTier0SceneModel, createScenePartMaskHandle, pixelBoxToNormalizedBox } from '@/lib/automation/generalImage/sceneModel';
 import type { RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
-import { OVERLAY_STROKES_RUNG, PRODUCT_COVER_EDIT_COPY, PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK, createSceneModelQueryResolver, measureLetteringLeft, runLayerProgramFlow, type GeneralImageDevLastRun } from './layerProgramFlow';
+import { OVERLAY_STROKES_RUNG, PRODUCT_COVER_EDIT_COPY, PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK, PRODUCT_COVER_EDIT_MAX_RIM_STEP, createSceneModelQueryResolver, measureLetteringLeft, runLayerProgramFlow, type GeneralImageDevLastRun } from './layerProgramFlow';
 
 // Lettering printed over most of a product, through the Ask flow with a scripted planner on the synthetic caption scene
 // (overlayCaption.fixture.ts). The local removal is refused for covering the product; with the image service allowed
@@ -420,6 +420,28 @@ describe('large lettering over a product takes the paid regional edit when the l
     expect(inkColourGone(scene, after)).toBeGreaterThan(0.98);
     // The lettering is gone and the detail is the photo's own pixels, exactly.
     for (const i of detail) expect([...after.subarray(i * 4, i * 4 + 3)]).toEqual([40, 40, 42]);
+  });
+
+  it('a clean answer that tints the surface past the lettering area is not used: its write edge would show (review 5, M3)', async () => {
+    const scene = bandScene(makeScene(COLOURS.red!, 12, 212, false), BAND);
+    // The lettering removed cleanly, but the surface around the letters (well past their write area) 48 levels darker.
+    const halo = dilate(scene.ink, 14);
+    const tinted: Provider = (s, roi, inZone, crop) => {
+      const out = cleanProvider(s, roi, inZone, crop);
+      for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
+        const gx = x + roi.x, gy = y + roi.y, to = (y * crop.width + x) * 4;
+        if (!inZone(gx, gy) || !halo[gy * W + gx]) continue;
+        for (let c = 0; c < 3; c++) out[to + c] = Math.max(0, out[to + c]! - 48);
+      }
+      return out;
+    };
+    const run = await runTextRemoval(scene, { provider: tinted });
+    expect(run.paid).toHaveLength(1);
+    const refused = run.trace.find(event => event.route === 'product-cover' && event.stage === 'comparison' && !event.admitted);
+    expect(refused?.coverCheck?.check).toBe('seam');
+    expect(refused!.coverCheck!.numbers.rimStep).toBeGreaterThan(PRODUCT_COVER_EDIT_MAX_RIM_STEP);
+    expect(run.journal.some(text => text.startsWith(PRODUCT_COVER_EDIT_COPY.seam))).toBe(true);
+    expect([...run.programs.at(-1)!.pre].some(layer => layer.kind === 'patch' && 'generative' in layer.source)).toBe(false);
   });
 
   it('the live planner\'s program (overlay strokes, a LaMa patch, a corner-mark patch) makes one paid call and keeps its clean answer', async () => {

@@ -312,6 +312,79 @@ export function boxAnswerWriteArea(
   return grown.map((value, at) => value && zone[at] ? 255 : 0);
 }
 
+/**
+ * How much of a lettering box answer each pixel of its write area (`boxAnswerWriteArea` cut by the lettering area, crop
+ * grid) takes, 0-255: the answer whole from `BOX_ANSWER_FEATHER_PX` + 1 px inside the area's edge (and on the lettering,
+ * `core`, wherever it lies), falling evenly to the photo at the edge. Outside the area it is 0, so no answer pixel lands
+ * there and nothing the area leaves out (protected detail, product beside the lettering) changes. Pasted at full strength
+ * to the edge, an answer that shifted the surface's tone left a letter-shaped step where the area cut through it
+ * (review 5, M3).
+ */
+export function boxAnswerWriteWeight(area: Uint8Array, core: Uint8Array, width: number, height: number): Uint8Array {
+  const steps = BOX_ANSWER_FEATHER_PX + 1;
+  const distance = new Uint8Array(area.length);
+  let frontier: number[] = [];
+  for (let at = 0; at < area.length; at++) {
+    if (!area[at]) continue;
+    const x = at % width, y = (at - x) / width;
+    let edge = x === 0 || y === 0 || x === width - 1 || y === height - 1;
+    for (let dy = -1; dy <= 1 && !edge; dy++) for (let dx = -1; dx <= 1; dx++) if (!area[at + dy * width + dx]) { edge = true; break; }
+    if (edge) { distance[at] = 1; frontier.push(at); }
+  }
+  for (let d = 2; d < steps && frontier.length; d++) {
+    const next: number[] = [];
+    for (const at of frontier) {
+      const x = at % width, y = (at - x) / width;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy, n = ny * width + nx;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height || !area[n] || distance[n]) continue;
+        distance[n] = d;
+        next.push(n);
+      }
+    }
+    frontier = next;
+  }
+  return area.map((value, at) => !value ? 0 : core[at] || !distance[at] ? 255 : Math.round(255 * distance[at]! / steps));
+}
+
+/** The side (px) of the tiles along a lettering box answer's write edge its tone step is read in. */
+const BOX_ANSWER_RIM_TILE = 24;
+/** The fewest rim pixels a tile needs for its tone step to be read. */
+const BOX_ANSWER_RIM_MIN_PIXELS = 24;
+
+/**
+ * The largest tone step (sRGB levels, largest channel) a lettering box answer leaves where its write area (`area`, crop
+ * grid) ends: per tile of the rim just outside the area (2 px wide), the median of the answer less the photo there, per
+ * channel. Inside the area the answer is written and outside it the photo stays, so a surface the answer shifted in tone
+ * or tinted beyond the area meets the photo in a letter-shaped step that size; a product edge the answer redrew a pixel
+ * off changes too few rim pixels to move the median.
+ */
+export function boxAnswerRimStep(
+  photo: Readonly<{ width: number; height: number; data: Uint8Array }>, answer: Readonly<{ data: Uint8Array }>, area: Uint8Array,
+): number {
+  const { width, height, data } = photo;
+  const near = dilateSquare(area.map(value => value ? 1 : 0), width, height, 2);
+  const columns = Math.ceil(width / BOX_ANSWER_RIM_TILE);
+  const tiles = new Map<number, number[][]>();
+  for (let at = 0; at < area.length; at++) {
+    if (area[at] || !near[at]) continue;
+    const x = at % width, y = (at - x) / width;
+    const tile = Math.floor(y / BOX_ANSWER_RIM_TILE) * columns + Math.floor(x / BOX_ANSWER_RIM_TILE);
+    const gaps = tiles.get(tile) ?? [[], [], []];
+    for (let c = 0; c < 3; c++) gaps[c]!.push(answer.data[at * 4 + c]! - data[at * 4 + c]!);
+    tiles.set(tile, gaps);
+  }
+  let step = 0;
+  for (const gaps of tiles.values()) {
+    if (gaps[0]!.length < BOX_ANSWER_RIM_MIN_PIXELS) continue;
+    for (const channel of gaps) {
+      channel.sort((a, b) => a - b);
+      step = Math.max(step, Math.abs(channel[Math.floor(channel.length / 2)]!));
+    }
+  }
+  return step;
+}
+
 /** How far past the zone a lifted shadow may be followed, per 1024 px of the crop's long side. */
 const REMOVAL_FOLLOW_PER_1024_PX = 128;
 
@@ -503,14 +576,22 @@ export function paidRequestMask(source: Source): Uint8Array | undefined {
 
 const boxAnswerAreas = new WeakMap<Source, Uint8Array>();
 const boxAnswerChangedAreas = new WeakMap<Source, Uint8Array>();
+const boxAnswerRimSteps = new WeakMap<Source, number>();
 
 /**
  * Records the area a lettering box answer was written over (`boxAnswerWriteArea` inside `PaidRemovalZone.letterArea`,
- * crop grid), and everything it changed in the box (`changed`, the same without the lettering limit), for its comparison.
+ * crop grid), everything it changed in the box (`changed`, the same without the lettering limit), and the tone step it
+ * left at that area's edge (`boxAnswerRimStep`), for its comparison.
  */
-export function registerBoxAnswerArea(source: Source, area: Uint8Array, changed: Uint8Array = area): void {
+export function registerBoxAnswerArea(source: Source, area: Uint8Array, changed: Uint8Array = area, rimStep = 0): void {
   boxAnswerAreas.set(source, area);
   boxAnswerChangedAreas.set(source, changed);
+  boxAnswerRimSteps.set(source, rimStep);
+}
+
+/** The tone step a lettering box answer for `source` left at its write area's edge (`boxAnswerRimStep`), once written. */
+export function boxAnswerRimStepOf(source: Source): number | undefined {
+  return boxAnswerRimSteps.get(source);
 }
 
 /** Everything a lettering box answer for `source` changed in its box, written or not; the removal witness reads it. */

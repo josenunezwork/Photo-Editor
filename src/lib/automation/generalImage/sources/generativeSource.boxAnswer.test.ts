@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
-import { BOX_ANSWER_FEATHER_PX, boxAnswerArea, boxAnswerChangedArea, boxAnswerWriteArea, registerPaidRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { BOX_ANSWER_FEATHER_PX, boxAnswerArea, boxAnswerChangedArea, boxAnswerRimStepOf, boxAnswerWriteArea, registerPaidRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { generativeSourcePlugin } from './generativeSource';
 
 // A lettering box answer (`PaidRemovalZone.box`) is written only where it changed the photo: the letter and its soft
@@ -67,8 +67,12 @@ describe('a lettering box answer is written where it changed the photo', () => {
     const area = boxAnswerArea(source)!;
     expect(area).toEqual(boxAnswerWriteArea(crop, reply, alpha));
     for (let i = 0; i < W * H; i++) {
-      const from = area[i] ? reply : crop;
-      expect([...out.data.subarray(i * 4, i * 4 + 3)]).toEqual([...from.data.subarray(i * 4, i * 4 + 3)]);
+      // Outside the area the photo's bytes; inside it the answer, faded toward the photo only at the area's edge.
+      if (!area[i]) expect([...out.data.subarray(i * 4, i * 4 + 3)]).toEqual([...crop.data.subarray(i * 4, i * 4 + 3)]);
+      else for (let c = 0; c < 3; c++) {
+        expect(out.data[i * 4 + c]).toBeGreaterThanOrEqual(Math.min(crop.data[i * 4 + c]!, reply.data[i * 4 + c]!));
+        expect(out.data[i * 4 + c]).toBeLessThanOrEqual(Math.max(crop.data[i * 4 + c]!, reply.data[i * 4 + c]!));
+      }
     }
     // The redrawn edge did not land: the photo's edge column is still dark and its neighbour still light.
     expect(out.data[(2 * W + EDGE_X) * 4]).toBe(90);
@@ -96,5 +100,43 @@ describe('a lettering box answer is written where it changed the photo', () => {
     expect(out.data[(33 * W + 8) * 4]).toBe(210);
     // The letter is written.
     expect(out.data[(15 * W + 12) * 4]).toBe(reply.data[(15 * W + 12) * 4]);
+  });
+
+  it('fades a tinted answer to the photo inside the lettering area\'s edge, and records the step it leaves there (review 5, M3)', async () => {
+    const crop = photo(), alpha = new Uint8Array(W * H).fill(255);
+    // A clean answer whose panel is 20 levels lighter everywhere left of the product edge: a tone shift, no other fault.
+    const reply = answer();
+    for (let y = 0; y < H; y++) for (let x = 0; x < EDGE_X - 2; x++) for (let c = 0; c < 3; c++) reply.data[(y * W + x) * 4 + c] += 20;
+    const source: Source = { generative: { kind: 'remove', prompt: 'the surface', refs: [] } };
+    const core = new Uint8Array(W * H), letterArea = new Uint8Array(W * H);
+    for (let y = LETTER.y0; y < LETTER.y1; y++) core.fill(255, y * W + LETTER.x0, y * W + LETTER.x1);
+    for (let y = LETTER.y0 - 3; y < LETTER.y1 + SHADOW + 3; y++) letterArea.fill(255, y * W + LETTER.x0 - 3, y * W + LETTER.x1 + SHADOW + 3);
+    registerPaidRemovalZone(source, { roi: crop.roi, frameSize: { width: W, height: H }, core, zone: alpha,
+      protect: new Uint8Array(W * H), bounds: crop.roi, haloPx: 0, box: true, letterArea });
+    const out = await generativeSourcePlugin.execute(source, crop, alpha, new Uint8Array(W * H), { runGenerative: async () => reply });
+    const area = boxAnswerArea(source)!;
+    const level = (x: number, y: number) => out.data[(y * W + x) * 4]!;
+    for (let i = 0; i < W * H; i++) {
+      // No answer pixel outside the area.
+      if (!area[i]) expect([...out.data.subarray(i * 4, i * 4 + 3)]).toEqual([...crop.data.subarray(i * 4, i * 4 + 3)]);
+    }
+    // Across the area's top edge, on a column clear of the letter, the write climbs to the answer in even steps: no step
+    // at the edge larger than the tint over the feather.
+    const x = LETTER.x0 + 6, top = LETTER.y0 - 3;
+    expect(area[top * W + x]).toBe(255);
+    expect(area[(top - 1) * W + x]).toBe(0);
+    for (let y = top - 1; y < LETTER.y0; y++) {
+      expect(Math.abs(level(x, y + 1) - level(x, y))).toBeLessThanOrEqual(Math.ceil(20 / (BOX_ANSWER_FEATHER_PX + 1)) + 4);
+    }
+    expect(level(x, top)).toBeLessThan(reply.data[(top * W + x) * 4]! - 10);
+    // The letter itself is the answer's, whole, up to its edge.
+    for (let y = LETTER.y0; y < LETTER.y1; y++) expect(level(x, y)).toBe(reply.data[(y * W + x) * 4]);
+    // The tone step the answer leaves just outside the area is recorded; the untinted answer's is small.
+    expect(boxAnswerRimStepOf(source)).toBeGreaterThanOrEqual(18);
+    const plain: Source = { generative: { kind: 'remove', prompt: 'the surface', refs: [] } };
+    registerPaidRemovalZone(plain, { roi: crop.roi, frameSize: { width: W, height: H }, core, zone: alpha,
+      protect: new Uint8Array(W * H), bounds: crop.roi, haloPx: 0, box: true, letterArea });
+    await generativeSourcePlugin.execute(plain, crop, alpha, new Uint8Array(W * H), { runGenerative: async () => answer() });
+    expect(boxAnswerRimStepOf(plain)).toBeLessThanOrEqual(6);
   });
 });
