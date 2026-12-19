@@ -418,4 +418,33 @@ describe('Project card import ownership', () => {
     await act(async () => write.resolve(summary()));
     await waitFor(() => expect(fireBeforeUnload().defaultPrevented).toBe(false));
   });
+
+  it('disarms beforeunload if a card drop fails or ProjectsSection unmounts mid-import', async () => {
+    const fireBeforeUnload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    let failWrite = null as ((reason: unknown) => void) | null;
+    const failingWrite = new Promise<IngestSummary>((_resolve, reject) => { failWrite = reject; });
+    getHandle.mockResolvedValueOnce(null);
+    ingest.mockReturnValueOnce(failingWrite);
+    renderProjects();
+
+    dropFile('first', 'broken.png');
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    expect(fireBeforeUnload()).toBe(true);
+
+    await act(async () => failWrite?.(new Error('Storage failed')));
+    await waitFor(() => expect(fireBeforeUnload()).toBe(false));
+
+    // Unmounting mid-resolve must also release the unload guard immediately.
+    const hanging = deferredHandle();
+    getHandle.mockReturnValueOnce(hanging.promise);
+    dropFile('first', 'hanging.png');
+    await waitFor(() => expect(fireBeforeUnload()).toBe(true));
+
+    cleanup();
+    expect(fireBeforeUnload()).toBe(false);
+  });
 });

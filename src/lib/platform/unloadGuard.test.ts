@@ -86,4 +86,64 @@ describe('registerUnloadGuard', () => {
     register(() => true);
     expect(fireBeforeUnload().defaultPrevented).toBe(true);
   });
+
+  it('sets returnValue to empty string for Safari/legacy Chromium when preventing unload', () => {
+    register(() => true);
+    const event = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent;
+    Object.defineProperty(event, 'returnValue', { writable: true, value: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(event.returnValue).toBe('');
+  });
+
+  it('evaluates independent mixed predicates cleanly across arm and disarm transitions', () => {
+    let firstActive = true;
+    let secondActive = false;
+    const unregisterFirst = register(() => firstActive);
+    const unregisterSecond = register(() => secondActive);
+
+    // First armed, second idle -> prevented.
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+
+    // First disarms while second stays idle -> allowed.
+    firstActive = false;
+    expect(fireBeforeUnload().defaultPrevented).toBe(false);
+
+    // Second arms while first stays idle -> later predicate still prevents unload.
+    secondActive = true;
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+
+    // Both armed -> unregistering first keeps unload prevented by second.
+    firstActive = true;
+    unregisterFirst();
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+
+    // Second disarms -> allowed; unregistering second detaches listeners.
+    secondActive = false;
+    expect(fireBeforeUnload().defaultPrevented).toBe(false);
+    unregisterSecond();
+
+    // Re-registering after full detach re-attaches listeners and arms cleanly.
+    register(() => true);
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+  });
+
+  it('keeps desktop quit answered state across a newly added guard until withdrawn or all guards detach', () => {
+    const first = register(() => true);
+    window.dispatchEvent(new Event(DESKTOP_QUIT_ANSWERED_EVENT));
+    expect(fireBeforeUnload().defaultPrevented).toBe(false);
+
+    // A second guard joining mid-quit must not silently reset the already-answered quit sheet.
+    const second = register(() => true);
+    expect(fireBeforeUnload().defaultPrevented).toBe(false);
+
+    // Removing only the first guard still keeps quitAnswered because listeners never detached.
+    first();
+    expect(fireBeforeUnload().defaultPrevented).toBe(false);
+
+    // Withdrawing the quit sheet re-arms the remaining guard.
+    window.dispatchEvent(new Event(DESKTOP_QUIT_WITHDRAWN_EVENT));
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+    second();
+  });
 });

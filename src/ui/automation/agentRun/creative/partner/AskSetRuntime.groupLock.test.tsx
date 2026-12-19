@@ -11,10 +11,15 @@ import type { AskSetEngineCostSummary } from './AskSetReviewSurface';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
 
-const made = vi.hoisted(() => ({ view: null as unknown, calls: [] as string[] }));
+const made = vi.hoisted(() => ({
+  view: null as unknown,
+  setView: null as ((next: AskSetSessionView) => void) | null,
+  calls: [] as string[],
+}));
 vi.mock('./useAskSetController', () => ({
   useAskSetController: () => {
     const [shown, setShown] = useState(made.view as { readonly tiles: readonly AskSetTileView[] });
+    made.setView = (next) => setShown(next as unknown as { readonly tiles: readonly AskSetTileView[] });
     const tiles = (change: (tile: AskSetTileView) => AskSetTileView) => setShown(now => ({ ...now, tiles: now.tiles.map(change) }));
     return {
       view: shown,
@@ -229,4 +234,58 @@ it('guards beforeunload while a group run is sending or a tile holds an unkept e
   await settle();
   expect(fireBeforeUnload().defaultPrevented).toBe(false);
   keptMount.unmount();
+});
+
+it('arms and disarms beforeunload in place for engineRunning, engineTaskOpen, kept transition, and outOfScope', async () => {
+  const fireBeforeUnload = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const baseProps = {
+    actions: null,
+    visible: true,
+    inline: true,
+    engineCost,
+    onReply: vi.fn(),
+    bind: vi.fn(),
+    onOpenChange: vi.fn(),
+    onStatusChange: vi.fn(),
+    onScopeLabelChange: vi.fn(),
+  };
+
+  made.view = { ...view, engineRunning: false, outOfScope: false, tiles: [tile('photo-2', 1)] } as unknown as AskSetSessionView;
+  const mounted = render(<AskSetRuntime {...baseProps} request={{ id: 10, repeat: plan }} />);
+  await settle();
+  expect(fireBeforeUnload()).toBe(false);
+
+  // engineRunning arm -> disarm in place.
+  act(() => { made.setView?.({ ...view, engineRunning: true, tiles: [tile('photo-2', 1)] } as unknown as AskSetSessionView); });
+  expect(fireBeforeUnload()).toBe(true);
+
+  act(() => { made.setView?.({ ...view, engineRunning: false, tiles: [tile('photo-2', 1)] } as unknown as AskSetSessionView); });
+  expect(fireBeforeUnload()).toBe(false);
+
+  // tile.engineTaskOpen arm -> disarm in place.
+  act(() => { made.setView?.({ ...view, tiles: [tile('photo-2', 1, { engineTaskOpen: true })] } as unknown as AskSetSessionView); });
+  expect(fireBeforeUnload()).toBe(true);
+
+  act(() => { made.setView?.({ ...view, tiles: [tile('photo-2', 1, { engineTaskOpen: false })] } as unknown as AskSetSessionView); });
+  expect(fireBeforeUnload()).toBe(false);
+
+  // Unkept engine draft -> kept transition in place disarms without unmounting.
+  act(() => { made.setView?.({ ...view, tiles: [tile('photo-2', 1, { status: 'ready', engineDraft: true, afterUrl: 'blob:after-2' })] } as unknown as AskSetSessionView); });
+  expect(fireBeforeUnload()).toBe(true);
+
+  act(() => { made.setView?.({ ...view, tiles: [tile('photo-2', 1, { status: 'kept', engineDraft: true, afterUrl: 'blob:after-2' })] } as unknown as AskSetSessionView); });
+  expect(fireBeforeUnload()).toBe(false);
+
+  // Leaving scope (outOfScope: true) disarms an active draft guard.
+  act(() => { made.setView?.({ ...view, tiles: [tile('photo-2', 1, { status: 'ready', engineDraft: true, afterUrl: 'blob:after-2' })] } as unknown as AskSetSessionView); });
+  expect(fireBeforeUnload()).toBe(true);
+
+  act(() => { made.setView?.({ ...view, outOfScope: true, tiles: [tile('photo-2', 1, { status: 'ready', engineDraft: true, afterUrl: 'blob:after-2' })] } as unknown as AskSetSessionView); });
+  expect(fireBeforeUnload()).toBe(false);
+
+  mounted.unmount();
 });
