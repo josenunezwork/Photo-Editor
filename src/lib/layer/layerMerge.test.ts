@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument } from '@/model/Document';
-import { createLayerStyle } from '@/model/Layer';
+import { createLayerStyle, type Layer } from '@/model/Layer';
 import { makeAdjustmentLayer, makeGroupLayer, makeRasterLayer } from '@/test/factories';
 
-import { layerMergeDownActionMeta, layerMergeDownSummary } from './layerMerge';
+import { layerMergeDownActionMeta, layerMergeDownLockReason, layerMergeDownSummary } from './layerMerge';
 
 describe('layerMergeDownActionMeta', () => {
   it('explains when a layer can or cannot merge down from contextual UI', () => {
@@ -121,7 +121,7 @@ describe('layerMergeDownSummary', () => {
     expect(layerMergeDownSummary(doc, adjustment.id)).toEqual({
       activeLayerId: adjustment.id,
       activeLayerName: adjustment.name,
-      body: 'Merge “Color Grade” down into “Hidden Notes”? The current visible composite of the two layers will be rasterized into “Hidden Notes merged”. This bakes 1 live effect and 1 layer style into pixels. 1 hidden source layer will be discarded without contributing visible pixels. This can be undone from History.',
+      body: 'Merge “Color Grade” down into “Hidden Notes”? The current visible composite of the two layers will be rasterized into “Hidden Notes merged”. This bakes 1 live effect and 1 layer style into pixels. 1 hidden source layer will be discarded without contributing visible pixels. The merged layer will not look exactly the same: “Color Grade” will change only “Hidden Notes”, not the layers under it. This can be undone from History.',
       confirmLabel: 'Merge Down',
       effectCount: 1,
       hiddenSourceCount: 1,
@@ -150,5 +150,60 @@ describe('layerMergeDownSummary', () => {
     expect(summary?.effectCount).toBe(0);
     expect(summary?.body).not.toContain('bakes');
     expect(summary?.body).toContain('1 disabled mask and 1 disabled live effect will be discarded');
+  });
+});
+
+describe('Merge Down locks and look changes', () => {
+  function pairDocument(lower: Layer, upper: Layer, extra: Layer[] = [], above: Layer[] = []) {
+    return createDocument({ name: 'Pair', width: 10, height: 10, layers: [...extra, lower, upper, ...above], activeLayerId: upper.id });
+  }
+
+  it('disables Merge Down and offers no confirmation while either layer is locked', () => {
+    const lower = { ...makeRasterLayer({ id: 'lower', name: 'Lower' }), locked: true };
+    const upper = makeRasterLayer({ id: 'upper', name: 'Upper' });
+    const doc = pairDocument(lower, upper);
+
+    expect(layerMergeDownActionMeta(doc, upper)).toEqual({ disabled: true, disabledReason: 'Unlock “Lower” first', label: 'Merge Down' });
+    expect(layerMergeDownSummary(doc, upper.id)).toBeNull();
+    const bothLocked = pairDocument(lower, { ...upper, locked: true });
+    expect(layerMergeDownActionMeta(bothLocked, { ...upper, locked: true }).disabledReason).toBe('Unlock “Lower” and “Upper” first');
+    expect(layerMergeDownLockReason(upper, makeRasterLayer({ id: 'free', name: 'Free' }))).toBeNull();
+  });
+
+  it('promises nothing extra when the merge keeps the look', () => {
+    const base = makeRasterLayer({ id: 'base', name: 'Base', blendMode: 'multiply' });
+    const clipped = makeRasterLayer({ id: 'clipped', name: 'Clipped', clipToBelow: true, blendMode: 'screen' });
+    const body = layerMergeDownSummary(pairDocument(base, clipped), clipped.id)?.body;
+
+    expect(body).not.toContain('will not look exactly the same');
+  });
+
+  it('says how the merged layer will differ from what is on screen', () => {
+    const under = makeRasterLayer({ id: 'under', name: 'Under' });
+    const lower = makeRasterLayer({ id: 'lower', name: 'Lower' });
+    const shadow = makeRasterLayer({ id: 'shadow', name: 'Shadow', blendMode: 'multiply' });
+    expect(layerMergeDownSummary(pairDocument(lower, shadow, [under]), shadow.id)?.body).toContain(
+      ' The merged layer will not look exactly the same: “Shadow” will blend with “Lower” only, not the layers under it. This can be undone',
+    );
+
+    const grade = makeAdjustmentLayer({ id: 'grade', name: 'Grade' });
+    expect(layerMergeDownSummary(pairDocument(lower, grade), grade.id)?.body).toContain('“Grade” will change only “Lower”, not the layers under it.');
+
+    const multiplyLower = makeRasterLayer({ id: 'lower', name: 'Lower', blendMode: 'multiply' });
+    expect(layerMergeDownSummary(pairDocument(multiplyLower, makeRasterLayer({ id: 'top', name: 'Top' })), 'top')?.body)
+      .toContain('The blend mode or Blend If of “Lower” cannot be kept.');
+
+    const clippedLower = makeRasterLayer({ id: 'lower', name: 'Lower', clipToBelow: true });
+    const text = makeRasterLayer({ id: 'text', name: 'Text' });
+    expect(layerMergeDownSummary(pairDocument(clippedLower, text, [under]), text.id)?.body)
+      .toContain('“Lower” is clipped and “Text” is not, so parts of “Text” outside the clipping base will be hidden.');
+
+    const clippedAbove = makeRasterLayer({ id: 'above', name: 'Above', clipToBelow: true });
+    expect(layerMergeDownSummary(pairDocument(lower, text, [], [clippedAbove]), text.id)?.body)
+      .toContain('Layers clipped to “Text” will clip to the whole merged layer instead.');
+
+    const adjustmentLower = makeAdjustmentLayer({ id: 'lower', name: 'Curves' });
+    expect(layerMergeDownSummary(pairDocument(adjustmentLower, text, [under]), text.id)?.body)
+      .toContain('“Curves” is an adjustment layer, so its change to the layers under it will be lost.');
   });
 });

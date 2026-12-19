@@ -18,6 +18,7 @@ import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActi
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 
 import type { LayerPhotographicMergeActions, LayerPhotographicMergeBinding, LayerPhotographicMergeOutcome, LayerPhotographicMergeRequest } from '@/lib/layer/layerPhotographicMergeContract';
+import { layerMergeDownLockReason } from '@/lib/layer/layerMerge';
 import { planPushCommand, type HistoryState } from '@/state/history';
 import { setDocumentForLayerMutation } from '@/state/layerStateHelpers';
 
@@ -528,6 +529,13 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
 
     if (!active || !lower || active.type === 'group' || lower.type === 'group') {
       showToast('Merge Down is available for raster or adjustment layers above a non-group layer.', 'error');
+      return;
+    }
+
+    const lockReason = layerMergeDownLockReason(active, lower);
+
+    if (lockReason) {
+      showToast(lockReason + ' to merge down.', 'error');
       return;
     }
 

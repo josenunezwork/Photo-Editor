@@ -295,6 +295,30 @@ describe('useLayerMergeActions', () => {
       return { capturedPreview, compositor };
     }
 
+    it('refuses to merge when either layer is locked, and writes no History', () => {
+      for (const lockedId of ['lower', 'upper']) {
+        const lower = { ...createRasterLayer({ id: 'lower', name: 'Lower', width: 16, height: 8 }), locked: lockedId === 'lower' };
+        const upper = { ...createRasterLayer({ id: 'upper', name: 'Upper', width: 16, height: 8 }), locked: lockedId === 'upper' };
+        const document = createDocument({ name: 'Locked', width: 16, height: 8, layers: [lower, upper], activeLayerId: upper.id });
+        const showToast = vi.fn();
+        const compositor = { invalidate: vi.fn(), readCompositePixelsSrgb: vi.fn(), uploadPixelsToLayer: vi.fn() } as unknown as Compositor;
+        useEditorStore.getState().setDocument(document);
+        const { result } = renderHook(() => useLayerMergeActions(ports({
+          compositorRef: { current: compositor },
+          commitCompletedDocumentResourceCommand: useEditorStore.getState().commitCompletedDocumentResourceCommand,
+          showToast,
+        })));
+
+        result.current.mergeDown();
+
+        const name = lockedId === 'lower' ? 'Lower' : 'Upper';
+        expect(showToast).toHaveBeenCalledWith('Unlock “' + name + '” first to merge down.', 'error');
+        expect(compositor.readCompositePixelsSrgb).not.toHaveBeenCalled();
+        expect(useEditorStore.getState().history.undoStack).toEqual([]);
+        expect(useEditorStore.getState().document?.layers.map((layer) => layer.id)).toEqual(['lower', 'upper']);
+      }
+    });
+
     it('re-roots grouped siblings during readback and keeps the merged layer in the group with single-step Undo', () => {
       const group = createGroupLayer({ id: 'group-1', name: 'Product', width: 16, height: 8 });
       const lower = createRasterLayer({ id: 'cutout', name: 'Cutout', width: 16, height: 8, parentId: group.id });
