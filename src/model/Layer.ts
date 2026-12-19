@@ -243,7 +243,7 @@ const CSS_NAMED_COLORS = new Set<string>(
     + 'turquoise violet wheat white whitesmoke yellow yellowgreen'
   ).split(' '),
 );
-const SAFE_UNQUOTED_FONT_FAMILY = /^[\p{L}\p{N}_-]+(?: +[\p{L}\p{N}_-]+)*$/u;
+const SAFE_UNQUOTED_FONT_FAMILY = /^[\p{L}\p{M}\p{N}_-]+(?: +[\p{L}\p{M}\p{N}_-]+)*$/u;
 const CSS_SINGLE_QUOTED_UNSAFE = /[\\'"</\u0000-\u001f\u007f]/;
 
 /**

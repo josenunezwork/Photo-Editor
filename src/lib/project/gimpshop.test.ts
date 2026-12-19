@@ -1485,9 +1485,17 @@ describe('parseTextContent', () => {
       content: 'Sale today',
       fontFamily: '"Helvetica Neue", Arial, sans-serif',
       color: 'rebeccapurple',
+      runs: [
+        { start: 0, end: 4, style: { fontFamily: '游ゴシック, sans-serif', color: 'rgb(10, 20, 30)' } },
+        { start: 5, end: 10, style: { fontFamily: 'हिन्दी, sans-serif', color: 'hsl(210, 50%, 40%)' } },
+      ],
     });
     expect(legitimate?.fontFamily).toBe('"Helvetica Neue", Arial, sans-serif');
     expect(legitimate?.color).toBe('rebeccapurple');
+    expect(legitimate?.runs).toEqual([
+      { start: 0, end: 4, style: { fontFamily: '游ゴシック, sans-serif', color: 'rgb(10, 20, 30)' } },
+      { start: 5, end: 10, style: { fontFamily: 'हिन्दी, sans-serif', color: 'hsl(210, 50%, 40%)' } },
+    ]);
   });
 });
 

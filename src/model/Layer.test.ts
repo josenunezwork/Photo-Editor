@@ -936,6 +936,15 @@ describe('CSS color and font-family sanitizers', () => {
       '"Studio \\"Wide\\" \\\\ Pro", sans-serif',
       '"x}body{display:none", sans-serif',
       'Élan Studio',
+      'E\u0301lan Studio',
+      '游ゴシック, sans-serif',
+      '"ヒラギノ角ゴ ProN", sans-serif',
+      '맑은 고딕, sans-serif',
+      '微软雅黑, sans-serif',
+      'العربية, sans-serif',
+      'ПТ Санс, sans-serif',
+      'हिन्दी, sans-serif',
+      'ภาษาไทย, sans-serif',
     ];
     for (const family of valid) {
       expect(sanitizeCssFontFamily(family), family).toBe(family);

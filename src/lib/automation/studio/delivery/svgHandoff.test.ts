@@ -189,6 +189,7 @@ describe('SVG deliverable handoff', () => {
     const gradientShape = base.elements.find((element) => element.kind === 'shape' && element.fill.kind === 'gradient');
     const solidShape = base.elements.find((element) => element.kind === 'shape' && element.fill.kind === 'solid');
     const textElement = base.elements.find((element) => element.kind === 'text');
+    const imageElement = base.elements.find((element) => element.kind === 'image');
     if (!gradientShape || gradientShape.kind !== 'shape' || gradientShape.fill.kind !== 'gradient') {
       throw new Error('expected gradient shape');
     }
@@ -197,6 +198,9 @@ describe('SVG deliverable handoff', () => {
     }
     if (!textElement || textElement.kind !== 'text') {
       throw new Error('expected text element');
+    }
+    if (!imageElement || imageElement.kind !== 'image') {
+      throw new Error('expected image element');
     }
 
     if (base.background.kind !== 'color') {
@@ -235,6 +239,11 @@ describe('SVG deliverable handoff', () => {
             index === 0 ? { ...run, color: '#444"><script>alert(6)</script>' } : run
           )),
         },
+        {
+          ...imageElement,
+          id: 'img"><script>alert(7)</script>',
+          radiusPx: 12,
+        },
       ],
     };
 
@@ -248,6 +257,11 @@ describe('SVG deliverable handoff', () => {
     expect(gradId).toBeDefined();
     expect(gradId).toMatch(/^grad-[A-Za-z0-9_.-]+$/);
     expect(svg).toContain(`fill="url(#${gradId})"`);
+    // Image clipPath id and clip-path="url(#...)" must use the exact same escaped safe token.
+    const clipId = /<clipPath id="([^"]+)"/.exec(svg)?.[1];
+    expect(clipId).toBeDefined();
+    expect(clipId).toMatch(/^clip-[A-Za-z0-9_.-]+$/);
+    expect(svg).toContain(`clip-path="url(#${clipId})"`);
     // Legitimate blend mode is preserved while hostile blend mode is dropped.
     expect(svg).toContain('<g id="solid-ok"');
     expect(svg).toContain('style="mix-blend-mode:multiply"');

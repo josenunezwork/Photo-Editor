@@ -229,6 +229,7 @@ describe('textLayerCss', () => {
   it('blocks </style> breakout and CSS property injection across CSS, HTML, and HTML+CSS handoff', () => {
     const hostileLayer: TextContent = {
       ...text,
+      align: 'left; background:url(https://evil.example)' as TextContent['align'],
       content: 'Launch Ready',
       color: 'red; background:url(https://evil.example)',
       fontFamily: '</style><script>alert(1)</script>',
@@ -247,6 +248,8 @@ describe('textLayerCss', () => {
     const css = textLayerCss(hostileLayer, '.hero');
     expect(css).toContain('  color: #ffffff;');
     expect(css).toContain('  font-family: "\\3c \\2f style>\\3c script>alert(1)\\3c \\2f script>";');
+    expect(css).toContain('  text-align: left;');
+    expect(css).not.toContain('transform: translateX');
     expect(css).not.toContain('</style>');
     expect(css).not.toContain('<script>');
     expect(css).not.toContain('background:url');
@@ -276,6 +279,9 @@ describe('textLayerCss', () => {
       'Inter, system-ui, sans-serif',
       'Georgia, "Times New Roman", serif',
       '"JetBrains Mono", ui-monospace, monospace',
+      '游ゴシック, sans-serif',
+      'हिन्दी, sans-serif',
+      '"ヒラギノ角ゴ ProN", sans-serif',
     ];
     const colors = ['#aabbcc', '#fff', 'rgba(12, 34, 56, 0.5)', 'hsl(210, 50%, 40%)', 'rebeccapurple'];
 

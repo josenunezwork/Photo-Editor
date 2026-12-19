@@ -397,7 +397,7 @@ export function textLayerCss(text: TextContent, selector = '.gimpshop-text'): st
     ...(characterDefaults.underline || characterDefaults.strikethrough ? ['  text-decoration: ' + decorationValue(characterDefaults) + ';'] : []),
     ...(characterDefaults.caps === 'all' ? ['  text-transform: uppercase;'] : []),
     ...(characterDefaults.caps === 'small' ? ['  font-variant-caps: small-caps;'] : []),
-    ...(!text.boxWidth && text.align !== 'left' ? ['  transform: translateX(' + (text.align === 'center' ? '-50%' : '-100%') + ');'] : []),
+    ...(!text.boxWidth && safeAlign !== 'left' ? ['  transform: translateX(' + (safeAlign === 'center' ? '-50%' : '-100%') + ');'] : []),
     ...(text.boxWidth ? ['  width: ' + cssNumber(text.boxWidth) + 'px;', '  overflow-wrap: anywhere;'] : []),
     ...(text.boxHeight ? ['  height: ' + cssNumber(text.boxHeight) + 'px;', '  overflow: ' + (text.overflow === 'visible' ? 'visible' : 'hidden') + ';'] : []),
     '  white-space: pre-wrap;',
