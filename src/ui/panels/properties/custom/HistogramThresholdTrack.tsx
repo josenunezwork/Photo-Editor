@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
 
 import type { HistogramData } from '@/model/Histogram';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 import { EffectNumberInput, formatNumber, resetEffectParameter } from '@/ui/panels/properties/ParameterSliderControls';
@@ -26,15 +27,6 @@ export interface HistogramThresholdTrackProps {
 const VIEW_W = 256;
 const VIEW_H = 48;
 const STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
-const REDUCED = '(prefers-reduced-motion: reduce)';
-
-function subscribeReduced(notify: () => void): () => void {
-  if (typeof matchMedia !== 'function') return () => {};
-  const query = matchMedia(REDUCED);
-  query.addEventListener?.('change', notify);
-  return () => query.removeEventListener?.('change', notify);
-}
-const reducedNow = () => typeof matchMedia === 'function' && matchMedia(REDUCED).matches;
 
 /** Resample to VIEW_W columns and scale by the tallest bin (square root, so a dark photo's spike does not flatten the rest). */
 export function histogramAreaPath(histogram: HistogramData | null): string {
@@ -68,7 +60,7 @@ function HistogramShape({ path, tone }: { path: string; tone: 'dark' | 'light' }
  * light. Drag anywhere to move it; the readout types (math allowed) and scrubs.
  */
 export function HistogramThresholdTrack({ label, value, min, max, step, defaultValue, histogram, createGesture, onChange, suffix }: HistogramThresholdTrackProps) {
-  const reduced = useSyncExternalStore(subscribeReduced, reducedNow, () => false);
+  const reduced = usePrefersReducedMotion();
   const trackRef = useRef<HTMLDivElement>(null);
   const live = useRef({ handle: null as EffectGesture<number> | null, refused: false, value, keys: new Set<string>(), pointer: null as number | null,
     baseX: 0, baseValue: value, alt: false });

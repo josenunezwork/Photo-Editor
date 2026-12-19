@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+
+export { usePrefersReducedMotion };
 
 /**
  * The house compare look, shared by the photo's result divider and every review dialog: one 28 px grip disc with a
@@ -37,19 +40,6 @@ export function CompareGripGlyph({ hook }: Readonly<{ hook?: string }>) {
     <path d="M8 4v8" />
     <path d="M10.5 5 13.5 8l-3 3" />
   </svg>;
-}
-
-const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
-const subscribeReducedMotion = (listener: () => void) => {
-  const query = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(REDUCED_MOTION) : null;
-  query?.addEventListener?.('change', listener);
-  return () => { query?.removeEventListener?.('change', listener); };
-};
-const prefersStill = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(REDUCED_MOTION).matches;
-
-/** True while the person asks for reduced motion. Shared with `EnergyMark`, which is what keeps this module in the chunk the energy primitives load from. */
-export function usePrefersReducedMotion(): boolean {
-  return useSyncExternalStore(subscribeReducedMotion, prefersStill, () => false);
 }
 
 /**

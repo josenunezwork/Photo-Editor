@@ -2,6 +2,7 @@ import { clsx } from 'clsx';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { scrubMultiplier, scrubValue, isScrubGesture } from '@/lib/shell/scrub';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { DraftNumberInput } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
@@ -81,19 +82,6 @@ function arcPath(from: number, to: number, radius: number): string {
   const sweep = to >= from ? 0 : 1;
   const large = Math.abs(to - from) > 180 ? 1 : 0;
   return 'M ' + point(from, radius) + ' A ' + radius + ' ' + radius + ' 0 ' + large + ' ' + sweep + ' ' + point(to, radius);
-}
-
-function usePrefersReducedMotion(): boolean {
-  const query = () => { try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null; } catch { return null; } };
-  const [reduced, setReduced] = useState(() => query()?.matches === true);
-  useEffect(() => {
-    const list = query();
-    if (!list) return;
-    const listener = () => setReduced(list.matches);
-    list.addEventListener?.('change', listener);
-    return () => list.removeEventListener?.('change', listener);
-  }, []);
-  return reduced;
 }
 
 /**

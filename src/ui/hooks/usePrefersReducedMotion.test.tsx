@@ -2,7 +2,11 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { REDUCED_MOTION_QUERY, usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import {
+  REDUCED_MOTION_QUERY,
+  prefersReducedMotionNow,
+  usePrefersReducedMotion,
+} from '@/ui/hooks/usePrefersReducedMotion';
 
 interface FakeQuery {
   matches: boolean;
@@ -23,8 +27,10 @@ function fakeQuery(matches: boolean): FakeQuery {
   };
 }
 
-function Probe() {
-  return <span data-testid="reduced">{usePrefersReducedMotion() ? 'yes' : 'no'}</span>;
+function Probe({ seen }: { seen?: boolean[] }) {
+  const reduced = usePrefersReducedMotion();
+  seen?.push(reduced);
+  return <span data-testid="reduced">{reduced ? 'yes' : 'no'}</span>;
 }
 
 function reducedText(): string {
@@ -37,11 +43,13 @@ afterEach(() => {
 });
 
 describe('usePrefersReducedMotion', () => {
-  it('reads the preference on mount', () => {
+  it('reads the preference synchronously on the first render without a false initial frame', () => {
     const query = fakeQuery(true);
+    const seen: boolean[] = [];
     vi.stubGlobal('matchMedia', vi.fn(() => query));
 
-    render(<Probe />);
+    render(<Probe seen={seen} />);
+    expect(seen).toEqual([true]);
     expect(reducedText()).toBe('yes');
     expect(window.matchMedia).toHaveBeenCalledWith(REDUCED_MOTION_QUERY);
   });
@@ -63,8 +71,15 @@ describe('usePrefersReducedMotion', () => {
     expect(query.listenerCount()).toBe(0);
   });
 
-  it('defaults to motion-allowed where matchMedia is unavailable', () => {
+  it('defaults to motion-allowed where matchMedia is unavailable or throws', () => {
     vi.stubGlobal('matchMedia', undefined);
+    expect(prefersReducedMotionNow()).toBe(false);
+    const view = render(<Probe />);
+    expect(reducedText()).toBe('no');
+    view.unmount();
+
+    vi.stubGlobal('matchMedia', vi.fn(() => { throw new Error('blocked'); }));
+    expect(prefersReducedMotionNow()).toBe(false);
     render(<Probe />);
     expect(reducedText()).toBe('no');
   });
@@ -72,6 +87,7 @@ describe('usePrefersReducedMotion', () => {
   it('still reads the initial value when the query cannot be subscribed to', () => {
     // Some embedders expose a MediaQueryList without the EventTarget methods.
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })));
+    expect(prefersReducedMotionNow()).toBe(true);
     render(<Probe />);
     expect(reducedText()).toBe('yes');
   });

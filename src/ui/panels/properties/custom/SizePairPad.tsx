@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, ty
 
 import { Link2, Unlink2 } from 'lucide-react';
 
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { TooltipIconButton } from '@/ui/primitives';
 
 import { EffectNumberInput, formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
@@ -55,21 +56,6 @@ function perceptualScale(min: number, max: number, defaults: SizePair) {
 
 const clamp = (value: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, value));
 const round6 = (value: number) => Number(value.toFixed(6));
-
-function usePrefersReducedMotion(): boolean {
-  const read = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const [reduced, setReduced] = useState(read);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return undefined;
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setReduced(query.matches);
-    update();
-    query.addEventListener?.('change', update);
-    return () => query.removeEventListener?.('change', update);
-  }, []);
-  return reduced;
-}
-
 
 interface DragState {
   pointerId: number;

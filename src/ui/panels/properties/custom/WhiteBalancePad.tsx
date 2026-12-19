@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { isScrubGesture } from '@/lib/shell/scrub';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
 import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 import { EffectNumberInput, EffectParameterLabel, formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
@@ -62,18 +63,6 @@ function snap(value: number, range: WhiteBalanceAxisRange): number {
   return Number(clamp(stepped, range.min, range.max).toFixed(6));
 }
 
-const reducedMotionQuery = '(prefers-reduced-motion: reduce)';
-
-function subscribeReducedMotion(notify: () => void): () => void {
-  const list = typeof globalThis.matchMedia === 'function' ? globalThis.matchMedia(reducedMotionQuery) : null;
-  list?.addEventListener?.('change', notify);
-  return () => list?.removeEventListener?.('change', notify);
-}
-
-function reducedMotionNow(): boolean {
-  try { return globalThis.matchMedia?.(reducedMotionQuery).matches === true; } catch { return false; }
-}
-
 interface DragState {
   pointerId: number;
   x: number;
@@ -91,7 +80,7 @@ interface DragState {
  * focusable sliders, one per axis, so keyboards and screen readers get each value on its own.
  */
 export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange, onChange, createGesture }: WhiteBalancePadProps) {
-  const reduced = useSyncExternalStore(subscribeReducedMotion, reducedMotionNow, () => false);
+  const reduced = usePrefersReducedMotion();
   const latest = useRef<WhiteBalanceValue>({ temperature, tint });
   latest.current = { temperature, tint };
   const ranges = useRef({ temperature: temperatureRange, tint: tintRange });

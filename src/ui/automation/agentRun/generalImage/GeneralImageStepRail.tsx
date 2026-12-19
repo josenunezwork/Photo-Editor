@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
-import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { prefersReducedMotionNow, usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
@@ -15,12 +15,8 @@ export function generalImageStepRailHidden(count: number, selected: number): boo
   return count < 2 && selected === count;
 }
 
-function motionStill(): boolean {
-  try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
-}
-
 function grow(node: Element | null | undefined): void {
-  if (!node || motionStill() || typeof (node as HTMLElement).animate !== 'function') return;
+  if (!node || prefersReducedMotionNow() || typeof (node as HTMLElement).animate !== 'function') return;
   (node as HTMLElement).animate([{ transform: 'scale(0.6)' }, { transform: 'scale(1)' }], { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
 }
 

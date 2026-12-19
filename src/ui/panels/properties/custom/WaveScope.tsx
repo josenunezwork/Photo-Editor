@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { isScrubGesture, scrubValue } from '@/lib/shell/scrub';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { DraftNumberInput } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
@@ -81,22 +82,6 @@ function snapTo(axis: WaveScopeAxis, raw: number): number {
   return next === 0 ? 0 : next;
 }
 
-function useReducedMotion(): boolean {
-  const read = () => {
-    try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
-  };
-  const [reduced, setReduced] = useState(read);
-  useEffect(() => {
-    let query = null as MediaQueryList | null;
-    try { query = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null; } catch { query = null; }
-    if (!query?.addEventListener) return;
-    const update = () => setReduced(query.matches);
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, []);
-  return reduced;
-}
-
 /** A gesture held for one axis across a key hold, typed entry or reset; unmounting cancels what is still open. */
 function useAxisGesture(axis: WaveScopeAxis) {
   const factory = useRef(axis.createGesture);
@@ -145,7 +130,7 @@ interface DragState {
 }
 
 export function WaveScope({ amplitude, wavelength, phase = 0, className }: WaveScopeProps) {
-  const reduced = useReducedMotion();
+  const reduced = usePrefersReducedMotion();
   const stripRef = useRef<HTMLDivElement | null>(null);
   const driftRef = useRef<SVGGElement | null>(null);
   const drag = useRef(null as DragState | null);

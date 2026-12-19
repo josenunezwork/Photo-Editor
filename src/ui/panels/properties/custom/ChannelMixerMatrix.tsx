@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
 import { TriangleAlert } from 'lucide-react';
@@ -6,6 +6,7 @@ import { TriangleAlert } from 'lucide-react';
 import { clampFinite } from '@/lib/mathUtils';
 import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { isScrubGesture, scrubMultiplier, scrubValue } from '@/lib/shell/scrub';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
 import type { EffectGesture } from '@/ui/panels/properties/useEffectDraftGesture';
 
@@ -18,7 +19,6 @@ const CHANNELS = [
   { key: 'b', name: 'Blue', wash: 'bg-graph-blue' },
 ] as const;
 
-const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 /** A row whose weights sum further than this from 1 (100%) changes overall brightness. */
 const SUM_TOLERANCE = 0.005;
 
@@ -35,17 +35,6 @@ export interface ChannelMixerMatrixProps {
   onChange: (name: ChannelMixerCell, value: number) => void;
   /** Opens one history transaction per drag, typed entry or held key. Without it, `onChange` fires directly. */
   createGesture?: (name: ChannelMixerCell) => EffectGesture<number> | null;
-}
-
-function subscribeReducedMotion(notify: () => void): () => void {
-  let query = null as MediaQueryList | null;
-  try { query = globalThis.matchMedia?.(REDUCED_MOTION_QUERY) ?? null; } catch { query = null; }
-  query?.addEventListener?.('change', notify);
-  return () => query?.removeEventListener?.('change', notify);
-}
-
-function reducedMotionNow(): boolean {
-  try { return globalThis.matchMedia?.(REDUCED_MOTION_QUERY).matches === true; } catch { return false; }
 }
 
 const percentText = (value: number): string => String(Number((value * 100).toFixed(1)));
@@ -252,7 +241,7 @@ function MixerCell({ name, output, source, value, min, max, step, defaultValue, 
  * step from the keyboard or click to type (percent; "*2" and "+10" read against the current value).
  */
 export function ChannelMixerMatrix({ label, values, min, max, step, defaultValues, onChange, createGesture }: ChannelMixerMatrixProps) {
-  const reduced = useSyncExternalStore(subscribeReducedMotion, reducedMotionNow, () => false);
+  const reduced = usePrefersReducedMotion();
   const open = (name: ChannelMixerCell, start: number): EffectGesture<number> | null => {
     if (createGesture) return createGesture(name);
     return { preview: next => { onChange(name, next); return true; }, commit: () => true, cancel: () => { onChange(name, start); return true; } };

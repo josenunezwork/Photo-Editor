@@ -1,7 +1,8 @@
 import { generalImageSpendCopy as imageReceiptCopy } from '@/lib/automation/generalImage/imageSpend';
 import { GENERAL_IMAGE_RAIL_STEPS, generalImageLiveStage, generalImageRailStatus, generalImageStageTiming, generalImageStepTrack, type GeneralImageStepTrack } from './generalImageStageTiming';
 import { generalImageTaskInspectionLimit } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import type { GeneralImageAttempt } from '@/lib/automation/generalImage/types';
 import { Clock3 } from 'lucide-react';
 import { GENERAL_IMAGE_LIVE_EVENT_MS, generalImageDraftLine, generalImageLiveLine, type GeneralImageLiveLine } from './generalImageLiveLine';
@@ -149,18 +150,6 @@ export function GeneralImagePendingSteps({ line }: Readonly<{ line?: string }> =
   </section>;
 }
 
-const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
-const reducedMotionMedia = () => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(REDUCED_MOTION_QUERY) : null);
-const subscribeReducedMotion = (listener: () => void) => {
-  const media = reducedMotionMedia();
-  media?.addEventListener?.('change', listener);
-  return () => { media?.removeEventListener?.('change', listener); };
-};
-/** Whether the person asked the system for less motion; the rail is then completely still. */
-function useReducedMotion(): boolean {
-  return useSyncExternalStore(subscribeReducedMotion, () => reducedMotionMedia()?.matches === true, () => false);
-}
-
 /**
  * A finished step: the shared ring and tick. When the step finishes while the rail is on screen the tick draws itself
  * (220 ms) and the mark swells once to 1.06; a rail that mounts finished, or a still page, shows it simply there.
@@ -185,7 +174,7 @@ function RailDoneMark({ still, drawn }: Readonly<{ still: boolean; drawn: boolea
 }
 
 function RailSteps({ track, paused, journalLine }: Readonly<{ track: GeneralImageStepTrack | null; paused: boolean; journalLine: Readonly<{ key: string; text: string }> | null }>) {
-  const still = useReducedMotion();
+  const still = usePrefersReducedMotion();
   // A step ticks itself in only when it finishes while the rail is on screen, not when the rail first mounts finished.
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; }, []);

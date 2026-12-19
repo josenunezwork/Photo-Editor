@@ -19,6 +19,7 @@ import { AskVersionsStrip, type AskVersion } from '@/ui/automation/agentRun/crea
 import { ASK_VERSION_ORIGINAL_ID } from '@/ui/automation/agentRun/creative/partner/askVersionsSelection';
 import { AskKeptPill } from '@/ui/automation/agentRun/creative/partner/AskKeptPill';
 import { splitCompareKeyFraction } from '@/ui/canvas/overlay/resultSplitGeometry';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { CompareGrip, ComparePills } from '@/ui/primitives/compareSplit';
 import {
   generalImageAreaClipPath,
@@ -56,21 +57,6 @@ function useDraftPresence(presented: boolean): void {
       publishCanvasDraftPresence(draftPresenters.size > 0);
     };
   }, [presented]);
-}
-
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(
-    () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-  );
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
-    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const changed = () => setReduced(media.matches);
-    changed();
-    media.addEventListener('change', changed);
-    return () => media.removeEventListener('change', changed);
-  }, []);
-  return reduced;
 }
 
 export interface GeneralImageCanvasReview {
@@ -417,7 +403,7 @@ export function GeneralImageCanvasProgress({
   const groundingDisclosureId = useId();
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = usePrefersReducedMotion();
   const [host, setHost] = useState<HTMLElement | null>(null);
   const pillRef = useRef<HTMLDivElement>(null);
   const [pillSize, setPillSize] = useState(PILL_FALLBACK_SIZE);
@@ -1010,7 +996,7 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
   const [bounds, setBounds] = useState({ width: 0, height: 0, barWidth: 0, barHeight: 42 });
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = usePrefersReducedMotion();
   const [host, setHost] = useState<HTMLElement | null>(null);
   const [showKeepProgress, setShowKeepProgress] = useState(false);
   const keepProgress = useGeneralImageKeepProgress(showKeepProgress);
