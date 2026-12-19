@@ -2,7 +2,7 @@ import { exitIfStillHeld, exitLoudlyIfUnsettled, trackStderrStage } from './cliE
 import { RELEASE_USAGE } from './releaseUsage';
 
 const args = process.argv.slice(2).filter(arg => arg !== '--');
-if (args.includes('--help')) console.log(RELEASE_USAGE);
+if (args.includes('--help') || args.includes('-h')) console.log(RELEASE_USAGE);
 else {
   // The release's own progress lines name its stage; anything printed before the first named stage is Prepare's.
   const lastStage = trackStderrStage(line => /^Method\b/u.test(line) ? 'Method'
@@ -15,8 +15,14 @@ else {
     const { message } = await import('./storage');
     try {
       const options = parseReleaseArgs(args);
-      if (options.dryRun) console.log(JSON.stringify(await planCatalogueRelease(options)));
-      else {
+      if (options.dryRun) {
+        const plan = await planCatalogueRelease(options);
+        console.log(JSON.stringify(plan));
+        const folders = 'folders' in plan ? ` in ${plan.folders.length} folder(s)` : '';
+        const skipped = plan.skippedPhotos ? `, ${plan.skippedPhotos} not read` : '';
+        console.error(`Dry run: ${plan.count} photos${folders}, frame ${plan.frame.width}x${plan.frame.height}, background ${plan.look.background}, margin ${plan.look.margin}, shadow ${plan.look.shadow}${plan.look.allowSmaller ? '' : ', smaller frames off'}${skipped} (exit ${plan.exitCode}).`);
+        process.exitCode = plan.exitCode;
+      } else {
         if (options.recursive) {
           const result = await runCatalogueRelease({ ...options, recursive: true });
           console.log(JSON.stringify(result));

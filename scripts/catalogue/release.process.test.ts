@@ -12,19 +12,48 @@ async function cli(args: string[]) {
 const why = (run: { code: number | null; stderr: string; signal?: string | null; killed?: boolean }) =>
   `signal=${run.signal ?? 'none'} killed=${run.killed ?? false}\n${run.stderr}`;
 
-it.concurrent('advertises the release command and exits one for invalid arguments', async () => {
-  // Three independent processes: start them together so the cost is one start-up, not three.
-  const [help, late, invalid] = await Promise.all([
+it.concurrent('advertises the release command for --help and -h and exits one for invalid arguments', async () => {
+  // Four independent processes: start them together so the cost is one start-up, not four.
+  const [help, shortHelp, late, invalid] = await Promise.all([
     cli(['--help']),
+    cli(['-h']),
     cli(['--in', 'unused', '--out', 'unused', '--help']),
     cli(['--in', 'unused', '--out', 'unused', '--paid']),
   ]);
   expect(help.code, help.stderr).toBe(0);
   expect(help.stdout).toContain('catalogue:release');
+  expect(shortHelp.code, shortHelp.stderr).toBe(0);
+  expect(shortHelp.stdout).toContain('catalogue:release');
   expect(late.code, late.stderr).toBe(0);
   expect(late.stdout).toContain('--dry-run');
   expect(invalid.code).toBe(1);
   expect(invalid.stderr).toContain('Unknown, repeated or missing argument');
+}, 120_000);
+
+it.concurrent('dry-run prints frame and Look settings, summarises on stderr, and exits 2 when photos or subfolders are skipped', async () => {
+  await mkdir('.tmp', { recursive: true });
+  const root = resolve(await mkdtemp('.tmp/release-dry-cli-'));
+  try {
+    const cleanIn = join(root, 'clean-in'), skipIn = join(root, 'skip-in');
+    await mkdir(cleanIn); await writeFile(join(cleanIn, 'a.jpg'), 'a.jpg');
+    await mkdir(skipIn); await writeFile(join(skipIn, 'a.jpg'), 'a.jpg');
+    await mkdir(join(skipIn, 'sub')); await writeFile(join(skipIn, 'sub', 'b.jpg'), 'b.jpg');
+    const [clean, skipped] = await Promise.all([
+      cli(['--in', cleanIn, '--out', join(root, 'clean-out'), '--dry-run']),
+      cli(['--in', skipIn, '--out', join(root, 'skip-out'), '--dry-run']),
+    ]);
+    expect(clean.code, why(clean)).toBe(0);
+    expect(JSON.parse(clean.stdout)).toMatchObject({
+      dryRun: true, count: 1, skippedPhotos: 0, exitCode: 0,
+      frame: { width: 2000, height: 2000 },
+      look: { background: '#ffffff', margin: 0.075, shadow: 'keep', allowSmaller: true },
+    });
+    expect(clean.stderr).toContain('Dry run: 1 photos, frame 2000x2000');
+
+    expect(skipped.code, why(skipped)).toBe(2);
+    expect(JSON.parse(skipped.stdout)).toMatchObject({ dryRun: true, count: 1, skippedPhotos: 1, exitCode: 2 });
+    expect(skipped.stderr).toContain('1 not read');
+  } finally { await rm(root, { recursive: true, force: true }); }
 }, 120_000);
 
 it.concurrent('completes an unreadable-photo batch with exit two, a held reason and identical resumed report', async () => {

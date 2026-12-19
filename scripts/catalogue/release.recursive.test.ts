@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Options } from './args';
 import type { MethodRunRow } from './methodRun';
+import { batchLock } from './batchJournal';
 import { parseReleaseArgs, planCatalogueRelease, RELEASE_TREE_REPORT, releaseTreeSummaryText, runCatalogueRelease } from './release';
 
 const roots: string[] = [];
@@ -98,5 +99,45 @@ describe('catalogue release --recursive', () => {
     expect(await planCatalogueRelease({ ...options, dryRun: true, jobs: 1, concurrency: 1 }))
       .toMatchObject({ count: 1, skipped: [{ source: 'sub/', reason: 'subfolder-not-read', photo: true }] });
     await expect(planCatalogueRelease({ ...(await tree(['sub/x.avif'])), recursive: true, dryRun: true })).rejects.toThrow(/PNG, JPEG, WebP or HEIC/u);
+  });
+
+  it('logs folder progress, writes an incomplete release-tree.json on folder startup error, and refuses stage-dir collisions', async () => {
+    // Stage-dir collisions when root holds originals alongside prepared/, method/, or outline/
+    for (const stageDir of ['prepared', 'method', 'outline']) {
+      const collision = await tree(['root.jpg', `${stageDir}/item.jpg`]);
+      await expect(planCatalogueRelease({ ...collision, recursive: true, dryRun: true })).rejects.toThrow(new RegExp(stageDir, 'u'));
+      await expect(runCatalogueRelease({ ...collision, recursive: true }, { prepare: prepareAll, method: vi.fn() })).rejects.toThrow(new RegExp(stageDir, 'u'));
+      await expect(readdir(collision.out)).rejects.toThrow();
+    }
+
+    // Folder progress and crash-safe release-tree.json when a later folder throws before running
+    const options = await tree(['a/one.jpg', 'b/two.jpg']);
+    const run = { ...options, recursive: true as const, jobs: 1, concurrency: 1 };
+    const plan = await planCatalogueRelease({ ...run, dryRun: true });
+    expect(plan).toMatchObject({
+      recursive: true, count: 2, skippedPhotos: 0, exitCode: 0,
+      frame: { width: 2000, height: 2000 },
+      look: { background: '#ffffff', margin: 0.075, shadow: 'keep', allowSmaller: true },
+    });
+
+    await mkdir(join(options.out, 'b'), { recursive: true });
+    const unlock = await batchLock(join(options.out, 'b'));
+    const stderr: string[] = [];
+    const errSpy = vi.spyOn(console, 'error').mockImplementation((line: string) => { stderr.push(line); });
+    try {
+      const report = await runCatalogueRelease(run, { prepare: prepareAll, method: vi.fn() });
+      expect(stderr).toContain('Folder [1/2]: a (1 photos)');
+      expect(stderr).toContain('Folder [2/2]: b (1 photos)');
+      expect(report).toMatchObject({ schema: 'catalogue-release-tree-v1', complete: false, exitCode: 1, count: 1, released: 1, held: 0 });
+      expect(report.folders).toEqual([
+        { folder: 'a', report: 'a/report.json', count: 1, released: 1, held: 0, exitCode: 0 },
+        expect.objectContaining({ folder: 'b', report: 'b/report.json', count: 0, exitCode: 1, error: expect.stringMatching(/locked/u) }),
+      ]);
+      const savedTree = JSON.parse(await readFile(join(options.out, RELEASE_TREE_REPORT), 'utf8'));
+      expect(savedTree).toEqual(JSON.parse(JSON.stringify(report)));
+    } finally {
+      errSpy.mockRestore();
+      await unlock();
+    }
   });
 });

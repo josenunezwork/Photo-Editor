@@ -196,7 +196,14 @@ describe('catalogue release orchestration', () => {
   it('dry run validates and plans without creating the output folder or calling a stage', async () => {
     const options = await fixture();
     const plan = await planCatalogueRelease({ ...options, jobs: 4, concurrency: 3, dryRun: true });
-    expect(plan).toMatchObject({ dryRun: true, count: 2, jobs: 4, concurrency: 3, resumesExistingRun: false });
+    expect(plan).toMatchObject({
+      dryRun: true, count: 2, jobs: 4, concurrency: 3, resumesExistingRun: false,
+      skippedPhotos: 0, exitCode: 0,
+      frame: { width: 2000, height: 2000 },
+      look: { background: '#ffffff', margin: 0.075, shadow: 'keep', allowSmaller: true },
+    });
+    const noSmallerPlan = await planCatalogueRelease({ ...options, noSmaller: true, dryRun: true });
+    expect(noSmallerPlan.look).toMatchObject({ allowSmaller: false });
     await expect(readdir(options.out)).rejects.toThrow();
     await mkdir(options.out);
     await planCatalogueRelease({ ...options, dryRun: true });
@@ -212,7 +219,7 @@ describe('catalogue release orchestration', () => {
       { source: 'e.gif', reason: 'unsupported-format', photo: true }, { source: 'more/', reason: 'subfolder-not-read', photo: true },
       { source: 'notes.txt', reason: 'not-an-image', photo: false },
     ] satisfies ReleaseSkipped[];
-    expect(await planCatalogueRelease({ ...options, dryRun: true })).toMatchObject({ count: 2, skipped: expected });
+    expect(await planCatalogueRelease({ ...options, dryRun: true })).toMatchObject({ count: 2, skipped: expected, skippedPhotos: 4, exitCode: 2 });
     const report = await runCatalogueRelease(options, { prepare: async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'prepared')], method: vi.fn() });
     expect(report).toMatchObject({ count: 2, released: 2, held: 0, skippedPhotos: 4, skipped: expected, exitCode: 2 });
     expect(combineReleaseReport([prepared('a.jpg', 'prepared')], [], undefined, [expected[4]!]).exitCode).toBe(0);
