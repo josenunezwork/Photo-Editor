@@ -57,6 +57,7 @@ import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
 import { isCleanImportResult, PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { HubEmptyState, type HubEmptyAction } from './HubEmptyState';
+import { HubSampleProject } from './HubSampleProject';
 import { useProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
 import {
   ProjectStatusProbes,
@@ -1623,6 +1624,7 @@ export function ProjectsSection() {
             {hasNothing ? (
               <HubEmptyState
                 description={PROJECTS_SECTION_COPY.emptyDescription}
+                extraActions={<HubSampleProject beforeRequest={() => selectHubProject(null)} variant="button" />}
                 ghost={hasDirectoryPicker ? createEmptyAction(PROJECTS_SECTION_COPY.createFirstEmpty) : undefined}
                 icon={FolderKanban}
                 meta={persisted === true ? LIBRARY_STORAGE_COPY.persisted : LIBRARY_STORAGE_COPY.bestEffort}

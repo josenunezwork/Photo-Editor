@@ -37,6 +37,16 @@ const pendingFetch = () => {
 };
 
 describe('Start has one door', () => {
+  it('explains Start above the drop target without altering the drop-hint box', () => {
+    const { container } = renderEntry();
+    const summary = container.querySelector<HTMLElement>('[data-start-summary="true"]')!;
+    const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
+    expect(summary).not.toBeNull();
+    expect(summary.textContent).toBe(FIRST_RUN_COPY.summary);
+    expect(target.contains(summary)).toBe(false);
+    expect(summary.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('shows one drop target with exactly one primary action, Choose…, on the existing open action', async () => {
     const { input, container } = renderEntry();
     const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;

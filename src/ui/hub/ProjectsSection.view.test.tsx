@@ -77,6 +77,7 @@ import { askToKeepProjectsAfterSave, resetKeepProjectsAskForTests } from '@/lib/
 import { ProjectCard } from '@/ui/projects/ProjectCard';
 
 import { ProjectsSection } from './ProjectsSection';
+import { FIRST_RUN_COPY } from './firstRunCopy';
 import { rememberProjectHubBrowseState, resetProjectHubBrowseState } from './projectHubBrowseState';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { START_SECTION_COPY } from './startSectionCopy';
@@ -151,10 +152,14 @@ it('shows one empty state on an empty device, with no second photo hero, and no 
   expect(screen.getByRole('heading', { name: PROJECTS_SECTION_COPY.emptyTitle })).toBeTruthy();
   expect(screen.getByText(PROJECTS_SECTION_COPY.emptyDescription)).toBeTruthy();
   expect(empty.container.querySelector('[data-projects-empty] :not(button).border')).toBeNull();
+  const trySamples = screen.getByRole('button', { name: FIRST_RUN_COPY.trySamples });
+  expect(empty.container.querySelector('[data-projects-empty]')?.contains(trySamples)).toBe(true);
+  expect(trySamples.className).not.toContain('bg-action');
   empty.unmount();
   seed([project({ id: 'row', name: 'Catalogue' })]);
   const populated = renderSection();
   expect(populated.container.querySelector('[data-hub-photo-entry]')).toBeNull();
+  expect(screen.queryByRole('button', { name: FIRST_RUN_COPY.trySamples })).toBeNull();
   expect(populated.container.querySelector('[data-hub-drop-hint="true"]')?.textContent).toContain(
     PROJECTS_SECTION_COPY.dropHint,
   );

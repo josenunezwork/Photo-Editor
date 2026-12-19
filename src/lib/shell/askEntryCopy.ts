@@ -9,6 +9,7 @@ export const ASK_ENTRY_COPY = Object.freeze({
   backToAsk: 'Back to Ask',
   historyNew: ', new',
   hubDestination: 'Opens the editor with Ask beside your photo',
+  hubEmptyDestination: 'Opens Ask — drop or choose a photo there to start',
   hubProjectDestination: 'Opens Ask beside this project',
   offer: 'Continue in Ask…',
   draftOnly: 'Draft only',

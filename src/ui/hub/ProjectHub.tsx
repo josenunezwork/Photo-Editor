@@ -779,7 +779,9 @@ export function ProjectHub(props: ProjectHubProps) {
   const askProjectId = hubSection === 'projects' ? hubProjectId : null;
   const askDestination = askProjectId !== null
     ? ASK_ENTRY_COPY.hubProjectDestination
-    : ASK_ENTRY_COPY.hubDestination;
+    : hasLiveDocument
+      ? ASK_ENTRY_COPY.hubDestination
+      : ASK_ENTRY_COPY.hubEmptyDestination;
   const openHubAsk = () => {
     const library = useLibraryStore.getState();
     const currentProjectId = library.hubSection === 'projects' ? library.hubProjectId : null;
