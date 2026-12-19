@@ -214,6 +214,9 @@ export interface LayerResourceBridge {
   invalidateEffectCaches: (nodeIds: Iterable<string>) => void;
   captureHistogram: (layer: Layer) => HistogramData | null;
   captureCurveInput?: (layerId: string, nodeId: string) => ScopeSourceData | null;
+  captureCurveInputAsync?: (layerId: string, nodeId: string, signal?: AbortSignal) => Promise<ScopeSourceData | null>;
+  /** Monotonic per-layer GPU pixel/mask revision so upstream samplers refresh on paint or mask edits. */
+  getLayerSourceRevision?: (layerId: string) => number;
   captureHistogramAsync?: (layer: Layer, signal?: AbortSignal) => Promise<HistogramData | null>;
   captureCompositeSample: (maxEdge?: number) => ScopeSourceData | null;
   captureCompositeSampleAsync?: (maxEdge?: number, signal?: AbortSignal) => Promise<ScopeSourceData | null>;

@@ -7,11 +7,45 @@ import { Compositor } from './Compositor';
 function harness() {
   const sample = { width: 1, height: 1, data: new Uint8Array([20, 70, 140, 255]) };
   const raster = vi.fn(() => sample);
+  const rasterAsync = vi.fn(async () => sample);
   const composite = vi.fn(() => sample);
+  const fullComposite = vi.fn();
+  const samplerSample = vi.fn(() => sample);
+  const samplerSampleAsync = vi.fn(async () => sample);
+  const samplerDispose = vi.fn();
+  const createDraftThumbnailSampler = vi.fn(() => ({
+    scale: 512 / 6000,
+    width: 512,
+    height: 341,
+    sample: samplerSample,
+    sampleAsync: samplerSampleAsync,
+    setMask: vi.fn(),
+    dispose: samplerDispose,
+  }));
+  const sentinelComposite = { texture: {} };
   const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
-    captureLayerEffectSample: raster, captureCompositeSample: composite,
+    captureLayerEffectSample: raster,
+    captureLayerEffectSampleAsync: rasterAsync,
+    captureCompositeSample: composite,
+    composite: fullComposite,
+    createDraftThumbnailSampler,
+    cachedComposite: sentinelComposite,
+    cachedDocumentId: 'doc-cached',
+    cachedRevision: 42,
   }) as unknown as Compositor;
-  return { compositor, raster, composite, sample };
+  return {
+    compositor,
+    raster,
+    rasterAsync,
+    composite,
+    fullComposite,
+    createDraftThumbnailSampler,
+    samplerSample,
+    samplerSampleAsync,
+    samplerDispose,
+    sentinelComposite,
+    sample,
+  };
 }
 
 describe('Curves input source', () => {
@@ -25,24 +59,67 @@ describe('Curves input source', () => {
     expect(h.compositor.captureCurveInput(document, layer.id, curve.id)).toBe(h.sample);
     expect(h.raster).toHaveBeenCalledWith({ ...layer, effects: [before] }, 512);
     expect(h.composite).not.toHaveBeenCalled();
+    expect(h.createDraftThumbnailSampler).not.toHaveBeenCalled();
     expect(layer.effects).toEqual([before, curve, after]);
   });
-  it('samples the backdrop below an adjustment, including collapsed groups and preceding nodes', () => {
+  it('samples the backdrop below an adjustment on a 512 px draft sampler without calling full-res composite or evicting cachedComposite', () => {
     const h = harness();
-    const group = { ...createGroupLayer({ name: 'Below', width: 40, height: 30 }), collapsed: true };
-    const photo = { ...createRasterLayer({ name: 'Photo', width: 40, height: 30 }), parentId: group.id };
+    const group = { ...createGroupLayer({ name: 'Below', width: 6000, height: 4000 }), collapsed: true };
+    const photo = { ...createRasterLayer({ name: 'Photo', width: 6000, height: 4000 }), parentId: group.id };
     const curve = createAdjustmentNode('curves');
     const before = createAdjustmentNode('exposure');
-    const layer = { ...createAdjustmentLayer({ name: 'Curves', width: 40, height: 30, effects: [] }), effects: [before, curve] };
-    const above = createRasterLayer({ name: 'Photo', width: 40, height: 30 });
-    const document = createDocument({ name: 'Sample', width: 40, height: 30, layers: [group, photo, layer, above] });
-    h.compositor.captureCurveInput(document, layer.id, curve.id);
-    expect(h.composite).toHaveBeenCalledWith({ ...document, layers: [group, photo, { ...layer, effects: [before] }] }, 512);
+    const layer = { ...createAdjustmentLayer({ name: 'Curves', width: 6000, height: 4000, effects: [] }), effects: [before, curve] };
+    const above = createRasterLayer({ name: 'Photo', width: 6000, height: 4000 });
+    const document = createDocument({ name: 'Sample', width: 6000, height: 4000, layers: [group, photo, layer, above] });
+    const expectedInput = { ...document, layers: [group, photo, { ...layer, effects: [before] }] };
+
+    expect(h.compositor.captureCurveInput(document, layer.id, curve.id)).toBe(h.sample);
+    expect(h.createDraftThumbnailSampler).toHaveBeenCalledWith(expectedInput, 512);
+    expect(h.samplerSample).toHaveBeenCalledWith(expectedInput);
+    expect(h.samplerDispose).toHaveBeenCalledTimes(1);
+    expect(h.composite).not.toHaveBeenCalled();
+    expect(h.fullComposite).not.toHaveBeenCalled();
+    expect((h.compositor as unknown as { cachedComposite: unknown }).cachedComposite).toBe(h.sentinelComposite);
+    expect((h.compositor as unknown as { cachedDocumentId: string }).cachedDocumentId).toBe('doc-cached');
+    expect((h.compositor as unknown as { cachedRevision: number }).cachedRevision).toBe(42);
+  });
+  it('routes captureCurveInputAsync through isolated draft sampleAsync / raster async and disposes the sampler even on rejection', async () => {
+    const h = harness();
+    const photo = createRasterLayer({ name: 'Photo', width: 6000, height: 4000 });
+    const curve = createAdjustmentNode('curves');
+    const adj = { ...createAdjustmentLayer({ name: 'Curves', width: 6000, height: 4000, effects: [] }), effects: [curve] };
+    const document = createDocument({ name: 'Sample', width: 6000, height: 4000, layers: [photo, adj] });
+    const controller = new AbortController();
+
+    expect(await h.compositor.captureCurveInputAsync(document, adj.id, curve.id, controller.signal)).toBe(h.sample);
+    expect(h.samplerSampleAsync).toHaveBeenCalledWith(
+      { ...document, layers: [photo, { ...adj, effects: [] }] },
+      controller.signal,
+    );
+    expect(h.samplerDispose).toHaveBeenCalledTimes(1);
+    expect(h.composite).not.toHaveBeenCalled();
+    expect(h.fullComposite).not.toHaveBeenCalled();
+    expect((h.compositor as unknown as { cachedComposite: unknown }).cachedComposite).toBe(h.sentinelComposite);
+
+    h.samplerSampleAsync.mockRejectedValueOnce(new Error('readback failed'));
+    await expect(h.compositor.captureCurveInputAsync(document, adj.id, curve.id, controller.signal)).rejects.toThrow('readback failed');
+    expect(h.samplerDispose).toHaveBeenCalledTimes(2);
+
+    const rasterCurve = createAdjustmentNode('curves');
+    const rasterLayer = { ...photo, effects: [rasterCurve] };
+    const rasterDoc = createDocument({ name: 'Sample', width: 6000, height: 4000, layers: [rasterLayer] });
+    expect(await h.compositor.captureCurveInputAsync(rasterDoc, rasterLayer.id, rasterCurve.id, controller.signal)).toBe(h.sample);
+    expect(h.rasterAsync).toHaveBeenCalledWith({ ...rasterLayer, effects: [] }, 512, controller.signal);
+
+    controller.abort();
+    expect(await h.compositor.captureCurveInputAsync(document, adj.id, curve.id, controller.signal)).toBeNull();
   });
   it('refuses a missing target without a composite readback', () => {
     const h = harness();
     h.compositor.captureCurveInput(createDocument({ name: 'Sample', width: 40, height: 30 }), 'missing', 'missing');
-    expect(h.raster).not.toHaveBeenCalled(); expect(h.composite).not.toHaveBeenCalled();
+    expect(h.raster).not.toHaveBeenCalled();
+    expect(h.composite).not.toHaveBeenCalled();
+    expect(h.createDraftThumbnailSampler).not.toHaveBeenCalled();
   });
 });
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -512,6 +512,52 @@ describe('Curve presets and the point limit', () => {
     await user.click(add);
     expect(currentCurves().value).toHaveLength(64);
     expect(historySize()).toBe(0);
+  });
+
+  it('renders the empty histogram placeholder on Alpha even when nodeId supplies an RGB input histogram', async () => {
+    vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
+    try {
+      useEditorStore.getState().newDocument(40, 30, 'transparent');
+      useEditorStore.getState().addEffectToActiveLayer('curves');
+      const layerId = useEditorStore.getState().activeLayerId!;
+      const nodeId = useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!.effects[0]!.id;
+      const captureCurveInput = vi.fn(() => ({
+        width: 2,
+        height: 2,
+        data: new Uint8Array([
+          40, 80, 120, 255,
+          90, 140, 190, 255,
+          160, 200, 240, 255,
+          20, 60, 100, 255,
+        ]),
+      }));
+      useEditorStore.getState().setResourceBridge({ captureCurveInput } as unknown as LayerResourceBridge);
+      function Control() {
+        useEditorStore(state => state.document);
+        const gestures = useEffectDraftGesture(layerId, nodeId);
+        const current = useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!
+          .effects.find(node => node.id === nodeId)!.params.curves as ReturnType<typeof defaultCurveMap>;
+        return <CurvesWidget nodeId={nodeId} createGesture={gestures.parameter('curves')} curves={current} histogram={null} />;
+      }
+      render(<TooltipProvider><Control /></TooltipProvider>);
+      const histogramGroup = () => document.querySelector(`[aria-label="${CURVE_EDIT_COPY.inputHistogram}"]`)!;
+
+      await waitFor(() => expect(histogramGroup().querySelector('path[stroke="var(--graph-red)"]')).not.toBeNull());
+      expect(histogramGroup().querySelector('rect')).toBeNull();
+
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.channel }));
+      await user.click(screen.getByRole('option', { name: 'Alpha' }));
+
+      expect(histogramGroup().querySelector('rect')).not.toBeNull();
+      expect(histogramGroup().querySelector('path[stroke="var(--graph-red)"]')).toBeNull();
+      expect(histogramGroup().querySelector('path[stroke="var(--graph-green)"]')).toBeNull();
+      expect(histogramGroup().querySelector('path[stroke="var(--graph-blue)"]')).toBeNull();
+      expect(histogramGroup().querySelector('path[stroke="var(--graph-guide)"]')?.getAttribute('d')).toBe('M0 178 L256 178');
+    } finally {
+      useEditorStore.getState().setResourceBridge(null);
+      vi.unstubAllGlobals();
+    }
   });
 });
 

@@ -521,7 +521,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         tabIndex={-1}
         viewBox="0 0 256 178"
       >
-        <g aria-label={CURVE_EDIT_COPY.inputHistogram}><HistogramSvg channel={channel} histogram={nodeId ? input.histogram : channel === 'alpha' ? null : histogram} height={178} /></g>
+        <g aria-label={CURVE_EDIT_COPY.inputHistogram}><HistogramSvg channel={channel} histogram={channel === 'alpha' ? null : (nodeId ? input.histogram : histogram)} height={178} /></g>
         <path d="M0 178 L256 0" stroke="var(--graph-guide)" strokeDasharray="4 4" />
         {TONE_CHANNELS.filter(entry => entry !== channel).map(entry => (
           <path key={entry} data-curve-reference={entry} d={curvePath(curves[entry])}
