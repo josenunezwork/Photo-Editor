@@ -306,3 +306,13 @@ it('reports onTrying(true) during brand-mark learning and sample checks, then fa
   rerender();
   await waitFor(() => expect(onTrying).toHaveBeenLastCalledWith(false));
 });
+
+it('does not hold idle prep off while the card waits on the person to choose a size group', async () => {
+  const onTrying = vi.fn();
+  // Mark learning is not started while a size group is being chosen, so the marks are not ready and no check runs.
+  authoring({ choosingSizeGroup: true, brandMarksReady: false, brandMarksLearning: false, allChosenChecked: false });
+  renderHook(() => useCatalogueLookProposal({ project, onStarted: vi.fn(), onTrying }));
+  await waitFor(() => expect(mocks.saved).toHaveBeenCalled());
+  await act(async () => { await Promise.resolve(); });
+  expect(onTrying).not.toHaveBeenCalledWith(true);
+});

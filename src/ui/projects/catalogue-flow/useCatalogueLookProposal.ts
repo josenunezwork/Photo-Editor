@@ -211,11 +211,11 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   const canTry = pickerOptions.length > 0 && methodSampleSelectionView(pickerOptions, samples).canTry;
   const chips = useCatalogueLookChips(authoring);
   const trying = availability === 'available' && (trialProgress !== null || awaiting !== null || chips.busy);
-  // Pause page idle prep during brand-mark learning and sample subject checks as well as active sample trials.
+  // Pause page idle prep only while brand-mark learning or sample subject checks are actually running. A card waiting on
+  // the person (choosing a size group) runs neither, and must not hold idle prep off for as long as it is on screen.
   const setupBusy = availability === 'available' && modelReady
     && (Boolean(authoring.brandMarksLearning)
-      || !authoring.brandMarksReady
-      || (samples.length > 0 && !authoring.allChosenChecked)
+      || (!authoring.choosingSizeGroup && authoring.brandMarksReady && samples.length > 0 && !authoring.allChosenChecked)
       || Boolean(substituteId && !checkedSubstitute));
   const prepCompeting = trying || setupBusy;
   useEffect(() => { hostCallbacks.current.onTrying?.(prepCompeting); }, [prepCompeting]);
