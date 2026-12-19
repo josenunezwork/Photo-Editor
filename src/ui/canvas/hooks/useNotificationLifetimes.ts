@@ -1,6 +1,11 @@
 import { useEffect, type Dispatch, type SetStateAction } from 'react';
 
-import { notificationWasUndone, retireNotificationCondition, type EditorNotification } from '@/lib/platform/notifications';
+import {
+  notificationWasSuperseded,
+  notificationWasUndone,
+  retireNotificationCondition,
+  type EditorNotification,
+} from '@/lib/platform/notifications';
 import { useEditorStore } from '@/state/editorStore';
 
 export function useNotificationLifetimes(
@@ -14,12 +19,20 @@ export function useNotificationLifetimes(
   setToasts: Dispatch<SetStateAction<EditorNotification[]>>,
   notices?: readonly EditorNotification[],
 ) {
-  // Observe the committed History cursor so a batched Undo and Redo still retires the original notice.
+  // Observe both History stacks so Undo/Redo and any later edit on the same document retire stale edit toasts.
   useEffect(() => useEditorStore.subscribe((state, previous) => {
-    const { redoStack } = state.history;
-    if (redoStack.length === 0 || redoStack === previous.history.redoStack) return;
-    setToasts(current => {
-      const next = current.filter(notice => !notificationWasUndone(notice, redoStack));
+    const { undoStack, redoStack } = state.history;
+    if (undoStack === previous.history.undoStack && redoStack === previous.history.redoStack) return;
+    const activeDocumentId = state.document?.id ?? null;
+    setToasts((current) => {
+      const next = current.filter((notice) => {
+        if (notificationWasUndone(notice, redoStack)) return false;
+        if (notice.subject.kind === 'document' && notice.subject.documentId === activeDocumentId
+          && notificationWasSuperseded(notice, undoStack)) {
+          return false;
+        }
+        return true;
+      });
       return next.length === current.length ? current : next;
     });
   }), [setToasts]);

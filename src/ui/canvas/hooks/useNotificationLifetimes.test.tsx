@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { conditionNotificationPolicy, operationNotificationPolicy } from '@/lib/platform/notifications';
+import { conditionNotificationPolicy, operationNotificationPolicy, undoableNotificationPolicy } from '@/lib/platform/notifications';
 import { act, renderHook, cleanup } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, expect, it } from 'vitest';
@@ -66,6 +66,64 @@ it('retires the lock notice when unlocked while the draft remains open', () => {
   expect(result.current).toEqual([notice]);
   rerender({ locked: false });
   expect(result.current).toEqual([]);
+});
+
+it('retires an older edit toast when a non-toast follow-up edit supersedes it while keeping unrelated and other-document notices', () => {
+  const store = useEditorStore.getState;
+  const document = createBlankDocument(16, 16, 'Photo');
+  store().setDocument(document);
+  try {
+    store().addGuide('vertical', 4);
+    const firstCommand = store().history.undoStack.at(-1)!;
+    const receipt: EditorNotification = {
+      ...operationNotificationPolicy(document.id, 'success'),
+      createdAt: 0,
+      id: 1,
+      message: 'Exported',
+      tone: 'success',
+    };
+    const errorNotice: EditorNotification = {
+      ...operationNotificationPolicy(document.id, 'error'),
+      createdAt: 1,
+      id: 2,
+      message: 'Save failed',
+      tone: 'error',
+    };
+    const editToast: EditorNotification = {
+      ...undoableNotificationPolicy(document.id, firstCommand),
+      createdAt: 2,
+      id: 3,
+      message: 'Rotated 90°',
+      tone: 'success',
+      action: { label: 'Undo', run: () => undefined },
+    };
+    const otherDocEdit: EditorNotification = {
+      ...undoableNotificationPolicy('other-document', firstCommand),
+      createdAt: 3,
+      id: 4,
+      message: 'Flipped horizontally',
+      tone: 'success',
+    };
+    const initial = [receipt, errorNotice, editToast, otherDocEdit];
+    const { result, unmount } = renderHook(() => {
+      const [toasts, setToasts] = useState<EditorNotification[]>(initial);
+      useNotificationLifetimes({
+        documentId: document.id,
+        inlineTextDraft: false,
+        inlineTextDraftLocked: false,
+        annotationPlacement: false,
+        pixelProvenancePlacement: false,
+      }, setToasts, toasts);
+      return toasts;
+    });
+    expect(result.current).toEqual(initial);
+    // Simulate a follow-up edit that does not emit its own toast (e.g. a brush stroke or guide edit).
+    act(() => store().addGuide('vertical', 8));
+    expect(result.current).toEqual([receipt, errorNotice, otherDocEdit]);
+    unmount();
+  } finally {
+    store().setDocument(null);
+  }
 });
 
 it('does not withdraw another document condition based on the active document state', () => {
