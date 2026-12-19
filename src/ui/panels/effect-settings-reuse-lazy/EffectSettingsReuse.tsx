@@ -51,7 +51,7 @@ interface ReviewDraft {
 }
 
 const PAGE_BUTTON =
-  'btn btn-quiet focus-ring mo-press rounded bg-button-fill px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
+  'focus-ring rounded bg-control-fill px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100 [@media(pointer:coarse)]:min-h-11';
 
 function Value({ value }: { readonly value: ReuseValue }) {
   return <span className="break-words tabular-nums [overflow-wrap:anywhere]">{Array.isArray(value) ? value.map(reuseValueText).join(' / ') : reuseValueText(value)}</span>;

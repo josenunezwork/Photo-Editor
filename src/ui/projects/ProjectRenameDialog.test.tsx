@@ -203,7 +203,7 @@ describe('ProjectRenameDialog', () => {
     expect(summary?.className).toContain('list-none');
 
     const checkBtn = within(dialog).getByRole('button', { name: COPY.checkStoredName });
-    expect(checkBtn.className).toContain('bg-button-fill');
+    expect(checkBtn.className).toContain('bg-control-fill');
     expect(checkBtn.className).not.toContain('bg-input');
     expect(within(dialog).getByRole('button', { name: COPY.renameAgain })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: COPY.useStoredName })).toBeTruthy();

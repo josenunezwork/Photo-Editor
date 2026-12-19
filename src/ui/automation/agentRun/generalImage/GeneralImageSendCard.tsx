@@ -29,13 +29,13 @@ const SPIN_WORKING = energyView('working');
 
 const THUMBNAIL_MASK_RGB: readonly [number, number, number] = [255, 122, 80];
 /** Ask's quiet control: 28 px on a fine pointer, 44 px under a coarse one, with Ask's focus hue. */
-const QUIET_CONTROL_CLASS = `${ASK_CONTROL_CLASS} ask-focus-ring`;
+const QUIET_CONTROL_CLASS = `${ASK_CONTROL_CLASS} ask-focus-ring rounded-[8px]`;
 /** One segment of the Point/Brush control: 28 px tall on a fine pointer, 44 px under a coarse one. */
-const SEGMENT_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-7 min-w-12 items-center justify-center px-3 text-[12px] font-medium leading-4 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const SEGMENT_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-7 min-w-12 items-center justify-center px-3 text-[12px] leading-4 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 /** "logo" or "logos" as its own word or file-name part (my_logo.png, logo-v2), never inside another word (catalogo). */
 const LOGO_WORD = /(?:^|[^a-z])logos?(?![a-z])/iu;
 /** The Send button while the engine connects or the send is starting: flat and plainly disabled, not a dimmed orange. */
-const FLAT_WAITING_CLASS = 'inline-flex min-h-7 w-full cursor-progress items-center justify-center gap-2 rounded border border-transparent bg-[var(--button-disabled-fill)] px-3 py-1 text-[12px] font-medium leading-4 text-secondary [@media(pointer:coarse)]:min-h-11';
+const FLAT_WAITING_CLASS = 'inline-flex min-h-7 w-full cursor-progress items-center justify-center gap-2 rounded border border-border bg-panel px-3 py-1 text-[12px] font-medium leading-4 text-secondary [@media(pointer:coarse)]:min-h-11';
 
 function formatEditableImageLimit(micros: number): string {
   const clamped = Math.max(0, Math.round(Number.isFinite(micros) ? micros : 0));
@@ -386,9 +386,9 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         <img src={areaOverlayUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-contain" />
       </div>
       : null;
-  const areaTools = onAdjustArea ? <div role="group" aria-label={COPY.markArea} title={markEmpty ? COPY.markAreaHint : undefined} className="inline-flex shrink-0 overflow-hidden rounded bg-button-fill">
-    {(['point', 'brush'] as const).map(mode => <button key={mode} type="button" data-general-image-send-area-tool={mode} aria-pressed={areaToolMode === mode}
-      className={`${SEGMENT_CLASS} ${areaToolMode === mode ? 'bg-ask-muted text-primary' : 'text-primary hover:bg-button-fill-hover'}`}
+  const areaTools = onAdjustArea ? <div role="group" aria-label={COPY.markArea} title={markEmpty ? COPY.markAreaHint : undefined} className="inline-flex shrink-0 overflow-hidden rounded-[8px] border border-border bg-panel">
+    {(['point', 'brush'] as const).map((mode, index) => <button key={mode} type="button" data-general-image-send-area-tool={mode} aria-pressed={areaToolMode === mode}
+      className={`${SEGMENT_CLASS} ${index > 0 ? 'border-l border-border' : ''} ${areaToolMode === mode ? 'bg-ask-muted font-medium text-primary' : 'text-secondary hover:bg-hover hover:text-primary'}`}
       disabled={sending || areaFinding} onClick={() => onAdjustArea(mode)}>{mode === 'point' ? ASK_AREA_COPY.pointToolShort : ASK_AREA_COPY.brushToolShort}</button>)}
   </div> : null;
   const addReferenceButton = onAddReferenceFile || onAddProjectReference ? (
@@ -462,7 +462,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
                   key={photo.id}
                   type="button"
                   data-general-image-send-project-photo={photo.id}
-                  className="btn btn-ghost focus-ring ask-focus-ring flex min-h-9 min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left text-[12px] text-primary hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
+                  className="focus-ring ask-focus-ring flex min-h-9 min-w-0 items-center gap-2 rounded-[6px] px-1.5 py-1 text-left text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                   disabled={sending || !canAddMoreReferences}
                   onClick={() => {
                     setReferencePickerOpen(false);
@@ -704,7 +704,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         <button
           type="button"
           data-general-image-send-without-preview="true"
-          className="btn btn-ghost focus-ring ask-focus-ring justify-self-center rounded px-1.5 py-1 text-[12px] font-medium leading-4 text-secondary hover:text-primary"
+          className="focus-ring ask-focus-ring justify-self-center rounded-[6px] px-1.5 py-1 text-[12px] leading-4 text-secondary hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
           disabled={disabled}
           onPointerEnter={() => setWordsOnlyChoice(true)}
           onPointerLeave={() => setWordsOnlyChoice(false)}

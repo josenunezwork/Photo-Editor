@@ -18,7 +18,6 @@ import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectMo
 import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
-import { BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
 import { AskTip } from './AskTip';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY } from './askSetCopy';
@@ -628,7 +627,7 @@ function SetTileCard({
               aria-label={COPY.sendToEngineLabel(tile.ordinal, tile.name)}
               disabled={disabled || keepLocked}
               onClick={onSendToEngine}
-              className={BUTTON_GHOST_WRAPPING}
+              className={ASK_CONTROL_CLASS}
             >
               {COPY.sendToEngine}
             </button> : null}
@@ -640,7 +639,7 @@ function SetTileCard({
               // aria-disabled, not disabled: native disabled drops focus when the group locks mid-run.
               aria-disabled={skipUnavailable || undefined}
               onClick={() => { if (!skipUnavailable) onToggleSkip(); }}
-              className={BUTTON_GHOST_WRAPPING}
+              className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
             >
               {tile.skipped ? COPY.includeOne : COPY.skipOne}
             </button>
@@ -655,7 +654,7 @@ function SetTileCard({
           aria-describedby={queuedSkipReason ? skipLockReasonId : undefined}
           aria-disabled={queuedSkipUnavailable || undefined}
           onClick={() => { if (!queuedSkipUnavailable) onToggleSkip(); }}
-          className={BUTTON_GHOST_WRAPPING}
+          className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
         >
           {tile.skipped ? COPY.includeOne : COPY.skipOne}
         </button>
@@ -856,7 +855,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 type="button"
                 aria-pressed={mode === option}
                 onClick={() => setMode(option)}
-                className={`${mode === option ? ASK_CONTROL_CLASS : BUTTON_GHOST_WRAPPING}${index === 0 ? '' : ' ml-0.5'}`}
+                className={`${ASK_CONTROL_CLASS} ${index === 0 ? 'rounded-r-none' : '-ml-px rounded-l-none'} ${mode === option ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
               >
                 {ASK_SET_COMPARE_COPY[option]}
               </button>
@@ -881,7 +880,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           )}
 
           {view.projectLook && !view.preparing && !view.keepingAll ? (
-            <button type="button" className={BUTTON_GHOST_WRAPPING} onClick={() => {
+            <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
               if (view.projectLook?.isCurrent()) setLookOffer(view.projectLook);
             }}>{LOOK_COPY.action}</button>
           ) : null}
@@ -890,7 +889,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             data-ask-set-close="true"
             disabled={view.keepingAll}
             onClick={onClose}
-            className={BUTTON_GHOST_WRAPPING}
+            className={ASK_CONTROL_CLASS}
           >
             {COPY.closeSurface}
           </button>

@@ -151,7 +151,7 @@ export function DialogChoiceCards<T extends string>({
               {Icon ? (
                 <span
                   aria-hidden="true"
-                  className={`mb-1 flex h-7 w-7 items-center justify-center rounded ${selected ? 'bg-action text-on-action' : 'bg-control-fill-hover text-secondary'}`}
+                  className={`mb-1 flex h-7 w-7 items-center justify-center rounded ${selected ? 'bg-action text-white' : 'bg-control-fill-hover text-secondary'}`}
                 >
                   <Icon className="h-4 w-4" strokeWidth={2} />
                 </span>
@@ -161,7 +161,7 @@ export function DialogChoiceCards<T extends string>({
               {selected ? (
                 <span
                   aria-hidden="true"
-                  className="absolute right-2 top-2 flex h-4 w-4 animate-pop-in items-center justify-center rounded-full bg-action text-on-action"
+                  className="absolute right-2 top-2 flex h-4 w-4 animate-pop-in items-center justify-center rounded-full bg-action text-white"
                 >
                   <Check className="h-2.5 w-2.5" strokeWidth={3} />
                 </span>

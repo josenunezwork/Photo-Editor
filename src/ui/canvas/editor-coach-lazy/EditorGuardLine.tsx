@@ -66,7 +66,7 @@ export interface EditorGuardLinePropsV1 {
 
 const STATUS_CLASS = 'text-[12px] leading-5 text-primary';
 const DETAIL_CLASS = 'text-[11px] leading-4 text-secondary';
-const BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press min-h-11 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
+const BUTTON_CLASS = 'focus-ring min-h-11 rounded border border-border px-3 text-[12px] hover:bg-hover';
 
 export function EditorGuardLine(props: EditorGuardLinePropsV1): ReactNode {
   const offer = props.offer ?? null;

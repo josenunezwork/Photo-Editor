@@ -70,7 +70,7 @@ const STATUS = 'sticky top-0 z-10 rounded bg-control-fill px-2 py-1 text-xs text
 /** The kit primary at the same 32 px as the quiet buttons beside it. */
 const PRIMARY = `${KIT_PRIMARY} min-h-8`;
 /** Quiet secondary button: borderless control fill, 32 px tall, 44 px on a coarse pointer. */
-const BUTTON = 'btn btn-quiet focus-ring mo-press inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
+const BUTTON = 'focus-ring inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 /** Lives here so the button needs no lazy chunk; the export module owns the rest of its copy. */
 const EXPORT_ALL_READY = 'Export all ready';
 /** The folder Export Ready Photos… makes inside the picked one; reused by later exports, whose files never replace it. */

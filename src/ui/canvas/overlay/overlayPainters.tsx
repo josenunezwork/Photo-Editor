@@ -232,9 +232,9 @@ export interface GuideStroke {
  * How a guide is painted. `active` means the guide is focused, being dragged,
  * or is the ruler draft under the pointer.
  *
- * The two hues are fixed blues (a guide is a mark on the photo, not themed
- * chrome) that sit close together, well under the 3:1 a state change needs
- * to be seen on an arbitrary photograph. So the state rides on the stroke WIDTH: a doubled
+ * The two hues are `--accent` and `--accent-hover`, which measure 1.56:1
+ * against each other — well under the 3:1 a state change needs to be seen on
+ * an arbitrary photograph. So the state rides on the stroke WIDTH: a doubled
  * line is perceptible independently of hue, on a light frame, a dark frame or
  * a busy one, and the brighter hue then reinforces it. Values are canvas2d
  * paint literals because a 2D context cannot read a CSS custom property.

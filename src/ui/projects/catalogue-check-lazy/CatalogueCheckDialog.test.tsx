@@ -121,7 +121,7 @@ it('uses dialogParts header tile, subtitle, content sizing, non-close initial fo
   const group = screen.getByRole('region', { name: new RegExp(COPY.groups.background) });
   expect(group.querySelector('ul')?.className).not.toContain('bg-border');
   expect(within(group).getByRole('button', { name: COPY.select }).className).not.toContain('border-control');
-  expect(within(group).getByRole('button', { name: COPY.makeConsistent }).className).toContain('btn-quiet');
+  expect(within(group).getByRole('button', { name: COPY.makeConsistent }).className).toContain('bg-accent-surface');
 });
 
 it('shows DialogEmptyState in Findings when no photos stand out', async () => {

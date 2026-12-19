@@ -6,7 +6,7 @@ import type { ExportEncodingComparisonProps } from '@/ui/dialogs/exportEncodingC
 import { EXPORT_ENCODING_COMPARISON_COPY as COPY, exportEncodingByteDifference, exportEncodingDescription } from './exportEncodingComparisonCopy';
 import { exportEncodingFitsComparison, releaseHeldExportEncoding, type HeldExportEncoding } from './exportEncodingComparisonModel';
 
-const QUIET_ACTION_CLASS = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
+const QUIET_ACTION_CLASS = 'focus-ring min-h-8 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
 
 /** One owned URL keeps one settled encoding; current-preview URL replacement cannot dispose the reference. */
 export function ExportEncodingComparison({ binding, publication, publicationNotice, isCurrent, restoreSettings, exporting, backdropStyle, ownerRef, children }: ExportEncodingComparisonProps) {

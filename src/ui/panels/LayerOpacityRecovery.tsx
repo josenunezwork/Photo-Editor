@@ -114,7 +114,7 @@ export function LayerOpacityRecovery() {
     }
   };
   const conflict = draft?.phase === 'conflict';
-  const buttonClass = 'btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-2 py-1 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-[44px]';
+  const buttonClass = 'focus-ring min-h-8 rounded border border-control bg-input px-2 py-1 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-[44px]';
   return <section data-layer-opacity-recovery="true" ref={sectionRef} tabIndex={-1}
     className={draft ? conflict ? 'absolute inset-x-0 top-full z-30 space-y-2 rounded border border-warn-border bg-warn-surface p-2' : 'absolute inset-x-0 top-full z-30 space-y-2 rounded border border-border bg-panel p-2' : announcement.text ? 'focus-ring absolute inset-x-0 top-full z-30 rounded border border-border bg-panel p-2 text-[11px] text-secondary' : 'sr-only'}
     aria-label={conflict ? LAYER_OPACITY_DRAFT_COPY.conflictTitle : LAYER_OPACITY_DRAFT_COPY.recoveryTitle}>

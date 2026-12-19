@@ -1286,7 +1286,7 @@ const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
 
 const EMPTY_LAYER_PICKER_LAYERS: readonly Layer[] = [];
 /** Quiet borderless action for notices and the inline text bar: control fill on hover, no hairline. */
-const QUIET_ACTION_CLASS = 'btn btn-quiet focus-ring mo-press pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
+const QUIET_ACTION_CLASS = 'focus-ring pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded bg-control-fill px-2.5 text-[11px] font-medium text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11';
 const LAYER_PICKER_CONTENT_CLASS ='z-50 max-h-[var(--radix-dropdown-menu-content-available-height,calc(100vh-24px))] w-56 overflow-y-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/50 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
 const LAYER_PICKER_ITEM_CLASS = 'focus-ring flex w-full cursor-default select-none items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[11px] text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary';
 
@@ -3760,7 +3760,7 @@ export function CanvasView() {
     const refreshHandleInk = () => {
       const root = globalThis.document.documentElement;
       lightHandleInk = root.dataset.theme === 'light'
-        ? getComputedStyle(root).getPropertyValue('--canvas-ink').trim()
+        ? getComputedStyle(root).getPropertyValue('--action-border').trim()
         : null;
       paintedOverlaySignature = null;
     };
@@ -10692,7 +10692,7 @@ export function CanvasView() {
             <button
               aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel || cancellableBusyWork.label === wandSelectionBusyLabel ? 'Escape' : undefined}
               aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : cancelBusyWorkLabel(cancellableBusyWork.label)}
-              className="btn btn-quiet focus-ring mo-press pointer-events-auto h-8 rounded shrink-0 bg-button-fill px-2.5 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
+              className="focus-ring pointer-events-auto h-8 rounded shrink-0 bg-control-fill px-2.5 text-[11px] font-medium text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11"
               onClick={cancellableBusyWork.cancel}
               type="button"
             >
@@ -10730,7 +10730,7 @@ export function CanvasView() {
           <p className={EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring whitespace-pre-line'} tabIndex={0}>{engineError.body}</p>
           <button
             className={enginePanel.reload === 'primary'
-              ? 'btn btn-solid focus-ring mo-press pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded border border-action-border bg-action px-3 text-[11px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11'
+              ? 'focus-ring pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded border border-action-border bg-action px-3 text-[11px] font-semibold text-white hover:bg-action-hover [@media(pointer:coarse)]:min-h-11'
               : QUIET_ACTION_CLASS}
             onClick={() => window.location.reload()}
             type="button"
@@ -10953,7 +10953,7 @@ export function CanvasView() {
                 Cancel
               </button>
               <button
-                className="btn btn-solid focus-ring mo-press inline-flex min-h-8 items-center justify-center rounded border border-action-border bg-action px-2.5 text-[11px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
+                className="focus-ring inline-flex min-h-8 items-center justify-center rounded border border-action-border bg-action px-2.5 text-[11px] font-medium text-white hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={commitInlineTextEdit}
                 type="button"
               >
@@ -11368,7 +11368,7 @@ export function CanvasView() {
             </Tooltip>
             {selectionBounds ? (
               <button
-                className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
+                className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
                 onClick={() => void copyCompositeToClipboard(undefined, 'selection')}
                 type="button"
               >
@@ -11470,7 +11470,7 @@ export function CanvasView() {
         <div className={DIALOG_FOOTER_CLASS}>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setRemoveBackgroundReview(null)} type="button">Cancel</button>
           <button
-            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary hover:bg-action hover:text-on-action`}
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary hover:bg-action hover:text-white`}
             onClick={() => {
               const binding = removeBackgroundReview;
               const state = useEditorStore.getState();
@@ -11597,8 +11597,8 @@ export function CanvasView() {
         <div className="absolute inset-0 z-40 grid place-items-center bg-canvas p-4" role="status">
           <div className="max-w-sm rounded border border-warn-border bg-warn-surface p-4 text-[12px] leading-5 text-primary shadow-2xl shadow-black/50">
             Cull is unavailable offline until it has been opened once.
-            <button className="btn btn-ghost mo-press ml-2 rounded px-1 font-medium text-secondary hover:bg-button-fill focus-visible:ring-2 focus-visible:ring-accent" onClick={() => { setCullModeUnavailable(false); setCullModeAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
-            <button className="btn btn-ghost mo-press ml-2 rounded px-1 font-medium text-secondary hover:bg-button-fill focus-visible:ring-2 focus-visible:ring-accent" onClick={() => useLibraryStore.getState().closeCull()} type="button">Back to Project</button>
+            <button className="ml-2 rounded px-1 text-secondary hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent" onClick={() => { setCullModeUnavailable(false); setCullModeAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
+            <button className="ml-2 rounded px-1 text-secondary hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent" onClick={() => useLibraryStore.getState().closeCull()} type="button">Back to Project</button>
           </div>
         </div>
       ) : CullMode ? <CullMode /> : <div aria-live="polite" className="sr-only">Loading Cull…</div>

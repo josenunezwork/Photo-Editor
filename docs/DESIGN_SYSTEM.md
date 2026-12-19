@@ -6,7 +6,7 @@ the app compiles; `npm run docs:check` fails when a token there is missing from 
 
 ## Design system (the "amazing UI" — adhere to these tokens)
 Graphite is the default dark theme, in the spirit of Apple's pro apps (ADR 0112). Quiet grey chrome
-keeps attention on the photograph; a graphite ink marks selection, checked state and focus, and coral identifies Ask, the one colour accent. Panels remain opaque. Variables
+keeps attention on the photograph; blue marks manual selection and focus, and coral identifies Ask. Panels remain opaque. Variables
 follow the system by default. View → Appearance offers System, Light and Dark, remembered on this device (ADR 0131). Existing explicit choices are preserved.
 
 ```css
@@ -25,10 +25,9 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --text-secondary:        #aeaeb2;
 --text-muted:            #adadb1;
 --text-on-canvas:        #adadb1;
---accent:                #d1d1d6;                    /* graphite ink: selection, checked, active tool */
---accent-hover:          #e5e5ea;                    /* also the focus ring */
---accent-muted:          #545458;
---on-accent:             #1c1c1e;                    /* marks and glyphs on an accent fill */
+--accent:                #0a84ff;
+--accent-hover:          #54a7ff;
+--accent-muted:          #0d447c;
 --ask:                   #ff7a50;
 --ask-hover:             #ff9674;
 --ask-muted:             #4d2e23;
@@ -55,11 +54,9 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --ai-advisory-surface:   var(--warn-surface);
 --ai-error:              var(--danger);
 --ai-error-raised:       #ff8279;                    /* clears 4.5:1 on raised and floating surfaces */
---action:                #d1d1d6;                    /* ordinary confirm; Ask's own action stays coral */
---action-hover:          #e5e5ea;
---action-border:         #d1d1d6;
---on-action:             #1c1c1e;
---canvas-ink:            #54a7ff;                    /* marks over the photo (handles, region boxes) stay blue */
+--action:                #0071e3;
+--action-hover:          #0072e4;
+--action-border:         #54a7ff;
 --danger:                #ff453a;
 --danger-action:         #bd3028;
 --danger-action-hover:   #c43128;
@@ -85,10 +82,6 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --control-button-fill-on-panel:  #404043;
 --control-button-hover-on-panel: #48484a;
 --control-hairline:      rgba(255, 255, 255, 0.06);
---button-fill:           rgba(255, 255, 255, 0.1);   /* the quiet button fill, on any surface */
---button-fill-hover:     rgba(255, 255, 255, 0.15);
---button-disabled-fill:  rgba(255, 255, 255, 0.05);
---button-disabled-text:  #808084;
 --ruler-ink:             #8b8b90;
 --radius:                8px;
 --radius-panel:          12px;
@@ -155,10 +148,9 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --text-secondary: #505050;
   --text-muted: #5e5e5e;
   --text-on-canvas: #f5f5f5;
-  --accent: #2c2c2e;
-  --accent-hover: #48484a;
-  --accent-muted: #dcdce0;
-  --on-accent: #ffffff;
+  --accent: #086acb;
+  --accent-hover: #0759aa;
+  --accent-muted: #d2e4f6;
   --ask: #a63811;
   --ask-hover: #8f2e0b;
   --ask-muted: #fbe6dc;
@@ -171,11 +163,9 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --energy-key: rgba(255, 255, 255, 0.85);
   --energy-track: rgba(255, 255, 255, 0.24);
   --energy-veil: rgba(0, 0, 0, 0.6);
-  --action: #2c2c2e;
-  --action-hover: #48484a;
-  --action-border: #2c2c2e;
-  --on-action: #ffffff;
-  --canvas-ink: #1d4ed8;
+  --action: #316ccc;
+  --action-hover: #295bab;
+  --action-border: #1d4ed8;
   --danger: #b91c1c;
   --danger-action: #b91c1c;
   --danger-action-hover: #c62828;
@@ -201,10 +191,6 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --control-button-fill-on-panel: #ffffff;
   --control-button-hover-on-panel: #e4e4e4;
   --control-hairline: #707070;
-  --button-fill: rgba(0, 0, 0, 0.12);
-  --button-fill-hover: rgba(0, 0, 0, 0.17);
-  --button-disabled-fill: rgba(0, 0, 0, 0.06);
-  --button-disabled-text: #7c7c80;
   --ruler-ink: #5e5e5e;
   --bg-floating: var(--bg-panel-raised);
   --shadow-raised: rgba(0, 0, 0, 0.08);
@@ -228,7 +214,7 @@ for quiet tinted surfaces, and the action/label pair for solid actions. The top-
 the tint with primary text. Composer focus, starting-point hover/focus, draft badge, Keep,
 and the engine progress line share the signature. While a draft shows, Keep over the photo is the
 one solid Ask action; the composer send and panel Keep stay quiet. Discard and Before stay neutral.
-Manual controls, ordinary focus, Export and dialog actions use the graphite ink, never coral. The workspace pill is neutral.
+Manual controls, ordinary focus, Export and dialog actions retain blue. The workspace pill is neutral.
 
 The signature is the warm coral `#ff7a50`, the owner's choice (ADR 0112 amendment). It reads apart from yellow
 warning `#ffd60a` and red danger `#ff453a` in ordinary vision; labels and shapes still carry meaning, never colour
@@ -273,8 +259,8 @@ use the raised tone; panel fields use the darker inset, while buttons on a panel
 panels keep the inset (draft-lookbuttons). Hover lifts the fill, focus retains the accent
 ring. Secondary actions use quiet fills. Segmented controls have a filled track and a raised selected
 segment. `prefers-contrast: more` restores the 3:1 `--border-control` outlines, independently of theme
-or accent choice. Light fields keep their ordinary outlines; light buttons separate by fill, as dark ones do
-(Buttons, below). This is a user preference, not a claim that ordinary fill steps reach 3:1. Text still requires 4.5:1.
+or accent choice; the existing light theme retains its ordinary outlines. This is a user preference,
+not a claim that ordinary fill steps reach 3:1. Text still requires 4.5:1.
 
 | Control relationship at rest | Measured contrast | Product floor |
 | --- | ---: | ---: |
@@ -312,11 +298,10 @@ noticed. The gate checks presence, not byte-equality: the alignment and comments
 readers, and `tokens.css` is the only thing the app compiles.
 
 **The state colours carry state as a border, an icon, or a fill — never as label text.** Measured on
-`panel` / `panel-raised` / `hover`, `--danger` is 4.09 / 3.33 / 3.33. Put the hue on the frame and keep the
-sentence on primary or secondary text. `--accent` is the graphite ink (9.16 / 7.46 / 7.46 dark, 12.45 / 13.35 /
-10.96 light); glyphs on its fill use `--on-accent` (11.18:1 dark, 13.94:1 light), never white. Action labels sit
-on `--action` in `--on-action` (11.18:1, hover 13.55:1 dark; 13.94:1, hover 9.12:1 light) and on
-`--danger-action` in white (5.81:1; hover 5.50:1). The state washes need no opacity modifier: Tailwind 3 emits no CSS for `bg-danger/10`
+`panel` / `panel-raised` / `hover`, `--danger` is 4.09 / 3.33 / 3.33 and `--accent` is
+3.82 / 3.11 / 3.11. Put the hue on the frame and keep the sentence on primary or secondary text.
+Use `--action` and `--danger-action` for white action labels (4.70:1 and 5.81:1; hover 4.64:1 and
+5.50:1). The state washes need no opacity modifier: Tailwind 3 emits no CSS for `bg-danger/10`
 on a bare `var()` colour; `npm run ui:contract:check` rejects it.
 
 | Text token | Panel | Raised / hover | Active |
@@ -341,84 +326,13 @@ to force existing chrome onto it:
 Light appearance maps existing black shadow utilities to `--shadow-raised` (small/medium),
 `--shadow-floating` (ordinary floating chrome), and `--shadow-modal` (2xl). The lighter ramp
 avoids black halos against neutral light chrome; dark utilities retain their existing values.
-Ink action buttons and solid accent fills draw keyboard focus as a `--bg-input` inset keyline with an
-`--action-border` outer ring, in both appearances, because an ink ring would vanish into the ink fill.
-Light crop and transform outlines use `--canvas-ink` at 2px so fractional canvas positions retain
+Blue action buttons use a white inset and `--action-border` outer keyboard ring in light appearance.
+Light crop and transform outlines use `--action-border` at 2px so fractional canvas positions retain
 an opaque edge, with at least 3:1 contrast over both white and black. Dark outlines keep their existing ink and width.
 
 **Radius spelling.** Use the bare Tailwind `rounded` utility (which maps to `--radius`), never
 `rounded-md`. The two render identically, so `rounded-md` is pure drift — normalize it to `rounded`.
 Sized variants (`rounded-lg`, `rounded-full`, etc.) are fine where a deliberately different radius is wanted.
-
-## Buttons
-
-One system, in `src/ui/primitives/buttonStyles.ts` (recipes) and `.btn` in `src/index.css` (states). The outlined box
-on every side is retired: a button separates from its surface by fill, and a row gets its order from one filled
-action, quiet fills and ghosts, never from a row of equal outlines (draft-mb-buttons).
-
-| Variant | Recipe | Fill | Label | Use |
-| --- | --- | --- | --- | --- |
-| Primary | `BUTTON_PRIMARY` | `--action`, hover `--action-hover` | `--on-action` | The view's one forward action. One per view or dialog. |
-| Ask | `BUTTON_ASK` | `--ask-action`, hover `--ask-action-hover`, 1 px `--ask` edge | `--on-ask-action` | Ask's own action only (Send, Keep a draft). Coral never marks anything else. |
-| Secondary | `BUTTON_SECONDARY` | `--button-fill`, hover `--button-fill-hover` | `--text-primary` | The default for a named action. No outline. |
-| Ghost | `BUTTON_GHOST` | none; hover `--button-fill` | `--text-secondary`, hover `--text-primary` | Cancel, Back, Close, toolbars, and the lesser actions of a repeated row. |
-| Destructive | `BUTTON_DANGER` | `--danger-action`, hover `--danger-action-hover` | white | A destructive action that is the view's main action. |
-| Destructive, quiet | `BUTTON_DANGER_GHOST` | none; hover `--danger-surface` | `--danger` | A destructive action among others. |
-| Select-trigger | `BUTTON_SELECT`, the `Select` primitive | as Secondary | `--text-primary` | Opens a list and shows the choice: value left, 14 px chevron right. |
-| Icon | `BUTTON_ICON` | as Ghost | glyph in `--text-secondary` | A 28 px square; every icon-only button has a tooltip and a name. |
-
-- **Sizes.** Regular is 28 px (`min-h-7`, `px-3`, 12 px label); large is 32 px (`min-h-8`, `px-3.5`, 13 px label) for
-  dialog footers and a view's main action standing alone. Buttons in one row share one size, so they align. A coarse
-  pointer raises both to 44 px. `*_WRAPPING` recipes are for a narrow column (Ask beside the photo): 28 px for one
-  line, growing by whole 16 px lines.
-- **Shape and type.** 8 px radius (`rounded`) for every button; full round only for 24 px chips and the composer's send
-  disc. Labels are medium weight (500), Title Case (sentence case inside Ask cards), never all capitals. An icon is
-  14 px, 6 px from the label (`gap-1.5`), before it; a chevron or count comes after.
-- **Hover** lifts the fill one step. **Pressed** darkens the whole button to 94% and dips it to 97% (`mo-press`; no
-  dip under reduced motion). **Focus** is the shared 2 px ring: ink on quiet and ghost buttons, a `--bg-input` keyline
-  inside ink fills, the Ask hue inside Ask, white on the danger fill.
-- **Disabled** is flat and inert whatever the variant: `--button-disabled-fill` (none on a ghost),
-  `--button-disabled-text`, no shadow, no hover, no dip, `cursor: default`. A refused coral or ink button therefore
-  stops looking pressable instead of fading. A control refused with `aria-disabled` looks the same and keeps focus.
-- **Busy** (`aria-busy="true"`): the button keeps its fill and label, shows `BusyMark` or `EnergyMark` in the icon
-  seat, takes `cursor: progress`, and ignores presses.
-- **Solid actions** (primary, Ask, destructive) are lit from above: a 1 px inner highlight and a 1–2 px drop shadow,
-  dropped while the focus ring shows and when disabled.
-- **Outlines** remain in three places: a control on a photo (`ON_PHOTO_CHIP`), fields (a field has no label inside it),
-  and every quiet or disabled button under `prefers-contrast: more`, which restores `--border-control` (the destructive
-  fill gains a `--danger` edge).
-- **Older call sites.** A `<button>` still written `border border-control bg-input` gets the same fill from
-  `src/index.css` in both themes. New code uses the recipes; a call site adds layout (`w-full`, margins), never a fill,
-  a border or a disabled look.
-
-Measured from the shipped tokens (`buttonStyles.test.ts` holds the floors). Fill against surface uses the 1.30:1
-product floor of ADR 0112, not 3:1: the label, at 4.5:1 or more, is what identifies a quiet button.
-
-| Pair | App | Panel | Raised | Dialog | Floor |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Light quiet fill / surface | 1.31 | 1.31 | 1.31 | 1.32 | 1.30 |
-| Light primary label / quiet fill (hover) | 10.44 (9.26) | 11.61 (10.28) | 12.43 (10.99) | 12.96 (11.46) | 4.5 |
-| Light ghost label / surface | 6.46 | 7.20 | 7.73 | 8.06 | 4.5 |
-| Light ink fill / surface | 11.17 | 12.45 | 13.35 | 13.94 | 3.0 |
-| Light coral edge (`--ask`) / surface | 5.27 | 5.87 | 6.30 | 6.57 | 3.0 |
-| Light danger fill / surface | 5.18 | 5.78 | 6.20 | 6.47 | 3.0 |
-| Light increased-contrast outline / surface (/ quiet fill) | 3.97 (3.03) | 4.42 (3.37) | 4.74 (3.61) | 4.95 (3.77) | 3.0 |
-| Light disabled words / disabled fill | 2.92 | 3.25 | 3.49 | 3.64 | 2.0, inert |
-| Dark quiet fill / surface | 1.34 | 1.37 | 1.36 | 1.37 | 1.30 |
-| Dark primary label / quiet fill (hover) | 11.63 (9.80) | 9.34 (7.91) | 7.66 (6.57) | 10.16 (8.58) | 4.5 |
-| Dark ghost label / surface | 7.69 | 6.30 | 5.13 | 6.83 | 4.5 |
-| Dark ink fill / surface | 11.18 | 9.16 | 7.46 | 9.93 | 3.0 |
-| Dark coral fill / surface | 6.60 | 5.41 | 4.41 | 5.86 | 3.0 |
-| Dark increased-contrast outline / surface | 5.78 | 4.73 | 3.85 | 5.13 | 3.0 |
-| Dark disabled words / disabled fill | 3.77 | 3.04 | 2.48 | 3.31 | 2.0, inert |
-
-Labels on solid fills: `--on-action` on `--action` 13.94:1 light (hover 9.12) and 11.18:1 dark (hover 13.55);
-`--on-ask-action` on `--ask-action` 6.68:1 (hover 8.09) in both; white on `--danger-action` 6.47:1 light (hover 5.62)
-and 5.81:1 dark (hover 5.50). Three pairs sit under 3:1 and rely on the label, which is why they are written down:
-the light coral fill against light surfaces (2.06 to 2.58, hence the `--ask` edge), the dark danger fill against dark
-surfaces (1.95 to 3.14, hence the increased-contrast edge), and the dark increased-contrast outline against the quiet
-fill on a raised panel (2.83; against the panel itself it is 3.85). Secondary text on the quiet fill fails on hover
-(4.38 light app, 3.90 dark panel), so a filled button always carries primary text.
 
 ## Copy conventions (product voice — binding for all user-facing strings)
 One product voice across menus, dialogs, tooltips, toasts, and empty states:

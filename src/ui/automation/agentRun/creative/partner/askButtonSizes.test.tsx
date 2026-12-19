@@ -34,7 +34,7 @@ describe('Ask controls use one 28 px recipe', () => {
     render(<ActivityPanel cards={[card]} onOpenReview={vi.fn()} onStop={vi.fn()} />);
     const buttons = screen.getAllByRole('button');
     expect(buttons).toHaveLength(2);
-    for (const button of buttons) { expectCompact(button); expect(tokens(button)).toContain('btn-quiet'); }
+    for (const button of buttons) { expectCompact(button); expect(tokens(button)).toContain('border-border'); }
   });
 
   it('Context chooses a project with a 28 px select, not a 44 px field', () => {

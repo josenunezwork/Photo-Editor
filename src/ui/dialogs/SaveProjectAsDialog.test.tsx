@@ -437,7 +437,7 @@ describe('SaveProjectAsDialog dialogParts visual language', () => {
 
       const primaryButton = screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction });
       expect(primaryButton.className).toContain('bg-action');
-      expect(primaryButton.className).toContain('text-on-action');
+      expect(primaryButton.className).toContain('text-white');
       expect(primaryButton.className).not.toContain('bg-accent-muted');
 
       const checklist = screen.getByRole('list', { name: 'What happens' });

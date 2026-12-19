@@ -58,7 +58,7 @@ export function ExtractedPaletteReview({ review, editable, onSelection }: {
               style={{ backgroundColor: color }} />
             <span aria-hidden="true" className="numeric px-0.5 text-[11px] text-primary">{color.toUpperCase()}</span>
             <span aria-hidden="true" className={'absolute right-2.5 top-2.5 flex h-4 w-4 items-center justify-center rounded-full '
-              + (checked ? 'animate-pop-in bg-action text-on-action' : 'bg-black/30 ring-1 ring-white/60')}>
+              + (checked ? 'animate-pop-in bg-action text-white' : 'bg-black/30 ring-1 ring-white/60')}>
               {checked ? <Check className="h-2.5 w-2.5" strokeWidth={3} /> : null}
             </span>
           </label>;

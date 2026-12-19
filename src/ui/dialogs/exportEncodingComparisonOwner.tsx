@@ -76,7 +76,7 @@ export function ExportEncodingComparisonOwner(props: ExportEncodingComparisonPro
 
   return <>
     <div className="space-y-2 border-t border-border bg-panel px-3 py-2">
-      <button aria-disabled={load.phase === 'loading' || load.phase === 'ready'} className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+      <button aria-disabled={load.phase === 'loading' || load.phase === 'ready'} className="focus-ring min-h-8 rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
         onClick={launch} type="button">{load.phase === 'failed' ? COPY.retry : COPY.launch}</button>
       <p className="text-[11px] leading-4 text-secondary" role="status">{load.phase === 'loading' ? COPY.loading : load.phase === 'failed' ? COPY.failed : null}</p>
     </div>

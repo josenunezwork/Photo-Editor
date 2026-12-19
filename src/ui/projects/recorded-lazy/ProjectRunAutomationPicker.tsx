@@ -57,7 +57,7 @@ export function StepRailV1<Key extends string>({ label, stages, icons, onGo }: {
               <span className={'relative grid h-6 w-6 place-items-center rounded-full border ' + RAIL_DOT[stage.state]}>
                 <Icon aria-hidden="true" className="h-3.5 w-3.5" />
                 {stage.state === 'done' ? (
-                  <span aria-hidden="true" className="absolute -bottom-0.5 -right-0.5 grid h-2.5 w-2.5 place-items-center rounded-full bg-accent text-on-accent"><Check className="h-2 w-2" strokeWidth={3} /></span>
+                  <span aria-hidden="true" className="absolute -bottom-0.5 -right-0.5 grid h-2.5 w-2.5 place-items-center rounded-full bg-accent text-[var(--bg-panel)]"><Check className="h-2 w-2" strokeWidth={3} /></span>
                 ) : stage.state === 'needs' ? (
                   <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-warn" />
                 ) : null}

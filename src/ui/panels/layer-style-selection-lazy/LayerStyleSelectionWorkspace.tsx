@@ -30,7 +30,7 @@ export interface LayerStyleSelectionWorkspaceProps {
   readonly onApply: () => void;
   readonly onClose: () => void;
 }
-const BUTTON = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-2 text-[12px] font-medium text-secondary hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
+const BUTTON = 'focus-ring min-h-8 rounded px-2 text-[12px] font-medium text-secondary hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
 const TARGET_PAGE_SIZE = 10;
 const PRESET_PAGE_SIZE = 12;
 const STYLE_PAGE_SIZE = 8;

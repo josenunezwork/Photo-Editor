@@ -1,6 +1,6 @@
 import { effectComparisonSummary, normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
 import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
-import { applyAppearance, loadAppearance, normalizeAccent, resolveThemeMode, saveAppearance, type AppearanceState, type ThemeMode } from '@/lib/platform/appearance';
+import { applyAppearance, loadAppearance, resolveThemeMode, saveAppearance, type AppearanceState, type ThemeMode } from '@/lib/platform/appearance';
 import { applyExperienceMode, loadExperienceMode, saveExperienceMode, toggleExperienceMode as nextExperienceMode, type ExperienceMode } from '@/lib/shell/experienceMode';
 import { MAX_RECENT_COLORS } from '@/lib/recent/recentColors';
 import { loadSavedColors, persistSavedColors, savedColorsWith, savedColorsWithMany, savedColorsWithout, sortSavedColorsByHue } from '@/lib/shell/savedColors';
@@ -294,7 +294,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     })),
     setAppearanceTheme: (theme) => set((state) => { if (state.appearance.theme === theme) return {}; const appearance = { ...state.appearance, theme }; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
     toggleAppearanceTheme: () => set((state) => { const appearance = { ...state.appearance, theme: resolveThemeMode(state.appearance.theme) === 'light' ? 'dark' : 'light' } as AppearanceState; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
-    setAppearanceAccent: (accent) => set((state) => { const normalized = normalizeAccent(accent); if (!normalized || normalized === state.appearance.accent) return {}; const appearance = { ...state.appearance, accent: normalized }; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
+    setAppearanceAccent: (accent) => set((state) => { const normalized = normalizeHexColor(accent); if (!normalized || normalized === state.appearance.accent) return {}; const appearance = { ...state.appearance, accent: normalized }; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
     setExperienceMode: (experienceMode) => set((state) => { if (state.experienceMode === experienceMode) return {}; saveExperienceMode(experienceMode); applyExperienceMode(experienceMode); return { experienceMode }; }),
     toggleExperienceMode: () => set((state) => { const experienceMode = nextExperienceMode(state.experienceMode); saveExperienceMode(experienceMode); applyExperienceMode(experienceMode); return { experienceMode }; }),
     setForegroundColor: (color, publishRecent = true, scope) => setColor('foregroundColor', color, publishRecent, scope),

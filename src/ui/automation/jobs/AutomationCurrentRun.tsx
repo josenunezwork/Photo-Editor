@@ -269,7 +269,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
           </span>
         </div>
         {job && automationJobHasSkippedPhotos(job) ? <button type="button"
-          className="btn btn-quiet focus-ring mo-press mt-3 min-h-11 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+          className="focus-ring mt-3 min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
           onClick={() => openAutomationJobSkippedPhotos(job.id)}>{JOB_OUTCOME_COPY.reviewSkipped}</button> : null}
         <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-[12px] sm:grid-cols-5">
           <div>

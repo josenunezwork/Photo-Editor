@@ -23,7 +23,7 @@ import { peekSeriesReviewController, releaseSeriesReviewController, retainSeries
 const NO_CHOICE = '__no-choice__';
 export { peekSeriesReviewController };
 
-const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
+const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 const noSubscription = () => () => undefined;
 /** The application retains controller/runtime lifetime; only the visible review subscribes. */
 export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, onRetryProjectRead, onOpenActivity, subscriptionActive = true }: {

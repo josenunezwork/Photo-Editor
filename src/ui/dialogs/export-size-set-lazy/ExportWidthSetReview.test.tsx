@@ -145,13 +145,13 @@ describe('ExportWidthSetReview primary action contrast and dialogParts layout', 
     const replace = screen.getByRole('button', { name: COPY.replace });
     const classes = replace.className.split(/\s+/);
     expect(classes).toContain('bg-action');
-    expect(classes).toContain('text-on-action');
+    expect(classes).toContain('text-white');
     expect(classes).not.toContain('bg-panel');
     expect(classes).not.toContain('text-primary');
     const cancel = screen.getByRole('button', { name: COPY.cancel });
     expect(cancel.className.split(/\s+/)).not.toContain('bg-panel');
     const check = screen.getByRole('button', { name: COPY.review });
-    expect(check.className.split(/\s+/)).toContain('bg-button-fill');
+    expect(check.className.split(/\s+/)).toContain('bg-control-fill');
     expect(check.className.split(/\s+/)).not.toContain('bg-panel');
   });
 

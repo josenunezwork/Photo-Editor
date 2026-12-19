@@ -4,11 +4,9 @@ import {
   ACCENT_PRESETS,
   DEFAULT_ACCENT,
   DEFAULT_APPEARANCE,
-  GRAPHITE_ACCENT,
   accentVarsFor,
   isThemeMode,
   loadAppearance,
-  normalizeAccent,
   normalizeAppearance,
   resolveThemeMode,
   saveAppearance,
@@ -30,14 +28,6 @@ describe('normalizeAppearance', () => {
 
   it('rejects an invalid theme but normalizes a shorthand accent', () => {
     expect(normalizeAppearance({ theme: 'sepia', accent: '#abc' })).toEqual({ theme: 'system', accent: '#aabbcc' });
-  });
-
-  it('keeps graphite and loads the retired blue default as graphite', () => {
-    expect(DEFAULT_ACCENT).toBe(GRAPHITE_ACCENT);
-    expect(normalizeAppearance({ theme: 'dark', accent: 'graphite' }).accent).toBe(GRAPHITE_ACCENT);
-    expect(normalizeAppearance({ theme: 'dark', accent: '#0A84FF' }).accent).toBe(GRAPHITE_ACCENT);
-    expect(normalizeAccent('#10b981')).toBe('#10b981');
-    expect(normalizeAccent('blue')).toBeNull();
   });
 
   it('falls back the accent when it is not a valid hex', () => {
@@ -80,15 +70,7 @@ describe('accentVarsFor', () => {
   });
 
   it('coerces a bad accent to the default', () => {
-    expect(accentVarsFor('not-a-color', 'dark')).toEqual(accentVarsFor(DEFAULT_ACCENT, 'dark'));
-  });
-
-  it('resolves graphite to a per-theme ink with the opposite ink on it', () => {
-    const dark = accentVarsFor(GRAPHITE_ACCENT, 'dark');
-    const light = accentVarsFor(GRAPHITE_ACCENT, 'light');
-    expect(dark.accent).not.toBe(light.accent);
-    expect(dark.onAccent).toBe('#1c1c1e');
-    expect(light.onAccent).toBe('#ffffff');
+    expect(accentVarsFor('not-a-color', 'dark').accent).toBe(DEFAULT_ACCENT);
   });
 });
 
@@ -109,11 +91,10 @@ describe('persistence', () => {
 });
 
 describe('ACCENT_PRESETS', () => {
-  it('lead with graphite and are otherwise valid 6-digit hex colors with unique ids', () => {
+  it('are all valid 6-digit hex colors with unique ids', () => {
     const ids = new Set(ACCENT_PRESETS.map((p) => p.id));
     expect(ids.size).toBe(ACCENT_PRESETS.length);
-    expect(ACCENT_PRESETS[0]?.value).toBe(GRAPHITE_ACCENT);
-    for (const preset of ACCENT_PRESETS.slice(1)) {
+    for (const preset of ACCENT_PRESETS) {
       expect(preset.value).toMatch(/^#[\da-f]{6}$/);
     }
   });

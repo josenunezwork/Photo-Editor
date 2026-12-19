@@ -143,7 +143,7 @@ export function AgentBrowserProviderControl({
                 <button
                   aria-describedby={requirementsId}
                   aria-label={PROVIDER_KEY_CONTROL_COPY.saveLabel(PROVIDER_LABELS[source])}
-                  className="btn btn-quiet focus-ring mo-press min-h-11 rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+                  className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
                   data-testid={`agent-browser-provider-save-${source}`}
                   disabled={
                     disabled ||
@@ -160,7 +160,7 @@ export function AgentBrowserProviderControl({
                 {stored ? (
                   <button
                     aria-label={PROVIDER_KEY_CONTROL_COPY.forgetLabel(PROVIDER_LABELS[source])}
-                    className="btn btn-quiet focus-ring mo-press min-h-11 rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+                    className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
                     data-testid={`agent-browser-provider-forget-${source}`}
                     disabled={disabled}
                     onClick={() => onForgetKey(source)}

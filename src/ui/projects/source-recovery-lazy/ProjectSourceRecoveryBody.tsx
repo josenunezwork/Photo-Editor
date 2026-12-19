@@ -8,9 +8,9 @@ import type { SourceRecoveryController } from './sourceRecoveryCoordinator';
 
 export { createSourceRecoveryController } from './sourceRecoveryCoordinator';
 /** Quiet secondary action: no border, text only until hovered. */
-const RECOVERY_QUIET_BUTTON_CLASS = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-3 text-[12px] font-medium text-secondary hover:bg-button-fill hover:text-primary';
+const RECOVERY_QUIET_BUTTON_CLASS = 'focus-ring min-h-8 rounded px-3 text-[12px] text-secondary hover:bg-control-fill-hover hover:text-primary disabled:opacity-40';
 /** Quiet secondary action: a soft fill, no border. */
-const RECOVERY_SECONDARY_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center gap-1.5 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
+const RECOVERY_SECONDARY_BUTTON_CLASS = 'focus-ring inline-flex min-h-8 items-center gap-1.5 rounded bg-control-fill px-3 text-[12px] text-primary hover:bg-control-fill-hover disabled:opacity-40';
 /** The one filled action of the body: a plain row, since the Dialog's own pinned footer is the one tinted band. */
 const RECOVERY_PRIMARY_BUTTON_CLASS = DIALOG_SUBMIT_BUTTON_CLASS + ' aria-disabled:opacity-40';
 const buttonClass = RECOVERY_QUIET_BUTTON_CLASS;

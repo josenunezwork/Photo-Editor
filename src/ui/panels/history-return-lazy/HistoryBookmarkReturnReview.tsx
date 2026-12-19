@@ -6,7 +6,7 @@ import {
 import { RETURN_REVIEW_PAGE_SIZE } from './bookmarkReturnReviewModel';
 import { useBookmarkReturnReview } from './useBookmarkReturnReview';
 
-const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-2 py-1 text-left text-[11px] font-medium text-primary transition-colors hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
+const CONTROL = 'focus-ring min-h-8 rounded border border-border bg-input px-2 py-1 text-left text-[11px] text-primary transition-colors hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 export function HistoryBookmarkReturnReview(props: BookmarkReturnReviewProps) {
   const controller = useBookmarkReturnReview(props);

@@ -44,7 +44,7 @@ export function HistoryClearLoadFailureNotice({ focusId, visit, onDismiss }: {
       <p aria-atomic="true" aria-live="polite" className="min-w-0 flex-1" role="status">{copy.loadFailure}</p>
       <button
         aria-label={copy.dismissLoadFailure}
-        className="btn btn-quiet focus-ring mo-press min-h-9 shrink-0 rounded border border-transparent bg-button-fill px-2 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+        className="focus-ring min-h-9 shrink-0 rounded border border-control bg-input px-2 py-1 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
         onClick={() => onDismiss(visit)}
         type="button"
       >

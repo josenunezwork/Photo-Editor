@@ -578,7 +578,6 @@ it('draws the strip as one raised row: accent ready dot, Tinted actions and a ha
   expect(dots.map(dot => dot.contains('bg-accent'))).toEqual([true, false]);
   expect(dots.map(dot => dot.contains('bg-warn'))).toEqual([false, true]);
   expect(strip.querySelector('.bg-ask')).toBeNull();
-  // Tinted is the quiet fill of the button system: never the ink primary, never an outline.
-  for (const action of within(strip).getAllByRole('button')) { expect(action.className).toMatch(/\bbtn-quiet\b/); expect(action.className).not.toMatch(/\bbg-action\b|\bborder-control\b/); }
+  for (const action of within(strip).getAllByRole('button')) expect(action.className).toMatch(/\bbg-accent-surface\b/);
   expect(strip.querySelector('[data-project-waiting-secondary]')?.previousElementSibling?.className).toMatch(/\bw-px\b/);
 });

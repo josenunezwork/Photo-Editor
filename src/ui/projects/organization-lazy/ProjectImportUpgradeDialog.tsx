@@ -122,7 +122,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                   <button
                     type="button"
                     disabled={replacing !== null || safePairIds.length === 0}
-                    className="btn btn-quiet focus-ring mo-press rounded bg-button-fill px-2 py-1 font-medium text-primary hover:bg-button-fill-hover"
+                    className="focus-ring rounded bg-control-fill px-2 py-1 text-primary hover:bg-control-fill-hover disabled:opacity-50"
                     onClick={() => setSelectedIds(new Set(safePairIds))}
                   >
                     {COPY.selectAll}
@@ -130,7 +130,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                   <button
                     type="button"
                     disabled={replacing !== null || selectedIds.size === 0}
-                    className="btn btn-quiet focus-ring mo-press rounded bg-button-fill px-2 py-1 font-medium text-primary hover:bg-button-fill-hover"
+                    className="focus-ring rounded bg-control-fill px-2 py-1 text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"
                     onClick={() => setSelectedIds(new Set())}
                   >
                     {COPY.clearSelection}

@@ -580,7 +580,7 @@ export function GeneralImageCanvasProgress({
     </div> : null}
     {picks.length ? <div role="group" aria-label={COPY.groundingPicks} className="absolute" style={photoFrame}>
       {picks.map(({ pick, label, frame }) => <button key={pick} type="button" style={frame}
-        className="focus-ring pointer-events-auto absolute rounded-sm border-2 border-canvas-ink shadow-[0_0_0_1px_rgba(0,0,0,0.75)] hover:border-white focus-visible:ring-2"
+        className="focus-ring pointer-events-auto absolute rounded-sm border-2 border-action-border shadow-[0_0_0_1px_rgba(0,0,0,0.75)] hover:border-action focus-visible:ring-2"
         aria-label={COPY.groundingPick(pick, label)} aria-describedby={groundingHoldSummary ? groundingDisclosureId : undefined}
         onPointerDown={event => event.stopPropagation()}
         onClick={() => onPickGrounding?.(pick)}>
@@ -1257,7 +1257,7 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
   const lineText = line?.text ?? presentation.keepTooltip ?? '';
   const lineStop = line?.stop === true && onStop !== undefined;
   const lineEnd = lineStop || settledSpendLabel || outsidePreservedVerified ? <>
-    {lineStop ? <button type="button" data-general-image-line-stop="true" className="btn btn-ghost focus-ring mo-press rounded px-1.5 font-medium text-primary hover:bg-button-fill" onClick={onStop}>{COPY.stop}</button> : null}
+    {lineStop ? <button type="button" data-general-image-line-stop="true" className="focus-ring rounded px-1.5 font-medium text-primary hover:bg-hover" onClick={onStop}>{COPY.stop}</button> : null}
     {settledSpendLabel ? <span data-general-image-settled-spend="true" className="numeric">{settledSpendLabel}</span> : null}
     {outsidePreservedVerified ? <Tooltip content={outsidePreservedTitle} side="top"><span data-general-image-zero-outside-badge="true" className="inline-flex items-center gap-1">
       {/* A verified zero is reassurance, not a warning: a neutral word with a check. */}

@@ -2,7 +2,7 @@ import type { RefObject } from 'react';
 import { LEVELS_INLINE_COPY } from './toneWidgetsCopy';
 
 export function LevelsReviewLauncher({ active, sectionRef }: { active: boolean; sectionRef: RefObject<HTMLElement | null> }) {
-  return <button className="btn btn-quiet focus-ring mo-press min-h-9 w-full rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+  return <button className="focus-ring min-h-9 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-50"
     disabled={!active} onClick={event => {
       const field = sectionRef.current?.querySelector<HTMLInputElement>('[data-levels-fields] input');
       if (!field) return;

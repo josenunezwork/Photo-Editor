@@ -34,7 +34,7 @@ function startsCanvasGesture(target: EventTarget | null): boolean {
 const keepFocus = (event: MouseEvent) => event.preventDefault();
 
 /** E2-1: the action seat's 28 px ghost buttons, the same as the suggestion strip it replaces. */
-const BUTTON_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11';
+const BUTTON_CLASS = 'focus-ring inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:pointer-events-none disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary [@media(pointer:coarse)]:h-11';
 
 /**
  * History owns the offer; navigation keeps it available while editing gestures retire it.

@@ -639,7 +639,7 @@ const MenuBarMenu = memo(function MenuBarMenu({ admit, items, label, triggerRef 
 }) {
   const trigger = useMemo(() => (
     <button
-      className="btn btn-ghost focus-ring mo-press h-7 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
+      className="focus-ring h-7 rounded px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
       ref={triggerRef}
       type="button"
     >
@@ -681,7 +681,7 @@ const MenuBarLaunchers = memo(function MenuBarLaunchers({
     <Tooltip content={paletteLauncher.tooltip} side="bottom">
       <button
         aria-label={paletteLauncher.ariaLabel}
-        className="btn btn-quiet focus-ring mo-press mr-2 flex h-7 shrink-0 items-center justify-center gap-2 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover lg:min-w-[188px] lg:justify-between"
+        className="focus-ring mr-2 flex h-7 shrink-0 items-center justify-center gap-2 rounded border border-border bg-input px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary lg:min-w-[188px] lg:justify-between"
         onClick={launch.openCommandPalette}
         ref={paletteLauncherRef}
         type="button"

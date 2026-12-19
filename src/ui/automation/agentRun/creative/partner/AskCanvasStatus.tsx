@@ -39,7 +39,7 @@ export function askCanvasStatusNeedsPersonV1(view: CreativeAssignmentViewV1): bo
   return view.presentation !== 'live-document';
 }
 
-const STATUS_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press pointer-events-auto h-8 shrink-0 rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11';
+const STATUS_BUTTON_CLASS = 'focus-ring pointer-events-auto h-8 shrink-0 rounded border border-border bg-input px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:h-11';
 
 export function AskCanvasStatus({ view, onInput, onRequestReview, canAdmitCurrentPhoto = false }: AskCanvasStatusProps) {
   const needsAnswer = view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint'

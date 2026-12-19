@@ -130,7 +130,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
         {previousResults ? <p className="rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-5 text-primary">{copy.previousResults}</p> : null}
         <div className="flex items-center justify-between gap-2">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{rows.length > 0 ? copy.count(rows.length) : null}</p>
-          <button aria-disabled={busy} className="btn btn-ghost focus-ring mo-press min-h-6 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={() => { if (!busy) onRefresh(); }} type="button">{inventory === 'unavailable' || inventory === 'unconfirmed' ? copy.retryReading : copy.refresh}</button>
+          <button aria-disabled={busy} className="focus-ring min-h-6 rounded px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11" onClick={() => { if (!busy) onRefresh(); }} type="button">{inventory === 'unavailable' || inventory === 'unconfirmed' ? copy.retryReading : copy.refresh}</button>
         </div>
         <div aria-busy={busy} aria-label={copy.identities} className={'focus-ring overflow-y-auto rounded-floating ' + (restoreBatch ? 'max-h-[24vh]' : 'max-h-[40vh]')} ref={inventoryRef} role="region" tabIndex={-1}>
           {rows.length > 0 ? (

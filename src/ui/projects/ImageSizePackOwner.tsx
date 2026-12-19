@@ -25,7 +25,7 @@ export function ImageSizePackOwner({ onClose }: { onClose(): void }) {
     <div ref={initialFocus} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
     {Surface ? <Surface onClose={onClose} registerClose={handler => { closeHandler.current = handler; }} /> : <div className="space-y-3 p-2">
       <p role="status" className="text-sm text-secondary">{failed ? COPY.failed : COPY.loading}</p>
-      {failed ? <button type="button" className="btn btn-quiet focus-ring mo-press min-h-11 rounded border border-transparent bg-button-fill px-3 font-medium text-primary hover:bg-button-fill-hover" onClick={() => window.location.reload()}>{COPY.retry}</button> : null}
+      {failed ? <button type="button" className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={() => window.location.reload()}>{COPY.retry}</button> : null}
     </div>}
     </div>
   </Dialog>;

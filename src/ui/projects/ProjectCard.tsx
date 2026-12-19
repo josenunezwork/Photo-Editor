@@ -134,7 +134,7 @@ function CardWaitingButton({ projectId, status, onOpen, compact = false }: {
   projectId: string; status: ProjectWaiting; onOpen: ProjectCardProps['onOpen']; compact?: boolean;
 }) {
   const tone = projectWaitingDotClass(status.destination);
-  const button = <button className="btn btn-ghost focus-ring mo-press flex min-h-7 max-w-full items-center gap-1.5 rounded px-1.5 text-left text-[12px] font-medium text-primary hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
+  const button = <button className="focus-ring flex min-h-7 max-w-full items-center gap-1.5 rounded px-1.5 text-left text-[12px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
     data-project-card-status={projectId}
     onClick={status.reviewBatches ? undefined : () => onOpen(projectId, status.destination)} type="button">
     <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${tone}`} data-project-card-status-dot />
@@ -162,7 +162,7 @@ function CardHubWaiting({ project, cull, onOpen }: {
 
 /** A Keep All Ready still running for this project replaces the (now stale) ready count; opens the project like the strip. */
 function CardKeepingButton({ projectId, label, onOpen }: { projectId: string; label: string; onOpen: ProjectCardProps['onOpen'] }) {
-  return <button className="btn btn-ghost focus-ring mo-press flex min-h-7 max-w-full items-center gap-1.5 rounded px-1.5 text-left text-[12px] font-medium text-primary hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
+  return <button className="focus-ring flex min-h-7 max-w-full items-center gap-1.5 rounded px-1.5 text-left text-[12px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
     data-project-card-keeping={projectId} data-project-card-status={projectId} onClick={() => onOpen(projectId)} type="button">
     <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent" data-project-card-status-dot />
     <span className="numeric truncate" title={label}>{label}</span>
@@ -748,7 +748,7 @@ export function ProjectCard({
             <button
               aria-disabled={shownIngestPhase === 'stopping' || undefined}
               aria-label={projectCardStopLabel(project.name, shownIngestPhase)}
-              className={`btn btn-quiet focus-ring mo-press pointer-events-auto inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center rounded border border-transparent bg-button-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`}
+              className={`focus-ring pointer-events-auto inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-50`}
               data-ingest-stop="true"
               onBlur={(event) => { if (event.relatedTarget) stopHeldFocus.current = false; }}
               onClick={() => { if (shownIngestPhase !== 'stopping') onStopIngest(); }}

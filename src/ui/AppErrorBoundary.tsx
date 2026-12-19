@@ -117,14 +117,14 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
           <p className="mt-2 text-[12px] leading-5 text-secondary">{APP_ERROR_BOUNDARY_COPY.body}</p>
           <div className="mt-4 flex items-center justify-end gap-2">
             <button
-              className="btn btn-quiet focus-ring mo-press min-h-11 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+              className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
               onClick={this.handleCopy}
               type="button"
             >
               Copy diagnostic details
             </button>
             <button
-              className="btn btn-solid focus-ring mo-press min-h-11 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover"
+              className="focus-ring min-h-11 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
               onClick={this.handleReload}
               type="button"
             >

@@ -76,12 +76,12 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
             </div>
             {lut ? <div className="flex flex-wrap gap-1.5">
               <Tooltip content={known ? EFFECT_WORKSPACE_COPY.fullResetHelp : EFFECT_WORKSPACE_COPY.unavailableHelp} side="bottom">
-                <button aria-label={effectWorkspaceActionLabel('reset', label)} className="btn btn-quiet focus-ring mo-press min-h-7 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" aria-disabled={!known} onClick={() => { if (known) onAction('reset'); }} type="button">{EFFECT_WORKSPACE_COPY.fullReset}</button>
+                <button aria-label={effectWorkspaceActionLabel('reset', label)} className="focus-ring min-h-7 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" aria-disabled={!known} onClick={() => { if (known) onAction('reset'); }} type="button">{EFFECT_WORKSPACE_COPY.fullReset}</button>
               </Tooltip>
             </div> : null}
             {lut ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.fullResetHelp}</p> : null}
             {filtering ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.reorderHelp}</p> : null}
-            {hidden ? <button aria-disabled={!hidden} className="btn btn-quiet focus-ring mo-press min-h-7 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={() => { if (hidden) onReveal(); }} type="button">{EFFECT_WORKSPACE_COPY.revealSelected}</button> : null}
+            {hidden ? <button aria-disabled={!hidden} className="focus-ring min-h-7 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" onClick={() => { if (hidden) onReveal(); }} type="button">{EFFECT_WORKSPACE_COPY.revealSelected}</button> : null}
             {management}
           </div>
         </details>

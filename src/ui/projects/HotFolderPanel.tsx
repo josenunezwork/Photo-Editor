@@ -57,7 +57,7 @@ const SUBMIT_REASON_CLASS =
 const INLINE_CONTROL_BUTTON_CLASS =
   'focus-ring inline-flex h-7 shrink-0 items-center justify-center rounded bg-elevated px-2.5 text-[12px] font-medium text-primary [box-shadow:0_1px_2px_rgba(0,0,0,0.16),0_0_0_1px_var(--hairline)] transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-hover active:scale-[.98] [@media(pointer:coarse)]:min-h-11';
 const SECONDARY_FOOTER_BUTTON_CLASS =
-  `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98]`;
 const DANGER_FOOTER_BUTTON_CLASS =
   `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto rounded px-2.5 text-[12px] font-medium text-danger transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-danger-surface active:scale-[.98]`;
 

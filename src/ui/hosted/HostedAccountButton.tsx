@@ -45,7 +45,7 @@ export function HostedAccountButton() {
     <>
       <button
         aria-label={`Hosted account. ${paid ? 'Pro subscriber' : 'Free seat'}.`}
-        className="btn btn-quiet focus-ring mo-press mr-2 inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-transparent bg-button-fill px-2 text-[10px] font-medium text-primary hover:bg-button-fill-hover"
+        className="focus-ring mr-2 inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-border bg-input px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary"
         onClick={() => {
           setAccountStaleError(hosted.error);
           setOpen(true);
@@ -70,7 +70,7 @@ export function HostedAccountButton() {
         </div>
         {accountError ? <p className="mt-3 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{accountError}</p> : null}
         <button
-          className="btn btn-solid focus-ring mo-press mt-4 inline-flex h-9 w-full items-center justify-center gap-2 rounded bg-action px-3 text-[11px] font-medium text-on-action hover:bg-action-hover"
+          className="focus-ring mt-4 inline-flex h-9 w-full items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[11px] font-semibold text-white hover:bg-action-hover disabled:opacity-60"
           disabled={hosted.billingBusy !== null}
           onClick={() => {
             setAccountStaleError(null);
@@ -95,7 +95,7 @@ export function HostedAccountButton() {
             }}
             type="button"
           ><Trash2 aria-hidden="true" className="h-3.5 w-3.5 text-danger" />Delete account</button>
-          <button className="btn btn-ghost focus-ring mo-press inline-flex items-center gap-1.5 rounded px-3 py-2 text-[11px] font-medium text-muted hover:bg-button-fill hover:text-primary" disabled={hosted.signOutBusy} onClick={() => {
+          <button className="focus-ring inline-flex items-center gap-1.5 rounded px-3 py-2 text-[11px] text-muted hover:bg-hover hover:text-primary disabled:opacity-60" disabled={hosted.signOutBusy} onClick={() => {
             setOpen(false);
             void hosted.signOut();
           }} type="button"><LogOut aria-hidden="true" className="h-3.5 w-3.5" />{hosted.signOutBusy ? 'Signing out…' : 'Sign out'}</button>
@@ -141,7 +141,7 @@ export function HostedAccountButton() {
         />
         {deleteError ? <p className="mt-3 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{deleteError}</p> : null}
         <button
-          className="btn btn-solid btn-danger focus-ring-danger mo-press mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-danger-action px-3 text-[11px] font-medium text-white hover:bg-danger-action-hover"
+          className="focus-ring-danger mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-danger-action ring-1 ring-inset ring-danger px-3 text-[11px] font-semibold text-white hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-50"
           disabled={hosted.deleteBusy || !emailMatches || !understandsLocalFiles}
           onClick={() => void confirmDeletion()}
           type="button"

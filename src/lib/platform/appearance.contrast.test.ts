@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ACCENT_PRESETS,
-  GRAPHITE_ACCENT,
   NON_TEXT_CONTRAST_FLOOR,
   TEXT_CONTRAST_FLOOR,
   accentVarsFor,
@@ -103,19 +102,8 @@ describe('derived accent contrast across every preset and theme', () => {
   }
 
   it('leaves the dark-theme accent exactly as the user chose it', () => {
-    for (const preset of ACCENT_PRESETS.filter((entry) => entry.value !== GRAPHITE_ACCENT)) {
+    for (const preset of ACCENT_PRESETS) {
       expect(accentVarsFor(preset.value, 'dark').accent).toBe(preset.value);
-    }
-  });
-
-  it('puts the better-reading ink on every accent fill', () => {
-    for (const theme of THEMES) {
-      for (const preset of ACCENT_PRESETS) {
-        const vars = accentVarsFor(preset.value, theme);
-        // 3:1 is the glyph floor (a check mark, a switch knob); presets are not label fills.
-        expect(contrastRatio(vars.onAccent, vars.accent), preset.name + ' on ' + theme)
-          .toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
-      }
     }
   });
 
