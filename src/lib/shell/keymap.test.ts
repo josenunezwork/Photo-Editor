@@ -40,6 +40,7 @@ describe('SHORTCUTS', () => {
   it('exposes the documented command bindings', () => {
     expect(SHORTCUTS.undo).toBe('Cmd+Z');
     expect(SHORTCUTS.ask).toBe('Cmd+/');
+    expect(SHORTCUTS.preferences).toBe('Cmd+,');
     expect(SHORTCUTS.redo).toBe('Shift+Cmd+Z');
     expect(SHORTCUTS.redoAlt).toBe('Ctrl+Y');
     expect(SHORTCUTS.save).toBe('Cmd+S');
@@ -435,6 +436,10 @@ describe('editorKeymapAllowedInHub', () => {
     expect(editorKeymapAllowedInHub(evt({ key: '/', metaKey: true, shiftKey: true }))).toBe(false);
     expect(editorKeymapAllowedInHub(evt({ key: '/', metaKey: true, altKey: true }))).toBe(false);
     expect(editorKeymapAllowedInHub(evt({ key: '/' }))).toBe(false);
+    expect(editorKeymapAllowedInHub(evt({ key: ',', metaKey: true }))).toBe(true);
+    expect(editorKeymapAllowedInHub(evt({ key: ',', ctrlKey: true }))).toBe(true);
+    expect(editorKeymapAllowedInHub(evt({ key: ',', metaKey: true, shiftKey: true }))).toBe(false);
+    expect(editorKeymapAllowedInHub(evt({ key: ',', metaKey: true, altKey: true }))).toBe(false);
     expect(editorKeymapAllowedInHub(evt({ key: 'n', metaKey: true }))).toBe(true);
     expect(editorKeymapAllowedInHub(evt({ key: 'o', metaKey: true }))).toBe(true);
     expect(editorKeymapAllowedInHub(evt({ key: 'o', ctrlKey: true }))).toBe(true);

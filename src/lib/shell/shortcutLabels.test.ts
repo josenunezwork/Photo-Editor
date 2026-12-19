@@ -10,6 +10,7 @@ describe('shortcutGlyphLabel', () => {
     expect(shortcutGlyphLabel('Cmd++', MAC)).toBe('⌘+');
     expect(shortcutGlyphLabel('Cmd+-', MAC)).toBe('⌘-');
     expect(shortcutGlyphLabel('Cmd+/', MAC)).toBe('⌘/');
+    expect(shortcutGlyphLabel('Cmd+,', MAC)).toBe('⌘,');
     expect(shortcutGlyphLabel('Alt+Shift+Cmd+E', MAC)).toBe('⌥⇧⌘E');
     expect(shortcutGlyphLabel('Cmd+Shift+P', MAC)).toBe('⇧⌘P');
     expect(shortcutGlyphLabel('Cmd+Alt+G', MAC)).toBe('⌥⌘G');
@@ -20,6 +21,7 @@ describe('shortcutGlyphLabel', () => {
   it('spells chords in the Windows order, Ctrl+Alt+Shift+Key, elsewhere', () => {
     expect(shortcutGlyphLabel('Cmd++', WINDOWS)).toBe('Ctrl++');
     expect(shortcutGlyphLabel('Cmd+/', WINDOWS)).toBe('Ctrl+/');
+    expect(shortcutGlyphLabel('Cmd+,', WINDOWS)).toBe('Ctrl+,');
     expect(shortcutGlyphLabel('Alt+Shift+Cmd+E', WINDOWS)).toBe('Ctrl+Alt+Shift+E');
     expect(shortcutGlyphLabel('Shift+Cmd+Z', WINDOWS)).toBe('Ctrl+Shift+Z');
     expect(shortcutGlyphLabel('Cmd+Shift+P', WINDOWS)).toBe('Ctrl+Shift+P');

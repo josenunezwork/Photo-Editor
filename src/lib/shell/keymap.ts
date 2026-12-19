@@ -98,6 +98,7 @@ interface KeymapDialogs {
   toggleCommandPalette: () => void;
   toggleShortcuts: () => void;
   openAsk?: () => void;
+  openPreferences?: () => void;
   openNewDocument: () => void;
   openNewLayer: () => void;
   openExport: () => void;
@@ -347,6 +348,14 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         if (key === '/') {
           if (dialogs.openAsk) {
             dialogs.openAsk();
+            event.preventDefault();
+          }
+          return;
+        }
+
+        if (key === ',') {
+          if (!event.defaultPrevented && dialogs.openPreferences) {
+            dialogs.openPreferences();
             event.preventDefault();
           }
           return;

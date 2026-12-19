@@ -2388,11 +2388,13 @@ export function MenuBar() {
     if (openAskEntry(__AGENT_RUNS__)) focusMountedComposer();
   }, []);
 
+  const desktopAccountsHost = isDesktopAccountsHost(getPlatformHost());
   const dialogActions = useMemo(
     () => ({
       toggleCommandPalette: () => setCommandPaletteOpen((open) => !open),
       toggleShortcuts: () => setShortcutsDialogOpen((open) => !open),
       openAsk: __AGENT_RUNS__ ? openAgentRunWorkspace : undefined,
+      openPreferences: desktopAccountsHost ? undefined : () => setPreferencesDialogOpen(true),
       openNewDocument: openNewDialog,
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
@@ -2406,7 +2408,7 @@ export function MenuBar() {
       openCanvasSize: () => setCanvasDialogOpen(true),
       copyEditorHandoffPack,
     }),
-    [copyEditorHandoffPack, openAgentRunWorkspace, openExportDialog, quickExportLast, openMergeDownDialog, openNewDialog, openNewLayerDialog],
+    [copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, quickExportLast, openMergeDownDialog, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -3054,7 +3056,7 @@ export function MenuBar() {
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
           { label: '-' },
-          { label: 'Preferences…', opensDialog: true, onSelect: () => setPreferencesDialogOpen(true) },
+          { label: 'Preferences…', opensDialog: true, shortcut: SHORTCUTS.preferences, onSelect: () => setPreferencesDialogOpen(true) },
         ],
       },
       {

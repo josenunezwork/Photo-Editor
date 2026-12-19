@@ -8,8 +8,11 @@ import { ACCOUNTS_PREFERENCE_COPY } from './preferencesCopy';
 
 vi.mock('@/lib/platform/host/platformHost', () => ({ getPlatformHost: () => ({ keys: {}, accounts: null, engine: null }) }));
 vi.mock('./accounts/DesktopAccountsDialog', () => ({
-  default: ({ onOpenChange }: { onOpenChange: (open: boolean) => void }) => (
-    <div data-testid="accounts-dialog"><button onClick={() => onOpenChange(false)} type="button">close accounts</button></div>
+  default: ({ onOpenChange, onOpenPreferences }: { onOpenChange: (open: boolean) => void; onOpenPreferences?: () => void }) => (
+    <div data-testid="accounts-dialog">
+      {onOpenPreferences ? <button onClick={onOpenPreferences} type="button">open preferences</button> : null}
+      <button onClick={() => onOpenChange(false)} type="button">close accounts</button>
+    </div>
   ),
 }));
 
@@ -57,5 +60,15 @@ describe('Accounts opened from Settings…', () => {
     fireEvent.click(button);
     expect(await screen.findByTestId('accounts-dialog')).toBeTruthy();
     expect(onOpenChange).toHaveBeenCalledWith(false);
+    // Accounts opened from Preferences returns to Preferences on close; no redundant jump button.
+    expect(screen.queryByText('open preferences')).toBeNull();
+  });
+  it('offers a Preferences link when opened from Settings… and switches back cleanly', async () => {
+    const onOpenChange = vi.fn();
+    render(prefs(false, 1, onOpenChange));
+    const openPreferences = await screen.findByText('open preferences');
+    fireEvent.click(openPreferences);
+    expect(screen.queryByTestId('accounts-dialog')).toBeNull();
+    expect(onOpenChange).toHaveBeenCalledWith(true);
   });
 });

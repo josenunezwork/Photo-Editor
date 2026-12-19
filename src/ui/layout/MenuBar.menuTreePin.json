@@ -519,6 +519,7 @@
           },
           {
             "label": "Preferences…",
+            "shortcut": "Ctrl+,",
             "opensDialog": true
           }
         ],
@@ -3254,6 +3255,7 @@
           },
           {
             "label": "Preferences…",
+            "shortcut": "Ctrl+,",
             "opensDialog": true
           }
         ],
@@ -5998,6 +6000,7 @@
           },
           {
             "label": "Preferences…",
+            "shortcut": "Ctrl+,",
             "opensDialog": true
           }
         ],
@@ -8241,6 +8244,7 @@
         "items": [
           {
             "label": "Preferences…",
+            "shortcut": "Ctrl+,",
             "opensDialog": true
           }
         ],

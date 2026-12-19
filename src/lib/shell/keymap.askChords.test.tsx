@@ -27,11 +27,12 @@ afterEach(() => {
   useDocumentTabsStore.setState({ busy, transitioning, automationLease, automationIsolation });
 });
 
-function Keymap({ openAsk }: { openAsk?: () => void } = {}) {
+function Keymap({ openAsk, openPreferences }: { openAsk?: () => void; openPreferences?: () => void } = {}) {
   useGlobalKeymap(null, {
     toggleCommandPalette: vi.fn(),
     toggleShortcuts: vi.fn(),
     openAsk,
+    openPreferences,
     openNewDocument: vi.fn(),
     openNewLayer: vi.fn(),
     openExport: vi.fn(),
@@ -201,5 +202,23 @@ describe('opening Ask from the keyboard', () => {
     expect(fireEvent.keyDown(tile, { key: '/', metaKey: true })).toBe(false);
     expect(fireEvent.keyDown(tile, { key: '/', ctrlKey: true })).toBe(false);
     expect(openAsk).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens Preferences on Cmd/Ctrl+, in editor and Hub while ignoring editable targets', () => {
+    const openPreferences = vi.fn();
+    useEditorStore.setState({ hubOpen: false });
+    render(<><Keymap openPreferences={openPreferences} /><button type="button">Canvas</button><input aria-label="Search" /></>);
+    const canvas = screen.getByRole('button', { name: 'Canvas' });
+    const input = screen.getByRole('textbox', { name: 'Search' });
+
+    expect(fireEvent.keyDown(canvas, { key: ',', metaKey: true })).toBe(false);
+    expect(fireEvent.keyDown(canvas, { key: ',', ctrlKey: true })).toBe(false);
+    expect(fireEvent.keyDown(canvas, { key: ',', metaKey: true, shiftKey: true })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: ',', metaKey: true })).toBe(true);
+    expect(openPreferences).toHaveBeenCalledTimes(2);
+
+    useEditorStore.setState({ hubOpen: true });
+    expect(fireEvent.keyDown(canvas, { key: ',', metaKey: true })).toBe(false);
+    expect(openPreferences).toHaveBeenCalledTimes(3);
   });
 });

@@ -22,6 +22,7 @@ const displayShortcut = (shortcut: string) => shortcutDisplayLabel(shortcut);
 const PRIMARY_SHORTCUT_KEYS = [
   'commandPalette',
   'ask',
+  'preferences',
   'newDocument',
   'open',
   'save',
@@ -113,6 +114,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     // General keeps only what has no section of its own.
     rows: [
       { action: 'Open Ask', shortcut: SHORTCUTS.ask },
+      { action: 'Preferences', shortcut: SHORTCUTS.preferences },
       { action: 'Keyboard shortcuts', shortcut: SHORTCUTS.keyboardShortcuts },
       // Not folded into the row above: that row is pinned to
       // `SHORTCUTS.keyboardShortcuts` byte-for-byte, and '? or F1' would break

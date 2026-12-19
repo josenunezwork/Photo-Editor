@@ -56,6 +56,7 @@ const displayShortcut = (shortcut: string) => shortcutDisplayLabel(shortcut);
 export const SHORTCUTS = {
   commandPalette: displayShortcut('Cmd+K'),
   ask: displayShortcut('Cmd+/'),
+  preferences: displayShortcut('Cmd+,'),
   keyboardShortcuts: '?',
   newDocument: displayShortcut('Cmd+N'),
   open: displayShortcut('Cmd+O'),
