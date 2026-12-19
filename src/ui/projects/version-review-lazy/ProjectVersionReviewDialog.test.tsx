@@ -498,9 +498,9 @@ describe('ProjectVersionReviewDialog at 24 MP camera dimensions', () => {
     const splitVersionCanvas = splitStage.querySelector(`canvas[aria-label^="${VERSION_REVIEW_COPY.version}"]`) as HTMLCanvasElement;
     expect(splitHeadCanvas).not.toBeNull();
     expect(splitVersionCanvas).not.toBeNull();
-    // Before is inside the left clipPath wrapper; After is the unclipped right/base layer.
+    // Before is clipped to the left half; After is clipped to the right half so mismatched aspect ratios never bleed across.
     expect((splitVersionCanvas.parentElement?.parentElement as HTMLElement).style.clipPath).toContain('inset(0 50.00% 0 0)');
-    expect((splitHeadCanvas.parentElement?.parentElement as HTMLElement).style.clipPath ?? '').toBe('');
+    expect((splitHeadCanvas.parentElement?.parentElement as HTMLElement).style.clipPath).toContain('inset(0 0 0 50.00%)');
     expect(parsePx((splitVersionCanvas.parentElement as HTMLElement).style.width)).toBeCloseTo(504, 1);
     expect(parsePx((splitHeadCanvas.parentElement as HTMLElement).style.width)).toBeCloseTo(404, 1);
 

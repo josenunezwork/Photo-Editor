@@ -458,16 +458,22 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
             style={CHECKERBOARD_STYLE}
             tabIndex={0}
           >
-            <VersionLayer
-              canvas={previews.headCanvas}
-              frameStyle={viewport.frameTransform(headMeta, 'head')}
-              label={COPY.head}
-              patch={viewport.headPatch}
-              patchCanvas={viewport.headPatchCanvas}
-              pixelated={pixelated}
-              preview={previews.head}
-              source={props.target.head}
-            />
+            {/* Clip each side to its half of the divider so mismatched aspect ratios or transparent cutouts never bleed across. */}
+            <div
+              className="pointer-events-none absolute inset-0 overflow-hidden"
+              style={{ clipPath: `inset(0 0 0 ${viewport.splitPercent.toFixed(2)}%)` }}
+            >
+              <VersionLayer
+                canvas={previews.headCanvas}
+                frameStyle={viewport.frameTransform(headMeta, 'head')}
+                label={COPY.head}
+                patch={viewport.headPatch}
+                patchCanvas={viewport.headPatchCanvas}
+                pixelated={pixelated}
+                preview={previews.head}
+                source={props.target.head}
+              />
+            </div>
             <div
               className="pointer-events-none absolute inset-0 overflow-hidden"
               style={{ clipPath: `inset(0 ${(100 - viewport.splitPercent).toFixed(2)}% 0 0)` }}
