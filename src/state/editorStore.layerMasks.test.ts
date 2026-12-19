@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAdjustmentNode } from '@/engine/ops/registry';
+import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask, type SelectionCombineMode } from '@/model/Selection';
@@ -329,5 +331,150 @@ describe('layer mask history', () => {
       expect(state().history.undoStack).toHaveLength(count + 1);
       state().undo(); expect(state().document).toBe(before);
     }
+  });
+});
+
+describe('mask properties live draft', () => {
+  it('previews feather and density live with transient revisions and commits one History entry', () => {
+    state().addLayerMask('white');
+    const before = state().document!;
+    const count = state().history.undoStack.length;
+    const begun = state().beginMaskPropertiesDraft('a');
+    expect(begun.status).toBe('started');
+    if (begun.status !== 'started') return;
+
+    expect(state().previewMaskPropertiesDraft(begun.token, { feather: 14 })).toEqual({ status: 'previewed' });
+    expect(layer().maskProperties?.feather).toBe(14);
+    expect(isTransientRenderRevision(state().document!.revision)).toBe(true);
+    expect(state().history.undoStack).toHaveLength(count);
+
+    expect(state().previewMaskPropertiesDraft(begun.token, { feather: 22 })).toEqual({ status: 'previewed' });
+    expect(layer().maskProperties?.feather).toBe(22);
+    expect(state().history.undoStack).toHaveLength(count);
+
+    expect(state().commitMaskPropertiesDraft(begun.token)).toEqual({ status: 'committed', undoReady: true });
+    expect(layer().maskProperties?.feather).toBe(22);
+    expect(state().document!.revision).toBe(before.revision + 1);
+    expect(state().history.undoStack).toHaveLength(count + 1);
+    expect(state().history.undoStack.at(-1)?.label).toBe('Feather layer mask');
+
+    state().undo();
+    expect(state().document).toBe(before);
+    state().redo();
+    expect(layer().maskProperties?.feather).toBe(22);
+  });
+
+  it('restores exact preimage with zero History on cancel or unchanged commit', () => {
+    state().addLayerMask('white');
+    const before = state().document!;
+    const count = state().history.undoStack.length;
+
+    const first = state().beginMaskPropertiesDraft('a');
+    if (first.status !== 'started') throw new Error('expected started');
+    state().previewMaskPropertiesDraft(first.token, { density: 0.4 });
+    expect(layer().maskProperties?.density).toBeCloseTo(0.4);
+    expect(state().cancelMaskPropertiesDraft(first.token)).toEqual({ status: 'cancelled' });
+    expect(state().document).toBe(before);
+    expect(state().history.undoStack).toHaveLength(count);
+
+    const second = state().beginMaskPropertiesDraft('a');
+    if (second.status !== 'started') throw new Error('expected started');
+    state().previewMaskPropertiesDraft(second.token, { density: 0.5 });
+    state().previewMaskPropertiesDraft(second.token, { density: 1 });
+    expect(state().commitMaskPropertiesDraft(second.token)).toEqual({ status: 'unchanged', undoReady: true });
+    expect(state().document).toBe(before);
+    expect(state().history.undoStack).toHaveLength(count);
+  });
+
+  it('guards concurrent opacity/effect drafts and settles cleanly on Undo and Redo', () => {
+    state().addLayerMask('white');
+    const node = createAdjustmentNode('brightness-contrast');
+    state().setDocument({
+      ...state().document!,
+      layers: state().document!.layers.map(l => (l.id === 'a' ? { ...l, effects: [node] } : l)),
+    });
+    const before = state().document!;
+
+    const maskBegun = state().beginMaskPropertiesDraft('a');
+    if (maskBegun.status !== 'started') throw new Error('expected started');
+    state().previewMaskPropertiesDraft(maskBegun.token, { feather: 9 });
+
+    expect(state().beginLayerOpacityChange('a')).toEqual({ status: 'refused' });
+    expect(state().beginEffectParamChange('a', node.id, 'param')).toEqual({ status: 'refused' });
+    expect(state().beginMaskPropertiesDraft('a')).toEqual({ status: 'refused' });
+
+    // Undo settles the live draft and undoes only that draft, preserving earlier History.
+    state().undo();
+    expect(state().document).toBe(before);
+    expect(state().history.redoStack).toHaveLength(1);
+    state().redo();
+    expect(layer().maskProperties?.feather).toBe(9);
+
+    // While an opacity or effect draft is active, starting a mask draft is refused.
+    const opacityBegun = state().beginLayerOpacityChange('a');
+    if (opacityBegun.status !== 'started') throw new Error('expected opacity started');
+    expect(state().beginMaskPropertiesDraft('a')).toEqual({ status: 'refused' });
+    state().cancelLayerOpacityChange(opacityBegun.token);
+
+    const effectBegun = state().beginEffectParamChange('a', node.id, 'param');
+    if (effectBegun.status !== 'started') throw new Error('expected effect started');
+    expect(state().beginMaskPropertiesDraft('a')).toEqual({ status: 'refused' });
+    state().cancelEffectParamChange(effectBegun.token);
+  });
+
+  it('retires transient preview before intervening commands, layer switches, tab transitions, or isolation', () => {
+    state().addLayerMask('white');
+    const before = state().document!;
+
+    // 1. Intervening command (setLayerName) rolls back transient preview first so nothing leaks.
+    const d1 = state().beginMaskPropertiesDraft('a');
+    if (d1.status !== 'started') throw new Error('expected started');
+    state().previewMaskPropertiesDraft(d1.token, { feather: 30 });
+    state().setLayerName('a', 'Renamed');
+    expect(layer().name).toBe('Renamed');
+    expect(layer().maskProperties?.feather ?? 0).toBe(0);
+    expect(isTransientRenderRevision(state().document!.revision)).toBe(false);
+    expect(state().commitMaskPropertiesDraft(d1.token)).toEqual({ status: 'conflict' });
+    state().undo();
+    expect(state().document).toBe(before);
+
+    // 2. Layer switch rolls back transient preview before changing active layer.
+    const d2 = state().beginMaskPropertiesDraft('a');
+    if (d2.status !== 'started') throw new Error('expected started');
+    state().previewMaskPropertiesDraft(d2.token, { density: 0.3 });
+    state().setActiveLayer('b');
+    expect(state().activeLayerId).toBe('b');
+    expect(layer('a').maskProperties?.density ?? 1).toBe(1);
+    expect(isTransientRenderRevision(state().document!.revision)).toBe(false);
+    expect(state().cancelMaskPropertiesDraft(d2.token)).toEqual({ status: 'conflict' });
+
+    // 3. Tab transition / session capture and isolation roll back transient preview first.
+    state().setActiveLayer('a');
+    const d3 = state().beginMaskPropertiesDraft('a');
+    if (d3.status !== 'started') throw new Error('expected started');
+    state().previewMaskPropertiesDraft(d3.token, { feather: 18 });
+    const session = state().captureDocumentSession();
+    expect(session.document!.layers[0]!.maskProperties?.feather ?? 0).toBe(0);
+    expect(isTransientRenderRevision(session.document!.revision)).toBe(false);
+    expect(state().commitMaskPropertiesDraft(d3.token)).toEqual({ status: 'conflict' });
+
+    const d4 = state().beginMaskPropertiesDraft('a');
+    if (d4.status !== 'started') throw new Error('expected started');
+    state().previewMaskPropertiesDraft(d4.token, { feather: 24 });
+    const isoToken = state().acquireDocumentIsolation(state().document!.id);
+    expect(layer().maskProperties?.feather ?? 0).toBe(0);
+    expect(isTransientRenderRevision(state().document!.revision)).toBe(false);
+    state().releaseDocumentIsolation(isoToken, () => true);
+    expect(state().commitMaskPropertiesDraft(d4.token)).toEqual({ status: 'conflict' });
+
+    // 4. Raw external document substitution retires the draft as conflicted without clobbering it.
+    const d5 = state().beginMaskPropertiesDraft('a');
+    if (d5.status !== 'started') throw new Error('expected started');
+    state().previewMaskPropertiesDraft(d5.token, { feather: 11 });
+    const foreign = { ...state().document!, name: 'Foreign replacement', revision: 99 };
+    useEditorStore.setState({ document: foreign });
+    expect(state().commitMaskPropertiesDraft(d5.token)).toEqual({ status: 'conflict' });
+    expect(state().cancelMaskPropertiesDraft(d5.token)).toEqual({ status: 'conflict' });
+    expect(state().document).toBe(foreign);
   });
 });

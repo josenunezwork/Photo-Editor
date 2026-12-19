@@ -16,6 +16,16 @@ export interface LayerMaskClipboard {
   enabled: boolean;
 }
 
+declare const maskPropertiesDraftToken: unique symbol;
+export type MaskPropertiesDraftToken = Readonly<{ [maskPropertiesDraftToken]: true }>;
+export type MaskPropertiesDraftBeginResult =
+  | Readonly<{ status: 'started'; token: MaskPropertiesDraftToken }>
+  | Readonly<{ status: 'refused' }>;
+export type MaskPropertiesDraftResult = Readonly<{
+  status: 'previewed' | 'committed' | 'cancelled' | 'unchanged' | 'conflict' | 'refused';
+  undoReady?: boolean;
+}>;
+
 type MaskEditTarget = { kind: DrawableKind; layerId: string } | null;
 
 export interface LayerMaskSliceState {
@@ -33,6 +43,10 @@ export interface LayerMaskSlice {
   toggleLayerMaskEnabled: (layerId: string) => void;
   applyLayerMask: (layerId: string) => void;
   setLayerMaskProperties: (layerId: string, properties: MaskProperties) => void;
+  beginMaskPropertiesDraft: (layerId: string) => MaskPropertiesDraftBeginResult;
+  previewMaskPropertiesDraft: (token: MaskPropertiesDraftToken, properties: MaskProperties) => MaskPropertiesDraftResult;
+  commitMaskPropertiesDraft: (token: MaskPropertiesDraftToken) => MaskPropertiesDraftResult;
+  cancelMaskPropertiesDraft: (token: MaskPropertiesDraftToken) => MaskPropertiesDraftResult;
   toggleLayerMaskLinked: (layerId: string) => void;
   copyLayerMaskToClipboard: (sourceId: string) => void;
   pasteLayerMask: (targetId: string, snapshot?: LayerMaskClipboard) => void;
@@ -65,6 +79,19 @@ export interface LayerMaskSlicePorts<State extends LayerMaskSliceState & Pick<La
   publishCommandDocument: (document: Document) => void;
   /** Refuses, with the store's one-shot warning, a change that would exceed the document byte budget. */
   admitDocumentGrowthOrWarn: (before: Document, after: Document) => boolean;
+  /** Store-owned transient draft lifecycle for live mask-property preview before one History commit. */
+  maskPropertiesDraft: {
+    begin: (layerId: string) => MaskPropertiesDraftBeginResult;
+    preview: (
+      token: MaskPropertiesDraftToken,
+      applyPreview: (document: Document, layerId: string) => Document,
+    ) => MaskPropertiesDraftResult;
+    commit: (
+      token: MaskPropertiesDraftToken,
+      planCommit: (before: Document, after: Document, layerId: string) => { label: string } | null,
+    ) => MaskPropertiesDraftResult;
+    cancel: (token: MaskPropertiesDraftToken) => MaskPropertiesDraftResult;
+  };
 }
 
 /** The History label for the mask eye: names the state it moves to, from the state it is in. */
@@ -78,6 +105,30 @@ function layerMaskPropertiesLabel(properties: MaskProperties): string {
   if (keys.length === 1 && keys[0] === 'feather') return 'Feather layer mask';
   if (keys.length === 1 && keys[0] === 'density') return 'Layer mask density';
   return 'Change layer mask';
+}
+
+function maskPropertiesSignature(props: MaskProperties | undefined): string {
+  return JSON.stringify({
+    feather: props?.feather ?? 0,
+    density: props?.density ?? 1,
+    inverted: props?.inverted ?? false,
+  });
+}
+
+function applyMaskPropertiesToLayer(layer: Layer, properties: MaskProperties): Layer {
+  if (!layer.hasMask) return layer;
+  const next = { ...layer.maskProperties, ...properties };
+  if (next.feather !== undefined) next.feather = Number.isFinite(next.feather) ? Math.max(0, Math.min(1000, next.feather)) : 0;
+  if (next.density !== undefined) next.density = Number.isFinite(next.density) ? Math.max(0, Math.min(1, next.density)) : 1;
+  return maskPropertiesSignature(next) === maskPropertiesSignature(layer.maskProperties) ? layer : { ...layer, maskProperties: next };
+}
+
+function maskPropertiesDiffLabel(before: MaskProperties | undefined, after: MaskProperties | undefined): string {
+  const changed: MaskProperties = {};
+  if ((before?.feather ?? 0) !== (after?.feather ?? 0)) changed.feather = after?.feather ?? 0;
+  if ((before?.density ?? 1) !== (after?.density ?? 1)) changed.density = after?.density ?? 1;
+  if ((before?.inverted ?? false) !== (after?.inverted ?? false)) changed.inverted = after?.inverted ?? false;
+  return layerMaskPropertiesLabel(changed);
 }
 
 /** A GPU mask readback (RGBA8, coverage in red) as a document-space selection. */
@@ -95,7 +146,7 @@ function maskCoverageInDocument(
 export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<LayerMaskSlice, 'pasteLayerMask'>>(
   ports: LayerMaskSlicePorts<State>,
 ): LayerMaskSlice {
-  const { set, get, settlePendingStroke, commitDocumentChange, executeCommand, publishCommandDocument, admitDocumentGrowthOrWarn } = ports;
+  const { set, get, settlePendingStroke, commitDocumentChange, executeCommand, publishCommandDocument, admitDocumentGrowthOrWarn, maskPropertiesDraft } = ports;
 
   /** Reads a layer's mask as a clipboard entry, or null when the document or bridge moved meanwhile. */
   const readMaskSnapshot = (sourceId: string): LayerMaskClipboard | null => {
@@ -290,15 +341,26 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       );
     },
     setLayerMaskProperties: (layerId, properties) => {
-      commitDocumentChange(layerMaskPropertiesLabel(properties), document => updateLayer(document, layerId, layer => {
-        if (!layer.hasMask) return layer;
-        const next = { ...layer.maskProperties, ...properties };
-        if (next.feather !== undefined) next.feather = Number.isFinite(next.feather) ? Math.max(0, Math.min(1000, next.feather)) : 0;
-        if (next.density !== undefined) next.density = Number.isFinite(next.density) ? Math.max(0, Math.min(1, next.density)) : 1;
-        const filled = (props: typeof next | undefined) => JSON.stringify({ feather: props?.feather ?? 0, density: props?.density ?? 1, inverted: props?.inverted ?? false });
-        return filled(next) === filled(layer.maskProperties) ? layer : { ...layer, maskProperties: next };
-      }));
+      commitDocumentChange(layerMaskPropertiesLabel(properties), document => updateLayer(document, layerId, layer =>
+        applyMaskPropertiesToLayer(layer, properties)));
     },
+    beginMaskPropertiesDraft: (layerId) => maskPropertiesDraft.begin(layerId),
+    previewMaskPropertiesDraft: (token, properties) => {
+      if ((properties.feather !== undefined && !Number.isFinite(properties.feather))
+        || (properties.density !== undefined && !Number.isFinite(properties.density))) {
+        return { status: 'refused' };
+      }
+      return maskPropertiesDraft.preview(token, (document, layerId) =>
+        updateLayer(document, layerId, layer => applyMaskPropertiesToLayer(layer, properties)));
+    },
+    commitMaskPropertiesDraft: (token) => maskPropertiesDraft.commit(token, (before, after, layerId) => {
+      const beforeLayer = findLayerById(before.layers, layerId);
+      const afterLayer = findLayerById(after.layers, layerId);
+      if (!beforeLayer?.hasMask || !afterLayer?.hasMask) return null;
+      if (maskPropertiesSignature(beforeLayer.maskProperties) === maskPropertiesSignature(afterLayer.maskProperties)) return null;
+      return { label: maskPropertiesDiffLabel(beforeLayer.maskProperties, afterLayer.maskProperties) };
+    }),
+    cancelMaskPropertiesDraft: (token) => maskPropertiesDraft.cancel(token),
     toggleLayerMaskLinked: (layerId) => {
       const linked = findLayerById(get().document?.layers, layerId)?.maskLinked;
       commitDocumentChange(linked ? 'Unlink layer mask' : 'Link layer mask', document => updateLayer(document, layerId, layer =>

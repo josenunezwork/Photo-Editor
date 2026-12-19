@@ -106,3 +106,14 @@ it('documents the next-photo step for every advancing rating and flag shortcut',
     expect(CULL_SHORTCUT_HINTS.find(hint => hint.shortcut === shortcut)?.action).toContain('next');
   }
 });
+
+it('maps Cmd+Z and Ctrl+Z to undo without advancing, and ignores Shift/Alt chords', () => {
+  expect(cullKeyAction('z', { metaKey: true })).toEqual({ type: 'undo' });
+  expect(cullKeyAction('Z', { ctrlKey: true })).toEqual({ type: 'undo' });
+  expect(cullKeyAction('z', { metaKey: true, shiftKey: true })).toBeNull();
+  expect(cullKeyAction('z', { ctrlKey: true, altKey: true })).toBeNull();
+  expect(cullKeyAction('p', { metaKey: true })).toBeNull();
+  expect(cullKeyAction('Escape', { metaKey: true })).toEqual({ type: 'close' });
+  expect(cullActionAdvances({ type: 'undo' })).toBe(false);
+  expect(CULL_SHORTCUT_HINTS.some(hint => /undo/i.test(hint.action))).toBe(true);
+});

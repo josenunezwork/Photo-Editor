@@ -250,10 +250,12 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       },
     };
   };
+  const stopRemovalRef = useRef(false);
   const execute = async (operation: ProjectDocumentBatchOperation, targets: readonly ProjectDocumentTarget[], exportRefs?: readonly LibraryDocumentRef[], exportRun?: ProjectSelectionExport): Promise<boolean> => {
     if (targets.length === 0) return false;
     const request = reserveWork();
     if (!request) return false;
+    stopRemovalRef.current = false;
     setResult(null); setResultChange(null); setMarkNotice(null); setProgress({ projectId, done: 0, total: targets.length });
     try {
       let completed: ProjectDocumentBatchResult;
@@ -300,6 +302,8 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
           current: request.current,
           project: () => useLibraryStore.getState().projects.find(project => project.id === projectId),
           mutate: (id, guard) => useLibraryStore.getState().removeDocumentFromProject(projectId, id, guard),
+          mutateBatch: (ids, guards) => useLibraryStore.getState().removeDocumentsFromProject(projectId, ids, { guards, chunkSize: ids.length }),
+          stopped: () => stopRemovalRef.current,
           progress: done => { if (request.current()) setProgress({ projectId, done, total: targets.length }); },
         });
       }
@@ -495,6 +499,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     savingMarks: () => turnWork.current !== null,
     isCurrentView, focusPhotos,
     confirmRemoval: () => removal?.projectId === projectId ? execute({ kind: 'remove' }, removal.targets) : Promise.resolve(false),
+    stopRemoval: () => { stopRemovalRef.current = true; },
     closeRemoval: () => { if (!owner.current) setRemoval(null); },
     dismiss: () => { if (!owner.current) { setResult(null); setMarkNotice(null); } },
     /** The shown result's change while it can be undone. */

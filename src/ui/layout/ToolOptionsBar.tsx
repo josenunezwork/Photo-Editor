@@ -22,8 +22,8 @@ import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboard/clipboardText';
 import { decodeBrushTipPngFile, decodeStoredBrushTip, MAX_CUSTOM_BRUSH_TIPS } from '@/lib/shell/brushTipLibrary';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
-import { ariaKeyShortcut } from '@/lib/shell/keymap';
-import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
+import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
+import { TEXT_FONT_OPTIONS, textFontLabel } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT, QUICK_MASK_REFUSED_TOOL_IDS, toolTooltipMeta } from '@/lib/shell/toolHints';
 import { finishAskAreaMarking, useAskAreaHint } from './askAreaHint';
@@ -82,7 +82,7 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { CropAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS } from '@/model/VectorContent';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActions, useInlineTextStyle } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { ColorSwatch, ConfirmDialog, DraftNumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
@@ -147,6 +147,7 @@ export function ToolOptionsBar() {
   // Open for one tool: switching tools closes it without an effect.
   const [moreOpenFor, setMoreOpenFor] = useState<string | null>(null);
   const actions = useCanvasActions();
+  const inlineTextStyle = useInlineTextStyle() ?? actions?.inlineTextStyle ?? null;
   // Never shows effect values: holds the pre-drag document through a Properties slider drag.
   const document = useDocumentExceptEffectPreview();
   const activeTool = useEditorStore((state) => state.activeTool);
@@ -312,11 +313,36 @@ export function ToolOptionsBar() {
       return;
     }
 
+    actions?.updateInlineTextStyle?.({
+      align: preset.patch.align,
+      bold: preset.patch.bold,
+      color: preset.patch.color,
+      fontFamily: preset.patch.fontFamily,
+      fontSize: preset.patch.fontSize,
+      fontWeight: preset.patch.bold ? 700 : 400,
+      italic: preset.patch.italic,
+      letterSpacing: preset.patch.letterSpacing,
+      lineHeight: preset.patch.lineHeight,
+    });
     updateToolOptions(textStylePatchToToolOptions(preset.patch));
     setForegroundColor(preset.patch.color);
   };
   const textToolStylePresets = [...TEXT_STYLE_PRESETS, ...customTextStylePresets];
-  const activeTextToolStyleId = textToolStylePresets.find((preset) => textStylePatchMatchesToolOptions(preset.patch, options, foregroundColor))?.id ?? 'manual';
+  const displayedTextOptions = inlineTextStyle
+    ? {
+        ...options,
+        textAlign: inlineTextStyle.align,
+        textBold: inlineTextStyle.bold,
+        textFontFamily: inlineTextStyle.fontFamily,
+        textFontSize: inlineTextStyle.fontSize,
+        textItalic: inlineTextStyle.italic,
+        textLetterSpacing: inlineTextStyle.letterSpacing,
+        textLineHeight: inlineTextStyle.lineHeight,
+      }
+    : options;
+  const activeTextToolStyleId = textToolStylePresets.find((preset) => (
+    textStylePatchMatchesToolOptions(preset.patch, displayedTextOptions, inlineTextStyle?.color ?? foregroundColor)
+  ))?.id ?? 'manual';
 
   // Groups named in TOOL_OPTIONS_OVERFLOW_ORDER are wrapped as they render, so
   // the bar knows which can leave for More and still holds their nodes when
@@ -967,25 +993,46 @@ export function ToolOptionsBar() {
       {/* Called, not mounted: its groups must register in this render so the
           bar knows them before it decides which leave for More. */}
       {activeTool === 'text' ? textToolControls({
-          align: options.textAlign,
-          bold: options.textBold,
+          align: displayedTextOptions.textAlign,
+          bold: displayedTextOptions.textBold,
           content: options.textContent,
-          fontFamily: options.textFontFamily,
-          fontSize: options.textFontSize,
+          fontFamily: displayedTextOptions.textFontFamily,
+          fontSize: displayedTextOptions.textFontSize,
           group,
-          guideText: textToolGuideText(options),
-          italic: options.textItalic,
-          letterSpacing: options.textLetterSpacing,
-          lineHeight: options.textLineHeight,
-          onAlignChange: (textAlign) => updateToolOptions({ textAlign }),
+          guideText: textToolGuideText(displayedTextOptions),
+          italic: displayedTextOptions.textItalic,
+          letterSpacing: displayedTextOptions.textLetterSpacing,
+          lineHeight: displayedTextOptions.textLineHeight,
+          onAlignChange: (textAlign) => {
+            actions?.updateInlineTextStyle?.({ align: textAlign });
+            updateToolOptions({ textAlign });
+          },
           onApplyStylePreset: applyTextToolStylePreset,
-          onBoldChange: (textBold) => updateToolOptions({ textBold }),
+          onBoldChange: (textBold) => {
+            actions?.updateInlineTextStyle?.({ bold: textBold, fontWeight: textBold ? 700 : 400 });
+            updateToolOptions({ textBold });
+          },
           onContentChange: (textContent) => updateToolOptions({ textContent }),
-          onFontFamilyChange: (textFontFamily) => updateToolOptions({ textFontFamily }),
-          onFontSizeChange: (textFontSize) => updateToolOptions({ textFontSize }),
-          onItalicChange: (textItalic) => updateToolOptions({ textItalic }),
-          onLetterSpacingChange: (textLetterSpacing) => updateToolOptions({ textLetterSpacing }),
-          onLineHeightChange: (textLineHeight) => updateToolOptions({ textLineHeight }),
+          onFontFamilyChange: (textFontFamily) => {
+            actions?.updateInlineTextStyle?.({ fontFamily: textFontFamily });
+            updateToolOptions({ textFontFamily });
+          },
+          onFontSizeChange: (textFontSize) => {
+            actions?.updateInlineTextStyle?.({ fontSize: textFontSize });
+            updateToolOptions({ textFontSize });
+          },
+          onItalicChange: (textItalic) => {
+            actions?.updateInlineTextStyle?.({ italic: textItalic });
+            updateToolOptions({ textItalic });
+          },
+          onLetterSpacingChange: (textLetterSpacing) => {
+            actions?.updateInlineTextStyle?.({ letterSpacing: textLetterSpacing });
+            updateToolOptions({ textLetterSpacing });
+          },
+          onLineHeightChange: (textLineHeight) => {
+            actions?.updateInlineTextStyle?.({ lineHeight: textLineHeight });
+            updateToolOptions({ textLineHeight });
+          },
           selectedStylePresetId: activeTextToolStyleId,
           stylePresets: textToolStylePresets,
         }) : null}
@@ -1658,6 +1705,10 @@ function textToolControls({
     ...(customStyleOptions.length > 0 ? [{ label: 'Custom', options: customStyleOptions }] : []),
   ];
 
+  const fontOptions = TEXT_FONT_OPTIONS.some((option) => option.value === fontFamily)
+    ? TEXT_FONT_OPTIONS
+    : [{ value: fontFamily, label: textFontLabel(fontFamily) }, ...TEXT_FONT_OPTIONS];
+
   return (
     <div className="flex items-center gap-2">
       {group('text-style-preset',
@@ -1690,7 +1741,7 @@ function textToolControls({
             <Select
               label="Text font"
               onChange={onFontFamilyChange}
-              options={TEXT_FONT_OPTIONS}
+              options={fontOptions}
               value={fontFamily}
             />
           </div>
@@ -2279,10 +2330,20 @@ function ToolGuidePill({ content, text }: { content: string; text: string }) {
  */
 function QuickMaskStatePill({ paused }: { paused: boolean }) {
   return (
-    <ToolGuidePill
-      content={paused ? QUICK_MASK_REFUSAL_HINT : QUICK_MASK_PAINT_HINT}
-      text={paused ? toolOptionsBarCopy.quickMaskPausedState : toolOptionsBarCopy.quickMaskPaintState}
-    />
+    <div className="flex shrink-0 items-center gap-1">
+      <ToolGuidePill
+        content={paused ? QUICK_MASK_REFUSAL_HINT : QUICK_MASK_PAINT_HINT}
+        text={paused ? toolOptionsBarCopy.quickMaskPausedState : toolOptionsBarCopy.quickMaskPaintState}
+      />
+      <button
+        aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.quickMask)}
+        className={GHOST_OPTION_BUTTON_CLASS}
+        onClick={() => useEditorStore.getState().toggleQuickMask()}
+        type="button"
+      >
+        {toolOptionsBarCopy.exitQuickMask}
+      </button>
+    </div>
   );
 }
 

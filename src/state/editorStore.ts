@@ -49,7 +49,13 @@ import { createAnnotationSlice, type AnnotationSlice } from './slices/annotation
 import { createLayerStyleSlice, type LayerStyleSlice } from './slices/layerStyleSlice';
 import { createLayerPlacementSlice, type LayerPlacementSlice } from './slices/layerPlacementSlice';
 import { createLayerAlignmentSlice, type LayerAlignmentSlice } from './slices/layerAlignmentSlice';
-import { createLayerMaskSlice, type LayerMaskSlice } from './slices/layerMaskSlice';
+import {
+  createLayerMaskSlice,
+  type LayerMaskSlice,
+  type MaskPropertiesDraftBeginResult,
+  type MaskPropertiesDraftResult,
+  type MaskPropertiesDraftToken,
+} from './slices/layerMaskSlice';
 import { createLayerStackSlice, type LayerStackSlice } from './slices/layerStackSlice';
 import type { LayerResourceBridge } from './layerResourceBridge';
 import { createLayerStyleSelectionSlice, type LayerStyleSelectionSlice } from './slices/layerStyleSelectionSlice';
@@ -1347,6 +1353,13 @@ export function hasPendingRasterCommit(): boolean {
   return pendingRasterCommitFlush !== null;
 }
 
+let isMaskPropertiesDraftActive: () => boolean = () => false;
+
+/** True while a Mask Properties slider previews live; autosave waits for it rather than ending the drag. */
+export function hasActiveMaskPropertiesDraft(): boolean {
+  return isMaskPropertiesDraftActive();
+}
+
 export function registerPendingRasterCommit(flush: () => void): () => void {
   if (pendingRasterCommitFlush && pendingRasterCommitFlush !== flush) {
     flushPendingRasterCommit();
@@ -1461,6 +1474,30 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
   let retiringLayerOpacityDraft: LayerOpacityDraft | null = null;
   let publishingLayerOpacityDraft: ActiveLayerOpacityDraft | null = null;
+  interface ActiveMaskPropertiesDraft {
+    readonly token: MaskPropertiesDraftToken;
+    readonly layerId: string;
+    readonly before: Document;
+    readonly beforeSelectedLayerIds: readonly string[];
+    readonly witness: ReturnType<typeof layerOpacityWitness>;
+  }
+  const issuedMaskDraftTokens = new WeakSet<MaskPropertiesDraftToken>();
+  const settledMaskDraftTokens = new WeakSet<MaskPropertiesDraftToken>();
+  const conflictedMaskDraftTokens = new WeakSet<MaskPropertiesDraftToken>();
+  const maskDraftSettlementReceipts = new WeakMap<MaskPropertiesDraftToken, ReturnType<typeof layerOpacityWitness>>();
+  const maskDraftCommitReceipts = new WeakMap<MaskPropertiesDraftToken, {
+    command: WeakRef<Command>; witness: ReturnType<typeof layerOpacityWitness>;
+  }>();
+  const maskDraftCommitIsCurrent = (token: MaskPropertiesDraftToken): boolean => {
+    const receipt = maskDraftCommitReceipts.get(token);
+    const state = get();
+    return !!receipt && activeMaskPropertiesDraft === null && ownsLayerOpacityDraft(receipt.witness, state)
+      && state.opacityDraft === null
+      && receipt.command.deref() === state.history.undoStack[state.history.undoStack.length - 1];
+  };
+  let activeMaskPropertiesDraft: ActiveMaskPropertiesDraft | null = null;
+  let retiringMaskPropertiesDraft: ActiveMaskPropertiesDraft | null = null;
+  let publishingMaskPropertiesDraft: ActiveMaskPropertiesDraft | null = null;
   const restoredLayerOpacityDraft = (draft: LayerOpacityDraft | null, document: Document | null): LayerOpacityDraft | null => {
     if (!draft) return null;
     const token = Object.freeze({}) as LayerOpacityToken;
@@ -1507,6 +1544,22 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         draft = { ...draft, positiveRevisionFloor: next.document.revision };
       }
       if (draft !== next.opacityDraft) patch = { ...patch, opacityDraft: draft };
+    }
+    if (activeMaskPropertiesDraft) {
+      const next = replace ? patch as EditorState : { ...live, ...patch };
+      const currentDraft = activeMaskPropertiesDraft;
+      if (retiringMaskPropertiesDraft === currentDraft) {
+        // Deliberate commit, cancel, or retirement clears the active draft itself.
+      } else if (publishingMaskPropertiesDraft !== null) {
+        publishingMaskPropertiesDraft = null;
+      } else if (!ownsLayerOpacityDraft(currentDraft.witness, next) || next.opacityDraft !== null) {
+        conflictedMaskDraftTokens.add(currentDraft.token);
+        activeMaskPropertiesDraft = null;
+        if (next.document === live.document && live.document !== currentDraft.before
+          && ownsLayerOpacityDraft(currentDraft.witness, live)) {
+          patch = { ...patch, document: currentDraft.before };
+        }
+      }
     }
     if (!live.effectDraft && !patch.effectDraft) return patch;
     const next = replace ? patch as EditorState : { ...live, ...patch };
@@ -1630,6 +1683,84 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return { status: 'unchanged', undoReady: opacityCommitReceipts.has(token) ? opacityCommitIsCurrent(token)
       : !!receipt && get().opacityDraft === null && ownsLayerOpacityDraft(receipt, get()) };
   };
+  const retireActiveMaskPropertiesDraftToBefore = (): void => {
+    const draft = activeMaskPropertiesDraft;
+    if (!draft) return;
+    const state = get();
+    conflictedMaskDraftTokens.add(draft.token);
+    if (!ownsLayerOpacityDraft(draft.witness, state) || state.opacityDraft !== null || state.document === draft.before) {
+      activeMaskPropertiesDraft = null;
+      return;
+    }
+    const previous = retiringMaskPropertiesDraft;
+    retiringMaskPropertiesDraft = draft;
+    try {
+      set((current) => {
+        if (activeMaskPropertiesDraft !== draft || !ownsLayerOpacityDraft(draft.witness, current) || current.opacityDraft !== null) {
+          return current;
+        }
+        recordIsolationDocument(current, undefined, draft.before);
+        activeMaskPropertiesDraft = null;
+        return {
+          ...setDocumentForLayerMutation(draft.before, current, draft.beforeSelectedLayerIds),
+          historyThumbnailCaptureTarget: null,
+        };
+      });
+    } catch { /* Preserve retirement even if a subscriber throws. */ }
+    finally {
+      if (activeMaskPropertiesDraft === draft) activeMaskPropertiesDraft = null;
+      retiringMaskPropertiesDraft = previous;
+    }
+  };
+  const currentOwnedMaskPropertiesDraft = (token: MaskPropertiesDraftToken): ActiveMaskPropertiesDraft | null => {
+    const state = get();
+    const draft = activeMaskPropertiesDraft;
+    if (!draft || draft.token !== token || !issuedMaskDraftTokens.has(token)) return null;
+    if (ownsLayerOpacityDraft(draft.witness, state) && state.opacityDraft === null) return draft;
+    retireActiveMaskPropertiesDraftToBefore();
+    return null;
+  };
+  const maskDraftRefusal = (token: MaskPropertiesDraftToken): MaskPropertiesDraftResult => {
+    if (conflictedMaskDraftTokens.has(token)) return { status: 'conflict' };
+    if (!settledMaskDraftTokens.has(token)) return { status: 'refused' };
+    const receipt = maskDraftSettlementReceipts.get(token);
+    return {
+      status: 'unchanged',
+      undoReady: maskDraftCommitReceipts.has(token)
+        ? maskDraftCommitIsCurrent(token)
+        : !!receipt && activeMaskPropertiesDraft === null && get().opacityDraft === null && ownsLayerOpacityDraft(receipt, get()),
+    };
+  };
+  const settleMaskDraftState = (
+    draft: ActiveMaskPropertiesDraft,
+    update: (state: EditorState) => Partial<EditorState>,
+  ): boolean => {
+    const previous = retiringMaskPropertiesDraft;
+    const publication: { witness: ReturnType<typeof layerOpacityWitness> | null } = { witness: null };
+    retiringMaskPropertiesDraft = draft;
+    try {
+      set((state) => {
+        if (activeMaskPropertiesDraft !== draft || !ownsLayerOpacityDraft(draft.witness, state) || state.opacityDraft !== null) return state;
+        const patch = update(state);
+        if (patch === state) return state;
+        publication.witness = layerOpacityWitness({ ...state, ...patch });
+        activeMaskPropertiesDraft = null;
+        return patch;
+      });
+    } catch { /* Inspect the exact live publication after subscriber notification. */ }
+    finally { retiringMaskPropertiesDraft = previous; }
+    const state = get();
+    if (activeMaskPropertiesDraft === null && publication.witness
+      && ownsLayerOpacityDraft(publication.witness, state) && state.opacityDraft === null) {
+      settledMaskDraftTokens.add(draft.token);
+      maskDraftSettlementReceipts.set(draft.token, publication.witness);
+      return true;
+    }
+    if (activeMaskPropertiesDraft === draft && ownsLayerOpacityDraft(draft.witness, state) && state.opacityDraft === null) return false;
+    conflictedMaskDraftTokens.add(draft.token);
+    if (activeMaskPropertiesDraft === draft) activeMaskPropertiesDraft = null;
+    return false;
+  };
   const assertEffectDraftSettled = (): void => {
     if (get().effectDraft) throw new Error(EFFECT_DRAFT_COPY.blocked);
     if (get().opacityDraft) throw new Error(LAYER_OPACITY_DRAFT_COPY.blocked);
@@ -1685,6 +1816,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
   };
   isHistoryTransactionBusy = () => activeHistoryTransaction !== null;
+  isMaskPropertiesDraftActive = () => activeMaskPropertiesDraft !== null;
   const isRejectedNestedHistoryTransition = (error: unknown): boolean => {
     if (activeHistoryTransaction === null) {
       return false;
@@ -1819,7 +1951,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (activeDocumentIsolation !== null || state.automationDocumentIsolationActive
       || state.automationIsolationQuarantine !== null || tabs.automationIsolation !== null
       || tabs.automationLease !== null || tabs.busy || tabs.transitioning
-      || state.effectDraft || state.opacityDraft || (state.document && state.document.revision < 0)) {
+      || state.effectDraft || state.opacityDraft || activeMaskPropertiesDraft !== null || (state.document && state.document.revision < 0)) {
       throw new Error(SAVED_SELECTION_METADATA_COPY.refused);
     }
   };
@@ -2548,6 +2680,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         || current.history !== expectedHistory
         || current.effectDraft !== null
         || current.opacityDraft !== null
+        || activeMaskPropertiesDraft !== null
       ) {
         abort('superseded');
         return;
@@ -2765,6 +2898,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const executeCommand = (command: Command, options?: DocumentMutationOptions) => {
     assertHistoryTransactionIdle();
     flushPendingRasterCommit();
+    retireActiveMaskPropertiesDraftToBefore();
     assertDocumentMutationAllowed(options?.isolationToken);
     const contextualCommand = commandWithFreshCanvasLifecycle(command, options).command;
     const nativeWitness = completedDocumentCommandWitnesses.get(command);
@@ -2859,9 +2993,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     completedEffectDraft?: ActiveEffectDraft,
     savedSelectionMetadata?: SavedSelectionMetadataPublication,
     completedOpacityDraft?: ActiveLayerOpacityDraft,
+    completedMaskDraft?: ActiveMaskPropertiesDraft,
   ): DocumentCommitWitness | null => {
     assertHistoryTransactionIdle();
     flushPendingRasterCommit();
+    if (!completedMaskDraft) retireActiveMaskPropertiesDraftToBefore();
     assertDocumentMutationAllowed(options?.isolationToken);
     if (options?.deferHistoryCleanup && !isActiveIsolationToken(options.isolationToken)) {
       throw new Error('Only an isolated document can defer History cleanup.');
@@ -2882,8 +3018,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     // `bumpRevision` below only replaces the wrapper object, so the selection
     // identity the estimator compares is already decided here — and computing
     // it outside the updater keeps that updater free of side effects.
-    billRetainedSelectionMask(contextual.command, completedEffectDraft?.before ?? completedOpacityDraft?.before ?? get().document, completedDocument ?? get().document);
-    recordHistoryCommandDocuments(contextual.command, completedEffectDraft?.before ?? completedOpacityDraft?.before ?? get().document,
+    billRetainedSelectionMask(contextual.command, completedEffectDraft?.before ?? completedOpacityDraft?.before ?? completedMaskDraft?.before ?? get().document, completedDocument ?? get().document);
+    recordHistoryCommandDocuments(contextual.command, completedEffectDraft?.before ?? completedOpacityDraft?.before ?? completedMaskDraft?.before ?? get().document,
       completedDocument);
     const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
     const witnessRef: { value: DocumentCommitWitness | null } = { value: null };
@@ -2891,6 +3027,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const publishedDocumentRef: { value: Document | null } = { value: null };
     const effectPublicationRef: { witness: ReturnType<typeof effectDraftWitness> | null } = { witness: null };
     const opacityPublicationRef: { witness: ReturnType<typeof layerOpacityWitness> | null } | null = completedOpacityDraft ? { witness: null } : null;
+    const maskPublicationRef: { witness: ReturnType<typeof layerOpacityWitness> | null } | null = completedMaskDraft ? { witness: null } : null;
     let predecessorMismatch = false;
 
     activeHistoryTransaction = contextual.command;
@@ -2898,6 +3035,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (completedEffectDraft) retiringEffectDraft = completedEffectDraft;
     const previousRetiringOpacityDraft = retiringLayerOpacityDraft;
     if (completedOpacityDraft) retiringLayerOpacityDraft = completedOpacityDraft;
+    const previousRetiringMaskDraft = retiringMaskPropertiesDraft;
+    if (completedMaskDraft) retiringMaskPropertiesDraft = completedMaskDraft;
     try {
       try {
         set((state) => {
@@ -2907,6 +3046,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         if ((expectedPredecessor !== undefined && state.document !== expectedPredecessor)
           || (completedEffectDraft && (state.effectDraft !== completedEffectDraft || !ownsEffectDraft(completedEffectDraft, state)))
           || (completedOpacityDraft && (state.opacityDraft !== completedOpacityDraft || !ownsLayerOpacityDraft(completedOpacityDraft, state)))
+          || (completedMaskDraft && (activeMaskPropertiesDraft !== completedMaskDraft || !ownsLayerOpacityDraft(completedMaskDraft.witness, state) || state.opacityDraft !== null))
           || (savedSelectionMetadata && ((state.savedSelections[savedSelectionMetadata.documentId] ?? EMPTY_SAVED_SELECTIONS) !== savedSelectionMetadata.before
             || (savedSelectionMetadata.request && !savedSelectionRequestIsCurrent(savedSelectionMetadata.request, state))))) {
           predecessorMismatch = true;
@@ -2920,7 +3060,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           if (!savedSelections) throw new Error(SAVED_SELECTION_METADATA_COPY.capacity);
         }
         const completed = completedDocument ?? state.document;
-        const document = completedEffectDraft || completedOpacityDraft || savedSelectionMetadata ? completed : completed ? bumpRevision(completed) : completed;
+        const document = completedEffectDraft || completedOpacityDraft || completedMaskDraft || savedSelectionMetadata ? completed : completed ? bumpRevision(completed) : completed;
         const requestedSelection = completedSelectedLayerIds
           ?? (document?.activeLayerId === state.document?.activeLayerId
             ? state.selectedLayerIds
@@ -2972,6 +3112,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         };
         if (completedEffectDraft && document) effectPublicationRef.witness = effectDraftWitness({ ...state, ...nextState });
         if (opacityPublicationRef && document) opacityPublicationRef.witness = layerOpacityWitness({ ...state, ...nextState });
+        if (maskPublicationRef && document) maskPublicationRef.witness = layerOpacityWitness({ ...state, ...nextState });
         // This is the last fallible-publication preparation step. Record the
         // actual first postimage only after every plan/ownership calculation
         // above has completed, immediately before Zustand applies `nextState`.
@@ -2983,6 +3124,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           completedResourceWitness.initialPublishedAfter = document;
         }
         if (document) linkPublishedDocuments(contextual.command, document);
+        if (completedMaskDraft) activeMaskPropertiesDraft = null;
         return nextState;
         });
         if (predecessorMismatch) return null;
@@ -3035,6 +3177,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           });
           settledOpacityTokens.add(completedOpacityDraft.token);
         }
+        if (completedMaskDraft && maskPublicationRef?.witness
+          && activeMaskPropertiesDraft?.token !== completedMaskDraft.token
+          && (published.history.undoStack.includes(contextual.command) || published.history.redoStack.includes(contextual.command))) {
+          maskDraftCommitReceipts.set(completedMaskDraft.token, {
+            command: new WeakRef(contextual.command), witness: maskPublicationRef.witness,
+          });
+          settledMaskDraftTokens.add(completedMaskDraft.token);
+        }
         settleHistoryCleanup(plan, options?.deferHistoryCleanup);
         options?.deferHistoryCleanup?.(() => {
           if (get().history !== plan.history || get().document !== publishedDocumentRef.value) return;
@@ -3058,6 +3208,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     } finally {
       retiringEffectDraft = previousRetiringEffectDraft;
       retiringLayerOpacityDraft = previousRetiringOpacityDraft;
+      retiringMaskPropertiesDraft = previousRetiringMaskDraft;
       activeHistoryTransaction = null;
     }
   };
@@ -3316,6 +3467,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     editTargetAfter?: ActiveEditTarget,
   ) => {
     flushPendingRasterCommit();
+    retireActiveMaskPropertiesDraftToBefore();
     const beforeState = get();
     const before = beforeState.document;
 
@@ -3845,7 +3997,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const runExpectedCommandUndo = (expectedCommand: Command, allowHydration: boolean, refusePendingEdits: boolean): ExpectedCommandUndoOutcome => {
     const current = get();
     if (activeHistoryTransaction !== null
-      || refusePendingEdits && (hasPendingRasterCommit() || current.opacityDraft || current.effectDraft)) {
+      || refusePendingEdits && (hasPendingRasterCommit() || current.opacityDraft || current.effectDraft || activeMaskPropertiesDraft)) {
       return Object.freeze({ code: 'refused', reason: 'unavailable' });
     }
     const historyAtRequest = get().history;
@@ -3871,6 +4023,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       assertDocumentMutationAllowed();
     } catch {
       return Object.freeze({ code: 'refused', reason: 'unavailable' });
+    }
+    const maskDraft = activeMaskPropertiesDraft;
+    if (maskDraft) {
+      const committed = get().commitMaskPropertiesDraft(maskDraft.token);
+      if (committed.status !== 'committed' && committed.status !== 'unchanged') {
+        return Object.freeze({ code: 'refused', reason: 'unavailable' });
+      }
+      if (activeMaskPropertiesDraft || committed.undoReady !== true) {
+        return Object.freeze({ code: 'refused', reason: 'unavailable' });
+      }
     }
     const opacityDraft = get().opacityDraft;
     if (opacityDraft) {
@@ -3901,6 +4063,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return Object.freeze({ code: 'refused', reason: 'unavailable' });
     }
     if (opacityDraft && opacityDraftRefusal(opacityDraft.token).undoReady !== true) {
+      return Object.freeze({ code: 'refused', reason: 'unavailable' });
+    }
+    if (maskDraft && maskDraftRefusal(maskDraft.token).undoReady !== true) {
       return Object.freeze({ code: 'refused', reason: 'unavailable' });
     }
     const documentBefore = get().document;
@@ -4067,6 +4232,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // a subscriber-observed midpoint of an undo/redo or command publish.
       assertHistoryTransactionIdle();
       flushPendingRasterCommit();
+      retireActiveMaskPropertiesDraftToBefore();
       if (activeDocumentIsolation !== null || get().automationDocumentIsolationActive) {
         throw new Error('An automation variant is still restoring the active document.');
       }
@@ -4179,6 +4345,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     captureDocumentSession: () => {
       flushPendingRasterCommit();
+      retireActiveMaskPropertiesDraftToBefore();
       const state = get();
 
       return {
@@ -4212,6 +4379,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // Never overlap it with the permissive/strict automation authority.
       assertDocumentTransitionAllowed();
       flushPendingRasterCommit();
+      retireActiveMaskPropertiesDraftToBefore();
       const document = get().document;
 
       if (!document || document.id !== documentId) {
@@ -4366,6 +4534,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     restoreDocumentSession: (session, isolationToken, transitionToken) => {
       assertHistoryTransactionIdle();
       flushPendingRasterCommit();
+      retireActiveMaskPropertiesDraftToBefore();
       assertDocumentMutationAllowed(isolationToken, transitionToken);
       assertEffectDraftSettled();
       activeHistoryTransaction = historyTransactionSentinel;
@@ -5164,6 +5333,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     setActiveLayer: (layerId) => {
       flushPendingRasterCommit();
+      retireActiveMaskPropertiesDraftToBefore();
       assertDocumentMutationAllowed();
       set((state) => {
         if (!state.document) {
@@ -5188,6 +5358,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     setLayerSelection: (layerIds, requestedActiveLayerId) => {
       flushPendingRasterCommit();
+      retireActiveMaskPropertiesDraftToBefore();
       assertDocumentMutationAllowed();
       set((state) => {
         if (!state.document) {
@@ -5302,6 +5473,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (replay) assertIsolatedHistoryReplay(replay, get().history.undoStack.at(-1));
       flushPendingRasterCommit();
       assertDocumentMutationAllowed(replay?.token);
+      const maskDraft = activeMaskPropertiesDraft;
+      if (maskDraft) {
+        const result = get().commitMaskPropertiesDraft(maskDraft.token);
+        if (result.status !== 'committed' && result.status !== 'unchanged') return;
+        if (activeMaskPropertiesDraft || result.undoReady !== true) return;
+      }
       const opacityDraft = get().opacityDraft;
       if (opacityDraft) {
         const result = get().commitLayerOpacityChange(opacityDraft.token);
@@ -5319,6 +5496,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       sanitizeTombstonedHistory();
       if (draft && effectDraftRefusal(draft.token).undoReady !== true) return;
       if (opacityDraft && opacityDraftRefusal(opacityDraft.token).undoReady !== true) return;
+      if (maskDraft && maskDraftRefusal(maskDraft.token).undoReady !== true) return;
       if (request === 'press' && queueBehindLoadingHistoryStep('undo')) return;
       const historyBefore = get().history;
       const documentReplacementEpochBefore = documentReplacementEpoch;
@@ -5353,7 +5531,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (replay) assertIsolatedHistoryReplay(replay, get().history.redoStack.at(-1));
       flushPendingRasterCommit();
       assertDocumentMutationAllowed(replay?.token);
-      if (get().effectDraft || get().opacityDraft) return;
+      if (get().effectDraft || get().opacityDraft || activeMaskPropertiesDraft) return;
       sanitizeTombstonedHistory();
       if (request === 'press' && queueBehindLoadingHistoryStep('redo')) return;
       const historyBefore = get().history;
@@ -5726,6 +5904,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     setLayerOpacity: (layerId, opacity) => {
       flushPendingRasterCommit();
+      retireActiveMaskPropertiesDraftToBefore();
       const nextOpacity = Math.min(1, Math.max(0, opacity));
       const before = get().document;
       if (!before) return;
@@ -5752,7 +5931,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const state = get();
       const document = state.document;
       if (state.opacityDraft) return { status: state.opacityDraft.phase === 'conflict' ? 'conflict' : 'refused' };
-      if (!document || document.revision < 0 || state.effectDraft || !findLayerById(document.layers, layerId)) return { status: 'refused' };
+      if (!document || document.revision < 0 || state.effectDraft || activeMaskPropertiesDraft || !findLayerById(document.layers, layerId)) return { status: 'refused' };
       const layerIds = operationLayerIdsForRequestedLayer(document, state.selectedLayerIds, layerId, 'property');
       if (layerIds.length === 0) return { status: 'refused' };
       const token = Object.freeze({}) as LayerOpacityToken;
@@ -5862,6 +6041,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     setLayerBlendMode: (layerId, blendMode, includeSelection = true) => {
       flushPendingRasterCommit();
+      retireActiveMaskPropertiesDraftToBefore();
       const before = get().document;
       if (!before) return;
       const layerIds = operationLayerIdsForRequestedLayer(
@@ -6278,7 +6458,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const created = findLayerById(witness?.after.layers, layerId);
       // Only the exact, still-unedited creation can be discarded. A later edit
       // or a substituted document must retain its own layer and timeline.
-      if (state.effectDraft || state.opacityDraft || !witness || witness.epoch !== state.documentReplacementEpoch || !created?.text || findLayerById(witness.before.layers, layerId)
+      if (state.effectDraft || state.opacityDraft || activeMaskPropertiesDraft || !witness || witness.epoch !== state.documentReplacementEpoch || !created?.text || findLayerById(witness.before.layers, layerId)
         || state.history.undoStack.at(-1) !== creationCommand || state.document?.id !== witness.after.id
         || state.document.layers.length !== witness.after.layers.length
         || state.document.layers.some((layer, index) => layer !== witness.after.layers[index])) return false;
@@ -6297,7 +6477,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     discardJustAddedEffect: (layerId, nodeId) => {
       const state = get();
-      if (activeHistoryTransaction !== null || state.effectDraft || state.opacityDraft || hasPendingRasterCommit()) return false;
+      if (activeHistoryTransaction !== null || state.effectDraft || state.opacityDraft || activeMaskPropertiesDraft || hasPendingRasterCommit()) return false;
       try { assertDocumentMutationAllowed(); } catch { return false; }
       const document = state.document;
       const layer = findLayerById(document?.layers, layerId);
@@ -6617,7 +6797,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             const finalText = request.layout ? normalizeTextUpdate(replayed.text, {
               ...Object.prototype.hasOwnProperty.call(request.layout, 'boxWidth') ? { boxWidth: request.layout.boxWidth } : {},
               ...Object.prototype.hasOwnProperty.call(request.layout, 'boxHeight') ? { boxHeight: request.layout.boxHeight } : {},
-              overflow: request.layout.overflow, fontSize: request.layout.fontSize,
+              ...(request.layout.overflow !== undefined ? { overflow: request.layout.overflow } : {}),
+              ...(request.layout.fontSize !== undefined ? { fontSize: request.layout.fontSize } : {}),
+              ...(request.layout.fontFamily !== undefined ? { fontFamily: request.layout.fontFamily } : {}),
+              ...(request.layout.bold !== undefined ? { bold: request.layout.bold } : {}),
+              ...(request.layout.fontWeight !== undefined ? { fontWeight: request.layout.fontWeight } : {}),
+              ...(request.layout.italic !== undefined ? { italic: request.layout.italic } : {}),
+              ...(request.layout.align !== undefined ? { align: request.layout.align } : {}),
+              ...(request.layout.lineHeight !== undefined ? { lineHeight: request.layout.lineHeight } : {}),
+              ...(request.layout.letterSpacing !== undefined ? { letterSpacing: request.layout.letterSpacing } : {}),
+              ...(request.layout.color !== undefined ? { color: request.layout.color } : {}),
             }, size.w, size.h) : replayed.text;
             if (textContentEquivalent(finalText, layer.text)) {
               result.status = 'unchanged';
@@ -7020,6 +7209,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     setEffectParam: (layerId, nodeId, paramName, value) => {
       flushPendingRasterCommit();
+      retireActiveMaskPropertiesDraftToBefore();
       const before = get().document;
       if (!before) return;
       const after = setEffectParamValue(before, layerId, nodeId, paramName, value);
@@ -7033,6 +7223,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     resetEffectParams: (layerId, nodeId) => {
       flushPendingRasterCommit();
+      retireActiveMaskPropertiesDraftToBefore();
       const before = get().document;
       const node = before ? findLayerEffect(before, layerId, nodeId) : null;
       const label = node ? 'Reset ' + getOpDefinition(node.type).label : 'Reset effect';
@@ -7042,6 +7233,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     setEffectOpacity: (layerId, nodeId, value) => {
       flushPendingRasterCommit();
+      retireActiveMaskPropertiesDraftToBefore();
       const before = get().document;
       if (!before) return;
       const after = setEffectOpacityValue(before, layerId, nodeId, value);
@@ -7055,6 +7247,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     setEffectsOpacity: (layerId, values) => {
       flushPendingRasterCommit();
+      retireActiveMaskPropertiesDraftToBefore();
       const before = get().document;
       if (!before || new Set(values.map(({ nodeId }) => nodeId)).size !== values.length
         || values.some(({ nodeId, opacity }) => !Number.isFinite(opacity) || !findLayerEffect(before, layerId, nodeId))) return;
@@ -7071,7 +7264,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const state = get();
       const document = state.document;
       if (state.effectDraft) return { status: state.effectDraft.phase === 'conflict' ? 'conflict' : 'refused' };
-      if (!document || document.revision < 0 || state.opacityDraft || !findLayerEffect(document, layerId, nodeId)) return { status: 'refused' };
+      if (!document || document.revision < 0 || state.opacityDraft || activeMaskPropertiesDraft || !findLayerEffect(document, layerId, nodeId)) return { status: 'refused' };
       const token = Object.freeze({}) as EffectDraftToken;
       issuedEffectTokens.add(token);
       effectAdmissionGeneration += 1;
@@ -7328,7 +7521,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }), createLayerMaskSlice({
       set,
       get,
-      settlePendingStroke: flushPendingRasterCommit,
+      settlePendingStroke: () => {
+        flushPendingRasterCommit();
+        retireActiveMaskPropertiesDraftToBefore();
+      },
       commitDocumentChange: (label, buildNext, resourceDo, resourceUndo, backupIds, memoryBytes) => runDocumentCommand(
         label,
         buildNext,
@@ -7340,9 +7536,131 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       executeCommand: (command) => executeCommand(command),
       publishCommandDocument: (document) => setDocumentFromCommand(document),
       admitDocumentGrowthOrWarn,
+      maskPropertiesDraft: {
+        begin: (layerId): MaskPropertiesDraftBeginResult => {
+          try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
+          const state = get();
+          const document = state.document;
+          if (!document || document.revision < 0 || state.effectDraft || state.opacityDraft || activeMaskPropertiesDraft) {
+            return { status: 'refused' };
+          }
+          const layer = findLayerById(document.layers, layerId);
+          if (!layer?.hasMask) return { status: 'refused' };
+          const token = Object.freeze({}) as MaskPropertiesDraftToken;
+          issuedMaskDraftTokens.add(token);
+          activeMaskPropertiesDraft = {
+            token,
+            layerId,
+            before: document,
+            beforeSelectedLayerIds: normalizeSelectedLayerIds(document, state.selectedLayerIds),
+            witness: layerOpacityWitness(state),
+          };
+          return { status: 'started', token };
+        },
+        preview: (token, applyPreview): MaskPropertiesDraftResult => {
+          try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
+          const draft = currentOwnedMaskPropertiesDraft(token);
+          if (!draft) return maskDraftRefusal(token);
+          let unchanged = false;
+          let publishedDraft = null as ActiveMaskPropertiesDraft | null;
+          try {
+            set((state) => {
+              if (activeMaskPropertiesDraft !== draft || !ownsLayerOpacityDraft(draft.witness, state) || state.opacityDraft !== null) {
+                return state;
+              }
+              const updated = applyPreview(state.document!, draft.layerId);
+              if (updated === state.document) {
+                unchanged = true;
+                return state;
+              }
+              const preview = withTransientRevision(updated);
+              const mutation = setDocumentForLayerMutation(preview, state);
+              publishedDraft = { ...draft, witness: layerOpacityWitness({ ...state, ...mutation }) };
+              recordIsolationDocument(state, undefined, preview);
+              publishingMaskPropertiesDraft = publishedDraft;
+              activeMaskPropertiesDraft = publishedDraft;
+              return mutation;
+            });
+          } catch { /* Judge ownership after synchronous notification. */ }
+          finally { publishingMaskPropertiesDraft = null; }
+          if (unchanged) return { status: 'previewed' };
+          const current = get();
+          return publishedDraft && activeMaskPropertiesDraft === publishedDraft
+            && ownsLayerOpacityDraft(publishedDraft.witness, current) && current.opacityDraft === null
+            ? { status: 'previewed' } : maskDraftRefusal(token);
+        },
+        commit: (token, planCommit): MaskPropertiesDraftResult => {
+          try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
+          const draft = currentOwnedMaskPropertiesDraft(token);
+          if (!draft) return maskDraftRefusal(token);
+          const after = get().document!;
+          const planned = planCommit(draft.before, after, draft.layerId);
+          if (!planned) {
+            if (after === draft.before) {
+              activeMaskPropertiesDraft = null;
+              settledMaskDraftTokens.add(token);
+              maskDraftSettlementReceipts.set(token, draft.witness);
+              return { status: 'unchanged', undoReady: true };
+            }
+            settleMaskDraftState(draft, (state) => {
+              if (!ownsLayerOpacityDraft(draft.witness, state) || state.opacityDraft !== null) return state;
+              recordIsolationDocument(state, undefined, draft.before);
+              return {
+                ...setDocumentForLayerMutation(draft.before, state, draft.beforeSelectedLayerIds),
+                historyThumbnailCaptureTarget: null,
+              };
+            });
+            return maskDraftRefusal(token);
+          }
+          const before = draft.before;
+          const committed = { ...after, revision: before.revision + 1 };
+          const selectedLayerIds = draft.beforeSelectedLayerIds;
+          const command: Command = {
+            label: planned.label,
+            do: () => setDocumentFromCommand(committed, undefined, selectedLayerIds),
+            undo: () => setDocumentFromCommand(before, undefined, selectedLayerIds),
+          };
+          try {
+            completedDocumentCommandWitnesses.set(command, {
+              before, after: committed, initialPublishedAfter: null, resourceReplayPublication: null,
+            });
+            pushCompletedCommand(command, undefined, committed, after, selectedLayerIds, undefined, undefined, undefined, draft);
+          } catch { /* Preserve conflict/refusal handling below. */ }
+          if (maskDraftCommitReceipts.has(token)) return { status: 'committed', undoReady: maskDraftCommitIsCurrent(token) };
+          if (activeMaskPropertiesDraft === draft && ownsLayerOpacityDraft(draft.witness, get()) && get().opacityDraft === null) {
+            return { status: 'refused' };
+          }
+          conflictedMaskDraftTokens.add(token);
+          if (activeMaskPropertiesDraft === draft) activeMaskPropertiesDraft = null;
+          return maskDraftRefusal(token);
+        },
+        cancel: (token): MaskPropertiesDraftResult => {
+          try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
+          const draft = currentOwnedMaskPropertiesDraft(token);
+          if (!draft) return maskDraftRefusal(token);
+          if (get().document === draft.before) {
+            activeMaskPropertiesDraft = null;
+            settledMaskDraftTokens.add(token);
+            maskDraftSettlementReceipts.set(token, draft.witness);
+            return { status: 'cancelled' };
+          }
+          settleMaskDraftState(draft, (state) => {
+            if (!ownsLayerOpacityDraft(draft.witness, state) || state.opacityDraft !== null) return state;
+            recordIsolationDocument(state, undefined, draft.before);
+            return {
+              ...setDocumentForLayerMutation(draft.before, state, draft.beforeSelectedLayerIds),
+              historyThumbnailCaptureTarget: null,
+            };
+          });
+          return { status: settledMaskDraftTokens.has(token) ? 'cancelled' : 'refused' };
+        },
+      },
     }), createLayerStackSlice({
       get,
-      settlePendingStroke: flushPendingRasterCommit,
+      settlePendingStroke: () => {
+        flushPendingRasterCommit();
+        retireActiveMaskPropertiesDraftToBefore();
+      },
       runDocumentCommand,
       commitLayerPropertyChange: (label, before, after, property) => runOperatorDocumentCommand(
         label,
