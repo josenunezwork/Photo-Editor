@@ -61,10 +61,10 @@ export function jobHistoryCapture(kind: 'job' | 'events', time: number): string 
   return `${kind === 'job' ? 'Job' : 'Events'} captured ${jobHistoryTime(time)}.`;
 }
 export function jobHistoryAttempt(number: number): string { return `Attempt ${number.toLocaleString()}`; }
-export function jobHistoryPhase(ordinal: number, label: string): string { return `Phase ${(ordinal + 1).toLocaleString()} · ${label}`; }
+export function jobHistoryPhase(ordinal: number, label: string): string { return `Step ${(ordinal + 1).toLocaleString()} · ${label}`; }
 export function jobHistoryEvent(sequence: number): string { return `Sequence ${sequence.toLocaleString()}`; }
 export function jobHistoryOmitted(count: number, noun: string): string {
-  return `${countNoun(count, noun)} hidden by the display limit. Some older records are not shown here.`;
+  return `${countNoun(count, noun)} hidden by the display limit, so this list is incomplete.`;
 }
 export function jobHistoryUnreadable(count: number): string {
   return `${countNoun(count, 'unreadable event', 'unreadable events')} could not be shown.`;
