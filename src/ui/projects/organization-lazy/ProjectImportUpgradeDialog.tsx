@@ -99,7 +99,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
             <button
               type="button"
               aria-label={COPY.closeDialog}
-              className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               onClick={() => workflow.close(review)}
             >
               <X className="h-4 w-4" aria-hidden="true" />
@@ -122,7 +122,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                   <button
                     type="button"
                     disabled={replacing !== null || safePairIds.length === 0}
-                    className="btn btn-quiet focus-ring mo-press rounded bg-button-fill px-2 py-1 font-medium text-primary hover:bg-button-fill-hover"
+                    className="btn btn-quiet focus-ring mo-press rounded bg-button-fill px-2 py-1 font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                     onClick={() => setSelectedIds(new Set(safePairIds))}
                   >
                     {COPY.selectAll}
@@ -130,7 +130,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                   <button
                     type="button"
                     disabled={replacing !== null || selectedIds.size === 0}
-                    className="btn btn-quiet focus-ring mo-press rounded bg-button-fill px-2 py-1 font-medium text-primary hover:bg-button-fill-hover"
+                    className="btn btn-quiet focus-ring mo-press rounded bg-button-fill px-2 py-1 font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                     onClick={() => setSelectedIds(new Set())}
                   >
                     {COPY.clearSelection}
@@ -149,8 +149,8 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                   <li
                     key={pair.existingId}
                     data-import-upgrade-pair={pair.existingId}
-                    className={`rounded border p-3 transition-colors ${
-                      checked ? 'border-accent bg-panel-raised' : 'border-border bg-input'
+                    className={`rounded-floating p-3 transition-colors duration-150 ease-pro ${
+                      checked ? 'bg-accent-surface' : 'bg-control-fill'
                     }`}
                   >
                     <div className="flex flex-wrap items-start gap-3">
@@ -172,28 +172,28 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                                 {pair.title}
                               </span>
                               {existingRef?.rating ? (
-                                <span className="rounded bg-input px-1.5 py-0.5 text-[11px] text-primary">
+                                <span className="rounded bg-elevated px-1.5 py-0.5 text-[11px] text-primary">
                                   {COPY.starsBadge(existingRef.rating)}
                                 </span>
                               ) : null}
                               {existingRef?.flag ? (
-                                <span className="rounded bg-input px-1.5 py-0.5 text-[11px] text-primary">
+                                <span className="rounded bg-elevated px-1.5 py-0.5 text-[11px] text-primary">
                                   {existingRef.flag === 'pick' ? COPY.pickBadge : COPY.rejectBadge}
                                 </span>
                               ) : null}
                               {versionCount > 0 ? (
-                                <span className="rounded bg-input px-1.5 py-0.5 text-[11px] text-secondary">
+                                <span className="rounded bg-elevated px-1.5 py-0.5 text-[11px] text-secondary">
                                   {COPY.versionsBadge(versionCount)}
                                 </span>
                               ) : null}
                             </span>
 
                             <span className="mt-2.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
-                              <span className="flex items-center gap-2.5 rounded border border-border bg-panel p-2">
+                              <span className="flex items-center gap-2.5 rounded bg-panel p-2">
                                 <LibraryThumbnailImage
                                   value={existingRef?.thumbnail}
                                   className="h-full w-full object-contain"
-                                  wrapperClassName="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded bg-input"
+                                  wrapperClassName="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-input"
                                   fallback={<span className="text-[11px] text-secondary">—</span>}
                                 />
                                 <span className="min-w-0">
@@ -206,11 +206,11 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
 
                               <span aria-hidden="true" className="text-[14px] text-secondary">→</span>
 
-                              <span className="flex items-center gap-2.5 rounded border border-border bg-panel p-2">
+                              <span className="flex items-center gap-2.5 rounded bg-panel p-2">
                                 <LibraryThumbnailImage
                                   value={incomingRef?.thumbnail}
                                   className="h-full w-full object-contain"
-                                  wrapperClassName="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded bg-input"
+                                  wrapperClassName="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-input"
                                   fallback={<span className="text-[11px] text-secondary">—</span>}
                                 />
                                 <span className="min-w-0">
@@ -233,7 +233,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                     {pair.hasEdits ? (
                       <p
                         data-import-upgrade-has-edits
-                        className="mt-2.5 rounded-floating border border-warn-border bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
+                        className="mt-2.5 rounded bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
                       >
                         {COPY.hasEditsNote}
                       </p>
@@ -241,14 +241,14 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                     {pair.looksDifferent ? (
                       <p
                         data-import-upgrade-different-picture
-                        className="mt-2.5 rounded-floating border border-warn-border bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
+                        className="mt-2.5 rounded bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
                       >
                         {COPY.differentPictureNote}
                       </p>
                     ) : pair.comparisonUnavailable ? (
                       <p
                         data-import-upgrade-uncompared-picture
-                        className="mt-2.5 rounded-floating border border-warn-border bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
+                        className="mt-2.5 rounded bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
                       >
                         {COPY.uncomparedPictureNote}
                       </p>
@@ -256,7 +256,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                     {pair.matchedAsCopy ? (
                       <p
                         data-import-upgrade-copy-note
-                        className="mt-2.5 rounded-floating border border-warn-border bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
+                        className="mt-2.5 rounded bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
                       >
                         {COPY.copyMatchNote}
                       </p>
@@ -264,7 +264,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                     {pair.warning ? (
                       <p
                         data-import-upgrade-warning={pair.warning}
-                        className="mt-2.5 rounded-floating border border-warn-border bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
+                        className="mt-2.5 rounded bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
                       >
                         {COPY.pairWarning(pair.warning)}
                       </p>

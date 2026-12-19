@@ -98,10 +98,10 @@ export interface ProjectMethodCheckDelivery {
 
 // A card sits directly on the dialog panel: the photo first, square and unframed, then its name, one Meta line and
 // one action row. No raised fill, so its buttons take the panel's lifted fill instead of the raised host's inset.
-const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded-lg';
+const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded';
 // A card with a prepared result shows the pair, so it takes two columns and each side keeps a single card's width.
 const PAIR_CARD = `${CARD} col-span-2`;
-const FRAME = 'relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg';
+const FRAME = 'relative flex aspect-square w-full items-center justify-center overflow-hidden rounded';
 // Cards are about 260 px wide in the 1088 px Review body: four to a row, so a photo can be read without opening it.
 const CARD_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-2 gap-y-4';
 // The frame's own label (Before, After, Original), as Review's pairs wear it: on the photo, not under it.
@@ -109,7 +109,7 @@ const FRAME_LABEL = 'pointer-events-none absolute left-2 top-2 rounded-full bg-[
 // About what a 260 px card shows at 12 px; names differ at their end, so the middle goes.
 const CARD_NAME_MAX = 36;
 const MENU_CONTENT = 'z-50 min-w-[220px] max-w-[300px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30';
-const MENU_ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const MENU_ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
 /** Review pins its own header above this view; this view's step row pins directly under it. */
 const REVIEW_STICKY_HEADERS = '[data-project-method-run-banner], [data-project-method-review-navigation]';
 const DRAFT_PREVIEW_EDGE = 360;
@@ -1326,12 +1326,12 @@ export function ProjectMethodNeedCheckGroups({
                           if (option.ambiguous) {
                             return (
                               <li
-                                className="flex items-center gap-2 rounded-lg bg-panel-raised px-2 py-1.5"
+                                className="flex items-center gap-2 rounded bg-panel-raised px-2 py-1.5"
                                 data-project-method-margin-mark={option.id}
                                 data-project-method-margin-mark-ambiguous="true"
                                 key={option.id}
                               >
-                                <span className="flex h-16 max-w-52 min-w-16 items-center justify-center overflow-hidden rounded border border-border bg-input p-1">
+                                <span className="flex h-16 max-w-52 min-w-16 items-center justify-center overflow-hidden rounded bg-inset p-1">
                                   <img
                                     alt={COPY.marginMarkCropAlt(index, option.photoCount)}
                                     className="max-h-full max-w-full object-contain"
@@ -1349,7 +1349,7 @@ export function ProjectMethodNeedCheckGroups({
                           const checked = tickedMarginMarks.has(option.id);
                           return (
                             <li
-                              className="flex items-center gap-2 rounded-lg bg-panel-raised px-2 py-1.5"
+                              className="flex items-center gap-2 rounded bg-panel-raised px-2 py-1.5"
                               data-project-method-margin-mark={option.id}
                               key={option.id}
                             >
@@ -1359,7 +1359,7 @@ export function ProjectMethodNeedCheckGroups({
                                 disabled={busy}
                                 label={
                                   <span className="flex items-center gap-2">
-                                    <span className="flex h-16 max-w-52 min-w-16 items-center justify-center overflow-hidden rounded border border-border bg-input p-1">
+                                    <span className="flex h-16 max-w-52 min-w-16 items-center justify-center overflow-hidden rounded bg-inset p-1">
                                       <img
                                         alt={COPY.marginMarkCropAlt(index, option.photoCount)}
                                         className="max-h-full max-w-full object-contain"
@@ -1472,7 +1472,7 @@ export function ProjectMethodNeedCheckGroups({
           </details>
         );
       })}
-      {resolved.length > 0 ? <details className="group rounded border border-border p-3" data-project-method-resolved="true">
+      {resolved.length > 0 ? <details className="group rounded bg-panel-raised p-3" data-project-method-resolved="true">
         <summary className="focus-ring scroll-mt-16 flex cursor-pointer list-none items-center gap-1.5 rounded text-[13px] font-semibold text-primary select-none [&::-webkit-details-marker]:hidden"
           id={resolvedId} ref={resolvedSummary}>
           <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted transition-transform group-open:rotate-90" />
@@ -1492,7 +1492,7 @@ export function ProjectMethodNeedCheckGroups({
           }}>{DECISION_COPY.undo}</button>
         </div>)}
       </details> : null}
-      {fixedByYou.length ? <details className="group rounded border border-border bg-panel p-3" data-project-method-fixed-by-you="true" open>
+      {fixedByYou.length ? <details className="group rounded bg-panel-raised p-3" data-project-method-fixed-by-you="true" open>
         <summary className="focus-ring flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded select-none [&::-webkit-details-marker]:hidden">
           <span className="flex items-center gap-1.5 text-[12px] font-semibold text-primary">
             <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted transition-transform group-open:rotate-90" />

@@ -283,7 +283,7 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
   const engineAbsent = !client && !activity && !checkingAuthoring && connection.phase === 'absent';
   const status = activity === 'preparing' ? COPY.enginePreparing : activity === 'writing' ? COPY.engineWriting(call)
     : activity === 'trial' ? COPY.enginePreparingTrial : refusal;
-  return <div className={showTerms ? 'grid content-start gap-2 rounded border border-border bg-panel-raised p-3' : 'grid gap-2 border-t border-border pt-3'}
+  return <div className={showTerms ? 'grid content-start gap-2 rounded bg-panel-raised p-3' : 'grid gap-2 border-t border-border pt-3'}
     data-project-method-engine-choice={showTerms ? 'true' : 'idle'}>
     {showTerms || activity ? <div className="flex min-h-6 items-center justify-between gap-3">
       <p className="mr-auto text-[12px] font-medium text-primary">{COPY.engineTitle}</p>

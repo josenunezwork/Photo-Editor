@@ -149,7 +149,7 @@ function SummaryChips({ full }: { full: string }) {
   return <p className="sr-only" data-run-summary="">{full}</p>;
 }
 /** Icon-only row action: the old label is its accessible name and tooltip. */
-const ICON_BUTTON = 'focus-ring inline-grid h-8 w-8 shrink-0 place-items-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+const ICON_BUTTON = 'btn btn-quiet focus-ring mo-press inline-grid h-8 w-8 shrink-0 place-items-center rounded bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 
 interface RoleRuntime {
   readonly library: typeof RoleMethodLibrary;
@@ -440,8 +440,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   const rowThumbPair = (photoId: string, pair = rowThumbs.get(photoId) as RowThumbs | undefined) => {
     const name = title(photoId);
     const cell = (src: string | null | undefined, label: string) => src
-      ? <img alt={label} className="h-10 w-10 shrink-0 rounded-sm object-contain" src={src} />
-      : <span role="img" aria-label={label} className="grid h-10 w-10 shrink-0 place-items-center rounded-sm bg-control-fill text-secondary"
+      ? <img alt={label} className="h-10 w-10 shrink-0 rounded-[4px] object-contain" src={src} />
+      : <span role="img" aria-label={label} className="grid h-10 w-10 shrink-0 place-items-center rounded-[4px] bg-control-fill text-secondary"
         aria-busy={!pair} title={pair ? COPY.noResult : undefined}>{pair ? NO_RESULT_TILE : ''}</span>;
     return <span className="flex gap-1">{cell(pair?.before, COPY.rowBefore(name))}{cell(pair?.after, COPY.rowAfter(name))}</span>;
   };
@@ -706,7 +706,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         onClick={() => void exportReady(rows, row => reproduceApprovedRoleOutput(method, row, read), EDITED_PHOTOS_FOLDER)}>
         <FolderDown {...GLYPH} className={`${GLYPH.className} mr-1`} />{COPY.exportReady}</button></div> : null}
       {held.length ? <div className="grid gap-2">
-        <h4 className="flex items-center gap-1 text-xs font-medium text-warn"><CirclePause data-glyph="held" {...GLYPH} /><Short full={COPY.held}>{SHORT.heldTitle} · {held.length}</Short></h4>
+        <h4 className="flex items-center gap-1 text-xs font-medium text-primary"><CirclePause data-glyph="held" {...GLYPH} className={`${GLYPH.className} text-warn`} /><Short full={COPY.held}>{SHORT.heldTitle} · {held.length}</Short></h4>
         <ul className="grid max-h-48 gap-1 overflow-y-auto text-xs">{held.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
           {rowThumbPair(row.photoId)}
           <strong>{title(row.photoId)}</strong> · {(() => {

@@ -1146,7 +1146,7 @@ function ProjectMethodTeachStepBody({
             <button
               aria-describedby={latestLook ? 'project-method-teach-save-effect' : undefined}
               aria-disabled={saving || undefined}
-              className={`${PRIMARY} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+              className={PRIMARY}
               data-project-method-teach-step-save="true"
               onClick={() => { if (!saving) void handleSaveProven(); }}
               type="button"
@@ -1155,7 +1155,7 @@ function ProjectMethodTeachStepBody({
             </button>
             <button
               aria-disabled={saving || undefined}
-              className={`${GHOST} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+              className={GHOST}
               onClick={() => { if (saving) return; setOutcome(null); onCancel(); }}
               type="button"
             >

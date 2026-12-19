@@ -48,7 +48,7 @@ function IncludedPhotoRow({ row }: { row: IncludedRow }) {
       <span className="shrink-0 text-[11px] tabular-nums text-muted">
         {projectArchiveRowSize(row.width, row.height)}
       </span>
-      <span className="shrink-0 rounded-full bg-success-surface px-2 py-0.5 text-[11px] font-medium text-success">
+      <span className="shrink-0 rounded-full bg-success-surface px-2 py-0.5 text-[11px] font-medium text-primary">
         {row.sourceKind === 'snapshot' ? COPY.snapshot : COPY.original}
       </span>
     </li>
@@ -67,7 +67,7 @@ function ExcludedPhotoRow({ row }: { row: ExcludedRow }) {
           {projectArchiveExcludedReason(row.reason)}
         </p>
       </div>
-      <span className="shrink-0 rounded-full bg-warn-surface px-2 py-0.5 text-[11px] font-medium text-warn">
+      <span className="shrink-0 rounded-full bg-warn-surface px-2 py-0.5 text-[11px] font-medium text-primary">
         Skipped
       </span>
     </li>
@@ -248,7 +248,7 @@ export function ProjectArchiveReceiptDialog({
         <div className="flex items-center gap-1">
           <button
             aria-disabled={!exportAvailable || undefined}
-            className={`${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:active:scale-100`}
+            className={DIALOG_CANCEL_BUTTON_CLASS}
             onClick={(event) => {
               if (exportAvailable) onExport(event.currentTarget);
             }}
