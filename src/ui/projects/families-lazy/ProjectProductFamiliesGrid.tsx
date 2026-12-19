@@ -84,6 +84,8 @@ export interface ProjectProductFamiliesGridProps {
   readonly onUndo: (change: ProjectChange) => void;
   readonly onUndoFocusLost: () => void;
   readonly onOrderChange?: (photos: readonly LibraryDocumentRef[] | null) => void;
+  /** Called once the grouped view has measured non-zero section heights so saved scroll restoration can complete. */
+  readonly onLayoutReady?: () => void;
   readonly onMakeFamilyConsistent: (photos: readonly LibraryDocumentRef[], opener?: HTMLButtonElement | null) => void;
 }
 
@@ -128,6 +130,7 @@ export function ProjectProductFamiliesGrid({
   onUndo,
   onUndoFocusLost,
   onOrderChange,
+  onLayoutReady,
   onMakeFamilyConsistent,
 }: ProjectProductFamiliesGridProps) {
   const hit = useLibraryStore(state => state.hubSearchHitRefId);
@@ -310,6 +313,8 @@ export function ProjectProductFamiliesGrid({
   const windowRowKey = windowRows.map(row => row.key).join('|');
   const liveWindow = useRef({ layout, pins, windowRows, geometryKey });
   liveWindow.current = { layout, pins, windowRows, geometryKey };
+  const onLayoutReadyRef = useRef(onLayoutReady);
+  onLayoutReadyRef.current = onLayoutReady;
 
   const readWindow = useCallback((measure = true) => {
     const root = sectionRef.current;
@@ -322,8 +327,8 @@ export function ProjectProductFamiliesGrid({
     const floating = pane.querySelector('[data-project-selection-floating]')?.getBoundingClientRect();
     const insetTop = sticky ? Math.max(0, Math.round(sticky.bottom - paneTop)) : 0;
     const insetBottom = floating?.height && floating.bottom > paneTop ? Math.max(0, Math.round(paneBottom - floating.top)) : 0;
-    const viewport = { top: pane.scrollTop + insetTop, height: pane.clientHeight - insetTop - insetBottom };
-    if (!(viewport.height > 0)) return;
+    const initialViewport = { top: pane.scrollTop + insetTop, height: pane.clientHeight - insetTop - insetBottom };
+    if (!(initialViewport.height > 0)) return;
     const previous = geometryRef.current;
     const bodies = new Map<string, BodyGeometry>();
     if (measure) for (const body of root.querySelectorAll<HTMLElement>('[data-product-family-body]')) {
@@ -339,12 +344,15 @@ export function ProjectProductFamiliesGrid({
         gap: Number.parseFloat(getComputedStyle(body).columnGap) || 8 });
     }
     if (!measure) for (const [id, value] of previous.bodies) bodies.set(id, value);
-    const next = { key: liveWindow.current.geometryKey, bodies, viewport };
-    geometryRef.current = next;
-    const changed = previous.key !== next.key || previous.bodies.size !== bodies.size || [...bodies].some(([id, value]) => {
+    const changed = previous.key !== liveWindow.current.geometryKey || previous.bodies.size !== bodies.size || [...bodies].some(([id, value]) => {
       const old = previous.bodies.get(id);
       return !old || old.top !== value.top || old.width !== value.width || old.tileHeight !== value.tileHeight || old.gap !== value.gap;
     });
+    const hasMeasuredHeight = bodies.size > 0 && [...liveWindow.current.layout.heights.values()].some(height => height > 0);
+    if (!changed && hasMeasuredHeight) onLayoutReadyRef.current?.();
+    const viewport = { top: pane.scrollTop + insetTop, height: pane.clientHeight - insetTop - insetBottom };
+    const next = { key: liveWindow.current.geometryKey, bodies, viewport };
+    geometryRef.current = next;
     const rows = selectProductFamilyRows(liveWindow.current.layout, viewport, liveWindow.current.pins);
     const moved = rows.length !== liveWindow.current.windowRows.length || rows.some((row, i) => row.key !== liveWindow.current.windowRows[i]?.key);
     if (changed || moved || !previous.viewport) setGeometry(changed ? next : { ...next, bodies: previous.bodies });

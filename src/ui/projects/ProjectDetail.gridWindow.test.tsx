@@ -649,4 +649,154 @@ describe('project grid windowing with 2,000 photos', () => {
       useAutomationJobsStore.setState({ jobs: [] });
     }
   });
+
+  it('restores saved scrollTop in By Product view once family sections measure and saves subsequent scrolls', async () => {
+    const docs = Array.from({ length: 24 }, (_, index) => ({
+      ...photos(1)[0]!,
+      id: `ref-${(index + 1).toString()}`,
+      title: `${(index + 1).toString().padStart(2, '0')}-custom-door-engraving-${index.toString()}.jpg`,
+      addedAt: 100 - index,
+      source: { kind: 'snapshot' as const, tileDocumentId: `tile-${index.toString()}` },
+    }));
+    writeProjectGridView('catalogue', { groupByProduct: true, scrollTop: 900 });
+    useAutomationJobsStore.setState({ jobs: [], hydrationState: 'ready' });
+    renderLargeProject(docs);
+    // Simulate browser clamping scrollTop to 0 before the lazy families grid mounts.
+    pane().scrollTop = 0;
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-project-families-grid]')).not.toBeNull();
+      expect(pane().getAttribute('data-project-scroll-pending')).toBeNull();
+    });
+    expect(pane().scrollTop).toBe(900);
+
+    scrollPaneTo(1400);
+    cleanup();
+    expect(readProjectGridView('catalogue').scrollTop).toBe(1400);
+  });
+
+  it('waits until async Look states finish loading before restoring saved scrollTop on a Look-filtered grid', async () => {
+    const docs = photos(30);
+    const job = {
+      id: 'job-scroll-filter',
+      status: 'succeeded',
+      createdAt: 100,
+      updatedAt: 200,
+      plan: {
+        kind: PROJECT_METHOD_JOB_KIND,
+        recipeId: 'look-1',
+        recipeVersion: 1,
+        target: { kind: 'project', projectId: 'catalogue' },
+        projectMethod: {
+          projectCreatedAt: 1,
+          targets: docs.map(doc => ({ documentRefId: doc.id })),
+        },
+      },
+    } as unknown as AutomationJobRecord;
+    const items = docs.map((doc, ordinal) => ({
+      ordinal,
+      documentRefId: doc.id,
+      status: 'skipped',
+      startedAt: 150,
+      skipReason: 'not-separated',
+    })) as unknown as AutomationJobItem[];
+    let resolveItems!: (value: { items: AutomationJobItem[]; corruptCount: number }) => void;
+    const pendingItems = new Promise<{ items: AutomationJobItem[]; corruptCount: number }>(resolve => { resolveItems = resolve; });
+    const listItemsSpy = vi.spyOn(automationJobsDatabase, 'listItems').mockImplementation(() => pendingItems);
+    writeProjectGridView('catalogue', {
+      scrollTop: 640,
+      query: {
+        title: '', flag: 'any', rating: 'any', camera: 'any', capture: 'any',
+        size: 'any', shape: 'any', lookState: 'needs-check', from: '', to: '',
+        fromInvalid: false, toInvalid: false, source: 'any', structure: 'any', versions: 'any',
+      },
+    });
+    useAutomationJobsStore.setState({ jobs: [job], hydrationState: 'ready' });
+    try {
+      renderLargeProject(docs);
+      await waitFor(() => expect(listItemsSpy).toHaveBeenCalled());
+      // While Look states are loading, the saved offset remains pending even if the browser clamped scrollTop to 0.
+      pane().scrollTop = 0;
+      expect(pane().getAttribute('data-project-scroll-pending')).toBe('true');
+
+      await act(async () => {
+        resolveItems({ items, corruptCount: 0 });
+        await pendingItems;
+      });
+      await waitFor(() => {
+        expect(pane().getAttribute('data-project-scroll-pending')).toBeNull();
+      });
+      expect(pane().scrollTop).toBe(640);
+    } finally {
+      listItemsSpy.mockRestore();
+      useAutomationJobsStore.setState({ jobs: [] });
+    }
+  });
+
+  it('cancels pending scroll restoration immediately on real wheel input so manual scrolling is never overwritten', async () => {
+    const docs = photos(30);
+    const job = {
+      id: 'job-scroll-cancel',
+      status: 'succeeded',
+      createdAt: 100,
+      updatedAt: 200,
+      plan: {
+        kind: PROJECT_METHOD_JOB_KIND,
+        recipeId: 'look-1',
+        recipeVersion: 1,
+        target: { kind: 'project', projectId: 'catalogue' },
+        projectMethod: {
+          projectCreatedAt: 1,
+          targets: docs.map(doc => ({ documentRefId: doc.id })),
+        },
+      },
+    } as unknown as AutomationJobRecord;
+    const items = docs.map((doc, ordinal) => ({
+      ordinal,
+      documentRefId: doc.id,
+      status: 'succeeded',
+      startedAt: 150,
+      methodResult: { resultId: `res-${ordinal}` },
+    })) as unknown as AutomationJobItem[];
+    let resolveItems!: (value: { items: AutomationJobItem[]; corruptCount: number }) => void;
+    const pendingItems = new Promise<{ items: AutomationJobItem[]; corruptCount: number }>(resolve => { resolveItems = resolve; });
+    const listItemsSpy = vi.spyOn(automationJobsDatabase, 'listItems').mockImplementation(() => pendingItems);
+    writeProjectGridView('catalogue', { scrollTop: 900 });
+    useAutomationJobsStore.setState({ jobs: [job], hydrationState: 'ready' });
+    try {
+      renderLargeProject(docs);
+      await waitFor(() => expect(listItemsSpy).toHaveBeenCalled());
+      expect(pane().getAttribute('data-project-scroll-pending')).toBe('true');
+
+      // User scrolls manually via wheel while Look states are still loading.
+      pane().scrollTop = 120;
+      fireEvent.wheel(pane());
+      expect(pane().getAttribute('data-project-scroll-pending')).toBeNull();
+
+      await act(async () => {
+        resolveItems({ items, corruptCount: 0 });
+        await pendingItems;
+      });
+      // Finishing async Look load must not yank the user back to 900.
+      expect(pane().scrollTop).toBe(120);
+    } finally {
+      listItemsSpy.mockRestore();
+      useAutomationJobsStore.setState({ jobs: [] });
+    }
+  });
+
+  it('persists 0 when returning to the top of the grid instead of keeping the prior non-zero scrollTop', async () => {
+    writeProjectGridView('catalogue', { scrollTop: 720 });
+    useAutomationJobsStore.setState({ jobs: [], hydrationState: 'ready' });
+    renderLargeProject(photos(60));
+    await waitFor(() => {
+      expect(pane().getAttribute('data-project-scroll-pending')).toBeNull();
+    });
+    expect(pane().scrollTop).toBe(720);
+
+    // Scroll back to the top (0) and unmount before the 150ms debounce fires.
+    pane().scrollTop = 0;
+    cleanup();
+    expect(readProjectGridView('catalogue').scrollTop).toBe(0);
+  });
 });

@@ -12,6 +12,10 @@ interface GridPorts {
   shown: readonly LibraryDocumentRef[];
   /** Full ordered photo list including any pinned/first-row tiles above the windowed grid; defaults to `shown`. */
   allShown?: readonly LibraryDocumentRef[];
+  /** False while async Look states or Look-scope filters are still loading and could change heights or visibility. */
+  contentReady?: boolean;
+  /** True when the grouped By Product view replaces the flat grid. */
+  grouped?: boolean;
   reset?: number;
   renameOpen: boolean;
   /** Triage reasons by photo id; a row holding one is taller by the reason box. */
@@ -67,9 +71,11 @@ export function useProjectGridInteraction(ports: GridPorts) {
   const [quickLookId, setQuickLookId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [gridFocused, setGridFocused] = useState(false);
+  const [scrollPending, setScrollPending] = useState(() => readProjectGridView(ports.projectId).scrollTop > 0);
   const [viewport, setViewport] = useState<GridViewport | null>(null);
   const [measured, setMeasured] = useState<{ key: string; tile: number; reason: number } | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const groupedLayoutReady = useRef(false);
   const focusedId = useRef<string | null>(null);
   const focusedIndex = useRef(0);
   const focusedTargetRef = useRef<HTMLButtonElement | null>(null);
@@ -79,10 +85,13 @@ export function useProjectGridInteraction(ports: GridPorts) {
   const wasRenameOpen = useRef(ports.renameOpen);
   const renameOrigin = useRef<{ id: string; index: number; opener: HTMLElement | null } | null>(null);
   if (scope.projectId !== ports.projectId) {
-    setScope({ projectId: ports.projectId, ...readProjectGridView(ports.projectId) });
+    const nextView = readProjectGridView(ports.projectId);
+    setScope({ projectId: ports.projectId, ...nextView });
     setQuickLookId(null);
     setActiveId(null);
     setGridFocused(false);
+    setScrollPending(nextView.scrollTop > 0);
+    groupedLayoutReady.current = false;
     focusedId.current = null;
     focusedIndex.current = 0;
     focusedTargetRef.current = null;
@@ -131,8 +140,11 @@ export function useProjectGridInteraction(ports: GridPorts) {
   }
   const visibleFallbackId = visibleSelectedId ?? ports.shown[visibleStart]?.id ?? items[0]?.id ?? null;
 
+  const contentReady = ports.contentReady ?? true;
+  const grouped = ports.grouped ?? scope.groupByProduct;
+
   // Event handlers and deferred reveals read the latest window through refs, never a stale render's closure.
-  const latest = useRef({ shown: ports.shown, indexById, layout, range, start, end, viewport });
+  const latest = useRef({ shown: ports.shown, allShown, indexById, layout, range, start, end, viewport, contentReady, grouped });
   const pendingReveal = useRef<Reveal | null>(null);
   const pendingRestore = useRef<number | null>(null);
   const persistTimer = useRef<number | null>(null);
@@ -227,18 +239,73 @@ export function useProjectGridInteraction(ports: GridPorts) {
     return syncViewport();
   };
 
+  const applyPendingRestore = useCallback(() => {
+    const wanted = pendingRestore.current;
+    if (wanted === null || !latest.current.contentReady) return;
+    const pane = ports.pane.current;
+    if (!pane) return;
+    if (latest.current.allShown.length === 0) {
+      pendingRestore.current = null;
+      setScrollPending(false);
+      if (Number.isFinite(pane.scrollTop)) scrollTop.current = pane.scrollTop;
+      return;
+    }
+    if (latest.current.grouped) {
+      if (!groupedLayoutReady.current) return;
+    } else if (!gridRef.current || !latest.current.layout) {
+      return;
+    }
+    if (Math.abs(pane.scrollTop - wanted) > 1) pane.scrollTop = wanted;
+    scrollTop.current = pane.scrollTop;
+    pendingRestore.current = null;
+    setScrollPending(false);
+  }, [ports.pane]);
+
+  const notifyGroupedReady = useCallback(() => {
+    groupedLayoutReady.current = true;
+    applyPendingRestore();
+  }, [applyPendingRestore]);
+
   useLayoutEffect(() => {
     scrollTop.current = readProjectGridView(ports.projectId).scrollTop;
     pendingRestore.current = scrollTop.current > 0 ? scrollTop.current : null;
+    setScrollPending(pendingRestore.current !== null);
+    groupedLayoutReady.current = false;
     pendingReveal.current = null;
     const pane = ports.pane.current;
     if (pane) pane.scrollTop = scrollTop.current;
     return () => {
       if (persistTimer.current !== null) window.clearTimeout(persistTimer.current);
       persistTimer.current = null;
-      if (pane) writeProjectGridView(ports.projectId, { scrollTop: pendingRestore.current ?? (pane.scrollTop || scrollTop.current) });
+      if (pane) {
+        writeProjectGridView(ports.projectId, {
+          scrollTop: pendingRestore.current ?? (Number.isFinite(pane.scrollTop) ? pane.scrollTop : scrollTop.current),
+        });
+      }
     };
   }, [ports.projectId, ports.pane]);
+  useEffect(() => {
+    const pane = ports.pane.current;
+    if (!pane) return undefined;
+    const cancel = () => {
+      if (pendingRestore.current === null) return;
+      pendingRestore.current = null;
+      setScrollPending(false);
+      if (Number.isFinite(pane.scrollTop)) scrollTop.current = pane.scrollTop;
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (pendingRestore.current === null) return;
+      if (/^(?:Arrow(?:Left|Right|Up|Down)|Home|End|PageUp|PageDown| )$/u.test(event.key)) cancel();
+    };
+    pane.addEventListener('wheel', cancel, { passive: true });
+    pane.addEventListener('pointerdown', cancel, { passive: true });
+    pane.addEventListener('keydown', onKeyDown);
+    return () => {
+      pane.removeEventListener('wheel', cancel);
+      pane.removeEventListener('pointerdown', cancel);
+      pane.removeEventListener('keydown', onKeyDown);
+    };
+  }, [ports.pane, ports.projectId]);
   useLayoutEffect(() => {
     const pane = ports.pane.current;
     if (!pane) return undefined;
@@ -271,10 +338,10 @@ export function useProjectGridInteraction(ports: GridPorts) {
   // value changes, so the every-commit run settles.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberate every-commit measurement; setters are change-guarded
   useLayoutEffect(() => {
-    latest.current = { shown: ports.shown, indexById, layout, range, start, end, viewport };
+    latest.current = { shown: ports.shown, allShown, indexById, layout, range, start, end, viewport, contentReady, grouped };
     revealer.current = reveal;
+    if (!grouped) groupedLayoutReady.current = false;
     const grid = gridRef.current;
-    const pane = ports.pane.current;
     let scheduled = false;
     if (grid && layout) {
       const tile = grid.querySelector<HTMLElement>('[data-project-doc-tile]');
@@ -286,11 +353,8 @@ export function useProjectGridInteraction(ports: GridPorts) {
         setMeasured({ key: metricsKey, tile: tileHeightNow, reason: reasonHeightNow || (measured?.key === metricsKey ? measured.reason : 0) });
         scheduled = true;
       }
-      if (pane && pendingRestore.current !== null) {
-        if (Math.abs(pane.scrollTop - pendingRestore.current) > 1) pane.scrollTop = pendingRestore.current;
-        pendingRestore.current = null;
-      }
     }
+    applyPendingRestore();
     if (syncViewport()) scheduled = true;
     const wanted = pendingReveal.current;
     if (wanted && (wanted.minReset === undefined || (ports.reset ?? 0) >= wanted.minReset)) {
@@ -529,6 +593,8 @@ export function useProjectGridInteraction(ports: GridPorts) {
     },
     /** The mounted slice of the shown photos, with the padding that stands in for the rows above and below it. */
     window: { items, start, paddingTop, paddingBottom },
+    scrollPending,
+    notifyGroupedReady,
     tabStopId,
     /** Scrolls a shown photo into view even when its row is not mounted yet. */
     revealPhoto,

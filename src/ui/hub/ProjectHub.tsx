@@ -262,7 +262,7 @@ export function ProjectHub(props: ProjectHubProps) {
     if (pane && savedScroll > 0) pane.scrollTop = savedScroll;
     return () => {
       const departing = findDetailPane();
-      if (departing && Number.isFinite(departing.scrollTop)) {
+      if (departing && departing.dataset.projectScrollPending !== 'true' && Number.isFinite(departing.scrollTop)) {
         writeProjectGridScrollTop(hubProjectId, departing.scrollTop);
       }
     };

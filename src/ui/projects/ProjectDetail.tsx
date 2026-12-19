@@ -1174,7 +1174,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     else gridMetadata.flag(ref.id, value);
   };
   const grid = useProjectGridInteraction({
-    projectId: project.id, documents: project.documents, shown: windowedDocuments, allShown: gridDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
+    projectId: project.id, documents: project.documents, shown: windowedDocuments, allShown: gridDocuments,
+    contentReady: photoLookSnapshot.status !== 'loading' && (!showingLeftAlone || lookScope.known),
+    reset: photoQuery.resetVersion, renameOpen: photoRename.open,
     reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef, selectionBarVisible,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     savingMarks: () => selection.savingMarks() && !(versionInspectionBlocked || restoreTarget !== null || photoRename.open),
@@ -3573,6 +3575,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         scrollPaddingBottom: selectionBarVisible ? 'var(--project-floating-inset, 0px)' : undefined,
       }}
       data-project-detail={project.id}
+      data-project-scroll-pending={grid.scrollPending ? 'true' : undefined}
       data-project-ingest-drop="true"
       onPointerDownCapture={tileCull.cancelFocus}
       ref={tileCull.paneRef}
@@ -4244,6 +4247,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               else selection.selectOnly(ref.id);
             }}
             onFlagPhoto={flagGridPhoto}
+            onLayoutReady={grid.notifyGroupedReady}
             onLoadClose={() => grid.setGroupByProduct(false)}
             onMakeFamilyConsistent={(familyPhotos, opener) => {
               if (methodsRefusal !== null || ingestOwnerRef.current || cardIngest?.hasRequest(project.id)) return;
