@@ -21,7 +21,7 @@ describe('catalogueStage: a finished export shows in the band', () => {
     expect(model.headline).toBe(result);
     expect(model.secondary).toBe(held.label);
     expect(model.primary).toEqual({ kind: 'waiting', label: PROJECT_CARD_COPY.reviewWaiting, waiting: held });
-    expect(model.details).toEqual(['export-run', 'delivery']);
+    expect(model.details).toEqual(['full-review', 'export-run', 'delivery']);
   });
 
   it('names the finished export when the page passes no result line', () => {

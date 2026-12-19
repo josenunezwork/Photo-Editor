@@ -18,4 +18,16 @@ describe('CanvasView Library archive import boundary', () => {
     expect(create).toBeGreaterThan(open);
     expect(source).not.toContain("from '@/lib/library/projectDocuments';");
   });
+
+  it('attaches the Open Projects storage action when archive import stops on full storage', () => {
+    const operationStart = source.indexOf('const importProjectArchiveFile = useCallback');
+    const storageFullBranch = source.indexOf('if (result.storageFull)', operationStart);
+    const nextBranch = source.indexOf('} else if (result.added > 0', storageFullBranch);
+    const branch = source.slice(storageFullBranch, nextBranch);
+
+    expect(storageFullBranch).toBeGreaterThan(operationStart);
+    expect(nextBranch).toBeGreaterThan(storageFullBranch);
+    expect(branch).toContain('label: OPEN_PROJECTS_FOR_STORAGE');
+    expect(branch).toContain('run: openProjectsForStorage');
+  });
 });

@@ -10,6 +10,8 @@ import {
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
 
+const QUERY_PERSIST_DEBOUNCE_MS = 150;
+
 /** Criteria are local project view preferences and survive editor visits. */
 export function useProjectPhotoQuery(projectId: string, documents: readonly LibraryDocumentRef[], sort: DocumentSortOrder,
   initialQuery?: ProjectPhotoQuery, lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>,
@@ -19,12 +21,24 @@ export function useProjectPhotoQuery(projectId: string, documents: readonly Libr
     ...(initialQuery ? { query: initialQuery, expanded: true } : {}), resetVersion: 0 });
   const [scope, setScope] = useState(initialScope);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingWrite = useRef<{ projectId: string; query: ProjectPhotoQuery; expanded: boolean } | null>(null);
+  const flushWrite = useCallback(() => {
+    const pending = pendingWrite.current;
+    if (!pending) return;
+    pendingWrite.current = null;
+    writeProjectGridView(pending.projectId, { query: pending.query, expanded: pending.expanded });
+  }, []);
   if (scope.projectId !== projectId) {
+    flushWrite();
     setScope(initialScope());
   }
   useEffect(() => {
-    if (scope.projectId === projectId) writeProjectGridView(projectId, { query: scope.query, expanded: scope.expanded });
-  }, [projectId, scope]);
+    if (scope.projectId !== projectId) return;
+    pendingWrite.current = { projectId, query: scope.query, expanded: scope.expanded };
+    const timer = window.setTimeout(flushWrite, QUERY_PERSIST_DEBOUNCE_MS);
+    return () => { window.clearTimeout(timer); };
+  }, [flushWrite, projectId, scope]);
+  useEffect(() => () => { flushWrite(); }, [flushWrite]);
   const query = scope.projectId === projectId ? scope.query : EMPTY_PROJECT_PHOTO_QUERY;
   const expanded = scope.projectId === projectId && scope.expanded;
   const change = (patch: Partial<ProjectPhotoQuery>) => setScope(current => current.projectId !== projectId ? current : {

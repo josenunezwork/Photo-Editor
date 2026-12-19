@@ -64,6 +64,7 @@ describe('Inspector Add pickers', () => {
     if (!(effects instanceof HTMLElement)) throw new Error('Expected the effects card.');
 
     fireEvent.click(within(effects).getByRole('button', { name: 'Add' }));
+    expect(screen.getByRole('dialog', { name: 'Add adjustment' })).toBeTruthy();
     const search = screen.getByRole('textbox', { name: 'Search filters and adjustments' });
 
     expect(search.getAttribute('aria-describedby')).toBe(ADJUSTMENT_PICKER_ACTIVE_OPTION_ID);
@@ -98,6 +99,7 @@ describe('Inspector Add pickers', () => {
     if (!(styles instanceof HTMLElement)) throw new Error('Expected the layer styles section.');
 
     fireEvent.click(within(styles).getByRole('button', { name: 'Add' }));
+    expect(screen.getByRole('dialog', { name: 'Add layer style' })).toBeTruthy();
     const search = screen.getByRole('textbox', { name: 'Search layer styles' });
     search.focus();
     fireEvent.change(search, { target: { value: 'Stroke' } });

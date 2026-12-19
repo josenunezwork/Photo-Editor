@@ -329,6 +329,10 @@ export interface CatalogueBandHandlers {
   readonly onKeepReady?: (jobId: string, opener: HTMLButtonElement, count: number) => void;
   readonly onStopKeep?: () => void;
   /**
+   * Pauses the live Look run without cancelling it so the person can resume later.
+   */
+  readonly onPauseRun?: (jobId: string, opener: HTMLButtonElement) => void;
+  /**
    * Stops the live Look run the way Review's own control does. Without it the band keeps the old View button, which
    * opens the run in Review.
    */
@@ -434,7 +438,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const batch = useMemo(() => batchOverride ?? parsed, [batchKey, parsed]); // eslint-disable-line react-hooks/exhaustive-deps -- batchKey stands for the override's values
   // A live run draws its split instead of the plain count track.
   const split = model.split && model.split.total > 0 ? model.split : null;
-  const paceLine = useRunPaceLine(model.split, model.primary?.kind === 'stop' && model.primary.disabled);
+  const paceLine = useRunPaceLine(model.split, model.primary?.kind === 'stop' && (model.primary.disabled || model.primary.pausing === true));
   const track = useBatchTrack(split ? null : batch);
   // The sweep after a batch outlives its model, so the tone is kept from the last live render.
   const trackTone = useRef('var(--accent)');
@@ -512,6 +516,18 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
         case 'look-through': handlers.onLookThrough?.(primary.jobId, event.currentTarget); return;
       }
     }}>{runView ? PROJECT_CARD_COPY.viewWaiting : primary.label}</button></Tooltip> : null;
+  // Quiet Pause control beside Stop during a live run when the host wires onPauseRun.
+  const pauseButton = primary?.kind === 'stop' && !runView && handlers.onPauseRun ? (
+    <button
+      type="button"
+      className={GHOST}
+      data-catalogue-band-pause-run="true"
+      disabled={primary.disabled || primary.pausing === true}
+      onClick={event => handlers.onPauseRun?.(primary.jobId, event.currentTarget)}
+    >
+      {primary.pausing ? COPY.pausingRun : COPY.pauseRun}
+    </button>
+  ) : null;
   // After a changed spot check Keep is still one press away, beside Look Through the Rest and quieter than it.
   const keepSecond = primary?.kind === 'look-through' ? <Tooltip content={heldReason} open={heldReason === null ? false : undefined} side="top"><button type="button" className={TINTED}
     aria-label={refusedProjectControlName(primary.keep.label, heldReason)} data-catalogue-band-keep-second="true"
@@ -559,6 +575,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
           </Tooltip>
         </> : null}
         {before ? <CatalogueBeforeButton before={before} /> : null}
+        {pauseButton}
         {button && primary?.kind === 'waiting' && primary.waiting.reviewBatches
           ? <ProjectWaitingReviewMenu batches={primary.waiting.reviewBatches} onOpen={handlers.onOpenWaiting}>{button}</ProjectWaitingReviewMenu>
           : button}

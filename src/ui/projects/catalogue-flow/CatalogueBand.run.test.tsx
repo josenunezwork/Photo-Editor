@@ -104,4 +104,21 @@ describe('CatalogueBand: the running screen', () => {
     expect([...container.querySelectorAll<HTMLElement>('[data-split-part]')].every(part => part.style.transition === 'none')).toBe(true);
     expect(grow(container)).toEqual({ ready: 31, held: 6, settled: 3, todo: 80 });
   });
+
+  it('shows a quiet Pause button beside Stop when onPauseRun is wired and disables it as Pausing… while pending', () => {
+    const onPauseRun = vi.fn();
+    const { rerender } = render(
+      <CatalogueBand model={model(40, 31, 6)} details={{}} handlers={handlers({ onStopRun: vi.fn(), onPauseRun })} />,
+    );
+    const pause = screen.getByRole<HTMLButtonElement>('button', { name: COPY.pauseRun });
+    expect(pause.disabled).toBe(false);
+    fireEvent.click(pause);
+    expect(onPauseRun).toHaveBeenCalledWith('run-1', pause);
+
+    const pausingModel = catalogueStage({ ...base, waiting: live(40), run: { ready: 31, held: 6, stopping: false, pausing: true, done: 40, total: 120 } });
+    rerender(<CatalogueBand model={pausingModel} details={{}} handlers={handlers({ onStopRun: vi.fn(), onPauseRun })} />);
+    const pausing = document.querySelector<HTMLButtonElement>('[data-catalogue-band-pause-run]')!;
+    expect(pausing.textContent).toBe(COPY.pausingRun);
+    expect(pausing.disabled).toBe(true);
+  });
 });

@@ -26,13 +26,17 @@ import {
   automationJobsOpenRequest,
   automationJobsExactTargetMatches,
   hubActivityLine,
+  projectTargetDocumentIds,
   automationJobsFocusAttentionForSource,
   automationJobsLauncherSummary,
   automationJobsLauncherPositionClass,
 } from './AutomationWorkspaceHost';
 import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
 import { automationJobsHealth } from '@/ui/automation/jobs/automationJobsHealth';
+import { ACTIVITY_COPY } from '@/ui/automation/jobs/automationJobsCopy';
 import { PROJECT_METHOD_RUN_CONTROL_COPY } from '@/ui/projects/project-methods-lazy/projectMethodRunControlCopy';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { useEditorStore } from '@/state/editorStore';
 
 const healthyJobsInput = { fatalLoadUnavailable: false, mutationUnconfirmed: false, runnerUnavailable: false, runnerStopped: false, snapshotStale: false };
 const healthyJobs = automationJobsHealth(healthyJobsInput);
@@ -279,5 +283,43 @@ describe('Hub Activity', () => {
     recipe.attentionReviewedAt = 3;
     recipe.batchSummary = { total: 20, completed: 6, processed: 6, skipped: 0, exported: 0, nextOrdinal: 6, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' };
     expect(hubActivityLine([recipe])).toBe('Recipe stopped · 6 of 20');
+  });
+
+  it('keeps a quiet Activity launcher visible on Hub when completed jobs exist and hides it when empty', () => {
+    const priorHubOpen = useEditorStore.getState().hubOpen;
+    const priorJobs = useAutomationJobsStore.getState().jobs;
+    try {
+      useEditorStore.setState({ hubOpen: true });
+      useAutomationJobsStore.setState({ jobs: [] });
+      const { container, rerender } = render(createElement(AutomationWorkspaceHost));
+      expect(container.querySelector('[data-automation-jobs-launcher]')).toBeNull();
+
+      useAutomationJobsStore.setState({ jobs: [job('succeeded')] });
+      rerender(createElement(AutomationWorkspaceHost));
+      const launcher = container.querySelector<HTMLButtonElement>('[data-automation-jobs-launcher]');
+      expect(launcher).not.toBeNull();
+      expect(launcher?.getAttribute('aria-label')).toBe(ACTIVITY_COPY.open);
+      expect(launcher?.textContent).toBe(ACTIVITY_COPY.title);
+      expect(launcher?.getAttribute('aria-describedby')).toBeNull();
+    } finally {
+      useEditorStore.setState({ hubOpen: priorHubOpen });
+      useAutomationJobsStore.setState({ jobs: priorJobs });
+    }
+  });
+
+  it('resolves only the matching ordinals when isolating target results in a project', () => {
+    const batch = job('succeeded');
+    batch.plan = {
+      ...batch.plan,
+      kind: 'project-batch-v1',
+      target: { kind: 'project', projectId: 'project-1', projectName: 'Catalogue' },
+      attachments: [
+        { kind: 'project-document', id: 'a', projectId: 'project-1', documentRefId: 'doc-0', name: '0.jpg' },
+        { kind: 'project-document', id: 'b', projectId: 'project-1', documentRefId: 'doc-1', name: '1.jpg' },
+        { kind: 'project-document', id: 'c', projectId: 'project-1', documentRefId: 'doc-2', name: '2.jpg' },
+      ],
+    };
+    expect(projectTargetDocumentIds(batch, [1, 2])).toEqual(['doc-1', 'doc-2']);
+    expect(projectTargetDocumentIds(batch)).toEqual(['doc-0', 'doc-1', 'doc-2']);
   });
 });

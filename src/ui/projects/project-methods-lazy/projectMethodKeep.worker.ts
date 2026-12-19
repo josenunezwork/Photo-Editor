@@ -58,6 +58,8 @@ export interface ProjectMethodKeepFullSize {
 }
 
 let compositor: Compositor | undefined;
+/** Cached CAS key set for this keep worker's lifetime; cleared on error or context loss. */
+let cachedKnownHashes: Set<string> | null = null;
 
 async function loadSnapshotSource(renderer: Compositor, tileId: string, target: ProjectMethodTarget,
   title: string, ownedIds: string[]): Promise<{ before: Document; pixels: PixelBuffer } | null> {
@@ -185,7 +187,9 @@ async function prepare({ jobId, ordinal, target, title, sourceHandle, sourceFold
     const after = bumpRevision(resources.after);
     assertDocumentFitsTextureLimit(after, renderer.caps.maxTextureSize);
     if (estimateProjectSnapshotBytes(after, 'editable') > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES) return null;
-    const knownHashes = await measureProjectMethodTiming('keep.worker-cas-keys', listProjectSnapshotCasHashes);
+    const storedHashes = cachedKnownHashes ??= await measureProjectMethodTiming('keep.worker-cas-keys', listProjectSnapshotCasHashes);
+    // Copy per photo so uncommitted casWrites from originalSnapshot never leak to a later photo before commit.
+    const knownHashes = new Set(storedHashes);
     const linkedRasters = new Map<string, PixelBuffer | null>();
     const readOriginalRaster = (layer: Document['layers'][number]) => {
       const pixels = renderer.readLayerPixelsSrgb(layer);
@@ -219,7 +223,10 @@ async function prepare({ jobId, ordinal, target, title, sourceHandle, sourceFold
       thumbnail = await measureProjectMethodTiming('keep.worker-thumbnail', async () =>
         blobToDataUrl(await encodePixelsToBlob(sample, { format: 'png', resolution: after.dpi })));
     } catch { /* The existing thumbnail can remain when a new preview cannot be encoded. */ }
-    if (renderer.isContextLost()) return null;
+    if (renderer.isContextLost()) {
+      cachedKnownHashes = null;
+      return null;
+    }
     return { jobId, ordinal, candidateId: candidate.id, payloadDigest: candidate.payloadDigest,
       ...(candidate.candidate.deferredRaster ? { rasterPayloadDigest: full.payloadDigest } : {}), snapshot, originalSnapshot, thumbnail,
       ...(fullSize ? { fullSize } : {}) };
@@ -232,7 +239,10 @@ async function prepare({ jobId, ordinal, target, title, sourceHandle, sourceFold
 globalThis.addEventListener('message', async (event: MessageEvent<ProjectMethodKeepWork>) => {
   let prepared: ProjectMethodKeepWorkResult | null = null;
   try { prepared = await prepare(event.data); }
-  catch { /* The publisher can report a preparation failure before writing any intent. */ }
+  catch {
+    cachedKnownHashes = null;
+    /* The publisher can report a preparation failure before writing any intent. */
+  }
   // IndexedDB accepts immutable Blobs. Build them here so posting the result and
   // serializing the storage write do not copy compressed rasters on the editor thread.
   const asBlobs = (snapshot: PreparedProjectDocumentSnapshot): PreparedProjectDocumentSnapshot => ({

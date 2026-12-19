@@ -229,6 +229,7 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
       <Popover.Portal>
         <Popover.Content
           align="end"
+          aria-label="Font browser"
           collisionPadding={8}
           className="z-50 w-[320px] max-w-[calc(100vw-16px)] rounded-dialog bg-elevated p-2.5 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
           data-gimpshop-focus-layer="true"

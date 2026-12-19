@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, within } from '@testing-library/react';
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { useEditorStore } from '@/state/editorStore';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+import { EngineFailureCard } from '@/ui/automation/agentRun/generalImage/EngineProblemFixRow';
+import { ENGINE_FAILURE_COPY } from '@/ui/automation/agentRun/generalImage/engineProblemFixCopy';
 import { AskExperience, preloadAskOpenSurfaces, type AskExperienceProps } from './AskExperience';
 import { ASK_COPY } from './askCopy';
 import { ASK_OFFER_COPY } from './askOfferCopy';
@@ -79,4 +82,30 @@ it('offers Apply to Other Photos… once: More Options\' own row, live while a k
   fireEvent.click(rows[0]!);
   expect(apply).toHaveBeenCalledTimes(1);
   expect(within(menu).queryByText(ASK_COPY.optionGroups.reuse)).toBeNull();
+});
+
+it.each([
+  { kind: 'signed-out' as const, actionLabel: ENGINE_FAILURE_COPY.actions.fixInEngine },
+  { kind: 'offline' as const, actionLabel: ENGINE_FAILURE_COPY.actions.engine },
+])('opens AskEngineDoorPopover from a $kind task failure card even while taskWorkspaceActive is true', ({ kind, actionLabel }) => {
+  function Harness() {
+    const [doorRequest, setDoorRequest] = useState(0);
+    const input = props({
+      taskWorkspaceActive: true,
+      engineDoorOpenRequest: doorRequest,
+      slots: {
+        engineStatus: <p data-test-engine-status="true">Recovery steps in the Engine Door.</p>,
+        workspaceSwitch: <EngineFailureCard failure={{ kind }} mark={<span aria-hidden="true">!</span>}
+          onTryAgain={vi.fn()} onOpenEngineDoor={() => setDoorRequest(value => value + 1)} />,
+      },
+    });
+    return <AskExperience {...input} />;
+  }
+
+  render(<Harness />);
+  expect(document.querySelector('[data-ask-engine-door]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: actionLabel }));
+  const door = document.querySelector<HTMLElement>('[data-ask-engine-door]');
+  expect(door).not.toBeNull();
+  expect(door!.querySelector('[data-test-engine-status]')?.textContent).toBe('Recovery steps in the Engine Door.');
 });

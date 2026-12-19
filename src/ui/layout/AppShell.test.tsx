@@ -89,6 +89,7 @@ vi.mock('@/ui/automation/agentRun/workspace/AgentWorkspaceShell', () => ({
   AgentWorkspaceShell: ({
     active = true,
     editorPanelsVisible = false,
+    onClose,
     onRequestSheetMode,
     presentation,
     sheetMode = 'review',
@@ -130,6 +131,13 @@ vi.mock('@/ui/automation/agentRun/workspace/AgentWorkspaceShell', () => ({
         type="button"
       >
         Request review
+      </button>
+      <button
+        data-testid="mock-agent-workspace-close"
+        onClick={onClose}
+        type="button"
+      >
+        Close workspace
       </button>
     </div>
     );
@@ -2000,5 +2008,49 @@ it('ends Hub Ask when backing out and restores the editor’s Ask context when r
   } finally {
     useLibraryStore.setState({ hubSection: 'start', hubProjectId: null });
     useAgentWorkspaceStore.setState({ projectScopeId: null, hubAskProjectId: null, editorAskBeforeHub: null });
+  }
+});
+
+it('seats Ask over Start and Recents during a sending group run even when editor Ask is closed, and dismissing does not clear editor Ask', async () => {
+  const { publishGroupEngineBoard, reopenAskForHubGroupRun } = await import('@/ui/projects/group-engine/groupEngineBoard');
+  setViewportWidth(1440);
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 });
+  useEditorStore.setState({ hubOpen: true, zenMode: false, showPanels: true });
+  useLibraryStore.setState({ hubSection: 'start', hubProjectId: 'p1' });
+  useAgentWorkspaceStore.setState({ open: false, retained: true, surface: 'ask', showAskOnPhotoOpen: false, projectScopeId: null, hubAskProjectId: null, editorAskBeforeHub: null, width: 380 });
+  try {
+    render(<AppShell />);
+    const shell = await screen.findByTestId('mock-agent-workspace-shell');
+    const host = shell.closest<HTMLElement>('[data-agent-workspace-preserved]');
+    expect(shell.dataset.active).toBe('false');
+    expect(host?.className).toBe('hidden');
+
+    act(() => publishGroupEngineBoard({ projectId: 'p1', jobId: 'job-1', phase: 'first-sending', count: 4, sent: 1, cameBack: 0 }));
+    expect(shell.dataset.active).toBe('true');
+    expect(host?.dataset.agentWorkspacePreserved).toBe('visible');
+    expect(host?.className).toBe('contents');
+
+    // Dismissing Ask on Start hides it on Start without touching editor Ask state.
+    act(() => useAgentWorkspaceStore.setState({ open: true, showAskOnPhotoOpen: true }));
+    fireEvent.click(within(shell).getByTestId('mock-agent-workspace-close'));
+    expect(shell.dataset.active).toBe('false');
+    expect(host?.className).toBe('hidden');
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, showAskOnPhotoOpen: true });
+
+    // Switching to Recents while sending re-seats Ask automatically.
+    act(() => useLibraryStore.setState({ hubSection: 'recents' }));
+    expect(shell.dataset.active).toBe('true');
+    expect(host?.className).toBe('contents');
+
+    // Back on Start, explicit reopen brings Ask back over the Hub without closing the Hub.
+    act(() => useLibraryStore.setState({ hubSection: 'start' }));
+    expect(shell.dataset.active).toBe('false');
+    act(() => { reopenAskForHubGroupRun(); });
+    expect(shell.dataset.active).toBe('true');
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+  } finally {
+    act(() => publishGroupEngineBoard(null));
+    useLibraryStore.setState({ hubSection: 'start', hubProjectId: null });
+    useAgentWorkspaceStore.setState({ open: false, retained: false, projectScopeId: null, hubAskProjectId: null, editorAskBeforeHub: null });
   }
 });

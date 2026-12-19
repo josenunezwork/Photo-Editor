@@ -11,6 +11,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { recordProjectCollectionSave } from '@/ui/projects/projectCollectionSaveState';
 import { clearProjectDocumentLinks, getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { AskProjectSave } from './AskProjectSave';
 import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
@@ -290,4 +291,29 @@ it('is one quiet line under the Keep: the sentence, Save and Save & Next Photo i
   act(() => useEditorStore.setState({ dirty: false }));
   expect(container.querySelector('[data-ask-project-save-line]')).toBeNull();
   expect(screen.getByTestId('device-note')).toBeTruthy();
+});
+
+it('shows the storage-full message and an Open Projects action when saving fills storage', async () => {
+  const storageError = new StorageFullError(STORAGE_FULL_OPERATION.savePhoto, 12 * 1024 * 1024);
+  mocks.save.mockRejectedValueOnce(storageError);
+  useLibraryStore.setState({ hubSection: 'recents', hubProjectId: 'project' });
+  const { container } = render(<AskProjectSave actions={actions} active />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.saveToProject(project.name) }));
+
+  await screen.findByText(storageError.message);
+  expect(container.querySelector('[data-ask-save-storage-full]')).toBeTruthy();
+  const openProjects = screen.getByRole('button', { name: OPEN_PROJECTS_FOR_STORAGE });
+  fireEvent.click(openProjects);
+  expect(useEditorStore.getState().hubOpen).toBe(true);
+  expect(useLibraryStore.getState().hubSection).toBe('projects');
+  expect(useLibraryStore.getState().hubProjectId).toBeNull();
+});
+
+it('does not offer Open Projects for ordinary save failures', async () => {
+  mocks.save.mockRejectedValueOnce(new Error('unexpected failure'));
+  render(<AskProjectSave actions={actions} active />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.saveToProject(project.name) }));
+
+  await screen.findByText(PROJECT_LINKED_COPY.failed);
+  expect(screen.queryByRole('button', { name: OPEN_PROJECTS_FOR_STORAGE })).toBeNull();
 });

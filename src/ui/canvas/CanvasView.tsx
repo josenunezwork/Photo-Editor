@@ -10078,7 +10078,10 @@ export function CanvasView() {
         sourceFile: file,
       });
       if (result.storageFull) {
-        showToast(`${result.storageFull} Added ${result.added.toString()} of ${result.total.toString()} to “${importedName}”.`, 'error');
+        showToast(`${result.storageFull} Added ${result.added.toString()} of ${result.total.toString()} to “${importedName}”.`, 'error', {
+          label: OPEN_PROJECTS_FOR_STORAGE,
+          run: openProjectsForStorage,
+        });
       } else if (result.added > 0 && result.skipped.length === 0) {
         showToast(`Imported “${importedName}”.`, 'success');
       }

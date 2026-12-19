@@ -12,6 +12,7 @@ import type { RecentFileEntry } from '@/lib/recent/recent';
 import { TooltipProvider } from '@/ui/primitives';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
+import { publishGroupEngineBoard, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 
 function props(): ProjectHubProps {
   return { projectsSlot: null, continueTabs: [], onActivateTab: vi.fn(), hasLiveDocument: false,
@@ -28,7 +29,10 @@ beforeEach(() => {
   useEditorStore.setState({ hubOpen: true, document: null });
   useAgentWorkspaceStore.setState({ open: false, surface: 'legacy', liveRunGuard: false, projectScopeId: null, hubAskProjectId: null, editorAskBeforeHub: null });
 });
-afterEach(cleanup);
+afterEach(() => {
+  act(() => publishGroupEngineBoard(null));
+  cleanup();
+});
 
 describe('Project Hub Ask entry', () => {
   it('opens Ask with no photo without creating, picking or submitting anything', () => {
@@ -64,6 +68,22 @@ describe('Project Hub Ask entry', () => {
     expect(useEditorStore.getState()).toMatchObject({ hubOpen: false, document: photo });
     expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', hubAskProjectId: null, projectScopeId: null });
     expect(askTriageProjectForDocument(photo.id)).toBeNull();
+  });
+
+  it('shows a live Ask mark while a group run is sending and reopens the run over the Hub without leaving Start', () => {
+    const seatStates: boolean[] = [];
+    function SeatProbe() {
+      seatStates.push(useAskSeatForSendingRun());
+      return null;
+    }
+    act(() => publishGroupEngineBoard({ projectId: 'p1', jobId: 'job-1', phase: 'first-sending', count: 4, sent: 1, cameBack: 0 }));
+    render(<TooltipProvider><SeatProbe /><ProjectHub {...props()} /></TooltipProvider>);
+    const entry = screen.getByRole('button', { name: ASK_ENTRY_COPY.open });
+    expect(entry.querySelector('[data-ask-mark-working="true"]')).not.toBeNull();
+
+    fireEvent.click(entry);
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+    expect(seatStates.at(-1)).toBe(true);
   });
 });
 

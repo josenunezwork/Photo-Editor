@@ -46,6 +46,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogIconTile, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
+import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 
 import { AUTOMATION_JOB_SERIES_COPY } from './automationJobSeriesCopy';
 import {
@@ -199,7 +200,8 @@ export interface AutomationJobsDialogProps {
   runner?: AutomationJobRunnerState;
   onOpenProject?: (projectId: string, reviewJobId?: string) => void;
   onOpenProjects?: () => void;
-  onReturnFromTargetResults?: (jobId: string) => void;
+  onClearProjectScope?: () => void;
+  onReturnFromTargetResults?: (jobId: string, ordinals?: readonly number[]) => void;
 }
 
 export interface AutomationJobsExactTarget {
@@ -1656,8 +1658,9 @@ export function activityJobsForProject(
   recipeHistoryProjectId: string | null,
 ): readonly AutomationJobRecord[] {
   if (recipeHistoryProjectId === null) return jobs;
-  return jobs.filter(job => job.plan.kind === 'project-batch-v1' && job.plan.target.kind === 'project'
-    && job.plan.target.projectId === recipeHistoryProjectId);
+  return jobs.filter(
+    (job) => job.plan.target.kind === 'project' && job.plan.target.projectId === recipeHistoryProjectId,
+  );
 }
 
 export function AutomationJobsDialog({
@@ -1671,13 +1674,27 @@ export function AutomationJobsDialog({
   runner,
   onOpenProject,
   onOpenProjects,
+  onClearProjectScope,
   onReturnFromTargetResults,
 }: AutomationJobsDialogProps) {
+  const [clearedProjectScope, setClearedProjectScope] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    setClearedProjectScope(null);
+  }, [open, recipeHistoryProjectId]);
+  const activeProjectId =
+    recipeHistoryProjectId !== null && clearedProjectScope !== recipeHistoryProjectId
+      ? recipeHistoryProjectId
+      : null;
+  const clearProjectScope = useCallback(() => {
+    if (recipeHistoryProjectId === null) return;
+    setClearedProjectScope(recipeHistoryProjectId);
+    onClearProjectScope?.();
+  }, [onClearProjectScope, recipeHistoryProjectId]);
   const hydrationState = useAutomationJobsStore(
     (state) => state.hydrationState,
   );
   const allJobs = useAutomationJobsStore((state) => state.jobs);
-  const jobs = useMemo(() => activityJobsForProject(allJobs, recipeHistoryProjectId), [allJobs, recipeHistoryProjectId]);
+  const jobs = useMemo(() => activityJobsForProject(allJobs, activeProjectId), [allJobs, activeProjectId]);
   const corruptCount = useAutomationJobsStore((state) => state.corruptCount);
   const error = useAutomationJobsStore((state) => state.error);
   const refreshError = useAutomationJobsStore((state) => state.refreshError);
@@ -1694,10 +1711,10 @@ export function AutomationJobsDialog({
     exactTargetRequestToken === null ? historyQuery : '',
     projects,
   );
-  const emptyPresentation = recipeHistoryProjectId && corruptCount === 0 && refreshError === null
+  const emptyPresentation = activeProjectId && corruptCount === 0 && refreshError === null
     ? { heading: ACTIVITY_COPY.emptyRecipeHistory, body: ACTIVITY_COPY.emptyRecipeHistoryHint }
     : automationJobsEmptyPresentation(corruptCount, refreshError !== null);
-  const historyProject = projects.find(project => project.id === recipeHistoryProjectId);
+  const historyProject = projects.find(project => project.id === activeProjectId);
   useEffect(() => {
     if (exactTargetRequestToken !== null) setHistoryQuery('');
   }, [exactTargetRequestToken]);
@@ -1756,6 +1773,14 @@ export function AutomationJobsDialog({
   const getTargetResultsVisit = useCallback(() => recoveryOpenVisitRef.current, []);
   const targetResults = useAutomationJobTargetResults(open, jobs, getTargetResultsVisit);
   const targetResultsReview = open ? targetResults.review : null;
+  const targetResultsJob = targetResultsReview
+    ? jobs.find((job) => job.id === targetResultsReview.jobId) ?? null
+    : null;
+  const targetResultsReturnJobIdRef = useRef<string | null>(null);
+  useDialogFocusRestore(
+    open && targetResultsReview === null,
+    () => globalThis.document.getElementById('project-hub'),
+  );
   // The loaded review stays mounted until Jobs closes, including its lazy-load failure path.
   const [targetResultsLoaded, setTargetResultsLoaded] = useState(false);
   if (targetResultsReview && !targetResultsLoaded) setTargetResultsLoaded(true);
@@ -1785,6 +1810,7 @@ export function AutomationJobsDialog({
   const handleJobsOpenChange = useCallback((nextOpen: boolean) => {
     if (!nextOpen) {
       recoveryOpenVisitRef.current = null;
+      targetResultsReturnJobIdRef.current = null;
       retireTargetResults();
       retireCheckpointReview();
       retireHistoryReview();
@@ -1808,6 +1834,7 @@ export function AutomationJobsDialog({
     onOpenProjects?.();
   }, [onOpenProjects, retireCheckpointReview, retireHistoryReview, retireStartReview, retireTargetResults]);
   const openTargetResults = useCallback((jobId: string, trigger: HTMLElement) => {
+    targetResultsReturnJobIdRef.current = null;
     retireCheckpointReview();
     retireHistoryReview();
     retireStartReview();
@@ -2091,6 +2118,24 @@ export function AutomationJobsDialog({
     contentRef.current = node;
     setContentNode(node);
   }, [retirePresentation]);
+
+  const focusTargetResultsReturnRow = useCallback((consume: boolean) => {
+    const jobId = targetResultsReturnJobIdRef.current;
+    if (!jobId) return false;
+    const root = contentRef.current;
+    if (!root || !root.isConnected) return false;
+    const row = root.querySelector<HTMLElement>(`[data-automation-job="${CSS.escape(jobId)}"]`);
+    const destination = row ?? root;
+    if (row) row.scrollIntoView({ block: 'nearest' });
+    destination.focus({ preventScroll: true });
+    if (consume) targetResultsReturnJobIdRef.current = null;
+    return true;
+  }, []);
+
+  useEffect(() => {
+    if (!open || targetResultsReview !== null || !contentNode) return;
+    focusTargetResultsReturnRow(true);
+  }, [contentNode, focusTargetResultsReturnRow, open, targetResultsReview]);
 
   useLayoutEffect(() => {
     if (!open || !contentNode) return;
@@ -2796,6 +2841,9 @@ export function AutomationJobsDialog({
           data-automation-jobs-dialog="true"
           data-automation-workspace-host="true"
           onClickCapture={controlOutcomes.retirePresentation}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+          }}
           onEscapeKeyDown={(event) => {
             if (event.isComposing || event.keyCode === 229) { event.preventDefault(); return; }
             startReview.closeOnEscape(event);
@@ -2809,7 +2857,9 @@ export function AutomationJobsDialog({
             // The destination is chosen after local jobs finish hydrating, so
             // Radix's immediate default focus must not overwrite that handoff.
             event.preventDefault();
-            contentRef.current?.focus({ preventScroll: true });
+            if (!focusTargetResultsReturnRow(false)) {
+              contentRef.current?.focus({ preventScroll: true });
+            }
           }}
           ref={setContent}
           // The surface sizes to its content and grows downward from where
@@ -2837,30 +2887,41 @@ export function AutomationJobsDialog({
               </Dialog.Description>
               </div>
             </div>
-            <Dialog.Close asChild>
-              <button
-                aria-label={ACTIVITY_COPY.close}
-                className="focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
-                type="button"
-              >
-                {/*
-                  R74 — the icon must not be the hit target. While the batch
-                  runner is opening or closing its disposable document tabs,
-                  `CanvasView` blocks `pointerdown`/`click` globally and exempts
-                  only automation-workspace targets, and that exemption
-                  (`isAutomationWorkspaceTarget`) required an `HTMLElement` until
-                  it was widened to any `Element` inside the boundary. An
-                  `<svg>`/`<path>` is an `SVGElement`, so a click landing on the
-                  icon was refused the exemption, cancelled at `pointerdown`, and
-                  never became a `click` at all — the dialog stayed open with no
-                  actionability error to show for it. Keeping the icon out of
-                  hit testing stays right on its own merits: the button is the
-                  control, so the button is the target. `AutomationJobsDialog.test.ts`
-                  pins both the icon rule and the widened exemption.
-                */}
-                <X aria-hidden="true" className="pointer-events-none h-4 w-4" />
-              </button>
-            </Dialog.Close>
+            <div className="flex shrink-0 items-center gap-2">
+              {activeProjectId !== null ? (
+                <button
+                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                  onClick={clearProjectScope}
+                  type="button"
+                >
+                  {ACTIVITY_COPY.showAllProjects}
+                </button>
+              ) : null}
+              <Dialog.Close asChild>
+                <button
+                  aria-label={ACTIVITY_COPY.close}
+                  className="focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+                  type="button"
+                >
+                  {/*
+                    R74 — the icon must not be the hit target. While the batch
+                    runner is opening or closing its disposable document tabs,
+                    `CanvasView` blocks `pointerdown`/`click` globally and exempts
+                    only automation-workspace targets, and that exemption
+                    (`isAutomationWorkspaceTarget`) required an `HTMLElement` until
+                    it was widened to any `Element` inside the boundary. An
+                    `<svg>`/`<path>` is an `SVGElement`, so a click landing on the
+                    icon was refused the exemption, cancelled at `pointerdown`, and
+                    never became a `click` at all — the dialog stayed open with no
+                    actionability error to show for it. Keeping the icon out of
+                    hit testing stays right on its own merits: the button is the
+                    control, so the button is the target. `AutomationJobsDialog.test.ts`
+                    pins both the icon rule and the widened exemption.
+                  */}
+                  <X aria-hidden="true" className="pointer-events-none h-4 w-4" />
+                </button>
+              </Dialog.Close>
+            </div>
           </header>
 
           <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
@@ -2973,7 +3034,7 @@ export function AutomationJobsDialog({
                 <p className="mt-1 max-w-sm text-[12px] leading-5 text-secondary">
                   {emptyPresentation.body}
                 </p>
-                {recipeHistoryProjectId === null ? (
+                {activeProjectId === null ? (
                   <button
                     className="btn btn-quiet focus-ring mo-press mt-4 inline-flex min-h-11 items-center rounded px-4 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                     onClick={handleOpenProjects}
@@ -3251,16 +3312,26 @@ export function AutomationJobsDialog({
         stale={targetResults.stale}
         feedback={targetResults.reviewFeedback}
         onClose={() => {
-          const jobId = targetResultsReview?.jobId;
-          if (jobId && onReturnFromTargetResults) {
-            retireTargetResults();
-            onReturnFromTargetResults(jobId);
-          } else handleJobsOpenChange(false);
+          targetResultsReturnJobIdRef.current = targetResultsReview?.jobId ?? null;
+          retireTargetResults();
         }}
         onRefresh={targetResults.refreshReview}
         onDownload={targetResults.downloadCaptured}
         onDownloadMatching={targetResults.downloadMatching}
-        onRestoreFocus={() => undefined}
+        onSelectMatchingInProject={
+          onReturnFromTargetResults && targetResultsJob?.plan.target.kind === 'project'
+            ? (ordinals) => {
+                const jobId = targetResultsReview?.jobId;
+                if (!jobId) return;
+                targetResultsReturnJobIdRef.current = null;
+                retireTargetResults();
+                onReturnFromTargetResults(jobId, ordinals);
+              }
+            : undefined
+        }
+        onRestoreFocus={() => {
+          focusTargetResultsReturnRow(false);
+        }}
       />
     </Suspense> : null}
     </>

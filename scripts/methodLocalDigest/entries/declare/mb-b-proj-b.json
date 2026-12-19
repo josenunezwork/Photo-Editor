@@ -1,0 +1,10 @@
+{
+  "lane": "mb-b-proj-b",
+  "files": [
+    "src/lib/automation/project/jobs/projectMethodExecutor.ts",
+    "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts",
+    "src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Performance-only batching and caching with identical outputs and holds: projectMethodExecutor reuses a fresh run submission's targetWitness.originalByteDigest when !hadPriorAttempt and file:${lastModified}:${size} matches (byte-identical photoSetDigest); projectMethodKeep.worker caches the initial committed CAS key set per worker lifetime (cleared on error/context loss, fail-closed via saveCasDocument); projectMethodKeepHost chunks priorThumbnails prefetch in slices of 256 for >256 photos."
+}

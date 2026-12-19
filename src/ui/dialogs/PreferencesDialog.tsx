@@ -5,8 +5,11 @@ import { clsx } from 'clsx';
 
 import {
   ACCENT_PRESETS,
+  APPEARANCE_RESOLVED_EVENT,
   accentVarsFor,
+  resolveThemeMode,
   type AppearanceState,
+  type ResolvedThemeMode,
   type ThemeMode,
 } from '@/lib/platform/appearance';
 import {
@@ -64,6 +67,21 @@ export function PreferencesDialog({
   const showAskOnPhotoOpen = useAgentWorkspaceStore(state => state.showAskOnPhotoOpen);
   const setShowAskOnPhotoOpen = useAgentWorkspaceStore(state => state.setShowAskOnPhotoOpen);
   const paidImageGeneration = usePaidImageGenerationPreference(state => state.choice ?? true);
+  const [resolvedSystemTheme, setResolvedSystemTheme] = useState<ResolvedThemeMode>(() => resolveThemeMode('system'));
+  useEffect(() => {
+    if (!open || appearance.theme !== 'system') return;
+    setResolvedSystemTheme(resolveThemeMode('system'));
+    const handleResolved = (event: Event) => {
+      const detail = (event as CustomEvent<{ theme?: unknown }>).detail;
+      if (detail?.theme === 'dark' || detail?.theme === 'light') {
+        setResolvedSystemTheme(detail.theme);
+      } else {
+        setResolvedSystemTheme(resolveThemeMode('system'));
+      }
+    };
+    window.addEventListener(APPEARANCE_RESOLVED_EVENT, handleResolved);
+    return () => window.removeEventListener(APPEARANCE_RESOLVED_EVENT, handleResolved);
+  }, [open, appearance.theme]);
   const experienceSectionRef = useRef<HTMLElement>(null);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const host = getPlatformHost();
@@ -181,9 +199,9 @@ export function PreferencesDialog({
         </section>
         <section aria-labelledby="preferences-appearance-heading" className="space-y-2.5">
           <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-appearance-heading">{COPY.appearanceHeading}</div>
-          <div className="grid grid-cols-[60px_1fr] items-center gap-3 text-[12px] text-secondary">
-            <span id="preferences-theme-label">{COPY.theme}</span>
-            <div>
+          <div className="grid grid-cols-[60px_1fr] items-start gap-3 text-[12px] text-secondary">
+            <span className="pt-1.5" id="preferences-theme-label">{COPY.theme}</span>
+            <div className="space-y-1">
               <ToggleGroup
                 coarse="floor"
                 items={(['dark', 'light', 'system'] as const).map((mode) => ({
@@ -196,6 +214,9 @@ export function PreferencesDialog({
                 }}
                 value={appearance.theme}
               />
+              {appearance.theme === 'system' ? (
+                <p className="text-[11px] leading-4 text-muted">{COPY.themeFollowing(resolvedSystemTheme)}</p>
+              ) : null}
             </div>
           </div>
           <div className="grid grid-cols-[60px_1fr] items-start gap-3 text-[12px] text-secondary">
@@ -244,7 +265,12 @@ export function PreferencesDialog({
               label={COPY.pixelGrid}
               onChange={onTogglePixelGrid}
             />
-            <PreferenceCheck checked={showAskOnPhotoOpen} label={ASK_PHOTO_OPEN_COPY.preference} onChange={() => setShowAskOnPhotoOpen(!showAskOnPhotoOpen)} />
+            <PreferenceCheck
+              checked={showAskOnPhotoOpen}
+              description={ASK_PHOTO_OPEN_COPY.description}
+              label={ASK_PHOTO_OPEN_COPY.preference}
+              onChange={() => setShowAskOnPhotoOpen(!showAskOnPhotoOpen)}
+            />
             {__AGENTIC_PROVIDERS__ ? <PreferenceCheck
               checked={paidImageGeneration}
               description={PAID_IMAGE_GENERATION_PREFERENCE_COPY.description}

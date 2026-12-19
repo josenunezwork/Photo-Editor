@@ -12,7 +12,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
-import { useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
+import { dismissAskSeatForSendingRun, hasLiveGroupEngineRun, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { CreativePartnerWorkspaceHost } from '@/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost';
 import { renderStrict } from './renderStrict';
 
@@ -53,11 +53,23 @@ function AskSeat({ shellSeat }: { readonly shellSeat: boolean }) {
   const retained = useAgentWorkspaceStore(state => state.retained);
   const hubAskProjectId = useAgentWorkspaceStore(state => state.hubAskProjectId);
   const hubOpen = useEditorStore(state => state.hubOpen);
-  const hubShowsIt = useLibraryStore(state => state.hubSection === 'projects' && state.hubProjectId !== null && state.hubProjectId === hubAskProjectId);
+  const hubProjectMatches = useLibraryStore(state => state.hubSection === 'projects' && state.hubProjectId !== null && state.hubProjectId === hubAskProjectId);
+  const hubShowsIt = open && hubProjectMatches;
   const seatForSendingRun = useAskSeatForSendingRun();
-  const seated = !shellSeat || !hubOpen || hubShowsIt || seatForSendingRun;
-  return open || retained
-    ? <div className={seated ? 'contents' : 'hidden'}><CreativePartnerWorkspaceHost active={open} presentation="column" /></div>
+  const seated = !shellSeat || (!hubOpen ? open : hubShowsIt || seatForSendingRun);
+  const closeAsk = () => {
+    const state = useAgentWorkspaceStore.getState();
+    if (state.hubAskProjectId !== null) {
+      dismissAskSeatForSendingRun();
+      state.retireHubProjectAsk();
+    } else if (useEditorStore.getState().hubOpen && hasLiveGroupEngineRun()) {
+      dismissAskSeatForSendingRun();
+    } else {
+      state.closeWorkspace();
+    }
+  };
+  return open || retained || seatForSendingRun
+    ? <div className={seated ? 'contents' : 'hidden'}><CreativePartnerWorkspaceHost active={open || seatForSendingRun} onClose={closeAsk} presentation="column" /></div>
     : null;
 }
 
@@ -82,6 +94,13 @@ export const askApp = {
   showStart() {
     act(() => {
       useLibraryStore.getState().setHubSection('start');
+      useEditorStore.getState().setHubOpen(true);
+    });
+  },
+  /** The hub opens on Recents. */
+  showRecents() {
+    act(() => {
+      useLibraryStore.getState().setHubSection('recents');
       useEditorStore.getState().setHubOpen(true);
     });
   },

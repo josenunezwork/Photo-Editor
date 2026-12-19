@@ -20,9 +20,10 @@ export const ACTIVITY_COPY = {
   privacy: 'Activity stores recipe settings, progress, and report and export details on this device. Original and exported photo files and provider credentials stay outside this history. Keep secrets out of recipe names, notes, and variables.',
   pauseLook: 'Pause After This Photo',
   pausingLook: 'Pausing After This Photo…',
-  recipeHistory: (projectName: string) => `Recipe history for “${projectName}”`,
-  emptyRecipeHistory: 'No Recipe History Yet',
-  emptyRecipeHistoryHint: 'Recipes you apply in this project will appear here.',
+  recipeHistory: (projectName: string) => `Activity for “${projectName}”`,
+  emptyRecipeHistory: 'No activity yet for this project',
+  emptyRecipeHistoryHint: 'Looks and recipes you run in this project will appear here.',
+  showAllProjects: 'Show All Projects',
   progress: (status: AutomationJobRecord['status'], lookName: string | null,
     counts?: Pick<NonNullable<AutomationJobRecord['batchSummary']>, 'completed' | 'total'>) => {
     // Status and counts lead so a long Look name can only truncate itself.

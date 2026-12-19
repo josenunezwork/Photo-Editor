@@ -40,7 +40,7 @@ export type CataloguePrimary =
    * Stops the live Look run from the band, which is the whole running screen: the photos change on the grid under it.
    * `view` is the run's waiting item, for a page that has no stop wired yet.
    */
-  | { readonly kind: 'stop'; readonly label: string; readonly disabled: boolean; readonly jobId: string; readonly view: ProjectWaiting }
+  | { readonly kind: 'stop'; readonly label: string; readonly disabled: boolean; readonly pausing?: boolean; readonly jobId: string; readonly view: ProjectWaiting }
   /**
    * `settling`: the Keep has ended and the line waits for its sources (`useKeepSettle`). Stop is held then, but the band
    * refuses it with `aria-disabled` instead of native `disabled`, so the focus a keyboard Keep left on the seat stays
@@ -131,7 +131,7 @@ export interface CatalogueStageInputs {
    * are being measured at full size: how many have passed so far. While it is below `ready` the band counts both and
    * Keep takes only the measured ones.
    */
-  readonly run?: { readonly ready: number; readonly held: number; readonly stopping: boolean; readonly done?: number; readonly total?: number;
+  readonly run?: { readonly ready: number; readonly held: number; readonly stopping: boolean; readonly pausing?: boolean; readonly done?: number; readonly total?: number;
     readonly measured?: number;
     /** How many Keep may take after the keep-join filter; caps the Keep count. */
     readonly keepable?: number;
@@ -223,10 +223,10 @@ function deliveryNote(delivery: CatalogueStageInputs['delivery']): string | unde
 export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   const { photoCount, importing, importResult, exportRun, waiting, secondaryWaiting, cullWaiting, withLook, delivery, leftAlone = 0 } = inputs;
   const details: CatalogueDetail[] = [];
-  // Results waiting on the grid: Review is no longer the band's destination, so it is offered from Details.
-  if (waiting?.destination.kind === 'review' && waiting.destination.section === 'ready') details.push('full-review');
   // A live run's tally, tab advice and finish notice sit behind Details; the band itself is the running screen.
   if (waiting?.destination.kind === 'review' && waiting.destination.section === 'progress') details.push('run');
+  // Full Review stays reachable from Details for every review stage (ready, checks, stopped, live run).
+  if (waiting?.destination.kind === 'review') details.push('full-review');
   if (waiting && secondaryWaiting) details.push('secondary-waiting');
   // An import's plain receipt ("6 photos added…") is news until a look has run; after that it is a leftover beside
   // Full Review. One with something to look at, or an import still landing (its Stop lives here), always stays.
@@ -270,11 +270,19 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       // The grid under the band is the run: the band counts, splits ready from need-you, and stops it.
       const split = runSplit(waiting, inputs);
       const stopping = inputs.run?.stopping === true;
+      const pausing = inputs.run?.pausing === true;
       const counted = split.total > 0;
-      const stop: CataloguePrimary = { kind: 'stop', label: COPY.stopRun, disabled: stopping, jobId: destination.jobId, view: waiting };
+      const stop: CataloguePrimary = {
+        kind: 'stop',
+        label: COPY.stopRun,
+        disabled: stopping,
+        ...(pausing ? { pausing: true as const } : {}),
+        jobId: destination.jobId,
+        view: waiting,
+      };
       // A clean export that finished meanwhile is the news until it is dismissed; the run follows as the second line.
       const stage = exportRun && !exportRun.problem ? result('running', exportRun.label || COPY.exportFinished, 'active', stop, waiting.label)
-        : result('running', stopping ? COPY.stoppingRun : counted ? COPY.runCount(split.done, split.total) : waiting.label, 'active', stop,
+        : result('running', stopping ? COPY.stoppingRun : pausing ? COPY.pausingRun : counted ? COPY.runCount(split.done, split.total) : waiting.label, 'active', stop,
           counted ? COPY.runSplit(split.ready, split.held) : undefined);
       return { ...stage, work: { progress: waiting.progress ?? null }, split };
     }
@@ -394,6 +402,14 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
  */
 export function catalogueBandShown(stage: CatalogueStage): boolean {
   return stage.headline.length > 0 || Boolean(stage.secondary) || stage.secondaryChecks !== undefined;
+}
+
+/**
+ * True when a clean import confirmation would not be reachable in the band (either because the band is unmounted
+ * while the Look proposal is showing, or because a Look has already run and the band omits plain import receipts).
+ */
+export function catalogueStageHidesCleanImport(stage: CatalogueStage): boolean {
+  return !catalogueBandShown(stage) || !stage.details.includes('import');
 }
 
 /** The band's action is an export: the header's own Export Photos… would be a second way in. */

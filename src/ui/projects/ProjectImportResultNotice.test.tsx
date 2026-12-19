@@ -198,3 +198,23 @@ it('auto-dismisses clean zero-issue notices when navigating to another project w
   });
   expect(latestWorkflow.reports.map(entry => entry.projectId)).toEqual(['mailbox']);
 });
+
+it('treats an import result with higher-resolution upgrade matches as needing attention (!isCleanImportResult)', () => {
+  const clean = makeResult({
+    kind: 'returned',
+    summary: { added: 3, total: 3, stopped: false, skipped: [] },
+    sources: [],
+    scanLimitReached: false,
+  });
+  const withUpgrade: ProjectImportResult = {
+    ...clean,
+    upgrade: {
+      phase: 'available',
+      pairs: [],
+      noticeText: 'Replace 1 matching photo with a higher-resolution copy?',
+      actionLabel: 'Replace 1 Matching Photo',
+    },
+  };
+  expect(importResultHasDiagnostics(withUpgrade)).toBe(false);
+  expect(isCleanImportResult(withUpgrade)).toBe(false);
+});

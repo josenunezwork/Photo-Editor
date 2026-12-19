@@ -40,6 +40,7 @@ export function ProjectMethodSampleInspector({ title, candidate, onClose, return
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70" />
       <Dialog.Content aria-describedby="method-sample-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-panel bg-panel text-primary shadow-2xl"
+        data-gimpshop-focus-layer="true"
         data-project-method-sample-inspector="true"
         ref={content}
         // Start on the photo, not on Back: focus on Back would open its tooltip, and Escape would close that first.

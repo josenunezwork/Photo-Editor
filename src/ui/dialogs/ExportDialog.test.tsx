@@ -87,9 +87,11 @@ import { EXPORT_COMPLETION_COPY, exportCompletedFileLine } from './exportComplet
 import { EXPORT_MORE_OPTIONS_LABEL } from './exportMoreOptions';
 import type { ExportSubmission } from './exportWorkspaceModel';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
+import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { createBlankDocument } from '@/model/Document';
 import { createFullSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { EXPORT_DEEP_COLOR_TOOLTIP } from './exportDeepColorCopy';
 import {
   EXPORT_PREVIEW_LOADING_LABEL,
@@ -2809,5 +2811,73 @@ describe('Export Image real-app findings (2026-12-13)', () => {
     expect(screen.queryByText(EXPORT_WIDTH_SET_COPY.candidates)).toBeNull();
     expect(screen.queryByRole('button', { name: EXPORT_WIDTH_SET_COPY.replace })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: EXPORT_WIDTH_SET_COPY.return }));
+  });
+
+  it('shows the complete storage-full message without clipping and offers Open Projects when export throws StorageFullError', async () => {
+    const user = userEvent.setup({ delay: null });
+    const onOpenChange = vi.fn();
+    const storageError = new StorageFullError(STORAGE_FULL_OPERATION.exportFile, 24 * 1024 * 1024);
+    const onSubmit = vi.fn(async () => {
+      throw storageError;
+    });
+    const prevHubOpen = useEditorStore.getState().hubOpen;
+    const prevHubSection = useLibraryStore.getState().hubSection;
+    const prevHubProjectId = useLibraryStore.getState().hubProjectId;
+    useEditorStore.setState({ hubOpen: false });
+    useLibraryStore.setState({ hubSection: 'recents', hubProjectId: 'p1' });
+    try {
+      renderExportDialog({ onOpenChange, onSubmit });
+      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+
+      const alert = await screen.findByRole('alert');
+      expect(alert.className).not.toContain('line-clamp-');
+      expect(alert.textContent).toContain(storageError.message);
+      const openProjects = within(alert).getByRole('button', { name: OPEN_PROJECTS_FOR_STORAGE });
+      await user.click(openProjects);
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(useEditorStore.getState().hubOpen).toBe(true);
+      expect(useLibraryStore.getState().hubSection).toBe('projects');
+      expect(useLibraryStore.getState().hubProjectId).toBeNull();
+    } finally {
+      useEditorStore.setState({ hubOpen: prevHubOpen });
+      useLibraryStore.setState({ hubSection: prevHubSection, hubProjectId: prevHubProjectId });
+    }
+  });
+
+  it('surfaces the storage-full explanation and Open Projects when delivery records storageFull', async () => {
+    const user = userEvent.setup({ delay: null });
+    const onOpenChange = vi.fn();
+    const storageError = new StorageFullError(STORAGE_FULL_OPERATION.exportFile, 18 * 1024 * 1024);
+    const onSubmit = vi.fn(async ({ targets }: ExportSubmission, controls: ExportBatchControls) => {
+      controls.onProgress(0, targets.length, 0);
+      controls.onDelivery(0, {
+        status: 'not-requested',
+        fileName: targets[0]!.fileName,
+        reason: storageError.message,
+        storageFull: true,
+      });
+    });
+    const prevHubOpen = useEditorStore.getState().hubOpen;
+    const prevHubSection = useLibraryStore.getState().hubSection;
+    const prevHubProjectId = useLibraryStore.getState().hubProjectId;
+    useEditorStore.setState({ hubOpen: false });
+    useLibraryStore.setState({ hubSection: 'recents', hubProjectId: 'p1' });
+    try {
+      renderExportDialog({ onOpenChange, onSubmit });
+      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+
+      const alert = await screen.findByRole('alert');
+      expect(alert.className).not.toContain('line-clamp-');
+      expect(alert.textContent).toContain(storageError.message);
+      const openProjects = within(alert).getByRole('button', { name: OPEN_PROJECTS_FOR_STORAGE });
+      await user.click(openProjects);
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(useEditorStore.getState().hubOpen).toBe(true);
+      expect(useLibraryStore.getState().hubSection).toBe('projects');
+      expect(useLibraryStore.getState().hubProjectId).toBeNull();
+    } finally {
+      useEditorStore.setState({ hubOpen: prevHubOpen });
+      useLibraryStore.setState({ hubSection: prevHubSection, hubProjectId: prevHubProjectId });
+    }
   });
 });

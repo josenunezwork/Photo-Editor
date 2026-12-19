@@ -58,6 +58,7 @@ import {
   projectPageContinueTabs,
 } from './hubModel';
 import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { hasLiveGroupEngineRun, reopenAskForHubGroupRun, useGroupEngineSending } from '@/ui/projects/group-engine/groupEngineBoard';
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
 const sectionIcons: readonly (typeof FolderKanban)[] = [
@@ -774,6 +775,7 @@ export function ProjectHub(props: ProjectHubProps) {
     HUB_SECTION_METAS.find((meta) => meta.section === hubSection) ??
     HUB_SECTION_METAS[0];
   const askEntryClass = clsx('btn btn-quiet focus-ring mo-press inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
+  const groupEngineSending = useGroupEngineSending();
   const askProjectId = hubSection === 'projects' ? hubProjectId : null;
   const askDestination = askProjectId !== null
     ? ASK_ENTRY_COPY.hubProjectDestination
@@ -787,6 +789,7 @@ export function ProjectHub(props: ProjectHubProps) {
       openHubProjectAskEntry(__AGENT_RUNS__, askProjectId);
       return;
     }
+    if (hasLiveGroupEngineRun() && reopenAskForHubGroupRun()) return;
     if (openAskEntry(__AGENT_RUNS__)) {
       rememberAskTriageProject(null, useEditorStore.getState().document?.id ?? null);
       useEditorStore.getState().leaveHubForAsk();
@@ -841,7 +844,7 @@ export function ProjectHub(props: ProjectHubProps) {
               onFocus={warmEditorEntry}
               onPointerDown={warmEditorEntry}
               onPointerEnter={warmEditorEntry}
-              onClick={openHubAsk}><AskMark size={14} />{ASK_ENTRY_COPY.label}</button>
+              onClick={openHubAsk}><AskMark size={14} live={groupEngineSending ? { working: true } : undefined} />{ASK_ENTRY_COPY.label}</button>
           </Tooltip>
         )) : null}
 

@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import type { BlendIf } from '@/model/Layer';
 import type { BlendIfReviewOwner } from '@/ui/panels/properties/blendIfReviewOwner';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { BlendIfReview } from './BlendIfReview';
 import { BLEND_IF_EDITOR_COPY as COPY } from './blendIfReviewCopy';
 
@@ -63,5 +65,30 @@ describe('Blend If ranges dialog', () => {
     for (const line of [COPY.stripHelp, COPY.orderHelp, COPY.defaultHelp]) expect(hidden).toContain(line);
     expect(screen.getByRole('dialog').getAttribute('aria-describedby')).toBeTruthy();
     expect(screen.getByText(COPY.description)).toBeTruthy();
+  });
+
+  it('keeps the close tooltip quiet on open so the first Escape closes the dialog', async () => {
+    const onClose = vi.fn();
+    const closeMeta = dialogCloseMeta(COPY.title);
+    render(
+      <TooltipProvider>
+        <BlendIfReview available={false} dispatch={vi.fn(() => 'applied' as const)} message="" onClose={onClose} onPresent={() => true}
+          opener={new WeakRef(document.body)} original={original} owner={owner} />
+      </TooltipProvider>,
+    );
+    const closeButton = screen.getByRole('button', { name: closeMeta.ariaLabel });
+    act(() => closeButton.focus());
+    await act(async () => {});
+
+    expect(screen.queryAllByText(closeMeta.tooltip)).toHaveLength(0);
+    fireEvent.keyDown(closeButton, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // After a user interaction inside the dialog, focusing the close button shows the tooltip again.
+    fireEvent.pointerMove(screen.getByRole('dialog'));
+    act(() => closeButton.blur());
+    act(() => closeButton.focus());
+    await act(async () => {});
+    expect(screen.queryAllByText(closeMeta.tooltip).length).toBeGreaterThan(0);
   });
 });

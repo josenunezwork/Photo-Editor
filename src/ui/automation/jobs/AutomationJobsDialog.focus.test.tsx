@@ -255,25 +255,122 @@ describe('mounted exact Jobs target recovery', () => {
   });
 });
 
-it('replaces Jobs with target review and returns directly to the project from one close', async () => {
+it('replaces Activity with target review and returns focus to the job row on close', async () => {
   const job = recoveredJob();
   const second = { ...job, id: 'second-job' };
   useAutomationJobsStore.setState({ jobs: [job, second], refresh: vi.fn(async () => true) });
   const read = vi.spyOn(automationJobsDatabase, 'readTargetResultsSnapshot').mockImplementation(async jobId => ({ status: 'available',
     snapshot: { jobId, updatedAt: job.updatedAt, rows: [] } }));
+  const onOpenChange = vi.fn();
   const onReturn = vi.fn();
-  const view = render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()}
+  const view = render(<AutomationJobsDialog open runnerConnected onOpenChange={onOpenChange}
     exactTarget={{ jobId: job.id, requestToken: 'results', source: 'job-results' }}
     onReturnFromTargetResults={onReturn} />);
   await screen.findByRole('dialog', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.title });
   expect(document.querySelector('[data-automation-jobs-dialog]')).toBeNull();
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
-  view.rerender(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()}
+  view.rerender(<AutomationJobsDialog open runnerConnected onOpenChange={onOpenChange}
     exactTarget={{ jobId: second.id, requestToken: 'second-results', source: 'job-results' }}
     onReturnFromTargetResults={onReturn} />);
   await waitFor(() => expect(read).toHaveBeenCalledWith(second.id, expect.any(AbortSignal)));
   await screen.findByRole('dialog', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.title });
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: /^Close$/u }));
-  expect(onReturn).toHaveBeenCalledWith(second.id);
+  expect(onReturn).not.toHaveBeenCalled();
+  expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  await waitFor(() => {
+    const dialog = document.querySelector('[data-automation-jobs-dialog]');
+    expect(dialog).not.toBeNull();
+    expect(document.activeElement).toBe(document.querySelector('[data-automation-job="second-job"]'));
+  });
+});
+
+it('selects only the matching project targets when requested from Target Results', async () => {
+  const batchJob: AutomationJobRecord = {
+    ...recoveredJob(),
+    id: 'batch-job',
+    plan: {
+      schemaVersion: 1,
+      kind: 'project-batch-v1',
+      recipeId: 'batch-recipe',
+      recipeVersion: '1',
+      recipeSnapshot: { id: 'batch-recipe', name: 'Batch Recipe', description: 'Batch', loop: 'product-cleanup', tags: [], steps: [] },
+      target: { kind: 'project', projectId: 'project-1', projectName: 'Catalogue' },
+      parameters: {},
+      attachments: [
+        { kind: 'project-document', id: 'att-0', name: 'Good photo', projectId: 'project-1', documentRefId: 'doc-0' },
+        { kind: 'project-document', id: 'att-1', name: 'Skipped photo', projectId: 'project-1', documentRefId: 'doc-1' },
+      ],
+      steps: [],
+    },
+    batchSummary: {
+      total: 2, completed: 2, processed: 1, skipped: 1, exported: 0,
+      nextOrdinal: 2, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe',
+    },
+  };
+  useAutomationJobsStore.setState({ jobs: [batchJob], refresh: vi.fn(async () => true) });
+  vi.spyOn(automationJobsDatabase, 'readTargetResultsSnapshot').mockResolvedValue({
+    status: 'available',
+    snapshot: {
+      jobId: batchJob.id,
+      updatedAt: batchJob.updatedAt,
+      rows: [
+        { ordinal: 0, name: 'Good photo', evidence: 'matched', status: 'succeeded', downloadRequestCount: 0, reason: null },
+        { ordinal: 1, name: 'Skipped photo', evidence: 'matched', status: 'skipped', downloadRequestCount: 0, reason: 'Needs a check' },
+      ],
+    },
+  });
+  const onReturn = vi.fn();
+  render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()}
+    exactTarget={{ jobId: batchJob.id, requestToken: 'batch-results', source: 'job-results' }}
+    onReturnFromTargetResults={onReturn} />);
+  await screen.findByRole('dialog', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.title });
+  fireEvent.click(await screen.findByRole('button', { name: 'Select Matching in Project' }));
+  expect(onReturn).toHaveBeenCalledExactlyOnceWith(batchJob.id, [1]);
+});
+
+describe('AutomationJobsDialog close focus restore', () => {
+  it('returns focus to the button that opened Jobs when the dialog closes', async () => {
+    const opener = document.createElement('button');
+    opener.type = 'button';
+    opener.textContent = 'Open Activity';
+    document.body.append(opener);
+    opener.focus();
+    expect(document.activeElement).toBe(opener);
+
+    const view = render(
+      <AutomationJobsDialog open onOpenChange={() => undefined} runnerConnected />,
+    );
+    await screen.findByRole('dialog');
+
+    view.rerender(
+      <AutomationJobsDialog open={false} onOpenChange={() => undefined} runnerConnected />,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    opener.remove();
+  });
+
+  it('falls back to #project-hub when the opener is no longer mounted', async () => {
+    const hub = document.createElement('section');
+    hub.id = 'project-hub';
+    hub.tabIndex = -1;
+    const opener = document.createElement('button');
+    opener.type = 'button';
+    opener.textContent = 'Transient Jobs trigger';
+    hub.append(opener);
+    document.body.append(hub);
+    opener.focus();
+
+    const view = render(
+      <AutomationJobsDialog open onOpenChange={() => undefined} runnerConnected />,
+    );
+    await screen.findByRole('dialog');
+
+    opener.remove();
+    view.rerender(
+      <AutomationJobsDialog open={false} onOpenChange={() => undefined} runnerConnected />,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(hub));
+    hub.remove();
+  });
 });

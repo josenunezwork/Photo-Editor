@@ -54,7 +54,7 @@ import {
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
-import { importResultHasDiagnostics, PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
+import { isCleanImportResult, PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { HubEmptyState, type HubEmptyAction } from './HubEmptyState';
 import { useProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
 import {
@@ -1471,7 +1471,7 @@ export function ProjectsSection() {
             focusAfterCreation={creationFocusProject.current === selectedProject.id}
             importNotice={importNotices}
             importStatus={shownImportResults.length > 0 || (landingInView && !landingWithReport) ? {
-              needsLook: shownImportResults.length > 0 && importResultHasDiagnostics(shownImportResults[shownImportResults.length - 1]!),
+              needsLook: shownImportResults.length > 0 && !isCleanImportResult(shownImportResults[shownImportResults.length - 1]!),
               landing: landingInView && !landingWithReport && landingInView.phase !== 'returned' && landingInView.phase !== 'landed'
                 ? dropLandingStatus(landingInView) : null,
             } : null}

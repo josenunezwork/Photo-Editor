@@ -147,7 +147,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             className="mt-2 text-[12px] leading-5 text-secondary"
             role="status"
           >
-            Loading the durable job record…
+            Loading the saved run record…
           </p>
         </section>
       </div>
@@ -172,8 +172,8 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             className="mt-2 text-[12px] leading-5 text-primary"
             role="status"
           >
-            This receipt’s durable job is not in the current Jobs list. Open
-            Jobs to refresh and review the saved record.
+            This run is not in the current Activity list. Open Activity to
+            refresh and check the saved record.
           </p>
         </section>
       </div>
@@ -198,9 +198,8 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             className="mt-2 text-[12px] leading-5 text-primary"
             role="status"
           >
-            Jobs could not load its durable local records. Open Jobs and retry
-            the local refresh; this receipt alone cannot establish the run
-            status.
+            Activity could not load its saved local records. Open Activity and
+            refresh to check the run status.
           </p>
         </section>
       </div>
@@ -320,7 +319,8 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
           </p>
         ) : null}
         <p className="mt-3 text-[11px] leading-4 text-secondary">
-          Pause, resume, cancel, recovery, and the final report remain in Jobs.
+          Pause, resume, cancel, recovery, and the final report remain in
+          Activity.
         </p>
       </section>
     </div>

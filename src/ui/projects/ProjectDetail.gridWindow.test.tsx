@@ -507,4 +507,32 @@ describe('project grid windowing with 2,000 photos', () => {
     expect(document.activeElement).toBe(target('ref-999'));
     expect(document.querySelector('[data-project-doc-title="ref-999"]')?.textContent).toBe('Product 999');
   });
+
+  it('shows an active filter count pill on the collapsed Filters button for non-title filters (including More Filters)', () => {
+    writeProjectGridView('catalogue', {
+      expanded: false,
+      query: {
+        title: 'Product',
+        flag: 'pick',
+        rating: 4,
+        camera: 'any',
+        capture: 'any',
+        size: 'any',
+        shape: 'any',
+        lookState: 'held',
+        from: '',
+        to: '',
+        fromInvalid: false,
+        toInvalid: false,
+        source: 'any',
+        structure: 'any',
+        versions: 'any',
+      },
+    });
+    renderLargeProject(photos(12));
+    const pill = document.querySelector('[data-project-photo-disclosure] [data-project-photo-filter-count]');
+    expect(pill?.textContent).toBe('3');
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-project-photo-disclosure]')!);
+    expect(document.querySelector('[data-project-photo-filter-count]')).toBeNull();
+  });
 });

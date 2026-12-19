@@ -5,6 +5,7 @@ import { ArrowRight, Palette, X } from 'lucide-react';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { storedEffectColor, type EffectColorApplyResult, type EffectColorReviewOwner, type EffectColorSource } from '@/ui/panels/properties/effectColorReviewOwner';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { IconButton } from '@/ui/primitives/IconButton';
@@ -40,6 +41,7 @@ export function EffectColorReview({ owner, original, sources, available, message
   const candidate = reviewedEffectColor(draft);
   const enabled = available && !interactionRef.current.finished;
   const closeMeta = dialogCloseMeta(COPY.title);
+  const closeTooltip = useQuietCloseTooltip(true);
   const canReplace = () => {
     if (!enabled || interactionRef.current.finished) return false;
     if (interactionRef.current.composing) { setFeedback(COPY.composing); return false; }
@@ -73,11 +75,12 @@ export function EffectColorReview({ owner, original, sources, available, message
             event.preventDefault(); event.stopPropagation();
           }
         }} onKeyDownCapture={(event) => {
+          closeTooltip.wake();
           if ((interactionRef.current.composing || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
             && event.target instanceof Element && event.target.closest('[data-effect-color-action]')) {
             event.preventDefault(); event.stopPropagation();
           }
-        }} onOpenAutoFocus={(event) => {
+        }} onPointerMove={closeTooltip.wake} onOpenAutoFocus={(event) => {
           event.preventDefault();
           if (!onPresent(owner)) return;
           interactionRef.current.presented = true;
@@ -103,7 +106,7 @@ export function EffectColorReview({ owner, original, sources, available, message
               <p className={DIALOG_SUBTITLE_CLASS}>{COPY.target(owner.effectLabel, owner.label)}</p>
             </div>
           </div>
-          <Tooltip content={closeMeta.tooltip} side="bottom"><DialogPrimitive.Close asChild>
+          <Tooltip content={closeMeta.tooltip} {...closeTooltip.tooltip} side="bottom"><DialogPrimitive.Close asChild>
             <IconButton label={closeMeta.ariaLabel} size="lg"><X aria-hidden="true" className="h-4 w-4" /></IconButton>
           </DialogPrimitive.Close></Tooltip>
         </div>

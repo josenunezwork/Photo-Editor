@@ -108,3 +108,36 @@ it('authors a Look without the dialog: samples, try, replace one, accept, save',
   expect(onLookSaved.mock.calls[0]![0]).toMatchObject({ version, proof, reproof: false });
   expect(result.current.message).toMatch(/saved/i);
 });
+
+it('passes useWorkers to learnProjectBrandMarks and unblocks brandMarksReady on onPreliminary without aborting the full pass', async () => {
+  let resolveFull!: (value: { templates: []; photos: number; distinctPhotos: number }) => void;
+  let capturedSignal: AbortSignal | undefined;
+  let capturedOptions: { useWorkers?: boolean; onPreliminary?: (markSet: { templates: []; photos: number; distinctPhotos: number }) => void } | undefined;
+  mocks.learnBrandMarks.mockImplementation((_proj, _read, signal, _digest, options) => {
+    capturedSignal = signal;
+    capturedOptions = options;
+    return new Promise(resolve => { resolveFull = resolve; });
+  });
+
+  const { result } = renderAuthoring();
+  await waitFor(() => expect(mocks.learnBrandMarks).toHaveBeenCalledTimes(1));
+  expect(capturedOptions?.useWorkers).toBe(true);
+  expect(typeof capturedOptions?.onPreliminary).toBe('function');
+  expect(result.current.brandMarksReady).toBe(false);
+  expect(result.current.brandMarksLearning).toBe(true);
+
+  act(() => {
+    capturedOptions?.onPreliminary?.({ templates: [], photos: 32, distinctPhotos: 32 });
+  });
+  expect(result.current.brandMarksReady).toBe(true);
+  expect(result.current.brandMarksLearning).toBe(true);
+  expect(capturedSignal?.aborted).toBe(false);
+  expect(mocks.learnBrandMarks).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    resolveFull({ templates: [], photos: 256, distinctPhotos: 256 });
+  });
+  await waitFor(() => expect(result.current.brandMarksLearning).toBe(false));
+  expect(result.current.brandMarksReady).toBe(true);
+  expect(mocks.learnBrandMarks).toHaveBeenCalledTimes(1);
+});

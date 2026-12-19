@@ -1970,3 +1970,81 @@ it('records failedCapability and appliedCapabilities in batch job receipts and s
     reasonText: 'Sheet of labels or repeated items.',
   });
 });
+
+it('reuses fresh targetWitness byte digest for handle files on first attempt (0 arrayBuffer reads) with identical photoSetDigest to resume', async () => {
+  const s = await methodJobTestSetup();
+  await s.database.requestControl('method-job', 'cancel', 'tab');
+  const { sha256Bytes } = await import('@/lib/automation/core/digest');
+  const payload = new TextEncoder().encode('handle-photo-bytes-01');
+  const expectedDigest = await sha256Bytes(payload);
+  const lastModified = 1_700_000_000_123;
+  let arrayBufferCalls = 0;
+  const makeTrackedHandle = (name: string) => ({
+    kind: 'file' as const,
+    name,
+    queryPermission: async () => 'granted' as const,
+    getFile: async () => {
+      const file = new File([payload], name, { lastModified });
+      const origArrayBuffer = file.arrayBuffer.bind(file);
+      file.arrayBuffer = async () => {
+        arrayBufferCalls++;
+        return origArrayBuffer();
+      };
+      return file;
+    },
+  } as unknown as FileSystemFileHandle);
+
+  const handleDocs = s.project.documents.map((doc, i) => ({
+    ...doc,
+    source: { kind: 'handle' as const, handle: makeTrackedHandle(`photo-${i}.jpg`) },
+  }));
+  const handleProject = { ...s.project, documents: handleDocs };
+  const scope = s.submission.plan.projectMethod!;
+  const targets = scope.targets.map((target, i) => {
+    const baseSource = projectMethodSource(target);
+    return {
+      documentRefId: handleDocs[i]!.id,
+      source: {
+        ...baseSource,
+        revision: `file:${lastModified}:${payload.byteLength}`,
+        originalByteDigest: expectedDigest,
+      },
+    };
+  });
+
+  const sub = await createProjectMethodSubmission({
+    id: 'handle-witness-reuse',
+    dedupeKey: 'handle-witness-reuse',
+    project: handleProject,
+    version: s.version,
+    proof: s.proof,
+    targets,
+  });
+  await s.database.submit(sub);
+
+  // Attempt 1 (fresh submission): reuses targetWitness without calling file.arrayBuffer().
+  const firstClaim = await s.database.claim('handle-witness-reuse', 'tab', 100_000);
+  if (firstClaim.status !== 'claimed') throw new Error('Expected first claim.');
+  let firstDigest = '';
+  await runProjectMethodJob(firstClaim.job, firstClaim.fence, s.database, {
+    readSource: s.publication.readSource,
+    learnBrandMarks: async (_p, _d, photoSetDigest) => {
+      firstDigest = photoSetDigest;
+      await s.database.requestControl('handle-witness-reuse', 'pause', 'tab');
+      return { templates: [], photos: handleDocs.length, distinctPhotos: handleDocs.length };
+    },
+  }, async () => handleProject, { assertActive() {} });
+  expect(arrayBufferCalls).toBe(0);
+
+  // Attempt 2 (resumed after pause): re-reads handle bytes and produces the exact same photoSetDigest.
+  await s.database.requestControl('handle-witness-reuse', 'resume', 'operator');
+  const secondClaim = await s.database.claim('handle-witness-reuse', 'tab-2', 100_000);
+  if (secondClaim.status !== 'claimed') throw new Error('Expected second claim.');
+  await runProjectMethodJob(secondClaim.job, secondClaim.fence, s.database, {
+    readSource: s.publication.readSource,
+    learnBrandMarks: async () => ({ templates: [], photos: handleDocs.length, distinctPhotos: handleDocs.length }),
+  }, async () => handleProject, { assertActive() {} });
+  expect(arrayBufferCalls).toBe(handleDocs.length);
+  const finishedJob = (await s.database.load('handle-witness-reuse')).job;
+  expect(finishedJob?.methodMarkLearning?.photoSetDigest).toBe(firstDigest);
+});

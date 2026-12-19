@@ -3,16 +3,23 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 import { clearProjectAskFixNote, projectAskFixHeadKey, rememberProjectAskFixNote } from '@/lib/library/projectAskFixNote';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
-import { canPointCutoutFix, needCheckDeliveryChoices, needCheckPlainBackground } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
+import { projectMethodResultRows, type ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
+import { canPointCutoutFix, groupNeedCheckRows, needCheckDeliveryChoices, needCheckPlainBackground } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { OriginalThumbnail } from '@/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups';
+import { ProjectMethodRunningDetails, runningHoldReasons, type ProjectMethodRunningReason } from '@/ui/projects/project-methods-lazy/ProjectMethodRunningView';
 import { holdFailureReason } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
+import { projectMethodReviewItemUnfinished } from '@/ui/projects/projectMethodReviewModel';
 import { normalizeHoldReason } from '@/lib/automation/project/context/contextTypes';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { SettleIn } from '@/ui/projects/SettleIn';
 import { RgbaView } from '@/ui/projects/project-methods-lazy/RgbaView';
 import { GHOST, ICON_GHOST, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
 import { AskMark } from '@/ui/primitives/AskMark';
+import { CATALOGUE_BAND_COPY } from './catalogueBandCopy';
 import { CATALOGUE_CHECK_KEYS, CATALOGUE_CHECK_SHIFT_KEYS, catalogueCheckKeyAction, type CatalogueCheckGroupAction, type CatalogueCheckKeyAction } from './catalogueCheckKeys';
 import { CATALOGUE_CHECK_STRIP_COPY as COPY, catalogueCheckAdvice } from './catalogueCheckStripCopy';
 import { useCatalogueCheckDraft } from './useCatalogueCheckDraft';
@@ -381,6 +388,15 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   );
 }
 
+/** Reason groups that have Review-only fixes (click-to-cutout, margin-text scan, free storage). */
+const FULL_REVIEW_NEED_YOU_REASONS: ReadonlySet<NeedYouReasonKind> = new Set([
+  'outline-uncertain',
+  'busy-background',
+  'no-product-found',
+  'margin-text',
+  'storage-full',
+]);
+
 export interface CatalogueNeedYouProps {
   readonly project: LibraryProject;
   /** The run whose results the grid shows (the newest Look run). */
@@ -392,6 +408,8 @@ export interface CatalogueNeedYouProps {
   readonly renderTile: (ref: LibraryDocumentRef) => ReactNode;
   /** Opens Ask on one photo; false when Ask could not open. Absent where this build has no Ask. */
   readonly onOpenInAsk?: (documentRefId: string) => boolean;
+  /** Opens Full Review focused on a specific held photo for reason groups with Review-only fixes. */
+  readonly onOpenFullReview?: (documentRefId: string, opener: HTMLButtonElement) => void;
   /** Ready results the person set aside, in run order. Any of them also in `held` is drawn on the set-aside line only. */
   readonly setAside?: readonly LibraryDocumentRef[];
   /** Puts set-aside results back among the ready ones. Absent: the set-aside line has no Put Back. */
@@ -427,7 +445,7 @@ export interface NeedYouSecondLineRow {
  * check, so it is taken out of the reasons and drawn on its own line; this component stores nothing about it.
  */
 export function CatalogueNeedYou({
-  project, jobId, held, runOrdinal, renderTile, onOpenInAsk, setAside, onPutBack, readyCount, renderThumb, renderGroupExtras,
+  project, jobId, held, runOrdinal, renderTile, onOpenInAsk, onOpenFullReview, setAside, onPutBack, readyCount, renderThumb, renderGroupExtras,
   onChoicesRecorded, secondLine,
 }: CatalogueNeedYouProps) {
   const queue = useCatalogueCheckQueue(project, jobId);
@@ -487,12 +505,17 @@ export function CatalogueNeedYou({
       ? <NeedYouChoices keepOwnSize={keepSize.length} smallerResult={smaller.length} busy={choosing} disabled={choosing !== null}
         onChoose={choice => { void choose(choice); }} />
       : null;
+    const firstPhoto = group.refs[0];
+    const fullReviewButton = onOpenFullReview && firstPhoto && FULL_REVIEW_NEED_YOU_REASONS.has(group.reason)
+      ? <button type="button" className={GHOST} data-need-you-full-review={group.reason} disabled={choosing !== null}
+        onClick={event => onOpenFullReview(firstPhoto.id, event.currentTarget)}>{CATALOGUE_BAND_COPY.openInFullReview}</button>
+      : null;
     const second = secondLine?.(group.reason, {
       photos: group.refs.length, applying: choosing !== null, holds: holdReason => resolveNeedYouReason(holdReason) === group.reason,
       again: outcome => decide(group.refs, outcome === 'original' ? 'original' : 'left-out'),
     }) ?? null;
-    if (!page && choices === null && second === null) return null;
-    return { actions: <>{choices}{page?.actions}</>, below: <>{second}{page?.below}</> };
+    if (!page && choices === null && fullReviewButton === null && second === null) return null;
+    return { actions: <>{choices}{fullReviewButton}{page?.actions}</>, below: <>{second}{page?.below}</> };
   };
   const undo = () => {
     if (!last?.length) return;
@@ -523,4 +546,48 @@ export function CatalogueNeedYou({
       {last?.length ? <button type="button" className={GHOST} data-catalogue-need-you-undo="true" onClick={undo}>{COPY.needYouUndo}</button> : null}
     </div> : null}
   </div>;
+}
+
+const isPreparedRow = ({ state }: ProjectMethodResultRow) => state === 'changed' || state === 'kept' || state === 'undone';
+
+/**
+ * Live-run details behind the band's Details popover: active photos being made, live hold reasons so far,
+ * browser-tab advice, and the finish-notification opt-in. Stays behind the lazy project-methods boundary.
+ */
+export function CatalogueRunningDetails({ project, jobId }: {
+  readonly project: LibraryProject;
+  readonly jobId: string;
+}) {
+  const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
+  const scope = job?.plan.projectMethod;
+  const versionJson = scope?.versionJson;
+  const lookDefinition = useMemo(() => {
+    if (!versionJson) return null;
+    try { return parseStoredGeneralImageMethodVersion(JSON.parse(versionJson))?.definition ?? null; } catch { return null; }
+  }, [versionJson]);
+  const [holdReasons, setHoldReasons] = useState<readonly ProjectMethodRunningReason[]>([]);
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const completed = job?.batchSummary?.completed ?? 0;
+  const updatedAt = job?.updatedAt ?? 0;
+  useEffect(() => {
+    if (!scope) { setHoldReasons([]); return; }
+    let active = true;
+    void projectMethodResultRows(automationJobsDatabase, jobId, {
+      finishedTargets: scope.targets, project: projectRef.current, projectCreatedAt: scope.projectCreatedAt,
+    }).then(rows => {
+      if (!active) return;
+      const checks = rows.filter(row => !isPreparedRow(row) && !row.staleLook && !projectMethodReviewItemUnfinished(row.state));
+      setHoldReasons(runningHoldReasons(groupNeedCheckRows(checks, { lookDefinition })));
+    }, () => {
+      if (active) setHoldReasons([]);
+    });
+    return () => { active = false; };
+  }, [completed, jobId, lookDefinition, scope, updatedAt]);
+  const byId = useMemo(() => new Map(project.documents.map(ref => [ref.id, ref])), [project.documents]);
+  const photoOf = useCallback((id: string) => {
+    const ref = byId.get(id);
+    return ref ? { title: ref.title, thumbnail: ref.thumbnail } : undefined;
+  }, [byId]);
+  return <ProjectMethodRunningDetails holdReasons={holdReasons} jobId={jobId} photoOf={photoOf} projectId={project.id} />;
 }

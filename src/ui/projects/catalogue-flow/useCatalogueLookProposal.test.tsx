@@ -287,3 +287,32 @@ describe('photos the person left alone', () => {
     expect(proposalRunIds(['a', 'b', 'c'], new Set(['b']))).toEqual(['a', 'c']);
   });
 });
+
+it('reports onTrying(true) during brand-mark learning and sample checks, then false once settled', async () => {
+  const onTrying = vi.fn();
+  authoring({ brandMarksReady: false, brandMarksLearning: true, allChosenChecked: false });
+  const { rerender } = renderHook(() => useCatalogueLookProposal({ project, onStarted: vi.fn(), onTrying }));
+  await waitFor(() => expect(onTrying).toHaveBeenLastCalledWith(true));
+
+  // Preliminary unblocks brandMarksReady while the full pass finishes and sample checks run.
+  authoring({ brandMarksReady: true, brandMarksLearning: true, allChosenChecked: false });
+  rerender();
+  expect(onTrying).toHaveBeenLastCalledWith(true);
+
+  // Sample checks complete, trial runs and finishes, full brand-mark pass finishes -> idle prep may resume.
+  authoring({ brandMarksReady: true, brandMarksLearning: false, allChosenChecked: true, trialProgress: 0 });
+  rerender();
+  authoring({ trialProgress: null, version, trials: ['a', 'b', 'c'].map(passed), remaining: ['a', 'b', 'c'].map(passed) });
+  rerender();
+  await waitFor(() => expect(onTrying).toHaveBeenLastCalledWith(false));
+});
+
+it('does not hold idle prep off while the card waits on the person to choose a size group', async () => {
+  const onTrying = vi.fn();
+  // Mark learning is not started while a size group is being chosen, so the marks are not ready and no check runs.
+  authoring({ choosingSizeGroup: true, brandMarksReady: false, brandMarksLearning: false, allChosenChecked: false });
+  renderHook(() => useCatalogueLookProposal({ project, onStarted: vi.fn(), onTrying }));
+  await waitFor(() => expect(mocks.saved).toHaveBeenCalled());
+  await act(async () => { await Promise.resolve(); });
+  expect(onTrying).not.toHaveBeenCalledWith(true);
+});

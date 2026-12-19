@@ -728,9 +728,11 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const [mode, setMode] = useState<ReviewMode>('results');
   const [setupOpen, setSetupOpen] = useState(false);
   const [confirmEngine, setConfirmEngine] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
   const [lookOffer, setLookOffer] = useState<AskSetProjectLookOffer | null>(null);
   const [savedLook, setSavedLook] = useState<{ readonly intent: AskSetSessionView['intent']; readonly name: string } | null>(null);
   const reviewEngineButton = useRef<HTMLButtonElement>(null);
+  const closeCancelRef = useRef<HTMLButtonElement>(null);
   const modelDownload = useObjectModelDownload();
   const engineState = engineCost?.connectionState;
   const engineWords = view.intent ? askSetEngineWords(view.intent, view.tiles) : null;
@@ -761,6 +763,10 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   useEffect(() => {
     if (lookOffer && (!shown || !lookOffer.isCurrent())) setLookOffer(null);
   }, [lookOffer, shown, view]);
+
+  useEffect(() => {
+    if (confirmClose && !shown) setConfirmClose(false);
+  }, [confirmClose, shown]);
 
   if (!shown || !view.intent) return null;
 
@@ -800,6 +806,16 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     && totalEngineMicros > engineCost.spendingLimitMicros;
   const engineStatus = engineState ? ENGINE_CONNECTION_STATES[engineState] : null;
   const groupLocked = Boolean(groupLockedProp || (waitingTurnTileIds && waitingTurnTileIds.size > 0));
+  const unkeptEngineDraftCount = view.tiles.filter(tile => tile.engineDraft && tile.status === 'ready').length;
+  const engineSending = Boolean(
+    view.engineRunning || groupLocked || view.tiles.some(tile => tile.engineQuestion || tile.engineWholePhotoQuestion),
+  );
+  const engineWorkAtRisk = engineSending || unkeptEngineDraftCount > 0;
+  const requestClose = () => {
+    if (view.keepingAll) return;
+    if (engineWorkAtRisk) setConfirmClose(true);
+    else onClose();
+  };
   const hasRunEngineAbove = !groupCard
     && Boolean(engineWords)
     && !view.engineStarted
@@ -814,7 +830,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       data-ask-set-first-ms={view.firstPreviewMs !== null ? String(view.firstPreviewMs) : ''}
       data-ask-set-ready-ms={view.allPreviewsMs !== null ? String(view.allPreviewsMs) : ''}
       onKeyDown={event => {
-        if (event.defaultPrevented || view.inspection || view.keepingAll) return;
+        if (event.defaultPrevented || view.inspection || view.keepingAll || confirmClose) return;
         const action = askKeyAction({ key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey,
           target: event.target, isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode }, event.currentTarget);
         if (action === 'keep' && event.target instanceof Element) {
@@ -827,7 +843,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         } else if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
-          onClose();
+          requestClose();
         }
       }}
       onPointerDown={event => event.stopPropagation()}
@@ -918,7 +934,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             type="button"
             data-ask-set-close="true"
             disabled={view.keepingAll}
-            onClick={onClose}
+            onClick={requestClose}
             className={BUTTON_GHOST_WRAPPING}
           >
             {COPY.closeSurface}
@@ -1069,5 +1085,19 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         setLookOffer(null);
       }} />
     </Suspense> : null}
+    <Dialog
+      open={confirmClose}
+      onOpenChange={setConfirmClose}
+      title={COPY.closeGuardTitle}
+      description={COPY.closeGuardBody({ sending: engineSending, unkeptCount: unkeptEngineDraftCount, keptCount: counts.kept })}
+      initialFocusRef={closeCancelRef}
+    >
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        <button ref={closeCancelRef} type="button" className={`${ASK_CONTROL_CLASS} min-h-11`}
+          onClick={() => setConfirmClose(false)}>{COPY.closeGuardCancel}</button>
+        <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`}
+          onClick={() => { setConfirmClose(false); onClose(); }}>{COPY.closeSurface}</button>
+      </div>
+    </Dialog>
   </>;
 }
