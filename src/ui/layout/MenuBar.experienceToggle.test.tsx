@@ -47,8 +47,8 @@ afterEach(() => {
 });
 
 describe('MenuBar workspace toggle', () => {
-  it('is one Essentials | Pro segmented control with one one-line tooltip', () => {
-    useEditorStore.setState({ experienceMode: 'essentials' });
+  it('is one Essentials | Pro segmented control with one one-line tooltip when the editor is visible', () => {
+    useEditorStore.setState({ experienceMode: 'essentials', hubOpen: false });
     render(<MenuBar />);
     const group = screen.getByLabelText('Workspace');
     const essentials = within(group).getByRole('radio', { name: 'Essentials' });
@@ -62,6 +62,7 @@ describe('MenuBar workspace toggle', () => {
   });
 
   it('switches workspace through the same handler and has no handoff icon or second palette launcher', () => {
+    useEditorStore.setState({ experienceMode: 'essentials', hubOpen: false });
     render(<MenuBar />);
 
     fireEvent.click(screen.getByRole('radio', { name: 'Pro' }));
@@ -69,6 +70,16 @@ describe('MenuBar workspace toggle', () => {
     expect(screen.queryByRole('button', { name: /handoff/i })).toBeNull();
     expect(screen.getAllByRole('button', { name: /^Open Search Commands/ })).toHaveLength(1);
     useEditorStore.setState({ experienceMode: 'essentials' });
+  });
+
+  it('hides the Essentials | Pro switcher on Hub pages while keeping Search Commands', () => {
+    useEditorStore.setState({ experienceMode: 'essentials', hubOpen: true });
+    render(<MenuBar />);
+
+    expect(screen.queryByLabelText('Workspace')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Essentials' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Pro' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Open Search Commands/ })).toHaveLength(1);
   });
 });
 

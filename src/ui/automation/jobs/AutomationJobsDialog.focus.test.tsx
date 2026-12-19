@@ -328,3 +328,49 @@ it('selects only the matching project targets when requested from Target Results
   fireEvent.click(await screen.findByRole('button', { name: 'Select Matching in Project' }));
   expect(onReturn).toHaveBeenCalledExactlyOnceWith(batchJob.id, [1]);
 });
+
+describe('AutomationJobsDialog close focus restore', () => {
+  it('returns focus to the button that opened Jobs when the dialog closes', async () => {
+    const opener = document.createElement('button');
+    opener.type = 'button';
+    opener.textContent = 'Open Activity';
+    document.body.append(opener);
+    opener.focus();
+    expect(document.activeElement).toBe(opener);
+
+    const view = render(
+      <AutomationJobsDialog open onOpenChange={() => undefined} runnerConnected />,
+    );
+    await screen.findByRole('dialog');
+
+    view.rerender(
+      <AutomationJobsDialog open={false} onOpenChange={() => undefined} runnerConnected />,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    opener.remove();
+  });
+
+  it('falls back to #project-hub when the opener is no longer mounted', async () => {
+    const hub = document.createElement('section');
+    hub.id = 'project-hub';
+    hub.tabIndex = -1;
+    const opener = document.createElement('button');
+    opener.type = 'button';
+    opener.textContent = 'Transient Jobs trigger';
+    hub.append(opener);
+    document.body.append(hub);
+    opener.focus();
+
+    const view = render(
+      <AutomationJobsDialog open onOpenChange={() => undefined} runnerConnected />,
+    );
+    await screen.findByRole('dialog');
+
+    opener.remove();
+    view.rerender(
+      <AutomationJobsDialog open={false} onOpenChange={() => undefined} runnerConnected />,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(hub));
+    hub.remove();
+  });
+});

@@ -1473,6 +1473,7 @@ function GradientRampEditor({
       <Popover.Portal>
         <Popover.Content
           align="start"
+          aria-label="Custom gradient"
           className={POPOVER_SURFACE_CLASS + ' w-[330px]'}
           onEscapeKeyDown={(event) => {
             if (escapeBelongsToActiveDraft(event.target)) {
@@ -1976,7 +1977,7 @@ function BrushTipPicker({
           </button>
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content align="start" className={POPOVER_SURFACE_CLASS + ' w-[286px]'} sideOffset={6}>
+          <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' w-[286px]'} sideOffset={6}>
             <div className="mb-2 flex items-center justify-between px-1">
               <span className={DIALOG_SECTION_LABEL_CLASS}>{toolOptionsBarCopy.brushTipsHeading}</span>
               <span className="numeric text-[11px] text-muted">{customTips.length}/{MAX_CUSTOM_BRUSH_TIPS} custom</span>

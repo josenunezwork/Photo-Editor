@@ -8,6 +8,7 @@ import { BLEND_IF_CHANNELS, type BlendIf, type BlendIfChannel, type BlendIfRange
 import { BLEND_IF_RANGE_FIELDS, type BlendIfApplyResult, type BlendIfReviewOwner } from '@/ui/panels/properties/blendIfReviewOwner';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS,
   dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { IconButton } from '@/ui/primitives/IconButton';
@@ -57,6 +58,7 @@ export function BlendIfReview({ owner, original, available, message, onClose, on
   });
   const enabled = available && !interactionRef.current.finished;
   const closeMeta = dialogCloseMeta(COPY.title);
+  const closeTooltip = useQuietCloseTooltip(true);
   const composing = () => interactionRef.current.composing || Boolean(formRef.current?.querySelector('[data-blend-if-composing="true"]'));
   const canReplace = () => {
     if (!enabled || interactionRef.current.finished) return false;
@@ -99,6 +101,8 @@ export function BlendIfReview({ owner, original, available, message, onClose, on
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(620px,calc(100vw-24px))]' })}
         data-blend-if-review={owner.token} data-gimpshop-focus-layer="true"
+        onKeyDownCapture={closeTooltip.wake}
+        onPointerMove={closeTooltip.wake}
         onOpenAutoFocus={(event) => {
           if (!onPresent(owner)) { event.preventDefault(); return; }
           interactionRef.current.presented = true;
@@ -124,7 +128,7 @@ export function BlendIfReview({ owner, original, available, message, onClose, on
               <DialogPrimitive.Description className="text-[12px] leading-4 text-secondary">{COPY.description}</DialogPrimitive.Description>
             </div>
           </div>
-          <Tooltip content={closeMeta.tooltip} side="bottom"><DialogPrimitive.Close asChild>
+          <Tooltip content={closeMeta.tooltip} {...closeTooltip.tooltip} side="bottom"><DialogPrimitive.Close asChild>
             <IconButton label={closeMeta.ariaLabel} size="sm"><X aria-hidden="true" className="h-4 w-4" /></IconButton>
           </DialogPrimitive.Close></Tooltip>
         </div>

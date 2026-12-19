@@ -160,6 +160,7 @@ it('closes only the inspector on Escape and hands focus back to Inspect', async 
   opener.focus();
   fireEvent.click(opener);
   const dialog = screen.getAllByRole('dialog').at(-1)!;
+  expect(dialog.getAttribute('data-gimpshop-focus-layer')).toBe('true');
   expect(dialog.textContent).toContain(COPY.title('Shoe'));
   fireEvent.keyDown(dialog, { key: 'Escape' });
   expect(screen.queryByRole('region', { name: COPY.viewport })).toBeNull();

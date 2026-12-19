@@ -4,6 +4,8 @@ export const PREFERENCES_COPY = Object.freeze({
   appearanceHeading: 'Appearance',
   theme: 'Theme',
   themes: Object.freeze({ dark: 'Dark', light: 'Light', system: 'System' } as const),
+  themeFollowing: (resolved: 'dark' | 'light') =>
+    resolved === 'dark' ? 'Following your system (Dark).' : 'Following your system (Light).',
   accent: 'Accent',
   accentNamed: (name: string) => `Accent ${name}`,
   customAccent: 'Custom accent color',

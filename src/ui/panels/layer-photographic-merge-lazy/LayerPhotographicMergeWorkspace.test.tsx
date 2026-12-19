@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { LayerPhotographicMergeWorkspace, type LayerPhotographicMergeWorkspaceProps } from './LayerPhotographicMergeWorkspace';
 import type { LayerPhotographicMergeReview, PhotographicMergeMember } from './layerPhotographicMergeReviewModel';
 import { LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY as COPY } from './layerPhotographicMergeReviewCopy';
@@ -82,5 +84,29 @@ describe('Photographic Merge review', () => {
     expect(focus.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(screen.getByRole('button', { name: COPY.create }));
     expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('keeps the close tooltip quiet on open so the first Escape closes the dialog', async () => {
+    const onClose = vi.fn();
+    const closeMeta = dialogCloseMeta(COPY.title);
+    render(
+      <TooltipProvider>
+        <LayerPhotographicMergeWorkspace bindContent={() => {}} documentName="scene" message="" onApply={vi.fn()} onClose={onClose}
+          onPresent={() => true} onRefresh={() => {}} phase="confirmed" review={review()} />
+      </TooltipProvider>,
+    );
+    const closeButton = screen.getByRole('button', { name: closeMeta.ariaLabel });
+    act(() => closeButton.focus());
+    await act(async () => {});
+
+    expect(screen.queryAllByText(closeMeta.tooltip)).toHaveLength(0);
+    fireEvent.keyDown(closeButton, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.pointerMove(screen.getByRole('dialog'));
+    act(() => closeButton.blur());
+    act(() => closeButton.focus());
+    await act(async () => {});
+    expect(screen.queryAllByText(closeMeta.tooltip).length).toBeGreaterThan(0);
   });
 });

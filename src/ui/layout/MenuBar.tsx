@@ -657,10 +657,11 @@ const MenuBarMenu = memo(function MenuBarMenu({ admit, items, label, triggerRef 
  * document or colour change re-renders none of their tooltips.
  */
 const MenuBarLaunchers = memo(function MenuBarLaunchers({
-  commandCount, experienceMode, launch, paletteLauncherRef,
+  commandCount, experienceMode, hubOpen, launch, paletteLauncherRef,
 }: {
   commandCount: number;
   experienceMode: ExperienceMode;
+  hubOpen: boolean;
   launch: { changeExperienceMode: (mode: ExperienceMode) => void; openCommandPalette: () => void };
   paletteLauncherRef: RefObject<HTMLButtonElement>;
 }) {
@@ -668,18 +669,20 @@ const MenuBarLaunchers = memo(function MenuBarLaunchers({
   const workspaceItems = EXPERIENCE_MODE_OPTIONS.map((option) => ({ label: option.label, value: option.value }));
   return (
     <>
-    <Tooltip content={experienceModeOption(experienceMode === 'pro' ? 'essentials' : 'pro').description} side="bottom">
-      <div className="mr-2 shrink-0" data-experience-mode={experienceMode}>
-        <ToggleGroup
-          items={workspaceItems}
-          label="Workspace"
-          onValueChange={(value) => {
-            if (value !== experienceMode) launch.changeExperienceMode(value as ExperienceMode);
-          }}
-          value={experienceMode}
-        />
-      </div>
-    </Tooltip>
+    {hubOpen ? null : (
+      <Tooltip content={experienceModeOption(experienceMode === 'pro' ? 'essentials' : 'pro').description} side="bottom">
+        <div className="mr-2 shrink-0" data-experience-mode={experienceMode}>
+          <ToggleGroup
+            items={workspaceItems}
+            label="Workspace"
+            onValueChange={(value) => {
+              if (value !== experienceMode) launch.changeExperienceMode(value as ExperienceMode);
+            }}
+            value={experienceMode}
+          />
+        </div>
+      </Tooltip>
+    )}
     <Tooltip content={paletteLauncher.tooltip} side="bottom">
       <button
         aria-label={paletteLauncher.ariaLabel}
@@ -4520,6 +4523,7 @@ export function MenuBar() {
           <MenuBarLaunchers
             commandCount={hubScopedPaletteCommands.length}
             experienceMode={experienceMode}
+            hubOpen={hubOpen}
             launch={launcherHandlers}
             paletteLauncherRef={commandPaletteLauncherRef}
           />

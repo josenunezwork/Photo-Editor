@@ -40,6 +40,7 @@ it('says why a typed gradient stop opacity over 100 became 100, and clears on th
   render(<CanvasActionsProvider><TooltipProvider><ToolOptionsBar /></TooltipProvider></CanvasActionsProvider>);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Edit custom gradient with 3 color stops' }));
+  expect(screen.getByRole('dialog', { name: 'Custom gradient' })).toBeTruthy();
 
   const field = screen.getByLabelText(toolOptionsBarCopy.gradientStopOpacity(2)) as HTMLInputElement;
   await user.tripleClick(field);
@@ -56,4 +57,19 @@ it('says why a typed gradient stop opacity over 100 became 100, and clears on th
   act(() => field.blur());
   expect(useEditorStore.getState().toolOptions.gradientStops[1]?.opacity).toBeCloseTo(0.4);
   expect(screen.queryByText(expected)).toBeNull();
+});
+
+it('exposes an accessible name on the brush tips popover', async () => {
+  const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  try {
+    useEditorStore.getState().setDocument(createBlankDocument(128, 96, 'Brush tip popover test'));
+    useEditorStore.getState().setActiveTool('brush');
+    useEditorStore.setState({ canvasSize: { dpr: 1, height: 600, width: 800 }, hubOpen: false });
+    render(<CanvasActionsProvider><TooltipProvider><ToolOptionsBar /></TooltipProvider></CanvasActionsProvider>);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.brushTipTrigger('Round') }));
+    expect(screen.getByRole('dialog', { name: toolOptionsBarCopy.brushTipsHeading })).toBeTruthy();
+  } finally {
+    getContext.mockRestore();
+  }
 });
