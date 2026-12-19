@@ -43,6 +43,8 @@ describe('Photoshop layers in a TIFF (tag 37724)', () => {
     const chart = parsed.layerAssets[parsed.document.layers[0]!.id]!;
     expect(chart.width).toBe(decoded.width);
     expect(Buffer.from(chart.data).equals(Buffer.from(decoded.data))).toBe(true);
+    expect(parsed.fidelity).toBe('full');
+    expect(parsed.warnings).toEqual([]);
   });
 
   it('a flat TIFF has no layer block and is left to the flat path', async () => {

@@ -26,7 +26,19 @@ import {
   validateProjectDimension,
 } from '@/lib/dimensions';
 import { errorMessage } from '@/lib/platform/errors';
-import { createDocumentColorSettings, type ColorProfileSummary } from '@/lib/image/documentColorSettings';
+import {
+  MAX_EMBEDDED_ICC_PROFILE_BYTES,
+  createDocumentColorSettings,
+  type ColorProfileSummary,
+} from '@/lib/image/documentColorSettings';
+import {
+  createSrgbConverter,
+  resolveTiffProfile,
+  srgbEncode,
+  type ParsedIccProfile,
+  type SrgbConverter,
+  type TiffColourProfile,
+} from '@/lib/image/tiffIcc';
 import { clampNumber } from '@/lib/mathUtils';
 import { createDocument, type Document } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
@@ -201,7 +213,7 @@ const PHOTOSHOP_CAPABILITY_ENTRIES = [
   { area: 'Adjustment, vector, and smart layers', import: 'partial', export: 'none', note: 'Non-clipped RGB 8-bit composite Levels with identity color channels, Normal blending, full Fill and no unsupported masks or special features import as editable perceptual adjustments. Other special layers use available raster previews; their source semantics are not reconstructed.' },
   { area: 'Layer effects', import: 'partial', export: 'partial', note: 'Drop shadow, inner shadow, outer/inner glow, bevel, stroke, color overlay, and gradient overlay import onto raster layers as editable layer styles, in Photoshop\'s paint order, with each effect\'s angle converted to this renderer\'s own convention. Effects on a GROUP are refused rather than attached, because layer styles render on raster layers only. Satin and Pattern Overlay have no counterpart. Per-effect blend modes, contours, spread/choke, noise, technique, gradients beyond two stops, and non-color stroke fills are reported, not approximated. On export the same eight styles are written back as real Photoshop effects, reproducing what this renderer drew rather than Photoshop\'s authoring conventions: styles composite src-over here, so they are written Normal where Photoshop would customarily use Multiply or Screen, and that divergence is reported. Photoshop keeps one slot each for outer glow, inner glow, and bevel, so a second instance of those is dropped with a warning; disabled styles are omitted.' },
   { area: 'Blend If', import: 'partial', export: 'partial', note: 'The four-stop This Layer / Underlying Layer bands round-trip. Photoshop keeps a composite-gray band AND an independent band per channel and multiplies all of them; this model carries one selector, so exactly one non-default band is reconstructed and any additional band is reported lossy. Gray is Rec.709 luma on encoded values, matching the in-app histogram rather than Photoshop\'s composite gray, so stops round-trip exactly while a saturated-color result can differ.' },
-  { area: 'Color profiles and precision', import: 'partial', export: 'partial', note: 'Bitmap/Grayscale/RGB PSDs import into sRGB; 16/32-bit data converts to 8-bit sRGB and embedded ICC bytes are not exposed by ag-psd.' },
+  { area: 'Color profiles and precision', import: 'partial', export: 'partial', note: 'Bitmap/Grayscale/RGB PSDs import into sRGB, applying embedded matrix/TRC ICC profiles (such as Display P3, Adobe RGB, and ProPhoto RGB) and converting 16/32-bit data to 8-bit sRGB; unsupported profiles fall back to sRGB with a warning, and embedded ICC profiles are omitted on PSD export.' },
   { area: 'PSB (Large Document Format)', import: 'partial', export: 'none', note: 'Version 2 files import under the same file-size, decoded-memory and dimension limits as PSD (ag-psd reads 64-bit section lengths). Export always writes PSD.' },
   { area: 'CMYK and unsupported color modes', import: 'partial', export: 'none', note: '8-bit CMYK imports as one flattened composite (layers, masks and effects are not read) with a naive, profile-less conversion, R = (255-C)(255-K)/255, so colors are approximate; 16-bit CMYK, Indexed, Multichannel, Duotone, and Lab are rejected with a clear error.' },
 ] satisfies readonly PhotoshopCapabilityEntry[];
@@ -214,6 +226,10 @@ export const PHOTOSHOP_CAPABILITY_REPORT: PhotoshopCapabilityReport = Object.fre
 });
 
 interface ImportContext {
+  colorProfile: ParsedIccProfile | null;
+  converter8?: SrgbConverter;
+  converter16?: SrgbConverter;
+  converterFloat?: SrgbConverter;
   /** Resolved once up front so layer-effect `UnitsValue` measurements in physical units can convert. */
   dpi: number;
   header: PhotoshopHeader;
@@ -357,6 +373,275 @@ export function readPhotoshopHeader(bytes: Uint8Array): PhotoshopHeader {
   return header;
 }
 
+const PSD_ICC_PROFILE_RESOURCE_ID = 0x040f;
+const PSD_RESOURCE_SIGNATURES = new Set(['8BIM', 'MeSa', 'AgHg', 'PHUT', 'DCSR']);
+const MAX_ICC_PROFILE_NAME_CHARS = 120;
+
+/**
+ * Bounded, zero-copy reader for PSD/PSB Image Resource 1039 (embedded ICC profile).
+ * Skips Color Mode Data and walks 8BIM resource blocks bounded by the section length,
+ * returning a subarray view into `bytes` capped at `MAX_EMBEDDED_ICC_PROFILE_BYTES`.
+ */
+export function extractPsdIccProfile(bytes: Uint8Array, header: PhotoshopHeader): Uint8Array | null {
+  return readPsdIccResource(bytes, header).bytes;
+}
+
+function readPsdIccResource(
+  bytes: Uint8Array,
+  _header: PhotoshopHeader,
+): { bytes: Uint8Array | null; oversized: boolean } {
+  if (bytes.byteLength < 34) {
+    return { bytes: null, oversized: false };
+  }
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const colorModeLength = view.getUint32(26, false);
+  const resourcesLengthAt = 30 + colorModeLength;
+
+  if (!Number.isSafeInteger(resourcesLengthAt) || resourcesLengthAt + 4 > bytes.byteLength) {
+    return { bytes: null, oversized: false };
+  }
+
+  const resourcesLength = view.getUint32(resourcesLengthAt, false);
+  const resourcesStart = resourcesLengthAt + 4;
+  const resourcesEnd = Math.min(bytes.byteLength, resourcesStart + resourcesLength);
+  let at = resourcesStart;
+
+  while (at + 12 <= resourcesEnd) {
+    const signature = asciiSlice(bytes, at, 4);
+
+    if (!PSD_RESOURCE_SIGNATURES.has(signature)) {
+      break;
+    }
+
+    const resourceId = view.getUint16(at + 4, false);
+    const nameLength = bytes[at + 6] ?? 0;
+    const nameFieldBytes = nameLength + 1 + ((nameLength + 1) % 2);
+    const sizeAt = at + 6 + nameFieldBytes;
+
+    if (sizeAt + 4 > resourcesEnd) {
+      break;
+    }
+
+    const dataSize = view.getUint32(sizeAt, false);
+    const dataAt = sizeAt + 4;
+
+    if (dataAt + dataSize > resourcesEnd) {
+      break;
+    }
+
+    if (resourceId === PSD_ICC_PROFILE_RESOURCE_ID) {
+      if (dataSize === 0) {
+        return { bytes: null, oversized: false };
+      }
+
+      if (dataSize > MAX_EMBEDDED_ICC_PROFILE_BYTES) {
+        return { bytes: null, oversized: true };
+      }
+
+      return { bytes: bytes.subarray(dataAt, dataAt + dataSize), oversized: false };
+    }
+
+    at = dataAt + dataSize + (dataSize % 2);
+  }
+
+  return { bytes: null, oversized: false };
+}
+
+function psdProfileChannels(colorMode: number): 'rgb' | 'grey' | 'other' {
+  if (colorMode === 3) {
+    return 'rgb';
+  }
+
+  if (colorMode === 1) {
+    return 'grey';
+  }
+
+  return 'other';
+}
+
+function resolvePsdIccProfile(
+  bytes: Uint8Array,
+  header: PhotoshopHeader,
+): { embeddedBytes: Uint8Array | null; profile: ParsedIccProfile | null; status: TiffColourProfile } {
+  const resource = readPsdIccResource(bytes, header);
+
+  if (resource.oversized) {
+    return { embeddedBytes: null, profile: null, status: 'ignored' };
+  }
+
+  const resolved = resolveTiffProfile(resource.bytes, psdProfileChannels(header.colorMode));
+  const embeddedBytes = resource.bytes && (resolved.status === 'applied' || resolved.status === 'srgb')
+    ? resource.bytes
+    : null;
+
+  return { embeddedBytes, profile: resolved.profile, status: resolved.status };
+}
+
+function srgbConverterFor(context: ImportContext, kind: 'u8' | 'u16' | 'f32'): SrgbConverter | null {
+  const profile = context.colorProfile;
+
+  if (!profile) {
+    return null;
+  }
+
+  if (kind === 'u8') {
+    context.converter8 ??= createSrgbConverter(profile, 255, false);
+    return context.converter8;
+  }
+
+  if (kind === 'u16') {
+    context.converter16 ??= createSrgbConverter(profile, 65535, false);
+    return context.converter16;
+  }
+
+  context.converterFloat ??= createSrgbConverter(profile, 1, true);
+  return context.converterFloat;
+}
+
+function summarizePsdIccProfile(bytes: Uint8Array): ColorProfileSummary {
+  const validHeader = bytes.length >= 128 && asciiSlice(bytes, 36, 4) === 'acsp';
+  const major = validHeader ? bytes[8] ?? 0 : 0;
+  const minorBugfix = validHeader ? bytes[9] ?? 0 : 0;
+  const minor = minorBugfix >> 4;
+  const bugfix = minorBugfix & 0x0f;
+  const embeddedName = validHeader ? readIccProfileDescription(bytes) : null;
+
+  return {
+    byteLength: bytes.length,
+    colorSpace: validHeader ? asciiSlice(bytes, 16, 4).trim() || null : null,
+    fingerprint: fnv1aHex(bytes),
+    name: embeddedName || 'Embedded ICC profile',
+    pcs: validHeader ? asciiSlice(bytes, 20, 4).trim() || null : null,
+    source: 'embedded',
+    version: validHeader ? `${major.toString()}.${minor.toString()}.${bugfix.toString()}` : null,
+  };
+}
+
+function readIccProfileDescription(bytes: Uint8Array): string | null {
+  if (bytes.length < 132) {
+    return null;
+  }
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const declaredTagCount = view.getUint32(128, false);
+  const availableTagCount = Math.max(0, Math.floor((bytes.length - 132) / 12));
+  const tagCount = Math.min(declaredTagCount, availableTagCount);
+
+  for (let index = 0; index < tagCount; index += 1) {
+    const entry = 132 + index * 12;
+
+    if (asciiSlice(bytes, entry, 4) !== 'desc') {
+      continue;
+    }
+
+    const offset = view.getUint32(entry + 4, false);
+    const size = view.getUint32(entry + 8, false);
+
+    if (offset + size > bytes.length || size < 12) {
+      continue;
+    }
+
+    const tagType = asciiSlice(bytes, offset, 4);
+
+    if (tagType === 'mluc') {
+      const localized = readIccLocalizedDescription(bytes.subarray(offset, offset + size));
+
+      if (localized) {
+        return localized;
+      }
+
+      continue;
+    }
+
+    if (tagType !== 'desc') {
+      continue;
+    }
+
+    const length = view.getUint32(offset + 8, false);
+
+    if (length > 1 && offset + 12 + length <= bytes.length) {
+      return asciiSlice(bytes, offset + 12, Math.min(length - 1, MAX_ICC_PROFILE_NAME_CHARS)).trim() || null;
+    }
+  }
+
+  return null;
+}
+
+function readIccLocalizedDescription(tag: Uint8Array): string | null {
+  if (tag.length < 16) {
+    return null;
+  }
+
+  const view = new DataView(tag.buffer, tag.byteOffset, tag.byteLength);
+  const recordSize = view.getUint32(12, false);
+
+  if (recordSize < 12) {
+    return null;
+  }
+
+  const records = Math.min(view.getUint32(8, false), Math.floor((tag.length - 16) / recordSize), 64);
+  let chosen = -1;
+
+  for (let index = 0; index < records; index += 1) {
+    if (chosen < 0) {
+      chosen = index;
+    }
+
+    if (asciiSlice(tag, 16 + index * recordSize, 2) === 'en') {
+      chosen = index;
+      break;
+    }
+  }
+
+  if (chosen < 0) {
+    return null;
+  }
+
+  const record = 16 + chosen * recordSize;
+  const length = view.getUint32(record + 4, false);
+  const start = view.getUint32(record + 8, false);
+
+  if (start + length > tag.length) {
+    return null;
+  }
+
+  let text = '';
+
+  for (let at = start; at + 1 < start + length && text.length < MAX_ICC_PROFILE_NAME_CHARS; at += 2) {
+    const unit = ((tag[at] ?? 0) << 8) | (tag[at + 1] ?? 0);
+
+    if (unit === 0) {
+      break;
+    }
+
+    text += String.fromCharCode(unit);
+  }
+
+  return text.trim() || null;
+}
+
+function asciiSlice(bytes: Uint8Array, offset: number, length: number): string {
+  let result = '';
+
+  for (let index = 0; index < length && offset + index < bytes.length; index += 1) {
+    result += String.fromCharCode(bytes[offset + index] ?? 0);
+  }
+
+  return result;
+}
+
+function fnv1aHex(bytes: Uint8Array): string {
+  let hash = 0x811c9dc5;
+
+  for (const byte of bytes) {
+    hash ^= byte;
+    hash = Math.imul(hash, 0x01000193);
+  }
+
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
 export async function parsePhotoshopFile(
   file: File,
   options: Omit<ParsePhotoshopOptions, 'sourceName'> = {},
@@ -397,6 +682,7 @@ export async function readPhotoshopHandleSummary(
   }
 
   const header = readPhotoshopHeader(bytes);
+  const iccResolution = resolvePsdIccProfile(bytes, header);
   const cmykComposite = header.colorMode === 4 ? decodeCmykComposite(bytes, header, maxDecodedBytes) : null;
   let psd: Psd;
 
@@ -416,6 +702,7 @@ export async function readPhotoshopHandleSummary(
   }
 
   const context: ImportContext = {
+    colorProfile: iccResolution.profile,
     dpi: 72,
     header,
     idByPsdId: new Map(),
@@ -515,6 +802,7 @@ export function parsePhotoshopBuffer(
   }
 
   const header = readPhotoshopHeader(bytes);
+  const iccResolution = resolvePsdIccProfile(bytes, header);
   let psd: Psd;
   // ag-psd's reader refuses CMYK documents outright (its admitted-mode list omits CMYK and the list is
   // not reachable from the package index), so CMYK is imported composite-only: the flattened image is
@@ -540,6 +828,7 @@ export function parsePhotoshopBuffer(
   // resolving those needs the document resolution before the first layer is built.
   const dpi = readResolution(psd, warnings);
   const context: ImportContext = {
+    colorProfile: iccResolution.profile,
     dpi,
     header,
     idByPsdId: new Map(),
@@ -579,7 +868,14 @@ export function parsePhotoshopBuffer(
     addWarning(warnings, 'precision-converted', `${header.bitsPerChannel.toString()}-bit PSD pixels were converted to 8-bit perceptual sRGB for the editor source textures.`, 'lossy');
   }
 
-  addWarning(warnings, 'color-profile-assumed', 'ag-psd does not expose the document ICC profile bytes; imported RGB values are treated as sRGB.', 'lossy');
+  if (iccResolution.status === 'ignored') {
+    addWarning(
+      warnings,
+      'color-profile-assumed',
+      'This PSD uses an embedded color profile that could not be converted; RGB values were treated as sRGB.',
+      'lossy',
+    );
+  }
 
   if (!layers.some((layer) => layer.type === 'raster')) {
     if (!compositeAsset) {
@@ -658,19 +954,25 @@ export function parsePhotoshopBuffer(
 
   const activeLayerId = activeImportedLayerId(psd, layers, context.idByPsdId);
   const guides = readGuides(psd, header.width, header.height, warnings);
-  const profile: ColorProfileSummary = {
-    byteLength: 0,
-    colorSpace: 'RGB',
-    fingerprint: null,
-    name: 'PSD RGB (treated as sRGB)',
-    pcs: null,
-    source: 'unmanaged',
-    version: null,
-  };
+  const embeddedColorProfile = iccResolution.embeddedBytes ? iccResolution.embeddedBytes.slice() : null;
+  const profile: ColorProfileSummary = embeddedColorProfile
+    ? summarizePsdIccProfile(embeddedColorProfile)
+    : {
+        byteLength: 0,
+        colorSpace: 'RGB',
+        fingerprint: null,
+        name: iccResolution.status === 'ignored'
+          ? 'Embedded profile not applied (treated as sRGB)'
+          : 'PSD RGB (treated as sRGB)',
+        pcs: null,
+        source: 'unmanaged',
+        version: null,
+      };
   const document = createDocument({
     activeLayerId,
     colorSettings: createDocumentColorSettings(profile),
     dpi,
+    embeddedColorProfile,
     guides,
     height: header.height,
     layers,
@@ -747,7 +1049,7 @@ export function createPhotoshopDocument({
   }
 
   if (document.embeddedColorProfile || document.colorSettings.sourceProfile.source === 'embedded') {
-    addWarning(warnings, 'icc-profile-not-exported', 'The source ICC profile cannot be written through ag-psd and was omitted.', 'lossy');
+    addWarning(warnings, 'icc-profile-not-exported', 'The source ICC profile cannot be written in PSD exports and was omitted.', 'lossy');
   }
 
   const activeNumericId = document.activeLayerId && context.exportedLayerIds.has(document.activeLayerId)
@@ -1229,24 +1531,59 @@ function normalizePixelData(
   }
 
   reserveDecodedBytes(context, expectedBytes, label);
+  const pixelCount = width * height;
   let data: Uint8Array;
 
   if (source.data instanceof Uint16Array) {
     data = new Uint8Array(expectedBytes);
+    const converter = srgbConverterFor(context, 'u16');
 
-    for (let index = 0; index < data.length; index += 1) {
-      data[index] = Math.round((source.data[index] ?? 0) / 257);
+    if (converter) {
+      converter.convertRgba16(source.data, 0, 4, pixelCount, data, 0);
+      for (let index = 3; index < data.length; index += 4) {
+        data[index] = Math.round((source.data[index] ?? 0) / 257);
+      }
+    } else {
+      for (let index = 0; index < data.length; index += 1) {
+        data[index] = Math.round((source.data[index] ?? 0) / 257);
+      }
     }
   } else if (source.data instanceof Float32Array) {
     data = new Uint8Array(expectedBytes);
+    const converter = srgbConverterFor(context, 'f32');
 
-    for (let index = 0; index < data.length; index += 1) {
-      const value = clamp01(source.data[index] ?? 0);
-      const isAlpha = index % 4 === 3;
-      data[index] = Math.round((isAlpha ? value : Math.pow(value, 1 / 2.2)) * 255);
+    if (converter) {
+      for (let index = 0; index < data.length; index += 4) {
+        converter.convert(
+          source.data[index] ?? 0,
+          source.data[index + 1] ?? 0,
+          source.data[index + 2] ?? 0,
+          data,
+          index,
+        );
+        data[index + 3] = Math.round(clamp01(source.data[index + 3] ?? 0) * 255);
+      }
+    } else {
+      for (let index = 0; index < data.length; index += 4) {
+        data[index] = Math.round(srgbEncode(clamp01(source.data[index] ?? 0)) * 255);
+        data[index + 1] = Math.round(srgbEncode(clamp01(source.data[index + 1] ?? 0)) * 255);
+        data[index + 2] = Math.round(srgbEncode(clamp01(source.data[index + 2] ?? 0)) * 255);
+        data[index + 3] = Math.round(clamp01(source.data[index + 3] ?? 0) * 255);
+      }
     }
   } else {
-    data = new Uint8Array(source.data.buffer, source.data.byteOffset, source.data.byteLength);
+    const raw = new Uint8Array(source.data.buffer, source.data.byteOffset, source.data.byteLength);
+    const converter = srgbConverterFor(context, 'u8');
+
+    if (converter) {
+      data = new Uint8Array(expectedBytes);
+      converter.convertRgba8(raw, 0, 4, pixelCount, data, 0);
+      for (let index = 3; index < data.length; index += 4) {
+        data[index] = raw[index] ?? 0;
+      }
+    } else {
+      data = raw;
+    }
   }
 
   if (bitDepth === 1 && data.length === expectedBytes) {
