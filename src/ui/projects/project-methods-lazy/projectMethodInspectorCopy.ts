@@ -1,4 +1,4 @@
-import { PROJECT_METHODS_COPY, projectMethodReasonText } from './projectMethodsCopy';
+import { PROJECT_METHODS_COPY, projectMethodReasonText, type ProjectMethodCapabilityReasonContext } from './projectMethodsCopy';
 
 export const PROJECT_METHOD_INSPECTOR_COPY = {
   inspect: 'Inspect',
@@ -34,5 +34,8 @@ export const PROJECT_METHOD_INSPECTOR_COPY = {
   noPreview: 'No preview is ready for this photo yet',
   help: 'Drag or use the arrow keys to move around the photo. Each photo opens centred on the product. J and K page through photos, F switches Fit and 100%, B switches Before and After, S splits the view into Before and After, R swaps the sides when a pinned Reference is shown beside the photo, H toggles Hold, G shows the Look’s margin and baseline, A moves on after each Hold, E opens the photo in the editor, and Enter keeps the photo and moves on. Nothing is changed until you Keep it.',
   viewport: 'Photo inspection area',
-  failed: (reasons: readonly string[]) => `Full-size check failed: ${projectMethodReasonText(reasons)}`,
+  failed: (
+    reasons: readonly string[],
+    context?: { readonly subjectRoute?: string; readonly capability?: ProjectMethodCapabilityReasonContext },
+  ) => `Full-size check failed: ${projectMethodReasonText(reasons, context?.subjectRoute, context?.capability)}`,
 } as const;

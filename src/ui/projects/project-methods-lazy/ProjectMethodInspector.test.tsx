@@ -169,6 +169,46 @@ it('never calls a failed full-size check 100 percent and exposes no After pixels
   expect(screen.queryByRole('radio', { name: COPY.actual })).toBeNull();
 });
 
+it('preserves busy-scene subject route and capability context in full-size refusal copy', async () => {
+  const busy: ProjectMethodInspection = {
+    ...full,
+    result: {
+      kind: 'needs-check',
+      receipt: {
+        ...fixture.draft.receipt,
+        failures: ['not-separated'],
+        subject: { route: 'busy-scene', confidence: 0, borderContact: 0, reason: 'not-separated' },
+      },
+    },
+  };
+  const { props: busyProps } = display(vi.fn(async () => busy));
+  const { unmount } = render(<ProjectMethodInspector {...busyProps} />);
+  await screen.findByText(COPY.failed(['not-separated'], { subjectRoute: 'busy-scene' }));
+  expect(screen.getByText(/The background is too busy\./)).toBeTruthy();
+  unmount();
+
+  const stepHeld: ProjectMethodInspection = {
+    ...full,
+    result: {
+      kind: 'needs-check',
+      receipt: {
+        ...fixture.draft.receipt,
+        failures: ['capability-verdict:Check glare'],
+        failedCapability: {
+          capabilityId: 'check-glare',
+          name: 'Check glare',
+          outputKind: 'verdict',
+          code: 'capability-verdict',
+          reasonText: 'Strong glare across the label.',
+        },
+      },
+    },
+  };
+  const { props: stepProps } = display(vi.fn(async () => stepHeld));
+  render(<ProjectMethodInspector {...stepProps} />);
+  await screen.findByText('Full-size check failed: Strong glare across the label.');
+});
+
 describe('ReviewRasters inspection', () => {
   it.each([false, true])('reuses prepared work and a following real serial Keep (prepared: %s)', async prepared => {
     const s = await staged(), rasters = cache(s);

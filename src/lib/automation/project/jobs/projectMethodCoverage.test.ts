@@ -953,3 +953,64 @@ it('shows a skipped photo as needing a check while its run is still live, and ho
   const ended = { ...uncertain, list: () => database.list() } as Pick<typeof database, 'list' | 'listItems'>;
   expect((await readProjectPhotoLookStates(project, ended)).get(failed!.id)).toBe('needs-check');
 });
+
+it('keeps pre-rename prepared drafts counted as prepared when currentVersion is a rename-only successor', async () => {
+  const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
+  const { project, database, coordinator, version: v1 } = await methodJobTestSetup();
+  await coordinator.runNext();
+  expect(v1.definition.schema).toBe('general-image-method-v6');
+  if (v1.definition.schema !== 'general-image-method-v6') return;
+  const renamedDef = {
+    ...v1.definition,
+    name: 'Studio renamed',
+    artifact: { ...v1.definition.artifact, recipe: { ...v1.definition.artifact.recipe, name: 'Studio renamed' } },
+  };
+  const v2Renamed = {
+    ...v1,
+    version: 2,
+    parentDigest: v1.contentDigest,
+    definition: renamedDef,
+    contentDigest: await digestGeneralImageMethodDefinition(renamedDef),
+  };
+  expect(v2Renamed.contentDigest).not.toBe(v1.contentDigest);
+
+  // Without currentVersion (digest only), a changed digest drops prepared drafts.
+  const digestOnly = (await readProjectMethodCoverage(
+    project,
+    [{ methodId: v1.methodId, contentDigest: v2Renamed.contentDigest }],
+    database,
+  )).get(v1.methodId);
+  expect(digestOnly).toEqual({ kept: 0, prepared: 0, total: 3, newPhotoIds: project.documents.map(doc => doc.id) });
+
+  // With currentVersion supplied, a rename-only successor keeps all pre-rename prepared drafts intact.
+  const renamedCoverage = (await readProjectMethodCoverage(
+    project,
+    [{ methodId: v1.methodId, contentDigest: v2Renamed.contentDigest, currentVersion: v2Renamed }],
+    database,
+  )).get(v1.methodId);
+  expect(renamedCoverage).toEqual({ kept: 0, prepared: 3, total: 3, newPhotoIds: [] });
+
+  // A genuine settings change still invalidates pre-change prepared drafts even when currentVersion is supplied.
+  const changedDef = {
+    ...v1.definition,
+    name: 'Studio grey',
+    artifact: {
+      ...v1.definition.artifact,
+      recipe: { ...v1.definition.artifact.recipe, name: 'Studio grey' },
+      targetProfile: { ...v1.definition.artifact.targetProfile, background: '#808080' },
+    },
+  };
+  const v2Changed = {
+    ...v1,
+    version: 2,
+    parentDigest: v1.contentDigest,
+    definition: changedDef,
+    contentDigest: await digestGeneralImageMethodDefinition(changedDef),
+  };
+  const changedCoverage = (await readProjectMethodCoverage(
+    project,
+    [{ methodId: v1.methodId, contentDigest: v2Changed.contentDigest, currentVersion: v2Changed }],
+    database,
+  )).get(v1.methodId);
+  expect(changedCoverage).toEqual({ kept: 0, prepared: 0, total: 3, newPhotoIds: project.documents.map(doc => doc.id) });
+});

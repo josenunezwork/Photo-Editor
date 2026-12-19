@@ -18,6 +18,7 @@ import { methodSampleSelectionView } from '@/lib/automation/generalImage/methodS
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { projectMethodArrivalPhotoIds, projectMethodJobs, projectMethodPhotos, readProjectMethodKeptPhotoIds } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { savedLookOnlyRenamed } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
@@ -239,6 +240,16 @@ function SampleNote({ children, warn = false }: { readonly children: ReactNode; 
 
 function engineLookName(request: string): string {
   return request.trim().split(/\s+/).slice(0, 7).join(' ').slice(0, 80).trim() || COPY.engineNameFallback;
+}
+
+async function isRenameEquivalentVersion(earlier: GeneralImageMethodVersion, later: GeneralImageMethodVersion): Promise<boolean> {
+  if (earlier.contentDigest === later.contentDigest) return true;
+  const before = earlier.definition;
+  const after = later.definition;
+  const nameChanged = before.name !== after.name
+    || (before.schema === 'general-image-method-v6' && after.schema === 'general-image-method-v6'
+      && before.artifact.recipe.name !== after.artifact.recipe.name);
+  return nameChanged && await savedLookOnlyRenamed(earlier, later);
 }
 
 function pickGroupSamples(ids: readonly string[]): readonly string[] {
@@ -684,19 +695,28 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
   // What deleting the version would cost: undefined while it is read, null when the runs could not be read.
   const [deleteUse, setDeleteUse] = useState<LookVersionUse | null | undefined>(undefined);
+  // A newer saved version with other content (not rename-only) already makes Keep refuse this version's drafts.
+  const [deletingNewestContent, setDeletingNewestContent] = useState<boolean | undefined>(undefined);
   useEffect(() => {
-    if (!deleting) { setDeleteUse(undefined); return undefined; }
-    let live = true;
+    if (!deleting) { setDeleteUse(undefined); setDeletingNewestContent(undefined); return undefined; }
+    let active = true;
     setDeleteUse(undefined);
-    void readLookVersionUse(project.id, deleting.methodId).then(use => {
-      if (live) setDeleteUse(use ? use.get(deleting.contentDigest) ?? { kept: 0, drafts: 0, running: false } : null);
+    setDeletingNewestContent(undefined);
+    const newerCandidates = (saved ?? [])
+      .filter(method => method.methodId === deleting.methodId)
+      .flatMap(method => method.versions)
+      .filter(entry => entry.version.version > deleting.version && entry.version.contentDigest !== deleting.contentDigest);
+    void Promise.all([
+      readLookVersionUse(project.id, deleting.methodId),
+      Promise.all(newerCandidates.map(entry => isRenameEquivalentVersion(deleting, entry.version))),
+    ]).then(([use, equivalents]) => {
+      if (!active) return;
+      setDeleteUse(use ? use.get(deleting.contentDigest) ?? { kept: 0, drafts: 0, running: false } : null);
+      setDeletingNewestContent(equivalents.every(Boolean));
     });
-    return () => { live = false; };
-  }, [deleting, project.id]);
-  // A newer saved version with other content already makes Keep refuse this version's drafts.
-  const deletingNewestContent = !deleting || !(saved ?? []).some(method => method.methodId === deleting.methodId
-    && method.versions.some(entry => entry.version.version > deleting.version && entry.version.contentDigest !== deleting.contentDigest));
-  const deleteNote = deleting && deleteUse !== undefined
+    return () => { active = false; };
+  }, [deleting, project.id, saved]);
+  const deleteNote = deleting && deleteUse !== undefined && deletingNewestContent !== undefined
     ? lookVersionDeleteText(deleting.definition.name, deleting.version, deleteUse, LOOK_VERSION_FACTS, deletingNewestContent) : null;
   // Delete reads the runs again at the press: a run started while the confirmation was open refuses it.
   const confirmDelete = (target: GeneralImageMethodVersion) => {
@@ -709,6 +729,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   const [proofSheetMethod, setProofSheetMethod] = useState<SavedProjectMethod | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [pendingCandidate, setPendingCandidate] = useState<{
+    readonly next: GeneralImageMethodVersion;
+    readonly fromSamples: boolean;
+  } | null>(null);
   const exportingLook = useRef(false);
   const [hasOtherLooks, setHasOtherLooks] = useState(false);
   const [otherLooks, setOtherLooks] = useState<readonly OtherProjectSavedLook[] | null>(null);
@@ -951,7 +975,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       }
       const photoIds = new Set(projectMethodPhotos(project).map(ref => ref.id));
       const previousSamples = entry.proof.trials.map(trial => trial.sample.id).filter(id => photoIds.has(id));
-      resetProof(); setReproof(retry); setImportedLook(null); setBase(method); setSizeChoice(null); setVersion(null); setSettings(retry.settings);
+      resetProof(); setPendingCandidate(null); setReproof(retry); setImportedLook(null); setBase(method); setSizeChoice(null); setVersion(null); setSettings(retry.settings);
       setAuthoredSettings(null); setInventory(null); setRenaming(null);
       setManualSamples(previousSamples.length ? previousSamples : null);
       setView('samples');
@@ -961,6 +985,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   const applyImportedLook = (imported: ImportedProjectLook, returnView: 'list' | 'other-projects') => {
     resetProof();
+    setPendingCandidate(null);
     setReproof(null);
     setBase(null);
     setSizeChoice(null);
@@ -1044,6 +1069,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   /** A saved Look opens Apply with the scope it was proved for. */
   const openSavedLookRun = (saved: ProjectLookSaved) => {
+    setPendingCandidate(null);
     pendingAutoNewScope.current = false;
     if (saved.sizeChoice) setRunScope('size-choice');
     else if (saved.reproof) setRunScope('project');
@@ -1126,6 +1152,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     const previous = handBuiltSettingsOf(entry.version);
     if (!previous) return;
     setSettingsFromTeach(fromTeach);
+    setPendingCandidate(null);
     resetProof(); setImportedLook(null); setBase(method); setSizeChoice(null); setAuthoredSettings(null);
     const savedMargin = entry.proof.parameters?.margin;
     setSettings(fromTeach && typeof savedMargin === 'number' ? { ...previous, margin: savedMargin } : previous);
@@ -1150,6 +1177,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (validIds.length < 3) return;
     const previous = reviewedVersion ? handBuiltSettingsOf(reviewedVersion.version) : null;
     resetProof();
+    setPendingCandidate(null);
     setReproof(null);
     setImportedLook(null);
     setBase(null);
@@ -1195,29 +1223,44 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   const startRename = async () => {
     if (!renaming) return;
-    const latest = renaming.method.versions.at(-1)!;
-    const fromSaved = handBuiltSettingsOf(latest.version);
-    if (!fromSaved) return;
+    const trimmedName = renaming.name.trim();
+    if (!trimmedName) return;
+    const method = renaming.method;
+    const latest = method.versions.at(-1);
+    if (!latest) return;
     setSettingsFromTeach(false);
-    if (latest.version.provenance.model !== 'on-device') {
-      const definition = { ...latest.version.definition, name: renaming.name.trim() };
-      const renamed = await newProjectMethodVersion(definition, latest.version.provenance.model);
-      const next = await successorProjectMethod(latest.version, renaming.method.versions.map(v => v.version), renamed);
-      if (!next) { setMessage(COPY.saveRefused); return; }
-      const ids = latest.proof.trials.map(trial => trial.sample.id);
-      setImportedLook(null); setBase(renaming.method); setSizeChoice(null); setRenaming(null); setManualSamples(ids); setLookName(next.definition.name);
-      await tryVersion(next, ids);
-      return;
-    }
+    const prevDef = latest.version.definition;
+    const definition = prevDef.schema === 'general-image-method-v6'
+      ? { ...prevDef, name: trimmedName, artifact: { ...prevDef.artifact, recipe: { ...prevDef.artifact.recipe, name: trimmedName } } }
+      : { ...prevDef, name: trimmedName };
+    const renamed = await newProjectMethodVersion(definition, latest.version.provenance.model);
+    const next = await successorProjectMethod(latest.version, method.versions.map(v => v.version), renamed);
+    if (!live.current) return;
+    if (!next) { setMessage(COPY.saveRefused); return; }
+    const photoIds = new Set(projectMethodPhotos(project).map(ref => ref.id));
+    const sampleIds = [...new Set(latest.proof.trials.map(trial => trial.sample.id).filter(id => photoIds.has(id)))];
     setImportedLook(null);
-    setBase(renaming.method);
+    setReproof(null);
+    setBase(method);
     setSizeChoice(null);
-    handSettingsEdited.current = true;
     setAuthoredSettings(null);
-    setSettings({ ...fromSaved, name: renaming.name });
-    setManualSamples(latest.proof.trials.map(t => t.sample.id).filter(id => documentById.has(id)));
-    setRenaming(null); resetProof();
-    setView('request');
+    setRenaming(null);
+    setLookName(next.definition.name);
+    // Proof-step retries rebuild from these settings, so they must carry the new name.
+    const renamedSettings = handBuiltSettingsOf(next);
+    if (renamedSettings) setSettings(renamedSettings);
+    if (sampleIds.length >= 3) {
+      setManualSamples(sampleIds);
+      setPendingCandidate({ next, fromSamples: false });
+      await tryVersion(next, sampleIds);
+    } else {
+      resetProof();
+      setInventory(null);
+      setManualSamples(sampleIds.length ? sampleIds : null);
+      setPendingCandidate({ next, fromSamples: true });
+      setMessage(null);
+      setView('samples');
+    }
   };
   const renameForm = (lookExists: boolean) => renaming ? <div className="grid gap-2">
     <label className="grid gap-1 text-[12px] text-primary">{COPY.renameTo}
@@ -1231,7 +1274,14 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     </div>
   </div> : null;
 
+  const tryPendingCandidate = async () => {
+    if (!pendingCandidate) return;
+    pinSamples();
+    setLookName(pendingCandidate.next.definition.name);
+    await tryVersion(pendingCandidate.next, samples);
+  };
   const startGroupFromDonor = (group: ProjectMethodSizeGroup, donor: HandBuiltMethodSettings) => {
+    setPendingCandidate(null);
     setImportedLook(null);
     setBase(null);
     setReproof(null);
@@ -1267,7 +1317,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     : view === 'other-projects' ? 'list'
     : backToSizeGroups ? 'samples'
     : view === 'request' ? 'samples'
-    : view === 'proof' ? reproof?.next || (importedLook && !importedLook.editedSettings) ? 'samples' : 'request'
+    : view === 'proof' ? pendingCandidate ? (pendingCandidate.fromSamples ? 'samples' : 'list') : reproof?.next || (importedLook && !importedLook.editedSettings) ? 'samples' : 'request'
     : view === 'samples' ? importedLook ? importedLook.returnView : (saved?.length || hasOtherLooks ? 'list' : null)
     : (view === 'run' && (runTarget || runProgress)) || view === 'review' ? 'list' : null;
   const proofBusy = accepting || saving;
@@ -1334,7 +1384,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     </div>
     {keptTrials.length && version ? <button aria-describedby="project-method-sample-readiness" className={`${PRIMARY} w-fit`} data-project-method-try-new="true" disabled={!selection?.canTry} type="button"
       onClick={tryNewSamples}>{newSampleCount ? COPY.tryNewSample(newSampleCount) : COPY.continue}</button>
-      : !reproof && !importedLook ? <button aria-describedby="project-method-sample-readiness" className={`${PRIMARY} w-fit`} disabled={!selection?.canTry}
+      : !reproof && !importedLook && !pendingCandidate ? <button aria-describedby="project-method-sample-readiness" className={`${PRIMARY} w-fit`} disabled={!selection?.canTry}
         onClick={continueFromSamples} type="button">{COPY.continue}</button> : null}
   </div> : undefined;
 
@@ -1390,6 +1440,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         if (back === 'list') {
           setSettingsFromTeach(false);
           pendingAutoNewScope.current = false;
+          setPendingCandidate(null);
           setReproof(null);
           setImportedLook(null);
           setRunTarget(null);
@@ -1429,7 +1480,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             }} type="button">{COPY.reviewTitle}</button> : null}
             <button className={GHOST} onClick={openOtherProjects} type="button">{COPY.useOtherProjectLook}</button>
             <button className={GHOST} onClick={pickLookFile} type="button">{COPY.openLookFile}</button>
-            <button className={primaryApplyId ? BUTTON : PRIMARY} disabled={!!fixedScope && fixedScope.length < 3} onClick={() => { setImportedLook(null); setReproof(null); setBase(null); setAuthoredSettings(null); setInventory(null); setSizeChoice(null); handSettingsEdited.current = false; lookEdits.current = { knobs: false, margin: false }; setMarginEdited(false); setSettings(NEW_LOOK_SETTINGS); setManualSamples(null); resetProof(); setView('samples'); }} type="button">{COPY.newMethod}</button>
+            <button className={primaryApplyId ? BUTTON : PRIMARY} disabled={!!fixedScope && fixedScope.length < 3} onClick={() => { setPendingCandidate(null); setImportedLook(null); setReproof(null); setBase(null); setAuthoredSettings(null); setInventory(null); setSizeChoice(null); handSettingsEdited.current = false; lookEdits.current = { knobs: false, margin: false }; setMarginEdited(false); setSettings(NEW_LOOK_SETTINGS); setManualSamples(null); resetProof(); setView('samples'); }} type="button">{COPY.newMethod}</button>
           </div> : null}
         </div>
         {fixedScope ? <p className="text-[12px] text-secondary">{COPY.runSelection(fixedScope.length)}{fixedScope.length < 3 ? ` · ${COPY.tooFewInGroup}` : ''}</p> : null}
@@ -1643,10 +1694,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 id="project-method-sample-find" onChange={event => setSampleQuery(event.target.value)} placeholder={FIND_COPY.placeholder}
                 type="text" value={sampleQuery} />
             </> : null}
-            {!reproof && !importedLook && !keptTrials.length && !newPhotoLimit ? <button className={BUTTON} onClick={pickLookFile} type="button">{COPY.openLookFile}</button> : null}
+            {!reproof && !importedLook && !pendingCandidate && !keptTrials.length && !newPhotoLimit ? <button className={BUTTON} onClick={pickLookFile} type="button">{COPY.openLookFile}</button> : null}
           </div>
         </div>
-        {!reproof && !importedLook && !keptTrials.length && !newPhotoLimit ? <ProjectMethodBrandKitBar disabled={proofBusy || trialProgress !== null}
+        {!reproof && !importedLook && !pendingCandidate && !keptTrials.length && !newPhotoLimit ? <ProjectMethodBrandKitBar disabled={proofBusy || trialProgress !== null}
           onStart={look => applyImportedLook(look, 'list')} /> : null}
         {choosingSizeGroup ? <ProjectMethodMixedSizesPrompt documentById={documentById} onChooseGroup={startWithGroup}
           onUseOneSize={chooseOneSizeForAll} split={sizeSplit} /> : <>
@@ -1659,6 +1710,13 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             onChangeSettings={() => { pinSamples(); setImportedLook({ ...importedLook, editedSettings: true }); setView('request'); }}
             onTry={continueFromSamples} settingsSummary={projectMethodSettingsSummary(settings)}
             sourceProjectName={importedLook.sourceProjectName} /> : null}
+          {pendingCandidate ? <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[12px] text-primary">
+              {COPY.chooseSamplesToRename}
+            </p>
+            {!keptTrials.length && scopeIds.length >= 3 ? <button className={PRIMARY} disabled={!selection?.canTry}
+              onClick={() => void tryPendingCandidate()} type="button">{COPY.tryOnSamples}</button> : null}
+          </div> : null}
           {reproof ? <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[12px] text-primary">{reproof.next
               ? reproof.next.provenance.model === 'on-device' ? projectMethodSettingsSummary(reproof.settings) : COPY.retrySavedSettings(reproof.settings.name)

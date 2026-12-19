@@ -305,18 +305,12 @@ it('reports the charge at risk and recovers the receipt when a sent call loses i
 });
 
 it('keeps the paid receipt and gives a matching method its own message without reconnecting', async () => {
+  // Renaming a saved Look now goes straight to its samples, so the card is driven directly: the dialog answers
+  // 'matches-current' when the engine returns the saved version's own content.
   const current = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Current method', request });
-  mocks.readSaved.mockResolvedValueOnce({ methods: [{ methodId: current.methodId, name: current.definition.name,
-    versions: [{ version: current, proof: { trials: ids.map(id => ({ sample: { id } })) } }] }] });
   mocks.author.mockResolvedValueOnce({ status: 'authored', method: current.definition, model: 'test-model',
     spend: { calls: 1, actualMicros: 1234, unsettledMicros: 0 } });
-  const user = userEvent.setup();
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
-  await user.click(await screen.findByRole('button', { name: COPY.reviewMore }));
-  await user.click(await screen.findByRole('menuitem', { name: COPY.rename }));
-  fireEvent.change(screen.getByRole('textbox', { name: COPY.renameTo }), { target: { value: 'Changed name' } });
-  fireEvent.click(screen.getByRole('button', { name: COPY.renameContinue }));
-  await reviewAndConfirm();
+  await confirmRun(vi.fn().mockResolvedValue('matches-current'));
   expect(await screen.findByText(COPY.engineMatchesCurrent)).toBeTruthy();
   expect(screen.getByText(COPY.engineSpend({ calls: 1, actualMicros: 1234, unsettledMicros: 0 }))).toBeTruthy();
   expect(mocks.discover).toHaveBeenCalledOnce();

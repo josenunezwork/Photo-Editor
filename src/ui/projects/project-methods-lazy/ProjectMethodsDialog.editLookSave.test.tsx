@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
+import { savedLookOnlyRenamed } from '@/lib/automation/project/jobs/projectMethodKeep';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
@@ -123,4 +124,73 @@ it('saves the edited look exactly once with the edited name', async () => {
   const [projectId, context] = mocks.save.mock.calls[0]!;
   expect(projectId).toBe(project.id);
   expect(context).toMatchObject({ version: { definition: { name: 'Edited look' } } });
+});
+
+it('renames an on-device Look directly to sample trial (skipping Settings) and keeps rename-only equivalence', async () => {
+  const { version } = await savedLook();
+  const user = userEvent.setup();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  await screen.findByText(version.definition.name);
+  await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.rename }));
+  const input = screen.getByLabelText(COPY.renameTo);
+  fireEvent.change(input, { target: { value: 'Renamed studio' } });
+  await user.click(screen.getByRole('button', { name: COPY.renameContinue }));
+
+  await waitFor(() => expect(cards()).toHaveLength(3));
+  expect(document.querySelector('[data-project-methods-view]')?.getAttribute('data-project-methods-view')).toBe('proof');
+  expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1);
+  const [, renamedVersion] = mocks.tryOnSamples.mock.calls[0]!;
+  expect(renamedVersion).toMatchObject({
+    version: 2,
+    definition: { name: 'Renamed studio', artifact: { recipe: { name: 'Renamed studio' } } },
+  });
+  expect(await savedLookOnlyRenamed(version, renamedVersion)).toBe(true);
+});
+
+it('renames an engine Look directly to sample trial and updates both definition and recipe names', async () => {
+  const settings = { ...HAND_BUILT_DEFAULTS, name: 'Engine look', request: 'Engine look' };
+  const base = await handBuiltMethodVersion(settings);
+  const engineVersion = { ...base, provenance: { ...base.provenance, model: 'gpt-5-mini' } };
+  const proof = { trials: ids.slice(0, 3).map(id => ({ sample: { id } })), parameters: {} };
+  const method = { methodId: engineVersion.methodId, name: engineVersion.definition.name, versions: [{ version: engineVersion, proof, stale: false }] };
+  mocks.readSaved.mockResolvedValue({ methods: [method] });
+
+  const user = userEvent.setup();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  await screen.findByText(method.name);
+  await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.rename }));
+  fireEvent.change(screen.getByLabelText(COPY.renameTo), { target: { value: 'Engine look v2' } });
+  await user.click(screen.getByRole('button', { name: COPY.renameContinue }));
+
+  await waitFor(() => expect(cards()).toHaveLength(3));
+  expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1);
+  const [, renamedVersion] = mocks.tryOnSamples.mock.calls[0]!;
+  expect(renamedVersion).toMatchObject({
+    version: 2,
+    provenance: { model: 'gpt-5-mini' },
+    definition: { name: 'Engine look v2', artifact: { recipe: { name: 'Engine look v2' } } },
+  });
+  expect(await savedLookOnlyRenamed(engineVersion, renamedVersion)).toBe(true);
+});
+
+it('routes Look rename to Samples when fewer than 3 original sample photos remain', async () => {
+  const settings = { ...HAND_BUILT_DEFAULTS, name: 'Saved look', request: 'Saved look' };
+  const version = await handBuiltMethodVersion(settings);
+  const proof = { trials: ['gone-1', 'gone-2', 'a'].map(id => ({ sample: { id } })), parameters: {} };
+  const method = { methodId: version.methodId, name: settings.name, versions: [{ version, proof, stale: false }] };
+  mocks.readSaved.mockResolvedValue({ methods: [method] });
+
+  const user = userEvent.setup();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  await screen.findByText(method.name);
+  await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.rename }));
+  fireEvent.change(screen.getByLabelText(COPY.renameTo), { target: { value: 'Renamed look' } });
+  await user.click(screen.getByRole('button', { name: COPY.renameContinue }));
+
+  await screen.findByText(COPY.chooseSamplesToRename);
+  expect(document.querySelector('[data-project-methods-view]')?.getAttribute('data-project-methods-view')).toBe('samples');
+  expect(mocks.tryOnSamples).not.toHaveBeenCalled();
 });

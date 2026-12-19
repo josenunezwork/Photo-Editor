@@ -351,7 +351,14 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
   if (drawsDraft) return <ProjectMethodInspectorDraft ordinal={ordinal} read={read} mode={mode} side={side === 'reference' ? 'after' : side}
     controlsSlot={controlsSlot} onMode={onMode} onSide={onSide} guides={guides} reference={reference ? { disabledReason: COPY.referenceDraft } : null} />;
   if (!result) return <p className="p-4 text-[13px]" role="status">{COPY.loading}</p>;
-  if (result.kind === 'needs-check') return <p className="p-4 text-[13px]" role="status">{COPY.failed(result.receipt.failures)}</p>;
+  if (result.kind === 'needs-check') return <p className="p-4 text-[13px]" role="status">{COPY.failed(result.receipt.failures, {
+    subjectRoute: result.receipt.subject?.route,
+    capability: {
+      failedCapability: result.receipt.failedCapability,
+      capabilityVerdicts: result.receipt.capabilityVerdicts,
+      capabilityMeasurements: result.receipt.capabilityMeasurements,
+    },
+  })}</p>;
   const controls = controlsSlot ? createPortal(<ProjectMethodInspectorViewControls allowSplit mode={mode} side={side} onMode={onMode} onSide={onSide}
     reference={reference ? { disabledReason: reference.disabledReason } : null} />, controlsSlot) : null;
   if (side === 'reference' && reference) {

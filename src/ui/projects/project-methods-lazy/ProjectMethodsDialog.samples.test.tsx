@@ -111,23 +111,26 @@ it('requires fresh sample review before saving a successor after a peer saves th
   try {
     const user = userEvent.setup();
     render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
-    await user.click(await screen.findByRole('button', { name: COPY.reviewMore }));
-    await user.click(await screen.findByRole('menuitem', { name: COPY.rename }));
-    fireEvent.change(screen.getByRole('textbox', { name: COPY.renameTo }), { target: { value: 'Name from this tab' } });
-    fireEvent.click(screen.getByRole('button', { name: COPY.renameContinue }));
+    const startRenameFlow = async () => {
+      await user.click(await screen.findByRole('button', { name: COPY.reviewMore }));
+      await user.click(await screen.findByRole('menuitem', { name: COPY.rename }));
+      fireEvent.change(screen.getByRole('textbox', { name: COPY.renameTo }), { target: { value: 'Name from this tab' } });
+      fireEvent.click(screen.getByRole('button', { name: COPY.renameContinue }));
+    };
     const proveAndSave = async () => {
-      fireEvent.click(await screen.findByRole('button', { name: COPY.tryOnSamples }));
       await waitFor(() => expect(cards()).toHaveLength(3));
       fireEvent.click(screen.getByRole('button', { name: COPY.acceptRemaining }));
       const save = screen.getByRole('button', { name: COPY.saveVersion }) as HTMLButtonElement;
       await waitFor(() => expect(save.disabled).toBe(false));
       fireEvent.click(save);
     };
+    await startRenameFlow();
     await proveAndSave();
     await screen.findByText(COPY.saveRefused);
     expect(mocks.save).toHaveBeenCalledTimes(1);
     expect(mocks.save.mock.calls[0]?.[1].version.version).toBe(2);
     fireEvent.click(screen.getByRole('button', { name: COPY.back }));
+    await startRenameFlow();
     await proveAndSave();
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
     expect(mocks.save.mock.calls[1]?.[1].version).toMatchObject({
