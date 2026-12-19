@@ -300,6 +300,43 @@ it('opens skipped photos immediately and retains the selected filter when invest
   expect(screen.getByText('Changed photo')).toBeTruthy();
 });
 
+it('resets Return to All back to all targets even when opened on needs-review and selects matching ordinals in the project', async () => {
+  const onSelectMatchingInProject = vi.fn();
+  render(<AutomationJobTargetResults
+    review={{ jobId: 'partial-reset', attentionOnly: true, loading: false, error: null,
+      result: { status: 'available', snapshot: { jobId: 'partial-reset', updatedAt: 1, rows: [
+        { ordinal: 0, name: 'Changed photo', evidence: 'matched', status: 'succeeded', downloadRequestCount: 0, reason: null },
+        { ordinal: 1, name: 'Skipped photo', evidence: 'matched', status: 'skipped', downloadRequestCount: 0, reason: 'Needs a check' },
+        { ordinal: 2, name: 'Failed photo', evidence: 'matched', status: 'uncertain', downloadRequestCount: 0, reason: 'Write failed' },
+      ] } } }}
+    stale={false} feedback={null} onClose={vi.fn()} onRefresh={vi.fn()} onDownload={vi.fn()}
+    onDownloadMatching={vi.fn(async () => undefined)}
+    onSelectMatchingInProject={onSelectMatchingInProject}
+    onRestoreFocus={vi.fn()} />);
+
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: COPY.findAndFilter }));
+  const investigation = await screen.findByRole('group', { name: COPY.findAndFilter });
+
+  expect(within(investigation).getByRole('combobox', { name: TARGET_REVIEW_COPY.filter }).textContent)
+    .toContain(targetReviewFilterLabel('needs-review'));
+  expect(within(investigation).queryByText('Changed photo')).toBeNull();
+  expect(within(investigation).getByLabelText(TARGET_REVIEW_COPY.ordinal).getAttribute('placeholder'))
+    .toBe(TARGET_REVIEW_COPY.ordinalPlaceholder);
+
+  await user.click(within(investigation).getByRole('button', { name: TARGET_REVIEW_COPY.selectMatchingInProject }));
+  expect(onSelectMatchingInProject).toHaveBeenLastCalledWith([1, 2]);
+
+  const returnToAll = within(investigation).getByRole('button', { name: TARGET_REVIEW_COPY.returnToAll }) as HTMLButtonElement;
+  expect(returnToAll.disabled).toBe(false);
+  await user.click(returnToAll);
+
+  expect(within(investigation).getByRole('combobox', { name: TARGET_REVIEW_COPY.filter }).textContent)
+    .toContain(targetReviewFilterLabel('all'));
+  expect(within(investigation).getByText('Changed photo')).toBeTruthy();
+  expect(returnToAll.disabled).toBe(true);
+});
+
 it('replaces the grid with comparison inside one dialog and closes the whole review once', async () => {
   const onClose = vi.fn();
   render(<AutomationJobTargetResults

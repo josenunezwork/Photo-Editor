@@ -15,6 +15,7 @@ import {
   automationJobTargetResultsUnavailable,
 } from '@/ui/automation/jobs/automationJobTargetResultsCopy';
 import { TARGET_RESULTS_REVIEW_COPY, automationJobTargetResultStatus, automationJobTargetResultsPageSummary } from './targetResultsLabels';
+import { TARGET_REVIEW_COPY } from './targetReviewCopy';
 import { automationJobTargetResultNeedsReview, automationJobTargetResultsPage } from '@/ui/automation/jobs/automationJobTargetResults';
 import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import type { TargetReviewCriteria } from '@/ui/automation/jobs/target-review-lazy/targetReviewModel';
@@ -28,6 +29,7 @@ interface AutomationJobTargetResultsProps {
   readonly onRefresh: () => void;
   readonly onDownload: () => void;
   readonly onDownloadMatching: (snapshot: AutomationJobTargetResultsSnapshot, criteria: TargetReviewCriteria) => Promise<void>;
+  readonly onSelectMatchingInProject?: (ordinals: readonly number[]) => void;
   readonly onRestoreFocus: () => void;
 }
 
@@ -35,7 +37,7 @@ const CONTROL_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-8 ite
 
 /** Readonly, paged presentation of the captured durable ledger metadata. */
 export function AutomationJobTargetResults({
-  review, stale, feedback, onClose, onRefresh, onDownload, onDownloadMatching, onRestoreFocus,
+  review, stale, feedback, onClose, onRefresh, onDownload, onDownloadMatching, onSelectMatchingInProject, onRestoreFocus,
 }: AutomationJobTargetResultsProps) {
   const copy = TARGET_RESULTS_REVIEW_COPY;
   const composingRef = useRef(false);
@@ -82,7 +84,8 @@ export function AutomationJobTargetResults({
             {snapshot ? <CapturedTargetResults key={review?.jobId} snapshot={snapshot}
               initialNeedsReview={review?.attentionOnly ?? false} previews={review?.previews} fallbackBeforeUrls={review?.fallbackBeforeUrls}
               targetSources={review?.targetSources}
-              loading={review?.loading ?? false} onCloseReview={onClose} onDownloadMatching={onDownloadMatching} /> : null}
+              loading={review?.loading ?? false} onCloseReview={onClose} onDownloadMatching={onDownloadMatching}
+              onSelectMatchingInProject={onSelectMatchingInProject} /> : null}
           </div>
         </Dialog.Content>
       </Dialog.Portal>
@@ -90,7 +93,7 @@ export function AutomationJobTargetResults({
   );
 }
 
-function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbackBeforeUrls, targetSources, loading, onCloseReview, onDownloadMatching }: {
+function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbackBeforeUrls, targetSources, loading, onCloseReview, onDownloadMatching, onSelectMatchingInProject }: {
   readonly snapshot: AutomationJobTargetResultsSnapshot;
   readonly initialNeedsReview: boolean;
   readonly previews?: ReadonlyMap<number, BatchResultPreviewRecord>;
@@ -99,6 +102,7 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
   readonly loading: boolean;
   readonly onCloseReview: () => void;
   readonly onDownloadMatching: AutomationJobTargetResultsProps['onDownloadMatching'];
+  readonly onSelectMatchingInProject?: AutomationJobTargetResultsProps['onSelectMatchingInProject'];
 }) {
   const copy = TARGET_RESULTS_REVIEW_COPY;
   const [needsReview, setNeedsReview] = useState(initialNeedsReview);
@@ -178,7 +182,7 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
     </button>
     {loadState === 'failed' ? <p className="text-secondary" role="status">{copy.investigationFailed}</p> : null}
     {Workspace ? <div aria-label={copy.findAndFilter} className="focus-ring rounded" key="workspace" ref={workspaceRef} role="group" tabIndex={-1}>
-      <Workspace initialFilter={needsReview ? 'needs-review' : 'all'} snapshot={snapshot} previews={previews} fallbackBeforeUrls={fallbackBeforeUrls} targetSources={targetSources} loading={loading} onCloseReview={onCloseReview} onDownloadMatching={onDownloadMatching} />
+      <Workspace initialFilter={needsReview ? 'needs-review' : 'all'} snapshot={snapshot} previews={previews} fallbackBeforeUrls={fallbackBeforeUrls} targetSources={targetSources} loading={loading} onCloseReview={onCloseReview} onDownloadMatching={onDownloadMatching} onSelectMatchingInProject={onSelectMatchingInProject} />
     </div> : page ? <div className="space-y-2" key="basic" ref={bindBasicReview}>
               {attentionRows.length > 0 ? (
                 <div
@@ -209,7 +213,20 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                     type="button"
                   >{filter ? copy.needsReview : copy.all}</button>)}
                 </div>
-                <div aria-label={copy.viewModeLabel} className="inline-flex items-center gap-1 rounded bg-inset p-0.5" role="group">
+                <div className="flex flex-wrap items-center gap-2">
+                  {onSelectMatchingInProject ? (
+                    <button
+                      className={CONTROL_CLASS}
+                      disabled={loading || (needsReview ? attentionRows.length === 0 : snapshot.rows.length === 0)}
+                      onClick={() => onSelectMatchingInProject(
+                        (needsReview ? attentionRows : snapshot.rows).map((row) => row.ordinal),
+                      )}
+                      type="button"
+                    >
+                      {TARGET_REVIEW_COPY.selectMatchingInProject}
+                    </button>
+                  ) : null}
+                  <div aria-label={copy.viewModeLabel} className="inline-flex items-center gap-1 rounded bg-inset p-0.5" role="group">
                   <button
                     aria-pressed={viewMode === 'grid'}
                     className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'grid' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
@@ -228,6 +245,7 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                     <TableIcon aria-hidden="true" className="h-3.5 w-3.5" />
                     {copy.tableView}
                   </button>
+                  </div>
                 </div>
               </div>
               <p className="sr-only">{copy.filterHelp}</p>

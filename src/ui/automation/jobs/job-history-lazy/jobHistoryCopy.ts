@@ -3,23 +3,23 @@ import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 
 export const JOB_HISTORY_COPY = Object.freeze({
   title: 'Batch History',
-  description: 'Inspect recorded local evidence. This review does not certify safe Resume or prove exported files reached disk.',
-  attempts: 'Attempts', phases: 'Current Execution Phases', events: 'Recorded Events',
-  attemptsHelp: 'Attempts appear in their stored order. An interrupted attempt can represent a requested pause; its recorded reason is shown without classifying it as a crash.',
-  phasesHelp: 'These are current captured phases, not phases from each attempt. Resume can reset phase state.',
-  eventsHelp: 'Recorded events are sparse and progress may be sampled. Events have no attempt identifiers, so they cannot be assigned to attempts. Job and event reads are separate snapshots, not an atomic timeline.',
-  loadEvents: 'Load Recorded Events', refresh: 'Refresh', returnToJobs: 'Return to Jobs', close: 'Close Batch History',
-  reading: 'Reading recorded evidence… Previous captures, if shown, remain unchanged until each read succeeds.',
-  changed: 'The live Jobs row differs from this job capture or is no longer available. This is advisory only; use Refresh to request new evidence.',
-  missing: 'The job was not found. Any previous job capture remains visible.',
-  unreadable: 'The stored job could not be read as a valid job. Any previous job capture remains visible.',
-  unsupported: 'The saved record is no longer the requested project batch. Any previous job capture remains visible.',
-  jobFailed: 'The job read failed. Any previous job capture remains visible.',
-  eventsFailed: 'The recorded-event read failed. Any previous event capture remains visible.',
-  noAttempts: 'No attempts are recorded in this capture. A queued job may not have started.',
-  noPhases: 'No current execution phases are recorded in this capture.',
-  noEvents: 'No readable events are recorded in this capture. This does not prove that no work or control request occurred.',
-  eventsNotRequested: 'Recorded events have not been requested. Loading them reads a separate local capture.',
+  description: 'Review recorded attempts and events saved on this device. This view does not confirm whether resuming is safe or whether exported files reached disk.',
+  attempts: 'Attempts', phases: 'Current Steps', events: 'Recorded Events',
+  attemptsHelp: 'Attempts appear in the order they ran. An interrupted attempt can mean a requested pause; its recorded reason is shown as saved.',
+  phasesHelp: 'Shows the latest recorded steps for this run, not separate steps per attempt. Resuming can reset step progress.',
+  eventsHelp: 'Recorded events are a summary of notable moments and sampled progress. Events are not tied to individual attempts, and run details and events are read separately.',
+  loadEvents: 'Load Recorded Events', refresh: 'Refresh', returnToJobs: 'Return to Activity', close: 'Close Batch History',
+  reading: 'Reading saved details… Previous details, if shown, remain visible until each read finishes.',
+  changed: 'This run changed since it was loaded or is no longer in Activity. Choose Refresh to load the latest saved details.',
+  missing: 'This run could not be found. Any previously loaded details remain visible.',
+  unreadable: 'The saved run record could not be read. Any previously loaded details remain visible.',
+  unsupported: 'The saved record is no longer a project batch run. Any previously loaded details remain visible.',
+  jobFailed: 'Could not read the saved run details. Any previously loaded details remain visible.',
+  eventsFailed: 'Could not read the recorded events. Any previously loaded events remain visible.',
+  noAttempts: 'No attempts are recorded yet. A queued run may not have started.',
+  noPhases: 'No steps are recorded yet.',
+  noEvents: 'No readable events are recorded here. This does not prove that no work or control request occurred.',
+  eventsNotRequested: 'Recorded events have not been loaded yet. Choose Load Recorded Events to read them.',
   shortened: 'Some text in this row is shortened; the omitted text is not displayed.',
   noReason: 'No reason recorded', noStart: 'Not started', noEnd: 'No end recorded',
   invalidTime: 'Recorded time cannot be displayed',
@@ -64,11 +64,11 @@ export function jobHistoryAttempt(number: number): string { return `Attempt ${nu
 export function jobHistoryPhase(ordinal: number, label: string): string { return `Phase ${(ordinal + 1).toLocaleString()} · ${label}`; }
 export function jobHistoryEvent(sequence: number): string { return `Sequence ${sequence.toLocaleString()}`; }
 export function jobHistoryOmitted(count: number, noun: string): string {
-  return `${countNoun(count, noun)} omitted by this review’s display limit. This evidence is incomplete.`;
+  return `${countNoun(count, noun)} hidden by the display limit. Some older records are not shown here.`;
 }
 export function jobHistoryUnreadable(count: number): string {
-  return `${countNoun(count, 'unreadable event entry', 'unreadable event entries')} excluded from this event capture.`;
+  return `${countNoun(count, 'unreadable event', 'unreadable events')} could not be shown.`;
 }
 export function jobHistoryPage(page: number, pages: number, rows: number): string {
-  return `Page ${(page + 1).toLocaleString()} of ${pages.toLocaleString()} · ${countNoun(rows, 'retained row')}`;
+  return `Page ${(page + 1).toLocaleString()} of ${pages.toLocaleString()} · ${countNoun(rows, 'entry', 'entries')}`;
 }

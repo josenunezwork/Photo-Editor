@@ -3,6 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Activity, BriefcaseBusiness, Loader2 } from 'lucide-react';
 
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { writeProjectGridView } from '@/ui/projects/projectGridViewState';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -112,6 +113,23 @@ export function automationJobsLauncherSummary(
   return { activeCount, attentionCount, badge: null, ariaLabel: 'Open automation jobs' };
 }
 
+/** Resolve project photo IDs for either all attachments or an explicit matching ordinal subset. */
+export function projectTargetDocumentIds(
+  job: Pick<AutomationJobRecord, 'plan'>,
+  ordinals?: readonly number[],
+): string[] {
+  const target = job.plan.target;
+  if (target.kind !== 'project') return [];
+  const selectedOrdinals = ordinals ? new Set(ordinals) : null;
+  return job.plan.attachments.flatMap((attachment, ordinal) =>
+    attachment.kind === 'project-document'
+    && attachment.projectId === target.projectId
+    && (selectedOrdinals === null || selectedOrdinals.has(ordinal))
+      ? [attachment.documentRefId]
+      : [],
+  );
+}
+
 /** The Hub's corner is reserved for work in progress or work that may need a response. */
 export function hubActivityLine(jobs: Parameters<typeof automationJobSections>[0]): string | null {
   const sections = automationJobSections(jobs);
@@ -213,7 +231,7 @@ export function AutomationWorkspaceHost() {
   });
   const launcherSummary = automationJobsLauncherSummary(jobs, health);
   const hubLine = hubOpen ? hubActivityLine(jobs) : null;
-  const launcherVisible = hubOpen ? hubLine !== null
+  const launcherVisible = hubOpen ? hubLine !== null || jobs.length > 0
     : jobs.length > 0 || hydrationState === 'ready' || hydrationState === 'error';
   const [submittedJobId, setSubmittedJobId] = useState<string | null>(null);
   const [jobsOpen, setJobsOpen] = useState(false);
@@ -384,15 +402,14 @@ export function AutomationWorkspaceHost() {
       },
     );
   }, [closeProjectAutomation]);
-  const returnFromTargetResults = useCallback((jobId: string) => {
+  const returnFromTargetResults = useCallback((jobId: string, ordinals?: readonly number[]) => {
     const job = useAutomationJobsStore.getState().jobs.find(entry => entry.id === jobId);
     const target = job?.plan.target;
     if (!job || target?.kind !== 'project') { onJobsOpenChange(false); return; }
-    const ids = job.plan.attachments.flatMap(attachment => attachment.kind === 'project-document'
-      && attachment.projectId === target.projectId ? [attachment.documentRefId] : []);
-    writeProjectGridView(target.projectId, { selected: ids, selectionMode: true });
+    const ids = projectTargetDocumentIds(job, ordinals);
+    if (ids.length > 0) writeProjectGridView(target.projectId, { selected: ids, selectionMode: true });
     openJobProject(target.projectId);
-    selectProjectReviewPhotos(target.projectId, ids);
+    if (ids.length > 0) selectProjectReviewPhotos(target.projectId, ids);
   }, [onJobsOpenChange, openJobProject]);
   const openProjects = useCallback(() => {
     setJobsOpen(false);
@@ -427,19 +444,23 @@ export function AutomationWorkspaceHost() {
       {launcherVisible ? (
         <button
           aria-describedby={hubLine ? 'hub-activity-progress' : undefined}
-          aria-label={hubLine ? ACTIVITY_COPY.open : launcherSummary.ariaLabel}
+          aria-label={hubOpen ? ACTIVITY_COPY.open : launcherSummary.ariaLabel}
           className={`${AUTOMATION_JOBS_LAUNCHER_BASE_CLASS} ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`}
           data-automation-jobs-launcher="true"
           onClick={openLauncherJobs}
           ref={jobsLauncherRef}
           type="button"
         >
-          {hubLine ? (
+          {hubOpen ? (
             <>
               <Activity aria-hidden="true" className="h-4 w-4 shrink-0 text-secondary" />
               <span>{ACTIVITY_COPY.title}</span>
-              <span aria-hidden="true" className="text-muted">·</span>
-              <span className="max-w-56 truncate text-secondary" id="hub-activity-progress">{hubLine}</span>
+              {hubLine ? (
+                <>
+                  <span aria-hidden="true" className="text-muted">·</span>
+                  <span className="max-w-56 truncate text-secondary" id="hub-activity-progress">{hubLine}</span>
+                </>
+              ) : null}
             </>
           ) : <>
             <BriefcaseBusiness aria-hidden="true" className={`h-4 w-4 ${launcherSummary.badge && launcherSummary.badge !== 'active' ? 'text-primary' : 'text-secondary'}`} />
@@ -459,7 +480,7 @@ export function AutomationWorkspaceHost() {
       ) : null}
       {jobsOpen ? (
         <Suspense fallback={null}>
-          <AutomationJobsDialog recipeHistoryProjectId={recipeHistoryProjectId} exactTarget={jobsExactTarget} focusAttention={focusJobsAttention} onExactTargetResolved={onJobsExactTargetResolved} onOpenChange={onJobsOpenChange} onOpenProject={openJobProject} onOpenProjects={openProjects} onReturnFromTargetResults={returnFromTargetResults} open runner={runner} />
+          <AutomationJobsDialog recipeHistoryProjectId={recipeHistoryProjectId} exactTarget={jobsExactTarget} focusAttention={focusJobsAttention} onClearProjectScope={() => setRecipeHistoryProjectId(null)} onExactTargetResolved={onJobsExactTargetResolved} onOpenChange={onJobsOpenChange} onOpenProject={openJobProject} onOpenProjects={openProjects} onReturnFromTargetResults={returnFromTargetResults} open runner={runner} />
         </Suspense>
       ) : null}
     </div>
