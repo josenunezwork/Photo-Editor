@@ -255,10 +255,10 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     let at = 0;
     for (const part of taggedWebpParts) { taggedWebp.set(part, at); at += part.byteLength; }
 
-    const taggedPng = embedPngIccProfile(
+    const taggedPng = await embedPngIccProfile(
       encodeRgba8PngFastBytes({ width: 1, height: 1, data: Uint8Array.of(220, 40, 30, 255) }),
       srgbIccProfile(),
-      'Display P3',
+      'Source ICC',
     );
     const avifBytes = Uint8Array.from([
       0, 0, 0, 20,

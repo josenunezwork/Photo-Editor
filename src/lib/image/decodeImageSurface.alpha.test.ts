@@ -4,6 +4,7 @@ import { embedPngIccProfile, webpSrgbProfileParts } from '@/lib/export/metadata'
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { srgbIccProfile } from '@/lib/export/srgbProfile';
 import { pngChunk } from '@/test/pngFixtures';
+import { extractColorProfileFromBytes } from './colorProfile';
 import { decodeImageSurface } from './decodeImageSurface';
 
 /** Minimal valid VP8L 1x1 lossless WebP (untagged, declaresNoColorTransform === true). */
@@ -85,7 +86,8 @@ describe('decodeImageSurface straight-alpha sRGB normalization', () => {
   it('reads straight-alpha pixels and clears OffscreenCanvas for a PNG carrying GIMPshop sRGB iCCP', async () => {
     const env = makeFakeCanvasEnv(straightPixels);
     const plain = encodeRgba8PngFastBytes({ width: 2, height: 1, data: straightPixels });
-    const profiledPng = embedPngIccProfile(plain, srgbIccProfile(), 'sRGB IEC61966-2.1');
+    const profiledPng = await embedPngIccProfile(plain, srgbIccProfile(), 'sRGB');
+    expect(extractColorProfileFromBytes(profiledPng)).toMatchObject({ container: 'png', summary: { source: 'embedded' } });
     const file = new File([profiledPng as Uint8Array<ArrayBuffer>], 'exported-cutout.png', { type: 'image/png' });
 
     const payload = await decodeImageSurface({ file, width: 2, height: 1, resized: false, preview: false }, profiledPng);
