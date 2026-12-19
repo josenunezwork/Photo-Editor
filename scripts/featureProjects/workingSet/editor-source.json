@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b37a56437f5dcd46710ef5ba6d9e6e637fc096ca",
-  "editorRevision": "b37a56437f5dcd46710ef5ba6d9e6e637fc096ca",
+  "qualifiedBase": "2dcf0763d74ef158e33d323be305ae5cae0992d5",
+  "editorRevision": "2dcf0763d74ef158e33d323be305ae5cae0992d5",
   "files": [
     {
       "path": "index.html",
@@ -17491,8 +17491,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "4c9ce3fb2400bfa70af740bd4fa2f7c6ee08695770858176f5a8d5f112cfceba",
-      "bytes": 262689
+      "sha256": "8d7929fd03ff51fbbec5b89b88079f1bdf27194dc56e6de2b87749c849432510",
+      "bytes": 263763
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
