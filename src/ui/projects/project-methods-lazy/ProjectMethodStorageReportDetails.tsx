@@ -2,10 +2,15 @@
  * Read-only "Storage on this device" disclosure: the report itself is its own chunk,
  * fetched and read only when a person opens it.
  */
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { PROJECT_METHOD_STORAGE_REPORT_COPY as STORAGE_REPORT_COPY } from './projectMethodStorageReportModel';
 
-const ProjectMethodStorageReport = lazy(() => import('./ProjectMethodStorageReport'));
+const ProjectMethodStorageReport = retryableSurface(
+  () => import('./ProjectMethodStorageReport'),
+  STORAGE_REPORT_COPY.heading,
+  'inline',
+);
 
 export function ProjectMethodStorageReportDetails({
   className = 'pl-5',

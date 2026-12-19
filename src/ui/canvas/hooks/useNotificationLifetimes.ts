@@ -6,6 +6,10 @@ import {
   retireNotificationCondition,
   type EditorNotification,
 } from '@/lib/platform/notifications';
+import {
+  SERVICE_WORKER_RELOAD_SAVING_CONDITION_KEY,
+  useServiceWorkerUpdateStore,
+} from '@/lib/platform/swUpdate';
 import { useEditorStore } from '@/state/editorStore';
 
 export function useNotificationLifetimes(
@@ -33,6 +37,19 @@ export function useNotificationLifetimes(
         }
         return true;
       });
+      return next.length === current.length ? current : next;
+    });
+  }), [setToasts]);
+
+  // Retire the update-reload recovery-save status toast as soon as the save settles.
+  useEffect(() => useServiceWorkerUpdateStore.subscribe((state, previous) => {
+    if (!previous.reloading || state.reloading) return;
+    setToasts((current) => {
+      const next = retireNotificationCondition(
+        current,
+        SERVICE_WORKER_RELOAD_SAVING_CONDITION_KEY,
+        { kind: 'application', key: SERVICE_WORKER_RELOAD_SAVING_CONDITION_KEY },
+      );
       return next.length === current.length ? current : next;
     });
   }), [setToasts]);

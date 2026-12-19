@@ -3,6 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Box, Check, Copy } from 'lucide-react';
 
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import {
+  requestServiceWorkerUpdateReload,
+  useServiceWorkerUpdateStore,
+} from '@/lib/platform/swUpdate';
 import { isDesktopAccountsHost } from '@/ui/dialogs/accounts/settingsEntry';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -33,6 +37,8 @@ function formatAboutVersionLine(appVersion: string, buildSha: string): string {
 
 export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const desktop = isDesktopAccountsHost(getPlatformHost());
+  const updateReady = useServiceWorkerUpdateStore((state) => state.updateReady);
+  const reloading = useServiceWorkerUpdateStore((state) => state.reloading);
   const versionLine = formatAboutVersionLine(__APP_VERSION__, __BUILD_SHA__);
   // Focus lands on the dialog body rather than a button so opening the dialog
   // never triggers a button tooltip or a stray focus ring over the content.
@@ -113,6 +119,31 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <span>{COPY_BUTTON_TEXT[copyState]}</span>
           </button>
         </div>
+        {!desktop && updateReady ? (
+          <div className="flex items-center justify-between gap-3 rounded-floating bg-control-fill px-3 py-2.5">
+            <div className="min-w-0 flex-1">
+              <div className={DIALOG_SECTION_LABEL_CLASS}>Update ready</div>
+              <div className="mt-0.5 text-[12px] leading-4 text-secondary">
+                A new version is ready to load.
+              </div>
+            </div>
+            <button
+              className={
+                'btn btn-solid focus-ring mo-press inline-flex min-h-7 shrink-0 items-center justify-center rounded border border-action-border bg-action px-2.5 text-[12px] font-medium ' +
+                'text-on-action transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro ' +
+                'hover:bg-action-hover [@media(pointer:coarse)]:min-h-11'
+              }
+              disabled={reloading}
+              onClick={() => {
+                onOpenChange(false);
+                requestServiceWorkerUpdateReload();
+              }}
+              type="button"
+            >
+              {reloading ? 'Saving…' : 'Reload to Update'}
+            </button>
+          </div>
+        ) : null}
       </div>
     </Dialog>
   );

@@ -157,6 +157,8 @@ import {
   isolateAgentWorkspaceModalBackground,
   recoveryDialogSurfaceStyle,
   SERVICE_WORKER_RELOAD_CHECKPOINT_TIMEOUT_MS,
+  SERVICE_WORKER_RELOAD_SAVING_TOAST_MESSAGE,
+  SERVICE_WORKER_UPDATE_TOAST_MESSAGE,
   shouldBlockAutomationIsolationKey,
   shouldRestoreRecoveryReloadFocus,
 } from './AppShell';
@@ -171,12 +173,15 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import {
   markServiceWorkerUpdateReady,
+  requestServiceWorkerUpdateReload,
+  SERVICE_WORKER_RELOAD_SAVING_CONDITION_KEY,
   useServiceWorkerUpdateStore,
   watchForServiceWorkerUpdate,
   type ObservableServiceWorker,
   type ObservableServiceWorkerContainer,
   type ObservableServiceWorkerRegistration,
 } from '@/lib/platform/swUpdate';
+import { setActiveAutomationJobInTab } from '@/automationRuntime/automationJobCoordinatorStore';
 import { registerExportDepartureGuard } from '@/lib/shell/exportDepartureGuard';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { consumeEngineOfferFromLocation } from '@/lib/shell/engineOffer';
@@ -1424,9 +1429,11 @@ describe('AppShell service-worker update notice', () => {
     canvasActionsMock.value = null;
     useServiceWorkerUpdateStore.setState({
       noticeDismissed: false,
+      reloading: false,
       reload: () => {},
       updateReady: false,
     });
+    setActiveAutomationJobInTab(false);
   });
 
   it('raises the update as a condition-ending toast with a Reload action, takes no grid row, and raises it once', async () => {
@@ -1454,11 +1461,16 @@ describe('AppShell service-worker update notice', () => {
         action.run();
       });
       await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+      expect(showToast).toHaveBeenCalledTimes(2);
+      expect(showToast.mock.calls[1]?.[0]).toBe(SERVICE_WORKER_RELOAD_SAVING_TOAST_MESSAGE);
 
       act(() => {
         markServiceWorkerUpdateReady(vi.fn());
       });
-      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(showToast).toHaveBeenCalledTimes(2);
+      expect(
+        showToast.mock.calls.filter(([msg]) => msg === SERVICE_WORKER_UPDATE_TOAST_MESSAGE),
+      ).toHaveLength(1);
     } finally {
       unregisterWriter();
     }
@@ -1489,12 +1501,20 @@ describe('AppShell service-worker update notice', () => {
 
       expect(flush).toHaveBeenCalledTimes(1);
       expect(reload).not.toHaveBeenCalled();
+      expect(useServiceWorkerUpdateStore.getState().reloading).toBe(true);
+      const savingCall = showToast.mock.calls.find(([msg]) => msg === SERVICE_WORKER_RELOAD_SAVING_TOAST_MESSAGE);
+      expect(savingCall).toBeTruthy();
+      expect((savingCall?.[4] as { ending: unknown }).ending).toEqual({
+        kind: 'condition',
+        key: SERVICE_WORKER_RELOAD_SAVING_CONDITION_KEY,
+      });
 
       act(() => {
         resolveFlush?.({ ok: true, saved: 1, failed: [] });
       });
 
       await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+      expect(useServiceWorkerUpdateStore.getState().reloading).toBe(false);
     } finally {
       unregisterWriter();
       useEditorStore.setState({ dirty: false });
@@ -1528,14 +1548,17 @@ describe('AppShell service-worker update notice', () => {
       expect(dialog.textContent).toContain('Could not save a recovery copy for “Poster”. Reloading now will discard unsaved edits.');
       expect(reload).not.toHaveBeenCalled();
 
-      // Clicking Stay closes the dialog without reloading.
+      // Clicking Stay closes the dialog without reloading and re-offers the update toast.
       fireEvent.click(within(dialog).getByRole('button', { name: 'Stay' }));
       await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Reload to Update?' })).toBeNull());
       expect(reload).not.toHaveBeenCalled();
+      const reofferedCalls = showToast.mock.calls.filter(([msg]) => msg === SERVICE_WORKER_UPDATE_TOAST_MESSAGE);
+      expect(reofferedCalls).toHaveLength(2);
 
-      // Triggering Reload again and confirming Reload Anyway performs the reload.
+      // Triggering Reload from the re-offered toast and confirming Reload Anyway performs the reload.
+      const [, , reofferedAction] = reofferedCalls[1] as [string, string, { label: string; run: () => void }];
       act(() => {
-        action.run();
+        reofferedAction.run();
       });
       const secondDialog = await screen.findByRole('alertdialog', { name: 'Reload to Update?' });
       fireEvent.click(within(secondDialog).getByRole('button', { name: 'Reload Anyway' }));
@@ -1611,6 +1634,79 @@ describe('AppShell service-worker update notice', () => {
       await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     } finally {
       unregisterExportGuard();
+      unregisterWriter();
+    }
+  });
+
+  it('re-offers the update toast when export departure is cancelled', () => {
+    const unregisterWriter = registerRecoveryCheckpointWriter(async () => ({ ok: true, saved: 0, failed: [] }));
+    let cancelExportGuard = null as (() => void) | null;
+    const unregisterExportGuard = registerExportDepartureGuard((_proceed, onCancel) => {
+      cancelExportGuard = onCancel ?? null;
+    });
+    try {
+      const showToast = vi.fn();
+      canvasActionsMock.value = { showToast };
+      setViewportWidth(1440);
+      useEditorStore.setState({ hubOpen: false, zenMode: false, dirty: false });
+      render(<AppShell />);
+      const reload = vi.fn();
+
+      act(() => {
+        markServiceWorkerUpdateReady(reload);
+      });
+
+      const [, , action] = showToast.mock.calls[0] as [string, string, { label: string; run: () => void }];
+      act(() => {
+        action.run();
+      });
+      expect(cancelExportGuard).not.toBeNull();
+
+      act(() => {
+        cancelExportGuard?.();
+      });
+
+      const updateCalls = showToast.mock.calls.filter(([msg]) => msg === SERVICE_WORKER_UPDATE_TOAST_MESSAGE);
+      expect(updateCalls).toHaveLength(2);
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      unregisterExportGuard();
+      unregisterWriter();
+    }
+  });
+
+  it('warns before reloading when a batch job is running in this tab and runs the same guarded flow via requestServiceWorkerUpdateReload', async () => {
+    const unregisterWriter = registerRecoveryCheckpointWriter(async () => ({ ok: true, saved: 0, failed: [] }));
+    try {
+      const showToast = vi.fn();
+      canvasActionsMock.value = { showToast };
+      setViewportWidth(1440);
+      useEditorStore.setState({ hubOpen: false, zenMode: false, dirty: false });
+      setActiveAutomationJobInTab(true);
+      render(<AppShell />);
+      const reload = vi.fn();
+
+      act(() => {
+        markServiceWorkerUpdateReady(reload);
+      });
+
+      // Trigger through the imperative entry point used by AboutDialog.
+      act(() => {
+        requestServiceWorkerUpdateReload();
+      });
+
+      const dialog = await screen.findByRole('alertdialog', { name: 'Reload to Update?' });
+      expect(dialog.textContent).toContain('A batch job is still running. Reloading now will pause it.');
+      expect(reload).not.toHaveBeenCalled();
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Stay' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Reload to Update?' })).toBeNull());
+      expect(reload).not.toHaveBeenCalled();
+      expect(
+        showToast.mock.calls.filter(([msg]) => msg === SERVICE_WORKER_UPDATE_TOAST_MESSAGE),
+      ).toHaveLength(2);
+    } finally {
+      setActiveAutomationJobInTab(false);
       unregisterWriter();
     }
   });

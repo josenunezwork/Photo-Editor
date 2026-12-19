@@ -1,5 +1,5 @@
 import { Ban, Check, CircleDot, CircleHelp, Crop, Focus, Images, ListX, Lock, MapPin, Pencil, Save, ScanSearch, Signpost, Sparkles, Trash2, TriangleAlert, Undo2, X, type LucideIcon } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import {
   RECORDED_STEP_STATUS_COPY,
@@ -12,6 +12,7 @@ import { recordedAutomationFileTextV1 } from '@/lib/automation/recorded/recorded
 import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
 import { OPEN_SETTINGS_EVENT } from '@/ui/dialogs/accounts/settingsEntry';
 import { Dialog } from '@/ui/primitives';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { Select } from '@/ui/primitives/Select';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -75,7 +76,11 @@ const RECORDED_STEER_SEND_LABEL = RECORDED_STEER_ASK_COPY.sendLabel;
 export const RECORDED_SHEET_OVERLAY_CLASS_V1 = '!bg-black/15';
 
 // The try loads the compiler and pixel code only when the sheet shows it.
-const RecordedTryOnPhotos = lazy(async () => ({ default: (await import('./RecordedTryOnPhotos')).RecordedTryOnPhotos }));
+const RecordedTryOnPhotos = retryableSurface(
+  async () => ({ default: (await import('./RecordedTryOnPhotos')).RecordedTryOnPhotos }),
+  'Try on Photos',
+  'inline',
+);
 
 const SMALL_BUTTON = 'btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
 /** A quiet icon-only button: no frame until hovered or focused. */
