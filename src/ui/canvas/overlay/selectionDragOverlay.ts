@@ -135,8 +135,6 @@ export function drawMarqueeDragOverlay(
     return;
   }
 
-  const topLeft = toScreen({ x: clamped.x, y: clamped.y });
-  const bottomRight = toScreen({ x: clamped.x + clamped.w, y: clamped.y + clamped.h });
   const innerStroke = lightInk ?? '#7ab0ff';
   const outerStroke = lightInk ? 'rgba(255,255,255,0.82)' : 'rgba(12,14,18,0.78)';
 
@@ -144,10 +142,24 @@ export function drawMarqueeDragOverlay(
   context.setLineDash([]);
 
   if (shape === 'ellipse') {
-    const cx = (topLeft.x + bottomRight.x) * 0.5;
-    const cy = (topLeft.y + bottomRight.y) * 0.5;
-    const rx = Math.max(0.5, (bottomRight.x - topLeft.x) * 0.5);
-    const ry = Math.max(0.5, (bottomRight.y - topLeft.y) * 0.5);
+    if (documentBounds) {
+      const docTopLeft = toScreen({ x: 0, y: 0 });
+      const docBottomRight = toScreen({ x: documentBounds.width, y: documentBounds.height });
+      context.beginPath();
+      context.rect(
+        docTopLeft.x,
+        docTopLeft.y,
+        docBottomRight.x - docTopLeft.x,
+        docBottomRight.y - docTopLeft.y,
+      );
+      context.clip();
+    }
+    const ellipseTopLeft = toScreen({ x: rect.x, y: rect.y });
+    const ellipseBottomRight = toScreen({ x: rect.x + rect.w, y: rect.y + rect.h });
+    const cx = (ellipseTopLeft.x + ellipseBottomRight.x) * 0.5;
+    const cy = (ellipseTopLeft.y + ellipseBottomRight.y) * 0.5;
+    const rx = Math.max(0.5, (ellipseBottomRight.x - ellipseTopLeft.x) * 0.5);
+    const ry = Math.max(0.5, (ellipseBottomRight.y - ellipseTopLeft.y) * 0.5);
 
     context.beginPath();
     context.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
@@ -161,6 +173,8 @@ export function drawMarqueeDragOverlay(
     context.strokeStyle = innerStroke;
     context.stroke();
   } else {
+    const topLeft = toScreen({ x: clamped.x, y: clamped.y });
+    const bottomRight = toScreen({ x: clamped.x + clamped.w, y: clamped.y + clamped.h });
     const sx0 = snapScreenCoordToDeviceHalfPixel(topLeft.x, dpr);
     const sy0 = snapScreenCoordToDeviceHalfPixel(topLeft.y, dpr);
     const sx1 = snapScreenCoordToDeviceHalfPixel(bottomRight.x, dpr);

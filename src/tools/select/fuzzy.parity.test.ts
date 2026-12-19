@@ -110,6 +110,33 @@ function refSelectValue(diff: number, threshold: number, antialias: boolean): nu
   return diff > threshold ? 0 : 1;
 }
 
+function refEvaluatePixel(
+  referenceData: Uint8Array | Uint8ClampedArray,
+  a: number,
+  data: Uint8Array | Uint8ClampedArray,
+  b: number,
+  criterion: SelectCriterion,
+  threshold: number,
+  antialias: boolean,
+): number {
+  const refAlpha = referenceData[a + 3] ?? 0;
+  if (criterion === 'alpha' || refAlpha === 0) {
+    return refSelectValue(
+      Math.abs(refChannel(referenceData, a + 3) - refChannel(data, b + 3)),
+      threshold,
+      antialias,
+    );
+  }
+  if ((data[b + 3] ?? 0) === 0) {
+    return 0;
+  }
+  return refSelectValue(
+    refPixelDifference(referenceData, a, data, b, criterion),
+    threshold,
+    antialias,
+  );
+}
+
 function referenceFuzzySelect(
   source: PixelBuffer,
   sx: number,
@@ -133,8 +160,12 @@ function referenceFuzzySelect(
       continue;
     }
 
-    const seedValue = refSelectValue(
-      refPixelDifference(source.data, seedBase, source.data, point * 4, options.criterion),
+    const seedValue = refEvaluatePixel(
+      source.data,
+      seedBase,
+      source.data,
+      point * 4,
+      options.criterion,
       threshold,
       options.antialias,
     );
@@ -151,8 +182,12 @@ function referenceFuzzySelect(
     while (xl >= 0) {
       const index = py * width + xl;
       if (seen[index]) break;
-      const value = refSelectValue(
-        refPixelDifference(source.data, seedBase, source.data, index * 4, options.criterion),
+      const value = refEvaluatePixel(
+        source.data,
+        seedBase,
+        source.data,
+        index * 4,
+        options.criterion,
         threshold,
         options.antialias,
       );
@@ -167,8 +202,12 @@ function referenceFuzzySelect(
     while (xr < width) {
       const index = py * width + xr;
       if (seen[index]) break;
-      const value = refSelectValue(
-        refPixelDifference(source.data, seedBase, source.data, index * 4, options.criterion),
+      const value = refEvaluatePixel(
+        source.data,
+        seedBase,
+        source.data,
+        index * 4,
+        options.criterion,
         threshold,
         options.antialias,
       );
@@ -213,8 +252,12 @@ function referenceSelectByColor(
     : Math.min(source.width * source.height - 1, Math.max(0, reference as number)) * 4;
 
   for (let index = 0; index < mask.length; index += 1) {
-    mask[index] = refSelectValue(
-      refPixelDifference(referenceData, referenceBase, source.data, index * 4, options.criterion),
+    mask[index] = refEvaluatePixel(
+      referenceData,
+      referenceBase,
+      source.data,
+      index * 4,
+      options.criterion,
       threshold,
       options.antialias,
     );
