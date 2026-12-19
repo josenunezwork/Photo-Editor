@@ -425,6 +425,35 @@ describe('returning after a result decision', () => {
     if (status === 'published') await waitFor(() => expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'kept', layerId: 'result-layer' })));
     else expect(onComplete).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { label: 'selected candidate changed', mutate: (current: GeneralImageTaskView, other: GeneralImageCandidate) => ({ ...current, candidates: [...current.candidates, other], selectedCandidateId: other.id }) },
+    { label: 'transitionPending became true', mutate: (current: GeneralImageTaskView) => ({ ...current, transitionPending: true }) },
+    { label: 'intentRevision advanced', mutate: (current: GeneralImageTaskView) => ({ ...current, intentRevision: current.intentRevision + 1 }) },
+  ])('refuses Keep when the live controller snapshot diverged before React presented it ($label)', async ({ mutate }) => {
+    offer();
+    const live = liveController();
+    const onComplete = vi.fn();
+    const shown: GeneralImageCandidate = { id: 'candidate-1', pixels: { ...source, rgbaBase64: 'AAAA/w==' }, summary: 'Shown draft', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'accepted', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [] };
+    const unseen: GeneralImageCandidate = { ...shown, id: 'candidate-2', pixels: { ...source, rgbaBase64: '////AA==' }, summary: 'Unseen draft' };
+    live.controller.keep = vi.fn(async () => ({ status: 'published' as const, layerId: 'result-layer', historyEntryId: 'entry', form: 'overlay' as const, binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null }));
+    panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })), onComplete });
+    const send = await screen.findByRole('button', { name: CARD.sendWithPhoto });
+    await waitFor(() => expect(send).toHaveProperty('disabled', false));
+    fireEvent.click(send);
+    await waitFor(() => expect(live.controller.start).toHaveBeenCalled());
+    const shownView: GeneralImageTaskView = { ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [shown], selectedCandidateId: shown.id };
+    live.setView(shownView);
+
+    // Controller advances its live snapshot without notifying React yet (simulating the race before paint).
+    const diverged = mutate(shownView, unseen);
+    live.controller.getSnapshot = () => diverged;
+
+    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
+    await act(async () => { await Promise.resolve(); });
+    expect(live.controller.keep).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
 });
 
 describe('a Keep reports the kept words, for the repeat on other project photos', () => {

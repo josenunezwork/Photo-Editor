@@ -16,6 +16,7 @@ const showToast = vi.fn();
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: () => ({ showToast }) }));
 
 import { CullMode } from './CullMode';
+import { cullUndoFailed, cullUndoStatus } from './cullModeCopy';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
 
@@ -485,5 +486,205 @@ describe('CullMode instant marking at 500 photos and session-only Cmd+Z Undo', (
 
     expect(currentId()).toBe('b');
     expect((await loadProjectStrict('proj-text-undo'))!.documents[0]?.flag).toBe('pick');
+  });
+
+  it('steps back through two marks on the same photo (pick -> reject -> Cmd+Z restores pick -> Cmd+Z restores unflagged)', async () => {
+    const docs = [makeDoc('a', 'Alpha'), makeDoc('b', 'Beta')];
+    const proj = await saveProject(makeProject('proj-same-photo-undo', docs));
+    useLibraryStore.setState({
+      hydrated: true,
+      projects: [proj],
+      cullRequest: { source: 'library', projectId: 'proj-same-photo-undo', initialIndex: 0, documentIds: ['a', 'b'] },
+    });
+    render(<CullMode />);
+
+    // Pick Alpha (advances to Beta), step back to Alpha, then reject Alpha.
+    await act(async () => { fireEvent.keyDown(window, { key: 'p' }); });
+    await waitFor(async () => { expect((await loadProjectStrict('proj-same-photo-undo'))!.documents[0]?.flag).toBe('pick'); });
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(currentId()).toBe('a');
+    await act(async () => { fireEvent.keyDown(window, { key: 'x' }); });
+    await waitFor(async () => { expect((await loadProjectStrict('proj-same-photo-undo'))!.documents[0]?.flag).toBe('reject'); });
+
+    // First Cmd+Z restores Alpha from reject back to pick (not unflagged).
+    await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
+    expect(currentId()).toBe('a');
+    expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe(cullUndoStatus('flag', 'reject', 'Alpha'));
+    await waitFor(async () => { expect((await loadProjectStrict('proj-same-photo-undo'))!.documents[0]?.flag).toBe('pick'); });
+
+    // Second Cmd+Z restores Alpha from pick back to unflagged.
+    await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
+    expect(currentId()).toBe('a');
+    expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe(cullUndoStatus('flag', 'pick', 'Alpha'));
+    await waitFor(async () => { expect((await loadProjectStrict('proj-same-photo-undo'))!.documents[0]?.flag).toBeUndefined(); });
+  });
+
+  it('undoes clearing an existing rating (0) and clearing an existing flag (U), restoring prior values with exact announcements', async () => {
+    const docs = [makeDoc('a', 'Alpha', { rating: 4, flag: 'pick' }), makeDoc('b', 'Beta')];
+    const proj = await saveProject(makeProject('proj-clear-undo', docs));
+    useLibraryStore.setState({
+      hydrated: true,
+      projects: [proj],
+      cullRequest: { source: 'library', projectId: 'proj-clear-undo', initialIndex: 0, documentIds: ['a', 'b'] },
+    });
+    render(<CullMode />);
+
+    // Clear flag (U) then clear rating (0); neither auto-advances.
+    await act(async () => { fireEvent.keyDown(window, { key: 'u' }); });
+    await waitFor(async () => { expect((await loadProjectStrict('proj-clear-undo'))!.documents[0]?.flag).toBeUndefined(); });
+    await act(async () => { fireEvent.keyDown(window, { key: '0' }); });
+    await waitFor(async () => { expect((await loadProjectStrict('proj-clear-undo'))!.documents[0]?.rating).toBeUndefined(); });
+    expect(currentId()).toBe('a');
+
+    // First Cmd+Z restores 4-star rating.
+    await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
+    expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe(cullUndoStatus('rating', null, 'Alpha'));
+    await waitFor(async () => { expect((await loadProjectStrict('proj-clear-undo'))!.documents[0]?.rating).toBe(4); });
+
+    // Second Cmd+Z restores pick flag.
+    await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
+    expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe(cullUndoStatus('flag', null, 'Alpha'));
+    await waitFor(async () => { expect((await loadProjectStrict('proj-clear-undo'))!.documents[0]?.flag).toBe('pick'); });
+  });
+
+  it('undoes pointer-clicked marks in LIFO order and resets the session undo stack when Cull reopens', async () => {
+    const docs = [makeDoc('a', 'Alpha'), makeDoc('b', 'Beta')];
+    const proj = await saveProject(makeProject('proj-pointer-reopen', docs));
+    useLibraryStore.setState({
+      hydrated: true,
+      projects: [proj],
+      cullRequest: { source: 'library', projectId: 'proj-pointer-reopen', initialIndex: 0, documentIds: ['a', 'b'] },
+    });
+    const first = render(<CullMode />);
+
+    // Click rating and pick buttons (no auto-advance), then undo the pick with Cmd+Z while keeping the rating.
+    await act(async () => { fireEvent.click(document.querySelector<HTMLButtonElement>('button[aria-label="Rate 3 stars"]')!); });
+    await waitFor(async () => { expect((await loadProjectStrict('proj-pointer-reopen'))!.documents[0]?.rating).toBe(3); });
+    await act(async () => { fireEvent.click(document.querySelector<HTMLButtonElement>('button[aria-label="Flag as pick"]')!); });
+    await waitFor(async () => { expect((await loadProjectStrict('proj-pointer-reopen'))!.documents[0]?.flag).toBe('pick'); });
+
+    await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
+    await waitFor(async () => {
+      const stored = (await loadProjectStrict('proj-pointer-reopen'))!;
+      expect(stored.documents[0]?.flag).toBeUndefined();
+      expect(stored.documents[0]?.rating).toBe(3);
+    });
+
+    // Close Cull and reopen it on the same project -> session undo stack is fresh and must NOT undo visit 1's 3-star rating.
+    first.unmount();
+    useLibraryStore.setState({
+      cullRequest: { source: 'library', projectId: 'proj-pointer-reopen', initialIndex: 0, documentIds: ['a', 'b'] },
+    });
+    render(<CullMode />);
+    await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
+    await waitFor(async () => { expect((await loadProjectStrict('proj-pointer-reopen'))!.documents[0]?.rating).toBe(3); });
+  });
+
+  it('undoes Compare-mode marks without closing Compare, restoring the marked photo into its pane and focusing its side', async () => {
+    const docs = [makeDoc('a', 'Alpha'), makeDoc('b', 'Beta'), makeDoc('c', 'Gamma')];
+    const proj = await saveProject(makeProject('proj-compare-undo', docs));
+    useLibraryStore.setState({
+      hydrated: true,
+      projects: [proj],
+      cullRequest: { source: 'library', projectId: 'proj-compare-undo', initialIndex: 0, documentIds: ['a', 'b', 'c'] },
+    });
+    render(<CullMode />);
+
+    // Open Compare (reference = Alpha, challenger = Beta). Pick Alpha on reference side.
+    fireEvent.keyDown(window, { key: 'c' });
+    expect(document.querySelector('[data-cull-pane="reference"]')?.getAttribute('data-cull-pane-document')).toBe('a');
+    expect(document.querySelector('[data-cull-pane="challenger"]')?.getAttribute('data-cull-pane-document')).toBe('b');
+    await act(async () => { fireEvent.keyDown(window, { key: 'p' }); });
+    await waitFor(async () => { expect((await loadProjectStrict('proj-compare-undo'))!.documents[0]?.flag).toBe('pick'); });
+
+    // Focus Challenger (Beta), rate 4 stars, then advance Challenger to Gamma.
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-cull-focus-side="challenger"]')!);
+    await act(async () => { fireEvent.keyDown(window, { key: '4' }); });
+    await waitFor(async () => { expect((await loadProjectStrict('proj-compare-undo'))!.documents[1]?.rating).toBe(4); });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(document.querySelector('[data-cull-pane="challenger"]')?.getAttribute('data-cull-pane-document')).toBe('c');
+
+    // First Cmd+Z stays in Compare, brings Beta back into the challenger pane, focuses challenger, and undoes Beta's rating.
+    await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
+    expect(document.querySelector('[data-cull-pane="reference"]')?.getAttribute('data-cull-pane-document')).toBe('a');
+    expect(document.querySelector('[data-cull-pane="challenger"]')?.getAttribute('data-cull-pane-document')).toBe('b');
+    expect(document.querySelector('[data-cull-focus-side="challenger"]')?.getAttribute('aria-pressed')).toBe('true');
+    await waitFor(async () => { expect((await loadProjectStrict('proj-compare-undo'))!.documents[1]?.rating).toBeUndefined(); });
+
+    // Second Cmd+Z stays in Compare, focuses reference (Alpha), and undoes Alpha's pick.
+    await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
+    expect(document.querySelector('[data-cull-pane="reference"]')?.getAttribute('data-cull-pane-document')).toBe('a');
+    expect(document.querySelector('[data-cull-focus-side="reference"]')?.getAttribute('aria-pressed')).toBe('true');
+    await waitFor(async () => { expect((await loadProjectStrict('proj-compare-undo'))!.documents[0]?.flag).toBeUndefined(); });
+  });
+
+  it('ignores Cmd+Z while a save failure recovery bar is active or while Escape is waiting to close, and waits for a queued Undo before closing', async () => {
+    const docs = [makeDoc('a', 'Alpha'), makeDoc('b', 'Beta'), makeDoc('c', 'Gamma')];
+    const proj = await saveProject(makeProject('proj-undo-guards', docs));
+    const realFlag = useLibraryStore.getState().setDocumentFlag;
+    let rejectBeta!: (err: Error) => void;
+    let releaseGamma!: () => void;
+    const flagSpy = vi.fn(async (pid: string, refId: string, flag: 'pick' | 'reject' | null) => {
+      if (refId === 'b') {
+        await new Promise<void>((_res, rej) => { rejectBeta = rej; });
+      }
+      if (refId === 'c') {
+        await new Promise<void>((res) => { releaseGamma = res; });
+      }
+      return realFlag(pid, refId, flag);
+    });
+    useLibraryStore.setState({
+      hydrated: true,
+      projects: [proj],
+      cullRequest: { source: 'library', projectId: 'proj-undo-guards', initialIndex: 0, documentIds: ['a', 'b', 'c'] },
+      setDocumentFlag: flagSpy,
+    });
+    render(<CullMode />);
+
+    // Pick Alpha (commits), then pick Beta (fails) -> persistence failure banner appears.
+    await act(async () => { fireEvent.keyDown(window, { key: 'p' }); });
+    await waitFor(async () => { expect((await loadProjectStrict('proj-undo-guards'))!.documents[0]?.flag).toBe('pick'); });
+    fireEvent.keyDown(window, { key: 'x' });
+    await waitFor(() => expect(rejectBeta).toBeTypeOf('function'));
+    await act(async () => { rejectBeta(new Error('disk full')); });
+    expect(document.querySelector('[data-cull-persistence-error]')).not.toBeNull();
+
+    // Cmd+Z while persistenceFailure is active is ignored (Alpha stays picked).
+    await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
+    expect((await loadProjectStrict('proj-undo-guards'))!.documents[0]?.flag).toBe('pick');
+
+    // Continue Without Saving moves to Gamma; pick Gamma (in-flight), press Cmd+Z (queues undo), then Escape -> waits for both write + undo!
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-cull-persistence-continue]')!);
+    expect(currentId()).toBe('c');
+    fireEvent.keyDown(window, { key: 'p' });
+    await waitFor(() => expect(releaseGamma).toBeTypeOf('function'));
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    // Closing is waiting on Gamma's in-flight write + queued undo; another Cmd+Z while closing must NOT undo Alpha.
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+
+    await act(async () => { releaseGamma(); });
+    await waitFor(() => expect(useLibraryStore.getState().cullRequest).toBeNull());
+    const stored = (await loadProjectStrict('proj-undo-guards'))!;
+    expect(stored.documents.map((d) => d.flag ?? null)).toEqual(['pick', null, null]);
+  });
+
+  it('shows a plain error toast if the underlying Undo write throws', async () => {
+    const docs = [makeDoc('a', 'Alpha'), makeDoc('b', 'Beta')];
+    const proj = await saveProject(makeProject('proj-undo-throw', docs));
+    useLibraryStore.setState({
+      hydrated: true,
+      projects: [proj],
+      cullRequest: { source: 'library', projectId: 'proj-undo-throw', initialIndex: 0, documentIds: ['a', 'b'] },
+      undoProjectChange: vi.fn(async () => { throw new Error('idb error'); }),
+    });
+    render(<CullMode />);
+
+    await act(async () => { fireEvent.keyDown(window, { key: 'p' }); });
+    await waitFor(async () => { expect((await loadProjectStrict('proj-undo-throw'))!.documents[0]?.flag).toBe('pick'); });
+
+    await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
+    await waitFor(() => expect(showToast).toHaveBeenCalledExactlyOnceWith(cullUndoFailed('Alpha'), 'error'));
   });
 });
