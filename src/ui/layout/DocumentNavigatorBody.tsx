@@ -207,7 +207,7 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
                       <button aria-current={tab.id === activeTabId ? 'page' : undefined}
                         aria-disabled={busy || pending} aria-selected={tab.id === selectedId}
                         aria-label={copy.rowName(ordinal, tab.title, tab.id === activeTabId, tab.dirty, tab.width && tab.height ? dimensionText(tab.width, tab.height) : undefined)}
-                        className={'focus-ring flex min-h-11 w-full items-start gap-2 border-l-2 px-3 py-2 text-left text-primary hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 '
+                        className={'focus-ring flex min-h-11 w-full items-start gap-2 border-l-2 px-3 py-2 text-left text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 '
                           + (tab.id === selectedId ? 'border-accent bg-accent-surface' : 'border-transparent')}
                         id={listId + '-' + tab.id} role="option" tabIndex={tab.id === selectedId || (!selectedId && index === 0) ? 0 : -1}
                         onKeyDown={handleKeyDown} onClick={() => {
@@ -220,7 +220,7 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block break-words text-[12px]">{tab.title}</span>
-                          <span className="mt-1 block text-[11px] text-secondary">{tab.dirty ? copy.editedState : copy.savedState}{tab.width && tab.height ? ' · ' + dimensionText(tab.width, tab.height) : ''}</span>
+                          <span className="numeric mt-1 block text-[11px] text-secondary">{tab.dirty ? copy.editedState : copy.savedState}{tab.width && tab.height ? ' · ' + dimensionText(tab.width, tab.height) : ''}</span>
                         </span>
                         {tab.id === activeTabId ? <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-accent-surface px-2.5 text-[12px] font-medium text-primary">{copy.current}</span> : null}
                       </button>

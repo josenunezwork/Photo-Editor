@@ -311,7 +311,7 @@ export function DocumentTabStrip() {
       <div className="flex shrink-0 items-center border-r border-strong px-1">
         <button
           aria-label={returnLabel}
-          className="btn btn-ghost focus-ring mo-press inline-flex h-6 max-w-[168px] items-center gap-0.5 rounded pl-1 pr-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+          className="btn btn-ghost focus-ring mo-press inline-flex h-6 max-w-[168px] items-center gap-1.5 rounded pl-1 pr-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
           data-tab-return-project={linkedProject ? 'true' : undefined}
           onClick={() => {
             if (actions?.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub(returnTarget);
@@ -466,9 +466,9 @@ export function DocumentTabStrip() {
           </Tooltip>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center border-l border-strong px-1">
+      <div className="flex shrink-0 items-center gap-0.5 border-l border-strong px-1">
         <Tooltip content={DOCUMENT_NAVIGATOR_COPY.open} side="bottom">
-          <button aria-label={DOCUMENT_NAVIGATOR_COPY.open} className="focus-ring grid h-7 w-8 shrink-0 place-items-center rounded text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+          <button aria-label={DOCUMENT_NAVIGATOR_COPY.open} className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
             onClick={(event) => { rememberDialogOpener(event.currentTarget); recovery.dismiss(); navigator.openDocumentNavigator(); }} type="button">
             <Files aria-hidden="true" className="h-4 w-4" />
           </button>
@@ -479,7 +479,7 @@ export function DocumentTabStrip() {
           <button
             aria-disabled={newTabUnavailable || undefined}
             aria-label={DOCUMENT_TAB_STRIP_COPY.newTabLabel}
-            className={`focus-ring grid h-6 w-7 place-items-center rounded transition-colors duration-150 ease-pro ${newTabUnavailable ? 'cursor-default text-[var(--button-disabled-text)]' : 'text-muted hover:bg-hover hover:text-primary'}`}
+            className={`focus-ring grid h-7 w-7 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro ${newTabUnavailable ? 'cursor-default text-[var(--button-disabled-text)]' : 'text-muted hover:bg-hover hover:text-primary'}`}
             onClick={() => {
               if (newTabUnavailable) return;
               recovery.dismiss();
@@ -487,7 +487,7 @@ export function DocumentTabStrip() {
             }}
             type="button"
           >
-            <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />
+            <FilePlus2 aria-hidden="true" className="h-4 w-4" />
           </button>
         </Tooltip>
         <span className="sr-only" data-document-tabs-memory>
@@ -534,7 +534,7 @@ function DocumentRecordingPill({ disabled, onShow, tabTitle }: { disabled?: bool
   return (
     <button
       aria-label={action}
-      className="btn btn-ghost focus-ring mo-press mr-0.5 inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-primary hover:bg-button-fill"
+      className="btn btn-ghost focus-ring mo-press mr-0.5 inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill"
       data-recording-pill={tabTitle ? 'tab' : 'strip'}
       disabled={disabled}
       onClick={(event) => onShow(event.currentTarget)}

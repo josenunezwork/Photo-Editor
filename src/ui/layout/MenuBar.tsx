@@ -4456,12 +4456,12 @@ export function MenuBar() {
         {menuRowOverflow.present ? (
           <button
             aria-label={MENU_BAR_COPY.earlierMenus}
-            className="btn btn-ghost focus-ring mo-press ml-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="btn btn-ghost focus-ring mo-press ml-1 grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             disabled={menuRowOverflow.atStart}
             onClick={() => scrollMenuRow('previous')}
             type="button"
           >
-            <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
+            <ArrowLeft aria-hidden="true" className="h-4 w-4" />
           </button>
         ) : null}
         <nav
@@ -4486,12 +4486,12 @@ export function MenuBar() {
         {menuRowOverflow.present ? (
           <button
             aria-label={MENU_BAR_COPY.laterMenus}
-            className="btn btn-ghost focus-ring mo-press mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="btn btn-ghost focus-ring mo-press mr-1 grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             disabled={menuRowOverflow.atEnd}
             onClick={() => scrollMenuRow('next')}
             type="button"
           >
-            <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+            <ArrowRight aria-hidden="true" className="h-4 w-4" />
           </button>
         ) : null}
         <div className="ml-auto flex h-full shrink-0 items-center">

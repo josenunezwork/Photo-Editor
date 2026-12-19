@@ -125,8 +125,8 @@ export function LocalSegmentationSelectionHost({
     <Dialog description="The optional model and its local runtime must be ready before GIMPshop Web can read a composite for review." onOpenChange={(open) => { if (!open) closeRef.current(); }} open title="Load Local Selection">
       <p className="text-[12px] leading-5 text-secondary">{`${MODEL_START_COPY.needsConnection} ${MODEL_START_COPY.nothingRead} ${MODEL_START_COPY.tryAgain}`}</p>
       <div className={DIALOG_FOOTER_CLASS}>
-        <button className="btn btn-quiet focus-ring mo-press min-h-11 rounded border border-transparent bg-button-fill px-3 font-medium text-primary hover:bg-button-fill-hover" onClick={() => closeRef.current()} type="button">Use Manual Selection</button>
-        <button className="btn btn-solid focus-ring mo-press min-h-11 rounded bg-action px-3 font-medium text-on-action hover:bg-action-hover" onClick={() => setAttempt((value) => value + 1)} type="button">Try Again</button>
+        <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={() => closeRef.current()} type="button">Use Manual Selection</button>
+        <button className="btn btn-solid focus-ring mo-press min-h-8 rounded bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11" onClick={() => setAttempt((value) => value + 1)} type="button">Try Again</button>
       </div>
     </Dialog>
   );
@@ -205,8 +205,8 @@ export function SubjectPartsReview({ mode, choice, actionLabel, choose, keep, ca
         ))}
       </div>
       <div className="mt-3 flex flex-wrap justify-end gap-1.5">
-        <button type="button" className="btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-2 font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={cancel}>{COPY.cancelReview}</button>
-        <button type="button" className="btn btn-solid focus-ring mo-press min-h-8 rounded border border-action-border bg-action px-2 font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11" onClick={keep}>{actionLabel ?? COPY.keep[mode]}</button>
+        <button type="button" className="btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-3 font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={cancel}>{COPY.cancelReview}</button>
+        <button type="button" className="btn btn-solid focus-ring mo-press min-h-8 rounded border border-action-border bg-action px-3 font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11" onClick={keep}>{actionLabel ?? COPY.keep[mode]}</button>
       </div>
     </section>
   );

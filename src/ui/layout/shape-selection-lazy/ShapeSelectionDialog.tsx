@@ -119,7 +119,7 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
           <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
         </div>
         <DialogPrimitive.Description className="mt-3 text-[12px] leading-5 text-secondary">{COPY.explanation}</DialogPrimitive.Description>
-        <p className="mt-3 break-words text-[12px] text-primary">{COPY.source(source.name, source.width, source.height)}</p>
+        <p className="numeric mt-3 break-words text-[12px] text-primary">{COPY.source(source.name, source.width, source.height)}</p>
         <p className="mt-1 text-[11px] text-secondary">{source.fromBounds ? COPY.boundsSeed : COPY.originSeed}</p>
         <fieldset className="mt-4" disabled={!editable}>
           <legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.shape}</legend>
@@ -155,7 +155,7 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
         </fieldset>
         <div className="mt-4 rounded-floating bg-control-fill p-3">
           <p className="text-[12px] font-medium">{COPY.summaryLabel}</p>
-          {geometry ? <p className="mt-1 text-[12px] leading-5 text-secondary">{COPY.summary(COPY[geometry.shape], geometry.rect.x, geometry.rect.y,
+          {geometry ? <p className="numeric mt-1 text-[12px] leading-5 text-secondary">{COPY.summary(COPY[geometry.shape], geometry.rect.x, geometry.rect.y,
             geometry.rect.w, geometry.rect.h, geometry.feather, COPY[geometry.mode])}</p>
             : <p id={id + '-limits'} className="mt-1 text-[12px] leading-5 text-secondary">{COPY.invalid}</p>}
           <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.noPreview}</p>
