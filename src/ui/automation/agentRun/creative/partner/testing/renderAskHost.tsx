@@ -22,8 +22,21 @@ import { renderStrict } from './renderStrict';
  * write Ask's scope, hub Ask or the hub's project into a store.
  */
 export function renderAskHost() {
-  return renderStrict(<EditorCommandRegistryProvider><TooltipProvider><AskSeat /></TooltipProvider></EditorCommandRegistryProvider>);
+  return renderStrict(<EditorCommandRegistryProvider><TooltipProvider><CanvasArea /><AskSeat /></TooltipProvider></EditorCommandRegistryProvider>);
 }
+
+/**
+ * The canvas area as `CanvasView` draws it: the `#canvas-workspace` the set review is portalled into, inside a section
+ * made `invisible` (CSS, which jsdom does not apply) while the hub is open. A test finds what the hub hides by that
+ * class, since nothing under it can be seen or pressed.
+ */
+function CanvasArea() {
+  const hubOpen = useEditorStore(state => state.hubOpen);
+  return <section aria-label="Canvas workspace" className={hubOpen ? 'invisible' : ''}><div id="canvas-workspace" /></section>;
+}
+
+/** Whether `element` sits where the open hub hides it: under an `invisible` ancestor, such as the canvas area. */
+export const hiddenByTheHub = (element: Element) => element.closest('.invisible') !== null;
 
 function AskSeat() {
   useHubAskRetirement();
@@ -82,6 +95,17 @@ export const askApp = {
       useEditorStore.getState().setHubOpen(false);
     });
     return photo;
+  },
+  /**
+   * The open photo's tab closes and the editor falls back to `photo`, opened earlier (by `openPhoto`). The hub stays
+   * as it is: closed, or open with `photo` behind it.
+   */
+  showTab(photo: AskTestPhoto) {
+    act(() => {
+      useEditorStore.setState({ document: photo });
+      useDocumentTabsStore.setState({ tabs: [{ ...createEmptyDocumentTab(`tab-${photo.id}`), kind: 'document', title: photo.name,
+        session: { ...useEditorStore.getState().captureDocumentSession(), document: photo } }], activeTabId: `tab-${photo.id}` });
+    });
   },
   /** The last photo tab closes: nothing is shown in the editor. */
   closePhoto() {
