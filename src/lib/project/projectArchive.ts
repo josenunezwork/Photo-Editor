@@ -745,9 +745,24 @@ function parseDocumentEntry(value: unknown): ProjectArchiveDocumentEntry {
     ...(isRating(value.rating) ? { rating: value.rating } : {}),
     ...(value.flag === 'pick' || value.flag === 'reject' ? { flag: value.flag } : {}),
     sourceKind,
-    entry: requiredString(value.entry, 'document.entry'),
-    ...(typeof value.thumbnail === 'string' && value.thumbnail.length > 0 ? { thumbnail: value.thumbnail } : {}),
+    entry: safeArchiveEntryPath(requiredString(value.entry, 'document.entry'), 'document.entry'),
+    ...(typeof value.thumbnail === 'string' && value.thumbnail.length > 0
+      ? { thumbnail: safeArchiveEntryPath(value.thumbnail, 'document.thumbnail') }
+      : {}),
   };
+}
+
+function safeArchiveEntryPath(value: string, label: string): string {
+  // Only NUL is refused among control characters: sanitizePathSegment keeps other control characters in a handle
+  // file's name, so archives this app already wrote can hold a tab in an entry name.
+  if (value.startsWith('/') || value.includes('\\') || value.includes('\u0000')) {
+    throw new Error(`This .gimpshoproj manifest field "${label}" contains an unsafe archive path.`);
+  }
+  const segments = value.split('/');
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+    throw new Error(`This .gimpshoproj manifest field "${label}" contains an unsafe archive path.`);
+  }
+  return value;
 }
 
 function parseExclusion(value: unknown): ProjectArchiveExclusion {

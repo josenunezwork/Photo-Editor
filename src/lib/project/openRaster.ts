@@ -33,6 +33,8 @@ const MERGED_IMAGE_PATH = 'mergedimage.png';
 const THUMBNAIL_PATH = 'Thumbnails/thumbnail.png';
 const ZIP_EPOCH = new Date('2000-01-01T00:00:00.000Z');
 const PNG_SIGNATURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+const MAX_ORA_STACK_DEPTH = 64;
+const MAX_ORA_XML_ELEMENTS = 16_384;
 
 export type OpenRasterFidelity = 'full' | 'lossy';
 export type OpenRasterWarningSeverity = 'compatibility' | 'lossy';
@@ -848,7 +850,12 @@ function parseStackElement(
   root: boolean,
   path: string,
   context: ImportContext,
+  depth = 0,
 ): OpenRasterStackNode {
+  if (depth > MAX_ORA_STACK_DEPTH) {
+    throw new Error(`OpenRaster stack nesting exceeds the maximum depth of ${MAX_ORA_STACK_DEPTH.toString()}.`);
+  }
+
   if (root) {
     for (const attribute of ['name', 'opacity', 'visibility', 'composite-op', 'isolation', 'x', 'y']) {
       if (attribute in element.attributes) {
@@ -872,7 +879,7 @@ function parseStackElement(
     const childPath = `${path}/${childName}[${(index + 1).toString()}]`;
 
     if (childName === 'stack') {
-      children.push(parseStackElement(child, false, childPath, context));
+      children.push(parseStackElement(child, false, childPath, context, depth + 1));
     } else if (childName === 'layer') {
       children.push(parseLayerElement(child, childPath, context));
     } else {
@@ -944,7 +951,11 @@ function openRasterDocument(
   const layerAssets: Record<string, string> = {};
   let nextId = 1;
 
-  const appendChildren = (children: OpenRasterNode[], parentId: string | null) => {
+  const appendChildren = (children: OpenRasterNode[], parentId: string | null, depth = 0) => {
+    if (depth > MAX_ORA_STACK_DEPTH) {
+      throw new Error(`OpenRaster stack nesting exceeds the maximum depth of ${MAX_ORA_STACK_DEPTH.toString()}.`);
+    }
+
     for (const node of [...children].reverse()) {
       const id = `ora-${node.kind}-${nextId.toString()}`;
       nextId += 1;
@@ -960,7 +971,7 @@ function openRasterDocument(
           blendMode: node.blendMode === 'pass-through' ? 'pass-through' : node.blendMode,
           parentId,
         }));
-        appendChildren(node.children, id);
+        appendChildren(node.children, id, depth + 1);
       } else if (node.png) {
         layers.push(createRasterLayer({
           id,
@@ -1263,6 +1274,7 @@ function parseXmlDocument(xml: string): XmlElement {
 
   const roots: XmlElement[] = [];
   const stack: XmlElement[] = [];
+  let elementCount = 0;
   let index = 0;
 
   while (index < xml.length) {
@@ -1318,6 +1330,10 @@ function parseXmlDocument(xml: string): XmlElement {
     } else if (raw.startsWith('!')) {
       throw new Error(`Unsupported OpenRaster XML declaration <${raw}>.`);
     } else {
+      elementCount += 1;
+      if (elementCount > MAX_ORA_XML_ELEMENTS) {
+        throw new Error(`OpenRaster stack.xml exceeds the maximum of ${MAX_ORA_XML_ELEMENTS.toString()} XML elements.`);
+      }
       const selfClosing = raw.endsWith('/');
       const element = parseXmlStartTag(selfClosing ? raw.slice(0, -1).trim() : raw);
       const parent = stack[stack.length - 1];
@@ -1329,6 +1345,9 @@ function parseXmlDocument(xml: string): XmlElement {
       }
 
       if (!selfClosing) {
+        if (stack.length >= MAX_ORA_STACK_DEPTH + 4) {
+          throw new Error(`OpenRaster stack.xml nesting exceeds the maximum depth of ${MAX_ORA_STACK_DEPTH.toString()}.`);
+        }
         stack.push(element);
       }
     }

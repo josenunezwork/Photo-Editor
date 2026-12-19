@@ -115,6 +115,39 @@ async function openUpscaleModelCache(caches_: Pick<CacheStorage, 'open'> | null 
   try { return storage ? await storage.open(LOCAL_UPSCALE_MODEL_CACHE) : null; } catch { return null; }
 }
 
+async function readBoundedUpscaleModelBody(response: Response, total: number): Promise<Uint8Array<ArrayBuffer>> {
+  const contentLength = response.headers.get('content-length');
+  if (contentLength !== null && /^\s*\d+\s*$/.test(contentLength)) {
+    const declared = Number(contentLength);
+    // Content-Length counts the bytes on the wire; a compressed encoding of incompressible weights can run a little
+    // past the pinned size, so only a declaration well beyond it is refused before reading. The stream itself is
+    // still capped at the pinned size below.
+    if (!Number.isSafeInteger(declared) || declared > total + Math.ceil(total / 100) + 1024) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new EnhancedUpscaleModelCorruptError();
+    }
+  }
+  if (!response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > total) throw new EnhancedUpscaleModelCorruptError();
+    return bytes;
+  }
+  const bytes = new Uint8Array(total);
+  const reader = response.body.getReader();
+  let loaded = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (loaded + value.byteLength > total) {
+      await reader.cancel().catch(() => undefined);
+      throw new EnhancedUpscaleModelCorruptError();
+    }
+    bytes.set(value, loaded);
+    loaded += value.byteLength;
+  }
+  return loaded === total ? bytes : bytes.slice(0, loaded);
+}
+
 /**
  * Loads pinned remote upscale weights using the same pattern as `dis.tflite` (`objectSegmentationRuntime.ts`):
  * reads Cache Storage first, re-verifies exact byte length and SHA-256 on every load (evicting corrupt cache
@@ -151,7 +184,7 @@ export async function loadPinnedUpscaleModelBytes(
   if (!response.ok) {
     throw new Error(`The enhanced upscale model could not be downloaded (${response.status}).`);
   }
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  const bytes = await readBoundedUpscaleModelBody(response, spec.byteLength);
   options.signal?.throwIfAborted();
   if (!(await verifyPinnedUpscaleModelBytes(bytes, spec))) {
     throw new EnhancedUpscaleModelCorruptError();

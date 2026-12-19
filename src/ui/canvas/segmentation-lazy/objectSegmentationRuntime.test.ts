@@ -122,6 +122,60 @@ describe('the browser model download', () => {
     expect(onProgress.mock.calls).toEqual([[null]]);
     expect(onEnd.mock.calls).toEqual([['failed']]);
   });
+
+  it('rejects an oversized Content-Length header immediately without pulling stream chunks or caching', async () => {
+    const { caches, cache } = fakeCaches();
+    let pulls = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        controller.enqueue(new Uint8Array(64));
+      },
+      cancel() { cancelled = true; },
+    }, { highWaterMark: 0 });
+    const getReaderSpy = vi.spyOn(body, 'getReader');
+    const fetch = vi.fn(async () => new Response(body, {
+      headers: { 'content-length': String(SALIENT_OBJECT_MODEL.byteLength * 2) },
+    }));
+    const onEnd = vi.fn();
+
+    await expect(loadSalientObjectModelBytes({
+      caches,
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      onEnd,
+    })).rejects.toBeInstanceOf(LocalObjectModelCorruptError);
+    expect(pulls).toBe(0);
+    expect(getReaderSpy).not.toHaveBeenCalled();
+    expect(cancelled).toBe(true);
+    expect(cache.put).not.toHaveBeenCalled();
+    expect(onEnd).toHaveBeenCalledWith('failed');
+  });
+
+  it('cancels an infinite or oversized stream immediately on the first overflowing chunk without caching', async () => {
+    const { caches, cache } = fakeCaches();
+    const chunkSize = 64 * 1024 * 1024;
+    const expectedPullsToOverflow = Math.floor(SALIENT_OBJECT_MODEL.byteLength / chunkSize) + 1;
+    let pulls = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        controller.enqueue(new Uint8Array(chunkSize));
+      },
+      cancel() { cancelled = true; },
+    });
+    const fetch = vi.fn(async () => new Response(body));
+
+    // Exercise with no onProgress too (previously fell through to unbounded arrayBuffer()).
+    await expect(loadSalientObjectModelBytes({
+      caches,
+      fetch: fetch as unknown as typeof globalThis.fetch,
+    })).rejects.toBeInstanceOf(LocalObjectModelCorruptError);
+    expect(cancelled).toBe(true);
+    expect(pulls).toBeLessThanOrEqual(expectedPullsToOverflow + 1);
+    expect(cache.put).not.toHaveBeenCalled();
+  });
 });
 
 describe('the browser object model runtime', () => {
