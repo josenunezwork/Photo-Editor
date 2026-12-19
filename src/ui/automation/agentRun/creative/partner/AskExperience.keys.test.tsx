@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
-import { ASK_SHORTCUT_HINTS } from '@/lib/shell/askKeys';
+import { ASK_ENTER_KEEP_GUARD_MS, ASK_SHORTCUT_HINTS } from '@/lib/shell/askKeys';
 import { useGlobalKeymap } from '@/lib/shell/keymap';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -322,5 +322,35 @@ describe('Ask review keys', () => {
     composer().focus();
     fireEvent.keyDown(composer(), { key: ']' });
     expect(document.activeElement).toBe(composer());
+  });
+
+  it('shows the Enter keycap on Keep when the empty composer is focused over a keepable draft, and hides it when typing or blurring', async () => {
+    vi.useFakeTimers();
+    try {
+      const checked = await creativeAssignmentCheckedViewFixtureV1();
+      const renderWithText = (text: string) => (
+        <AskExperience {...props(checked, { draft: { text, context: text ? checked.inputContext : null } })} />
+      );
+      const rendered = render(renderWithText(''));
+
+      expect(bar().querySelector('[data-ask-result-enter-cap="true"]')).toBeNull();
+
+      fireEvent.focus(composer());
+      act(() => { vi.advanceTimersByTime(ASK_ENTER_KEEP_GUARD_MS + 10); });
+      expect(bar().querySelector('[data-ask-result-enter-cap="true"]')).not.toBeNull();
+      expect(within(bar()).getByRole('button', { name: ASK_COPY.keep }).getAttribute('aria-keyshortcuts')).toBe('K Enter');
+
+      // Typing into the box hides the Enter keycap.
+      rendered.rerender(renderWithText('brighter'));
+      expect(bar().querySelector('[data-ask-result-enter-cap="true"]')).toBeNull();
+
+      // Clearing the text while focused shows it again; blurring hides it.
+      rendered.rerender(renderWithText(''));
+      expect(bar().querySelector('[data-ask-result-enter-cap="true"]')).not.toBeNull();
+      fireEvent.blur(composer());
+      expect(bar().querySelector('[data-ask-result-enter-cap="true"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

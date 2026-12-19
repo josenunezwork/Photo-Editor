@@ -741,3 +741,66 @@ it('routes K from the focused tile and Keep All control to their respective acti
   expect(props.onKeepAll).toHaveBeenCalledOnce();
   expect(props.onKeepTile).toHaveBeenCalledTimes(1);
 });
+
+describe('Close Review and Escape guard for live image engine work', () => {
+  it('closes immediately on Escape or Close Review for an ordinary on-device set', () => {
+    const props = surfaceProps(makeView());
+    render(<AskSetReviewSurface {...props} />);
+    const surface = document.querySelector('[data-ask-set-review]') as HTMLElement;
+
+    fireEvent.keyDown(surface, { key: 'Escape' });
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
+    expect(props.onClose).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each([
+    { label: 'engineRunning', overrides: { engineRunning: true }, extraProps: {} },
+    { label: 'groupLocked', overrides: {}, extraProps: { groupLocked: true } },
+    {
+      label: 'ready engineDraft tile',
+      overrides: {
+        tiles: [
+          {
+            ...makeView().tiles[0]!,
+            status: 'ready' as const,
+            engineDraft: true,
+          },
+        ],
+      },
+      extraProps: {},
+    },
+  ])('opens Close Drafts confirmation on Escape and Close Review when $label is active, and closes only after confirming', ({ overrides, extraProps }) => {
+    const props = surfaceProps(makeView(overrides));
+    render(<AskSetReviewSurface {...props} {...extraProps} />);
+    const surface = document.querySelector('[data-ask-set-review]') as HTMLElement;
+
+    // First Escape opens the dialog without calling onClose.
+    fireEvent.keyDown(surface, { key: 'Escape' });
+    expect(props.onClose).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: ASK_SET_REVIEW_COPY.closeGuardTitle });
+    expect(dialog).toBeTruthy();
+
+    // Pressing Escape while the dialog is open dismisses the dialog without closing the review.
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // Clicking Close Review also opens the confirmation dialog; Keep Open dismisses it.
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
+    expect(props.onClose).not.toHaveBeenCalled();
+    const reopened = screen.getByRole('dialog', { name: ASK_SET_REVIEW_COPY.closeGuardTitle });
+    fireEvent.click(within(reopened).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeGuardCancel }));
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // Confirming Close Review inside the dialog closes the review.
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
+    const confirmDialog = screen.getByRole('dialog', { name: ASK_SET_REVIEW_COPY.closeGuardTitle });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+});
