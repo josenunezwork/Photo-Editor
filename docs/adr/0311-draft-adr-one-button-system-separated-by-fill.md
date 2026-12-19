@@ -1,4 +1,4 @@
-# Draft ADR: one button system, separated by fill
+# ADR 0311 — Draft ADR: one button system, separated by fill
 
 Status: draft (lane mb-buttons, 2026-12-18). Decided by the lane under the owner's delegation of product and design
 choices; the integrator numbers it. Amends ADR 0112 (second pass) and ADR 0215.
