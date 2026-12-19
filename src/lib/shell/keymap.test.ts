@@ -532,7 +532,7 @@ describe('shortcut search helpers', () => {
       .flatMap((section) => section.rows.map((row) => row.action));
 
     for (const query of ['Ctrl+Z', 'Cmd+Z', 'Control+z', '⌃Z', '⌘Z']) {
-      expect(actions(query), query).toEqual(['Undo']);
+      expect(actions(query), query).toEqual(['Undo last mark', 'Undo']);
     }
     expect(actions('Ctrl+Shift+Z')).toEqual(['Redo']);
     expect(actions('Shift+Cmd+Z')).toEqual(['Redo']);

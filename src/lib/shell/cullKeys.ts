@@ -1,3 +1,5 @@
+import { SHORTCUTS } from './shortcutLabels';
+
 /**
  * Pure keyboard mapper for the IMP9 Lightroom-style cull overlay (see
  * `src/ui/projects/CullMode.tsx`). Kept out of the React component — exactly like
@@ -13,6 +15,7 @@
  * - `p` flags the document a pick, then AUTO-ADVANCE;
  * - `x` flags the document a reject, then AUTO-ADVANCE;
  * - `u` clears the flag and does NOT advance;
+ * - `Cmd+Z` / `Ctrl+Z` undoes the newest mark made in this Cull session;
  * - `6`–`9` are CONSUMED (swallowed, no-op) so the global keymap can't set the
  *   background layer opacity out from under a live cull;
  * - `Z` toggles between fit and 100% inspection;
@@ -20,11 +23,11 @@
  * - `C` opens or closes a side-by-side comparison;
  * - `Escape` closes the overlay.
  *
- * In single view, setting a rating or flag advances after the write succeeds.
- * Compare holds both selections while marking. `navigate` carries its direction.
- * Every other key returns `null` so the caller leaves default behavior intact
- * (notably `Enter`, which stays free to activate a focused button, and `Tab`,
- * which the overlay's own focus trap handles).
+ * In single view, setting a rating or flag advances immediately while the write
+ * drains in the background. Compare holds both selections while marking.
+ * `navigate` carries its direction. Every other key returns `null` so the caller
+ * leaves default behavior intact (notably `Enter`, which stays free to activate
+ * a focused button, and `Tab`, which the overlay's own focus trap handles).
  */
 
 export type CullAction =
@@ -33,22 +36,42 @@ export type CullAction =
   | { type: 'clear-rating' }
   | { type: 'flag'; flag: 'pick' | 'reject' }
   | { type: 'clear-flag' }
+  | { type: 'undo' }
   | { type: 'zoom' }
   | { type: 'lock-zoom' }
   | { type: 'compare' }
   | { type: 'consume' }
   | { type: 'close' };
 
+export interface CullKeyModifiers {
+  readonly altKey?: boolean;
+  readonly ctrlKey?: boolean;
+  readonly metaKey?: boolean;
+  readonly shiftKey?: boolean;
+}
+
 /**
- * Maps a keydown `key` to a {@link CullAction}, or `null` for keys the overlay
- * does not own. Letter keys are matched case-insensitively (so a stray Shift on
- * `P`/`X`/`U` still works); digit, arrow, space, and escape keys are unaffected
- * by the lower-casing. Pure — no DOM, no event, no side effects.
+ * Maps a keydown `key` (and optional modifier flags) to a {@link CullAction},
+ * or `null` for keys the overlay does not own. Letter keys are matched
+ * case-insensitively (so a stray Shift on `P`/`X`/`U` still works); digit,
+ * arrow, space, and escape keys are unaffected by the lower-casing.
+ * `Cmd/Ctrl+Z` without Shift/Alt maps to `{ type: 'undo' }`; other modified
+ * chords (except `Escape`) return `null`. Pure — no DOM, no side effects.
  */
-export function cullKeyAction(key: string): CullAction | null {
+export function cullKeyAction(key: string, modifiers?: CullKeyModifiers): CullAction | null {
   // Normalize single-character keys so 'P' and 'p' fold together; multi-char
   // named keys ('ArrowRight', 'Escape', …) pass through untouched.
   const normalized = key.length === 1 ? key.toLowerCase() : key;
+
+  if (modifiers && (modifiers.metaKey || modifiers.ctrlKey || modifiers.altKey)) {
+    if (normalized === 'Escape') {
+      return { type: 'close' };
+    }
+    if ((modifiers.metaKey || modifiers.ctrlKey) && !modifiers.shiftKey && !modifiers.altKey && normalized === 'z') {
+      return { type: 'undo' };
+    }
+    return null;
+  }
 
   switch (normalized) {
     case 'ArrowRight':
@@ -113,6 +136,7 @@ export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: stri
   { action: 'Flag as pick and go to next photo in single view', shortcut: 'P' },
   { action: 'Flag as reject and go to next photo in single view', shortcut: 'X' },
   { action: 'Clear flag', shortcut: 'U' },
+  { action: 'Undo last mark', shortcut: SHORTCUTS.undo },
   { action: 'Toggle 100% zoom', shortcut: 'Z' },
   { action: 'Compare photos side by side (desktop)', shortcut: 'C' },
   { action: 'Lock 100% zoom while browsing (desktop)', shortcut: 'L' },

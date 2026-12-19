@@ -107,6 +107,49 @@ describe('CullMode end band', () => {
     fireEvent.click(done);
     expect(useLibraryStore.getState().cullRequest).toBeNull();
   });
+
+  it('offers Show Rejects (N) and Show Picks (N) when non-zero and sets the matching exit filter', async () => {
+    await cullToTheEnd([
+      documentRef('a', 'pick'),
+      documentRef('b', 'reject'),
+      documentRef('c', 'reject'),
+      documentRef('d'),
+    ]);
+    const showPicks = screen.getByRole('button', { name: 'Show Picks (2)' });
+    const showRejects = screen.getByRole('button', { name: 'Show Rejects (2)' });
+    expect(showPicks).toBeTruthy();
+    expect(showRejects).toBeTruthy();
+
+    fireEvent.click(showRejects);
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
+    expect(useLibraryStore.getState().cullExitAction).toEqual({
+      projectId: 'project',
+      kind: 'filter-flag',
+      flag: 'reject',
+    });
+  });
+
+  it('omits Show Rejects when there are no rejects, and allows ArrowLeft and filmstrip clicks to return to a photo', async () => {
+    await cullToTheEnd([documentRef('a', 'pick'), documentRef('b')]);
+    expect(screen.queryByRole('button', { name: /Show Rejects/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show Picks (2)' })).toBeTruthy();
+
+    // ArrowLeft leaves End-of-Cull and moves to the previous photo.
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(document.querySelector('[data-cull-complete]')).toBeNull();
+    expect(document.querySelector('[data-cull-film-current="true"]')?.getAttribute('data-cull-film-item')).toBe('a');
+
+    // Navigate back to the end and verify clicking a filmstrip thumbnail also leaves End-of-Cull.
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await act(async () => { fireEvent.keyDown(window, { key: 'p' }); });
+    expect(document.querySelector('[data-cull-complete]')).not.toBeNull();
+
+    const firstThumb = document.querySelector<HTMLButtonElement>('[data-cull-film-item="a"]')!;
+    expect(firstThumb.getAttribute('aria-disabled')).toBe('false');
+    fireEvent.click(firstThumb);
+    expect(document.querySelector('[data-cull-complete]')).toBeNull();
+    expect(document.querySelector('[data-cull-film-current="true"]')?.getAttribute('data-cull-film-item')).toBe('a');
+  });
 });
 
 describe('cull end band copy', () => {
