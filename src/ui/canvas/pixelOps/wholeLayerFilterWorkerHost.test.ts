@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { WholeLayerFilterWorkerHost } from './wholeLayerFilterWorkerHost';
+import { WHOLE_LAYER_WORKER_IDLE_MS, WholeLayerFilterWorkerHost } from './wholeLayerFilterWorkerHost';
 import type {
   WholeLayerFilterJobIdentity,
   WholeLayerFilterWorkerResponse,
@@ -342,5 +342,153 @@ describe('the A→B→A document switch', () => {
 
     created()[1].deliver(okReply(revived));
     await expect(secondSettled).resolves.toMatchObject({ kind: 'ok' });
+  });
+});
+
+describe('WholeLayerFilterWorkerHost idle retirement and worker-side coverage', () => {
+  it('terminates the idle primary worker after WHOLE_LAYER_WORKER_IDLE_MS and respawns cleanly', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, created } = makeHost();
+      const first = host.nextIdentity('doc-a', 'layer-1', 1);
+      const p1 = host.run(makeInput(first));
+      created()[0].deliver(okReply(first));
+      await p1;
+
+      expect(host.liveWorkerCount).toBe(1);
+      expect(created()[0].terminated).toBe(0);
+
+      // Still warm just before the idle window expires.
+      vi.advanceTimersByTime(WHOLE_LAYER_WORKER_IDLE_MS - 1);
+      expect(host.liveWorkerCount).toBe(1);
+      expect(created()[0].terminated).toBe(0);
+
+      // An identity minted before idle retirement stays valid because retiring an idle worker does
+      // not cancel any job or bump the generation.
+      const second = host.nextIdentity('doc-a', 'layer-1', 2);
+      vi.advanceTimersByTime(1);
+      expect(host.liveWorkerCount).toBe(0);
+      expect(created()[0].terminated).toBe(1);
+
+      const p2 = host.run(makeInput(second));
+      expect(created()).toHaveLength(2);
+      expect(host.liveWorkerCount).toBe(1);
+      created()[1].deliver(okReply(second));
+      await expect(p2).resolves.toMatchObject({ kind: 'ok', width: 2, height: 2 });
+      host.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retires idle workers on visibilitychange to hidden while leaving active jobs untouched', async () => {
+    const listeners = new Map<string, Set<() => void>>();
+    let state: DocumentVisibilityState = 'visible';
+    const fakeDocument = {
+      get visibilityState() { return state; },
+      addEventListener(type: string, fn: () => void) {
+        const set = listeners.get(type) ?? new Set();
+        set.add(fn);
+        listeners.set(type, set);
+      },
+      removeEventListener(type: string, fn: () => void) {
+        listeners.get(type)?.delete(fn);
+      },
+    };
+    const fireVisibility = (next: DocumentVisibilityState) => {
+      state = next;
+      for (const fn of [...(listeners.get('visibilitychange') ?? [])]) fn();
+    };
+    vi.stubGlobal('document', fakeDocument);
+    try {
+      const { host, created } = makeHost();
+
+      // Active job stays alive when the tab hides, then retires as soon as it finishes while hidden.
+      const id1 = host.nextIdentity('doc-a', 'layer-1', 1);
+      const p1 = host.run(makeInput(id1));
+      fireVisibility('hidden');
+      expect(created()[0].terminated).toBe(0);
+      expect(host.liveWorkerCount).toBe(1);
+
+      created()[0].deliver(okReply(id1));
+      await expect(p1).resolves.toMatchObject({ kind: 'ok' });
+      expect(created()[0].terminated).toBe(1);
+      expect(host.liveWorkerCount).toBe(0);
+      expect(listeners.get('visibilitychange')?.size ?? 0).toBe(0);
+
+      // Visible again: idle worker stays warm until visibility transitions to hidden.
+      fireVisibility('visible');
+      const id2 = host.nextIdentity('doc-a', 'layer-1', 2);
+      const p2 = host.run(makeInput(id2));
+      created()[1].deliver(okReply(id2));
+      await p2;
+      expect(host.liveWorkerCount).toBe(1);
+      expect(created()[1].terminated).toBe(0);
+
+      fireVisibility('hidden');
+      expect(created()[1].terminated).toBe(1);
+      expect(host.liveWorkerCount).toBe(0);
+      expect(listeners.get('visibilitychange')?.size ?? 0).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('forwards selection coverage to the worker without detaching the caller mask buffer', async () => {
+    const { host, created } = makeHost();
+    const id = host.nextIdentity('doc-a', 'layer-1', 1);
+    const mask = Uint8Array.from([128, 255]);
+    const settled = host.run({
+      ...makeInput(id, 2, 2),
+      coverage: { rect: { x: 0, y: 0, w: 2, h: 1 }, bytes: mask },
+    });
+
+    const [post] = created()[0].posted;
+    const message = post.message as { coverage?: { rect: unknown; bytes: ArrayBuffer } };
+    expect(message.coverage?.rect).toEqual({ x: 0, y: 0, w: 2, h: 1 });
+    expect(message.coverage?.bytes).toBeInstanceOf(ArrayBuffer);
+    expect(message.coverage?.bytes).not.toBe(mask.buffer);
+    expect(post.transfer).toContain(message.coverage?.bytes);
+    expect(Array.from(mask)).toEqual([128, 255]);
+
+    created()[0].deliver(okReply(id, 2, 2));
+    await expect(settled).resolves.toMatchObject({ kind: 'ok' });
+    host.dispose();
+  });
+
+  it('cancels cleanly mid-measure-noise without spawning extra band workers or reviving late replies', async () => {
+    FakeWorker.instances = [];
+    const host = new WholeLayerFilterWorkerHost(() => new FakeWorker() as unknown as Worker, {
+      hardwareConcurrency: 8,
+      minBandPixels: 100,
+    });
+    const id = host.nextIdentity('doc-a', 'layer-1', 1);
+    const settled = host.run({
+      identity: id,
+      method: 'denoiseImage',
+      params: { patchRadius: 1, searchRadius: 2, h: 32 },
+      width: 40,
+      height: 40,
+      pixels: new Uint8ClampedArray(40 * 40 * 4),
+    });
+
+    // Only Worker 0 is created during measurement.
+    expect(FakeWorker.instances).toHaveLength(1);
+    const worker0 = FakeWorker.instances[0]!;
+    expect((worker0.posted[0]!.message as { kind: string }).kind).toBe('measure-noise');
+
+    host.cancel('Cancelled during noise analysis.');
+    await expect(settled).resolves.toEqual({ kind: 'cancelled', reason: 'Cancelled during noise analysis.' });
+    expect(worker0.terminated).toBe(1);
+    expect(host.liveWorkerCount).toBe(0);
+
+    // Late noise-ok reply must be dropped.
+    worker0.deliver({
+      kind: 'noise-ok',
+      identity: id,
+      noise: '0',
+      pixels: new ArrayBuffer(40 * 40 * 4),
+    });
+    expect(FakeWorker.instances).toHaveLength(1);
   });
 });

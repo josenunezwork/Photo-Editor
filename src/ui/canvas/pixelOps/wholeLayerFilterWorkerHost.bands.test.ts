@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { mergeInsideSelection } from './wholeLayerFilterMerge';
 import { PHOTO_NOISE_FILTER, WHOLE_LAYER_FILTERS } from './wholeLayerFilterRegistry';
 import {
   LOCAL_BAND_FILTERS,
@@ -370,8 +371,14 @@ describe('WholeLayerFilterWorkerHost row-band pool routing & lifecycle', () => {
       expect(bigOutcome.data[bigOutcome.data.length - 1]).toBe(13);
     }
     for (const w of FakeBandWorker.instances) expect(w.listenerCount()).toBe(0);
+    // Extra band workers terminate immediately after the banded job finishes; primary stays warm.
+    expect(host.liveWorkerCount).toBe(1);
+    expect(FakeBandWorker.instances[0]!.terminated).toBe(0);
+    for (let i = 1; i < 4; i += 1) {
+      expect(FakeBandWorker.instances[i]!.terminated).toBe(1);
+    }
 
-    // Second large job reuses the 4 warm workers (no new instances constructed).
+    // Second large job reuses warm Worker 0 and spawns 3 fresh extra band workers (7 total created).
     const idReuse = host.nextIdentity('doc', 'layer', 3);
     const pReuse = host.run({
       identity: idReuse,
@@ -381,13 +388,19 @@ describe('WholeLayerFilterWorkerHost row-band pool routing & lifecycle', () => {
       height: 501,
       pixels: new Uint8ClampedArray(1000 * 501 * 4),
     });
-    expect(FakeBandWorker.instances).toHaveLength(4);
+    expect(FakeBandWorker.instances).toHaveLength(7);
+    const activeReuseWorkers = [FakeBandWorker.instances[0]!, ...FakeBandWorker.instances.slice(4, 7)];
     for (let i = 0; i < 4; i += 1) {
-      const worker = FakeBandWorker.instances[i]!;
+      const worker = activeReuseWorkers[i]!;
       const post = worker.posted[worker.posted.length - 1]!;
       worker.deliver(bandOkReply(idReuse, 0, i, 1000, post.message.keepHeight as number));
     }
     await expect(pReuse).resolves.toMatchObject({ kind: 'ok', width: 1000, height: 501 });
+    expect(host.liveWorkerCount).toBe(1);
+    for (let i = 4; i < 7; i += 1) {
+      expect(FakeBandWorker.instances[i]!.terminated).toBe(1);
+    }
+    host.dispose();
   });
 
   it('keeps all global-statistics filters and match-color on a single worker above 500K pixels', async () => {
@@ -858,6 +871,8 @@ describe('bit-identical 1-worker vs K-worker parity through real worker entry', 
         expect(banded.workers.length, `${c.label} spawned >1 worker`).toBeGreaterThan(1);
         if (c.expectResample) {
           expect(banded.workers[0]!.postedKinds).toEqual(['resample-band', 'run-band', 'resample-band']);
+        } else if (c.method === 'denoiseImage' && c.params.savedKernel === undefined) {
+          expect(banded.workers[0]!.postedKinds).toEqual(['measure-noise', 'run-band']);
         } else {
           expect(banded.workers[0]!.postedKinds).toEqual(['run-band']);
         }
@@ -866,6 +881,108 @@ describe('bit-identical 1-worker vs K-worker parity through real worker entry', 
         if (single.outcome.kind === 'ok' && banded.outcome.kind === 'ok') {
           const stats = diffStats(single.outcome.data, banded.outcome.data);
           expect(stats, c.label).toEqual({ diffs: 0, maxDiff: 0, firstIdx: -1 });
+        }
+      }
+    } finally {
+      workerEnv.cleanup();
+    }
+  }, 30_000);
+
+  it('worker-side mergeInsideSelection matches main-thread merge bit-for-bit across solid and feathered selections (single, banded, and resampled)', async () => {
+    const workerEnv = await loadRealWorkerHandler();
+    try {
+      workerEnv.setWasmEnabled(true);
+      const runReal = async (
+        hardwareConcurrency: number,
+        method: string,
+        params: Record<string, boolean | number | string>,
+        width: number,
+        height: number,
+        pixels: Uint8ClampedArray,
+        coverage?: { readonly rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number }; readonly bytes: Uint8Array | null },
+      ) => {
+        const host = new WholeLayerFilterWorkerHost(
+          () => new InProcessRealWorker(workerEnv.dispatch) as unknown as Worker,
+          { hardwareConcurrency, minBandPixels: 100 },
+        );
+        const outcome = await host.run({
+          identity: host.nextIdentity('doc-sel', 'layer-1', 1),
+          method,
+          params,
+          width,
+          height,
+          pixels: pixels.slice(),
+          coverage,
+        });
+        host.dispose();
+        return outcome;
+      };
+
+      const makeFeatheredMask = (w: number, h: number): Uint8Array => {
+        const mask = new Uint8Array(w * h);
+        for (let y = 0; y < h; y += 1) {
+          for (let x = 0; x < w; x += 1) {
+            const edge = Math.min(x, y, w - 1 - x, h - 1 - y);
+            mask[y * w + x] = edge === 0 ? 0 : edge < 5 ? edge * 51 : 255;
+          }
+        }
+        return mask;
+      };
+
+      const cases = [
+        {
+          label: 'denoiseImage (measure-noise + banded, partial rows)',
+          method: 'denoiseImage',
+          params: { patchRadius: 1, searchRadius: 2, h: 28 },
+          width: 193,
+          height: 179,
+          rect: { x: 25, y: 40, w: 120, h: 85 },
+        },
+        {
+          label: 'medianDenoise (banded, narrow subset of bands)',
+          method: 'medianDenoise',
+          params: { radius: 1 },
+          width: 180,
+          height: 180,
+          rect: { x: 20, y: 10, w: 80, h: 25 },
+        },
+        {
+          label: 'surfaceBlur above workingEdge (3-stage resampled banded)',
+          method: 'surfaceBlur',
+          params: { radius: 2, rangeSigma: 30 },
+          width: 1700,
+          height: 360,
+          rect: { x: 250, y: 60, w: 900, h: 200 },
+        },
+      ] as const;
+
+      for (let i = 0; i < cases.length; i += 1) {
+        const c = cases[i]!;
+        const src = makeSyntheticRaster(c.width, c.height, 4001 + i * 29, 'mixed');
+        const wholeRef = await runReal(3, c.method, c.params, c.width, c.height, src);
+        expect(wholeRef.kind, `${c.label} whole ref`).toBe('ok');
+        if (wholeRef.kind !== 'ok') continue;
+
+        for (const kind of ['solid', 'feathered'] as const) {
+          const maskBytes = kind === 'feathered' ? makeFeatheredMask(c.rect.w, c.rect.h) : null;
+          const coverage = { rect: c.rect, bytes: maskBytes };
+          const expected = mergeInsideSelection(src.slice(), wholeRef.data, c.width, coverage);
+
+          const singleOut = await runReal(3, c.method, c.params, c.width, c.height, src, coverage);
+          const bandedOut = await runReal(8, c.method, c.params, c.width, c.height, src, coverage);
+
+          expect(singleOut.kind, `${c.label} (${kind}) single`).toBe('ok');
+          expect(bandedOut.kind, `${c.label} (${kind}) banded`).toBe('ok');
+          if (singleOut.kind === 'ok') {
+            expect(diffStats(singleOut.data, expected), `${c.label} (${kind}) single parity`)
+              .toEqual({ diffs: 0, maxDiff: 0, firstIdx: -1 });
+          }
+          if (bandedOut.kind === 'ok') {
+            expect(diffStats(bandedOut.data, expected), `${c.label} (${kind}) banded parity`)
+              .toEqual({ diffs: 0, maxDiff: 0, firstIdx: -1 });
+          }
+          // Caller mask buffer must remain intact across both runs.
+          if (maskBytes) expect(maskBytes.byteLength).toBe(c.rect.w * c.rect.h);
         }
       }
     } finally {
