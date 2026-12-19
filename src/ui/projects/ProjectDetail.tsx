@@ -819,7 +819,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     [project.documents, docSort],
   );
   const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
-  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, usualShownIds ?? leftAloneIds);
+  const changedPhotoIds = useMemo(() => new Set((delivery?.changed ?? []).map(ref => ref.id)), [delivery?.changed]);
+  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, usualShownIds ?? leftAloneIds, changedPhotoIds);
+  const showingChanged = photoQuery.query.lookState === 'changed-since-export';
+  useEffect(() => {
+    if (showingChanged && changedPhotoIds.size === 0) photoQuery.change({ lookState: 'any' });
+  }, [showingChanged, changedPhotoIds.size, photoQuery]);
   const showingUsualChoice = photoQuery.query.lookState === 'usual-choice';
   useEffect(() => {
     // The narrowed grid ends with its set: nothing left to show, or the person chose another look filter.
@@ -1360,7 +1365,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (tile) tile.scrollIntoView({ block: 'center' });
       else grid.revealPhoto(searchHitRefId, 'center');
     };
-    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates, leftAloneIds)) {
+    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates, leftAloneIds, changedPhotoIds)) {
       scrollToHit();
       return undefined;
     }
@@ -3854,6 +3859,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         }}
         below={bandBelow}
         exportFiles={exportFiles}
+        showChanged={changedPhotoIds.size > 0 ? {
+          active: showingChanged,
+          onToggle: () => photoQuery.change({ lookState: showingChanged ? 'any' : 'changed-since-export' }),
+        } : null}
         handlers={{
           onOpenWaiting: openWaitingDestination,
           onDismissNewPhotos: dismissWaitingNewPhotos,

@@ -450,11 +450,17 @@ export interface CatalogueQuickExport {
   readonly asOriginals?: boolean;
 }
 
+/** Quiet link beside the changed-since-export line to narrow the grid to those photos and toggle back. */
+export interface CatalogueShowChanged {
+  readonly active: boolean;
+  readonly onToggle: () => void;
+}
+
 /**
  * The one band between a project's toolbar and its photos: a dot, one line saying where the catalogue stands,
  * and its one next step on the right. Everything the old stacked strips carried stays one click away in Details.
  */
-export function CatalogueBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, before = null, below = null, exportFiles = null, handlers }: {
+export function CatalogueBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, before = null, below = null, exportFiles = null, showChanged = null, handlers }: {
   readonly model: CatalogueStage;
   /** The content for each Details section the model names; a section without content is left out. */
   readonly details: Partial<Record<CatalogueDetail, ReactNode>>;
@@ -473,6 +479,8 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   readonly below?: ReactNode;
   /** The recorded last export, once read: "Show Files" beside the last-export line opens its list. */
   readonly exportFiles?: CatalogueExportFiles | null;
+  /** Quiet "Show Changed" / "Show All" toggle beside the changed-since-export line. */
+  readonly showChanged?: CatalogueShowChanged | null;
   readonly handlers: CatalogueBandHandlers;
 }) {
   const parsed = useMemo(() => catalogueBatchFromModel(model), [model.stage, model.headline]); // eslint-disable-line react-hooks/exhaustive-deps -- the count comes from these two fields only
@@ -507,6 +515,8 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const heldReason = !stopKind && disabled ? primaryDisabledReason : null;
   const checks = model.secondaryChecks;
   const filesShown = exportFiles && LAST_EXPORT_STAGES.has(model.stage) ? exportFiles : null;
+  const showChangedShown = showChanged && model.stage === 'changed-since-export' ? showChanged : null;
+  const lineLinks = Boolean(checks || filesShown || showChangedShown);
   // Beside the suggested look the band has no headline, only a note or a follow-up.
   const line = [model.headline, model.secondary].filter(Boolean).join(' · ');
   const quick = exportKind && quickExport && quickExport.count > 0 && model.stage !== 'export-problem' && handlers.onQuickExport
@@ -582,16 +592,23 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       </span> : <StatusGlyph tone={restTone(model)} stage={model.stage} />}
       {split ? <RunSplitTrack split={split} />
         : track.shown ? <BatchTrack batch={track.shown} sweeping={track.sweeping} tone={trackTone.current} /> : null}
-      <p className={`min-w-0 truncate${checks || filesShown ? '' : ' flex-1'}`} title={line}
+      <p className={`min-w-0 truncate${lineLinks ? '' : ' flex-1'}`} title={line}
         data-ingest-progress={model.stage === 'importing' ? 'true' : undefined}>
         {model.headline ? <span>{model.headline}</span> : null}
         {model.secondary && !checks ? <span className="text-secondary">{model.headline ? ' · ' : ''}{model.secondary}</span> : null}
       </p>
+      {showChangedShown ? <>
+        <span aria-hidden="true" className="-mx-1 text-secondary">·</span>
+        <button type="button" className={`${GHOST} shrink-0 px-1.5 underline underline-offset-4`}
+          aria-pressed={showChangedShown.active}
+          data-catalogue-band-show-changed={showChangedShown.active ? 'active' : 'true'}
+          onClick={showChangedShown.onToggle}>{showChangedShown.active ? COPY.showAll : COPY.showChanged}</button>
+      </> : null}
       {filesShown ? <>
         <span aria-hidden="true" className="-mx-1 text-secondary">·</span>
         <ExportFilesButton files={filesShown} />
-        {checks ? null : <span className="flex-1" />}
       </> : null}
+      {(showChangedShown || filesShown) && !checks ? <span className="flex-1" /> : null}
       {/* Photos needing a check are one click from the line that names them; the strip opens under the band. */}
       {checks ? <>
         {model.headline ? <span aria-hidden="true" className="-mx-1 text-secondary">·</span> : null}
