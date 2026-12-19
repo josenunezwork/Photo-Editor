@@ -2446,6 +2446,13 @@ export class Compositor {
         if (plan.mode === 'region') {
           this.pendingDirty = null;
           this.compositeRegion(document, variant, plan.docRect);
+          this.displayPyramid?.noteDirtyRegion(
+            this.cachedComposite.texture,
+            plan.docRect,
+            document.width,
+            document.height,
+            this.contentGeneration,
+          );
           recordCompositeMode(this.perf, 'incremental');
           return this.cachedComposite;
         }
@@ -2453,6 +2460,7 @@ export class Compositor {
     }
 
     this.pendingDirty = null;
+    this.displayPyramid?.markFullDirty();
 
     if (!this.accumulatorA || !this.accumulatorB) {
       throw new Error('Composite targets were not initialized.');
@@ -7909,6 +7917,12 @@ export class Compositor {
     this.ops.markLayerStale(layerId);
     this.layerStyles?.invalidateLayer(layerId);
     this.contentGeneration += 1;
+    if (kind === 'layer') {
+      const layerTex = this.resources.getTexture(layerId);
+      if (layerTex) {
+        this.displayPyramid?.noteDirtyRegion(layerTex, rect, layerTex.width, layerTex.height, this.contentGeneration);
+      }
+    }
 
     if (this.pendingDirty !== 'full') {
       this.pendingDirty = unionDirtyState(this.pendingDirty, { layerId, kind, rect });

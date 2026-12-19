@@ -70,6 +70,36 @@ export interface DisplayPyramidKey {
   readonly height: number;
 }
 
+export interface DisplayPyramidRect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+interface GlScissorRect {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
+/** Projects a GL bottom-up dirty rect `[x0, x1) × [y0, y1)` from `(srcW, srcH)` into `(dstW, dstH)`. */
+export function projectDisplayPyramidDirtyRect(
+  rect: GlScissorRect,
+  srcWidth: number,
+  srcHeight: number,
+  dstWidth: number,
+  dstHeight: number,
+): GlScissorRect {
+  return {
+    x0: Math.max(0, Math.min(dstWidth - 1, Math.floor((rect.x0 * dstWidth) / srcWidth))),
+    y0: Math.max(0, Math.min(dstHeight - 1, Math.floor((rect.y0 * dstHeight) / srcHeight))),
+    x1: Math.max(1, Math.min(dstWidth, Math.ceil((rect.x1 * dstWidth) / srcWidth))),
+    y1: Math.max(1, Math.min(dstHeight, Math.ceil((rect.y1 * dstHeight) / srcHeight))),
+  };
+}
+
 /** Next halved level size; `floor(n / 2)` keeps UV-to-texel mapping shift-free under area-weighted box taps. */
 export function nextDisplayPyramidLevelSize(width: number, height: number): { width: number; height: number } {
   return {
@@ -219,6 +249,9 @@ export class DisplayPyramid {
   private program: Program | null = null;
   private levels: Framebuffer[] = [];
   private cachedKey: DisplayPyramidKey | null = null;
+  private pendingDirtyRect: GlScissorRect | null = null;
+  private dirtyContentGeneration = -1;
+  private needsFullRebuild = false;
   private disposed = false;
 
   constructor(
@@ -229,6 +262,56 @@ export class DisplayPyramid {
     private readonly type: number,
     private readonly minEdge = DISPLAY_PYRAMID_MIN_EDGE,
   ) {}
+
+  /**
+   * Records a top-down document-space region that was incrementally updated in `source`,
+   * allowing the next zoomed-out present to update cached pyramid levels under a tight GL scissor
+   * instead of reallocating or re-shading full-frame pyramid levels during paint/Liquify drags.
+   */
+  noteDirtyRegion(
+    source: Texture,
+    docRect: DisplayPyramidRect,
+    docWidth: number,
+    docHeight: number,
+    contentGeneration: number,
+  ): void {
+    if (
+      this.disposed
+      || this.needsFullRebuild
+      || !this.cachedKey
+      || this.levels.length === 0
+      || this.cachedKey.source !== source
+      || this.cachedKey.width !== docWidth
+      || this.cachedKey.height !== docHeight
+    ) {
+      return;
+    }
+    const x0 = Math.max(0, Math.min(docWidth, Math.floor(docRect.x)));
+    const x1 = Math.max(x0, Math.min(docWidth, Math.ceil(docRect.x + docRect.w)));
+    const topY0 = Math.max(0, Math.min(docHeight, Math.floor(docRect.y)));
+    const topY1 = Math.max(topY0, Math.min(docHeight, Math.ceil(docRect.y + docRect.h)));
+    const y0 = docHeight - topY1;
+    const y1 = docHeight - topY0;
+    if (x1 <= x0 || y1 <= y0) {
+      return;
+    }
+    this.pendingDirtyRect = this.pendingDirtyRect
+      ? {
+          x0: Math.min(this.pendingDirtyRect.x0, x0),
+          y0: Math.min(this.pendingDirtyRect.y0, y0),
+          x1: Math.max(this.pendingDirtyRect.x1, x1),
+          y1: Math.max(this.pendingDirtyRect.y1, y1),
+        }
+      : { x0, y0, x1, y1 };
+    this.dirtyContentGeneration = contentGeneration;
+  }
+
+  /** Marks cached levels for a full redraw on the next zoomed-out present without freeing FBOs. */
+  markFullDirty(): void {
+    this.pendingDirtyRect = null;
+    this.dirtyContentGeneration = -1;
+    this.needsFullRebuild = true;
+  }
 
   resolve(key: DisplayPyramidKey, footprintX: number, footprintY: number): Texture | null {
     if (this.disposed || this.gl.isContextLost()) {
@@ -246,15 +329,62 @@ export class DisplayPyramid {
       return null;
     }
 
-    if (!keysMatch(this.cachedKey, key)) {
-      this.releaseLevels();
-      this.cachedKey = key;
-    }
-
-    if (this.levels.length < neededLevels) {
-      if (!this.buildLevels(key.source, neededLevels)) {
+    const exactHit = keysMatch(this.cachedKey, key) && !this.pendingDirtyRect && !this.needsFullRebuild;
+    if (exactHit) {
+      if (this.levels.length < neededLevels && !this.buildLevels(key.source, this.levels.length, neededLevels, null)) {
         return null;
       }
+      return this.levels[neededLevels - 1]?.texture ?? null;
+    }
+
+    const canIncrementalUpdate = this.cachedKey !== null
+      && this.levels.length > 0
+      && this.pendingDirtyRect !== null
+      && !this.needsFullRebuild
+      && this.dirtyContentGeneration === key.contentGeneration
+      && this.cachedKey.source === key.source
+      && this.cachedKey.documentId === key.documentId
+      && this.cachedKey.revision === key.revision
+      && this.cachedKey.storageMutationGeneration === key.storageMutationGeneration
+      && this.cachedKey.width === key.width
+      && this.cachedKey.height === key.height;
+
+    if (canIncrementalUpdate) {
+      const dirty = this.pendingDirtyRect!;
+      const existingCount = this.levels.length;
+      if (!this.buildLevels(key.source, 0, existingCount, dirty)) {
+        return null;
+      }
+      if (existingCount < neededLevels && !this.buildLevels(key.source, existingCount, neededLevels, null)) {
+        return null;
+      }
+      this.cachedKey = key;
+      this.pendingDirtyRect = null;
+      this.dirtyContentGeneration = -1;
+      return this.levels[neededLevels - 1]?.texture ?? null;
+    }
+
+    // Full rebuild: reuse existing level FBOs in-place when dimensions match so edits never
+    // trigger unnecessary texImage2D / checkFramebufferStatus stalls.
+    const sameDimensions = this.cachedKey !== null
+      && this.cachedKey.width === key.width
+      && this.cachedKey.height === key.height
+      && this.levels.length > 0;
+    if (!sameDimensions) {
+      this.releaseLevels();
+    } else {
+      while (this.levels.length > neededLevels) {
+        this.levels.pop()!.destroy();
+      }
+    }
+
+    this.cachedKey = key;
+    this.pendingDirtyRect = null;
+    this.dirtyContentGeneration = -1;
+    this.needsFullRebuild = false;
+
+    if (!this.buildLevels(key.source, 0, neededLevels, null)) {
+      return null;
     }
 
     return this.levels[neededLevels - 1]?.texture ?? null;
@@ -282,6 +412,9 @@ export class DisplayPyramid {
     }
     this.levels = [];
     this.cachedKey = null;
+    this.pendingDirtyRect = null;
+    this.dirtyContentGeneration = -1;
+    this.needsFullRebuild = false;
   }
 
   dispose(): void {
@@ -294,14 +427,19 @@ export class DisplayPyramid {
     this.program = null;
   }
 
-  private buildLevels(baseTexture: Texture, neededLevels: number): boolean {
+  private buildLevels(
+    baseTexture: Texture,
+    startIndex: number,
+    endCount: number,
+    dirtyBaseRect: GlScissorRect | null,
+  ): boolean {
     const canQueryEnabled = typeof this.gl.isEnabled === 'function';
     const hadScissor = canQueryEnabled && this.gl.isEnabled(this.gl.SCISSOR_TEST);
     const hadBlend = canQueryEnabled && this.gl.isEnabled(this.gl.BLEND);
+    const savedScissor = hadScissor && typeof this.gl.getParameter === 'function'
+      ? (this.gl.getParameter(this.gl.SCISSOR_BOX) as Int32Array | null)
+      : null;
 
-    if (hadScissor) {
-      this.gl.disable(this.gl.SCISSOR_TEST);
-    }
     if (hadBlend) {
       this.gl.disable(this.gl.BLEND);
     }
@@ -315,31 +453,62 @@ export class DisplayPyramid {
       );
       this.program.use();
 
-      while (this.levels.length < neededLevels) {
-        const levelIndex = this.levels.length;
+      let currentDirty = dirtyBaseRect;
+      for (let levelIndex = startIndex; levelIndex < endCount; levelIndex += 1) {
         const source = levelIndex === 0 ? baseTexture : this.levels[levelIndex - 1]!.texture;
         const nextSize = nextDisplayPyramidLevelSize(source.width, source.height);
-        const target = Framebuffer.create(this.gl, {
-          width: nextSize.width,
-          height: nextSize.height,
-          internalFormat: this.internalFormat,
-          format: this.format,
-          type: this.type,
-          filter: this.gl.NEAREST,
-          wrap: this.gl.CLAMP_TO_EDGE,
-        });
+        let target = this.levels[levelIndex];
+        let created = false;
+        if (!target || target.texture.width !== nextSize.width || target.texture.height !== nextSize.height) {
+          target?.destroy();
+          target = Framebuffer.create(this.gl, {
+            width: nextSize.width,
+            height: nextSize.height,
+            internalFormat: this.internalFormat,
+            format: this.format,
+            type: this.type,
+            filter: this.gl.NEAREST,
+            wrap: this.gl.CLAMP_TO_EDGE,
+          });
+          created = true;
+        }
         try {
           target.bind();
+          if (currentDirty && !created) {
+            currentDirty = projectDisplayPyramidDirtyRect(
+              currentDirty,
+              source.width,
+              source.height,
+              nextSize.width,
+              nextSize.height,
+            );
+            this.gl.enable(this.gl.SCISSOR_TEST);
+            this.gl.scissor(
+              currentDirty.x0,
+              currentDirty.y0,
+              currentDirty.x1 - currentDirty.x0,
+              currentDirty.y1 - currentDirty.y0,
+            );
+          } else {
+            this.gl.disable(this.gl.SCISSOR_TEST);
+            currentDirty = null;
+          }
           source.bind(0);
           this.program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
           this.program.setUniform('uDstSize', [nextSize.width, nextSize.height]);
           this.program.setUniform('uPremultiplyInput', { kind: 'int', value: levelIndex === 0 ? 1 : 0 });
           this.quad.drawFullscreen(this.program);
         } catch (error) {
-          target.destroy();
+          if (created) {
+            target.destroy();
+          }
           throw error;
         }
-        this.levels.push(target);
+        if (levelIndex < this.levels.length) {
+          this.levels[levelIndex] = target;
+        } else {
+          this.levels.push(target);
+        }
       }
 
       return true;
@@ -352,6 +521,11 @@ export class DisplayPyramid {
       }
       if (hadScissor) {
         this.gl.enable(this.gl.SCISSOR_TEST);
+        if (savedScissor && typeof this.gl.scissor === 'function') {
+          this.gl.scissor(savedScissor[0]!, savedScissor[1]!, savedScissor[2]!, savedScissor[3]!);
+        }
+      } else {
+        this.gl.disable(this.gl.SCISSOR_TEST);
       }
     }
   }

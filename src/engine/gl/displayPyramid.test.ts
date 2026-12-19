@@ -8,6 +8,7 @@ import {
   displayPyramidDownsampleFragmentShader,
   downsamplePremultipliedBoxCpu,
   nextDisplayPyramidLevelSize,
+  projectDisplayPyramidDirtyRect,
   selectDisplayPyramidLevelCount,
 } from './displayPyramid';
 import type { FullscreenQuad } from './quad';
@@ -38,6 +39,7 @@ const GL_CONST = {
   COMPILE_STATUS: 0x8b81,
   LINK_STATUS: 0x8b82,
   SCISSOR_TEST: 0x0c11,
+  SCISSOR_BOX: 0x0c10,
   BLEND: 0x0be2,
 } as const;
 
@@ -55,9 +57,16 @@ function createMockGl() {
   let boundTexture: unknown = null;
   let boundFbo: unknown = null;
   let scissorEnabled = false;
+  let scissorBox: [number, number, number, number] = [0, 0, 0, 0];
   let blendEnabled = false;
   let contextLost = false;
-  const drawCalls: Array<{ dstW: number; dstH: number; premul: number }> = [];
+  const drawCalls: Array<{
+    dstW: number;
+    dstH: number;
+    premul: number;
+    scissorEnabled: boolean;
+    scissorBox: readonly [number, number, number, number];
+  }> = [];
   let lastDstSize: [number, number] = [0, 0];
   let lastPremul = -1;
 
@@ -80,7 +89,11 @@ function createMockGl() {
       if (pname === GL_CONST.ACTIVE_TEXTURE) return activeTexture;
       if (pname === GL_CONST.TEXTURE_BINDING_2D) return boundTexture;
       if (pname === GL_CONST.FRAMEBUFFER_BINDING) return boundFbo;
+      if (pname === GL_CONST.SCISSOR_BOX) return new Int32Array(scissorBox);
       return null;
+    }),
+    scissor: vi.fn((x: number, y: number, w: number, h: number) => {
+      scissorBox = [x, y, w, h];
     }),
     activeTexture: vi.fn((unit: number) => { activeTexture = unit; }),
     createTexture: vi.fn(() => {
@@ -136,7 +149,13 @@ function createMockGl() {
 
   const quad = {
     drawFullscreen: vi.fn(() => {
-      drawCalls.push({ dstW: lastDstSize[0], dstH: lastDstSize[1], premul: lastPremul });
+      drawCalls.push({
+        dstW: lastDstSize[0],
+        dstH: lastDstSize[1],
+        premul: lastPremul,
+        scissorEnabled,
+        scissorBox: [...scissorBox] as [number, number, number, number],
+      });
     }),
   } as unknown as FullscreenQuad;
 
@@ -280,7 +299,7 @@ describe('DisplayPyramid', () => {
     expect(level2?.height).toBe(1448);
     expect(mock.getScissor()).toBe(true);
     expect(mock.getBlend()).toBe(true);
-    expect(mock.drawCalls).toEqual([
+    expect(mock.drawCalls.map(({ dstW, dstH, premul }) => ({ dstW, dstH, premul }))).toEqual([
       { dstW: 4344, dstH: 2896, premul: 1 },
       { dstW: 2172, dstH: 1448, premul: 0 },
     ]);
@@ -300,17 +319,56 @@ describe('DisplayPyramid', () => {
     expect(level3?.width).toBe(1086);
     expect(level3?.height).toBe(724);
     expect(mock.drawCalls).toHaveLength(3);
-    expect(mock.drawCalls[2]).toEqual({ dstW: 1086, dstH: 724, premul: 0 });
+    expect(mock.drawCalls[2]).toMatchObject({ dstW: 1086, dstH: 724, premul: 0, scissorEnabled: false });
     expect(pyramid.retainedBytes()).toBe(expectedLevel1And2Bytes + 1086 * 724 * 8);
 
-    // Changing revision or contentGeneration releases old targets and rebuilds cleanly.
+    // Incremental dirty-region edit updates cached levels under a tight GL scissor with 0 FBO reallocs.
+    const fbosBeforeDirty = mock.createdFbos.size;
+    pyramid.noteDirtyRegion(source, { x: 400, y: 200, w: 160, h: 120 }, 8688, 5792, 2);
+    const dirtyLevel = pyramid.resolve({ ...key, contentGeneration: 2 }, 14.0, 14.0);
+    expect(dirtyLevel).toBe(level3);
+    expect(mock.createdFbos.size).toBe(fbosBeforeDirty);
+    expect(mock.drawCalls).toHaveLength(6);
+    expect(mock.drawCalls[3]).toMatchObject({
+      dstW: 4344,
+      dstH: 2896,
+      premul: 1,
+      scissorEnabled: true,
+      scissorBox: [200, 2736, 80, 60],
+    });
+    expect(mock.drawCalls[4]).toMatchObject({
+      dstW: 2172,
+      dstH: 1448,
+      premul: 0,
+      scissorEnabled: true,
+      scissorBox: [100, 1368, 40, 30],
+    });
+    expect(mock.drawCalls[5]).toMatchObject({
+      dstW: 1086,
+      dstH: 724,
+      premul: 0,
+      scissorEnabled: true,
+      scissorBox: [50, 684, 20, 15],
+    });
+
+    // Changing revision with the same dimensions reuses level 1 FBO in-place and trims surplus deeper levels.
     const nextKey = { ...key, revision: 2 };
     const rebuilt = pyramid.resolve(nextKey, 3.5, 3.5);
     expect(rebuilt?.width).toBe(4344);
-    expect(mock.deletedFbos.size).toBe(3);
-    expect(mock.deletedTextures.size).toBe(3);
+    expect(mock.createdFbos.size).toBe(fbosBeforeDirty);
+    expect(mock.deletedFbos.size).toBe(2);
+    expect(mock.deletedTextures.size).toBe(2);
     expect(pyramid.levelCount).toBe(1);
     expect(pyramid.retainedBytes()).toBe(4344 * 2896 * 8);
+
+    // Resizing the document releases the old FBO and allocates new dimensions cleanly.
+    const resizedSource = mockSourceTexture(4000, 3000, 1);
+    const resizedKey = { ...nextKey, source: resizedSource, width: 4000, height: 3000 };
+    const resized = pyramid.resolve(resizedKey, 3.5, 3.5);
+    expect(resized?.width).toBe(2000);
+    expect(resized?.height).toBe(1500);
+    expect(mock.deletedFbos.size).toBe(3);
+    expect(mock.deletedTextures.size).toBe(3);
 
     // releaseLevels() and dispose() free all GPU targets and shader program.
     pyramid.releaseLevels();
@@ -321,7 +379,12 @@ describe('DisplayPyramid', () => {
 
     pyramid.dispose();
     expect(mock.deletedPrograms.size).toBe(1);
-    expect(pyramid.resolve(nextKey, 8.0, 8.0)).toBeNull();
+    expect(pyramid.resolve(resizedKey, 8.0, 8.0)).toBeNull();
+  });
+
+  it('projects odd-dimension dirty regions conservatively so every affected output cell is redrawn', () => {
+    const projected = projectDisplayPyramidDirtyRect({ x0: 200, y0: 101, x1: 210, y1: 111 }, 513, 513, 256, 256);
+    expect(projected).toEqual({ x0: 99, y0: 50, x1: 105, y1: 56 });
   });
 
   it('matches premultiplied linear-light averaging on transparent cutouts without hidden-RGB halos', () => {
