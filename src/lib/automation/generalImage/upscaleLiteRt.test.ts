@@ -368,7 +368,7 @@ describe('loadPinnedUpscaleModelBytes bounded streaming', () => {
       cancel() { cancelled = true; },
     }, { highWaterMark: 0 });
     const getReaderSpy = vi.spyOn(body, 'getReader');
-    const fakeFetch = vi.fn(async () => new Response(body, { headers: { 'content-length': String(spec.byteLength + 1) } }));
+    const fakeFetch = vi.fn(async () => new Response(body, { headers: { 'content-length': String(spec.byteLength * 2 + 2048) } }));
 
     await expect(loadPinnedUpscaleModelBytes(spec, {
       caches,
@@ -410,7 +410,8 @@ describe('loadPinnedUpscaleModelBytes bounded streaming', () => {
         controller.close();
       },
     });
-    const goodFetch = vi.fn(async () => new Response(chunkedValid, { headers: { 'content-length': String(good.byteLength) } }));
+    // A wire length a little past the pinned size (a compressed encoding) is not refused up front.
+    const goodFetch = vi.fn(async () => new Response(chunkedValid, { headers: { 'content-length': String(good.byteLength + 16) } }));
     const loaded = await loadPinnedUpscaleModelBytes(spec, {
       caches,
       fetch: goodFetch as unknown as typeof fetch,

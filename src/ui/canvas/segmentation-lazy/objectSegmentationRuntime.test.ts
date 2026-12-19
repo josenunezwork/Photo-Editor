@@ -136,7 +136,7 @@ describe('the browser model download', () => {
     }, { highWaterMark: 0 });
     const getReaderSpy = vi.spyOn(body, 'getReader');
     const fetch = vi.fn(async () => new Response(body, {
-      headers: { 'content-length': String(SALIENT_OBJECT_MODEL.byteLength + 1) },
+      headers: { 'content-length': String(SALIENT_OBJECT_MODEL.byteLength * 2) },
     }));
     const onEnd = vi.fn();
 

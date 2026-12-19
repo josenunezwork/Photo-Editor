@@ -119,7 +119,10 @@ async function readBoundedUpscaleModelBody(response: Response, total: number): P
   const contentLength = response.headers.get('content-length');
   if (contentLength !== null && /^\s*\d+\s*$/.test(contentLength)) {
     const declared = Number(contentLength);
-    if (!Number.isSafeInteger(declared) || declared > total) {
+    // Content-Length counts the bytes on the wire; a compressed encoding of incompressible weights can run a little
+    // past the pinned size, so only a declaration well beyond it is refused before reading. The stream itself is
+    // still capped at the pinned size below.
+    if (!Number.isSafeInteger(declared) || declared > total + Math.ceil(total / 100) + 1024) {
       await response.body?.cancel().catch(() => undefined);
       throw new EnhancedUpscaleModelCorruptError();
     }
