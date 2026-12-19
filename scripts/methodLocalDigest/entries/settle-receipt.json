@@ -1,9 +1,9 @@
 {
-  "base": "19bbf9d1acf3f556bdcb88460ee9119578da08440fb7a199b24d8123fe9f8a85",
-  "accepted": "b63fc96d9d18e3edaffe986ab16406f52262bf068baa02b4664a396501d91e31",
+  "base": "b63fc96d9d18e3edaffe986ab16406f52262bf068baa02b4664a396501d91e31",
+  "accepted": "95c4af364d6ae3dfbdd72aede7b6d9065d67e9354298bf133c01d41f56ee6f79",
   "declarations": [
     {
-      "lane": "revert-8a0135dd4",
+      "lane": "mb-gwave2",
       "files": [
         "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
         "src/lib/automation/project/jobs/projectMethodExecutor.ts",
@@ -11,8 +11,8 @@
         "src/lib/automation/project/jobs/projectMethodRunCommit.ts",
         "src/lib/automation/project/jobs/projectMethodRunDriver.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Automatic revert of 8a0135dd4 (Merge branch cx/mb-gwave) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+      "kind": "equivalent",
+      "reason": "Re-lands the bytes of cx/mb-gwave (8a0135dd4), reverted for an unrelated test-list failure (askSetEffects.test.ts). Those bytes were declared equivalent by the wave's own lanes (mb-g1-driver, mb-ps-holdnotes): the worker path every browser takes is unchanged, and a host without Worker or OffscreenCanvas runs the worker's own procedure and committer on its thread, so its output converges on the default path. projectMethodRunPath.parity.test.ts (every item row, decoded and compressed candidate equal between drivers for all scenarios) and projectMethodBatch.worker.real.test.ts pass on this branch."
     }
   ],
   "legacyIdentity": []
