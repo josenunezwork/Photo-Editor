@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { MaskProperties } from './MaskProperties';
@@ -38,6 +39,23 @@ function glyph(slider: HTMLElement) {
   return { send };
 }
 const feather = () => useEditorStore.getState().document!.layers[0]!.maskProperties?.feather ?? 0;
+const density = () => useEditorStore.getState().document!.layers[0]!.maskProperties?.density ?? 1;
+
+function fillBarDrag(slider: HTMLElement) {
+  vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue({
+    left: 0, right: 100, width: 100, top: 0, bottom: 32, height: 32, x: 0, y: 0, toJSON: () => ({}),
+  });
+  let captured = false;
+  slider.setPointerCapture = () => { captured = true; };
+  slider.hasPointerCapture = () => captured;
+  slider.releasePointerCapture = () => { captured = false; };
+  const send = (type: string, clientX: number) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX, clientY: 16 });
+    Object.defineProperty(event, 'pointerId', { value: 1 });
+    fireEvent(slider, event);
+  };
+  return { send };
+}
 
 describe('MaskProperties slider commits', () => {
   it('one ArrowRight writes one History entry and one Undo removes it', () => {
@@ -120,20 +138,125 @@ describe('MaskProperties slider commits', () => {
     expect(feather()).toBe(199);
   });
 
-  it('a feather drag is one History entry, written on release', () => {
-    setupMask();
+  it('a feather drag previews live and writes one History entry on release', () => {
+    const { doc } = setupMask();
     const slider = screen.getByRole('slider', { name: COPY.feather });
     const pointer = glyph(slider);
     pointer.send('pointerdown', 16);
     pointer.send('pointermove', 28);
+    expect(feather()).toBeGreaterThan(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     pointer.send('pointermove', 40);
-    expect(feather()).toBe(0);
+    expect(feather()).toBe(25);
+    expect(isTransientRenderRevision(useEditorStore.getState().document!.revision)).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     pointer.send('pointerup', 40);
     expect(feather()).toBe(25);
+    expect(isTransientRenderRevision(useEditorStore.getState().document!.revision)).toBe(false);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack[0]!.label).toBe('Feather layer mask');
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(doc);
+  });
+
+  it('a density drag previews live and writes one History entry immediately on release', () => {
+    const { doc } = setupMask();
+    const bar = screen.getByRole('slider', { name: COPY.density });
+    const pointer = fillBarDrag(bar);
+    pointer.send('pointerdown', 80);
+    pointer.send('pointermove', 60);
+    expect(density()).toBeCloseTo(0.8);
+    expect(isTransientRenderRevision(useEditorStore.getState().document!.revision)).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    pointer.send('pointermove', 50);
+    expect(density()).toBeCloseTo(0.7);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    pointer.send('pointerup', 50);
+    expect(density()).toBeCloseTo(0.7);
+    expect(isTransientRenderRevision(useEditorStore.getState().document!.revision)).toBe(false);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack[0]!.label).toBe('Layer mask density');
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(doc);
+  });
+
+  it('Escape during a feather drag restores the starting value with zero History entries', () => {
+    const doc = createBlankDocument(2, 2, 'white');
+    doc.layers[0]!.hasMask = true;
+    doc.layers[0]!.maskProperties = { feather: 12 };
+    useEditorStore.getState().setDocument(doc);
+    function Host() {
+      const live = useEditorStore((s) => s.document);
+      return live ? <MaskProperties layer={live.layers[0]!} documentId={live.id} maskActive /> : null;
+    }
+    render(<Host />);
+    fireEvent.click(screen.getByText(COPY.properties));
+    const slider = screen.getByRole('slider', { name: COPY.feather });
+    const spin = screen.getByRole('spinbutton', { name: COPY.feather }) as HTMLInputElement;
+    const pointer = glyph(slider);
+    pointer.send('pointerdown', 16);
+    pointer.send('pointermove', 40);
+    expect(feather()).toBe(37);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    pointer.send('pointerup', 40);
+    expect(useEditorStore.getState().document).toBe(doc);
+    expect(feather()).toBe(12);
+    expect(slider.getAttribute('aria-valuenow')).toBe('12');
+    expect(spin.value).toBe('12');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('Escape during a density drag restores the starting value with zero History entries', () => {
+    const doc = createBlankDocument(2, 2, 'white');
+    doc.layers[0]!.hasMask = true;
+    doc.layers[0]!.maskProperties = { density: 0.8 };
+    useEditorStore.getState().setDocument(doc);
+    function Host() {
+      const live = useEditorStore((s) => s.document);
+      return live ? <MaskProperties layer={live.layers[0]!} documentId={live.id} maskActive /> : null;
+    }
+    render(<Host />);
+    fireEvent.click(screen.getByText(COPY.properties));
+    const bar = screen.getByRole('slider', { name: COPY.density });
+    const spin = screen.getByRole('spinbutton', { name: COPY.density }) as HTMLInputElement;
+    const pointer = fillBarDrag(bar);
+    pointer.send('pointerdown', 80);
+    pointer.send('pointermove', 50);
+    expect(density()).toBeCloseTo(0.5);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    pointer.send('pointerup', 50);
+    expect(useEditorStore.getState().document).toBe(doc);
+    expect(density()).toBeCloseTo(0.8);
+    expect(bar.getAttribute('aria-valuenow')).toBe('80');
+    expect(spin.value).toBe('80');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('a connected feather drag keeps the glyph range stable while live preview updates the layer', () => {
+    const doc = createBlankDocument(2, 2, 'white');
+    doc.layers[0]!.hasMask = true;
+    doc.layers[0]!.maskProperties = { feather: 40 };
+    useEditorStore.getState().setDocument(doc);
+    function Host() {
+      const live = useEditorStore((s) => s.document);
+      return live ? <MaskProperties layer={live.layers[0]!} documentId={live.id} maskActive /> : null;
+    }
+    render(<Host />);
+    fireEvent.click(screen.getByText(COPY.properties));
+    const slider = screen.getByRole('slider', { name: COPY.feather });
+    expect(slider.getAttribute('aria-valuemax')).toBe('60');
+    const pointer = glyph(slider);
+    pointer.send('pointerdown', 16);
+    pointer.send('pointermove', 32);
+    expect(feather()).toBeGreaterThan(40);
+    expect(slider.getAttribute('aria-valuemax')).toBe('60');
+    pointer.send('pointerup', 32);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   });
 
-  it('density is a fill bar: a burst of arrow presses is one History entry', () => {
+  it('density is a fill bar: a burst of arrow presses previews live and joins into one History entry', () => {
     vi.useFakeTimers();
     try {
       setupMask();
@@ -142,11 +265,30 @@ describe('MaskProperties slider commits', () => {
       expect(bar.getAttribute('aria-valuenow')).toBe('100');
       bar.focus();
       for (let i = 0; i < 4; i++) fireEvent.keyDown(bar, { key: 'ArrowLeft', repeat: i > 0 });
+      expect(density()).toBeCloseTo(0.96);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
       expect(bar.getAttribute('aria-valuenow')).toBe('96');
       act(() => { vi.advanceTimersByTime(500); });
       expect(useEditorStore.getState().document!.layers[0]!.maskProperties?.density).toBeCloseTo(0.96);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('Escape during a density arrow burst cancels and restores the starting value', () => {
+    vi.useFakeTimers();
+    try {
+      const { doc } = setupMask();
+      const bar = screen.getByRole('slider', { name: COPY.density });
+      bar.focus();
+      fireEvent.keyDown(bar, { key: 'ArrowLeft' });
+      fireEvent.keyDown(bar, { key: 'ArrowLeft', repeat: true });
+      expect(density()).toBeCloseTo(0.98);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      fireEvent.keyDown(bar, { key: 'Escape' });
+      act(() => { vi.advanceTimersByTime(500); });
+      expect(useEditorStore.getState().document).toBe(doc);
+      expect(density()).toBe(1);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     } finally { vi.useRealTimers(); }
   });
 });

@@ -2,7 +2,9 @@ import * as Popover from '@radix-ui/react-popover';
 import { Link2, SlidersHorizontal, Unlink2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Layer } from '@/model/Layer';
+import type { MaskProperties as LayerMaskProperties } from '@/lib/layer/maskProperties';
 import { useEditorStore } from '@/state/editorStore';
+import type { MaskPropertiesDraftToken } from '@/state/slices/layerMaskSlice';
 import { MASK_PROPERTIES_COPY as COPY } from './maskPropertiesCopy';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { shortenName } from '@/lib/shell/copyFormat';
@@ -18,6 +20,8 @@ import type { EffectGesture } from './properties/useEffectDraftGesture';
 
 /** A held key repeats many presses; the bar commits each one, so the burst is joined into one History entry. */
 const KEY_BURST_MS = 350;
+/** Keys that step the density fill bar so rapid presses join into one History entry. */
+const DENSITY_BURST_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
 /** The feather glyph spans the useful range so 24 px already looks soft; typing keeps the full legal range. */
 const GLYPH_SPAN = 50;
 
@@ -25,10 +29,11 @@ const GLYPH_SPAN = 50;
  * A typed value outside [0, max] is held to the bound, and the line under the field says so, naming the number typed.
  * When the bound is already the shown value DraftNumberInput skips the commit; it is sent anyway (the store drops a
  * no-op without a History entry) so a clamped entry always reaches the mask the same way.
- * A slider gesture (a drag, a key press or a held key) previews locally and writes one History entry on release, none
- * when unchanged; a cancelled pointer drops the preview.
+ * A slider gesture (a drag, a key press or a held key) previews live through the store draft and writes one History
+ * entry on release, none when unchanged; Escape or a cancelled pointer restores the starting value.
  */
 function MaskNumber({
+  layerId,
   kind,
   label,
   unit,
@@ -37,6 +42,7 @@ function MaskNumber({
   max,
   onCommit,
 }: {
+  layerId: string;
   kind: 'feather' | 'density';
   label: string;
   unit: string;
@@ -46,56 +52,99 @@ function MaskNumber({
   onCommit: (value: number) => void;
 }) {
   const [notice, setNotice] = useState<string | null>(null);
-  // The preview exists only while a gesture is open (a drag, or a key held down); every way a gesture ends clears it,
-  // so the control otherwise shows the stored value, whatever changed it. Same shape as EffectDraftSlider.
+  // The preview mirrors the live draft while a gesture is open (even if a host passes a stale `layer` prop);
+  // every way a gesture ends clears it so the control follows the stored value.
   const [preview, setPreview] = useState<number | null>(null);
-  const gesture = useRef<{ pending: number | null; timer: ReturnType<typeof setTimeout> | null }>({ pending: null, timer: null });
-  const latest = useRef({ value, onCommit });
-  latest.current = { value, onCommit };
-  /** Closes the gesture: one commit of the last previewed value, or none when it is unchanged or cancelled. */
+  const gesture = useRef<{
+    token: MaskPropertiesDraftToken | null;
+    baseValue: number | null;
+    timer: ReturnType<typeof setTimeout> | null;
+    burst: boolean;
+  }>({ token: null, baseValue: null, timer: null, burst: false });
+  const latest = useRef({ layerId, value, onCommit });
+  latest.current = { layerId, value, onCommit };
+  const toPatch = (next: number): LayerMaskProperties => (kind === 'feather' ? { feather: next } : { density: next / 100 });
+  /** Closes the gesture: commits the live draft as one History entry, or restores the starting value on cancel/no-op. */
   const finish = (cancel = false) => {
     const state = gesture.current;
-    const pending = state.pending;
+    const token = state.token;
     if (state.timer !== null) clearTimeout(state.timer);
-    state.pending = null; state.timer = null;
+    state.token = null;
+    state.baseValue = null;
+    state.timer = null;
+    state.burst = false;
     setPreview(null);
-    if (!cancel && pending !== null && pending !== latest.current.value) { latest.current.onCommit(pending); return true; }
-    return false;
+    if (!token) return false;
+    const store = useEditorStore.getState();
+    const result = cancel
+      ? store.cancelMaskPropertiesDraft(token)
+      : store.commitMaskPropertiesDraft(token);
+    return result.status === 'committed';
   };
   const resetToDefault = () => {
+    const start = gesture.current.baseValue ?? latest.current.value;
     finish(true);
     setNotice(null);
-    if (defaultValue !== latest.current.value) latest.current.onCommit(defaultValue);
+    if (defaultValue !== start) latest.current.onCommit(defaultValue);
   };
   /**
-   * One drag or key press of the glyph or bar is one gesture: it previews locally and writes one History entry when it
-   * ends, none when unchanged; a cancel drops the preview. The bar commits per key press, so it joins a burst.
+   * One drag or key press of the glyph or bar is one gesture: it previews live on the document and writes one History
+   * entry when it ends, none when unchanged; a cancel restores the pre-gesture document. Density key presses join into
+   * one burst while pointer drags commit immediately on release.
    */
   const createGesture = (): EffectGesture<number> => ({
     preview: (next) => {
-      if (gesture.current.timer !== null) { clearTimeout(gesture.current.timer); gesture.current.timer = null; }
-      setNotice(null); gesture.current.pending = next; setPreview(next);
+      const state = gesture.current;
+      if (state.timer !== null) { clearTimeout(state.timer); state.timer = null; }
+      setNotice(null);
+      const store = useEditorStore.getState();
+      if (!state.token) {
+        const begun = store.beginMaskPropertiesDraft(latest.current.layerId);
+        if (begun.status !== 'started') return false;
+        state.token = begun.token;
+        state.baseValue = Number.isFinite(latest.current.value)
+          ? Math.min(max, Math.max(0, latest.current.value))
+          : 0;
+      }
+      const result = store.previewMaskPropertiesDraft(state.token, toPatch(next));
+      if (result.status !== 'previewed') {
+        state.token = null;
+        state.baseValue = null;
+        state.burst = false;
+        setPreview(null);
+        return false;
+      }
+      setPreview(next);
       return true;
     },
     commit: () => {
-      if (kind !== 'density') return finish();
+      if (kind !== 'density' || !gesture.current.burst) return finish();
       if (gesture.current.timer !== null) clearTimeout(gesture.current.timer);
       gesture.current.timer = setTimeout(() => { finish(); }, KEY_BURST_MS);
       return true;
     },
     cancel: () => { finish(true); return true; },
   });
-  // Leaving with a burst still open writes it rather than dropping the last key press.
+  // Leaving with a committed keyboard burst waiting on its debounce timer writes it; an uncommitted drag cancels cleanly.
   useEffect(() => () => {
     const state = gesture.current;
-    if (state.timer !== null) { clearTimeout(state.timer); state.timer = null; }
-    if (state.pending !== null && state.pending !== latest.current.value) latest.current.onCommit(state.pending);
-    state.pending = null;
+    const token = state.token;
+    const hadBurstTimer = state.timer !== null;
+    if (state.timer !== null) clearTimeout(state.timer);
+    state.token = null;
+    state.baseValue = null;
+    state.timer = null;
+    state.burst = false;
+    if (!token) return;
+    const store = useEditorStore.getState();
+    if (hadBurstTimer) store.commitMaskPropertiesDraft(token);
+    else store.cancelMaskPropertiesDraft(token);
   }, []);
-  // The glyph shows the useful span, but a stored value above it stays the real value: the range grows to hold it with headroom (the
-  // stored value is fixed while a gesture previews, so the range never moves under a drag).
+  // The glyph shows the useful span, but a stored value above it stays the real value: the range grows to hold it with headroom.
+  // Keep the starting value fixed while a gesture previews live so the range never shifts under a drag.
   const storedValue = Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : 0;
-  const glyphMax = Math.min(max, Math.max(GLYPH_SPAN, Math.ceil(storedValue * 1.5)));
+  const stableBase = gesture.current.baseValue ?? storedValue;
+  const glyphMax = Math.min(max, Math.max(GLYPH_SPAN, Math.ceil(stableBase * 1.5)));
   const name = label.split(' (')[0]!;
   const shown = preview ?? value;
   const sliderValue = Number.isFinite(shown) ? Math.min(max, Math.max(0, shown)) : 0;
@@ -118,10 +167,15 @@ function MaskNumber({
             max={max}
             min={0}
             onClamp={(typed, committed) => {
+              if (gesture.current.token) finish(gesture.current.timer === null);
               if (committed === value) onCommit(committed);
               setNotice(clampNoticeText(name, typed, committed, unit) + ' You typed ' + typed.toLocaleString('en-US') + '.');
             }}
-            onCommit={(next) => { setNotice(null); onCommit(next); }}
+            onCommit={(next) => {
+              if (gesture.current.token) finish(gesture.current.timer === null);
+              setNotice(null);
+              onCommit(next);
+            }}
             step={1}
             unit={unit}
             value={shown}
@@ -129,7 +183,23 @@ function MaskNumber({
           />
         </div>
       </div>
-      <div className="flex items-center" onBlurCapture={(event) => { if (kind === 'density' && !event.currentTarget.contains(event.relatedTarget as Node | null)) finish(); }}>
+      <div
+        className="flex items-center"
+        onBlurCapture={(event) => { if (kind === 'density' && !event.currentTarget.contains(event.relatedTarget as Node | null)) finish(); }}
+        onDoubleClickCapture={() => { if (kind === 'density') gesture.current.burst = false; }}
+        onKeyDownCapture={(event) => {
+          if (kind !== 'density') return;
+          if (event.key === 'Escape' && gesture.current.token !== null) {
+            event.preventDefault();
+            event.stopPropagation();
+            finish(true);
+            return;
+          }
+          gesture.current.burst = (event.target as HTMLElement | null)?.getAttribute('role') === 'slider'
+            && DENSITY_BURST_KEYS.has(event.key);
+        }}
+        onPointerDownCapture={() => { if (kind === 'density') gesture.current.burst = false; }}
+      >
         {kind === 'density' ? (
           // The header above already names and shows the value, so the bar is the fill alone.
           <FillBar
@@ -238,8 +308,8 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
                 onClick={() => view.toggle(documentId, layer.id, mode)}>{mode === 'alone' ? COPY.alone : COPY.overlay}</button>)}
             </div>
           </div>
-          <MaskNumber key={layer.id + ':feather'} kind="feather" defaultValue={0} label={COPY.feather} unit="px" max={1000} value={layer.maskProperties?.feather ?? 0} onCommit={feather => setProperties(layer.id, { feather })} />
-          <MaskNumber key={layer.id + ':density'} kind="density" defaultValue={100} label={COPY.density} unit="%" max={100} value={Math.round((layer.maskProperties?.density ?? 1) * 1000) / 10} onCommit={density => setProperties(layer.id, { density: density / 100 })} />
+          <MaskNumber key={layer.id + ':feather'} layerId={layer.id} kind="feather" defaultValue={0} label={COPY.feather} unit="px" max={1000} value={layer.maskProperties?.feather ?? 0} onCommit={feather => setProperties(layer.id, { feather })} />
+          <MaskNumber key={layer.id + ':density'} layerId={layer.id} kind="density" defaultValue={100} label={COPY.density} unit="%" max={100} value={Math.round((layer.maskProperties?.density ?? 1) * 1000) / 10} onCommit={density => setProperties(layer.id, { density: density / 100 })} />
           {destinations.length > 0 ? <DialogDetails summary={COPY.copyOpen}>
             <div className="flex items-center gap-1.5">
               <Select className="min-w-0 flex-1" label={COPY.copyTo} value={destinationId} onChange={value => { setCopyTarget(value); setCopyResult(null); }}
