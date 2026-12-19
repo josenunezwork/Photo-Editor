@@ -889,5 +889,13 @@ describe('Close Review and Escape guard for live image engine work', () => {
       tiles: [makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'ready', engineDraft: true })],
     })} />);
     expect(screen.queryByRole('dialog')).toBeNull();
+
+    // Returning from the grid must not reopen the stale Close Drafts guard.
+    rendered.rerender(<AskSetReviewSurface {...props} view={makeView({
+      open: true,
+      onGrid: false,
+      tiles: [makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'ready', engineDraft: true })],
+    })} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

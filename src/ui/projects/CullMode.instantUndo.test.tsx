@@ -209,8 +209,11 @@ describe('CullMode instant marking at 500 photos and session-only Cmd+Z Undo', (
     expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe('Undid the 4-star rating on “Gamma”.');
     await waitFor(async () => {
       const stored = (await loadProjectStrict('proj-undo'))!;
+      const inStore = useLibraryStore.getState().projects.find((p) => p.id === 'proj-undo')!;
       expect(stored.documents[2]?.rating).toBeUndefined();
+      expect(inStore.documents[2]?.rating).toBeUndefined();
     });
+    await act(async () => { await Promise.resolve(); });
 
     // Ctrl+Z reverts Beta's reject and steps back to Beta.
     await act(async () => { fireEvent.keyDown(window, { key: 'z', ctrlKey: true }); });
@@ -218,8 +221,11 @@ describe('CullMode instant marking at 500 photos and session-only Cmd+Z Undo', (
     expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe('Undid the reject on “Beta”.');
     await waitFor(async () => {
       const stored = (await loadProjectStrict('proj-undo'))!;
+      const inStore = useLibraryStore.getState().projects.find((p) => p.id === 'proj-undo')!;
       expect(stored.documents[1]?.flag).toBeUndefined();
+      expect(inStore.documents[1]?.flag).toBeUndefined();
     });
+    await act(async () => { await Promise.resolve(); });
 
     // Cmd+Z reverts Alpha's pick and steps back to Alpha.
     await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
@@ -227,7 +233,9 @@ describe('CullMode instant marking at 500 photos and session-only Cmd+Z Undo', (
     expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe('Undid the pick on “Alpha”.');
     await waitFor(async () => {
       const stored = (await loadProjectStrict('proj-undo'))!;
+      const inStore = useLibraryStore.getState().projects.find((p) => p.id === 'proj-undo')!;
       expect(stored.documents[0]?.flag).toBeUndefined();
+      expect(inStore.documents[0]?.flag).toBeUndefined();
     });
   });
 
@@ -500,23 +508,38 @@ describe('CullMode instant marking at 500 photos and session-only Cmd+Z Undo', (
 
     // Pick Alpha (advances to Beta), step back to Alpha, then reject Alpha.
     await act(async () => { fireEvent.keyDown(window, { key: 'p' }); });
-    await waitFor(async () => { expect((await loadProjectStrict('proj-same-photo-undo'))!.documents[0]?.flag).toBe('pick'); });
+    await waitFor(async () => {
+      expect((await loadProjectStrict('proj-same-photo-undo'))!.documents[0]?.flag).toBe('pick');
+      expect(useLibraryStore.getState().projects.find((p) => p.id === 'proj-same-photo-undo')!.documents[0]?.flag).toBe('pick');
+    });
+    await act(async () => { await Promise.resolve(); });
     fireEvent.keyDown(window, { key: 'ArrowLeft' });
     expect(currentId()).toBe('a');
     await act(async () => { fireEvent.keyDown(window, { key: 'x' }); });
-    await waitFor(async () => { expect((await loadProjectStrict('proj-same-photo-undo'))!.documents[0]?.flag).toBe('reject'); });
+    await waitFor(async () => {
+      expect((await loadProjectStrict('proj-same-photo-undo'))!.documents[0]?.flag).toBe('reject');
+      expect(useLibraryStore.getState().projects.find((p) => p.id === 'proj-same-photo-undo')!.documents[0]?.flag).toBe('reject');
+    });
+    await act(async () => { await Promise.resolve(); });
 
     // First Cmd+Z restores Alpha from reject back to pick (not unflagged).
     await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
     expect(currentId()).toBe('a');
     expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe(cullUndoStatus('flag', 'reject', 'Alpha'));
-    await waitFor(async () => { expect((await loadProjectStrict('proj-same-photo-undo'))!.documents[0]?.flag).toBe('pick'); });
+    await waitFor(async () => {
+      expect((await loadProjectStrict('proj-same-photo-undo'))!.documents[0]?.flag).toBe('pick');
+      expect(useLibraryStore.getState().projects.find((p) => p.id === 'proj-same-photo-undo')!.documents[0]?.flag).toBe('pick');
+    });
+    await act(async () => { await Promise.resolve(); });
 
     // Second Cmd+Z restores Alpha from pick back to unflagged.
     await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
     expect(currentId()).toBe('a');
     expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe(cullUndoStatus('flag', 'pick', 'Alpha'));
-    await waitFor(async () => { expect((await loadProjectStrict('proj-same-photo-undo'))!.documents[0]?.flag).toBeUndefined(); });
+    await waitFor(async () => {
+      expect((await loadProjectStrict('proj-same-photo-undo'))!.documents[0]?.flag).toBeUndefined();
+      expect(useLibraryStore.getState().projects.find((p) => p.id === 'proj-same-photo-undo')!.documents[0]?.flag).toBeUndefined();
+    });
   });
 
   it('undoes clearing an existing rating (0) and clearing an existing flag (U), restoring prior values with exact announcements', async () => {
@@ -531,20 +554,35 @@ describe('CullMode instant marking at 500 photos and session-only Cmd+Z Undo', (
 
     // Clear flag (U) then clear rating (0); neither auto-advances.
     await act(async () => { fireEvent.keyDown(window, { key: 'u' }); });
-    await waitFor(async () => { expect((await loadProjectStrict('proj-clear-undo'))!.documents[0]?.flag).toBeUndefined(); });
+    await waitFor(async () => {
+      expect((await loadProjectStrict('proj-clear-undo'))!.documents[0]?.flag).toBeUndefined();
+      expect(useLibraryStore.getState().projects.find((p) => p.id === 'proj-clear-undo')!.documents[0]?.flag).toBeUndefined();
+    });
+    await act(async () => { await Promise.resolve(); });
     await act(async () => { fireEvent.keyDown(window, { key: '0' }); });
-    await waitFor(async () => { expect((await loadProjectStrict('proj-clear-undo'))!.documents[0]?.rating).toBeUndefined(); });
+    await waitFor(async () => {
+      expect((await loadProjectStrict('proj-clear-undo'))!.documents[0]?.rating).toBeUndefined();
+      expect(useLibraryStore.getState().projects.find((p) => p.id === 'proj-clear-undo')!.documents[0]?.rating).toBeUndefined();
+    });
+    await act(async () => { await Promise.resolve(); });
     expect(currentId()).toBe('a');
 
     // First Cmd+Z restores 4-star rating.
     await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
     expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe(cullUndoStatus('rating', null, 'Alpha'));
-    await waitFor(async () => { expect((await loadProjectStrict('proj-clear-undo'))!.documents[0]?.rating).toBe(4); });
+    await waitFor(async () => {
+      expect((await loadProjectStrict('proj-clear-undo'))!.documents[0]?.rating).toBe(4);
+      expect(useLibraryStore.getState().projects.find((p) => p.id === 'proj-clear-undo')!.documents[0]?.rating).toBe(4);
+    });
+    await act(async () => { await Promise.resolve(); });
 
     // Second Cmd+Z restores pick flag.
     await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
     expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe(cullUndoStatus('flag', null, 'Alpha'));
-    await waitFor(async () => { expect((await loadProjectStrict('proj-clear-undo'))!.documents[0]?.flag).toBe('pick'); });
+    await waitFor(async () => {
+      expect((await loadProjectStrict('proj-clear-undo'))!.documents[0]?.flag).toBe('pick');
+      expect(useLibraryStore.getState().projects.find((p) => p.id === 'proj-clear-undo')!.documents[0]?.flag).toBe('pick');
+    });
   });
 
   it('undoes pointer-clicked marks in LIFO order and resets the session undo stack when Cull reopens', async () => {
@@ -555,7 +593,7 @@ describe('CullMode instant marking at 500 photos and session-only Cmd+Z Undo', (
       projects: [proj],
       cullRequest: { source: 'library', projectId: 'proj-pointer-reopen', initialIndex: 0, documentIds: ['a', 'b'] },
     });
-    const first = render(<CullMode />);
+    render(<CullMode />);
 
     // Click rating and pick buttons (no auto-advance), then undo the pick with Cmd+Z while keeping the rating.
     await act(async () => { fireEvent.click(document.querySelector<HTMLButtonElement>('button[aria-label="Rate 3 stars"]')!); });
@@ -570,14 +608,22 @@ describe('CullMode instant marking at 500 photos and session-only Cmd+Z Undo', (
       expect(stored.documents[0]?.rating).toBe(3);
     });
 
-    // Close Cull and reopen it on the same project -> session undo stack is fresh and must NOT undo visit 1's 3-star rating.
-    first.unmount();
-    useLibraryStore.setState({
-      cullRequest: { source: 'library', projectId: 'proj-pointer-reopen', initialIndex: 0, documentIds: ['a', 'b'] },
+    // Close Cull via Escape and reopen it on the same mounted CullMode -> session undo stack resets and must NOT undo visit 1's 3-star rating.
+    await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    await waitFor(() => expect(useLibraryStore.getState().cullRequest).toBeNull());
+    const realUndo = useLibraryStore.getState().undoProjectChange;
+    const undoSpy = vi.fn(realUndo);
+    await act(async () => {
+      useLibraryStore.setState({
+        cullRequest: { source: 'library', projectId: 'proj-pointer-reopen', initialIndex: 0, documentIds: ['a', 'b'] },
+        undoProjectChange: undoSpy,
+      });
     });
-    render(<CullMode />);
+    await waitFor(() => expect(currentId()).toBe('a'));
     await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
-    await waitFor(async () => { expect((await loadProjectStrict('proj-pointer-reopen'))!.documents[0]?.rating).toBe(3); });
+    expect(undoSpy).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-cull-current-status]')?.textContent).not.toBe(cullUndoStatus('rating', 3, 'Alpha'));
+    expect((await loadProjectStrict('proj-pointer-reopen'))!.documents[0]?.rating).toBe(3);
   });
 
   it('undoes Compare-mode marks without closing Compare, restoring the marked photo into its pane and focusing its side', async () => {
@@ -649,8 +695,10 @@ describe('CullMode instant marking at 500 photos and session-only Cmd+Z Undo', (
     await act(async () => { rejectBeta(new Error('disk full')); });
     expect(document.querySelector('[data-cull-persistence-error]')).not.toBeNull();
 
-    // Cmd+Z while persistenceFailure is active is ignored (Alpha stays picked).
+    // Cmd+Z while persistenceFailure is active is ignored (stays on Beta, Alpha stays picked).
     await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
+    expect(currentId()).toBe('b');
+    expect(document.querySelector('[data-cull-persistence-error]')).not.toBeNull();
     expect((await loadProjectStrict('proj-undo-guards'))!.documents[0]?.flag).toBe('pick');
 
     // Continue Without Saving moves to Gamma; pick Gamma (in-flight), press Cmd+Z (queues undo), then Escape -> waits for both write + undo!
