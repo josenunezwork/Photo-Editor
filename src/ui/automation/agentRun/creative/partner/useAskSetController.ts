@@ -381,7 +381,7 @@ export function useAskSetController(options: {
     setAllPreviewsMs(null);
     setInspection(null);
     if (reason && (hadActiveWork || hadUnkeptEngineResults)) {
-      actionsRef.current?.showToast?.(COPY.retiredByMove(reason, keptCount), 'info');
+      actionsRef.current?.showToast?.(COPY.retiredByMove(reason, keptCount, hadActiveWork), 'info');
     }
   }, [abortPrepRetries, actionsRef, beginSetLifecycleEvent, bindingRef, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls, chosenScopeRef, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineRepliesRunningRef, engineRunActiveRef, engineSpendSourceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, followUpTurnRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, prepRetryAbortsRef, preparingRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setScope, setStorageNotice, tilesRef]);
 

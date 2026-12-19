@@ -18,6 +18,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
+import { ASK_SET_REVIEW_COPY } from './askSetReviewCopy';
 import { useAskSetController } from './useAskSetController';
 
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
@@ -236,4 +237,69 @@ it('a later engine run, failed or not, leaves a ready draft from run 1 open and 
   expect(publish).toHaveBeenCalled();
   expect(publish.mock.calls.every(([request]) => request.binding.documentId === first.id)).toBe(true);
   expect(result.current.view.tiles[0]?.status).toBe('kept');
+});
+
+it('a move that closes a finished set with an unkept engine draft says the draft was discarded, not that a run stopped', async () => {
+  const { first, second } = setupTwoOpenTabs();
+  transport.worker = {
+    status: vi.fn(async () => workerStatus),
+    deliveryGateStatus: vi.fn(async () => null),
+    spendLedger: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, ledgerState: 'ready' as const, assignment: null, unconfirmed: [] })),
+    propose: vi.fn(async request => request.layerProgram?.mode === 'review'
+      ? generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Ready.' })
+      : generalImageTestTurn(request, {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'int-1', say: 'Adjust.', layerId: 'l-1' }],
+        queries: [],
+        pre: [{ id: 'l-1', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 0.4 }, opacity: 1 } }],
+        reframe: null,
+        post: [],
+        summary: 'Adjust.',
+      })),
+    experiment: vi.fn(async () => ({
+      kind: 'candidate' as const,
+      pixels: { width: 1, height: 1, rgbaBase64: 'MgAA/w==' },
+      report: { summary: 'Changed.', measurements: {} },
+    })),
+    imageEdit: vi.fn(),
+    cancel: vi.fn(async () => undefined),
+  } satisfies GeneralImageWorkerPort;
+  const setup = { pairingAddress: 'test', sharePreviews: true, maxModelCostMicros: 1_000_000, pace: 'until-complete' as const,
+    allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null };
+  generalImageSessionSetup.set(setup);
+  generalImageConnection.paired(workerStatus);
+  const showToast = vi.fn();
+  const actions = {
+    applyAskSetFullSize: vi.fn(),
+    showToast,
+    generalImage: {
+      capture: vi.fn(async () => {
+        const doc = useEditorStore.getState().document!;
+        return { binding: { documentId: doc.id, revision: doc.revision, generation: 1 }, sourceKey: null,
+          asset: { id: 'source', name: doc.name, role: 'source' as const, width: 1, height: 1, rgbaBase64: 'CgAA/w==' } };
+      }),
+      publish: vi.fn(),
+    },
+    switchDocumentTab: vi.fn(async (id: string) => {
+      if (useDocumentTabsStore.getState().activeTabId === id) return;
+      useEditorStore.getState().setDocument(id === 'tab-1' ? first : second);
+      useDocumentTabsStore.setState({ activeTabId: id });
+    }),
+  } as unknown as CanvasActions;
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(readAskSetRequest('replace the background in all open photos with a beach', {
+    hasOpenDocument: true,
+    availableSetCount: 2,
+  })!));
+  await act(() => result.current.startEngine(askSetEngineConsentKey(setup, workerStatus)));
+  await waitFor(() => expect(result.current.view.tiles[0]?.afterUrl).toBeTruthy());
+  const tile = result.current.view.tiles[0]!;
+  await act(() => result.current.markEnginePreviewPresented(tile.id, tile.afterUrl!, tile.enginePreviewCandidateId!));
+  expect(result.current.view.tiles[0]).toMatchObject({ status: 'ready', engineDraft: true });
+  expect(result.current.view.engineRunning).toBeFalsy();
+
+  // Ask seated on a project closes the open-photos set: the run had ended, so only the unkept draft was lost.
+  act(() => { useAgentWorkspaceStore.setState({ projectScopeId: 'elsewhere' }); });
+  expect(result.current.view.open).toBe(false);
+  expect(showToast).toHaveBeenCalledExactlyOnceWith(ASK_SET_REVIEW_COPY.retiredByMove('seated-on-project', 0, false), 'info');
 });

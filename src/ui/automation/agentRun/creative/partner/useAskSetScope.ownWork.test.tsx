@@ -133,7 +133,7 @@ it('a move to another project\'s photo during an engine source visit closes the 
   expect(hook.result.current.view.open).toBe(false);
   expect(hook.result.current.view.intent).toBeNull();
   expect(hook.result.current.view.tiles).toEqual([]);
-  expect(actions.showToast).toHaveBeenCalledWith(ASK_SET_REVIEW_COPY.retiredByMove('photo-of-other-project', 0), 'info');
+  expect(actions.showToast).toHaveBeenCalledWith(ASK_SET_REVIEW_COPY.retiredByMove('photo-of-other-project', 0, true), 'info');
   // The send in flight is aborted and cancelled with the worker (which releases its hold), once.
   expect(signals[0]!.aborted).toBe(true);
   expect(vi.mocked(worker.cancel).mock.calls).toEqual([[inFlight]]);
@@ -161,7 +161,7 @@ it('a photo of no project shown during the visit keeps the set while the work ho
   // the next Keep, and the send still in flight is stopped through retire.
   await act(async () => { releaseVisit(); await new Promise(settle => setTimeout(settle, 20)); });
   expect(hook.result.current.view.open).toBe(false);
-  expect(actions.showToast).toHaveBeenCalledWith(ASK_SET_REVIEW_COPY.retiredByMove('photo-of-no-project', 0), 'info');
+  expect(actions.showToast).toHaveBeenCalledWith(ASK_SET_REVIEW_COPY.retiredByMove('photo-of-no-project', 0, true), 'info');
   await act(async () => { await run; });
   expect(hook.result.current.view.tiles).toEqual([]);
   expect(signals[0]!.aborted).toBe(true);

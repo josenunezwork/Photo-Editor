@@ -229,23 +229,18 @@ export const ASK_SET_REVIEW_COPY = {
     `Name which tile number to undo (#1–#${total}), for example “undo #3”.`,
   replyOutOfRange: (requested: number, total: number) =>
     `Tile #${requested} is outside this review (#1–#${total}).`,
-  retiredByMove: (reason: AskSetCloseReason, keptCount: number) => {
-    let base: string;
-    switch (reason) {
-      case 'other-project-page':
-        base = 'Stopped the set run because you opened another project.';
-        break;
-      case 'photo-of-other-project':
-      case 'photo-of-no-project':
-        base = 'Stopped the set run because you opened a photo outside this project.';
-        break;
-      case 'project-gone':
-        base = 'Stopped the set run because the project was removed.';
-        break;
-      case 'seated-on-project':
-        base = 'Stopped the open-tabs set because you switched to a project.';
-        break;
-    }
+  /**
+   * The one line after a move closed a set that was working or held unkept image engine results. `running` says work
+   * was stopped; otherwise only the unkept results went, and "Stopped" would claim a run that had already ended.
+   */
+  retiredByMove: (reason: AskSetCloseReason, keptCount: number, running: boolean) => {
+    const why = reason === 'other-project-page' ? 'you opened another project'
+      : reason === 'project-gone' ? 'the project is no longer in your library'
+        : reason === 'seated-on-project' ? 'you opened Ask on a project'
+          : 'you left this project';
+    const base = running
+      ? `Stopped the set run because ${why}.`
+      : `Closed the set because ${why}. Its unkept image engine results were discarded.`;
     if (keptCount <= 0) return base;
     return `${base} ${countNoun(keptCount, 'kept photo')} ${keptCount === 1 ? 'stays' : 'stay'} saved.`;
   },

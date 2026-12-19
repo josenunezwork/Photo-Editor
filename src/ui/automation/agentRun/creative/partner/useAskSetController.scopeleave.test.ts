@@ -313,7 +313,7 @@ describe('useAskSetController scope transitions (set-leak)', () => {
       useLibraryStore.setState({ hubProjectId: projectA.id });
       useAgentWorkspaceStore.getState().openHubProjectAsk(projectA.id);
     });
-    expect(showToast).toHaveBeenCalledWith(COPY.retiredByMove('other-project-page', 0), 'info');
+    expect(showToast).toHaveBeenCalledWith(COPY.retiredByMove('other-project-page', 0, true), 'info');
     thumbnails.hold = null;
     releaseOtherProject();
     await act(() => pendingOtherProject);
@@ -332,19 +332,25 @@ describe('useAskSetController scope transitions (set-leak)', () => {
       useAgentWorkspaceStore.getState().retireHubProjectAsk();
       useEditorStore.setState({ hubOpen: false, document: standalone });
     });
-    expect(showToast).toHaveBeenCalledWith(COPY.retiredByMove('photo-of-no-project', 0), 'info');
+    expect(showToast).toHaveBeenCalledWith(COPY.retiredByMove('photo-of-no-project', 0, true), 'info');
     thumbnails.hold = null;
     releaseLoosePhoto();
     await act(() => pendingLoosePhoto);
 
-    // Verify all closed-reason sentences including kept-photo counts.
-    expect(COPY.retiredByMove('project-gone', 0)).toBe('Stopped the set run because the project was removed.');
-    expect(COPY.retiredByMove('seated-on-project', 0)).toBe('Stopped the open-tabs set because you switched to a project.');
-    expect(COPY.retiredByMove('other-project-page', 1)).toBe(
+    // Every close reason reads true: a working run was stopped; a finished one only lost its unkept engine results.
+    expect(COPY.retiredByMove('other-project-page', 0, true)).toBe('Stopped the set run because you opened another project.');
+    expect(COPY.retiredByMove('photo-of-other-project', 0, true)).toBe('Stopped the set run because you left this project.');
+    expect(COPY.retiredByMove('photo-of-no-project', 0, true)).toBe('Stopped the set run because you left this project.');
+    expect(COPY.retiredByMove('project-gone', 0, true)).toBe('Stopped the set run because the project is no longer in your library.');
+    expect(COPY.retiredByMove('seated-on-project', 0, true)).toBe('Stopped the set run because you opened Ask on a project.');
+    expect(COPY.retiredByMove('other-project-page', 0, false)).toBe(
+      'Closed the set because you opened another project. Its unkept image engine results were discarded.',
+    );
+    expect(COPY.retiredByMove('other-project-page', 1, true)).toBe(
       'Stopped the set run because you opened another project. 1 kept photo stays saved.',
     );
-    expect(COPY.retiredByMove('other-project-page', 2)).toBe(
-      'Stopped the set run because you opened another project. 2 kept photos stay saved.',
+    expect(COPY.retiredByMove('other-project-page', 2, false)).toBe(
+      'Closed the set because you opened another project. Its unkept image engine results were discarded. 2 kept photos stay saved.',
     );
   });
 });
