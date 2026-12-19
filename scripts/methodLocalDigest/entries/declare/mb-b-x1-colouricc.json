@@ -1,0 +1,8 @@
+{
+  "lane": "mb-b-x1-colouricc",
+  "files": [
+    "src/lib/image/decodeImageSurface.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Card 1 (decodeImageSurface.ts): non-JPEG colour-tagged inputs (profiled PNG, profiled WebP, GIF, AVIF, APNG) now read straight-alpha RGBA8 via getImageData instead of transferToImageBitmap, fixing double-premultiplication darkening on semi-transparent edges for profiled transparent inputs; opaque JPEGs and untagged PNG/WebP keep their existing paths unchanged."
+}

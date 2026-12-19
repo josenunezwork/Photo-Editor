@@ -47,20 +47,26 @@ export async function decodeImageSurface(request: ImageDecodeRequest, content?: 
   if (declaresNoColorTransform(bytes)) {
     return { bitmap };
   }
+  const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
   // Tagged sources use the same explicit sRGB destination as the import fallback.
   const canvas = new OffscreenCanvas(width, height);
-  const context = canvas.getContext('2d', { colorSpace: 'srgb', alpha: true });
+  const context = canvas.getContext('2d', { colorSpace: 'srgb', alpha: !isJpeg });
   if (!context) { bitmap.close(); throw new Error('An sRGB decode surface is unavailable in this browser.'); }
   try { context.drawImage(bitmap, 0, 0, width, height); } finally { bitmap.close(); }
-  if (isAvif(bytes) || isAnimatedPng(bytes)) {
-    // AVIF always declares colour (nclx) and often alpha; an APNG (`acTL`) always takes this canvas path
-    // (srgbSource). `transferToImageBitmap` would hand over the canvas's premultiplied backing, which a
-    // straight-alpha upload shows darkened at partial alpha; `getImageData` returns the straight values.
-    // Other formats keep their existing path unchanged.
+  if (isJpeg) {
+    return { bitmap: canvas.transferToImageBitmap() };
+  }
+  // Every non-JPEG format reaching this sRGB canvas branch (profiled PNG, profiled WebP, GIF, AVIF, APNG)
+  // can carry alpha. `transferToImageBitmap` would hand over the canvas's premultiplied backing, which a
+  // straight-alpha WebGL upload shows darkened at partial alpha (WebGL ignores UNPACK_PREMULTIPLY_ALPHA_WEBGL
+  // for ImageBitmap); `getImageData` returns straight RGBA8 and clearing the canvas drops peak worker RAM.
+  try {
     const { data } = context.getImageData(0, 0, width, height);
     return { pixels: { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) } };
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
   }
-  return { bitmap: canvas.transferToImageBitmap() };
 }
 
 /** ISO-BMFF `ftyp` whose major or compatible brands name AVIF (`avif` still, `avis` sequence). */
