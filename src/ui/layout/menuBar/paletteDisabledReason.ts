@@ -70,6 +70,14 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
     return title.replace(/^Focus /, '') + ' is already focused';
   }
 
+  if (!hasDocument && title === 'Replace Contents') {
+    return 'Open or create a document before replacing contents';
+  }
+
+  if (!hasDocument && menuLabel !== 'Window' && menuLabel !== 'Help') {
+    return documentReason;
+  }
+
   // "Cut Pixels at 75%" and its siblings share Cut Pixels' predicate, so they
   // share its reasons.
   if (title === 'Cut Pixels' || /^Cut Pixels at \d+%$/.test(title)) {

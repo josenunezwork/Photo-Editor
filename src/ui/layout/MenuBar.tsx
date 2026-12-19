@@ -2490,6 +2490,7 @@ export function MenuBar() {
   // `editorCommandCatalogPin` gates the command surface's shape, not its freshness.
   const menusWithDisabledReasons = useMemo(() => {
     const { runEdit } = inlineTextDraftAdmission(actions);
+    const noDocumentReason = 'Open or create a document first';
     // Spread last: a block replaces whatever the row's coarser gate said.
     const blockedRow = (block: LayerCommandBlock | null): Partial<DropdownItem> => block
       ? { disabled: true, disabledReason: block.reason, alreadySatisfied: block.alreadySatisfied }
@@ -2560,7 +2561,9 @@ export function MenuBar() {
       return {
         label,
         disabled: option?.disabled ?? true,
-        ...(option?.disabledReason ? { disabledReason: option.disabledReason } : {}),
+        ...(!hasDocument
+          ? { disabledReason: noDocumentReason }
+          : option?.disabledReason ? { disabledReason: option.disabledReason } : {}),
         commandId: fillMode === 'white' ? 'editor.layer.add-white-layer-mask' : fillMode === 'black' ? 'editor.layer.add-black-layer-mask' : fillMode === 'selection' ? 'editor.layer.add-mask-from-selection' : 'editor.layer.add-mask-hide-selection',
         // Declared, not inferred: "Hide All" and "Hide Selection" start with a
         // camera verb, and the title rule would file an undoable document
@@ -2907,6 +2910,7 @@ export function MenuBar() {
           {
             label: 'Copy to Clipboard at Scale',
             disabled: !hasDocument,
+            disabledReason: noDocumentReason,
             children: CLIPBOARD_IMAGE_DOWNSCALES.map((scale) => {
               const percent = clipboardImageScalePercent(scale);
               return {
@@ -2942,6 +2946,7 @@ export function MenuBar() {
           {
             label: 'Cut Pixels at Scale',
             disabled: !canCutPixels,
+            disabledReason: paletteDisabledReason('Edit', 'Cut Pixels'),
             children: CLIPBOARD_IMAGE_DOWNSCALES.map((scale) => {
               const percent = clipboardImageScalePercent(scale);
               return {
@@ -2964,6 +2969,7 @@ export function MenuBar() {
           {
             label: 'Copy Composite at Scale',
             disabled: !hasDocument,
+            disabledReason: noDocumentReason,
             children: CLIPBOARD_IMAGE_DOWNSCALES.map((scale) => {
               const percent = clipboardImageScalePercent(scale);
               return {
@@ -2993,8 +2999,8 @@ export function MenuBar() {
               { label: '-' },
               { label: 'Copy Document Status', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying document status', onSelect: copyDocumentStatus },
               { label: 'Copy History Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying history summary', onSelect: copyHistorySummary },
-              { label: 'Copy Active Layer Status', sideEffect: 'external', disabled: !hasActiveLayer, disabledReason: 'Select a layer before copying layer status', onSelect: copyActiveLayerStatus },
-              { label: 'Copy Selection Status', sideEffect: 'external', disabled: !hasSelection, disabledReason: 'Make a selection before copying selection status', onSelect: copySelectionStatus },
+              { label: 'Copy Active Layer Status', sideEffect: 'external', disabled: !hasActiveLayer, disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer status', onSelect: copyActiveLayerStatus },
+              { label: 'Copy Selection Status', sideEffect: 'external', disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : 'Make a selection before copying selection status', onSelect: copySelectionStatus },
             ],
           },
           {
@@ -3091,7 +3097,7 @@ export function MenuBar() {
           { label: '-' },
           { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
           { commandId: 'editor.edit.smooth-fill-poisson', label: 'Smooth Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
-          { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !canCutPixels ? 'Select an unlocked raster layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
+          { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
           { label: '-' },
@@ -3169,7 +3175,8 @@ export function MenuBar() {
           { label: 'New Group…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGroupDialog },
           { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
           { label: CONTACT_SHADOW_COPY.menu, commandId: 'editor.layer.add-contact-shadow', sideEffect: 'reversible-edit',
-            disabled: !canCutPixels || activeLayer.clipToBelow || !activeLayer.visible, disabledReason: CONTACT_SHADOW_COPY.needsLayer,
+            disabled: !canCutPixels || activeLayer.clipToBelow || !activeLayer.visible,
+            disabledReason: !hasDocument ? noDocumentReason : !canCutPixels || activeLayer.clipToBelow ? CONTACT_SHADOW_COPY.needsLayer : !activeLayer.visible ? CONTACT_SHADOW_COPY.hiddenLayer : undefined,
             onSelect: () => actions?.addContactShadow() },
           {
             label: 'New Adjustment Layer',
@@ -3217,7 +3224,7 @@ export function MenuBar() {
                 commandId: 'editor.layer.duplicate-selected-layers',
                 label: 'Duplicate Selected Layers',
                 disabled: selectedLayerIds.length <= 1,
-                disabledReason: menuCommandsCopy.selectMultipleLayers,
+                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
                 onSelect: () => duplicateActiveLayer(),
               },
               {
@@ -3225,7 +3232,7 @@ export function MenuBar() {
                 label: 'Delete Selected Layers',
                 sideEffect: 'destructive',
                 disabled: selectedLayerIds.length <= 1,
-                disabledReason: menuCommandsCopy.selectMultipleLayers,
+                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
                 onSelect: openDeleteSelectedLayersDialog,
               },
               {
@@ -3233,14 +3240,14 @@ export function MenuBar() {
                 label: activeLayer?.visible === false ? 'Show Selected Layers' : 'Hide Selected Layers',
                 sideEffect: 'reversible-edit',
                 disabled: selectedLayerIds.length <= 1,
-                disabledReason: menuCommandsCopy.selectMultipleLayers,
+                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
                 onSelect: () => activeLayer && setLayerVisibility(activeLayer.id, !activeLayer.visible),
               },
               {
                 commandId: 'editor.layer.toggle-selected-layer-locks',
                 label: activeLayer?.locked ? 'Unlock Selected Layers' : 'Lock Selected Layers',
                 disabled: selectedLayerIds.length <= 1,
-                disabledReason: menuCommandsCopy.selectMultipleLayers,
+                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
                 onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked),
               },
               {
@@ -3322,7 +3329,9 @@ export function MenuBar() {
               : [
                   {
                     disabled: !activeLayer || (!activeLayer.clipToBelow && !activeLayerCanClip),
-                    disabledReason: !activeLayer
+                    disabledReason: !hasDocument
+                      ? noDocumentReason
+                      : !activeLayer
                       ? 'Select a layer first'
                       : !activeLayer.clipToBelow && !activeLayerCanClip
                         ? 'Place the layer above a raster layer or group first'
@@ -3504,7 +3513,9 @@ export function MenuBar() {
                     sideEffect: 'reversible-edit',
                     disabled: !activeLayer || activeLayer.type !== 'raster' || activeLayer.locked
                       || Boolean(activeLayer.smartObject) || Boolean(activeLayer.text) || Boolean(activeLayer.vector),
-                    disabledReason: !activeLayer
+                    disabledReason: !hasDocument
+                      ? noDocumentReason
+                      : !activeLayer
                       ? 'Select a layer first'
                       : activeLayer.smartObject
                         ? 'This layer is already a Smart Object'
@@ -3519,7 +3530,9 @@ export function MenuBar() {
                     label: 'Edit Contents',
                     sideEffect: 'external',
                     disabled: !activeLayer?.smartObject || activeLayer.locked,
-                    disabledReason: !activeLayer?.smartObject
+                    disabledReason: !hasDocument
+                      ? noDocumentReason
+                      : !activeLayer?.smartObject
                       ? 'The selected layer is not a Smart Object'
                       : activeLayer.locked ? 'This layer is locked' : undefined,
                     onSelect: () => actions?.editSmartObjectContents(),
@@ -3530,7 +3543,9 @@ export function MenuBar() {
                     opensDialog: true,
                     sideEffect: 'reversible-edit',
                     disabled: !editingSmartObjectContents,
-                    disabledReason: editingSmartObjectContents
+                    disabledReason: !hasDocument
+                      ? noDocumentReason
+                      : editingSmartObjectContents
                       ? undefined
                       : 'This tab is not editing Smart Object contents',
                     onSelect: openSmartObjectCommitReview,
@@ -3540,7 +3555,9 @@ export function MenuBar() {
                     label: 'Rasterize Smart Object',
                     sideEffect: 'reversible-edit',
                     disabled: !activeLayer?.smartObject || activeLayer.locked,
-                    disabledReason: !activeLayer?.smartObject
+                    disabledReason: !hasDocument
+                      ? noDocumentReason
+                      : !activeLayer?.smartObject
                       ? 'The selected layer is not a Smart Object'
                       : activeLayer.locked ? 'This layer is locked' : undefined,
                     onSelect: () => activeLayer && rasterizeSmartObject(activeLayer.id),
@@ -3554,7 +3571,7 @@ export function MenuBar() {
                     label: 'Vector Path to Selection',
                     sideEffect: 'reversible-edit',
                     disabled: !canVectorPathToSelection,
-                    disabledReason: vectorPathToSelectionDisabledReason(activeLayer) ?? undefined,
+                    disabledReason: !hasDocument ? noDocumentReason : vectorPathToSelectionDisabledReason(activeLayer) ?? undefined,
                     onSelect: () => activeLayer && vectorLayerToSelection(activeLayer.id),
                   },
                   {
@@ -3563,7 +3580,7 @@ export function MenuBar() {
                     label: 'Rasterize Vector Layer',
                     sideEffect: 'reversible-edit',
                     disabled: !canRasterizeVector,
-                    disabledReason: rasterizeVectorLayerDisabledReason(activeLayer) ?? undefined,
+                    disabledReason: !hasDocument ? noDocumentReason : rasterizeVectorLayerDisabledReason(activeLayer) ?? undefined,
                     onSelect: () => activeLayer && rasterizeVectorLayer(activeLayer.id),
                   },
                 ],
@@ -3576,21 +3593,21 @@ export function MenuBar() {
                     label: 'Copy Layer Position CSS',
                     sideEffect: 'external',
                     disabled: !hasActiveLayer,
-                    disabledReason: 'Select a layer before copying layer CSS',
+                    disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer CSS',
                     onSelect: () => copyActiveLayerHandoff('css'),
                   },
                   {
                     label: 'Copy Layer Position HTML',
                     sideEffect: 'external',
                     disabled: !hasActiveLayer,
-                    disabledReason: 'Select a layer before copying layer HTML',
+                    disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer HTML',
                     onSelect: () => copyActiveLayerHandoff('html'),
                   },
                   {
                     label: 'Copy Layer Position HTML and CSS',
                     sideEffect: 'external',
                     disabled: !hasActiveLayer,
-                    disabledReason: 'Select a layer before copying layer HTML and CSS',
+                    disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer HTML and CSS',
                     onSelect: () => copyActiveLayerHandoff('html-css'),
                   },
                   { label: '-' },
@@ -3612,7 +3629,7 @@ export function MenuBar() {
                 label: 'Group Selected Layers',
                 shortcut: SHORTCUTS.groupLayer,
                 disabled: selectedLayerIds.length <= 1,
-                disabledReason: menuCommandsCopy.selectMultipleLayers,
+                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
                 onSelect: () => groupActiveLayer(),
               },
               { label: 'Ungroup Layer', opensDialog: true, shortcut: SHORTCUTS.ungroupLayer, disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
@@ -3662,7 +3679,7 @@ export function MenuBar() {
                 // title says "Mask" without "Layer Mask"), so it fell through to
                 // the Layer-menu generic while the three rows below it said the
                 // true thing. Same predicate, same sentence.
-                disabledReason: !activeLayer ? 'Select a layer first' : 'Add a layer mask first',
+                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? 'Select a layer first' : 'Add a layer mask first',
                 // An all-black mask used to REPLACE the current selection with
                 // nothing — no HUD, a History entry, and not a word said. The
                 // store now refuses before committing; this reports the refusal,
@@ -3681,38 +3698,38 @@ export function MenuBar() {
                 commandId: 'editor.layer.mask-selection-' + mode,
                 label: MASK_COMMAND_COPY[mode], sideEffect: 'reversible-edit' as const,
                 disabled: !activeLayer?.hasMask,
-                disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
+                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
                 onSelect: () => selectFromActiveLayerMask(mode),
               })),
               { commandId: 'editor.layer.mask-copy', label: MASK_COMMAND_COPY.copy, sideEffect: 'read', disabled: !activeLayer?.hasMask,
-                disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
+                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
                 onSelect: () => activeLayer && useEditorStore.getState().copyLayerMaskToClipboard(activeLayer.id) },
               { commandId: 'editor.layer.mask-paste', label: MASK_COMMAND_COPY.paste, sideEffect: 'reversible-edit', disabled: !activeLayer || activeLayer.locked || !maskClipboard,
-                disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : activeLayer.locked ? MASK_COMMAND_COPY.locked : MASK_COMMAND_COPY.noClipboard,
+                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : activeLayer.locked ? MASK_COMMAND_COPY.locked : MASK_COMMAND_COPY.noClipboard,
                 onSelect: () => activeLayer && useEditorStore.getState().pasteLayerMask(activeLayer.id) },
               { commandId: 'editor.layer.mask-copy-to-layer', label: MASK_COMMAND_COPY.copyTo, sideEffect: 'reversible-edit', opensDialog: true, managesFocusOnClose: true,
                 disabled: !activeLayer?.hasMask || !document?.layers.some(layer => layer.id !== activeLayer.id && !layer.locked),
-                disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : !activeLayer.hasMask ? MASK_COMMAND_COPY.noMask : MASK_COMMAND_COPY.noDestination,
+                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : !activeLayer.hasMask ? MASK_COMMAND_COPY.noMask : MASK_COMMAND_COPY.noDestination,
                 onSelect: (parameters?: unknown) => activeLayer && runMaskCommand('copyTo', activeLayer.id, parameters) },
               ...(['feather', 'density'] as const).map(kind => ({ commandId: 'editor.layer.mask-' + kind,
                 label: MASK_COMMAND_COPY[kind], sideEffect: 'reversible-edit' as const, opensDialog: true, managesFocusOnClose: true,
-                disabled: !activeLayer?.hasMask, disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
+                disabled: !activeLayer?.hasMask, disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
                 onSelect: (parameters?: unknown) => activeLayer && runMaskCommand(kind, activeLayer.id, parameters) })),
               { commandId: 'editor.layer.mask-refine-selection', label: MASK_COMMAND_COPY.refine, sideEffect: 'view', opensDialog: true, managesFocusOnClose: true,
-                disabled: !hasSelection, disabledReason: MASK_COMMAND_COPY.noSelection, onSelect: () => openSelectionAdjustDialog('feather') },
+                disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection, onSelect: () => openSelectionAdjustDialog('feather') },
               { label: '-' },
               {
                 commandId: 'editor.layer.toggle-layer-mask',
                 label: activeLayer?.maskEnabled === false ? 'Enable Layer Mask' : 'Disable Layer Mask',
                 sideEffect: 'reversible-edit',
-                disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
+                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
                 disabled: !activeLayer?.hasMask,
                 onSelect: () => activeLayer && toggleLayerMaskEnabled(activeLayer.id),
               },
-              { commandId: 'editor.layer.invert-mask', label: 'Invert Mask', sideEffect: 'reversible-edit', disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && useEditorStore.getState().setLayerMaskProperties(activeLayer.id, { inverted: !activeLayer.maskProperties?.inverted }) },
-              { commandId: 'editor.layer.toggle-mask-link', label: activeLayer?.maskLinked === false ? 'Link Mask' : 'Unlink Mask', sideEffect: 'reversible-edit', disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && useEditorStore.getState().toggleLayerMaskLinked(activeLayer.id) },
-              { commandId: 'editor.layer.show-mask-alone', label: 'Show Mask Alone', sideEffect: 'view', disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'alone') },
-              { commandId: 'editor.layer.show-mask-overlay', label: 'Show Mask Overlay', sideEffect: 'view', disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, shortcut: SHORTCUTS.peekBeforeEffects, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'overlay') },
+              { commandId: 'editor.layer.invert-mask', label: 'Invert Mask', sideEffect: 'reversible-edit', disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && useEditorStore.getState().setLayerMaskProperties(activeLayer.id, { inverted: !activeLayer.maskProperties?.inverted }) },
+              { commandId: 'editor.layer.toggle-mask-link', label: activeLayer?.maskLinked === false ? 'Link Mask' : 'Unlink Mask', sideEffect: 'reversible-edit', disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && useEditorStore.getState().toggleLayerMaskLinked(activeLayer.id) },
+              { commandId: 'editor.layer.show-mask-alone', label: 'Show Mask Alone', sideEffect: 'view', disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'alone') },
+              { commandId: 'editor.layer.show-mask-overlay', label: 'Show Mask Overlay', sideEffect: 'view', disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, shortcut: SHORTCUTS.peekBeforeEffects, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'overlay') },
               { label: 'Apply Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: !canApplyMask, onSelect: openApplyLayerMaskDialog },
               { label: 'Delete Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: !activeLayer?.hasMask, onSelect: openDeleteLayerMaskDialog },
             ],
@@ -3781,7 +3798,8 @@ export function MenuBar() {
             sideEffect: 'reversible-edit',
             opensDialog: true,
             disabled: !canCutPixels || activeLayer.clipToBelow || (activeLayer.hasMask && !activeLayer.maskEnabled),
-            disabledReason: !canCutPixels ? BACKGROUND_REPLACEMENT_COPY.needsLayer
+            disabledReason: !hasDocument ? noDocumentReason
+              : !canCutPixels ? BACKGROUND_REPLACEMENT_COPY.needsLayer
               : activeLayer.clipToBelow ? BACKGROUND_REPLACEMENT_COPY.clipped
               : activeLayer.hasMask && !activeLayer.maskEnabled ? BACKGROUND_REPLACEMENT_COPY.disabledMask : undefined,
             onSelect: () => actions?.openBackgroundReplacement(),
@@ -3807,7 +3825,7 @@ export function MenuBar() {
           }] : []),
           { label: '-' },
           { label: SELECTION_REFINEMENT_COPY.edgeMenu, commandId: 'editor.select.refine-edge', sideEffect: 'reversible-edit',
-            opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, disabledReason: MASK_COMMAND_COPY.noSelection,
+            opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection,
             onSelect: () => actions?.openSelectionRefinement('edge') },
           { label: 'Feather…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('feather') },
           { label: 'Grow…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('grow') },
@@ -4108,7 +4126,7 @@ export function MenuBar() {
           ? item
           : { ...item, onSelect: withRememberedDialogOpener(item.onSelect) };
 
-        if (recorded.label === '-' || !recorded.disabled || !recorded.onSelect || recorded.disabledReason) {
+        if (recorded.label === '-' || !recorded.disabled || (!recorded.onSelect && !recorded.children?.length) || recorded.disabledReason) {
           return recorded;
         }
 

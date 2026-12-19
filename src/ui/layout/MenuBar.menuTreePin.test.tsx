@@ -112,7 +112,7 @@ vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: ()
 
 import { MenuBar } from './MenuBar';
 import { OP_DEFINITIONS } from '@/engine/ops/registry';
-import { createDocument } from '@/model/Document';
+import { createBlankDocument, createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
 // jsdom's `import.meta.url` is not a file URL, so the pin is resolved from the repo root.
@@ -305,5 +305,68 @@ describe('MenuBar menu tree', () => {
     // renamed prop would otherwise "pass" by pinning nothing.
     expect(rows).toBeGreaterThan(400);
     expect(live.length).toBe(SURFACES.length);
+  });
+
+  it('gives every disabled menu item and submenu trigger a disabledReason across all surfaces', () => {
+    const live = captureAll() as Array<{ surface: string; menus: Array<{ label: string; items: CapturedItem[]; paletteOnly?: CapturedItem[] }> }>;
+    const missing: string[] = [];
+
+    const visit = (surface: string, menu: string, items: readonly CapturedItem[] | undefined) => {
+      for (const item of items ?? []) {
+        if (item.disabled && !item.disabledReason?.trim()) {
+          missing.push(`${surface} :: ${menu} > ${item.label}`);
+        }
+        if (item.children) visit(surface, menu, item.children);
+      }
+    };
+
+    for (const surface of live) {
+      for (const menu of surface.menus) {
+        visit(surface.surface, menu.label, menu.items);
+        visit(surface.surface, menu.label + ' (paletteOnly)', menu.paletteOnly);
+      }
+    }
+
+    expect(missing).toEqual([]);
+  });
+
+  it('explains hidden-layer Contact Shadow and no-document blockers truthfully', () => {
+    // Hidden unlocked raster layer: Contact Shadow names visibility, not layer type/lock.
+    const doc = createBlankDocument(64, 48, 'Hidden layer');
+    const hiddenDoc = {
+      ...doc,
+      layers: doc.layers.map((layer) => ({ ...layer, visible: false })),
+    };
+    useEditorStore.setState({ document: hiddenDoc, experienceMode: 'pro', hubOpen: false, showPanels: true });
+    captured.length = 0;
+    registered = [];
+    render(<MenuBar />);
+    cleanup();
+
+    const layerMenu = new Map(captured.map((menu) => [menu.label, menu])).get('Layer');
+    const contactShadow = layerMenu?.items.find((item) => item.commandId === 'editor.layer.add-contact-shadow');
+    expect(contactShadow?.disabled).toBe(true);
+    expect(contactShadow?.disabledReason).toBe('Show this layer before adding a contact shadow');
+
+    // No-document surface: Contact Shadow, Gaussian Blur, and Cut Pixels at Scale ask for a document.
+    const noDoc = captureSurface(SURFACES[1]!) as { menus: Array<{ label: string; items: CapturedItem[] }> };
+    const noDocMenus = new Map(noDoc.menus.map((menu) => [menu.label, menu.items]));
+    const findItem = (items: readonly CapturedItem[], label: string): CapturedItem | undefined => {
+      for (const item of items) {
+        if (item.label === label) return item;
+        if (item.children) {
+          const found = findItem(item.children, label);
+          if (found) return found;
+        }
+      }
+      return undefined;
+    };
+
+    expect(findItem(noDocMenus.get('Layer') ?? [], 'Add Contact Shadow')?.disabledReason).toBe('Open or create a document first');
+    expect(findItem(noDocMenus.get('Layer') ?? [], 'Add Text Layer…')?.disabledReason).toBe('Open or create a document first');
+    expect(findItem(noDocMenus.get('Filter') ?? [], 'Gaussian Blur')?.disabledReason).toBe('Open or create a document first');
+    expect(findItem(noDocMenus.get('Edit') ?? [], 'Cut Pixels at Scale')?.disabledReason).toBe('Open or create a document first');
+    expect(findItem(noDocMenus.get('Edit') ?? [], 'Copy Composite at Scale')?.disabledReason).toBe('Open or create a document first');
+    expect(findItem(noDocMenus.get('File') ?? [], 'Copy to Clipboard at Scale')?.disabledReason).toBe('Open or create a document first');
   });
 });
