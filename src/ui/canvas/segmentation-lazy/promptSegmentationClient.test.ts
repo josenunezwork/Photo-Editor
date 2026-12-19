@@ -245,7 +245,7 @@ describe('the object selector client', () => {
               if (w.encodedKey !== req.sampleKey) {
                 w.onmessage?.({ data: { id: req.id, kind: 'unavailable', reason: 'not-encoded' } } as MessageEvent<PromptSegmentationReply>);
               } else {
-                w.onmessage?.({ data: { id: req.id, kind: 'mask', mask: { width: req.output.width, height: req.output.height, alpha: new Uint8Array(req.output.width * req.output.height).fill(255), score: 0.9, decodes: 1, zoomed: false } } } as MessageEvent<PromptSegmentationReply>);
+                w.onmessage?.({ data: { id: req.id, kind: 'mask', mask: { width: req.output.width, height: req.output.height, alpha: new Uint8Array(req.output.width * req.output.height).fill(255), decodes: 1, decodeMs: 5 } } } as MessageEvent<PromptSegmentationReply>);
               }
             });
           }
