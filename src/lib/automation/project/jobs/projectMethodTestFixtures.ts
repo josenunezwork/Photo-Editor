@@ -4,6 +4,7 @@ import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImag
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { LibraryProject } from '@/lib/library/types';
+import { getPlatformHost, installPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import { AutomationJobsDatabase } from './database';
 import { AutomationJobCoordinator } from './coordinator';
 import { createProjectMethodSubmission } from './projectMethodPlan';
@@ -30,6 +31,13 @@ export async function methodJobTestSetup(now?: () => number, handleSource: boole
   const readSource = vi.fn(async (_project: LibraryProject, id: string) => sources.find(source => source.identity === id)!);
   const coordinator = new AutomationJobCoordinator({ database, ownerId: 'tab', getRuntime: () => null, getProject: async () => project,
     projectMethod: { readSource } });
+  if (handleSource) {
+    // A run opens a linked photo's file before making it (the worker's read contract, on the in-thread driver too), so
+    // while the coordinator runs, the link answers as a present file would. Only for the run: the row must stay
+    // storable, and Keep and Undo tests give the link their own answers afterwards.
+    const runNext = coordinator.runNext.bind(coordinator);
+    coordinator.runNext = exclusive => withLinkedFileReadable(project.documents[0]!.source, sources[0]!.rgba, () => runNext(exclusive));
+  }
   let commands = 0;
   const beforeRefs = new Map<string, LibraryProject['documents'][number]>();
   const publication = {
@@ -60,3 +68,16 @@ export async function methodJobTestSetup(now?: () => number, handleSource: boole
   return { indexedDb, databaseName, database, coordinator, sources, project, version, proof, submission, publication, commands: () => commands };
 }
 
+async function withLinkedFileReadable<T>(source: LibraryProject['documents'][number]['source'], bytes: Uint8Array, run: () => Promise<T>): Promise<T> {
+  if (source.kind === 'handle') {
+    Object.defineProperty(source.handle, 'getFile', { configurable: true, value: async () => new File([bytes.slice()], 'photo.png') });
+    try { return await run(); } finally { delete (source.handle as { getFile?: unknown }).getFile; }
+  }
+  if (source.kind !== 'folder') return run();
+  const previous = getPlatformHost();
+  installPlatformHost({ ...previous, folders: {
+    read: async () => ({ ok: true as const, value: bytes.slice() }),
+    grants: async () => ({ ok: true as const, value: [{ id: source.grantId, name: 'Shoots' }] }),
+  } as unknown as PlatformFoldersSection });
+  try { return await run(); } finally { installPlatformHost(previous); }
+}

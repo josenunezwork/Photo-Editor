@@ -58,7 +58,11 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); generalImageSessionSetup.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-it('a move to another project\'s photo during an engine source visit closes the set and cancels the send in flight', async () => {
+/**
+ * A set on P's photos with each photo sent to the engine: the first send stays in flight until aborted, and the second
+ * photo's source visit (Ask's own work holding the editor) waits until `releaseVisit`.
+ */
+async function startRunWithAVisitWaiting() {
   const sample = await askPreparationWorkerClient.analyzeSetTile({ tileId: 'sample', width: 20, height: 20, rgba: new Uint8Array(1600).fill(160) });
   vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile').mockResolvedValue({ ...sample!, plainBackdrop: false, matteConfidence: 'low' });
   const signals: AbortSignal[] = [];
@@ -91,7 +95,8 @@ it('a move to another project\'s photo during an engine source visit closes the 
       const editor = useEditorStore.getState();
       const prev = editor.document;
       editor.setDocument(doc);
-      try { return await visit({ documentId: doc.id, assertActive: () => {} }); } finally { editor.setDocument(prev); }
+      // The visit puts back what it found, unless the person showed another photo meanwhile.
+      try { return await visit({ documentId: doc.id, assertActive: () => {} }); } finally { if (useEditorStore.getState().document === doc) editor.setDocument(prev); }
     }),
     generalImage: {
       capture: vi.fn(async () => {
@@ -110,9 +115,14 @@ it('a move to another project\'s photo during an engine source visit closes the 
   act(() => { run = hook.result.current.startEngine(consent); });
   await waitFor(() => expect(visited).toContain('p-tile-2'));
   await waitFor(() => expect(signals).toHaveLength(1));
-  const inFlight = vi.mocked(worker.propose).mock.calls[0]![0].taskId;
   expect(hook.result.current.view.open).toBe(true);
   expect(worker.cancel).not.toHaveBeenCalled();
+  return { hook, worker, signals, actions, releaseVisit, run };
+}
+
+it('a move to another project\'s photo during an engine source visit closes the set and cancels the send in flight', async () => {
+  const { hook, worker, signals, actions, releaseVisit, run } = await startRunWithAVisitWaiting();
+  const inFlight = vi.mocked(worker.propose).mock.calls[0]![0].taskId;
   const capturesBefore = vi.mocked(actions.generalImage!.capture).mock.calls.length;
   const qPhoto = createBlankDocument(1, 1, 'Q photo');
   rememberProjectDocumentLink(qPhoto.id, { projectId: Q.id, refId: 'q-1' });
@@ -133,4 +143,24 @@ it('a move to another project\'s photo during an engine source visit closes the 
   // No hold is left behind: no hub lease, and the person stays on the photo they moved to.
   expect(useAgentWorkspaceStore.getState().hubAskTransientLeaseCount).toBe(0);
   expect(useEditorStore.getState().document).toBe(qPhoto);
+});
+
+it('a photo of no project shown during the visit keeps the set while the work holds the editor, and closes it when the work ends', async () => {
+  const { hook, worker, signals, releaseVisit, run } = await startRunWithAVisitWaiting();
+  const inFlight = vi.mocked(worker.propose).mock.calls[0]![0].taskId;
+  // The work may show a photo before its project link is written, so a photo of no project does not close the set yet.
+  const loose = createBlankDocument(1, 1, 'Loose photo');
+  act(() => { useEditorStore.getState().setDocument(loose); });
+  expect(hook.result.current.view.open).toBe(true);
+  expect(signals[0]!.aborted).toBe(false);
+  // The work lets go of the editor with the loose photo still shown: the set is judged again and closes then, not at
+  // the next Keep, and the send still in flight is stopped through retire.
+  await act(async () => { releaseVisit(); await new Promise(settle => setTimeout(settle, 20)); });
+  expect(hook.result.current.view.open).toBe(false);
+  await act(async () => { await run; });
+  expect(hook.result.current.view.tiles).toEqual([]);
+  expect(signals[0]!.aborted).toBe(true);
+  expect(vi.mocked(worker.cancel).mock.calls).toEqual([[inFlight]]);
+  expect(worker.propose).toHaveBeenCalledTimes(1);
+  expect(useEditorStore.getState().document).toBe(loose);
 });

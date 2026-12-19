@@ -8,7 +8,11 @@ import { describe, expect, it } from 'vitest';
 
 const PARTNER = resolve(process.cwd(), 'src/ui/automation/agentRun/creative/partner');
 /** The set's sources: every `useAskSet*` hook, the runtime that mounts the controller, and the host's deferred door. */
-const SET_EFFECT_SOURCES = ['useAskSetController.ts', 'useAskSetScope.ts', 'AskSetRuntime.tsx', 'useDeferredAskSet.tsx'];
+const SET_EFFECT_SOURCES = [
+  'useAskSetController.ts', 'useAskSetEngine.ts', 'useAskSetFollowUps.ts', 'useAskSetInspection.ts', 'useAskSetKeepUndo.ts',
+  'useAskSetPreparation.ts', 'useAskSetScope.ts', 'useAskSetSession.ts', 'useAskSetTiles.ts', 'AskSetRuntime.tsx',
+  'useDeferredAskSet.tsx',
+];
 
 /**
  * Cancelling cleanups still to move behind `useRealUnmount`; the list may only shrink. Each entry names a line unique
@@ -79,7 +83,12 @@ describe('Ask set effects', () => {
   it('the controller cancels its preparation through useRealUnmount, and the runtime starts a request only by taking it', () => {
     const controller = readFileSync(resolve(PARTNER, 'useAskSetController.ts'), 'utf8');
     expect(controller.match(/useRealUnmount\(/gu)).toHaveLength(1);
-    expect(controller).not.toMatch(/queueMicrotask|mountGenerationRef|liveRef/u);
+    // The controller's hooks (split out of it) hold no second liveness guard either.
+    for (const file of SET_EFFECT_SOURCES.filter(name => name.startsWith('useAskSet'))) {
+      const text = readFileSync(resolve(PARTNER, file), 'utf8');
+      expect(text, file).not.toMatch(/queueMicrotask|mountGenerationRef|liveRef/u);
+      if (file !== 'useAskSetController.ts') expect(text, file).not.toMatch(/useRealUnmount\(/u);
+    }
     const runtime = readFileSync(resolve(PARTNER, 'AskSetRuntime.tsx'), 'utf8');
     expect(runtime).toContain('takeAskSetRequest(request)');
     expect(runtime).not.toMatch(/started\.current|useRef<AskSetRequest/u);

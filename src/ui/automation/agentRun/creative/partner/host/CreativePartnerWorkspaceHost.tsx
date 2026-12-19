@@ -77,6 +77,7 @@ import type { CreativeAssignmentBriefV1, CreativeAssignmentRefusalV1, ProjectCon
 import type { CreativeAssignmentReplyV1, CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { inspectInitialLocalSubmissionV1 } from '@/ui/automation/agentRun/creative/partner/askFastPath';
 import { useAskWorkspaceDraftStore, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
+import { openHubAskPhotoForEngine } from '@/lib/shell/askEntryRouting';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { commandPublishedForDocument, documentCommandHasUndoPreimage, useEditorStore, verifiedUndoCommandForDocument } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -455,9 +456,14 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   }) : null, [connection.worker, engineSetup, setConnectionState, setEstimate.costMicros]);
   const inlineSetReview = props.presentation === 'sheet-review' || props.presentation === 'sheet-peek';
   const [enginePanelOpen, setEnginePanelOpen] = useState(false);
-  const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && (!hubOpen || projectScopeId !== null) && !(inlineSetReview && enginePanelOpen), inline: inlineSetReview,
+  // A live set's review is drawn wherever the scope rule keeps the set, the open hub included, so its tiles, its group
+  // card and Stop stay in reach while its work goes on. With no set live, the hub hides the review as before. The
+  // open hub hides the canvas area the review is otherwise drawn over, so there it is drawn in Ask's own column.
+  const [setLive, setSetLive] = useState(false);
+  const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && (!hubOpen || projectScopeId !== null || setLive) && !(inlineSetReview && enginePanelOpen), inline: inlineSetReview || hubOpen,
     onReply: (reply, drafted, actionId, savedPhotos) => { setReplyBridgeRef.current?.(reply, drafted, actionId, savedPhotos); },
     getReplyHandler: () => setReplyBridgeRef.current ?? undefined, engineCost: setEngineCost });
+  if (askSet.view.open !== setLive) setSetLive(askSet.view.open);
   const askSetLook = useMemo<AskSetLookBinding>(() => ({
     ...kept,
     // A Keep that captured no look withdraws the offer beside "Kept." and leaves the last look in More Options.
@@ -2049,7 +2055,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       editDraft();
       setAskWorkspaceComposerOccupied(true);
       publishDraft({ text, context: null });
-    } });
+    }, onEngine: generalImageTasksAvailable && !projectScopeId ? text => { handOffToEngine({ sink: 'review', goal: text }, 'person'); } : undefined });
   // ASK2: once this person has set up one engine task in this page session, a first request from Ask's own box
   // goes to the engine with that same setup. Everything else is the ordinary Ask input.
   // Ask reads a compound request locally whenever it can serve a step or needs a person's answer.
@@ -2517,6 +2523,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    */
   const handOffToEngine = (handOff: EngineHandOff, how: EngineHandOffSource, ownsReply = false) => {
     const onDevice = handOff.sink === 'review' && (handOff.localUpscale === true || handOff.localFrameCapture !== undefined);
+    if (how === 'person' && projectScopeId && handOff.sink !== 'setup' && !onDevice && openHubAskPhotoForEngine(projectScopeId, handOff.goal)) return;
     if (how === 'automatic' && !onDevice && engineFailFastGuard.isPaused()) {
       heldHandOffIds.current += 1;
       const held = { id: heldHandOffIds.current, handOff, ownsReply };

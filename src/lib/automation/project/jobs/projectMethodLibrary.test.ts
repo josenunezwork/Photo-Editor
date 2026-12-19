@@ -39,8 +39,10 @@ async function putLegacyRow(project: unknown) {
 async function setup(handleSource = false, storeOriginal = false, pauseAfterFirst = false) {
   const s = await methodJobTestSetup(undefined, handleSource);
   if (pauseAfterFirst) {
+    // Paused while the second photo is read: a pause noticed at a photo's write keeps that photo pending, so the
+    // first photo is made and stored and the second is not.
     const read = s.publication.readSource.getMockImplementation()!;
-    s.publication.readSource.mockImplementationOnce(async (project, id) => {
+    s.publication.readSource.mockImplementationOnce(read).mockImplementationOnce(async (project, id) => {
       await s.database.requestControl('method-job', 'pause', 'person');
       return read(project, id);
     });

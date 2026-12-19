@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 68,
+  "epoch": 69,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -99,7 +99,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/methodLibrary.ts",
-      "row": "39cb42631e0b2189161d78b7af4fa886aec3bc3025ef0f97e968b804df92fb92",
+      "row": "083d1c03dd0d62128fe23d2d3b0799190a72020094cc02c9479c3fd10f4031ed",
       "accepted": "083d1c03dd0d62128fe23d2d3b0799190a72020094cc02c9479c3fd10f4031ed"
     },
     {
@@ -179,7 +179,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/methodTypes.ts",
-      "row": "f1ce51c38952f48e0ad052ece9a74ad803e088df946af6335d59398faeab8761",
+      "row": "cbdbf53a52bdf48de94673e11ef3fa6bf76a591dac652bb81d453dc3cdd54188",
       "accepted": "cbdbf53a52bdf48de94673e11ef3fa6bf76a591dac652bb81d453dc3cdd54188"
     },
     {
@@ -364,27 +364,27 @@
     },
     {
       "file": "src/lib/automation/project/jobs/database.ts",
-      "row": "9b59255cb9e53a4534929392c6403cff48a4a8f3dd5675e694988c3941656438",
+      "row": "ca51f812e9f4a747a28a67b864b8bee43e0519d248c5af7141c69ac87161118e",
       "accepted": "ca51f812e9f4a747a28a67b864b8bee43e0519d248c5af7141c69ac87161118e"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
-      "row": "dd4f6fa160384a50162b673e7e7e7bbc48fae866e2b71ae95b31f63d68d48ca2",
-      "accepted": "df1b5116f0c9b0234fb07ae00e8427a7432fb531a767935430f3aa77eba9981e"
+      "row": "df1b5116f0c9b0234fb07ae00e8427a7432fb531a767935430f3aa77eba9981e",
+      "accepted": "d926d4401598d66a18093ec6ae45020fcc0afc7fc849bc7f4242e64b2c1c89e9"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
-      "row": "76e077586fd1f17517e8f22df82a8cbb54e5ed773a7a9baf1dcba28e5162214e",
+      "row": "fd4d88ae80b847a13401b3b02a731747c8d00fbe5c619d72537ef63380550801",
       "accepted": "fd4d88ae80b847a13401b3b02a731747c8d00fbe5c619d72537ef63380550801"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",
-      "row": "879986d09738db4fc6d9784db7b915762a5b825df609ef9bb96166fc4ff654a5",
+      "row": "c76ff152aa9e1523409241d6e2aefcd3b154657b35605eab9b818edc554c01de",
       "accepted": "c76ff152aa9e1523409241d6e2aefcd3b154657b35605eab9b818edc554c01de"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
-      "row": "ea971c64f1e440bab138dcafb2f2432c4445856148f4284195d103e5849589f2",
+      "row": "5176bec9ba14656dc19a7b19983fb371708cec246b25f6fc02fb395b850c82cd",
       "accepted": "5176bec9ba14656dc19a7b19983fb371708cec246b25f6fc02fb395b850c82cd"
     },
     {
@@ -394,7 +394,7 @@
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodKeep.ts",
-      "row": "7ab8a9ed57a69595d107abc2675315560b0c411e077f27971863d4fc94ef871b",
+      "row": "6ed2884e11230e1e69708411f8ce5a5aaa4697d1911d3d2a56fe9113dd9400d9",
       "accepted": "6ed2884e11230e1e69708411f8ce5a5aaa4697d1911d3d2a56fe9113dd9400d9"
     },
     {
@@ -404,8 +404,13 @@
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-      "row": "62ae647650a406fc72de827f1b0a2ee86a6d0db66c84e93acf382a9820b57dc4",
-      "accepted": "b0249917f5aab59e7bf932276a21ad306fd963026e3a47794c9a781255ef9ce3"
+      "row": "b0249917f5aab59e7bf932276a21ad306fd963026e3a47794c9a781255ef9ce3",
+      "accepted": "e252a23929de48e7aa44105f17e3abda53716207b68fddf9c7eeeef66611c2cf"
+    },
+    {
+      "file": "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
+      "row": "2dce9babc50926e98e40b8df5b1db918af2e5857dba9b913c4c0b7c81b2c0bd9",
+      "accepted": "631090ce466879fdee0c09cd0441f394efd3805ee634c80c74cc0e0194641006"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodPlan.ts",
@@ -414,7 +419,7 @@
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodPrepareItem.ts",
-      "row": "405c5fb2a3af8773e8ccc8544c586cd3bccf6c1afe4ff3f8f65b30fd36a2e0b3",
+      "row": "5bc1fa3384c8cd2fad5c8010c40c51e2b103fcf2efd4f0db743cbfec5f4c12de",
       "accepted": "5bc1fa3384c8cd2fad5c8010c40c51e2b103fcf2efd4f0db743cbfec5f4c12de"
     },
     {
@@ -426,6 +431,16 @@
       "file": "src/lib/automation/project/jobs/projectMethodReviewRasters.ts",
       "row": "88ffb891fe6f9eab64c5796415413193adcccb1943a4371991cf9f50c713a211",
       "accepted": "88ffb891fe6f9eab64c5796415413193adcccb1943a4371991cf9f50c713a211"
+    },
+    {
+      "file": "src/lib/automation/project/jobs/projectMethodRunCommit.ts",
+      "row": "3f7428fe3b7a43b73825620a9de016fbd128f9b757c24dc26620b315410eee3b",
+      "accepted": "82ce59e1a6b083b41c021c4d97c5db3b6bb76c20f79a5b5decd633ada8bbf6c7"
+    },
+    {
+      "file": "src/lib/automation/project/jobs/projectMethodRunDriver.ts",
+      "row": "485e1933c588e565f3775f07db45eb731ba1cb3a380a18e8b37d4668f0c28c30",
+      "accepted": "f59ae5c31ffec6301ccc72d26cf6812a5887ac14dc3d3d2e616efdab7b173e25"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodSourceReader.ts",
@@ -514,8 +529,13 @@
     },
     {
       "file": "src/lib/segmentation/salientObjectModel.ts",
-      "row": "aa8701eca5d5be3bd061f45811d5088650ebbb94709a800ffa3e1a569b683b3a",
+      "row": "00e852a429ffb7286a8a5f36372f8736bd8be461eacdda2a283ca67d61be2f69",
       "accepted": "00e852a429ffb7286a8a5f36372f8736bd8be461eacdda2a283ca67d61be2f69"
+    },
+    {
+      "file": "src/lib/segmentation/salientObjectModelFacts.ts",
+      "row": "8c4eeaee7cf061254f491ab9551b1374d84a2d6c11793d7e6b3cb071378e7289",
+      "accepted": "8c4eeaee7cf061254f491ab9551b1374d84a2d6c11793d7e6b3cb071378e7289"
     },
     {
       "file": "src/lib/automation/spatial/localSegmentation.ts",
@@ -1176,22 +1196,6 @@
       "file": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",
       "row": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6",
       "accepted": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6"
-    },
-    {
-      "file": "src/lib/segmentation/salientObjectModelFacts.ts",
-      "accepted": "8c4eeaee7cf061254f491ab9551b1374d84a2d6c11793d7e6b3cb071378e7289"
-    },
-    {
-      "file": "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
-      "accepted": "2dce9babc50926e98e40b8df5b1db918af2e5857dba9b913c4c0b7c81b2c0bd9"
-    },
-    {
-      "file": "src/lib/automation/project/jobs/projectMethodRunCommit.ts",
-      "accepted": "3f7428fe3b7a43b73825620a9de016fbd128f9b757c24dc26620b315410eee3b"
-    },
-    {
-      "file": "src/lib/automation/project/jobs/projectMethodRunDriver.ts",
-      "accepted": "485e1933c588e565f3775f07db45eb731ba1cb3a380a18e8b37d4668f0c28c30"
     }
   ]
 }

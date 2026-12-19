@@ -1,26 +1,18 @@
 {
-  "base": "682a5c12d49ee8c148d87e56c63f94a7c8cddbde481ffdd92ac535b14ec2b27e",
-  "accepted": "80dce96ef994e79d4aabc6619bf7d04b7854478019e86d74c3331aac92f00061",
+  "base": "b63fc96d9d18e3edaffe986ab16406f52262bf068baa02b4664a396501d91e31",
+  "accepted": "95c4af364d6ae3dfbdd72aede7b6d9065d67e9354298bf133c01d41f56ee6f79",
   "declarations": [
     {
-      "lane": "mb-found-f1b",
-      "files": [
-        "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
-        "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "A move. The worker's per-photo prepare step now lives in projectMethodPhotoPrepare.ts as prepareProjectMethodPhoto, and the worker passes its request proxies, snapshot cache, plan cache and model port in as services; the statements run in the same order with the same arguments, and the job configuration is still read at the same three points. Replies now go through the scope captured when the worker module loads, which is self in every worker. No rule, threshold, read, pack, check or compression changed. projectMethodBatch.worker.real.test.ts and projectMethodRunPath.parity.test.ts pass unchanged against the real worker module, with the same records, payload digests, compressed rows, holds and notes, and an unchanged DRIVER_DIFFERENCES list; projectMethodPhotoPrepare.test.ts drives the moved procedure with direct services."
-    },
-    {
-      "lane": "mb-found-f1c",
+      "lane": "mb-gwave2",
       "files": [
         "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
-        "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
+        "src/lib/automation/project/jobs/projectMethodExecutor.ts",
+        "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
         "src/lib/automation/project/jobs/projectMethodRunCommit.ts",
         "src/lib/automation/project/jobs/projectMethodRunDriver.ts"
       ],
       "kind": "equivalent",
-      "reason": "A move. The worker path's stored-write rules (stage, skip, mark-error write and tail, storage pause, uncertain, consecutive-failure rule, control handling) moved from projectMethodApplyParallel.ts into projectMethodRunCommit.ts with the same statements in the same order; projectMethodRunDriver.ts declares an interface only; runOrderedProjectMethodWindow gains a lookAhead option whose default (workers) keeps today's window of 2 x workers. No photo is prepared differently and no output, record or hold can change: the real-worker test (projectMethodBatch.worker.real.test.ts) and the serial-versus-worker parity test (projectMethodRunPath.parity.test.ts, stored candidates hashed plane by plane, its difference list unedited) pass unchanged, as do the existing projectMethodApplyParallel.*, projectMethodBatchPool.* and projectMethodStorageLimit tests."
+      "reason": "Re-lands the bytes of cx/mb-gwave (8a0135dd4), reverted for an unrelated test-list failure (askSetEffects.test.ts). Those bytes were declared equivalent by the wave's own lanes (mb-g1-driver, mb-ps-holdnotes): the worker path every browser takes is unchanged, and a host without Worker or OffscreenCanvas runs the worker's own procedure and committer on its thread, so its output converges on the default path. projectMethodRunPath.parity.test.ts (every item row, decoded and compressed candidate equal between drivers for all scenarios) and projectMethodBatch.worker.real.test.ts pass on this branch."
     }
   ],
   "legacyIdentity": []

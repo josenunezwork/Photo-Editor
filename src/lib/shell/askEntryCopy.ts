@@ -26,6 +26,12 @@ export const ASK_ENTRY_COPY = Object.freeze({
   legacyBusy: 'Finish what’s in progress or stop it before opening Ask.',
   draftOccupied: 'Your current Ask draft is still there. Send or clear it before bringing in another request.',
   draftPending: 'Another request is waiting in Ask. Review it before bringing in this request.',
+  /** An engine request from Ask beside a project page, when its one photo cannot be opened for the engine. */
+  engineChoosePhoto: 'Select the one photo to send to the image engine, then try again.',
+  enginePhotoGone: 'That photo is no longer in this project, so nothing was sent to the image engine.',
+  engineRunLive: 'Finish or stop the run in progress before opening a photo for the image engine.',
+  engineOpenFailed: 'The photo could not be opened, so nothing was sent to the image engine.',
+  engineWordsNotCarried: 'The photo is open. Type your request in Ask again to send it to the image engine.',
 });
 
 /** The state line under an Ask entry control's name, or `null` at rest. */
