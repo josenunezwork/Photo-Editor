@@ -66,6 +66,24 @@ export const ASK_SET_REVIEW_COPY = {
   beforeTag: 'Before',
   afterTag: 'After',
   closeSurface: 'Close Review',
+  closeGuardTitle: 'Close Drafts?',
+  closeGuardCancel: 'Keep Open',
+  closeGuardBody: ({ sending, unkeptCount, keptCount }: { readonly sending: boolean; readonly unkeptCount: number; readonly keptCount: number }) => {
+    const parts: string[] = [];
+    if (sending && unkeptCount > 0) {
+      parts.push(`Closing stops the running image engine work and discards ${countNoun(unkeptCount, 'unkept image engine result')}.`);
+    } else if (sending) {
+      parts.push('Closing stops the running image engine work and discards any in-progress results.');
+    } else {
+      parts.push(`Closing discards ${countNoun(unkeptCount, 'unkept image engine result')}.`);
+    }
+    if (keptCount > 0) {
+      parts.push(`${countNoun(keptCount, 'already-kept photo')} ${keptCount === 1 ? 'stays' : 'stay'} saved.`);
+    } else {
+      parts.push('Already-kept photos stay saved.');
+    }
+    return parts.join(' ');
+  },
   stopPreparing: 'Stop',
   needsCheckBadge: 'Check Edges',
   chooseProductBadge: 'Choose the Product',
