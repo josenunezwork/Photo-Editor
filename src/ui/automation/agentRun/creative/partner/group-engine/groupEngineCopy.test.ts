@@ -63,8 +63,6 @@ const BOARD_SAMPLES: { readonly [K in keyof typeof GROUP_ENGINE_BOARD_COPY]: rea
     [null, 840_000].map(spent => GROUP_ENGINE_BOARD_COPY.lastSend(count, when, spent)))),
   openAsk: [GROUP_ENGINE_BOARD_COPY.openAsk],
   openFirst: [GROUP_ENGINE_BOARD_COPY.openFirst],
-  stop: [GROUP_ENGINE_BOARD_COPY.stop],
-  stopRest: [GROUP_ENGINE_BOARD_COPY.stopRest],
 };
 
 /** Words the person never reads on these surfaces; "check" is allowed only inside "Spot check". */
@@ -111,10 +109,6 @@ describe('the group engine’s words', () => {
     expect(GROUP_ENGINE_COPY.sharing(false, true)).toEqual([ASK_SET_REVIEW_COPY.engineNoPreviewSharing, ASK_SET_REVIEW_COPY.engineImageSharing]);
     expect(GROUP_ENGINE_COPY.sharing(false, false)).toEqual([ASK_SET_REVIEW_COPY.engineNoPreviewSharing]);
     expect(GROUP_ENGINE_COPY.openEngine).toBe(ASK_SET_REVIEW_COPY.openEngineButton);
-  });
-
-  it('the project page\'s Stop says what the card\'s Stop says', () => {
-    expect([GROUP_ENGINE_BOARD_COPY.stop, GROUP_ENGINE_BOARD_COPY.stopRest]).toEqual([GROUP_ENGINE_COPY.stop, GROUP_ENGINE_COPY.stopRest]);
   });
 
   it('counts in the singular at one', () => {

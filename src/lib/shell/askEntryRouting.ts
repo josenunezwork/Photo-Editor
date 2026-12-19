@@ -1,4 +1,3 @@
-import { rememberAskTriageProject } from '@/lib/library/askProjectTriageContext';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
@@ -25,17 +24,6 @@ export function openAskEntry(available: boolean): boolean {
 export function openHubAskEntry(available: boolean, projectId: string): boolean {
   if (!available) return false;
   return useAgentWorkspaceStore.getState().openHubProjectAsk(projectId);
-}
-
-/**
- * The hub's own Ask entry on a project page, shared by the hub's Ask chip and the page's group-engine line: Ask seated
- * beside `projectId`'s page, with the project remembered for Ask's triage. `openAskEntry` is not a stand-in here: with
- * the hub open it leaves Ask un-seated, so from the hub it shows nothing.
- */
-export function openHubProjectAskEntry(available: boolean, projectId: string): boolean {
-  if (!openHubAskEntry(available, projectId)) return false;
-  rememberAskTriageProject(projectId, useEditorStore.getState().document?.id ?? null);
-  return true;
 }
 
 /**

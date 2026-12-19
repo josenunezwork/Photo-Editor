@@ -35,7 +35,4 @@ export const GROUP_ENGINE_BOARD_COPY = Object.freeze({
   ].join(' · '),
   openAsk: 'Open Ask',
   openFirst: 'Open the First',
-  /** The card's own Stop words for the same phase: Stop while the first photo is out, Stop the Rest after. */
-  stop: 'Stop',
-  stopRest: 'Stop the Rest',
 });

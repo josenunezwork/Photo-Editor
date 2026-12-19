@@ -4,7 +4,7 @@
  * and `useAskSetScopeWatcher` where its scope effect was; `AskSetRuntime` only hides the review on `outOfScope`.
  * Nothing here decides a cell itself: a change to when a set closes is a change to the rule module and its table.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, type MutableRefObject } from 'react';
 import { readAskScopeFacts, useAskScopeFacts } from './scope/askScopeFacts';
 import { askActiveScope, judgeAskSet, type AskActiveScope, type AskScopeFacts, type AskSetBinding, type AskSetReader } from './scope/askSetScope';
 
@@ -32,8 +32,6 @@ export interface AskSetScopeBinding {
   /** The place last seen while Ask's own work did not hold the editor; the rule reads it while that work does. */
   readonly settledRef: MutableRefObject<AskScopeFacts['settled']>;
   readonly ownWorkDepthRef: { readonly current: number };
-  /** Called, at once, each time Ask's own work lets go of the editor; the watcher puts its judge here. */
-  readonly ownWorkEndedRef: MutableRefObject<(() => void) | null>;
   readonly boundProjectId: () => string | null;
   /** Whether the bound set stays where the person is now, asked by `reader`. False with nothing bound. */
   readonly boundSetStays: (reader: Exclude<AskSetReader, 'live'>) => boolean;
@@ -41,26 +39,7 @@ export interface AskSetScopeBinding {
   readonly settleAt: (facts: AskScopeFacts) => void;
 }
 
-/**
- * Calls `ended` each time the controller's own-work depth falls back to 0, inside the write, before the work that
- * let go takes its next step. The depth is a ref the controller writes directly, so no render follows; without this,
- * a move the person made while the work held the editor (kept for its duration) would not be judged until some other
- * fact changed, and the work could send another photo first. Set-up turns `current` into an accessor over the same
- * value; cleanup puts the plain value back.
- */
-function watchOwnWorkEnd(depthRef: { readonly current: number }, ended: () => void): () => void {
-  let depth = depthRef.current;
-  Object.defineProperty(depthRef, 'current', {
-    configurable: true, enumerable: true,
-    get: () => depth,
-    set: (next: number) => { const held = depth > 0; depth = next; if (held && next <= 0) ended(); },
-  });
-  return () => { Object.defineProperty(depthRef, 'current', { configurable: true, enumerable: true, writable: true, value: depth }); };
-}
-
 export function useAskSetBinding(ownWorkDepthRef: { readonly current: number }): AskSetScopeBinding {
-  const ownWorkEndedRef = useRef<(() => void) | null>(null);
-  useEffect(() => watchOwnWorkEnd(ownWorkDepthRef, () => { ownWorkEndedRef.current?.(); }), [ownWorkDepthRef]);
   const bindingRef = useRef<AskSetBinding | null>(null);
   const settledRef = useRef<AskScopeFacts['settled']>(null);
   const boundProjectId = useCallback(() => {
@@ -72,17 +51,17 @@ export function useAskSetBinding(ownWorkDepthRef: { readonly current: number }):
     if (binding === null) return false;
     const facts = withSetWork(readAskScopeFacts(), ownWorkDepthRef.current > 0, settledRef.current);
     if (!facts.transient) settledRef.current = placeOf(facts);
-    return judgeAskSet(binding, facts, reader).action === 'keep';
+    return judgeAskSet(binding, facts, 'as-shipped', reader).action === 'keep';
   }, [ownWorkDepthRef]);
   const settleAt = useCallback((facts: AskScopeFacts) => { settledRef.current = placeOf(facts); }, []);
-  return useMemo(() => ({ bindingRef, settledRef, ownWorkDepthRef, ownWorkEndedRef, boundProjectId, boundSetStays, settleAt }),
+  return useMemo(() => ({ bindingRef, settledRef, ownWorkDepthRef, boundProjectId, boundSetStays, settleAt }),
     [boundProjectId, boundSetStays, ownWorkDepthRef, settleAt]);
 }
 
 /**
- * The one scope watcher. A bound project set is judged on every change of the facts, of its review's busy work, of
- * whether its review has shown, and when Ask's own work lets go of the editor; a tabs set once its review has shown.
- * A set that does not stay is retired. With no set live, it relabels what Ask is about. `outOfScope` is the same verdict in render, so the review is never
+ * The one scope watcher. A bound project set is judged on every change of the facts, of its review's busy work and
+ * of whether its review has shown; a tabs set once its review has shown. A set that does not stay is retired. With
+ * no set live, it relabels what Ask is about. `outOfScope` is the same verdict in render, so the review is never
  * drawn for a set the watcher is about to retire.
  */
 export function useAskSetScopeWatcher(scope: AskSetScopeBinding, options: {
@@ -94,37 +73,31 @@ export function useAskSetScopeWatcher(scope: AskSetScopeBinding, options: {
   readonly scopeRef: MutableRefObject<AskActiveScope>;
   readonly setScope: (scope: AskActiveScope) => void;
 }): { readonly outOfScope: boolean } {
-  const { bindingRef, settledRef, ownWorkDepthRef, ownWorkEndedRef } = scope;
+  const { bindingRef, settledRef, ownWorkDepthRef } = scope;
   const { open, intent, viewWork, retire, scopeRef, setScope } = options;
   const storeFacts = useAskScopeFacts();
   const reviewShown = open || intent !== null;
   const readerFor = (binding: AskSetBinding): AskSetReader => (binding.kind === 'project' && !reviewShown ? 'unshown' : 'live');
   const renderBinding = bindingRef.current;
   const outOfScope = renderBinding === null || judgeAskSet(renderBinding,
-    withSetWork(storeFacts, ownWorkDepthRef.current > 0, settledRef.current, viewWork), readerFor(renderBinding)).action === 'close';
+    withSetWork(storeFacts, ownWorkDepthRef.current > 0, settledRef.current, viewWork), 'as-shipped', readerFor(renderBinding)).action === 'close';
   useLayoutEffect(() => {
-    const judge = (store: AskScopeFacts) => {
-      let facts = withSetWork(store, ownWorkDepthRef.current > 0, settledRef.current, viewWork);
-      if (!facts.transient) {
-        settledRef.current = placeOf(facts);
-        facts = { ...facts, settled: settledRef.current };
+    let facts = withSetWork(storeFacts, ownWorkDepthRef.current > 0, settledRef.current, viewWork);
+    if (!facts.transient) {
+      settledRef.current = placeOf(facts);
+      facts = { ...facts, settled: settledRef.current };
+    }
+    const binding = bindingRef.current;
+    const shown = open || intent !== null;
+    if (binding !== null && (binding.kind === 'project' || shown)) {
+      if (judgeAskSet(binding, facts, 'as-shipped', binding.kind === 'project' && !shown ? 'unshown' : 'live').action === 'close') retire();
+    } else if (!shown && !facts.transient) {
+      const idleScope = askActiveScope(facts, null);
+      if (scopeRef.current !== idleScope) {
+        scopeRef.current = idleScope;
+        setScope(idleScope);
       }
-      const binding = bindingRef.current;
-      const shown = open || intent !== null;
-      if (binding !== null && (binding.kind === 'project' || shown)) {
-        if (judgeAskSet(binding, facts, binding.kind === 'project' && !shown ? 'unshown' : 'live').action === 'close') retire();
-      } else if (!shown && !facts.transient) {
-        const idleScope = askActiveScope(facts, null);
-        if (scopeRef.current !== idleScope) {
-          scopeRef.current = idleScope;
-          setScope(idleScope);
-        }
-      }
-    };
-    judge(storeFacts);
-    // Ask's own work letting go of the editor changes no store fact: judge again then, on the stores as they are.
-    ownWorkEndedRef.current = () => { judge(readAskScopeFacts()); };
-    return () => { ownWorkEndedRef.current = null; };
-  }, [bindingRef, intent, open, ownWorkDepthRef, ownWorkEndedRef, retire, scopeRef, setScope, settledRef, storeFacts, viewWork]);
+    }
+  }, [bindingRef, intent, open, ownWorkDepthRef, retire, scopeRef, setScope, settledRef, storeFacts, viewWork]);
   return { outOfScope };
 }

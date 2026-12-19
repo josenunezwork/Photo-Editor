@@ -85,25 +85,4 @@ describe('prepareProjectMethodPhoto with direct services', () => {
     const outcome = await prepareProjectMethodPhoto(task(0), services);
     expect(outcome.kind === 'candidate' && outcome.record.jobId).toBe('next-job');
   });
-
-  it('yields between compression slices only when the host asks, and stores the same bytes either way', async () => {
-    const { services, task } = await direct();
-    // The compression's own waits are zero-delay timers; count them around each prepare.
-    const compress = async (yieldBetweenSlices: boolean | undefined) => {
-      const timers = vi.spyOn(globalThis, 'setTimeout');
-      const outcome = await prepareProjectMethodPhoto(task(1),
-        { ...services, ...(yieldBetweenSlices === undefined ? {} : { yieldBetweenSlices }) });
-      const waits = timers.mock.calls.filter(call => call[1] === 0).length;
-      timers.mockRestore();
-      if (outcome.kind !== 'candidate' || !outcome.stored) throw new Error('No stored row');
-      return { row: outcome.stored.row, waits };
-    };
-    const worker = await compress(undefined);
-    const off = await compress(false);
-    const on = await compress(true);
-    expect(worker.waits).toBe(off.waits);
-    expect(on.waits).toBeGreaterThan(off.waits);
-    expect(on.row).toEqual(off.row);
-    expect(worker.row).toEqual(off.row);
-  });
 });

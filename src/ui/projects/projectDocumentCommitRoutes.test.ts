@@ -9,14 +9,6 @@ import { expect, it } from 'vitest';
 const ASK_SET_FOLDER = 'ui/automation/agentRun/creative/partner';
 const ASK_SET_SOURCE_FILES = [
   'useAskSetController.ts', 'useAskSetScope.ts', 'useDeferredAskSet.tsx', 'scope/askScopeFacts.ts', 'scope/askSetScope.ts',
-  'askSetTypes.ts', 'askSetTilePure.ts',
-  'useAskSetSession.ts',
-  'useAskSetFollowUps.ts',
-  'useAskSetInspection.ts',
-  'useAskSetKeepUndo.ts',
-  'useAskSetPreparation.ts',
-  'useAskSetEngine.ts',
-  'useAskSetTiles.ts',
   '../../../../hooks/useRealUnmount.ts',
 ];
 /** Stands in for a path in the table below: the pattern must match inside one of the Ask set source files. */

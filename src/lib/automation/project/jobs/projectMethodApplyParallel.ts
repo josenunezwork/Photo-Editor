@@ -14,7 +14,7 @@ import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import type { ProjectMethodContextNotes, ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import { projectMethodTargetCurrent, type readProjectMethodPlan } from './projectMethodPlan';
 import { createProjectMethodRunCommitter, type ProjectMethodStorageHold } from './projectMethodRunCommit';
-import { createInThreadProjectMethodDriver, type ProjectMethodInThreadServices, type ProjectMethodPhotoDriver } from './projectMethodRunDriver';
+import type { ProjectMethodPhotoDriver } from './projectMethodRunDriver';
 import { projectMethodSourceInput } from './projectMethodSourceReader';
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
 import { projectMethodChunkEnd, projectMethodSource, publishProjectMethodInFlight } from './projectMethodTypes';
@@ -38,17 +38,13 @@ function projectMethodPoolDriver(pool: ProjectMethodBatchPool): ProjectMethodPho
   };
 }
 
-/**
- * Makes and stores a method run's photos from the job's next ordinal on. With `browserWorker` the photos are made by
- * the worker pool; with `inThread` (a host without `Worker` or `OffscreenCanvas`) one at a time on this thread. Every
- * other step, and every stored write, is the same for both.
- */
 export async function applyProjectMethodItems(input: {
   readonly parsed: Awaited<ReturnType<typeof readProjectMethodPlan>>;
   readonly job: AutomationJobRecord;
   readonly fence: AutomationJobFence;
   readonly database: AutomationJobsDatabase;
   readonly readProject: (id: string) => Promise<LibraryProject | null>;
+  readonly browserWorker: NonNullable<ProjectMethodExecutionPorts['browserWorker']>;
   readonly capabilitySessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>;
   readonly effectiveMarkSet: BrandMarkSet | null;
   readonly photoSetDigest: string;
@@ -58,9 +54,8 @@ export async function applyProjectMethodItems(input: {
   readonly onProgress?: () => void;
   /** The run's shadow notes; the workers then report each photo's context, recorded here after its own write. */
   readonly contextNotes?: ProjectMethodContextNotes;
-} & ({ readonly browserWorker: NonNullable<ProjectMethodExecutionPorts['browserWorker']>; readonly inThread?: undefined }
-  | { readonly inThread: ProjectMethodInThreadServices; readonly browserWorker?: undefined })): Promise<{ stopped: boolean; markCheckError: string | null; hold?: ProjectMethodStorageHold }> {
-  const { parsed, job, fence, database, readProject, browserWorker, inThread, capabilitySessions,
+}): Promise<{ stopped: boolean; markCheckError: string | null; hold?: ProjectMethodStorageHold }> {
+  const { parsed, job, fence, database, readProject, browserWorker, capabilitySessions,
     effectiveMarkSet, photoSetDigest, guard, workerSignal, onProgress, contextNotes } = input;
   const { scope, projectId, version } = parsed;
   const start = job.batchSummary?.nextOrdinal ?? 0;
@@ -74,14 +69,11 @@ export async function applyProjectMethodItems(input: {
     return witness.width * witness.height;
   });
   const workPixels = (ordinal: number) => Math.max(outputPixels, sourcePixels[ordinal]!);
-  // One photo at a time on this thread holds nothing in flight, so only the pool is sized.
-  const limits = browserWorker ? browserProjectBatchPoolLimits(Math.max(outputPixels, typicalProjectBatchPixels(sourcePixels.slice(start))), targetCount)
-    : { applyWorkers: 1, maxInFlightCandidateBytes: Infinity, poolBudgetBytes: Infinity };
+  const limits = browserProjectBatchPoolLimits(Math.max(outputPixels, typicalProjectBatchPixels(sourcePixels.slice(start))), targetCount);
+  const pool = input.markCheckError === null ? takeProjectMethodBatchPool(projectId, limits.applyWorkers) : null;
+  const driver = pool ? projectMethodPoolDriver(pool) : null;
   const signals = [guard.signal, workerSignal].filter((signal): signal is AbortSignal => !!signal);
   const signal = signals.length ? AbortSignal.any(signals) : undefined;
-  const driver = input.markCheckError !== null ? null
-    : browserWorker ? projectMethodPoolDriver(takeProjectMethodBatchPool(projectId, limits.applyWorkers))
-      : createInThreadProjectMethodDriver(inThread!, signal);
   const stopWorkers = () => driver?.dispose(signal?.reason);
   signal?.addEventListener('abort', stopWorkers, { once: true });
 
@@ -108,19 +100,14 @@ export async function applyProjectMethodItems(input: {
       const noted = event.payload.type === 'info' ? projectMethodWorkerRetryOrdinal(event.payload.message) : null;
       return noted === null ? [] : [noted];
     })), () => new Set<number>());
-  // Every note still being written; the run waits for them before it returns or throws, so a run that fails right
-  // after a retry still saves that retry's note.
-  const pendingNotes = new Set<Promise<void>>();
   const noteRetry = (ordinal: number) => {
-    const note = (async () => {
+    void (async () => {
       const saved = await loadSavedNotes();
       if (saved.has(ordinal) || retryNoteRoom <= 0) return;
       saved.add(ordinal);
       retryNoteRoom--;
       await database.appendEvent(job.id, fence, { type: 'info', message: projectMethodWorkerRetryNote(ordinal) });
     })().catch(() => undefined);
-    pendingNotes.add(note);
-    void note.then(() => pendingNotes.delete(note));
   };
 
   publishInFlight();
@@ -128,7 +115,7 @@ export async function applyProjectMethodItems(input: {
     if (await honorControl()) return { stopped: true, markCheckError: committer.markCheckError };
     signal?.throwIfAborted();
     if (driver) {
-      const readCurrentProject = browserWorker?.createCurrentProjectReader?.(projectId) ?? (() => readProject(projectId));
+      const readCurrentProject = browserWorker.createCurrentProjectReader?.(projectId) ?? (() => readProject(projectId));
       const sourceProject = await measureProjectMethodTiming('prepare.head-read', readCurrentProject);
       const refs = new Map(sourceProject?.documents.map(ref => [ref.id, ref]));
       signal?.throwIfAborted();
@@ -146,16 +133,15 @@ export async function applyProjectMethodItems(input: {
           if (!inFlight.has(ordinal)) { inFlight.add(ordinal); publishInFlight(); }
           const target = scope.targets[ordinal]!;
           if (!projectMethodTargetCurrent(sourceProject, scope, target)) return { kind: 'skip', reason: COPY.staleSource };
-          // In-thread, the host's own read port holds the access it needs, as it always has.
-          const source = await projectMethodSourceInput(sourceProject!, target.documentRefId, browserWorker?.ensureReadPermission).catch(() => null);
+          const source = await projectMethodSourceInput(sourceProject!, target.documentRefId, browserWorker.ensureReadPermission).catch(() => null);
           if (!source) return { kind: 'skip', reason: COPY.unavailableSource };
           const prepKey = projectPhotoPrepKey(projectId, refs.get(target.documentRefId)!);
           const preparedPhoto = prepKey ? { prepKey, projectCreatedAt: sourceProject!.createdAt } : undefined;
-          const sam = !scope.browserOnly && !scope.offlineOnly ? await browserWorker?.getPairedSam?.() : undefined;
+          const sam = !scope.browserOnly && !scope.offlineOnly ? await browserWorker.getPairedSam?.() : undefined;
           signal?.throwIfAborted();
           return measureProjectMethodTiming('prepare.worker',
-            () => driver.prepare(ordinal, { project: sourceProject!, source, sam, capabilitySessions, preparedPhoto,
-              openModel: browserWorker?.openObjectSegmentation, deadlineMs: projectMethodWorkerDeadlineMs(workPixels(ordinal)) }));
+            () => driver.prepare(ordinal, { source, sam, capabilitySessions, preparedPhoto,
+              openModel: browserWorker.openObjectSegmentation, deadlineMs: projectMethodWorkerDeadlineMs(workPixels(ordinal)) }));
         },
         async commit(ordinal, prepared) {
           if (!await committer.commit(ordinal, prepared, readCurrentProject)) return false;
@@ -191,7 +177,5 @@ export async function applyProjectMethodItems(input: {
     publishProjectMethodInFlight(job.id, null);
     driver?.dispose();
     signal?.removeEventListener('abort', stopWorkers);
-    // Fenced writes: a note cannot land after the lease is lost. Settled (never rejected), so no outcome changes.
-    await Promise.all(pendingNotes);
   }
 }

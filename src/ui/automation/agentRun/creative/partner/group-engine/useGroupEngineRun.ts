@@ -37,10 +37,6 @@ export interface GroupEngineRun {
   readonly locked: boolean;
   /** Queued tile ids in this run that have not yet been sent and are waiting their turn (never person-skipped tiles). */
   readonly waitingTileIds: ReadonlySet<string>;
-  /** Tile ids of a stopped run that were dispatched and stopped before a result came back or failed. */
-  readonly stoppedTileIds: ReadonlySet<string>;
-  /** Tile ids of a stopped run that were never dispatched to the image engine. */
-  readonly notSentTileIds: ReadonlySet<string>;
   readonly card: GroupEngineCardView | null;
   readonly board: GroupEngineBoardView | null;
   /**
@@ -485,43 +481,17 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     || ((run.inFlight.includes(refId) || run.outcomes.has(refId)) && dispatchedTile(tileOf(tiles, cardProject, refId)));
   // Results or errors that arrive after a stop are not run outcomes, but the person still sees them;
   // partitioning run.order across cameBack, failed, stoppedWithEngine and notSent accounts for every photo once.
-  const stoppedPartition = useMemo(() => {
-    const isDispatchedNow = (refId: string) => dispatched.has(refId)
-      || ((run.inFlight.includes(refId) || run.outcomes.has(refId)) && dispatchedTile(tileOf(tiles, cardProject, refId)));
-    const lateBackIds = new Set(run.phase === 'stopped'
-      ? run.inFlight.filter(refId => isDispatchedNow(refId) && outcomeOf(tileOf(tiles, cardProject, refId), !engineRunning) === 'came-back')
-      : []);
-    const lateFailedIds = new Set(run.phase === 'stopped'
-      ? run.inFlight.filter(refId => isDispatchedNow(refId) && !lateBackIds.has(refId) && tileOf(tiles, cardProject, refId)?.status === 'error')
-      : []);
-    const stoppedTileIds = new Set<string>();
-    const notSentTileIds = new Set<string>();
-    let stoppedWithEngine = 0;
-    let notSentCount = 0;
-    if (approval && run.phase === 'stopped') {
-      for (const refId of run.order) {
-        const tile = tileOf(tiles, cardProject, refId);
-        if (!isDispatchedNow(refId)) {
-          notSentCount += 1;
-          if (tile) notSentTileIds.add(tile.id);
-        } else if (!run.outcomes.has(refId) && !lateBackIds.has(refId) && !lateFailedIds.has(refId)) {
-          stoppedWithEngine += 1;
-          if (tile) stoppedTileIds.add(tile.id);
-        }
-      }
-    }
-    return {
-      lateBackIds,
-      lateFailedIds,
-      stoppedWithEngine,
-      notSentCount,
-      stoppedTileIds: stoppedTileIds.size > 0 ? stoppedTileIds : EMPTY_WAITING_TILE_IDS,
-      notSentTileIds: notSentTileIds.size > 0 ? notSentTileIds : EMPTY_WAITING_TILE_IDS,
-    };
-  }, [approval, run, tiles, cardProject, dispatched, engineRunning]);
-  const cameBack = outcomes.filter(outcome => outcome === 'came-back').length + stoppedPartition.lateBackIds.size;
-  const failed = outcomes.filter(outcome => outcome === 'failed').length + stoppedPartition.lateFailedIds.size;
-  const stoppedWithEngine = stoppedPartition.stoppedWithEngine;
+  const lateBackIds = new Set(run.phase === 'stopped'
+    ? run.inFlight.filter(refId => isDispatched(refId) && outcomeOf(tileOf(tiles, cardProject, refId), !engineRunning) === 'came-back')
+    : []);
+  const lateFailedIds = new Set(run.phase === 'stopped'
+    ? run.inFlight.filter(refId => isDispatched(refId) && !lateBackIds.has(refId) && tileOf(tiles, cardProject, refId)?.status === 'error')
+    : []);
+  const cameBack = outcomes.filter(outcome => outcome === 'came-back').length + lateBackIds.size;
+  const failed = outcomes.filter(outcome => outcome === 'failed').length + lateFailedIds.size;
+  const stoppedWithEngine = approval && run.phase === 'stopped'
+    ? run.order.filter(refId => isDispatched(refId) && !run.outcomes.has(refId) && !lateBackIds.has(refId) && !lateFailedIds.has(refId)).length
+    : 0;
   const firstTile = run.first ? tileOf(tiles, cardProject, run.first) : undefined;
   const spend = set.view.engineSpend;
   const limit = approval ? approval.facts.limitMicros : engineCost?.spendingLimitMicros ?? null;
@@ -541,7 +511,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     failed,
     stoppedWithEngine,
     // Not dispatched by the set, whether never sent or refused: what the person still has unsent.
-    notSent: approval ? (run.phase === 'stopped' ? stoppedPartition.notSentCount : run.order.filter(refId => !isDispatched(refId)).length) : members.length,
+    notSent: approval ? run.order.filter(refId => !isDispatched(refId)).length : members.length,
     spentMicros: groupSpentShown(spend, spendBase),
     stop: run.stop,
   };
@@ -565,19 +535,5 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     }
     return ids.size > 0 ? ids : EMPTY_WAITING_TILE_IDS;
   }, [locked, approval, run, tiles]);
-  return {
-    governing,
-    locked,
-    waitingTileIds,
-    stoppedTileIds: stoppedPartition.stoppedTileIds,
-    notSentTileIds: stoppedPartition.notSentTileIds,
-    card,
-    board,
-    approve,
-    release,
-    firstShown,
-    stopHere,
-    notNow,
-    openFirst,
-  };
+  return { governing, locked, waitingTileIds, card, board, approve, release, firstShown, stopHere, notNow, openFirst };
 }
