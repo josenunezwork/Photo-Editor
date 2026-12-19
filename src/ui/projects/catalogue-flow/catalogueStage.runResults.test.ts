@@ -128,4 +128,14 @@ describe('catalogueStage: Details leads with the run’s own sections', () => {
     expect(model.details).not.toContain('this-run');
     expect(model.details).not.toContain('not-looked-after');
   });
+
+  it('includes full-review in Details for checks, stopped, and live runs, and reflects pausing state', () => {
+    const stopped: ProjectWaiting = { label: 'Stopped at 4 of 11', destination: { kind: 'review', jobId: 'run', section: 'stopped' } };
+    expect(catalogueStage({ ...base, waiting: checks }).details).toContain('full-review');
+    expect(catalogueStage({ ...base, waiting: stopped }).details).toContain('full-review');
+    expect(catalogueStage({ ...base, waiting: live }).details).toEqual(['run', 'full-review']);
+    const pausing = catalogueStage({ ...base, waiting: live, run: { ready: 2, held: 1, stopping: false, pausing: true, done: 3, total: 11 } });
+    expect(pausing.headline).toBe(COPY.pausingRun);
+    expect(pausing.primary).toMatchObject({ kind: 'stop', pausing: true, disabled: false });
+  });
 });

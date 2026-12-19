@@ -311,6 +311,7 @@ const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await imp
 const ProjectRunAutomationPicker = retryableSurface(async () => ({ default: (await import('@/ui/projects/recorded-lazy/ProjectRunAutomationPicker')).ProjectRunAutomationPicker }), PROJECT_RUN_AUTOMATION_MENU_COPY.label);
 // Photos that need the person, grouped by reason with their decisions; it shares Review's chunk, so it loads on first use.
 const CatalogueNeedYou = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueNeedYou }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
+const CatalogueRunningDetails = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueRunningDetails }), CATALOGUE_BAND_COPY.runSection, 'inline');
 // The suggested look is loaded only on a project with photos and no look; it shares the authoring code with the dialog.
 const CatalogueLookProposal = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueLookProposal')).CatalogueLookProposal }), CATALOGUE_LOOK_PROPOSAL_COPY.region, 'inline');
 /** Details' two sections about the newest run, and the left-alone line: each loads with the project-methods chunk. */
@@ -2481,6 +2482,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     dismissNewPhotos();
     methodsTriggerRef.current?.focus({ preventScroll: true });
   };
+  const openFullReview = (
+    destination: Extract<ProjectWaitingDestination, { kind: 'review' }>,
+    opener: HTMLButtonElement,
+    reviewPhotoId?: string,
+  ) => {
+    const flow = projectWaitingMethodsFlow(destination);
+    if (!flow) return;
+    rememberDialogOpener(opener);
+    setMethodsOpen(reviewPhotoId ? { ...flow, reviewPhotoId } : flow);
+  };
   const openWaitingDestination = (destination: ProjectWaitingDestination, opener: HTMLButtonElement) => {
     const query = projectWaitingCullQuery(destination);
     if (query) {
@@ -2651,7 +2662,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const liveStageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {
-      ready: runReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel',
+      ready: runReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel', pausing: runJob.control.kind === 'pause',
       // `completed` is every photo the run has finished; `processed` leaves out the ones that need the person.
       ...(runJob.batchSummary ? { done: runJob.batchSummary.completed, total: runJob.batchSummary.total } : {}),
     } : measuredRun,
@@ -3791,10 +3802,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             {roomShown ? roomLine : null}
           </div> : null,
           'not-looked-after': runDetails ? <Suspense fallback={null}><NotLookedAfter input={runDetails} /></Suspense> : null,
-          // Review is no longer the band's destination; it stays one click into Details.
-          'full-review': waiting?.destination.kind === 'review' ? <button type="button" className={RESULT_FULL_REVIEW_BUTTON}
-            data-catalogue-band-full-review="true" data-project-method-review-open="true"
-            onClick={event => openWaitingDestination(waiting.destination, event.currentTarget)}>{CATALOGUE_BAND_COPY.fullReview}</button> : null,
+          run: runJobId ? <Suspense fallback={<div className="min-h-7" />}><CatalogueRunningDetails project={project} jobId={runJobId} /></Suspense> : null,
+          // Full Review stays one click into Details for every review stage, opening Review directly instead of bouncing to NeedYouRow.
+          'full-review': waiting?.destination.kind === 'review' ? (() => {
+            const destination = waiting.destination;
+            return <button type="button" className={RESULT_FULL_REVIEW_BUTTON}
+              data-catalogue-band-full-review="true" data-project-method-review-open="true"
+              onClick={event => openFullReview(destination, event.currentTarget)}>{CATALOGUE_BAND_COPY.fullReview}</button>;
+          })() : null,
           'secondary-waiting': waiting && secondaryWaiting ? <ProjectWaitingNotice waiting={secondaryWaiting}
             onOpen={openWaitingDestination} onDismissNewPhotos={dismissWaitingNewPhotos} /> : null,
           import: importNotice ? <section aria-label={CATALOGUE_BAND_COPY.importSection}>{importNotice}</section> : null,
@@ -3832,6 +3847,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onKeepReady: (jobId, _opener, count) => keepReadyFromBand(jobId, count),
           onLookThrough: (_jobId, opener) => { openResultWalk({ at: null, rest: true, opener }); },
           onStopKeep: () => stopCatalogueKeepAll(project.id),
+          onPauseRun: (jobId, opener) => {
+            const coordinator = publishedAutomationJobCoordinator();
+            if (coordinator) void coordinator.requestJobControl(jobId, 'pause');
+            else if (waiting) openWaitingDestination(waiting.destination, opener);
+          },
           // The same cancel Review's Stop sends. Before the job runner has loaded there is nothing to stop here, so the
           // run opens in Review as the band's View did.
           onStopRun: (jobId, opener) => {
@@ -4099,6 +4119,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           // Grouped by reason with each group's decisions once its chunk is in; the plain row holds the place until then.
           return resultRunId ? <Suspense fallback={resultPinned.length > 0 ? plainRow : null}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned}
             runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
+            onOpenFullReview={(photoId, opener) => openFullReview({ kind: 'review', jobId: resultRunId, section: 'checks' }, opener, photoId)}
             setAside={setAside.refs} onPutBack={refs => setAside.putBack(refs)} readyCount={bandKeepCount(stageModel.primary)}
             renderThumb={ref => <Suspense fallback={null}><NeedYouThumb photo={ref} /></Suspense>}
             onChoicesRecorded={remembered.refresh} secondLine={needYouSecondLine}

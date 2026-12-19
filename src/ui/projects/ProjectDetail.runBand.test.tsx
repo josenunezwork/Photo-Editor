@@ -18,10 +18,19 @@ import { ProjectDetail } from './ProjectDetail';
 
 // While a Look run is live the band is the running screen: it counts from the run itself and its Stop stops the run.
 
-const running: ProjectWaiting = { label: 'Applying the look', destination: { kind: 'review', jobId: 'run', section: 'progress' } };
+const waitingState = vi.hoisted(() => ({
+  current: { label: 'Applying the look', destination: { kind: 'review', jobId: 'run', section: 'progress' } } as ProjectWaiting,
+}));
+const methodsDialogOpened = vi.hoisted(() => ({ lastProps: null as Record<string, unknown> | null }));
 vi.mock('./useProjectWaiting', async (original) => ({
   ...(await original<typeof import('./useProjectWaiting')>()),
-  useProjectWaiting: () => ({ waiting: running, secondaryWaiting: null, dismissNewPhotos: () => undefined }),
+  useProjectWaiting: () => ({ waiting: waitingState.current, secondaryWaiting: null, dismissNewPhotos: () => undefined }),
+}));
+vi.mock('./project-methods-lazy/ProjectMethodsDialog', () => ({
+  ProjectMethodsDialog: (props: Record<string, unknown>) => {
+    methodsDialogOpened.lastProps = props;
+    return <div data-testid="mock-methods-dialog" />;
+  },
 }));
 vi.mock('./SyncControls', () => ({
   CloudBackupSection: () => null, PlaceholderDownloadButton: () => null, ProjectCardSyncBadge: () => null,
@@ -52,6 +61,8 @@ const bandEl = () => document.querySelector<HTMLElement>('[data-project-detail] 
 const stop = () => [...(bandEl()?.querySelectorAll('button') ?? [])].find(item => item.textContent === CATALOGUE_BAND_COPY.stopRun);
 
 beforeEach(async () => {
+  waitingState.current = { label: 'Applying the look', destination: { kind: 'review', jobId: 'run', section: 'progress' } };
+  methodsDialogOpened.lastProps = null;
   vi.stubGlobal('indexedDB', new IDBFactory());
   vi.stubGlobal('IDBKeyRange', IDBKeyRange);
   await saveProject(project);
@@ -89,5 +100,37 @@ describe('ProjectDetail running band', () => {
     mount(record);
     await waitFor(() => expect(stop()).toBeTruthy());
     expect(bandEl()!.textContent).toContain(CATALOGUE_BAND_COPY.runCount(24, 42));
+  });
+
+  it('pauses the live run from the band and renders ProjectMethodRunningDetails inside Details', async () => {
+    const requestJobControl = vi.fn(async () => ({ status: 'updated' }));
+    act(() => publishAutomationJobCoordinator({ requestJobControl } as unknown as AutomationJobCoordinatorContextValue));
+    mount(job({ kind: 'none' }));
+    await waitFor(() => expect(document.querySelector('[data-catalogue-band-pause-run]')).not.toBeNull());
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-catalogue-band-pause-run]')!);
+    expect(requestJobControl).toHaveBeenCalledExactlyOnceWith('run', 'pause');
+
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-catalogue-band-details]')!);
+    await waitFor(() => expect(document.querySelector('[data-catalogue-band-detail="run"] [data-project-method-running-details]')).not.toBeNull());
+  });
+
+  it('opens Full Review directly from Details when only checks remain instead of bouncing focus to NeedYouRow', async () => {
+    waitingState.current = { label: '2 need a check', destination: { kind: 'review', jobId: 'run', section: 'checks' } };
+    mount(job({ kind: 'none' }));
+    await waitFor(() => expect(document.querySelector('[data-catalogue-band-details]')).not.toBeNull());
+    // Inject a mock NeedYouRow button in the DOM to prove Details -> Full Review does not bounce focus to it.
+    const row = document.createElement('div');
+    row.setAttribute('data-need-you-row', 'true');
+    const needBtn = document.createElement('button');
+    needBtn.setAttribute('data-need-you-action', 'fix-with-ask');
+    row.append(needBtn);
+    document.querySelector('[data-project-detail]')!.append(row);
+
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-catalogue-band-details]')!);
+    await waitFor(() => expect(document.querySelector('[data-catalogue-band-full-review]')).not.toBeNull());
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-catalogue-band-full-review]')!);
+    await waitFor(() => expect(document.querySelector('[data-testid="mock-methods-dialog"]')).not.toBeNull());
+    expect(methodsDialogOpened.lastProps).toMatchObject({ reviewJobId: 'run', reviewSection: 'checks' });
+    expect(document.activeElement).not.toBe(needBtn);
   });
 });

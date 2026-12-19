@@ -160,3 +160,35 @@ it('after Use Originals takes the last photos off the row, still says what it di
   await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
   expect(stored()).toEqual([]);
 });
+
+it('renders Open in Full Review… on outline-uncertain, margin-text, and storage-full groups and opens Full Review on the group’s first photo', async () => {
+  const reviewFailures = ['matte-confidence-too-low', 'margin-text', 'storage-full'];
+  const reviewDocs = reviewFailures.map((_, i) => photo(refId(i)));
+  const reviewProject = { ...project, documents: reviewDocs } as LibraryProject;
+  items.list = reviewFailures.map((failure, ordinal) => ({
+    jobId: JOB, ordinal, attachmentId: `m:${String(ordinal)}`,
+    documentRefId: refId(ordinal), startedAt: 1, endedAt: 2, exportCount: 0, status: 'skipped', needsCheck: true,
+    skipReason: failure === 'storage-full' ? 'Not enough space on this device' : 'x',
+    methodFailureSourceHead: head(refId(ordinal)),
+    methodFailureJson: JSON.stringify({ failures: [failure] }),
+  }));
+  const versionJson = JSON.stringify(await sampleTestVersion());
+  useAutomationJobsStore.setState({ jobs: [{ id: JOB, status: 'succeeded', lease: null, updatedAt: 1,
+    methodHold: { kind: 'storage-full', ordinal: 2 },
+    plan: { kind: 'project-method-v1', recipeId: 'look', target: { kind: 'project', projectId: reviewProject.id },
+      projectMethod: { versionJson, projectCreatedAt: 1, targets: reviewFailures.map((_, i) => ({ documentRefId: refId(i), ...head(refId(i)) })) } } }] as unknown as AutomationJobRecord[] });
+
+  const onOpenFullReview = vi.fn();
+  render(<CatalogueNeedYou project={reviewProject} jobId={JOB} held={reviewDocs} runOrdinal={id => Number(id.slice(1))}
+    renderTile={ref => <span data-testid={`tile-${ref.id}`}>{ref.title}</span>}
+    onOpenInAsk={vi.fn(() => true)} onOpenFullReview={onOpenFullReview} />);
+
+  const outlineGroup = await group('outline-uncertain');
+  const marginGroup = await group('margin-text');
+  const outlineBtn = within(outlineGroup).getByRole('button', { name: 'Open in Full Review…' });
+  const marginBtn = within(marginGroup).getByRole('button', { name: 'Open in Full Review…' });
+  await userEvent.click(outlineBtn);
+  expect(onOpenFullReview).toHaveBeenCalledWith('p0', outlineBtn);
+  await userEvent.click(marginBtn);
+  expect(onOpenFullReview).toHaveBeenCalledWith('p1', marginBtn);
+});
