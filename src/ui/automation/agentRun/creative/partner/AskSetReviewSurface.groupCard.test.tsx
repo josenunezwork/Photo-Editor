@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 // The set's review while a group sent to the image engine governs it: the group card is the only engine approval,
 // it stays drawn once the run has started, and image-engine results are named as kept one by one.
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
+import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { AskSetReviewSurface, type AskSetEngineCostSummary, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
@@ -44,13 +45,18 @@ function draw(
   shown: AskSetSessionView,
   groupCard?: AskSetReviewSurfaceProps['groupCard'],
   waitingTurnTileIds?: AskSetReviewSurfaceProps['waitingTurnTileIds'],
-  extra?: { readonly groupLocked?: boolean; readonly onToggleSkipTile?: AskSetReviewSurfaceProps['onToggleSkipTile'] },
+  extra?: {
+    readonly groupLocked?: boolean;
+    readonly onToggleSkipTile?: AskSetReviewSurfaceProps['onToggleSkipTile'];
+    readonly onKeepTile?: AskSetReviewSurfaceProps['onKeepTile'];
+    readonly onInspectTile100?: AskSetReviewSurfaceProps['onInspectTile100'];
+  },
 ) {
   const none = () => undefined;
   return render(<AskSetReviewSurface view={shown} engineCost={engineCost} inline groupCard={groupCard}
     waitingTurnTileIds={waitingTurnTileIds} groupLocked={extra?.groupLocked} onToggleChecked={none}
-    onKeepTile={none} onKeepAll={none} onToggleSkipTile={extra?.onToggleSkipTile ?? none} onUndoTile={none}
-    onInspectTile100={none} onCloseInspection={none}
+    onKeepTile={extra?.onKeepTile ?? none} onKeepAll={none} onToggleSkipTile={extra?.onToggleSkipTile ?? none} onUndoTile={none}
+    onInspectTile100={extra?.onInspectTile100 ?? none} onCloseInspection={none}
     onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} onStartEngine={vi.fn()} />);
 }
 
@@ -298,4 +304,167 @@ it('the group card sits in its own strip with the fill, rule and inset, in Ask\'
   const strip = screen.getByTestId('group-card').parentElement!;
   expect(strip.getAttribute('data-ask-set-group-strip')).toBe('true');
   expect(strip.className.split(' ')).toEqual(expect.arrayContaining(['shrink-0', 'border-b', 'bg-panel-raised', 'px-3', 'py-2', 'empty:hidden']));
+});
+
+it('shows the 100% inspect button on ready and kept engineDraft tiles and calls onInspectTile100', () => {
+  const onInspectTile100 = vi.fn();
+  const { container } = draw(view({
+    tiles: [
+      tile(1, { status: 'ready', beforeUrl: 'blob:before-1', afterUrl: 'blob:after-1', engineDraft: true }),
+      tile(2, { status: 'kept', beforeUrl: 'blob:before-2', afterUrl: 'blob:after-2', engineDraft: true }),
+      tile(3, { status: 'needs-engine', beforeUrl: 'blob:before-3', afterUrl: null }),
+    ],
+  }), <div data-testid="group-card" />, undefined, { onInspectTile100 });
+
+  const inspect1 = container.querySelector('[data-ask-set-inspect="1"]') as HTMLButtonElement | null;
+  const inspect2 = container.querySelector('[data-ask-set-inspect="2"]') as HTMLButtonElement | null;
+  expect(inspect1).not.toBeNull();
+  expect(inspect2).not.toBeNull();
+  expect(container.querySelector('[data-ask-set-inspect="3"]')).toBeNull();
+
+  fireEvent.click(inspect1!);
+  fireEvent.click(inspect2!);
+  expect(onInspectTile100).toHaveBeenNthCalledWith(1, 'tile-1');
+  expect(onInspectTile100).toHaveBeenNthCalledWith(2, 'tile-2');
+});
+
+it('offers Keep inside 100% view for ready engineDraft tiles, disables it on Before, and keeps one primary action', () => {
+  const originalScroll = HTMLElement.prototype.scrollTo;
+  HTMLElement.prototype.scrollTo = vi.fn();
+  try {
+    const onKeepTile = vi.fn();
+    const inspection = {
+      tileId: 'tile-1',
+      ordinal: 1,
+      name: 'photo-1',
+      loading: false,
+      width: 800,
+      height: 600,
+      beforeWidth: 1600,
+      beforeHeight: 1200,
+      beforeUrl: 'blob:before-1',
+      afterUrl: 'blob:after-1',
+      error: null,
+      draftUrl: 'blob:after-1',
+    };
+    const readyTile = tile(1, { status: 'ready', beforeUrl: 'blob:before-1', afterUrl: 'blob:after-1', engineDraft: true });
+    const mounted = draw(view({ tiles: [readyTile], inspection }), <div data-testid="group-card" />, undefined, { onKeepTile });
+
+    const overlay = document.querySelector('[data-ask-set-inspection]') as HTMLElement;
+    const keepButton = overlay.querySelector('[data-ask-set-inspection-keep]') as HTMLButtonElement;
+    const closeButton = overlay.querySelector('[data-ask-set-inspection-close]') as HTMLButtonElement;
+    expect(keepButton).not.toBeNull();
+    expect(keepButton.textContent).toBe(COPY.keepOne);
+    expect(keepButton.disabled).toBe(false);
+    expect(keepButton.getAttribute('aria-disabled')).toBeNull();
+    expect(keepButton.className).toContain(ASK_PRIMARY_CLASS);
+    expect(closeButton.className).toBe(ASK_CONTROL_CLASS);
+
+    fireEvent.click(keepButton);
+    expect(onKeepTile).toHaveBeenCalledExactlyOnceWith('tile-1');
+
+    // Switching to Before refuses Keep with aria-disabled so the person cannot keep while inspecting Before.
+    fireEvent.click(within(overlay).getByRole('button', { name: COPY.afterTag }));
+    expect(keepButton.disabled).toBe(false);
+    expect(keepButton.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(keepButton);
+    expect(onKeepTile).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(overlay).getByRole('button', { name: COPY.beforeTag }));
+    expect(keepButton.getAttribute('aria-disabled')).toBeNull();
+
+    const none = () => undefined;
+    // A new draft presented on the tile under the open view (a later engine candidate) hides Keep: the view still
+    // shows the draft it was opened on, and Keep would store the other one.
+    mounted.rerender(<AskSetReviewSurface
+      view={view({ tiles: [{ ...readyTile, afterUrl: 'blob:after-1-next' }], inspection })}
+      engineCost={engineCost}
+      inline
+      groupCard={<div data-testid="group-card" />}
+      onToggleChecked={none}
+      onKeepTile={onKeepTile}
+      onKeepAll={none}
+      onToggleSkipTile={none}
+      onUndoTile={none}
+      onInspectTile100={none}
+      onCloseInspection={none}
+      onChangeScope={none}
+      onChangeFidelity={none}
+      onStop={none}
+      onClose={none}
+      onStartEngine={vi.fn()}
+    />);
+    expect(overlay.querySelector('[data-ask-set-inspection-keep]')).toBeNull();
+
+    // While keeping, the button reflects progress, keeps focus via aria-disabled, and refuses clicks.
+    mounted.rerender(<AskSetReviewSurface
+      view={view({ tiles: [{ ...readyTile, busyAction: 'keeping' }], inspection })}
+      engineCost={engineCost}
+      inline
+      groupCard={<div data-testid="group-card" />}
+      onToggleChecked={none}
+      onKeepTile={onKeepTile}
+      onKeepAll={none}
+      onToggleSkipTile={none}
+      onUndoTile={none}
+      onInspectTile100={none}
+      onCloseInspection={none}
+      onChangeScope={none}
+      onChangeFidelity={none}
+      onStop={none}
+      onClose={none}
+      onStartEngine={vi.fn()}
+    />);
+    const keepingButton = overlay.querySelector('[data-ask-set-inspection-keep]') as HTMLButtonElement;
+    expect(keepingButton.textContent).toBe(COPY.keepingOne);
+    expect(keepingButton.disabled).toBe(false);
+    expect(keepingButton.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(keepingButton);
+    expect(onKeepTile).toHaveBeenCalledTimes(1);
+
+    // Once kept, Keep hides and Close 100% View leads as the primary action again.
+    mounted.rerender(<AskSetReviewSurface
+      view={view({ tiles: [{ ...readyTile, status: 'kept', busyAction: null }], inspection })}
+      engineCost={engineCost}
+      inline
+      groupCard={<div data-testid="group-card" />}
+      onToggleChecked={none}
+      onKeepTile={onKeepTile}
+      onKeepAll={none}
+      onToggleSkipTile={none}
+      onUndoTile={none}
+      onInspectTile100={none}
+      onCloseInspection={none}
+      onChangeScope={none}
+      onChangeFidelity={none}
+      onStop={none}
+      onClose={none}
+      onStartEngine={vi.fn()}
+    />);
+    expect(overlay.querySelector('[data-ask-set-inspection-keep]')).toBeNull();
+    expect((overlay.querySelector('[data-ask-set-inspection-close]') as HTMLButtonElement).className).toBe(ASK_PRIMARY_CLASS);
+
+    // Skipped tiles also omit Keep and leave Close 100% View primary.
+    mounted.rerender(<AskSetReviewSurface
+      view={view({ tiles: [{ ...readyTile, skipped: true }], inspection })}
+      engineCost={engineCost}
+      inline
+      groupCard={<div data-testid="group-card" />}
+      onToggleChecked={none}
+      onKeepTile={onKeepTile}
+      onKeepAll={none}
+      onToggleSkipTile={none}
+      onUndoTile={none}
+      onInspectTile100={none}
+      onCloseInspection={none}
+      onChangeScope={none}
+      onChangeFidelity={none}
+      onStop={none}
+      onClose={none}
+      onStartEngine={vi.fn()}
+    />);
+    expect(overlay.querySelector('[data-ask-set-inspection-keep]')).toBeNull();
+    expect((overlay.querySelector('[data-ask-set-inspection-close]') as HTMLButtonElement).className).toBe(ASK_PRIMARY_CLASS);
+  } finally {
+    HTMLElement.prototype.scrollTo = originalScroll;
+  }
 });

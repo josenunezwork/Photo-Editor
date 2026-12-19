@@ -11,12 +11,13 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, type EngineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { busyRefusal, BUSY_REFUSED_CLASS } from '@/ui/primitives/busyRefusal';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
-import { askSetProgress, canKeepSetTile, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
+import { askSetProgress, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
@@ -166,11 +167,13 @@ function InspectionOverlay({
   onClose,
   tiles,
   onInspect,
+  onKeepTile,
   onPointFix,
 }: {
   readonly tiles: readonly AskSetTileView[];
   readonly disabled: boolean;
   readonly onInspect: (tileId: string) => void;
+  readonly onKeepTile: (tileId: string) => void;
   readonly onPointFix?: (tileId: string, point: PhotoPoint) => void;
   readonly inspection: AskSetInspectionView;
   readonly onClose: () => void;
@@ -233,6 +236,22 @@ function InspectionOverlay({
 
   const previousRefused = inspection.loading || !previous;
   const nextRefused = inspection.loading || !next;
+  const keepLabel = tile
+    ? tile.smallerVersionAvailable ? COPY.keepSmallerVersion
+      : tile.productChosen ? COPY.keepChosenProduct
+        : reviewLabel === COPY.needsCheckBadge ? COPY.keepAfterEdgeCheck
+          : COPY.keepOne
+    : COPY.keepOne;
+  const showKeep = Boolean(
+    tile
+    && !inspection.loading
+    && !inspection.error
+    && inspection.afterUrl
+    && inspection.draftUrl === tile.afterUrl
+    && !tile.noChange
+    && isReadySetDraft(tile)
+    && (tile.busyAction === null || tile.busyAction === 'keeping'),
+  );
 
   return (
     <section
@@ -280,10 +299,20 @@ function InspectionOverlay({
             onClick={() => jumpToRegion('center')}><AlignVerticalJustifyCenter size={16} aria-hidden="true" /></button></AskTip>
           <AskTip content={COPY.inspectBottom}><button type="button" className={INSPECT_ICON_CLASS} aria-label={COPY.inspectBottom}
             onClick={() => jumpToRegion('bottom')}><ArrowDownToLine size={16} aria-hidden="true" /></button></AskTip>
+          {showKeep && tile ? (
+            <button
+              type="button"
+              data-ask-set-inspection-keep="true"
+              className={`${ASK_PRIMARY_CLASS} ${BUSY_REFUSED_CLASS}`}
+              {...busyRefusal(disabled || !canKeepSetTile(tile) || showingBefore, () => onKeepTile(tile.id))}
+            >
+              {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
+            </button>
+          ) : null}
           <button
             type="button"
             data-ask-set-inspection-close="true"
-            className={ASK_PRIMARY_CLASS}
+            className={showKeep ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS}
             onClick={onClose}
           >
             {COPY.inspectClose}
@@ -434,7 +463,7 @@ function SetTileCard({
   const originalOnly = tile.noChange || needsSetProductChoice(tile) || (tile.matteConfidence === 'low' && !tile.afterUrl);
   const keepLabel = tile.smallerVersionAvailable ? COPY.keepSmallerVersion
     : tile.productChosen ? COPY.keepChosenProduct : reviewLabel === COPY.needsCheckBadge ? COPY.keepAfterEdgeCheck : COPY.keepOne;
-  const inspectButton = (tile.status === 'ready' || tile.status === 'kept') && !tile.engineDraft ? (
+  const inspectButton = tile.status === 'ready' || tile.status === 'kept' ? (
     <button
       type="button"
       data-ask-set-inspect={tile.ordinal}
@@ -1022,6 +1051,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           disabled={view.keepingAll || view.preparing}
           tiles={view.tiles}
           onInspect={onInspectTile100}
+          onKeepTile={onKeepTile}
           onPointFix={view.intent.backgroundFill ? onFixTileAtPoint : undefined}
           onClose={onCloseInspection}
         />
