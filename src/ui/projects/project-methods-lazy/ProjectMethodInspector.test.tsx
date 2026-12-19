@@ -177,7 +177,7 @@ it('preserves busy-scene subject route and capability context in full-size refus
       receipt: {
         ...fixture.draft.receipt,
         failures: ['not-separated'],
-        subject: { route: 'busy-scene', confidence: 0, borderContact: 0 },
+        subject: { route: 'busy-scene', confidence: 0, borderContact: 0, reason: 'not-separated' },
       },
     },
   };

@@ -1301,7 +1301,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     </div>
   </div> : null;
 
-  const useOlderVersion = async (method: SavedProjectMethod, entry: SavedProjectMethod['versions'][number]) => {
+  const revertToOlderVersion = async (method: SavedProjectMethod, entry: SavedProjectMethod['versions'][number]) => {
     const latest = method.versions.at(-1);
     if (!latest) return;
     const next = await successorProjectMethod(latest.version, method.versions.map(item => item.version), entry.version);
@@ -1732,7 +1732,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                       <span className="flex shrink-0 gap-1.5">
                         {!latest.stale || !entry.stale ? <button className={BUTTON} onClick={() => {
                           if (entry.stale) void retryStale(method, entry);
-                          else if (isOlderContent) void useOlderVersion(method, entry);
+                          else if (isOlderContent) void revertToOlderVersion(method, entry);
                           else openRun(method.methodId, entry);
                         }} type="button">
                           {entry.stale ? COPY.retryStaleLook : isOlderContent ? COPY.useOlderVersion : COPY.rerun}
