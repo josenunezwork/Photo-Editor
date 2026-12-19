@@ -99,8 +99,9 @@ export async function runPresetSequence<R extends ControlledProjectExportResult>
 }
 
 /**
- * One result for the photo list: a photo counts as saved only when every preset that ran saved it; a failure in any
- * preset is kept (first reason wins). With `discardDelivered` (a ZIP that was never saved) nothing counts as saved.
+ * One result for the photo list: a photo counts as saved only when every chosen preset produced an outcome and saved
+ * it; a failure in any preset is kept (first reason wins). When any entry is `null` (a preset gave no outcome) or
+ * `discardDelivered` is set (a preset never ran, or a ZIP was never saved), nothing counts as saved.
  */
 export function mergePresetOutcomes<R extends ControlledProjectExportResult>(
   outcomes: readonly (R | null)[],
@@ -121,12 +122,15 @@ export function mergePresetOutcomes<R extends ControlledProjectExportResult>(
     written = written === null ? [...ids] : written.filter(id => ids.has(id));
     for (const entry of delivery?.skipped ?? []) if (!skippedById.has(entry.id)) skippedById.set(entry.id, entry);
   }
+  const missingOutcome = ran.length < outcomes.length;
   let saved = (written ?? []).filter(id => !failedById.has(id));
-  if (options.discardDelivered !== undefined) {
-    for (const outcome of ran) {
-      for (const id of outcome.delivery?.written ?? []) {
-        if (!failedById.has(id) && !skippedById.has(id)) {
-          skippedById.set(id, { id, title: id, reason: options.discardDelivered });
+  if (options.discardDelivered !== undefined || missingOutcome) {
+    if (options.discardDelivered !== undefined) {
+      for (const outcome of ran) {
+        for (const id of outcome.delivery?.written ?? []) {
+          if (!failedById.has(id) && !skippedById.has(id)) {
+            skippedById.set(id, { id, title: id, reason: options.discardDelivered });
+          }
         }
       }
     }
@@ -140,7 +144,9 @@ export function mergePresetOutcomes<R extends ControlledProjectExportResult>(
   return {
     ...last,
     summary: { total, succeeded, failed },
-    processed: Math.min(...ran.map(outcome => outcome.processed)),
+    processed: options.discardDelivered !== undefined || missingOutcome
+      ? 0
+      : Math.min(...ran.map(outcome => outcome.processed)),
     termination: options.stopped ? 'stopped' : 'completed',
     unrequested: Math.max(0, total - succeeded - failed.length),
     ...(last.delivery ? { delivery: { kind: last.delivery.kind, written: saved, skipped } } : {}),

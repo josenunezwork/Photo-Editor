@@ -456,13 +456,17 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
       act(() => { hook.result.current.stop(); });
       expect(hook.result.current.view?.phase).toBe('stopping');
       pressed();
-      await act(async () => { await running; });
+      let settled = null as Awaited<ReturnType<typeof runConfiguredBatchExport>>;
+      await act(async () => { settled = await running; });
+      return settled;
     };
 
     const nowKeys = await seedKeptDigests();
     // 2 presets: Site writes p0,p1,p2; Market writes p0 to disk, then Stop is pressed before p1.
     mockConversion();
-    await runFolderStoppingAfter(runs, 'Market');
+    const twoOutcome = await runFolderStoppingAfter(runs, 'Market');
+    expect(twoOutcome?.delivery?.written).toEqual(['p0']);
+    expect(twoOutcome?.summary.succeeded).toBe(1);
     expect(recorded().heads).toEqual(['p0']);
     expect(recorded().receipts[0]).toMatchObject({ delivery: 'folder', outcome: 'stopped', requested: 1, failed: 0, unrequested: 2 });
     await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
@@ -487,7 +491,9 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
     const threeRuns: PresetExportRun[] = ['Large', 'Thumb', 'Square'].map(name => ({
       presetId: name, presetName: name, folderName: name, settings: DEFAULT_BATCH_EXPORT_SETTINGS, names,
     }));
-    await runFolderStoppingAfter(threeRuns, 'Thumb');
+    const threeOutcome = await runFolderStoppingAfter(threeRuns, 'Thumb');
+    expect(threeOutcome?.delivery?.written).toEqual([]);
+    expect(threeOutcome?.summary.succeeded).toBe(0);
     expect(recorded().heads).toEqual([]);
     expect(recorded().receipts[0]).toMatchObject({ delivery: 'folder', outcome: 'stopped', requested: 0, failed: 0, unrequested: 3 });
     await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
@@ -534,7 +540,10 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
       return real(...args);
     });
     const folder = memoryDirectory();
-    await exportWith({ kind: 'folder', directory: folder.handle }, { current: () => true }, runs);
+    const { outcome } = await exportWith({ kind: 'folder', directory: folder.handle }, { current: () => true }, runs);
+    expect(outcome?.termination).toBe('stopped');
+    expect(outcome?.summary.succeeded).toBe(0);
+    expect(outcome?.delivery?.written).toEqual([]);
     expect(recorded().heads).toEqual([]);
     expect(recorded().receipts[0]).toMatchObject({ delivery: 'folder', outcome: 'unconfirmed', requested: 0, unrequested: 3 });
     await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
