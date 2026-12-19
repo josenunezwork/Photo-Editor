@@ -201,8 +201,8 @@ what you are working on:
 | Situation | What you get |
 | --- | --- |
 | No document | **Open**, **New**, **Try Sample** |
-| A blank canvas with nothing authored on it yet | **Add Text Layer**, **Place an Image**, **Fill** (Bucket Fill tool) |
-| A selection on an unlocked raster layer | **Add Mask from Selection**, **Feather**, **Content-Aware Fill**, **Crop to Selection** |
+| A blank canvas with nothing authored on it yet | **Add Text Layer**, **Place an Image…**, **Fill** (Bucket Fill tool) |
+| A selection on an unlocked raster layer | **Add Mask from Selection**, **Feather…**, **Content-Aware Fill**, **Crop to Selection** |
 | No active layer, or a group is active | **New Layer**, **Add Text Layer**, **Place as Layer** |
 | The active layer is locked | **Unlock Layer**, **Duplicate Layer**, **New Layer** |
 | A plain raster layer | **Auto Contrast**, **Apply Vivid Look**, **Add Text Layer** |
@@ -402,10 +402,10 @@ zoom or higher — the checkbox says so: *Visible at 800% zoom and higher.*
 locally, while guides visibility, guide snapping, annotations visibility, the Performance HUD, Zen
 mode, and Before/After comparison are session settings and return to their defaults on reload.
 
-**"The contextual action bar vanished."** Seven things hide it, and only one of them is a problem: you
+**"The contextual action bar vanished."** Several states hide it, and only one of them is a problem: you
 switched to **Pro** (where it does not exist), no document is open, Zen mode is on, the command
-center is open, the **Crop** or **Transform** tool is active, an Ask draft or engine result is
-waiting over the photo, or the current state produced no
+center is open, the **Crop** or **Transform** tool is active, **Ask** is open without editor panels
+visible or an Ask draft or engine result is waiting over the photo, or the current state produced no
 suggestions. Press **Hide**'s counterpart — the **3 next actions** pill — if you merely collapsed it.
 
 **"The bar is showing different actions than a minute ago."** That is the design: the suggestions

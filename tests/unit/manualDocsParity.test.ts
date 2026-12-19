@@ -1,8 +1,12 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { ASK_SHORTCUT_HINTS } from '@/lib/shell/askKeys';
+import { CULL_SHORTCUT_HINTS } from '@/lib/shell/cullKeys';
 import { KEYBOARD_SHORTCUT_SECTIONS } from '@/lib/shell/shortcutHelp';
-import { TOOL_SHORTCUTS } from '@/lib/shell/shortcutLabels';
+import { SHORTCUTS, TOOL_SHORTCUTS } from '@/lib/shell/shortcutLabels';
+import { createMethodFile } from '../../scripts/catalogue/methodCreate';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const MANUAL_DIR = resolve(REPO_ROOT, 'docs', 'manual');
@@ -146,37 +150,31 @@ describe('User manual and command docs parity', () => {
     expect(hits).toEqual([]);
   });
 
-  it('documents current shortcuts and all tool keys in docs/manual/shortcuts-and-command-palette.md', () => {
+  it('documents every published SHORTCUTS, TOOL_SHORTCUTS, Cull, and Ask key in docs/manual/shortcuts-and-command-palette.md', () => {
     const doc = readFileSync(resolve(MANUAL_DIR, 'shortcuts-and-command-palette.md'), 'utf8');
-    const requiredSnippets = [
-      'Cmd/Ctrl+,',
-      'Cmd/Ctrl+/',
-      'Alt+Shift+Cmd/Ctrl+E',
-      'Cmd/Ctrl+Alt+I',
-      'Cmd/Ctrl+Alt+C',
-      'Cmd/Ctrl+L',
-      'Cmd/Ctrl+M',
-      'Cmd/Ctrl+U',
-      'Cmd/Ctrl+B',
-      'Cmd/Ctrl+I',
-      'Shift+Cmd/Ctrl+U',
-      'Cmd/Ctrl+Alt+G',
-      'Alt+Backspace',
-      'Cmd/Ctrl+Backspace',
-      'Shift+\\',
-      'Quick Export',
-      'Toggle 100% zoom',
-      'Compare photos side by side (desktop)',
-      'Lock 100% zoom while browsing (desktop)',
-    ];
-    for (const snippet of requiredSnippets) {
-      expect(doc, `missing shortcut documentation for ${snippet}`).toContain(snippet);
+    const normalizeChord = (key: string, shortcutName?: string): string => (
+      shortcutName === 'redoAlt' ? key : key.replace(/\b(?:Cmd|Ctrl)\+/g, 'Cmd/Ctrl+')
+    );
+
+    for (const [name, key] of Object.entries(SHORTCUTS)) {
+      const platformNeutral = normalizeChord(key, name);
+      expect(doc, `missing SHORTCUTS.${name} (${platformNeutral})`).toContain(`| ${platformNeutral} |`);
     }
 
     for (const [toolId, key] of Object.entries(TOOL_SHORTCUTS)) {
       if (!key) continue;
-      const platformNeutral = key.replace(/^(?:Cmd|Ctrl)\+/, 'Cmd/Ctrl+');
+      const platformNeutral = normalizeChord(key);
       expect(doc, `missing tool shortcut ${platformNeutral} for ${toolId}`).toContain(`| ${platformNeutral} |`);
+    }
+
+    for (const hint of CULL_SHORTCUT_HINTS) {
+      expect(doc, `missing Cull Mode hint ${hint.action}`).toContain(hint.action);
+      expect(doc, `missing Cull Mode key ${hint.shortcut}`).toContain(`| ${normalizeChord(hint.shortcut)} |`);
+    }
+
+    for (const hint of ASK_SHORTCUT_HINTS) {
+      expect(doc, `missing Ask hint ${hint.action}`).toContain(hint.action);
+      expect(doc, `missing Ask key ${hint.shortcut}`).toContain(`| ${normalizeChord(hint.shortcut)} |`);
     }
   });
 
@@ -203,9 +201,27 @@ describe('User manual and command docs parity', () => {
     expect(missing).toEqual([]);
   });
 
-  it('documents the 0.9 default for --keep-size-min-fill on new keep-size Looks', () => {
-    const cliDoc = readFileSync(resolve(MANUAL_DIR, 'saved-look-cli.md'), 'utf8');
-    expect(cliDoc).toContain('default of 0.9 for new `keep-size`');
+  it('documents the runtime default for --keep-size-min-fill produced by createMethodFile', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'manual-parity-look-'));
+    try {
+      const lookFile = join(dir, 'default-keep-size.look.json');
+      await createMethodFile({
+        file: lookFile,
+        name: 'Default Keep Size',
+        size: '1000x1000',
+        whenTooSmall: 'keep-size',
+      });
+      const created = JSON.parse(readFileSync(lookFile, 'utf8')) as {
+        artifact?: { keepSizeMinFill?: number };
+      };
+      const defaultFill = created.artifact?.keepSizeMinFill;
+      expect(defaultFill).toBeTypeOf('number');
+
+      const cliDoc = readFileSync(resolve(MANUAL_DIR, 'saved-look-cli.md'), 'utf8');
+      expect(cliDoc).toContain(`default of ${String(defaultFill)} for new \`keep-size\``);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   // Real product defects discovered during the docs audit (reported; not fixed in this docs-only lane).
@@ -215,7 +231,13 @@ describe('User manual and command docs parity', () => {
       source.indexOf("'Create options'"),
       source.indexOf("'Run options'"),
     );
-    expect(createOptionsSection).not.toContain('--keep-captions');
+    const helpFlags = [...createOptionsSection.matchAll(/(--[a-z][a-z0-9-]*)/g)].map((m) => m[1]!);
+    const createBlock = source.slice(
+      source.indexOf("if (subcommand === 'create')"),
+      source.indexOf("if (subcommand === 'margin-marks')"),
+    );
+    const rejectedByCreate = helpFlags.filter((flag) => !createBlock.includes(`'${flag}'`));
+    expect(rejectedByCreate).toEqual([]);
   });
 
   it.fails('defect: src/lib/shell/shortcutHelp.ts omits Alt+click temporary Eyedropper and Cmd/Ctrl+click pixel thumbnail alpha selection', () => {

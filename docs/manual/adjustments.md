@@ -116,18 +116,18 @@ The card keeps the selected effect close to its controls:
 
 1. **Header controls** — the stack bypass eye, the **Solo** button, and **Add**.
 2. **Selected effect** — its name and stack position, followed immediately by its parameter editor
-   so parameters come first. Management and settings-reuse actions (move up/down, duplicate,
-   delete, **Reset Strength**, **Full Reset**, and **Reveal selected effect** when search hides its
-   row) sit inside a compact **Effect actions** disclosure. **Back to effect stack** returns to its
-   row or search.
+   so parameters come first. A direct **Reset to defaults** button sits on the toolbar for ordinary
+   adjustments; management and settings-reuse actions (move up/down, duplicate, delete, **Full
+   reset** for 3D LUTs, and **Reveal selected adjustment** when search hides its row) sit inside a
+   compact **Adjustment actions** disclosure. **Back to adjustments** returns to its row or search.
 3. **Solo help line** — appears while Solo is on and explains how to restore the full stack.
 4. **Search and stack** — search the effects already installed on this layer. Rows keep their
    original stack positions, with a selection button and an eye for each effect.
 5. **Looks** — a collapsible disclosure of preset stacks.
 
-Typing in **Search installed effects** narrows the rows without changing the selected effect.
+Typing in **Search adjustments…** narrows the rows without changing the selected effect.
 Use **Up/Down** to browse results and **Enter** to select one. If the search hides the selected
-row, its editor remains available; **Reveal selected effect** inside **Effect actions** clears the
+row, its editor remains available; **Reveal selected adjustment** inside **Adjustment actions** clears the
 search (and takes no space when the row is already visible). Clear search
 before reordering. A layer with no effects shows one empty state.
 
@@ -591,7 +591,8 @@ The same distinction is baked into two separate operations elsewhere: **Invert**
 
 ### Effect opacity (Fade)
 
-Every node has its own strength control under **More settings**, shown as **Adjustment/filter opacity** with a percentage
+Every node has its own strength control under **More settings**, shown as **Strength** (accessible
+name *Effect strength*) with a percentage
 readout, a slider, and a numeric field. It mixes the node's *input* with the node's *output*, so 0%
 is a no-op and 100% is the operation at full strength. This is the Photoshop "Fade" idea applied
 per node, and it works for every operation in the catalog — any filter can be dialled back without
@@ -606,14 +607,15 @@ into that gesture's Undo.
 
 ### Reset
 
-**Reset Strength** returns effect opacity to 100%, keeping every parameter and LUT reference.
-It is unavailable when strength is already 100%.
+Double-clicking the **Strength** label under **More settings** returns effect strength to 100%,
+keeping every parameter and LUT reference.
 
-**Full Reset** returns **every parameter and the effect opacity** to the operation's defaults,
-as one undoable step labelled `Reset {Operation}`. If the node is already at defaults, it does
-nothing. On a 3D LUT node, those defaults are empty asset references: Full Reset removes the
-imported grade from that node and restores Fade to 100%. Undo the reset to restore the same
-reference, or use **Import 3D LUT…** to create a new LUT node.
+**Reset to defaults** (the toolbar reset icon on ordinary adjustments, or **Full reset** inside
+**Adjustment actions** on a 3D LUT) returns **every parameter and the effect strength** to the
+operation's defaults, as one undoable step labelled `Reset {Operation}`. If the node is already at
+defaults, it does nothing. On a 3D LUT node, those defaults are empty asset references: **Full
+reset** removes the imported grade from that node and restores strength to 100%. Undo the reset to
+restore the same reference, or use **Import 3D LUT…** to create a new LUT node.
 
 ---
 
@@ -629,13 +631,13 @@ in the stored stack; exit Solo to judge the full stack.
 
 | Selected-effect control | Effect |
 | --- | --- |
-| Enable Effect / Disable Effect | Changes the selected effect’s stored enabled state; parameters remain available. |
-| Up arrow *(Effect actions)* | Moves the effect one position earlier; unavailable for the first effect. |
-| Down arrow *(Effect actions)* | Moves it one position later; unavailable for the last effect. |
-| Copy *(Effect actions)* | Inserts a copy immediately after the effect, with the same parameters and seed. |
-| Trash *(Effect actions)* | Deletes the effect. Selection follows the next effect, then the previous one; deleting the last returns to Add. |
-| Reset Strength *(Effect actions)* | Restores 100% strength while retaining parameters and LUT references. |
-| Full Reset *(Effect actions)* | Restores operation defaults, including clearing a LUT reference. |
+| Enable / Disable toggle | Changes the selected adjustment's stored enabled state; parameters remain available. |
+| Reset to defaults *(toolbar; **Full reset** inside **Adjustment actions** for 3D LUTs)* | Restores operation defaults, including clearing a LUT reference. |
+| Up arrow *(Adjustment actions)* | Moves the adjustment one position earlier; unavailable for the first adjustment. |
+| Down arrow *(Adjustment actions)* | Moves it one position later; unavailable for the last adjustment. |
+| Copy *(Adjustment actions)* | Inserts a copy immediately after the adjustment, with the same parameters and seed. |
+| Trash *(Adjustment actions)* | Deletes the adjustment. Selection follows the next adjustment, then the previous one; deleting the last returns to Add. |
+| Double-click **Strength** label *(More settings)* | Restores 100% strength while retaining parameters and LUT references. |
 
 Rows are also **draggable**. A thin accent line shows an eligible drop position in the original
 stack. A completed move creates one `Reorder effect` History command; a refused or uncertain move
@@ -978,9 +980,9 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 | New adjustment layer | **Layer ▸ New Adjustment Layer** (Curves, Levels, Exposure, Hue-Saturation, White Balance) |
 | Direct Tone / Color shortcuts | **Cmd/Ctrl+L** (Levels), **Cmd/Ctrl+M** (Curves), **Cmd/Ctrl+U** (Hue-Saturation), **Cmd/Ctrl+B** (Color Balance), **Cmd/Ctrl+I** (Invert), **Shift+Cmd/Ctrl+U** (Desaturate) |
 | Change an adjustment layer's reach | **Layer ▸ Clipping & Scope** → Backdrop / Parent Group / Clipping Base |
-| Fade one node | Node editor → **More settings** → **Adjustment/filter opacity** |
-| Reset one node | Selected-effect toolbar → **Effect actions** → **Full Reset** |
-| Reset only effect strength | Selected-effect toolbar → **Effect actions** → **Reset Strength** |
+| Fade one node | Node editor → **More settings** → **Strength** |
+| Reset one node | Selected-effect toolbar → **Reset to defaults** (or **Adjustment actions** → **Full reset** for a 3D LUT) |
+| Reset only effect strength | Node editor → **More settings** → double-click **Strength** |
 | Bypass one node | The eye on its row |
 | Bypass every node on the layer | The eye in the Adjustments & Filters header |
 | Reorder | Selected-effect up/down arrows, or drag the row; clear search first |

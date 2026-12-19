@@ -605,13 +605,14 @@ intentional and worth memorising:
 | **T** — text tool | **Cmd/Ctrl+T** — free transform |
 | **E** — eraser | **Cmd/Ctrl+E** — merge down |
 | **N** — pencil | **Cmd/Ctrl+N** — new document |
-| **0**–**9** — layer opacity | **Cmd/Ctrl+0** / **Cmd/Ctrl+1** — fit / actual size |
+| **0**–**9** — layer or active paint tool opacity | **Cmd/Ctrl+0** / **Cmd/Ctrl+1** — fit / actual size |
 
 Note also that **Ctrl+Y** is redo on every platform, but **Cmd+Y** is not — on macOS use
 **Shift+Cmd+Z**.
 
-Aside from **Alt+[** and **Alt+]** (select the layer below or above), bare **Alt/Option** chords are
-unclaimed by the editor keymap — other Alt keystrokes without the command modifier are passed over.
+Aside from **Alt+[** and **Alt+]** (select the layer below or above) in the global keymap and
+**Alt+Backspace** (fill selection or layer with foreground color) on the canvas, bare **Alt/Option**
+chords are unclaimed — other Alt keystrokes without the command modifier are passed over.
 That is why the palette's pin (Option+S) and other focused controls can safely live there without
 shadowing an editor shortcut.
 
