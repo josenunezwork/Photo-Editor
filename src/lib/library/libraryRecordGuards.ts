@@ -15,6 +15,7 @@ import { isRecord } from '@/lib/guards';
 import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
 import { hasStoredFileHandleSlot } from './projectFileHandles';
 import { isValidImportedSnapshotProvenance, isValidPhotoReplacement } from './projectPhotoHead';
+import { MAX_LIBRARY_THUMBNAIL_BYTES } from './thumbnailBudget';
 import { isReservedLibraryProjectId } from './tileIntegrity';
 import type {
   LibraryCaptureMetadata,
@@ -35,7 +36,7 @@ import type {
 // --- Caps ---------------------------------------------------------------------
 
 /** Preview data URL cap, mirrored in `types.ts` doc comments. */
-export const MAX_LIBRARY_THUMBNAIL_BYTES = 48 * 1024;
+export { MAX_LIBRARY_THUMBNAIL_BYTES };
 /**
  * Per-project stored-row cap. Thumbnails live in their own store and do not
  * count; handles are excluded. Sized so the supported maximum of photos, each

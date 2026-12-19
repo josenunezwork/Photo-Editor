@@ -5,11 +5,14 @@ import { FOREIGN_IMAGE_SNIFF_BYTES, hasRawImageExtension, sniffForeignImageForma
 import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 import { readGridDerivative, writeGridDerivative } from './projectGridDerivativeStore';
-import { loadProjectDocumentFittedComposite } from './projectDocuments';
-import { MAX_RENDERED_GRID_THUMBNAIL_EDGE } from './projectThumbnailCache';
 import type { SharpGridThumbnailResult } from './projectGridThumbnails';
 import type { ProjectThumbnailRequest } from './projectThumbnailWorkerClient';
-import { fitsLibraryThumbnailBudget, isBoundedLocalLibraryThumbnail, isLocalLibraryImageDataUrl } from './thumbnailSizing';
+import {
+  fitsLibraryThumbnailBudget,
+  isBoundedLocalLibraryThumbnail,
+  isLocalLibraryImageDataUrl,
+  MAX_RENDERED_GRID_THUMBNAIL_EDGE,
+} from './thumbnailBudget';
 
 const OPEN_RASTER_MERGED_IMAGE_PATH = 'mergedimage.png';
 
@@ -121,7 +124,8 @@ function canvasFromPixelBuffer(pixels: PixelBuffer): OffscreenCanvas | null {
 
 /** The stored composite fitted to the largest grid edge, through the alpha-weighted fitting math. */
 async function fitStoredComposite(tileDocumentId: string): Promise<OffscreenCanvas | null> {
-  const fitted = await loadProjectDocumentFittedComposite(tileDocumentId, MAX_RENDERED_GRID_THUMBNAIL_EDGE);
+  const { loadSnapshotFittedComposite } = await import('./projectSnapshotCompositeRead');
+  const fitted = await loadSnapshotFittedComposite(tileDocumentId, MAX_RENDERED_GRID_THUMBNAIL_EDGE);
   return fitted ? canvasFromPixelBuffer(fitted.pixels) : null;
 }
 

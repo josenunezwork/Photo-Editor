@@ -56,6 +56,7 @@ import {
   snapshotBytesForRefs,
   withProjectSnapshotDeletionQueue,
 } from './projectDocuments';
+import { loadSnapshotFittedComposite } from './projectSnapshotCompositeRead';
 import type { LibraryDocumentRef } from './types';
 
 function solidBuffer(width: number, height: number, seed: number): PixelBuffer {
@@ -1824,6 +1825,35 @@ describe('snapshot format compatibility (legacy tiles beside shared resources)',
     await deleteProjectDocumentSnapshot(saved.tileDocumentId);
     expect((await libraryTileKeys()).some((key) => key.startsWith('__cas__:'))).toBe(false);
     expect((await loadProjectDocumentComposite('legacy-second'))?.data).toEqual(composite.data);
+  });
+
+  it('loadSnapshotFittedComposite matches loadProjectDocumentFittedComposite pixel-for-pixel on CAS and legacy-tile snapshots', async () => {
+    const { document, composite, sources, masks } = twoLayerDocument();
+    // CAS snapshot
+    const savedCas = await saveProjectDocumentSnapshotDetailed({
+      document,
+      fidelity: 'editable',
+      composite,
+      readLayerPixels: (layer) => sources.get(layer.id) ?? null,
+      readMaskPixels: (layer) => masks.get(layer.id) ?? null,
+    });
+    const casFromPage = await loadProjectDocumentFittedComposite(savedCas.tileDocumentId, 3);
+    const casFromWorkerReader = await loadSnapshotFittedComposite(savedCas.tileDocumentId, 3);
+    expect(casFromPage).not.toBeNull();
+    expect(casFromWorkerReader).toEqual(casFromPage);
+    expect(casFromWorkerReader?.pixels.data).toEqual(casFromPage?.pixels.data);
+
+    // Legacy tiled snapshot (downsampled and exact-size paths)
+    await storeRawSnapshot('legacy-fitted-parity', document, new Map([
+      [PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, composite],
+    ]), 'flattened');
+    for (const edge of [3, 64]) {
+      const legacyFromPage = await loadProjectDocumentFittedComposite('legacy-fitted-parity', edge);
+      const legacyFromWorkerReader = await loadSnapshotFittedComposite('legacy-fitted-parity', edge);
+      expect(legacyFromPage).not.toBeNull();
+      expect(legacyFromWorkerReader).toEqual(legacyFromPage);
+      expect(legacyFromWorkerReader?.pixels.data).toEqual(legacyFromPage?.pixels.data);
+    }
   });
 });
 

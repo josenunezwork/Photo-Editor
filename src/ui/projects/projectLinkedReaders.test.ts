@@ -5,7 +5,6 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { makeSingleLayerDocument } from '@/test/factories';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { catalogueLinkedFile } from './catalogue-check-lazy/catalogueAnalysis';
 import { CULL_PREVIEW_PERMISSION_DENIED } from './cullPreviewCopy';
 import { photoDetails } from './duplicates-lazy/projectDuplicateScan';
 import { resolveProjectDocumentFile } from './ProjectDetail';
@@ -104,8 +103,6 @@ const READERS: Reader[] = [
     run: ref => { const doc = reloadSetup(ref); return reloadLatest(actions, seam.project!, ref.id, doc, 'tab'); },
     // A granted read opens the file; the fake open declines, so main then refuses with the reload copy.
     expected: state => state === 'granted' || state === 'no-query' || state.endsWith('-denied') ? { message: COPY.reloadFailed } : { same: true } },
-  { name: 'catalogueAnalysis catalogueLinkedFile', asks: false,
-    run: ref => catalogueLinkedFile(ref), expected: state => ({ value: state === 'granted' ? FILE : null }) },
   { name: 'projectDuplicateScan photoDetails', asks: false,
     run: ref => photoDetails(ref, new AbortController().signal),
     expected: state => state === 'granted' ? { value: { exact: 'file:digest', fileBytes: 3, notes: [], edits: false } }
@@ -159,7 +156,6 @@ it('readPreview stops with the abort reason when aborted during the check, witho
 
 it('readers that query with ?. treat a handle without queryPermission as not granted', async () => {
   const { handle } = fakeHandle('no-query');
-  expect(await catalogueLinkedFile(photo(handle))).toBeNull();
   expect((await photoDetails(photo(handle), new AbortController().signal)).fileBytes).toBeNull();
   expect(handle.getFile).not.toHaveBeenCalled();
 });

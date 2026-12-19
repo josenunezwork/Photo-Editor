@@ -18,7 +18,7 @@ import { renderProjectThumbnail } from './projectThumbnailRender';
  */
 
 const fitted = vi.hoisted(() => vi.fn());
-vi.mock('./projectDocuments', () => ({ loadProjectDocumentFittedComposite: fitted }));
+vi.mock('./projectSnapshotCompositeRead', () => ({ loadSnapshotFittedComposite: fitted }));
 
 function stubCanvas(): void {
   vi.stubGlobal('ImageData', class { constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {} });

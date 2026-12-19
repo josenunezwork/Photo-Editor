@@ -432,6 +432,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'askPreparation.worker', match: 'exact', path: 'src/ui/canvas/agent/partner/askPreparation.worker.ts' },
   { chunk: 'pixelPreparation.worker', match: 'exact', path: 'src/lib/automation/generalImage/pixelPreparation.worker.ts' },
   { chunk: 'subjectCutout.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectCutout.worker.ts' },
+  { chunk: 'projectThumbnail.worker', match: 'exact', path: 'src/lib/library/projectThumbnail.worker.ts' },
+  { chunk: 'projectThumbnail.worker', match: 'exact', path: 'src/lib/library/projectThumbnailRender.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/thumbnailBudget.ts' },
+  { chunk: 'tile-store', match: 'exact', path: 'src/lib/platform/tileStore.ts' },
+  { chunk: 'project-thumbnail-shared', match: 'exact', path: 'src/lib/image/fastHeaderProbe.ts' },
+  { chunk: 'project-thumbnail-shared', match: 'exact', path: 'src/lib/image/downsamplePixelBuffer.ts' },
+  { chunk: 'project-thumbnail-shared', match: 'exact', path: 'src/lib/library/projectGridDerivativeStore.ts' },
+  { chunk: 'project-snapshot-read', match: 'exact', path: 'src/lib/library/projectSnapshotCompositeRead.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/indexedDb.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/agent/trust/agentAuthorityProfile.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/core/index.ts' },
@@ -833,7 +841,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/open.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/density.ts' },
-  { chunk: 'image-open', match: 'exact', path: 'src/lib/image/fastHeaderProbe.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
   { chunk: 'composite-export', match: 'exact', path: 'src/ui/canvas/hooks/compositeExportActions.ts' },
   { chunk: 'crop-controls', match: 'exact', path: 'src/ui/canvas/overlay/CropActionStrip.tsx' },
@@ -1959,7 +1966,7 @@ export function hostedVendorChunkForModule(id: string, hostedBuild: boolean): 'h
  */
 export function emittedChunkFileName(chunkName: string): string {
   if (['askPreparation.worker', 'pixelPreparation.worker'].includes(chunkName)) return 'agent-lazy/[name]-[hash].js';
-  if (chunkName === 'subjectCutout.worker') return 'worker-lazy/[name]-[hash].js';
+  if (chunkName === 'subjectCutout.worker' || chunkName === 'projectThumbnail.worker') return 'worker-lazy/[name]-[hash].js';
   if ((EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(chunkName)) return `${chunkName}-lazy/[name]-[hash].js`;
   const isAgentRunChunk = isAgentRunOnDemandChunkName(chunkName);
   const isLutPickerChunk = isLutPickerOnDemandChunkName(chunkName);

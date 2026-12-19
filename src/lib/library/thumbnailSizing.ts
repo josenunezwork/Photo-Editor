@@ -1,6 +1,18 @@
 import type { PixelBuffer } from '@/lib/export/encode';
-import { MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
 import { isLibraryThumbnailReference } from './documentThumbnailStore';
+import {
+  fitsLibraryThumbnailBudget,
+  isBoundedLocalLibraryThumbnail,
+  isLocalLibraryImageDataUrl,
+  libraryThumbnailByteLength,
+} from './thumbnailBudget';
+
+export {
+  fitsLibraryThumbnailBudget,
+  isBoundedLocalLibraryThumbnail,
+  isLocalLibraryImageDataUrl,
+  libraryThumbnailByteLength,
+};
 
 /**
  * The preview edges we try, in order, when a detailed preview cannot meet the
@@ -15,42 +27,6 @@ export const LIBRARY_THUMBNAIL_MAX_EDGE = LIBRARY_THUMBNAIL_CANDIDATE_EDGES[0];
 
 /** WebP quality for stored photo thumbnails; detailed photos land near 15 KB at 256px. */
 const LIBRARY_THUMBNAIL_QUALITY = 0.82;
-
-/** Measures a data URL exactly as IndexedDB metadata validation does. */
-export function libraryThumbnailByteLength(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
-}
-
-/** `true` only when the encoded data URL is safe to persist in project metadata. */
-export function fitsLibraryThumbnailBudget(value: string): boolean {
-  return libraryThumbnailByteLength(value) <= MAX_LIBRARY_THUMBNAIL_BYTES;
-}
-
-const LOCAL_LIBRARY_THUMBNAIL_DATA_URL = /^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/]+={0,2}$/iu;
-
-/**
- * `true` only for a base64 PNG, JPEG or WebP data URL, the formats the local thumbnail pipeline writes.
- * Any other scheme would make an `<img>` fetch. It does not check size: see {@link isBoundedLocalLibraryThumbnail}.
- */
-export function isLocalLibraryImageDataUrl(value: string): boolean {
-  return LOCAL_LIBRARY_THUMBNAIL_DATA_URL.test(value);
-}
-
-/**
- * Returns a thumbnail only when it is safe to use as a local Library image
- * source. Library metadata is persistent and can be imported, so callers must
- * not rely on its size cap alone: arbitrary URL schemes would otherwise cause
- * a browser fetch when assigned to an `<img>`.
- *
- * This deliberately permits only the image formats produced by the local
- * thumbnail pipeline and measures its cap in UTF-8 bytes, matching persistence
- * validation in `libraryDb`.
- */
-export function isBoundedLocalLibraryThumbnail(value: unknown): value is string {
-  return typeof value === 'string'
-    && fitsLibraryThumbnailBudget(value)
-    && isLocalLibraryImageDataUrl(value);
-}
 
 /**
  * Whether a ref has a thumbnail to show: inline bytes, or the reference a

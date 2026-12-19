@@ -39,3 +39,31 @@ it('keeps reviewed photo workers out of the worker pass so no unreferenced IIFE 
   expect(transform.call(context, "new Worker(new URL('./unreviewed.worker.ts', import.meta.url), { type: 'module' });", caller)).toBeNull();
   expect(() => transform.call(context, "import workerUrl from './subjectCutout.worker?worker&url';", '/repo/src/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient.ts')).toThrow(/inside a worker/);
 });
+
+it('shares projectThumbnail.worker through the page pass with module options and blocks worker-pass copies', () => {
+  const pageTransform = sharedCodecWorkers('/repo').transform;
+  const workerTransform = sharedCodecWorkersInWorkerPass('/repo').transform;
+  if (typeof pageTransform !== 'function' || typeof workerTransform !== 'function') throw new Error('Expected transform hooks');
+  const emitFile = vi.fn().mockReturnValue('THUMB');
+  const caller = '/repo/src/lib/library/projectThumbnailWorkerClient.ts';
+  const source = "new Worker(new URL('./projectThumbnail.worker.ts', import.meta.url), { type: 'module' });";
+
+  expect(isSharedCodecWorkerEntry('/repo/src/lib/library/projectThumbnail.worker.ts')).toBe(true);
+  expect(pageTransform.call({ emitFile } as unknown as ThisParameterType<typeof pageTransform>, source, caller)).toEqual({
+    code: "new Worker(import.meta.ROLLUP_FILE_URL_THUMB, { type: 'module' });",
+    map: null,
+  });
+  expect(emitFile).toHaveBeenCalledWith({
+    type: 'chunk',
+    id: '/repo/src/lib/library/projectThumbnail.worker.ts',
+    name: 'projectThumbnail.worker',
+  });
+
+  const error = vi.fn((message: string) => { throw new Error(message); });
+  const workerResult = workerTransform.call({ error } as unknown as ThisParameterType<typeof workerTransform>, source, caller);
+  expect(workerResult).toEqual({
+    code: "new Worker((() => { throw new Error('Photo workers start from the page.'); })(), { type: 'module' });",
+    map: null,
+  });
+  expect(() => new Function('Worker', `return ${(workerResult as { code: string }).code}`)(class {})).toThrow(/Photo workers start from the page/);
+});

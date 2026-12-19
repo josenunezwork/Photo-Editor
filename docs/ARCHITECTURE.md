@@ -548,7 +548,6 @@ src/ui/automation/agentRun/hooks/              retained shared hooks
 src/ui/automation/agentShift/                  scheduled browser-shift status and controls
 src/ui/automation/aiTreatment/                 editor overlay for CLI treatment runs
 src/ui/automation/jobs/                        durable-job and current-run presentation
-src/ui/automation/projectFanOut/               reviewed project fan-out controls
 src/ui/automation/projectMission/              project recipe runner and batch model
 src/ui/automation/shared/                      cross-lane navigation and presentation helpers
 src/ui/projects/batch-export-review-lazy/      batch export settings, SKU naming, export list, and zip delivery
@@ -578,7 +577,7 @@ src/lib/automation/agent/local/                checked local planning and tool e
 src/lib/automation/agent/mcp/                  companion inbox protocol, client, catalog
 src/lib/automation/agent/operation/            operation policy, allowlists, taste ledgers
 src/lib/automation/agent/plan/                 plan records, edits, presets, scorecards
-src/lib/automation/agent/project/              project fan-out plans and ledgers
+src/lib/automation/agent/project/              project look grants, rehearsal, and series adaptation/review
 src/lib/automation/agent/recipe/               photo actions and document builders
 src/lib/automation/agent/review/               observations, verification, and repair decisions
 src/lib/automation/agent/run/                  conversations, checkpoints, replay, continuation

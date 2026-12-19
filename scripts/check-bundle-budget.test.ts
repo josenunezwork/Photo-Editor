@@ -2112,4 +2112,27 @@ describe('the offline worker of a finished build', () => {
       rmSync(dist, { recursive: true, force: true });
     }
   }, 60_000);
+
+  it('fails the CLI bundle guard when an emitted worker statically imports assets/editor-core', () => {
+    const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-worker-closure-cli-'));
+    try {
+      mkdirSync(resolve(dist, 'assets'));
+      mkdirSync(resolve(dist, 'worker-lazy'));
+      writeFileSync(resolve(dist, 'index.html'), `<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue('standalone')}" /><script type="module" src="./assets/index-11111111.js"></script>`);
+      writeFileSync(resolve(dist, 'assets/index-11111111.js'), 'console.log("app");');
+      writeFileSync(resolve(dist, 'assets/editor-core-22222222.js'), 'export const core = 1;');
+      writeFileSync(resolve(dist, 'worker-lazy/projectThumbnail.worker-33333333.js'), 'import { core } from "../assets/editor-core-22222222.js"; console.log(core);');
+      writeFileSync(resolve(dist, 'manifest.webmanifest'), '{}');
+      writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./', './index.html', './assets/index-11111111.js', './assets/editor-core-22222222.js']));
+      writeFileSync(resolve(dist, 'sw.js'), readFileSync(resolve(import.meta.dirname, '..', 'public', 'sw.js')));
+      const run = spawnSync(process.execPath, [resolve('node_modules/vite-node/vite-node.mjs'), 'scripts/check-bundle-budget.ts', dist], {
+        encoding: 'utf8', env: { ...process.env, VITEST: '' },
+      });
+      expect(run.status).toBe(1);
+      expect(run.stdout + run.stderr).toContain('Worker evaluated-closure & page-chunk fence: FAIL');
+      expect(run.stdout + run.stderr).toContain('assets/editor-core');
+    } finally {
+      rmSync(dist, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
