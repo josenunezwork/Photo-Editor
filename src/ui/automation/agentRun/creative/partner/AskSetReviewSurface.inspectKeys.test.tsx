@@ -37,19 +37,24 @@ function inspection(tileId: string, ordinal: number, loading: boolean): AskSetIn
     beforeUrl: 'blob:before', afterUrl: 'blob:after', error: null } as AskSetInspectionView;
 }
 
-function view(current: AskSetInspectionView): AskSetSessionView {
+function view(current: AskSetInspectionView | null, tiles: readonly AskSetTileView[] = TILES): AskSetSessionView {
   return {
     open: true,
     intent: { originalText: 'white background', summaryLabel: 'White background', scope: 'auto', subjectFilter: 'all',
       backgroundFill: null, toneMatch: 'full', referenceLook: null, directAdjustmentWords: null, engineStepWords: null },
     scope: 'project', projectId: 'proj-1', projectName: 'Catalogue', hasProject: true, hasSelection: false,
     selectionCount: 0, selectedLibraryCount: 0, openPhotoCount: 0, fidelity: 'preview', status: 'ready',
-    tiles: TILES, error: null, inspection: current,
+    tiles, error: null, inspection: current,
   } as unknown as AskSetSessionView;
 }
 
-function props(current: AskSetInspectionView, onInspectTile100: AskSetReviewSurfaceProps['onInspectTile100'], onCloseInspection: () => void): AskSetReviewSurfaceProps {
-  return { view: view(current), inline: true, onToggleChecked: vi.fn(), onKeepTile: vi.fn(), onKeepAll: vi.fn(),
+function props(
+  current: AskSetInspectionView | null,
+  onInspectTile100: AskSetReviewSurfaceProps['onInspectTile100'],
+  onCloseInspection: () => void,
+  tiles: readonly AskSetTileView[] = TILES,
+): AskSetReviewSurfaceProps {
+  return { view: view(current, tiles), inline: true, onToggleChecked: vi.fn(), onKeepTile: vi.fn(), onKeepAll: vi.fn(),
     onToggleSkipTile: vi.fn(), onUndoTile: vi.fn(), onInspectTile100, onCloseInspection, onChangeScope: vi.fn(),
     onChangeFidelity: vi.fn(), onStop: vi.fn(), onClose: vi.fn() };
 }
@@ -100,4 +105,49 @@ it('shows browse and jump controls as named icon buttons with no visible words',
     expect(button.querySelector('svg')).not.toBeNull();
   }
   expect(named(COPY.inspectClose).textContent).toBe(COPY.inspectClose);
+});
+
+it('exposes dialog modal semantics and traps Tab and Shift+Tab inside the 100% view', () => {
+  render(<AskSetReviewSurface {...props(inspection('t-2', 2, false), vi.fn(), vi.fn())} />);
+  const dialog = screen.getByRole('dialog');
+  expect(dialog.getAttribute('aria-modal')).toBe('true');
+  expect(dialog.getAttribute('data-gimpshop-focus-layer')).toBe('true');
+  expect(dialog.getAttribute('data-ask-set-inspection')).toBe('true');
+
+  const firstButton = named(COPY.inspectPrevious);
+  const viewport = document.querySelector<HTMLElement>('[data-ask-set-inspection-viewport="true"]')!;
+
+  viewport.focus();
+  fireEvent.keyDown(viewport, { key: 'Tab' });
+  expect(document.activeElement).toBe(firstButton);
+
+  fireEvent.keyDown(firstButton, { key: 'Tab', shiftKey: true });
+  expect(document.activeElement).toBe(viewport);
+});
+
+it('restores focus to the triggering tile Inspect button on close, falling back to the surface if the tile unmounts', () => {
+  const onInspect = vi.fn();
+  const onClose = vi.fn();
+  const mounted = render(<AskSetReviewSurface {...props(null, onInspect, onClose)} />);
+
+  const inspectTile2 = document.querySelector<HTMLButtonElement>('[data-ask-set-inspect="2"]')!;
+  inspectTile2.focus();
+  fireEvent.click(inspectTile2);
+  expect(onInspect).toHaveBeenCalledExactlyOnceWith('t-2');
+
+  mounted.rerender(<AskSetReviewSurface {...props(inspection('t-2', 2, false), onInspect, onClose)} />);
+  expect(document.activeElement).toBe(document.querySelector('[data-ask-set-inspection-viewport="true"]'));
+
+  fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+  expect(onClose).toHaveBeenCalledTimes(1);
+
+  mounted.rerender(<AskSetReviewSurface {...props(null, onInspect, onClose)} />);
+  expect(document.activeElement).toBe(inspectTile2);
+
+  // If the opener tile leaves the virtual window before close, fall back to the review surface container.
+  inspectTile2.focus();
+  fireEvent.click(inspectTile2);
+  mounted.rerender(<AskSetReviewSurface {...props(inspection('t-2', 2, false), onInspect, onClose)} />);
+  mounted.rerender(<AskSetReviewSurface {...props(null, onInspect, onClose, [TILES[0]!, TILES[2]!])} />);
+  expect(document.activeElement).toBe(document.querySelector('[data-ask-set-review="true"]'));
 });

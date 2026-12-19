@@ -815,4 +815,28 @@ describe('HostedAccessGateImpl account action wiring', () => {
     expect(hostedMocks.eraseLocalWorkspaceData).toHaveBeenCalledTimes(erase ? 1 : 0);
     expect(screen.queryByText('Project sync active')).toBeNull();
   });
+
+  it('traps Tab and Shift+Tab inside the hosted blocking overlay', async () => {
+    installClient({ data: { session: null }, error: null });
+
+    renderGate(<WorkspaceProbe />);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Hosted access required' });
+    const emailInput = await screen.findByLabelText('Email address');
+    const supportLink = screen.getByRole('link', { name: 'support@gimpshop.test' });
+    expect(dialog.contains(emailInput)).toBe(true);
+    expect(dialog.contains(supportLink)).toBe(true);
+
+    expect(document.activeElement).toBe(emailInput);
+
+    const shiftTab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true });
+    emailInput.dispatchEvent(shiftTab);
+    expect(shiftTab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(supportLink);
+
+    const forwardTab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    supportLink.dispatchEvent(forwardTab);
+    expect(forwardTab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(emailInput);
+  });
 });

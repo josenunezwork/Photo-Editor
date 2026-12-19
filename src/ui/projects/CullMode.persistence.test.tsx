@@ -955,4 +955,28 @@ describe('CullMode persistence', () => {
     await new Promise((resolve) => setTimeout(resolve, 350));
     expect(document.querySelector('[data-gimpshop-tooltip="true"]')).toBeNull();
   });
+
+  it('traps Tab and Shift+Tab across links and inputs while skipping hidden and inert subtrees', () => {
+    open(vi.fn(async () => changed()));
+    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+
+    const extraContainer = document.createElement('div');
+    extraContainer.innerHTML = `
+      <a id="cull-trap-link" href="#help">Help</a>
+      <div hidden><button id="cull-trap-hidden" type="button">Hidden</button></div>
+      <div inert><input id="cull-trap-inert" type="text" /></div>
+      <input id="cull-trap-input" type="text" />
+    `;
+    root.append(extraContainer);
+
+    const firstButton = root.querySelector<HTMLButtonElement>('button:not([disabled])')!;
+    const lastInput = root.querySelector<HTMLInputElement>('#cull-trap-input')!;
+
+    lastInput.focus();
+    fireEvent.keyDown(lastInput, { key: 'Tab' });
+    expect(document.activeElement).toBe(firstButton);
+
+    fireEvent.keyDown(firstButton, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(lastInput);
+  });
 });
