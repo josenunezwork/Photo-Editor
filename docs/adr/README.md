@@ -315,3 +315,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0306 | [The project record says which photos went to the image engine, and what it cost](0306-the-project-record-says-which-photos-went-to-the-image.md) |
 | 0307 | [Each export is written to the project's record: which files went out, by name](0307-each-export-is-written-to-the-project-s-record-which-files.md) |
 | 0308 | [The Ask set controller may be split, so the set's scope rule has one owner](0308-the-ask-set-controller-may-be-split-so-the-set-s-scope-rule.md) |
+| 0309 | [A look run without workers makes its photos with the worker's own procedure and rules](0309-a-look-run-without-workers-makes-its-photos-with-the-worker.md) |
+| 0310 | [An Ask set belongs to the project on screen, and closes only when the person is in another project](0310-an-ask-set-belongs-to-the-project-on-screen-and-closes-only.md) |
