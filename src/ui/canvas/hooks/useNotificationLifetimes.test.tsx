@@ -126,6 +126,61 @@ it('retires an older edit toast when a non-toast follow-up edit supersedes it wh
   }
 });
 
+it('keeps the newest edit toast through Undo and Redo of that edit, and retires it once a new edit lands after the Redo', () => {
+  const store = useEditorStore.getState;
+  const document = createBlankDocument(16, 16, 'Photo');
+  store().setDocument(document);
+  try {
+    store().addGuide('vertical', 4);
+    const command = store().history.undoStack.at(-1)!;
+    const toast: EditorNotification = {
+      ...undoableNotificationPolicy(document.id, command),
+      createdAt: 1,
+      id: 1,
+      message: 'Guide added',
+      tone: 'success',
+      action: { label: 'Undo', run: () => undefined },
+    };
+    const { result, unmount } = renderHook(() => {
+      const [toasts, setToasts] = useState<EditorNotification[]>([toast]);
+      useNotificationLifetimes({
+        documentId: document.id,
+        inlineTextDraft: false,
+        inlineTextDraftLocked: false,
+        annotationPlacement: false,
+        pixelProvenancePlacement: false,
+      }, setToasts, toasts);
+      return toasts;
+    });
+    expect(result.current).toEqual([toast]);
+    // Undo moves the command to Redo: its own Undo is done, so the card leaves.
+    act(() => store().undo('press'));
+    expect(result.current).toEqual([]);
+    // A toast shown for the redone command stays while it is the newest step, then leaves after a new edit.
+    act(() => store().redo('press'));
+    const redone = store().history.undoStack.at(-1)!;
+    const again: EditorNotification = { ...toast, ...undoableNotificationPolicy(document.id, redone), id: 2 };
+    unmount();
+    const second = renderHook(() => {
+      const [toasts, setToasts] = useState<EditorNotification[]>([again]);
+      useNotificationLifetimes({
+        documentId: document.id,
+        inlineTextDraft: false,
+        inlineTextDraftLocked: false,
+        annotationPlacement: false,
+        pixelProvenancePlacement: false,
+      }, setToasts, toasts);
+      return toasts;
+    });
+    expect(second.result.current).toEqual([again]);
+    act(() => store().addGuide('vertical', 9));
+    expect(second.result.current).toEqual([]);
+    second.unmount();
+  } finally {
+    store().setDocument(null);
+  }
+});
+
 it('does not withdraw another document condition based on the active document state', () => {
   const notice: EditorNotification = { ...operationNotificationPolicy('b', 'info'), ...conditionNotificationPolicy('b', 'annotation-placement'), createdAt: 1, id: 1, message: 'Placement', tone: 'info' };
   const { result } = renderHook(() => {

@@ -207,7 +207,10 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      // Mask View sits behind Solo and Compare so Escape leaves it before Zen.
+      // Mask View sits behind Solo and Compare so Escape leaves it before Zen. Canvas gestures
+      // (crop, transform, marquee) cancel on the same key from their own window listener, and
+      // which listener runs first changes whenever they re-register. So leave Mask View after
+      // the event has finished, and only if no gesture claimed it.
       const maskView = useMaskViewStore.getState();
       if (
         event.key === 'Escape'
@@ -218,8 +221,12 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         && maskView.documentId === store.document.id
         && (!store.document.layers || Boolean(findLayerById(store.document.layers, maskView.layerId)?.hasMask))
       ) {
-        maskView.clear();
-        event.preventDefault();
+        const { documentId, layerId, mode } = maskView;
+        window.setTimeout(() => {
+          if (event.defaultPrevented) return;
+          const live = useMaskViewStore.getState();
+          if (live.mode === mode && live.documentId === documentId && live.layerId === layerId) live.clear();
+        }, 0);
         return;
       }
 
