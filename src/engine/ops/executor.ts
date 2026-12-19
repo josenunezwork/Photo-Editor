@@ -459,13 +459,6 @@ export class OpExecutor {
       throw error;
     }
 
-    // If the stack just populated drag checkpoints (prefix or intermediate blur)
-    // for `layerId`, trim inactive layers from `layerCache` so they do not stack
-    // on top of the active drag buffers.
-    if (((this.prefixCacheRetainedBytes?.() ?? 0) + (this.intermediateBlurRetainedBytes?.() ?? 0)) > 0) {
-      this.evictLayerCache(layerId, bytes, null);
-    }
-
     this.layerCache.delete(layerId);
     this.layerCache.set(layerId, { key, baseKey, nodeHashes, framebuffer, bytes });
 
@@ -775,29 +768,10 @@ export class OpExecutor {
     incomingBytes: number,
     recycleSize: { readonly width: number; readonly height: number } | null,
   ): Framebuffer | null {
-    let blurBytes = this.intermediateBlurRetainedBytes?.() ?? 0;
-    const prefixBytes = this.prefixCacheRetainedBytes?.() ?? 0;
-    let bytes = this.layerCacheRetainedBytes()
-      - (this.layerCache.get(keepLayerId)?.bytes ?? 0)
-      + incomingBytes
-      + prefixBytes
-      + blurBytes;
+    let bytes = this.layerCacheRetainedBytes() - (this.layerCache.get(keepLayerId)?.bytes ?? 0) + incomingBytes;
 
     if (bytes <= LAYER_EFFECT_CACHE_BUDGET_BYTES) {
       return null;
-    }
-
-    if (this.cachedIntermediateBlur && this.cachedIntermediateBlur.layerId !== keepLayerId) {
-      this.cachedIntermediateBlur.framebuffer.destroy();
-      this.cachedIntermediateBlur = null;
-      bytes -= blurBytes;
-      blurBytes = 0;
-      if (!this.hasDragCaches?.()) {
-        this.dragCacheIdleSinceMs = null;
-      }
-      if (bytes <= LAYER_EFFECT_CACHE_BUDGET_BYTES) {
-        return null;
-      }
     }
 
     let recycled: Framebuffer | null = null;
