@@ -4,7 +4,7 @@ import { projectMethodPhotos, readProjectKeptLooks } from '@/lib/automation/proj
 import { encodeStoredThumbnail, parseLibraryThumbnailReference, storedThumbnailMimeType,
   type StoredDocumentThumbnail } from '@/lib/library/documentThumbnailStore';
 import { readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
-import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
+import { isAnyLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { loadProjectDocumentSnapshotHeader } from '@/lib/library/projectDocuments';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -81,7 +81,7 @@ export async function photoDetails(ref: LibraryDocumentRef, signal: AbortSignal)
         || header.document.layers.some(layer => layer.type !== 'raster' || layer.hasMask),
     };
   }
-  const read = isLinkedSource(ref.source) ? await readLinkedFile(ref.source, { prompt: false, permission: grantedOnly }) : null;
+  const read = isAnyLinkedSource(ref.source) ? await readLinkedFile(ref.source, { prompt: false, permission: grantedOnly }) : null;
   if (read && !read.ok && (read.reason === 'missing' || read.reason === 'no-access')) throw read.error;
   if (read?.ok) {
     const { file } = read;
