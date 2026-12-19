@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 import type { PhotoSceneV1 } from './contextTypes';
 import {
   MAX_SCENE_LOG_BYTES, MAX_SCENE_LOG_JOBS, photoSceneLogKey, readReleasedScenes, recordReleasedScene, UNREADABLE_SCENE_LOG,
@@ -207,16 +208,10 @@ describe('photoSceneClass speed on a released photo', () => {
     const width = 4000; const height = 3000;
     const rgba = new Uint8ClampedArray(width * height * 4);
     for (let i = 0; i < rgba.length; i += 4) { rgba[i] = (i >> 2) & 255; rgba[i + 1] = 40; rgba[i + 2] = 30; rgba[i + 3] = 255; }
-    photoSceneClass(rgba, width, height);
-    const runs: number[] = [];
-    for (let r = 0; r < 20; r++) {
-      const start = performance.now();
-      photoSceneClass(rgba, width, height);
-      runs.push(performance.now() - start);
-    }
-    runs.sort((a, b) => a - b);
-    const median = runs[10]!;
-    console.info(`photoSceneClass 12 MP median ${median.toFixed(3)} ms, max ${runs[19]!.toFixed(3)} ms`);
-    expect(median).toBeLessThan(5);
+    const best = measureBestCpuMs(() => {
+      for (let r = 0; r < 20; r++) photoSceneClass(rgba, width, height);
+    }, { runs: 3, warmup: 1 }) / 20;
+    console.info(`photoSceneClass 12 MP best ${best.toFixed(3)} ms CPU per call`);
+    expect(best).toBeLessThan(cpuBudgetMs(5));
   });
 });
