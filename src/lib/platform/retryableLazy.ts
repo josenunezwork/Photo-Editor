@@ -55,6 +55,18 @@ export async function checkpointThenReload(checkpoint: () => Promise<boolean>, r
   } catch { return false; }
 }
 
+const APP_SHELL_ROOT = /\bid=["']?root\b/;
+const APP_SHELL_ASSET = /<(?:script|link)\b[^>]+(?:src|href)=["']?\.\/assets\/[^"'\s>]+/i;
+
+function isHtmlResponse(response: Pick<Response, 'headers'>): boolean {
+  const mime = (response.headers?.get?.('content-type') ?? '').split(';', 1)[0].trim().toLowerCase();
+  return mime === 'text/html';
+}
+
+function isAppShellHtml(text: string): boolean {
+  return APP_SHELL_ROOT.test(text) && APP_SHELL_ASSET.test(text);
+}
+
 /** Browsers omit HTTP status from import errors; a same-origin HEAD can identify a removed hashed chunk. */
 export async function describeModuleFailure(error: unknown): Promise<unknown> {
   if (!(error instanceof Error) || !isModulePreloadError(error) || typeof location === 'undefined'
@@ -66,6 +78,16 @@ export async function describeModuleFailure(error: unknown): Promise<unknown> {
     if (url.origin !== location.origin) return error;
     const response = await fetch(url, { method: 'HEAD', cache: 'no-store' });
     if (response.status === 404 || response.status === 410) return new TypeError(`Failed to fetch dynamically imported module: ${response.status} ${url.pathname}`, { cause: error });
+    // Static SPA hosts without 404.html answer missing hashed chunks with 200 text/html (index.html).
+    if (response.status === 200 && isHtmlResponse(response)) {
+      const bodyResponse = await fetch(url, { method: 'GET', cache: 'no-store' });
+      if (bodyResponse.status === 404 || bodyResponse.status === 410) {
+        return new TypeError(`Failed to fetch dynamically imported module: ${bodyResponse.status} ${url.pathname}`, { cause: error });
+      }
+      if (bodyResponse.status === 200 && isHtmlResponse(bodyResponse) && isAppShellHtml(await bodyResponse.text())) {
+        return new TypeError(`Failed to fetch dynamically imported module: 404 ${url.pathname}`, { cause: error });
+      }
+    }
   } catch { /* Network failures leave the original retryable error intact. */ }
   return error;
 }
