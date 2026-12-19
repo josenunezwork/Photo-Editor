@@ -259,7 +259,7 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
             ) : (
               <fieldset className="space-y-2" disabled={!drafting}>
                 <legend className="sr-only">{COPY.destinations}</legend>
-                <div className="max-h-60 space-y-2 overflow-y-auto overscroll-contain p-0.5">
+                <div className="max-h-60 space-y-2 overflow-y-auto overscroll-contain p-0.5 pb-2">
                   {visible.map((choice) => {
                     const selected = shown.destination?.id === choice.id;
                     const projectedTotal = choice.count + shown.count;

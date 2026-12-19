@@ -38,7 +38,7 @@ export function ProjectMethodOtherProjectsView({
     <p className="text-[12px] text-secondary">{COPY.otherProjectsHelp}</p>
     {failed ? <p className="text-[12px] text-primary" role="status">{COPY.otherProjectsFailed}</p>
       : looks === null ? <p className="text-[12px] text-secondary" role="status">{COPY.otherProjectsLoading}</p>
-        : !looks.length ? <p className="text-[12px] text-secondary">{COPY.otherProjectsEmpty}</p>
+        : !looks.length ? <p className="p-6 text-center text-[12px] text-secondary">{COPY.otherProjectsEmpty}</p>
           : <ul className="grid gap-2">
             {looks.map(look => {
               const key = `${look.projectId}:${look.methodId}`;
@@ -88,8 +88,8 @@ export function ProjectMethodImportedBanner({
   readonly onTry: () => void;
 }) {
   return <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-panel-raised p-3" data-project-method-imported="true">
-    <div className="grid min-w-0 gap-0.5">
-      <p className="truncate text-[12px] font-medium text-primary">{COPY.importedLookBanner(name, sourceProjectName)}</p>
+    <div className="grid min-w-0 flex-1 gap-0.5">
+      <p className="text-[12px] font-medium text-primary">{COPY.importedLookBanner(name, sourceProjectName)}</p>
       <p className="text-[11px] text-secondary">{settingsSummary}</p>
       {sourceProjectName ? <p className="text-[11px] text-secondary">{COPY.importedSamplesNeeded}</p> : null}
       {maxEnlargementDefaulted ? <p className="text-[11px] text-secondary" data-project-method-imported-enlargement="true">{COPY.importedEnlargementDefault}</p> : null}

@@ -177,7 +177,7 @@ export function ProjectMethodEngineSteps({ activity, call, failed, done, ready =
       <StepNode name="trial" settled={settled} still={still} state={states[2] ?? 'waiting'} />
     </div>
     <ol className="grid grid-cols-3 gap-2 text-[11px] leading-4">
-      {ORDER.map((name, index) => <li aria-current={states[index] === 'active' ? 'step' : undefined} className={`min-w-0 truncate ${LABEL_ALIGN[index] ?? ''} ${LABEL_HUE[states[index] ?? 'waiting']}`}
+      {ORDER.map((name, index) => <li aria-current={states[index] === 'active' ? 'step' : undefined} className={`min-w-0 ${LABEL_ALIGN[index] ?? ''} ${LABEL_HUE[states[index] ?? 'waiting']}`}
         data-project-engine-step-label={name} key={name}>{PROJECT_ENGINE_STEPS_COPY[name]}</li>)}
     </ol>
   </div>;
