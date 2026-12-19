@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 
+import { RECORDED_HOLD_REASON_COPY } from '@/lib/automation/recorded/recordedAutomationCopy';
 import { RECORDED_AUTOMATIONS_STORAGE_KEY } from '@/lib/automation/recorded/recordedAutomationStorage';
 import type { RecordedAutomationV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import type { RecordedProjectRunRowV1 } from '@/lib/automation/recorded/recordedProjectRun';
@@ -20,18 +21,26 @@ import { ProjectRoleMethods } from '@/ui/projects/project-methods-lazy/ProjectRo
 import { PROJECT_ROLE_METHOD_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectRoleMethodCopy';
 
 /** Synthetic pixels only. Guards the run-time cost of a 300-photo Check Other Photos / recorded run. */
-const batchHook = vi.hoisted(() => ({ rows: [] as RecordedProjectRunRowV1[], delayMs: 0 }));
-const state = vi.hoisted(() => ({ method: null as ProjectRoleMethod | null, peopleCalls: 0 }));
+const batchHook = vi.hoisted(() => ({ rows: [] as RecordedProjectRunRowV1[], delayMs: 0, useReal: false }));
+const state = vi.hoisted(() => ({
+  method: null as ProjectRoleMethod | null,
+  peopleCalls: 0,
+  peopleMode: 'detected' as 'detected' | 'clear' | 'error',
+  peopleSequence: [] as Array<'detected' | 'clear' | 'error'>,
+}));
 const roleHook = vi.hoisted(() => ({ rows: [] as ProjectRoleBatchRow[] }));
 vi.mock('@/lib/automation/recorded/recordedProjectRun', async (orig) => {
   const real = await orig<typeof import('@/lib/automation/recorded/recordedProjectRun')>();
   return {
     ...real,
-    runRecordedProjectBatchV1: async (_auto: unknown, _ids: unknown, _read: unknown, visit: (row: RecordedProjectRunRowV1, raster: null) => void, signal?: AbortSignal) => {
+    runRecordedProjectBatchV1: async (...args: Parameters<typeof real.runRecordedProjectBatchV1>) => {
+      if (batchHook.useReal || !batchHook.rows.length) return real.runRecordedProjectBatchV1(...args);
+      const visit = args[3];
+      const signal = args[4];
       for (const row of batchHook.rows) {
         signal?.throwIfAborted();
         await Promise.resolve();
-        visit(row, null);
+        await visit(row, null);
         await new Promise((resolve) => setTimeout(resolve, batchHook.delayMs));
       }
     },
@@ -62,21 +71,35 @@ vi.mock('@/lib/automation/generalImage/projectRoleMethodLibrary', async (orig) =
     listProjectRoleMethods: async () => ({ incarnation: 1, methods: state.method ? [state.method] : [], queues: new Map() }),
   };
 });
-vi.mock('@/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer', () => ({
-  localProjectPhotoPeopleModel: () => ({}),
-  detectProjectPhotoPeople: async () => { state.peopleCalls += 1; return 'detected'; },
+vi.mock('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient', () => ({
+  runPeopleCheckWorker: async () => {
+    state.peopleCalls += 1;
+    const mode = state.peopleSequence.length ? state.peopleSequence.shift()! : state.peopleMode;
+    if (mode === 'error') throw new Error('people-check-unavailable');
+    return mode;
+  },
 }));
-vi.mock('@/ui/canvas/segmentation-lazy/localSegmentationRuntime', () => ({ LocalSegmentationRuntime: class {} }));
+vi.mock('@/ui/canvas/segmentation-lazy/localSegmentationRuntime', () => ({
+  LocalSegmentationRuntime: class {
+    constructor() {
+      throw new Error('LocalSegmentationRuntime must never run on the page main thread in ProjectRoleMethods');
+    }
+  },
+}));
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   cleanup();
   localStorage.clear();
   batchHook.rows = [];
   batchHook.delayMs = 0;
+  batchHook.useReal = false;
   roleHook.rows = [];
   state.method = null;
   state.peopleCalls = 0;
+  state.peopleMode = 'detected';
+  state.peopleSequence = [];
   delete (globalThis as { indexedDB?: unknown }).indexedDB;
 });
 
@@ -372,4 +395,236 @@ describe('progress is flushed in batches and at the end', () => {
     expect(simulatedMs).toBeGreaterThanOrEqual(THROTTLE_MS);
     expect(commits).toBeLessThanOrEqual(30);
   }, 30_000);
+});
+
+describe('Card 5: off-main people checks, WebP object-URL thumbnails, and 300-row windowing', () => {
+  it('delegates recorded people-checks to subjectCutoutWorkerClient with detected/clear/unavailable parity', async () => {
+    batchHook.useReal = true;
+    state.peopleSequence = ['detected', 'clear', 'error'];
+    const brighten: RecordedStepV1 = {
+      id: 's1',
+      say: 'Brighten product',
+      from: { historyIndex: 1, producer: 'operator-add-adjustment' },
+      kind: 'role-layer',
+      literal: {
+        id: 's1',
+        kind: 'adjust',
+        intent: 'Brighten',
+        where: { role: 'subject' },
+        node: { type: 'exposure', params: { exposure: 0.3 } },
+      },
+      binding: { kind: 'role', where: { role: 'subject' } },
+      status: 'decided',
+    };
+    const auto: RecordedAutomationV1 = {
+      schema: 'recorded-automation-v1',
+      id: 'rec-people-3',
+      name: 'Skip people brighten',
+      createdAt: '2026-12-12T00:00:00.000Z',
+      steer: null,
+      constraints: [{ kind: 'hold-if', role: 'person', present: true }],
+      steps: [brighten],
+    };
+    localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([auto]));
+    const project = {
+      id: 'proj-people',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      documents: ['p-person', 'p-clear', 'p-err'].map(id => ({ id, title: `${id}.png`, source: { kind: 'file' } })),
+    } as unknown as LibraryProject;
+    const px = syntheticPhoto(128);
+    render(
+      <ProjectRoleMethods
+        project={project}
+        selectedIds={[]}
+        repeatGoal="Skip people brighten"
+        recipeAutomationId="rec-people-3"
+        readSource={(async () => px) as never}
+        onOpenInEditor={() => undefined}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: RUN_COPY.recipeRun }));
+    await waitFor(() => {
+      expect(screen.getByText(/1 ready · 2 held for review/i)).toBeTruthy();
+    }, { timeout: 10_000 });
+    expect(state.peopleCalls).toBe(3);
+    // Detected photo held for person, error photo held fail-closed for people-unchecked, clear photo ready.
+    expect(screen.getByText(RUN_COPY.heldGroup(RECORDED_HOLD_REASON_COPY['has-person'], 1))).toBeTruthy();
+    expect(screen.getByText(RUN_COPY.heldGroup(RECORDED_HOLD_REASON_COPY['people-unchecked'], 1))).toBeTruthy();
+    expect(screen.getByText('p-clear.png')).toBeTruthy();
+  }, 20_000);
+
+  it('encodes WebP blob object URLs via OffscreenCanvas and revokes them on rerun and unmount', async () => {
+    (globalThis as { indexedDB?: unknown }).indexedDB = {};
+    const samplePx = syntheticPhoto(128);
+    const sample = await prepareProjectRoleSample(program, {
+      photoId: 'sample-0',
+      source: { width: 128, height: 128, data: samplePx.rgba },
+      peopleChecked: 'clear',
+    });
+    state.method = await synthesizeProjectRoleMethod(program, [sample]);
+    state.peopleMode = 'clear';
+
+    const created: string[] = [];
+    const revoked: string[] = [];
+    const convertTypes: string[] = [];
+    vi.stubGlobal('ImageData', class FakeImageData {
+      constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {}
+    });
+    vi.stubGlobal('OffscreenCanvas', class FakeOffscreenCanvas {
+      constructor(public width: number, public height: number) {}
+      getContext() {
+        return { putImageData: () => undefined };
+      }
+      async convertToBlob(options?: { type?: string; quality?: number }) {
+        convertTypes.push(`${options?.type}:${options?.quality}`);
+        return new Blob([new Uint8Array([1, 2, 3])], { type: options?.type ?? 'image/webp' });
+      }
+    });
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    let urlSerial = 0;
+    URL.createObjectURL = vi.fn(() => {
+      const u = `blob:role-thumb-${++urlSerial}`;
+      created.push(u);
+      return u;
+    });
+    URL.revokeObjectURL = vi.fn((u: string) => {
+      revoked.push(u);
+    });
+
+    try {
+      const project = {
+        id: 'p-blob',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        documents: ['a', 'b'].map(id => ({ id, title: `${id}.png`, source: { kind: 'file' } })),
+      } as unknown as LibraryProject;
+      const px = syntheticPhoto(128);
+      const { unmount } = render(
+        <ProjectRoleMethods
+          project={project}
+          selectedIds={[]}
+          readSource={(async () => px) as never}
+        />,
+      );
+      chooseSelectOption(await screen.findByRole('combobox'), state.method!.program.name);
+      const runBtn = await screen.findByRole('button', { name: COPY.run });
+
+      // First run: 2 ready rows -> 4 blob URLs (before + after for each) encoded as image/webp @ 0.85.
+      fireEvent.click(runBtn);
+      await waitFor(() => expect(screen.getByText(/2 ready · 0 held/i)).toBeTruthy(), { timeout: 10_000 });
+      await waitFor(() => expect(document.querySelectorAll('img[src^="blob:role-thumb-"]').length).toBe(4), { timeout: 10_000 });
+      expect(convertTypes.every(t => t === 'image/webp:0.85')).toBe(true);
+      const firstRunUrls = [...created];
+      expect(firstRunUrls).toHaveLength(4);
+      expect(revoked).toHaveLength(0);
+
+      // Rerun: every first-run blob URL is revoked immediately; 4 fresh URLs are created.
+      fireEvent.click(runBtn);
+      await waitFor(() => expect(created.length).toBe(8), { timeout: 10_000 });
+      for (const u of firstRunUrls) expect(revoked).toContain(u);
+      const secondRunUrls = created.slice(4);
+      await waitFor(() => {
+        const srcs = [...document.querySelectorAll('img')].map(img => img.getAttribute('src'));
+        expect(srcs).toEqual(expect.arrayContaining(secondRunUrls));
+      }, { timeout: 10_000 });
+
+      // Unmount: every second-run blob URL is revoked too.
+      unmount();
+      for (const u of secondRunUrls) expect(revoked).toContain(u);
+      expect(revoked).toHaveLength(8);
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  }, 20_000);
+
+  it('windows 300-row Ready, Held, and sample lists when scroll containers have measured viewport height', async () => {
+    const N = 300;
+    const caption: RecordedStepV1 = {
+      id: 't1', say: 'Add caption', from: { historyIndex: 1, producer: 'operator-add-text' }, kind: 'document',
+      literal: { type: 'add-text-layer', text: { content: 'SALE', fontSize: 12 } }, binding: { kind: 'literal' }, status: 'decided',
+    };
+    const auto: RecordedAutomationV1 = {
+      schema: 'recorded-automation-v1', id: 'cap-win', name: 'Batch caption', createdAt: '2026-12-12T00:00:00.000Z',
+      steer: null, constraints: [], steps: [caption],
+    };
+    localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([auto]));
+    const documents = Array.from({ length: N }, (_, i) => ({
+      id: `photo-${i}`, title: `product-${i}.png`, source: { kind: 'file' },
+    }));
+    const project = { id: 'proj-win', createdAt: '2026-12-01T00:00:00.000Z', documents } as unknown as LibraryProject;
+    batchHook.rows = documents.map((d): RecordedProjectRunRowV1 => ({
+      photoId: d.id, holds: [], output: { sourceDigest: 'a'.repeat(64), outputDigest: 'b'.repeat(64) },
+    }));
+
+    // Stub non-zero viewport dimensions on the scroll host (matches a 1440x900 desktop panel).
+    const origHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+    const origWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      get(this: HTMLElement) { return this.hasAttribute('data-role-scroll') ? 384 : 0; },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get(this: HTMLElement) { return this.hasAttribute('data-role-scroll') ? 640 : 0; },
+    });
+
+    try {
+      render(
+        <ProjectRoleMethods
+          project={project}
+          selectedIds={[]}
+          repeatGoal="Batch caption"
+          recipeAutomationId="cap-win"
+          readSource={() => Promise.reject(new Error('unused'))}
+          onOpenInEditor={() => undefined}
+        />,
+      );
+      fireEvent.click(await screen.findByRole('button', { name: RUN_COPY.recipeRun }));
+      await waitFor(() => expect(screen.getByText(/300 ready · 0 held/i)).toBeTruthy(), { timeout: 10_000 });
+
+      const scrollHost = document.querySelector<HTMLDivElement>('[data-role-scroll="recipe-ready"]')!;
+      expect(scrollHost).toBeTruthy();
+      const initialItems = scrollHost.querySelectorAll('li');
+      console.log(`[perf] windowed 300-row Ready: mounted=${initialItems.length} of ${N}`);
+      // Viewport 384px / 96px stride = 4 rows + 2 overscan = 7 rows x 5 cols = 35 mounted items (vs 300 unwindowed).
+      expect(initialItems.length).toBeGreaterThan(0);
+      expect(initialItems.length).toBeLessThan(60);
+      expect(scrollHost.textContent).toContain('product-0.png');
+      expect(scrollHost.textContent).not.toContain('product-299.png');
+
+      // Scrolling down to the bottom renders the tail rows instead of the head rows.
+      Object.defineProperty(scrollHost, 'scrollTop', { configurable: true, writable: true, value: 5600 });
+      fireEvent.scroll(scrollHost);
+      await waitFor(() => expect(scrollHost.textContent).toContain('product-299.png'));
+      expect(scrollHost.textContent).not.toContain('product-0.png');
+      expect(scrollHost.querySelectorAll('li').length).toBeLessThan(60);
+
+      // Role method 300-row Held list is also windowed.
+      cleanup();
+      (globalThis as { indexedDB?: unknown }).indexedDB = {};
+      const samplePx = syntheticPhoto(128);
+      const sample = await prepareProjectRoleSample(program, {
+        photoId: 'sample-0', source: { width: 128, height: 128, data: samplePx.rgba }, peopleChecked: 'clear',
+      });
+      state.method = await synthesizeProjectRoleMethod(program, [sample]);
+      roleHook.rows = documents.map((d): ProjectRoleBatchRow => ({
+        photoId: d.id, output: null, confidence: { tier: 'hold', reasons: ['person-detected'] } as unknown as ProjectRoleBatchRow['confidence'],
+      }));
+      render(<ProjectRoleMethods project={project} selectedIds={[]} readSource={(async () => syntheticPhoto(8)) as never} />);
+      chooseSelectOption(await screen.findByRole('combobox'), state.method!.program.name);
+      fireEvent.click(await screen.findByRole('button', { name: COPY.run }));
+      await waitFor(() => expect(screen.getByText(/0 ready · 300 held/i)).toBeTruthy(), { timeout: 10_000 });
+      const heldHost = document.querySelector<HTMLDivElement>('[data-role-scroll="held"]')!;
+      const mountedHeld = heldHost.querySelectorAll('li').length;
+      console.log(`[perf] windowed 300-row Held: mounted=${mountedHeld} of ${N}`);
+      expect(mountedHeld).toBeGreaterThan(0);
+      expect(mountedHeld).toBeLessThan(30);
+    } finally {
+      if (origHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', origHeight);
+      else delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+      if (origWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', origWidth);
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+    }
+  }, 20_000);
 });
