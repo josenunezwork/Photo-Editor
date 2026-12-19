@@ -51,8 +51,8 @@ const ARROW_DIRECTIONS: Record<string, NavigatorPanDirection> = {
 };
 
 // Quiet kit controls: borderless fill, hover fill, 32 px tall (44 px on a coarse pointer).
-const ICON_BUTTON_CLASS = 'focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-control-fill aria-disabled:hover:text-secondary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
-const TEXT_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-0 items-center justify-center gap-1 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
+const ICON_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+const TEXT_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-0 items-center justify-center gap-1 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 // The view rectangle's fallback when the theme token cannot be read (dark --canvas-ink).
 const FALLBACK_ACCENT = '#54a7ff';
 
@@ -495,7 +495,7 @@ export function NavigatorPanel() {
             // the 1.6 aspect the dpr-scaled width/height attributes give it, and minimapPoint()
             // normalises pointer coordinates through getBoundingClientRect(), so the click mapping
             // is exact at any rendered size.
-            className="focus-ring h-auto w-full max-w-[240px] cursor-pointer rounded-floating bg-canvas shadow-[inset_0_0_0_1px_var(--hairline)]"
+            className="focus-ring h-auto w-full max-w-[240px] cursor-pointer rounded-floating bg-canvas"
             onKeyDown={handleKeyDown}
             onDoubleClick={fitToWindow}
             onPointerDown={(event) => {
@@ -628,7 +628,7 @@ export function NavigatorPanel() {
           ) : null}
         </>
       ) : (
-        <div className="flex h-28 w-full items-center justify-center px-3 text-center text-[11px] text-muted">
+        <div className="flex h-28 w-full items-center justify-center px-3 text-center text-[12px] text-muted">
           Open a document to navigate it from a minimap.
         </div>
       )}

@@ -8,9 +8,8 @@ import type { PaletteReviewController } from './paletteReviewController';
 import type { PaletteMutationOutcome } from './paletteReviewModel';
 
 type ReviewSnapshot = ReturnType<PaletteReviewController['getSnapshot']>;
-const UNAVAILABLE_CLASS = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:active:scale-100';
-const SECONDARY_BUTTON_CLASS = DIALOG_CANCEL_BUTTON_CLASS + UNAVAILABLE_CLASS;
-const PRIMARY_BUTTON_CLASS = DIALOG_SUBMIT_BUTTON_CLASS + UNAVAILABLE_CLASS + ' aria-disabled:hover:bg-action aria-disabled:hover:ring-0';
+const SECONDARY_BUTTON_CLASS = DIALOG_CANCEL_BUTTON_CLASS;
+const PRIMARY_BUTTON_CLASS = DIALOG_SUBMIT_BUTTON_CLASS + ' aria-disabled:hover:ring-0';
 
 function ReviewColors({ colors, label }: { colors: readonly string[]; label: string }) {
   return <section aria-label={label} className="space-y-2">

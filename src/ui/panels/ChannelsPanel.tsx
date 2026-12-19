@@ -35,7 +35,7 @@ function ChannelsPanelBody() {
   if (!hasDocument) {
     return (
       <div className="flex flex-col gap-2 p-2">
-        <p className="flex h-28 w-full items-center justify-center px-3 text-center text-[11px] text-muted">
+        <p className="flex h-28 w-full items-center justify-center px-3 text-center text-[12px] text-muted">
           {CHANNELS_NO_DOCUMENT_BODY}
         </p>
       </div>
@@ -161,7 +161,7 @@ function ChannelRowItem({
         className={clsx(
           'focus-ring flex min-h-9 flex-1 items-center gap-2 rounded px-2 text-left text-[12px] transition-colors duration-150 ease-pro motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11',
           row.targeted
-            ? 'bg-accent-surface text-primary [&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--accent)]'
+            ? 'bg-accent-surface text-primary'
             : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
         )}
         onClick={onSelect}

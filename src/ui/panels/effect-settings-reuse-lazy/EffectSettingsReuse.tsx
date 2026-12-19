@@ -256,8 +256,8 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
                       label={<span className="inline-flex items-center gap-2">
                         <span className="font-medium">{COPY.reuse(effectParamDisplayLabel(owner.type, spec))}</span>
                         <span className={selected
-                          ? 'rounded-full bg-accent-surface px-2 py-0.5 text-[10px] font-medium text-accent'
-                          : 'rounded-full bg-control-fill-hover px-2 py-0.5 text-[10px] font-medium text-muted'}>
+                          ? 'inline-flex h-6 items-center rounded-full bg-accent-surface px-2.5 text-[12px] font-medium text-primary'
+                          : 'inline-flex h-6 items-center rounded-full bg-control-fill-hover px-2.5 text-[12px] font-medium text-muted'}>
                           {selected ? COPY.appliedField : COPY.kept}
                         </span>
                       </span>}

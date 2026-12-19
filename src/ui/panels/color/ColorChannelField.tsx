@@ -22,8 +22,8 @@ export function ColorChannelField({ ariaLabel, label, tooltip, channel, target, 
           aria-valuemin={0}
           aria-valuenow={parsed ?? undefined}
           aria-valuetext={text}
-          className={'focus-ring numeric h-7 min-w-0 w-full rounded border bg-input px-2 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover '
-            + (invalid ? 'border-danger' : 'border-control')}
+          className={'control-field focus-ring numeric h-7 min-w-0 w-full rounded bg-control-fill px-2 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover '
+            + (invalid ? 'border border-danger' : 'border-0')}
           inputMode="decimal"
           maxLength={COLOR_ENTRY_TEXT_LIMIT}
           onBlur={(event) => controller.settle(event.currentTarget, true)}

@@ -68,8 +68,8 @@ export function LayerOpacityControl({ layerId, value, mixed, label, tooltip }: L
     }
   };
   return <div data-layer-opacity-control="true" aria-disabled={!layerId}
-    className={clsx('flex h-8 items-center gap-2 rounded px-1 transition-opacity duration-150 ease-pro',
-      !layerId && 'cursor-not-allowed opacity-60')}
+    className={clsx('flex h-8 items-center gap-2 rounded px-1 transition-colors duration-150 ease-pro',
+      !layerId && 'cursor-default')}
     onPointerDownCapture={event => {
       if (event.button === 0 && !gesture.current.scrub && event.target instanceof Element
         && event.target.closest('[data-scrub-readout]')) {
@@ -143,7 +143,7 @@ export function LayerOpacityControl({ layerId, value, mixed, label, tooltip }: L
           else if (gesture.current.keys.size === 0) finish();
         }} />
     </div>
-    <ScrubValue createGesture={() => gesture.current.scrub ? gesture.current.scrub.handle : createGesture()} className="w-10 text-right text-[11px]"
+    <ScrubValue createGesture={() => gesture.current.scrub ? gesture.current.scrub.handle : createGesture()} className="w-10 text-right text-[12px]"
       defaultValue={mixed ? undefined : 100} disabled={!layerId}
       format={next => layerId ? mixed ? LAYER_OPACITY_DRAFT_COPY.mixed : Math.round(next).toString() : '--'}
       label={label} max={100} min={0} pointerOnly step={1} suffix={layerId && !mixed ? '%' : ''} value={value} />

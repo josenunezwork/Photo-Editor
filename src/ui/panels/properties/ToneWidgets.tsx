@@ -352,7 +352,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
             />
           </label>
           <TooltipButton
-            className="focus-ring inline-flex h-7 items-center justify-center rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-control-fill [@media(pointer:coarse)]:h-11"
+            className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
             disabled={selectedIndex === 0 || selectedIndex === points.length - 1}
             label={selectedIndex === 0 || selectedIndex === points.length - 1 ? CURVE_ENDPOINT_DELETE_LABEL : CURVE_POINT_DELETE_LABEL}
             onClick={() => deleteWithFocus(selectedPoint.id ?? null)}

@@ -32,7 +32,7 @@ export function ColorPanelMore({ children, onOpenChange, open, summary }: {
             aria-controls={open ? CONTENT_ID : undefined}
             aria-describedby={showSummary ? CONTENTS_ID + ' ' + SUMMARY_ID : CONTENTS_ID}
             aria-expanded={open}
-            className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+            className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
             onClick={() => onOpenChange(!open)}
             type="button"
           >

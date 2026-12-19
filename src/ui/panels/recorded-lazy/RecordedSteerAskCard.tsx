@@ -351,7 +351,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
   };
 
   return (
-    <section className="min-w-0 space-y-2 overflow-hidden rounded border border-border bg-panel-raised p-2.5">
+    <section className="min-w-0 space-y-2 overflow-hidden rounded-floating bg-panel-raised p-2.5">
       <AskCardHeaderV1 headingRef={focus.headingRef} title={RECORDED_STEER_ASK_COPY.title} />
       {sources && sources.length === 0 ? <NoRecipientV1 /> : null}
       {sources && sources.length > 0 ? (
@@ -379,7 +379,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
           {prompt ? (
             <details className="text-[11px] text-secondary">
               <summary className="cursor-pointer hover:text-primary">{RECORDED_ASK_SEND_COPY.showText}</summary>
-              <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-1 text-[10px]">{prompt}</pre>
+              <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-inset p-2 text-[11px]">{prompt}</pre>
             </details>
           ) : null}
         </>

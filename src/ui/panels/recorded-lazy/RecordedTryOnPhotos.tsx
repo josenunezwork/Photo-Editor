@@ -33,7 +33,7 @@ const THUMB_EDGE = 160;
 /** The people check's working frame, as the run's. */
 const RECORDED_TRY_WORKING_EDGE = 768;
 /** The sheet's quiet pill action; the file input inside it carries the focus. */
-const PICK_ACTION = 'focus-ring-within inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary has-[:disabled]:cursor-default has-[:disabled]:opacity-60';
+const PICK_ACTION = 'focus-ring-within inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover has-[:disabled]:cursor-default has-[:disabled]:bg-control-fill has-[:disabled]:text-muted';
 const THUMB_BOX = 'h-16 w-16 shrink-0 rounded border border-border';
 
 function drawSized(bitmap: ImageBitmap, width: number, height: number): { width: number; height: number; data: Uint8Array } {
@@ -146,7 +146,7 @@ export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhot
   const busy = opening > 0 || state.status === 'trying';
   const progress = opening > 0 ? tryingLabelV1(opening) : state.status === 'trying' ? RECORDED_REPLAY_DRAFT_COPY.trying : null;
   return (
-    <section aria-label={RECORDED_REPLAY_DRAFT_COPY.title} className="min-w-0 space-y-2 rounded border border-border bg-panel-raised p-2.5">
+    <section aria-label={RECORDED_REPLAY_DRAFT_COPY.title} className="min-w-0 space-y-2 rounded-floating bg-panel-raised p-2.5">
       <div className="flex items-center gap-1.5">
         <Images aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />
         <h3 className="text-[12px] font-medium text-primary">{RECORDED_REPLAY_DRAFT_COPY.title}</h3>
@@ -178,7 +178,7 @@ export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhot
       {/* The count being tried is announced and is the busy control's tooltip; the control itself just says Trying…. */}
       {progress ? <p aria-live="polite" className="sr-only" role="status">{progress}</p> : null}
       {pickedCount > RECORDED_REPLAY_DRAFT_MAX_PHOTOS ? <p className="text-[11px] text-secondary">{'Tried the first ' + String(RECORDED_REPLAY_DRAFT_MAX_PHOTOS) + ' of ' + String(pickedCount) + ' photos.'}</p> : null}
-      {unreadable.count > 0 ? <p className="text-[11px] text-danger" role="alert">{unreadableLabelV1(unreadable.count, unreadable.of)}</p> : null}
+      {unreadable.count > 0 ? <p className="rounded bg-danger-surface px-2.5 py-1.5 text-[12px] text-primary" role="alert">{unreadableLabelV1(unreadable.count, unreadable.of)}</p> : null}
       {state.status === 'done' ? (
         <ul className="divide-y divide-border">
           {state.photos.map((photo) => (
@@ -196,7 +196,7 @@ export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhot
                         : <X aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 text-danger" />}
                       <span className="min-w-0">
                         <span className={step.ok ? 'text-primary' : 'text-secondary'}>{step.say}</span>
-                        {step.ok ? <span className="sr-only">{RECORDED_REPLAY_DRAFT_COPY.applies}</span> : <span className="block text-[10px] text-danger">{step.reason ?? ''}</span>}
+                        {step.ok ? <span className="sr-only">{RECORDED_REPLAY_DRAFT_COPY.applies}</span> : <span className="block text-[11px] text-secondary">{step.reason ?? ''}</span>}
                       </span>
                     </li>
                   ))}
