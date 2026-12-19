@@ -179,9 +179,8 @@ export function useProjectPhotoLookSnapshot(project: LibraryProject): {
   const heldPhotoIds = useMemo(() => {
     void holdRevision; // A saved Hold changes only device storage, so the revision alone triggers the re-read.
     if (!hasJobs) return NO_HELD_PHOTOS;
-    const scope = { id: project.id, createdAt: project.createdAt };
-    return projectHeldPhotoIds(scope, projectMethodJobs(useAutomationJobsStore.getState().jobs, scope));
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- jobRevision stands for the project's jobs.
+    return projectHeldPhotoIds(projectRef.current, projectMethodJobs(useAutomationJobsStore.getState().jobs, projectRef.current));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- jobRevision stands for the project's jobs, and project.id/createdAt identify the project.
   }, [hasJobs, holdRevision, jobRevision, project.id, project.createdAt]);
   const resolvedStates = useMemo(
     () => resolveHeldLookStates(resolveFixedLookStates(states, fixedPhotoIds), heldPhotoIds),
@@ -399,15 +398,26 @@ function readHoldItems(jobId: string, revision: number): Promise<readonly Automa
   return read;
 }
 
-function itemFailures(item: AutomationJobItem): readonly string[] {
-  if (!item.methodFailureJson) return [];
+function itemFailureContext(item: AutomationJobItem): {
+  readonly failures: readonly string[];
+  readonly subjectRoute?: string;
+  readonly status: AutomationJobItem['status'];
+  readonly skipReason: string | null;
+} {
+  const skipReason = item.skipReason ?? null;
+  if (!item.methodFailureJson) return { failures: [], status: item.status, skipReason };
   try {
-    const parsed = JSON.parse(item.methodFailureJson) as { failures?: unknown; failedCapability?: { code?: unknown } } | null;
+    const parsed = JSON.parse(item.methodFailureJson) as {
+      failures?: unknown;
+      failedCapability?: { code?: unknown };
+      subjectRoute?: unknown;
+    } | null;
     const failures = Array.isArray(parsed?.failures) ? parsed.failures.filter((value): value is string => typeof value === 'string') : [];
     const capability = typeof parsed?.failedCapability?.code === 'string' ? [parsed.failedCapability.code] : [];
-    return [...capability, ...failures];
+    const subjectRoute = typeof parsed?.subjectRoute === 'string' ? parsed.subjectRoute : undefined;
+    return { failures: [...capability, ...failures], subjectRoute, status: item.status, skipReason };
   } catch {
-    return [];
+    return { failures: [], status: item.status, skipReason };
   }
 }
 
@@ -431,7 +441,15 @@ export function useProjectPhotoHoldReason(projectId: string, photoId: string, he
     let active = true;
     void readHoldItems(jobId, Number(revision)).then(items => {
       const item = items?.find(candidate => candidate.ordinal === Number(ordinal) && candidate.documentRefId === photoId);
-      if (active && items) setReason({ key, reason: projectGridHoldReason(item ? itemFailures(item) : [], item?.skipReason ?? null) });
+      if (active && items) {
+        const context = item ? itemFailureContext(item) : null;
+        setReason({
+          key,
+          reason: context
+            ? projectGridHoldReason(context.failures, context.skipReason, { subjectRoute: context.subjectRoute, itemStatus: context.status })
+            : projectGridHoldReason([], null),
+        });
+      }
     });
     return () => { active = false; };
   }, [key, photoId]);
