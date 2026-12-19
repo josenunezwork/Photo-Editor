@@ -42,7 +42,7 @@ import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { createId } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
-import { decodeForeignImageOffThread, hasForeignImageExtension, sniffForeignImageFormat } from '@/lib/image/foreignImageFormat';
+import { decodeForeignImageOffThread, hasForeignImageExtension, hasRawImageExtension, sniffForeignImageFormat } from '@/lib/image/foreignImageFormat';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 
 import {
@@ -69,7 +69,7 @@ import {
   type HandleMeta,
   type IngestKind,
 } from './bulkIngestRead';
-import { classifyError, storageFullSentence, type IngestSummary } from './bulkIngestSummary';
+import { classifyError, INGEST_SKIP_REASONS, storageFullSentence, type IngestSummary } from './bulkIngestSummary';
 import { readCurrentProjectDocuments } from './libraryDb';
 import { readLinkedFile } from './linkedSource';
 import { createOrderedReadPool } from './orderedReadPool';
@@ -91,6 +91,7 @@ import type {
 export { MAX_DUPLICATE_CANDIDATE_READS } from './bulkIngestDuplicates';
 export {
   alreadyInProjectSentence,
+  INGEST_SKIP_REASONS,
   ingestStoppedSummary,
   ingestSummaryToast,
   type IngestSummary,
@@ -443,6 +444,12 @@ function notifyCaller(callback: () => void): void {
   }
 }
 
+function unsupportedFileTypeReason(name: string): string {
+  return hasRawImageExtension(name)
+    ? INGEST_SKIP_REASONS.rawConvert
+    : INGEST_SKIP_REASONS.unsupportedFileType;
+}
+
 /**
  * Ingests a single file, dispatching on extension and branching on whether a
  * re-grantable handle is available. Returns the outcome; throws only on
@@ -461,7 +468,7 @@ async function ingestOne(
   const kind = classifyFileName(source.file.name);
 
   if (!kind) {
-    return 'unsupported file type';
+    return unsupportedFileTypeReason(source.file.name);
   }
 
   const sourceByteHash = await computeSourceByteHash(source.file);
@@ -509,9 +516,13 @@ async function ingestAsFolder(
     const current = await readCurrentDocuments();
     if (buildExistingFolderFileKeys(current)?.has(key)) return { alreadyInProject: true };
   }
-  if (!classifyFileName(source.file.name)) return 'unsupported file type';
+  if (!classifyFileName(source.file.name)) return unsupportedFileTypeReason(source.file.name);
   const read = await readLinkedFile(link, { prompt: false });
-  if (!read.ok) return read.reason === 'missing' ? 'no longer in the folder' : 'could not be read';
+  if (!read.ok) {
+    if (read.reason === 'missing') return 'no longer in the folder';
+    if (read.reason === 'denied' || read.reason === 'no-access') return INGEST_SKIP_REASONS.permissionDenied;
+    return INGEST_SKIP_REASONS.damagedOrUnreadable;
+  }
   return ingestOne({ ...source, file: read.file }, existingIndex, readCurrentDocuments, decodeWorker, hashScope, setUpright, setLayerCount, link);
 }
 

@@ -33,6 +33,7 @@ import {
 } from './projectDocuments';
 import {
   discardIngestedSnapshots,
+  INGEST_SKIP_REASONS,
   INGEST_WRITE_BATCH,
   ingestFilesToProject,
   ingestStoppedSummary,
@@ -93,9 +94,43 @@ describe('ingestFilesToProject dispatch', () => {
 
     const summary = await ingestFilesToProject([{ file: makeFile('notes.txt') }], 'p1', deps);
 
-    expect(summary).toEqual({ added: 0, skipped: [{ name: 'notes.txt', reason: 'unsupported file type' }], total: 1, stopped: false });
+    expect(summary).toEqual({
+      added: 0,
+      skipped: [{ name: 'notes.txt', reason: INGEST_SKIP_REASONS.unsupportedFileType }],
+      total: 1,
+      stopped: false,
+    });
     expect(openImageFileMock).not.toHaveBeenCalled();
     expect(deps.addDocumentToProject).not.toHaveBeenCalled();
+  });
+
+  it('gives camera RAW files a plain conversion step and keeps raw parser errors out of skip reasons', async () => {
+    openImageFileMock.mockImplementation((file) => {
+      if ((file as File).name === 'denied.png') return Promise.reject(new DOMException('denied', 'NotAllowedError'));
+      return Promise.reject(new Error('TypeError: bad offset 0x42'));
+    });
+    parsePhotoshopBufferMock.mockImplementation(() => {
+      throw Object.assign(new Error('chunk failed'), { name: 'PhotoshopSupportUnavailableError' });
+    });
+
+    const { deps } = captureRefs();
+    const summary = await ingestFilesToProject([
+      { file: makeFile('IMG_0001.CR2') },
+      { file: makeFile('shot.dng') },
+      { file: makeFile('offline.psd'), handle: fakeHandle },
+      { file: makeFile('denied.png'), handle: fakeHandle },
+      { file: makeFile('corrupt.png'), handle: fakeHandle },
+    ], 'p1', { ...deps, readConcurrency: 1 });
+
+    expect(summary.skipped).toEqual([
+      { name: 'IMG_0001.CR2', reason: INGEST_SKIP_REASONS.rawConvert },
+      { name: 'shot.dng', reason: INGEST_SKIP_REASONS.rawConvert },
+      { name: 'offline.psd', reason: INGEST_SKIP_REASONS.photoshopOffline },
+      { name: 'denied.png', reason: INGEST_SKIP_REASONS.permissionDenied },
+      { name: 'corrupt.png', reason: INGEST_SKIP_REASONS.damagedOrUnreadable },
+    ]);
+    expect(JSON.stringify(summary.skipped)).not.toContain('0x42');
+    expect(JSON.stringify(summary.skipped)).not.toContain('chunk failed');
   });
 
   it('ingests a folder that holds a .heic through the same raster path', async () => {
@@ -347,7 +382,7 @@ describe('sequencing and summary', () => {
     const summary = await ingestFilesToProject(sources, 'p1', deps, { onProgress: progress });
 
     expect(summary.added).toBe(2);
-    expect(summary.skipped).toEqual([{ name: 'bad.png', reason: 'boom' }]);
+    expect(summary.skipped).toEqual([{ name: 'bad.png', reason: INGEST_SKIP_REASONS.damagedOrUnreadable }]);
     expect(summary.added + summary.skipped.length).toBe(sources.length);
     expect(progress.mock.calls).toEqual([[1, 3, true], [2, 3, false], [3, 3, true]]);
   });
@@ -386,7 +421,12 @@ describe('sequencing and summary', () => {
     const { deps } = captureRefs();
     const summary = await ingestFilesToProject([{ file: makeFile('huge.psd') }, { file: makeFile('ok.psd') }], 'p1', { ...deps, readConcurrency: 1 });
 
-    expect(summary).toEqual({ added: 1, skipped: [{ name: 'huge.psd', reason: 'storage budget' }], total: 2, stopped: false });
+    expect(summary).toEqual({
+      added: 1,
+      skipped: [{ name: 'huge.psd', reason: INGEST_SKIP_REASONS.tooLargeToStore }],
+      total: 2,
+      stopped: false,
+    });
   });
 
   it('adds nothing when the signal is already aborted', async () => {
@@ -778,7 +818,7 @@ describe('photos already read when storage runs out', () => {
       const { deps } = captureRefs();
       const summary = await ingestFilesToProject([{ file: makeFile('a.psd') }], 'p1', deps);
 
-      expect(summary).toMatchObject({ added: 0, skipped: [{ name: 'a.psd', reason: 'Canvas is unavailable.' }] });
+      expect(summary).toMatchObject({ added: 0, skipped: [{ name: 'a.psd', reason: INGEST_SKIP_REASONS.damagedOrUnreadable }] });
       expect(saveSnapshotMock).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();

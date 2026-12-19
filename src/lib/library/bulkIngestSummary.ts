@@ -133,14 +133,50 @@ export function ingestSummaryToast(summary: IngestSummary, projectName?: string)
   return base + ' (' + named + tail + ')';
 }
 
-/** A skipped file's reason, as the short phrase the toast lists. */
+/** Plain, closed skip reasons shown in import toasts and Import Results rows. */
+export const INGEST_SKIP_REASONS = {
+  rawConvert: 'camera RAW — convert to JPEG, PNG or TIFF to import',
+  unsupportedFileType: 'file type not supported (try JPEG, PNG, WebP, HEIC, TIFF or PSD)',
+  heicOffline: 'HEIC photos need an internet connection the first time',
+  photoshopOffline: 'Photoshop files need an internet connection the first time',
+  unsupportedTiff: 'unsupported TIFF layout — save as standard TIFF, PNG or JPEG',
+  notFound: 'file could not be found',
+  permissionDenied: 'permission to read this file was denied',
+  tooLargeToStore: 'photo is too large to store in a project — keep it linked or resize it first',
+  damagedOrUnreadable: 'file may be empty or damaged',
+} as const;
+
+const PER_RECORD_SNAPSHOT_BUDGET_MESSAGE = 'Project document snapshot exceeds the per-record storage budget.';
+
+/**
+ * A skipped file's reason, as the short phrase the toast and Import Results list.
+ * Closed over known failure shapes so raw browser or parser exceptions never reach UI copy.
+ */
 export function classifyError(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  if (message === 'Project document snapshot exceeds the per-record storage budget.') {
-    return 'storage budget';
+  for (let at: unknown = error, depth = 0; at !== null && typeof at === 'object' && depth < 4; depth += 1) {
+    const candidate = at as { name?: unknown; code?: unknown; message?: unknown; cause?: unknown };
+    const name = typeof candidate.name === 'string' ? candidate.name : '';
+    const message = typeof candidate.message === 'string' ? candidate.message : '';
+
+    if (name === 'HeicDecoderUnavailableError') {
+      return INGEST_SKIP_REASONS.heicOffline;
+    }
+    if (name === 'PhotoshopSupportUnavailableError') {
+      return INGEST_SKIP_REASONS.photoshopOffline;
+    }
+    if (name === 'TiffDecodeError' && candidate.code === 'unsupported') {
+      return INGEST_SKIP_REASONS.unsupportedTiff;
+    }
+    if (name === 'NotFoundError') {
+      return INGEST_SKIP_REASONS.notFound;
+    }
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      return INGEST_SKIP_REASONS.permissionDenied;
+    }
+    if (message === PER_RECORD_SNAPSHOT_BUDGET_MESSAGE) {
+      return INGEST_SKIP_REASONS.tooLargeToStore;
+    }
+    at = candidate.cause;
   }
-  if (error instanceof Error && error.name === 'HeicDecoderUnavailableError') {
-    return 'HEIC photos need an internet connection the first time';
-  }
-  return message || 'could not be read';
+  return INGEST_SKIP_REASONS.damagedOrUnreadable;
 }

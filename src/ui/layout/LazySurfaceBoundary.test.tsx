@@ -4,7 +4,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { render as renderReact } from '@testing-library/react';
-import { retryableSurface, LazySurfaceBoundary, SeparateSuspense } from './LazySurfaceBoundary';
+import { retryableSurface, LazySurfaceBoundary, LazySurfaceFailure, SeparateSuspense } from './LazySurfaceBoundary';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { LAZY_SURFACE_COPY as COPY } from './lazySurfaceCopy';
@@ -74,6 +74,73 @@ describe('retryable lazy surfaces', () => {
     expect(load).toHaveBeenCalledTimes(2);
     fireEvent.click(button);
     await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  });
+
+  it('keeps Try Again and offline wording across repeated offline retries, then switches to back-online wording on reconnect', async () => {
+    let online = false;
+    vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online);
+    const load = vi.fn()
+      .mockRejectedValueOnce(failure())
+      .mockRejectedValueOnce(failure())
+      .mockRejectedValueOnce(failure())
+      .mockResolvedValue({ default: () => <p>Export ready</p> });
+    const Surface = retryableLazy(load);
+    const checkpoint = vi.fn().mockResolvedValue({ ok: true, saved: 1, failed: [] });
+    const reload = vi.fn();
+    const close = vi.fn();
+    render(
+      <LazySurfaceBoundary name="Export" onRetry={Surface.retry} onClose={close} checkpoint={checkpoint} reload={reload}>
+        <Suspense fallback={null}><Surface /></Suspense>
+      </LazySurfaceBoundary>,
+    );
+
+    expect((await screen.findByRole('alert')).textContent).toBe(COPY.offline('Export'));
+    expect(screen.getByRole('button', { name: COPY.retry }).className).toContain('bg-action');
+    expect(screen.getByRole('button', { name: COPY.close })).toBeTruthy();
+
+    // Two offline retries must never escalate to Reload to Update or run a recovery checkpoint.
+    fireEvent.click(screen.getByRole('button', { name: COPY.retry }));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    expect((await screen.findByRole('alert')).textContent).toBe(COPY.offline('Export'));
+
+    fireEvent.click(screen.getByRole('button', { name: COPY.retry }));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(3));
+    expect((await screen.findByRole('alert')).textContent).toBe(COPY.offline('Export'));
+    expect(screen.queryByRole('button', { name: COPY.reloadToUpdate })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.unsafeReload })).toBeNull();
+    expect(checkpoint).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+
+    // Reconnecting updates the prompt without auto-retrying or pushing a reload.
+    online = true;
+    fireEvent(window, new Event('online'));
+    expect((await screen.findByRole('alert')).textContent).toBe(COPY.backOnline('Export'));
+    expect(screen.getByRole('button', { name: COPY.retry }).className).toContain('bg-action');
+    expect(screen.queryByRole('button', { name: COPY.reloadToUpdate })).toBeNull();
+    expect(checkpoint).not.toHaveBeenCalled();
+    expect(load).toHaveBeenCalledTimes(3);
+
+    fireEvent.click(screen.getByRole('button', { name: COPY.retry }));
+    expect(await screen.findByText('Export ready')).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('keeps Try Again without calling checkpoint when LazySurfaceFailure receives offerReload while offline', () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const checkpoint = vi.fn().mockResolvedValue({ ok: true, saved: 1, failed: [] });
+    const onRetry = vi.fn();
+    render(<LazySurfaceFailure name="Ask" offerReload onRetry={onRetry} checkpoint={checkpoint} reload={vi.fn()} />);
+    expect(screen.getByRole('alert').textContent).toBe(COPY.offline('Ask'));
+    expect(screen.getByRole('button', { name: COPY.retry })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.reloadToUpdate })).toBeNull();
+    expect(checkpoint).not.toHaveBeenCalled();
+  });
+
+  it('uses typographic apostrophes in lazy surface copy', () => {
+    expect(COPY.message('Export')).toContain('Couldn’t');
+    expect(COPY.stillFailing('Export')).toContain('couldn’t');
+    expect(COPY.offline('Export')).toContain('You’re');
+    expect(COPY.backOnline('Export')).toContain('You’re');
   });
 
   it.each([true, false])('rechecks saved work on click and never reloads a newly failed save, success=%s', async (success) => {
