@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createElement, StrictMode } from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   progressMilestoneBucket,
@@ -171,6 +171,27 @@ describe('useThrottledLiveAnnouncement', () => {
       '225 of 300 photos',
       '300 photos ready',
     ]);
+  });
+
+  it('speaks a held-back change once the run goes quiet, and leaves no timer behind on unmount', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const { rerender, unmount } = render(createElement(Probe, { phase: 'running', text: '1 of 10 photos · 0 need you', progress: 0.1 }));
+    vi.setSystemTime(1_000);
+    rerender(createElement(Probe, { phase: 'running', text: '2 of 10 photos · 1 needs you', progress: 0.2 }));
+    expect(screen.getByRole('status').textContent).toBe('1 of 10 photos · 0 need you');
+    expect(vi.getTimerCount()).toBe(1);
+
+    // No further renders from the run: the timer alone must flush the latest text.
+    act(() => { vi.advanceTimersByTime(4_100); });
+    expect(screen.getByRole('status').textContent).toBe('2 of 10 photos · 1 needs you');
+    expect(vi.getTimerCount()).toBe(0);
+
+    vi.setSystemTime(10_000);
+    rerender(createElement(Probe, { phase: 'running', text: '3 of 10 photos · 1 needs you', progress: 0.22 }));
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('buckets progress cleanly at 25%, 50%, and 75%', () => {

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 
 export const DEFAULT_LIVE_ANNOUNCEMENT_INTERVAL_MS = 5_000;
 const PROGRESS_MILESTONES = [0.25, 0.5, 0.75] as const;
@@ -98,6 +98,7 @@ export function stepThrottledLiveAnnouncement(
  */
 export function useThrottledLiveAnnouncement(options: ThrottledLiveAnnouncementOptions): string {
   const committed = useRef<ThrottledLiveAnnouncementState | null>(null);
+  const [, flush] = useReducer((count: number) => count + 1, 0);
   const now = Date.now();
   const next = committed.current === null
     ? createThrottledLiveAnnouncementState(options, now)
@@ -107,6 +108,15 @@ export function useThrottledLiveAnnouncement(options: ThrottledLiveAnnouncementO
   useLayoutEffect(() => {
     committed.current = next;
   });
+
+  // A held-back change must still be spoken when the run goes quiet: re-render once the interval has passed.
+  const held = next.announced !== options.text;
+  const wait = Math.max(0, (options.minIntervalMs ?? DEFAULT_LIVE_ANNOUNCEMENT_INTERVAL_MS) - (now - next.lastEmittedAt));
+  useEffect(() => {
+    if (!held) return undefined;
+    const timer = setTimeout(flush, wait + 1);
+    return () => clearTimeout(timer);
+  }, [held, wait, options.text, next.lastEmittedAt]);
 
   return next.announced;
 }
