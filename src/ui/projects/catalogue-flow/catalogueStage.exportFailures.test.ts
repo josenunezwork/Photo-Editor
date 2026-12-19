@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { advanceExportFailures, catalogueExportBatch, NO_EXPORT_FAILURES } from './catalogueStage';
+import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
+import { advanceExportFailures, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type CatalogueStageInputs } from './catalogueStage';
+
+const baseInputs: CatalogueStageInputs = {
+  photoCount: 10, importing: null, importResult: null, exportRun: null,
+  waiting: null, secondaryWaiting: null, cullWaiting: null, withLook: 10, delivery: null, canChooseLook: true,
+};
 
 describe('export failures on the band track', () => {
   it('marks the photo just handled when the failed count rises, and keeps earlier marks', () => {
@@ -26,5 +32,14 @@ describe('export failures on the band track', () => {
     expect(catalogueExportBatch({ phase: 'running', processed: 2, total: 8 }, NO_EXPORT_FAILURES)).toEqual({ done: 2, total: 8 });
     expect(catalogueExportBatch({ phase: 'completed', processed: 8, total: 8 }, trail)).toBeNull();
     expect(catalogueExportBatch(null, trail)).toBeNull();
+  });
+
+  it('offers Export Remaining Photos as the export-problem primary when retryable photos remain', () => {
+    const stage = catalogueStage({
+      ...baseInputs,
+      exportRun: { pending: false, stopping: false, label: '1 photo to check', problem: true, canRetryRemaining: true },
+    });
+    expect(stage.stage).toBe('export-problem');
+    expect(stage.primary).toEqual({ kind: 'export', label: PROJECT_BATCH_EXPORT_COPY.resume, retryRemaining: true });
   });
 });

@@ -1,3 +1,4 @@
+import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import type { ExportPace } from '@/ui/projects/projectBatchExportPace';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedgerCopy';
@@ -49,7 +50,7 @@ export type CataloguePrimary =
   | { readonly kind: 'stop-import'; readonly label: string; readonly disabled: boolean; readonly title?: string }
   | { readonly kind: 'stop-export'; readonly label: string; readonly disabled: boolean }
   | { readonly kind: 'export-changed'; readonly label: string; readonly ariaLabel: string; readonly count: number }
-  | { readonly kind: 'export'; readonly label: string }
+  | { readonly kind: 'export'; readonly label: string; readonly retryRemaining?: true }
   /** Brings back the look the page suggested after Not Now. */
   | { readonly kind: 'show-proposal'; readonly label: string }
   /** Opens the ready results not yet looked at, after a spot check was changed. Keep stays one press away, as the quieter button. */
@@ -99,7 +100,7 @@ export interface CatalogueStageInputs {
   /** The newest import result for this project, while it is still on show. */
   readonly importResult: { readonly needsLook: boolean } | null;
   /** The photo export started from this page: pending, or finished and not yet dismissed. */
-  readonly exportRun: { readonly pending: boolean; readonly stopping: boolean; readonly label: string; readonly problem: boolean } | null;
+  readonly exportRun: { readonly pending: boolean; readonly stopping: boolean; readonly label: string; readonly problem: boolean; readonly canRetryRemaining?: boolean } | null;
   /** The resolved waiting pair (`resolveProjectWaitingPair`); its priority rules are kept as they are. */
   readonly waiting: ProjectWaiting | null;
   readonly secondaryWaiting: ProjectWaiting | null;
@@ -337,7 +338,10 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);
   }
   if (exportRun?.problem) {
-    return result('export-problem', COPY.exportProblem, 'attention', { kind: 'export', label: COPY.exportPhotos },
+    return result('export-problem', COPY.exportProblem, 'attention',
+      exportRun.canRetryRemaining
+        ? { kind: 'export', label: PROJECT_BATCH_EXPORT_COPY.resume, retryRemaining: true }
+        : { kind: 'export', label: COPY.exportPhotos },
       exportRun.label);
   }
   // A cull does not take the place of a suggested look: the look keeps the band and the cull follow-up sits beside it.

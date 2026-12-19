@@ -217,7 +217,7 @@ import { useProjectBatchExportWorkflow } from './useProjectBatchExportWorkflow';
 import { ProjectBatchExportStatus, projectBatchExportStatusShown } from './ProjectBatchExportStatus';
 import { PROJECT_DELIVERY_LEDGER_COPY } from './projectDeliveryLedgerCopy';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
-import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
+import { PROJECT_BATCH_EXPORT_COPY, projectBatchExportUnconfirmedDetail } from './projectBatchExportCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
 import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
@@ -1206,15 +1206,31 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     reserve: selection.reserveWork, isCurrentView: selection.isCurrentView,
   });
   useProjectEditingSession(project, openSession.sessions);
-  const openGridPhoto = (ref: LibraryDocumentRef, opener: HTMLButtonElement) => {
-    if (ref.source.kind === 'placeholder') return;
-    // A first-row tile opens the look-through on that result, at full size, instead of the editor.
-    if (firstRow.rowIds.has(ref.id) && openResultWalk({ at: ref.id, opener })) return;
+  const pendingOpenAfterExportRef = useRef<{ ref: LibraryDocumentRef; opener: HTMLButtonElement } | null>(null);
+  const openGridPhotoNow = (ref: LibraryDocumentRef, opener: HTMLButtonElement) => {
     // The grid opens the same session it uses for the photo's live appearance.
     const shown = editSession(ref);
     const target = openSession.sessions.get(ref.id)?.find(session => session.tabId === shown?.tabId);
     if (target) openSession.begin([target], opener);
     else void handleOpenDocument(ref);
+  };
+  useEffect(() => {
+    pendingOpenAfterExportRef.current = null;
+  }, [project.id]);
+  useEffect(() => {
+    if (working || !pendingOpenAfterExportRef.current) return;
+    const pending = pendingOpenAfterExportRef.current;
+    pendingOpenAfterExportRef.current = null;
+    openGridPhotoNow(pending.ref, pending.opener);
+  });
+  const openGridPhoto = (ref: LibraryDocumentRef, opener: HTMLButtonElement) => {
+    if (ref.source.kind === 'placeholder') return;
+    // A first-row tile opens the look-through on that result, at full size, instead of the editor.
+    if (firstRow.rowIds.has(ref.id) && openResultWalk({ at: ref.id, opener })) return;
+    guardExportDeparture(() => {
+      if (documentWorkRef.current) pendingOpenAfterExportRef.current = { ref, opener };
+      else openGridPhotoNow(ref, opener);
+    });
   };
   // "Open in editor" from Run Automation: the first selected photo, else the first shown one.
   const runAutomationEditorPhoto = (visibleDocuments.find(ref => selection.ids.has(ref.id) && ref.source.kind !== 'placeholder')
@@ -2612,6 +2628,21 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // What the band's one-click Export sends, kept photos and photos left alone alike: the band and Ask both name this count.
   const deliverableExport = useMemo(() => withoutCulledRejects(projectDeliverableDocuments(exportableProjectDocuments, photoLookStates)),
     [exportableProjectDocuments, photoLookStates]);
+  const exportCanRetryRemaining = selection.result?.operation.kind === 'export' && retrySelectedAvailable;
+  const retryRemainingExport = () => {
+    const operation = selection.result?.operation;
+    if (operation?.kind !== 'export') return;
+    const previous = reviewedExportRun.current;
+    const guard = previous?.operation === operation ? previous.guard : undefined;
+    selection.retry(refs => reviewExport({
+      documents: refs,
+      lookStates: photoLookStates,
+      scope: operation.keptOnly ? PROJECT_BATCH_EXPORT_COPY.retryKeptScope : PROJECT_BATCH_EXPORT_COPY.retryScope,
+      keptOnly: operation.keptOnly,
+      resume: operation.resume,
+      lookName: guard?.lookName,
+    }, guard));
+  };
   const liveStageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {
@@ -2634,9 +2665,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       label: exportPending
         ? exportView.phase === 'stopping' ? PROJECT_BATCH_EXPORT_COPY.stoppingLine(exportView.processed, exportView.total)
           : PROJECT_BATCH_EXPORT_COPY.runningLine(exportView.processed, exportView.total, exportView.pace, exportView.current?.title)
-        : exportView.phase === 'unconfirmed' ? PROJECT_BATCH_EXPORT_COPY.unconfirmedDetail
-          : PROJECT_BATCH_EXPORT_COPY.result(exportView.requested, exportView.failed, exportView.unrequested),
+        : exportView.phase === 'unconfirmed' ? projectBatchExportUnconfirmedDetail(exportView.delivery)
+          : exportView.firstFailure
+            ? `${PROJECT_BATCH_EXPORT_COPY.result(exportView.requested, exportView.failed, exportView.unrequested)} ${exportView.firstFailure}`
+            : PROJECT_BATCH_EXPORT_COPY.result(exportView.requested, exportView.failed, exportView.unrequested),
       problem: !exportPending && !(exportView.phase === 'completed' && exportView.failed === 0 && exportView.unrequested === 0),
+      ...(exportCanRetryRemaining ? { canRetryRemaining: true } : {}),
     } : null,
     waiting,
     secondaryWaiting: waiting ? secondaryWaiting : null,
@@ -3009,19 +3043,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         busy={working} retryAvailable={retrySelectedAvailable} isCurrentView={selection.isCurrentView}
         returnFocusFallback={() => selectionTriggerRef.current ?? addPhotosRef.current}
         onRetry={() => {
-          const operation = selection.result?.operation;
-          if (operation?.kind === 'export') {
-            const previous = reviewedExportRun.current;
-            const guard = previous?.operation === operation ? previous.guard : undefined;
-            selection.retry(refs => reviewExport({
-              documents: refs,
-              lookStates: photoLookStates,
-              scope: operation.keptOnly ? PROJECT_BATCH_EXPORT_COPY.retryKeptScope : PROJECT_BATCH_EXPORT_COPY.retryScope,
-              keptOnly: operation.keptOnly,
-              resume: operation.resume,
-              lookName: guard?.lookName,
-            }, guard));
-          } else selection.retry();
+          if (selection.result?.operation.kind === 'export') retryRemainingExport();
+          else selection.retry();
         }}
         onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
         onLoadClose={() => { selection.closeRemoval(); selection.dismiss(); batchExport.dismiss(); }}
@@ -3775,6 +3798,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={() => { batchExport.dismiss(); focusCatalogueBand(); }}
               detailsElsewhere={exportDetailsElsewhere} />
             {exportResultInBand ? selectionResults : null}
+            {stageModel.stage === 'export-problem' && exportCanRetryRemaining && !working && actions ? (
+              <div className="mt-2">
+                <button type="button" className={RESULT_FULL_REVIEW_BUTTON} data-catalogue-band-export-all="true"
+                  onClick={() => beginProjectExportReview()}>{PROJECT_DETAIL_COPY.exportPhotos}</button>
+              </div>
+            ) : null}
           </> : null,
           delivery: delivery ? <div className="space-y-1 text-[11px] text-secondary" data-project-delivery-receipt="true">
             <p className="text-primary">{CATALOGUE_BAND_COPY.lastExport(formatRecentRelativeTime(delivery.receipt.at),
@@ -3793,6 +3822,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onStopExport: batchExport.stop,
           onExport: () => beginProjectExportReview(),
           onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
+          onRetryExport: retryRemainingExport,
           // Keep beside Look Through the Rest keeps the count its own label names.
           onKeepReady: (jobId, _opener, count) => keepReadyFromBand(jobId, count),
           onLookThrough: (_jobId, opener) => { openResultWalk({ at: null, rest: true, opener }); },
@@ -4332,7 +4362,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         ) : null}
       </div>
 
-      <ExportDepartureConfirm onStop={batchExport.stop} running={batchExport.view?.phase === 'running'} />
+      <ExportDepartureConfirm delivery={batchExport.view?.delivery} onStop={batchExport.stop} running={batchExport.view?.phase === 'running'} />
 
       <ConfirmDialog
         body={projectDeleteConfirmationBody(project)} confirmLabel="Delete Project" failureMessage={PROJECT_CLEANUP_COPY.deleteFailed}

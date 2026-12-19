@@ -1,3 +1,4 @@
+import type { ProjectExportDeliveryKind } from '@/lib/library/batchExport';
 import { countNoun, shortenName } from '@/lib/shell/copyFormat';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { isExportFinishing, type ExportFinishing, type ExportPace } from './projectBatchExportPace';
@@ -17,6 +18,7 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   departure: {
     title: 'Stop the export and leave?',
     body: 'Leaving this project stops the export. Photos already exported stay where they were sent; the rest are not exported.',
+    zipBody: 'Leaving this project stops the export and discards the unfinished ZIP. No ZIP file will be saved.',
     keep: 'Keep Exporting',
     stop: 'Stop and Leave',
   },
@@ -47,6 +49,8 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   completed: 'Export Finished',
   unconfirmed: 'Export Unconfirmed',
   unconfirmedDetail: 'Export stopped without a complete result. Check Downloads before starting another export.',
+  unconfirmedFolderDetail: 'Export stopped without a complete result. Check the chosen folder before starting another export.',
+  unconfirmedZipDetail: 'Export stopped without a complete result. The ZIP was not saved; try again.',
   scope: (name: string, scope: string, total: number) => `“${name}” · ${scope} · ${countNoun(total, 'document')}`,
   progress: (done: number, total: number, requested: number, title?: string) =>
     `${done.toString()} of ${countNoun(total, 'document')} processed · ${countNoun(requested, 'download request')}${title ? ` · Preparing “${title}”…` : ''}`,
@@ -67,3 +71,9 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   notice: 'Stop or leave this view to prevent further downloads. Preparation already in progress may finish. Check Downloads for requests already sent; those cannot be undone here.',
   downloadsNotice: 'Check Downloads to confirm the files saved. Downloads already requested cannot be undone here.',
 } as const;
+
+export function projectBatchExportUnconfirmedDetail(delivery?: ProjectExportDeliveryKind): string {
+  if (delivery === 'folder') return PROJECT_BATCH_EXPORT_COPY.unconfirmedFolderDetail;
+  if (delivery === 'zip') return PROJECT_BATCH_EXPORT_COPY.unconfirmedZipDetail;
+  return PROJECT_BATCH_EXPORT_COPY.unconfirmedDetail;
+}

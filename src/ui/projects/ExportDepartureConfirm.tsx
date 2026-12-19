@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Square } from 'lucide-react';
+import type { ProjectExportDeliveryKind } from '@/lib/library/batchExport';
 import { ConfirmDialog } from '@/ui/primitives';
 import type { DialogFact } from '@/ui/primitives/dialogParts';
 import { registerExportDepartureGuard } from './exportDepartureGuard';
@@ -8,19 +9,28 @@ import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 interface ExportDepartureConfirmProps {
   /** True only while an export is actually running (not stopping or settled). */
   running: boolean;
+  /** Destination kind of the running export, so ZIP departures warn that no file will be saved. */
+  delivery?: ProjectExportDeliveryKind;
   /** Stops the running export through the workflow's own cancellation path. */
   onStop: () => void;
 }
 
-/** What leaving does to the running export, as the confirmation's rows. */
+/** What leaving does to a folder or Downloads export, as the confirmation's rows. */
 const DEPARTURE_FACTS: readonly DialogFact[] = [
   { label: 'The export stops', tone: 'warn' },
   { label: 'Photos already exported', value: 'Kept', tone: 'success' },
   { label: 'Photos not yet exported', value: 'Skipped', tone: 'muted' },
 ];
 
-/** Asks before an in-app departure would stop a running export. Renders nothing otherwise. */
-export function ExportDepartureConfirm({ running, onStop }: ExportDepartureConfirmProps) {
+/** What leaving does to an in-progress ZIP export: stopping discards the staged archive. */
+const ZIP_DEPARTURE_FACTS: readonly DialogFact[] = [
+  { label: 'The ZIP is discarded', tone: 'warn' },
+  { label: 'Photos saved', value: 'None', tone: 'muted' },
+  { label: 'Photos not yet exported', value: 'Skipped', tone: 'muted' },
+];
+
+/** Asks before an in-app departure or tab close/reload would stop a running export. Renders nothing otherwise. */
+export function ExportDepartureConfirm({ running, delivery, onStop }: ExportDepartureConfirmProps) {
   const [pending, setPending] = useState<{ proceed: () => void } | null>(null);
   const runningRef = useRef(running);
   const stopRef = useRef(onStop);
@@ -29,16 +39,27 @@ export function ExportDepartureConfirm({ running, onStop }: ExportDepartureConfi
 
   useEffect(() => {
     if (!running) { setPending(null); return; }
-    return registerExportDepartureGuard(proceed => setPending({ proceed }));
+    const unregisterGuard = registerExportDepartureGuard(proceed => setPending({ proceed }));
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      // Chromium before 119 and Safari still need returnValue to show the prompt.
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      unregisterGuard();
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
   }, [running]);
 
   const copy = PROJECT_BATCH_EXPORT_COPY.departure;
+  const isZip = delivery === 'zip';
   return (
     <ConfirmDialog
-      body={copy.body}
+      body={isZip ? copy.zipBody : copy.body}
       cancelLabel={copy.keep}
       confirmLabel={copy.stop}
-      facts={DEPARTURE_FACTS}
+      facts={isZip ? ZIP_DEPARTURE_FACTS : DEPARTURE_FACTS}
       icon={Square}
       onConfirm={() => {
         const target = pending;

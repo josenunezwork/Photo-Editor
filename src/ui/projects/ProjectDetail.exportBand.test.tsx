@@ -90,6 +90,6 @@ describe.each([['downloads', undefined], ['delivery', 'folder' as const]])('band
     await show({ delivery, phase: 'completed', pace: null, processed: 300, requested: 299, failed: 1, unrequested: 0 }, COPY.result(299, 1, 0));
   });
   it('keeps the unconfirmed label', async () => {
-    await show({ delivery, phase: 'unconfirmed', pace: null }, COPY.unconfirmedDetail);
+    await show({ delivery, phase: 'unconfirmed', pace: null }, delivery === 'folder' ? COPY.unconfirmedFolderDetail : COPY.unconfirmedDetail);
   });
 });
