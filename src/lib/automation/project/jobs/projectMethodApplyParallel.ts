@@ -108,14 +108,19 @@ export async function applyProjectMethodItems(input: {
       const noted = event.payload.type === 'info' ? projectMethodWorkerRetryOrdinal(event.payload.message) : null;
       return noted === null ? [] : [noted];
     })), () => new Set<number>());
+  // Every note still being written; the run waits for them before it returns or throws, so a run that fails right
+  // after a retry still saves that retry's note.
+  const pendingNotes = new Set<Promise<void>>();
   const noteRetry = (ordinal: number) => {
-    void (async () => {
+    const note = (async () => {
       const saved = await loadSavedNotes();
       if (saved.has(ordinal) || retryNoteRoom <= 0) return;
       saved.add(ordinal);
       retryNoteRoom--;
       await database.appendEvent(job.id, fence, { type: 'info', message: projectMethodWorkerRetryNote(ordinal) });
     })().catch(() => undefined);
+    pendingNotes.add(note);
+    void note.then(() => pendingNotes.delete(note));
   };
 
   publishInFlight();
@@ -186,5 +191,7 @@ export async function applyProjectMethodItems(input: {
     publishProjectMethodInFlight(job.id, null);
     driver?.dispose();
     signal?.removeEventListener('abort', stopWorkers);
+    // Fenced writes: a note cannot land after the lease is lost. Settled (never rejected), so no outcome changes.
+    await Promise.all(pendingNotes);
   }
 }

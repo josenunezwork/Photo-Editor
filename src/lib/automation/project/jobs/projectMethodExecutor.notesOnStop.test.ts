@@ -5,24 +5,25 @@ import {
   readTestSnapshot, realProjectMethodWorkers, realWorkerJobSetup, type ProjectMethodSnapshotPixels, type RealWorkerSetupOptions,
 } from './projectMethodBatchWorker.testFixture';
 
-const shared = vi.hoisted(() => ({ snapshots: new Map() as ProjectMethodSnapshotPixels, held: new Set<string>() }));
+const shared = vi.hoisted(() => ({ snapshots: new Map() as ProjectMethodSnapshotPixels, held: new Set<string>(), throws: new Set<string>() }));
 // The one seam on the worker side: a snapshot photo's pixels come from the setup instead of the library's store.
 vi.mock('@/lib/library/projectDocuments', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/library/projectDocuments')>(),
   loadProjectDocumentSnapshotResource: (tileDocumentId: string, _resource: string, maxPixels?: number) =>
     readTestSnapshot(shared.snapshots, tileDocumentId, maxPixels),
 }));
-// The real Method, except that the photos a case names are held for their size.
+// The real Method, except that the photos a case names are held for their size, or throw every time.
 vi.mock('@/lib/automation/generalImage/methodLocalRunner', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/automation/generalImage/methodLocalRunner')>();
   return { ...actual, runLocalMethod: vi.fn(async (...args: Parameters<typeof actual.runLocalMethod>) => {
+    if (shared.throws.has(args[1].identity)) throw new Error('The method broke on this photo.');
     const result = await actual.runLocalMethod(...args);
     return shared.held.has(args[1].identity) ? { status: 'needs-check' as const, receipt: { ...result.receipt,
       failures: ['source-enlargement-required'], keepSizeEligible: true, requiredEnlargement: 2.5, enlargementLimit: 1.5 } } : result;
   }) };
 });
 
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); shared.snapshots.clear(); shared.held.clear(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); shared.snapshots.clear(); shared.held.clear(); shared.throws.clear(); });
 
 type Driver = 'in-thread' | 'worker';
 
@@ -94,5 +95,31 @@ describe.each<Driver>(['in-thread', 'worker'])('a photo that changed gets a note
       });
     } });
     expect(result).toEqual({ status: 'succeeded', notes: [[0, 'stale-source']] });
+  }, 60_000);
+});
+
+describe.each<Driver>(['in-thread', 'worker'])('retry notes when a run fails (%s)', driver => {
+  it('stores every retry note before a run that fails on three photos in a row returns', async () => {
+    // Its own job id: the pool keeps per-tab retry memory by job id.
+    const jobId = `retry-notes-${driver}`;
+    const s = await realWorkerJobSetup(shared.snapshots, { now: () => 5_000, jobId });
+    for (const ordinal of [1, 2, 3]) shared.throws.add(s.sources[ordinal]!.identity);
+    if (driver === 'worker') realProjectMethodWorkers();
+    else expect(typeof Worker).toBe('undefined');
+    // A slow event store: every note is still being written when the third failure ends the run.
+    const append = s.database.appendEvent.bind(s.database);
+    vi.spyOn(s.database, 'appendEvent').mockImplementation(async (...args) => {
+      await new Promise(resolve => setTimeout(resolve, 300));
+      return append(...args);
+    });
+    const claimed = await s.database.claim(jobId, 'tab', 100_000);
+    if (claimed.status !== 'claimed') throw new Error('Missing method job');
+    await expect(runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+      readSource: s.publication.readSource, browserWorker: { ensureReadPermission: async () => true },
+    }, async () => s.project, { assertActive() {} }, { signal: new AbortController().signal, onProgress: () => undefined }))
+      .rejects.toThrow('The method broke on this photo.');
+    const { events } = await s.database.listEvents(jobId);
+    const notes = events.flatMap(event => event.payload.type === 'info' ? [event.payload.message] : []).sort();
+    expect(notes).toEqual(['Photo 2 needed another worker.', 'Photo 3 needed another worker.', 'Photo 4 needed another worker.']);
   }, 60_000);
 });

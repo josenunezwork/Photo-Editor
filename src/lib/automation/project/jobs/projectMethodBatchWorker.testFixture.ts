@@ -148,6 +148,8 @@ export interface RealWorkerSetupOptions {
   readonly sourceScale?: number;
   /** Photo 0 is a linked file with these bytes at run time (the witness records the setup's own bytes). */
   readonly linkedFileBytes?: Uint8Array;
+  /** The job's id (default `method-job`). The worker pool keeps per-tab retry memory by job id. */
+  readonly jobId?: string;
   /** Photos neither path can read: no snapshot pixels, and the host's `readSource` port throws. */
   readonly unreadable?: readonly number[];
 }
@@ -192,7 +194,7 @@ export async function realWorkerJobSetup(snapshots: ProjectMethodSnapshotPixels,
   const unreadable = new Set((options.unreadable ?? []).map(ordinal => sources[ordinal]!.identity));
   for (const ordinal of options.unreadable ?? []) snapshots.delete(`head-${ordinal}`);
   const witnesses = await Promise.all(witnessSources.map(source => methodSampleWitness(source.identity, source)));
-  const submission = await createProjectMethodSubmission({ id: 'method-job', dedupeKey: 'run-1', project, version, proof,
+  const submission = await createProjectMethodSubmission({ id: options.jobId ?? 'method-job', dedupeKey: 'run-1', project, version, proof,
     ...(options.reviewDrafts ? { reviewDrafts: true } : {}),
     targets: witnesses.map((witness, index) => ({ documentRefId: sources[index]!.identity, source: witness! })) });
   const indexedDb = new IDBFactory();

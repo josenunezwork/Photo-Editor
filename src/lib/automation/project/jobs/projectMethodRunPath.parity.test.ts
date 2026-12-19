@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
 import { AUTOMATION_METHOD_CANDIDATES_STORE } from './database';
+import { projectMethodWorkerRetryOrdinal } from './projectMethodBatchPool';
 import { runProjectMethodJob, type ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import { keepProjectMethodResults } from './projectMethodKeep';
 import { undoProjectMethodResults } from './projectMethodUndoAll';
@@ -96,7 +97,10 @@ async function hashPlanes(value: unknown): Promise<unknown> {
  */
 async function observe(scenario: Scenario, driver: Driver): Promise<Map<string, string>> {
   shared.snapshots.clear(); shared.snapshotReads = 0; shared.held.clear(); shared.throws.clear(); shared.markError.clear();
-  const s = await realWorkerJobSetup(shared.snapshots, { now: () => 5_000, ...scenario.setup });
+  // Its own job id per scenario, the same for both drivers: the pool's per-tab retry memory is kept by job id, so a
+  // shared id would let an earlier scenario's retries hide this one's notes.
+  const jobId = `job-${SCENARIOS.findIndex(row => row.name === scenario.name)}`;
+  const s = await realWorkerJobSetup(shared.snapshots, { now: () => 5_000, ...scenario.setup, jobId });
   for (const [list, ordinals] of [[shared.held, scenario.held], [shared.throws, scenario.throws], [shared.markError, scenario.markError]] as const) {
     for (const ordinal of ordinals ?? []) list.add(s.sources[ordinal]!.identity);
   }
@@ -123,7 +127,7 @@ async function observe(scenario: Scenario, driver: Driver): Promise<Map<string, 
       const control = scenario.control;
       if (control && (name === 'stageMethodCandidate' || name === 'stageNextMethodItem')) {
         const ordinal = (args[2] as { ordinal: number }).ordinal;
-        if (ordinal === control.after) await s.database.requestControl('method-job', control.action, 'person');
+        if (ordinal === control.after) await s.database.requestControl(jobId, control.action, 'person');
       }
       return result;
     }) as never);
@@ -137,7 +141,7 @@ async function observe(scenario: Scenario, driver: Driver): Promise<Map<string, 
     recordReleasedScene: (_run, entry) => { scenes.push(entry.ordinal); order.push(`scene:${entry.ordinal}`); },
   } : {};
   let progress = 0;
-  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  const claimed = await s.database.claim(jobId, 'tab', 100_000);
   if (claimed.status !== 'claimed') throw new Error('Missing method job');
   let runError: string | null = null;
   try {
@@ -152,19 +156,26 @@ async function observe(scenario: Scenario, driver: Driver): Promise<Map<string, 
 
   const out = new Map<string, string>();
   out.set('run.error', json(runError));
-  const { job } = await s.database.load('method-job');
+  const { job } = await s.database.load(jobId);
   for (const [key, value] of Object.entries(job ?? {})) {
     if (key === 'batchSummary' && value) for (const [field, item] of Object.entries(value)) out.set(`job.batchSummary.${field}`, json(item));
     // A report's creation time is the wall clock, not the job's clock.
     else if (key === 'artifacts') out.set('job.artifacts', json((value as { createdAt?: number }[]).map(({ createdAt: _at, ...rest }) => rest)));
     else out.set(`job.${key}`, json(value));
   }
-  const { events } = await s.database.listEvents('method-job');
-  out.set('job.events', json(events.map(event => [event.payload.type, 'message' in event.payload ? event.payload.message : null])));
-  const { items } = await s.database.listItems('method-job');
+  const { events } = await s.database.listEvents(jobId);
+  // Retry notes apart and sorted: in the pool, photos fail and restart together, so which note is written first is
+  // the workers' timing, not the driver's. Every other event stays in its order.
+  const retryNote = (event: (typeof events)[number]) =>
+    event.payload.type === 'info' && projectMethodWorkerRetryOrdinal(event.payload.message) !== null;
+  out.set('job.events', json(events.filter(event => !retryNote(event))
+    .map(event => [event.payload.type, 'message' in event.payload ? event.payload.message : null])));
+  out.set('job.retryNotes', json(events.filter(retryNote)
+    .map(event => projectMethodWorkerRetryOrdinal('message' in event.payload ? event.payload.message : '')).sort()));
+  const { items } = await s.database.listItems(jobId);
   for (const item of items) {
     for (const [field, value] of Object.entries(item)) out.set(`item.${item.ordinal}.${field}`, json(value));
-    const record = await s.database.readMethodCandidate('method-job', item.ordinal);
+    const record = await s.database.readMethodCandidate(jobId, item.ordinal);
     out.set(`candidate.${item.ordinal}`, record ? json(await hashPlanes(record)) : 'none');
   }
   // The compressed rows exactly as IndexedDB holds them: what Keep reads back, byte for byte.
@@ -184,9 +195,9 @@ async function observe(scenario: Scenario, driver: Driver): Promise<Map<string, 
   if (scenario.keep) {
     const ready = items.filter(item => item.status === 'succeeded').map(item => item.ordinal);
     const keepPorts = { database: s.database, ...s.publication };
-    out.set('keep.outcomes', json(await keepProjectMethodResults('method-job', ready, keepPorts, undefined, 'ready-only')));
+    out.set('keep.outcomes', json(await keepProjectMethodResults(jobId, ready, keepPorts, undefined, 'ready-only')));
     out.set('keep.commands', json(s.commands()));
-    await undoProjectMethodResults('method-job', ready, keepPorts);
+    await undoProjectMethodResults(jobId, ready, keepPorts);
     out.set('keep.undoneToStart', json(json(s.project.documents.map(ref => json(ref))) === json(startDocuments)));
   }
   vi.unstubAllGlobals();
@@ -250,11 +261,6 @@ const DRIVER_DIFFERENCES: readonly DriverDifference[] = [
   { row: 13, verdict: 'intended', scenarios: 'every', keys: ['calls.readSource', 'calls.workerSnapshotReads'] },
   // The driver itself: the worker path ran in workers.
   { row: 43, verdict: 'intended', scenarios: 'every', keys: ['calls.workers'] },
-  // Both drivers save a "needed another worker" note for each retried photo, without waiting for it. In-thread each
-  // note is written before its photo's commit; in workers the photos fail together and the last note is still on its
-  // way when the third failure ends the run, so the stored events are fewer and in another order.
-  { row: 18, verdict: 'intended', scenarios: ['prepare throws on three photos in a row'],
-    keys: ['job.events', 'job.nextEventSequence', 'calls.db.appendEvent', 'job.updatedAt'] },
 ];
 // The in-thread driver also differs from the pool in ways no observable above can show: it makes one photo at a time
 // and starts the next only after the last is stored (rows 43, 44); it has no watchdog, so a hung photo hangs the run
@@ -268,6 +274,8 @@ const DRIVER_DIFFERENCES: readonly DriverDifference[] = [
 // - 27, 28, 29 (packing, plan check, compression): the stored rows compare equal plane by plane.
 // - 31, 32, 33 (storage limit, device full): not simulated here; one committer writes them for both drivers.
 // - 36, 37 (notes and scene log): compared equal in 'held photos with notes'.
+// - 18 (retry notes): compared as a set, since the pool's order is its workers' timing; every note is stored before
+//   the run returns, also when it fails (projectMethodExecutor.notesOnStop.test.ts).
 // - 38 (notes queued when a run stops early): projectMethodExecutor.notesOnStop.test.ts runs it on both drivers.
 // - 41, 44 (pool progress, 256-photo chunks), 45, 46: not observable here.
 
@@ -323,6 +331,10 @@ describe('one project look run through the in-thread driver and through the real
     expect(stored.every(([, row]) => row.includes('"deflateRaw":"sha256:'))).toBe(true);
     const order = WORKER_WRITE_ORDER[scenario.name];
     if (order) expect(JSON.parse(worker.get('seq.writes')!)).toEqual(order);
+    if (scenario.name === 'prepare throws on three photos in a row') {
+      // The run fails on the third photo in a row; every retry note is stored first, on both drivers.
+      expect(worker.get('job.retryNotes')).toBe(json([1, 2, 3]));
+    }
     if ('keep' in scenario) {
       // Keep then Undo leaves the project as it started, with one History command per kept photo, on both paths.
       expect(inThread.get('keep.undoneToStart')).toBe('true');
