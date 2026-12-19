@@ -8,15 +8,11 @@ import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { projectMethodSource, type ProjectMethodCandidateRecord } from './projectMethodTypes';
 import * as types from './types';
 
-// The serial executor's stage (`database.stageMethodCandidate` with the run's plan) must not reload the job or parse
-// its plan again per photo, while the stored row still goes through the transaction's own decode and plan check.
+// Staging (`stageMethodCandidate` and `stageNextMethodItem`), Review failure updates, and raster checks must enforce
+// full decode and canonical plan equality whenever a stored row is tampered with, corrupt, or changed mid-run.
 vi.mock('./types', async (original) => {
   const actual = await original<typeof import('./types')>();
   return { ...actual, decodeAutomationJobRecord: vi.fn(actual.decodeAutomationJobRecord) };
-});
-vi.mock('./projectMethodPlan', async (original) => {
-  const actual = await original<typeof import('./projectMethodPlan')>();
-  return { ...actual, readProjectMethodPlan: vi.fn(actual.readProjectMethodPlan) };
 });
 vi.mock('./projectMethodCandidate', async (original) => {
   const actual = await original<typeof import('./projectMethodCandidate')>();
@@ -24,9 +20,8 @@ vi.mock('./projectMethodCandidate', async (original) => {
 });
 
 const fullDecodes = vi.mocked(types.decodeAutomationJobRecord);
-const planReads = vi.mocked(plans.readProjectMethodPlan);
 const validations = vi.mocked(candidates.validateMethodCandidate);
-afterEach(() => { fullDecodes.mockClear(); planReads.mockClear(); validations.mockClear(); });
+afterEach(() => { fullDecodes.mockClear(); validations.mockClear(); });
 
 type Prepared = Extract<Awaited<ReturnType<typeof prepareProjectMethodItem>>, { kind: 'passed' }>['result'];
 const preparedCache = new Map<string, Prepared>();
@@ -36,13 +31,10 @@ async function setup(extra = 40) {
   const extraSources = Array.from({ length: extra }, (_, index) => ({ ...sample!, identity: `photo-${index + 3}` }));
   let clock = 1_000;
   const s = await methodJobTestSetup(() => clock++, false, extraSources);
-  // `ports.load` binds `database.load` when method storage first opens; spy before that.
-  const loads = vi.spyOn(s.database, 'load');
   const claim = await s.database.claim('method-job', 'tab', 3_600_000);
   if (claim.status !== 'claimed') throw new Error('Expected a claim.');
   const plan = claim.job.plan;
-  const runPlan = { plan, parsed: await plans.readProjectMethodPlan(plan) };
-  return { ...s, loads, fence: claim.fence, plan, runPlan };
+  return { ...s, fence: claim.fence, plan };
 }
 type Setup = Awaited<ReturnType<typeof setup>>;
 
@@ -60,14 +52,14 @@ async function candidateFor(s: Setup, ordinal: number) {
   return candidates.createMethodCandidateRecord('method-job', ordinal, structuredClone(result), undefined, plans.projectMethodTargetHead(target));
 }
 
-/** The serial executor's per-photo sequence: begin the item, then stage its candidate with (or without) the run plan. */
+/** Stages an item through `beginItem` + `stageMethodCandidate`. */
 async function begin(s: Setup, ordinal: number, database: AutomationJobsDatabase = s.database) {
   expect(await database.beginItem('method-job', s.fence, ordinal)).toMatchObject({ status: 'updated' });
 }
-async function stage(s: Setup, ordinal: number, withRunPlan = true, database: AutomationJobsDatabase = s.database,
+async function stage(s: Setup, ordinal: number, database: AutomationJobsDatabase = s.database,
   record?: ProjectMethodCandidateRecord) {
   const candidate = record ?? await candidateFor(s, ordinal);
-  return database.stageMethodCandidate('method-job', s.fence, candidate, ...(withRunPlan ? [s.runPlan] as const : []));
+  return database.stageMethodCandidate('method-job', s.fence, candidate);
 }
 
 async function rawStore(indexedDb: IDBFactory, name: string) {
@@ -89,55 +81,35 @@ async function rawStore(indexedDb: IDBFactory, name: string) {
 type StoredPlan = { projectMethod: { targets: Array<Record<string, unknown>> } };
 const firstOnly = ['method:method-job:0', 'method-candidate-storage-total-v1'].sort();
 
-it('stages each serial photo without reloading the job or parsing its plan again', async () => {
-  const s = await setup();
-  const perStage: Array<{ loads: number; planReads: number; validations: number }> = [];
+it('writes identical job, item, and candidate rows through stageMethodCandidate and stageNextMethodItem', async () => {
+  const workerRun = await setup();
+  const serialRun = await setup();
   for (let ordinal = 0; ordinal < 4; ordinal += 1) {
-    await begin(s, ordinal);
-    const record = await candidateFor(s, ordinal);
-    s.loads.mockClear(); planReads.mockClear(); validations.mockClear();
-    expect(await stage(s, ordinal, true, s.database, record)).toMatchObject({ status: 'updated' });
-    perStage.push({ loads: s.loads.mock.calls.length, planReads: planReads.mock.calls.length, validations: validations.mock.calls.length });
-    // The candidate is still checked, against the run's own parsed plan.
-    expect(validations).toHaveBeenCalledWith(s.plan, expect.anything(), { parsedPlan: s.runPlan.parsed });
+    expect(await workerRun.database.stageNextMethodItem('method-job', workerRun.fence, await candidateFor(workerRun, ordinal), workerRun.plan))
+      .toMatchObject({ status: 'updated' });
+    // A fresh instance per photo, staged through `beginItem` + `stageMethodCandidate`.
+    const fresh = new AutomationJobsDatabase({ indexedDb: serialRun.indexedDb, databaseName: serialRun.databaseName, now: () => 1_100 + ordinal,
+      readProject: async () => serialRun.project });
+    await begin(serialRun, ordinal, fresh);
+    expect(await stage(serialRun, ordinal, fresh)).toMatchObject({ status: 'updated' });
   }
-  expect(perStage).toEqual(Array.from({ length: 4 }, () => ({ loads: 0, planReads: 0, validations: 1 })));
-  // Control: without the run plan the stage still reloads and parses (the review and legacy callers).
-  await begin(s, 4);
-  const record = await candidateFor(s, 4);
-  s.loads.mockClear(); planReads.mockClear();
-  expect(await stage(s, 4, false, s.database, record)).toMatchObject({ status: 'updated' });
-  expect(s.loads).toHaveBeenCalledTimes(1);
-  expect(planReads).toHaveBeenCalledTimes(1);
-}, 120_000);
-
-it('writes the same rows as a stage that reloads the plan, on rows main wrote', async () => {
-  const hot = await setup();
-  const cold = await setup();
-  for (let ordinal = 0; ordinal < 4; ordinal += 1) {
-    await begin(hot, ordinal);
-    expect(await stage(hot, ordinal)).toMatchObject({ status: 'updated' });
-    // A fresh instance per photo, staged without the run plan: main's path, on a row the previous photo wrote.
-    const fresh = new AutomationJobsDatabase({ indexedDb: cold.indexedDb, databaseName: cold.databaseName, now: () => 1_100 + ordinal,
-      readProject: async () => cold.project });
-    await begin(cold, ordinal, fresh);
-    expect(await stage(cold, ordinal, false, fresh)).toMatchObject({ status: 'updated' });
-  }
-  // And the run plan path stages on a row the reload path wrote, from an instance that never proved the plan.
-  const fresh = new AutomationJobsDatabase({ indexedDb: cold.indexedDb, databaseName: cold.databaseName, now: () => 1_200,
-    readProject: async () => cold.project });
-  await begin(hot, 4); await begin(cold, 4, fresh);
-  expect(await stage(hot, 4)).toMatchObject({ status: 'updated' });
+  // And a fresh instance staging via `stageNextMethodItem` on a row `stageMethodCandidate` wrote takes the full decoder.
+  const fresh = new AutomationJobsDatabase({ indexedDb: serialRun.indexedDb, databaseName: serialRun.databaseName, now: () => 1_200,
+    readProject: async () => serialRun.project });
+  expect(await workerRun.database.stageNextMethodItem('method-job', workerRun.fence, await candidateFor(workerRun, 4), workerRun.plan))
+    .toMatchObject({ status: 'updated' });
   fullDecodes.mockClear();
-  expect(await stage(cold, 4, true, fresh)).toMatchObject({ status: 'updated' });
+  expect(await fresh.stageNextMethodItem('method-job', serialRun.fence, await candidateFor(serialRun, 4), serialRun.plan))
+    .toMatchObject({ status: 'updated' });
   expect(fullDecodes).toHaveBeenCalled();
-  const hotRows = await rawStore(hot.indexedDb, hot.databaseName), coldRows = await rawStore(cold.indexedDb, cold.databaseName);
+  const workerRows = await rawStore(workerRun.indexedDb, workerRun.databaseName);
+  const serialRows = await rawStore(serialRun.indexedDb, serialRun.databaseName);
   const strip = (row: Record<string, unknown>) => JSON.stringify({ ...row, updatedAt: 0, attempts: 0, lease: 0 });
-  expect(strip(await hotRows.getJob())).toBe(strip(await coldRows.getJob()));
+  expect(strip(await workerRows.getJob())).toBe(strip(await serialRows.getJob()));
   const stripItems = (rows: unknown[]) => JSON.stringify(rows.map(row => ({ ...(row as object), startedAt: 0, endedAt: 0 })));
-  expect(stripItems(await hotRows.items())).toBe(stripItems(await coldRows.items()));
-  expect(await hotRows.candidateKeys()).toEqual(await coldRows.candidateKeys());
-  hotRows.close(); coldRows.close();
+  expect(stripItems(await workerRows.items())).toBe(stripItems(await serialRows.items()));
+  expect(await workerRows.candidateKeys()).toEqual(await serialRows.candidateKeys());
+  workerRows.close(); serialRows.close();
 }, 180_000);
 
 it.each([
@@ -187,7 +159,6 @@ it('refuses a photo when the stored plan changed mid-run to another valid plan',
   const s = await setup();
   await begin(s, 0);
   expect(await stage(s, 0)).toMatchObject({ status: 'updated' });
-  await begin(s, 1);
   const raw = await rawStore(s.indexedDb, s.databaseName);
   const original = await raw.getJob();
   const changed = structuredClone(original);
@@ -195,14 +166,14 @@ it('refuses a photo when the stored plan changed mid-run to another valid plan',
   (changed.plan as StoredPlan).projectMethod.targets[4]!.revisionAtAdd = 7;
   expect(types.decodeAutomationJobRecord(changed)).not.toBeNull();
   await raw.putJob(changed);
-  expect(await stage(s, 1)).toEqual({ status: 'invalid-transition' });
+  expect(await s.database.stageNextMethodItem('method-job', s.fence, await candidateFor(s, 1), s.plan)).toEqual({ status: 'invalid-transition' });
   expect(await raw.candidateKeys()).toEqual(firstOnly);
   // The same content restored (even with a different key order) stages again.
   const restored = structuredClone(original);
   const target = (restored.plan as StoredPlan).projectMethod.targets[4]!;
   (restored.plan as StoredPlan).projectMethod.targets[4] = Object.fromEntries(Object.entries(target).reverse());
   await raw.putJob(restored);
-  expect(await stage(s, 1)).toMatchObject({ status: 'updated' });
+  expect(await s.database.stageNextMethodItem('method-job', s.fence, await candidateFor(s, 1), s.plan)).toMatchObject({ status: 'updated' });
   raw.close();
 }, 120_000);
 
@@ -211,12 +182,12 @@ it('keeps the serial checks: a tampered candidate, an out-of-turn photo and a st
   await begin(s, 0);
   const tampered = await candidateFor(s, 0);
   validations.mockClear();
-  expect(await stage(s, 0, true, s.database, { ...tampered, payloadDigest: '0'.repeat(64) })).toEqual({ status: 'invalid-transition' });
+  expect(await stage(s, 0, s.database, { ...tampered, payloadDigest: '0'.repeat(64) })).toEqual({ status: 'invalid-transition' });
   expect(validations).toHaveBeenCalledTimes(1);
   // Photo 0 is the running item; photo 2 is not (the worker path's next-pending rule does not apply here).
   expect(await stage(s, 2)).toEqual({ status: 'invalid-transition' });
   expect(await s.database.stageMethodCandidate('method-job', { ...s.fence, fencingEpoch: s.fence.fencingEpoch + 1 },
-    await candidateFor(s, 0), s.runPlan)).toEqual({ status: 'fenced' });
+    await candidateFor(s, 0))).toEqual({ status: 'fenced' });
   expect(await stage(s, 0)).toMatchObject({ status: 'updated' });
 }, 120_000);
 
@@ -234,7 +205,7 @@ async function stoppedRun() {
   await raw.putJob(job);
   // Re-read the plan as stored and claimed, then stage and stop the run.
   const loaded = (await s.database.load('method-job')).job!;
-  const reviewed = { ...s, plan: loaded.plan, runPlan: { plan: loaded.plan, parsed: await plans.readProjectMethodPlan(loaded.plan) } };
+  const reviewed = { ...s, plan: loaded.plan };
   const payloads: string[] = [];
   for (let ordinal = 0; ordinal < 5; ordinal += 1) {
     await begin(reviewed, ordinal);

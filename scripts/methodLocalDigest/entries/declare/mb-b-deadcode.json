@@ -1,0 +1,9 @@
+{
+  "lane": "mb-b-deadcode",
+  "files": [
+    "src/lib/automation/project/jobs/database.ts",
+    "src/lib/automation/project/jobs/projectMethodStorage.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Deletes the dead ProjectMethodRunPlan interface and runPlan optional parameter on stageMethodCandidate (zero production callers after ADR 0309 unified worker and in-thread Look runs onto stageNextMethodItem with verifiedWorkerPlan); no saved Look can produce different output, holds, or stored staging rows."
+}
