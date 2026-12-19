@@ -858,3 +858,41 @@ describe('storage that is full', () => {
     expect(await browser.text('heic-lazy/decoder-A.wasm')).toBe(deployed.files.get('heic-lazy/decoder-A.wasm'));
   });
 });
+
+describe('recovering after Cache Storage eviction', () => {
+  it('restores install files and build order on one online navigation even without 40 MB spare room', async () => {
+    const browser = await installed();
+    browser.storage.clear();
+    browser.freeBytes = 1024 * 1024;
+    expect(await browser.text('./', 'navigate')).toBe(deployed.files.get('index.html'));
+    const cache = [...browser.storage.values()][0];
+    expect(cache?.has(`${scope}.build-order`)).toBe(true);
+    await expectWholeBuildOffline(browser, 'A');
+  });
+
+  it('restores install files and build order during warm() after Cache Storage eviction', async () => {
+    const browser = await installed();
+    browser.storage.clear();
+    expect(await browser.warm()).toEqual({ stored: 2, kept: 0, failed: 0, skipped: 0 });
+    const cache = [...browser.storage.values()][0];
+    expect(cache?.has(`${scope}.build-order`)).toBe(true);
+    await expectWholeBuildOffline(browser, 'A');
+  });
+
+  it('never writes build order on a partial network failure during repair, and completes once the host recovers', async () => {
+    const browser = await installed();
+    browser.storage.clear();
+    intercept = (path, response) => path === 'assets/app-A.css' && signIn(path, response);
+    expect(await browser.text('./', 'navigate')).toBe(deployed.files.get('index.html'));
+    const cache = [...browser.storage.values()][0];
+    expect(cache?.has(`${scope}.build-order`)).toBe(false);
+    browser.online = false;
+    expect((await browser.get('./', 'navigate')).status).toBe(503);
+
+    browser.online = true;
+    intercept = null;
+    expect(await browser.text('./', 'navigate')).toBe(deployed.files.get('index.html'));
+    expect(cache?.has(`${scope}.build-order`)).toBe(true);
+    await expectWholeBuildOffline(browser, 'A');
+  });
+});
