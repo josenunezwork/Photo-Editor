@@ -2004,7 +2004,9 @@ function BrushTipPicker({
                     <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-canvas"><BrushTipThumbnail dataUrl={stored.dataUrl} tip={decodedTips[stored.id]} /></span>
                     <span className="truncate">{stored.name}</span>
                   </button>
-                  <button aria-label={'Delete brush tip “' + stored.name + '”'} className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                  <Tooltip content={'Delete brush tip “' + stored.name + '”'} side="top">
+                    <button aria-label={'Delete brush tip “' + stored.name + '”'} className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                  </Tooltip>
                 </div>
               ))}
             </div>

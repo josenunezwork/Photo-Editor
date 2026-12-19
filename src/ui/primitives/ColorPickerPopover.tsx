@@ -4,6 +4,8 @@ import { clsx } from 'clsx';
 
 import { eyeDropperSupported, pickScreenColor } from '@/lib/platform/eyeDropper';
 
+import { Tooltip } from './Tooltip';
+
 /** HSV with hue in degrees [0, 360), saturation and value in [0, 1], alpha in [0, 1]. */
 export interface Hsva {
   h: number;
@@ -300,16 +302,18 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
           <span className="absolute inset-0" style={{ backgroundColor: shownHex.slice(0, 7), opacity: alpha ? hsva.a : 1 }} />
         </span>
         {eyedropperAvailable ? (
-          <button
-            aria-label={colorPickerCopy.eyedropper}
-            className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-secondary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-[var(--motion-fast)] hover:text-primary aria-disabled:opacity-40"
-            data-color-picker-eyedropper=""
-            aria-disabled={eyedropping ? 'true' : undefined}
-            onClick={() => void runEyedropper()}
-            type="button"
-          >
-            <svg aria-hidden="true" fill="none" height="14" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6" viewBox="0 0 16 16" width="14"><path d="M10.5 2.5l3 3-2 2-3-3zM8.5 4.5l-6 6V13.5h3l6-6" /></svg>
-          </button>
+          <Tooltip content={colorPickerCopy.eyedropper} side="top">
+            <button
+              aria-label={colorPickerCopy.eyedropper}
+              className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-secondary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-[var(--motion-fast)] hover:text-primary aria-disabled:opacity-40"
+              data-color-picker-eyedropper=""
+              aria-disabled={eyedropping ? 'true' : undefined}
+              onClick={() => void runEyedropper()}
+              type="button"
+            >
+              <svg aria-hidden="true" fill="none" height="14" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6" viewBox="0 0 16 16" width="14"><path d="M10.5 2.5l3 3-2 2-3-3zM8.5 4.5l-6 6V13.5h3l6-6" /></svg>
+            </button>
+          </Tooltip>
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col gap-2.5">
           <div

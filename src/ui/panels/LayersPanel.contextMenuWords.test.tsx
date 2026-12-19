@@ -1,10 +1,20 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
 
+import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { createDocument } from '@/model/Document';
-import { createAdjustmentLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { TooltipProvider } from '@/ui/primitives';
 
-import { layerContextMenuItems } from './LayersPanel';
+import { layerContextMenuItems, LayersPanel } from './LayersPanel';
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.getState().setDocument(null);
+});
 
 type MenuItem = ReturnType<typeof layerContextMenuItems>[number];
 
@@ -127,5 +137,63 @@ describe('Layers row context menu words', () => {
     expect(crop({ offset: { x: 500, y: 0 } })[0]).toEqual([true, 'The layer is outside the canvas']);
     expect(crop({})[0]).toEqual([true, 'The layer is already inside the canvas']);
     expect(crop({ offset: { x: -10, y: 0 } }, true)).toEqual([[false, undefined], [false, undefined]]);
+  });
+
+  it('declares keyboard shortcuts on bound context menu commands', () => {
+    const pixelItems = flatten(menuFor(pixels));
+    const shortcutOf = (items: MenuItem[], action: string) => items.find((item) => item.action === action)?.shortcut;
+    expect(shortcutOf(pixelItems, 'rename')).toBe('F2');
+    expect(shortcutOf(pixelItems, 'duplicate')).toBe(SHORTCUTS.duplicateLayer);
+    expect(shortcutOf(pixelItems, 'merge-down')).toBe(SHORTCUTS.mergeDown);
+    expect(shortcutOf(pixelItems, 'clipping-toggle')).toBe(SHORTCUTS.toggleClippingMask);
+    expect(shortcutOf(pixelItems, 'group')).toBe(SHORTCUTS.groupLayer);
+    expect(shortcutOf(pixelItems, 'mask-overlay')).toBe(SHORTCUTS.peekBeforeEffects);
+
+    const group = createGroupLayer({ id: 'words-group', name: 'Group', width: 100, height: 80 });
+    const groupItems = flatten(menuFor(group));
+    expect(shortcutOf(groupItems, 'ungroup')).toBe(SHORTCUTS.ungroupLayer);
+  });
+
+  it('renders platform-formatted shortcut hints in the Layers context menu without altering accessible names', async () => {
+    const document = createDocument({
+      activeLayerId: pixels.id,
+      id: 'words-rendered-doc',
+      layers: [plate, pixels],
+      name: 'Words',
+      width: 100,
+      height: 80,
+    });
+    useEditorStore.getState().setDocument(document);
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider>
+          <LayersPanel />
+        </TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    const targetRow = screen.getByRole('button', { name: 'Pixels' }).closest('[data-layer-id]');
+    if (!(targetRow instanceof HTMLElement)) throw new Error('Expected layer row for Pixels');
+    fireEvent.contextMenu(targetRow, { clientX: 12, clientY: 12 });
+    await screen.findByRole('menu');
+
+    const expectShortcut = (name: string, shortcut: string) => {
+      const item = screen.getByRole('menuitem', { name });
+      const hint = item.querySelector('[data-layer-menu-shortcut]');
+      expect(hint?.textContent, name).toBe(shortcutGlyphLabel(shortcut));
+      expect(hint?.getAttribute('aria-hidden'), name).toBe('true');
+    };
+
+    expectShortcut('Rename', 'F2');
+    expectShortcut('Duplicate', SHORTCUTS.duplicateLayer);
+    expectShortcut('Merge Down', SHORTCUTS.mergeDown);
+    expectShortcut('Create Clipping Mask', SHORTCUTS.toggleClippingMask);
+
+    const groupsTrigger = screen.getByRole('menuitem', { name: 'Groups' });
+    groupsTrigger.focus();
+    fireEvent.keyDown(groupsTrigger, { key: 'ArrowRight' });
+    await waitFor(() => expect(screen.getAllByRole('menu')).toHaveLength(2));
+    expectShortcut('Group Layer', SHORTCUTS.groupLayer);
   });
 });

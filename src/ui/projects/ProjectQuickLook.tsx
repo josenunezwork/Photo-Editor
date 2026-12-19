@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Eye } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { Dialog } from '@/ui/primitives';
+import { Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { isTextEntryTarget } from '@/lib/shell/shortcutBoundaries';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
@@ -172,24 +172,28 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
         <span className="numeric px-1 text-[12px] text-secondary" data-quick-look-counter="true">
           {COPY.quickLookPosition(index + 1, count)}
         </span>
-        <button
-          aria-label={COPY.quickLookPrevious}
-          className={ICON_GHOST}
-          disabled={index <= 0}
-          onClick={() => onNavigate('ArrowLeft')}
-          type="button"
-        >
-          <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-        </button>
-        <button
-          aria-label={COPY.quickLookNext}
-          className={ICON_GHOST}
-          disabled={index < 0 || index >= count - 1}
-          onClick={() => onNavigate('ArrowRight')}
-          type="button"
-        >
-          <ChevronRight aria-hidden="true" className="h-4 w-4" />
-        </button>
+        <Tooltip content={COPY.quickLookPrevious} shortcut="←" side="top">
+          <button
+            aria-label={COPY.quickLookPrevious}
+            className={ICON_GHOST}
+            disabled={index <= 0}
+            onClick={() => onNavigate('ArrowLeft')}
+            type="button"
+          >
+            <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </Tooltip>
+        <Tooltip content={COPY.quickLookNext} shortcut="→" side="top">
+          <button
+            aria-label={COPY.quickLookNext}
+            className={ICON_GHOST}
+            disabled={index < 0 || index >= count - 1}
+            onClick={() => onNavigate('ArrowRight')}
+            type="button"
+          >
+            <ChevronRight aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </Tooltip>
         <button
           autoFocus
           className={`${DIALOG_CANCEL_BUTTON_CLASS} ml-1`}

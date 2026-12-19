@@ -15,6 +15,7 @@ import { holdFailureReason } from '@/ui/projects/project-methods-lazy/projectMet
 import { projectMethodReviewItemUnfinished } from '@/ui/projects/projectMethodReviewModel';
 import { normalizeHoldReason } from '@/lib/automation/project/context/contextTypes';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { SettleIn } from '@/ui/projects/SettleIn';
 import { RgbaView } from '@/ui/projects/project-methods-lazy/RgbaView';
 import { GHOST, ICON_GHOST, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
@@ -308,9 +309,11 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
     body = <p className="py-6 text-[12px] text-secondary" role="status">{queue.unavailable ? COPY.unavailable : COPY.loading}</p>;
   } else {
     body = <div className="mt-2 flex min-w-0 items-stretch gap-3">
-      <button type="button" aria-label={COPY.previous} className={`${ICON_GHOST} self-center`} disabled={total < 2} onClick={() => move(-1)}>
-        <ChevronLeft aria-hidden="true" className="size-4" />
-      </button>
+      <Tooltip content={COPY.previous} shortcut="←" side="top">
+        <button type="button" aria-label={COPY.previous} className={`${ICON_GHOST} self-center`} disabled={total < 2} onClick={() => move(-1)}>
+          <ChevronLeft aria-hidden="true" className="size-4" />
+        </button>
+      </Tooltip>
       <div className="cq-check-body min-w-0 flex-1">
       <div className="cq-check-photos relative shrink-0 overflow-hidden rounded-lg" ref={frame} data-catalogue-check-photo={entry.row.documentRefId}>
       <div className="flex gap-2" ref={card}>
@@ -359,9 +362,11 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
         </p>
       </div>
       </div>
-      <button type="button" aria-label={COPY.next} className={`${ICON_GHOST} self-center`} disabled={total < 2} onClick={() => move(1)}>
-        <ChevronRight aria-hidden="true" className="size-4" />
-      </button>
+      <Tooltip content={COPY.next} shortcut="→" side="top">
+        <button type="button" aria-label={COPY.next} className={`${ICON_GHOST} self-center`} disabled={total < 2} onClick={() => move(1)}>
+          <ChevronRight aria-hidden="true" className="size-4" />
+        </button>
+      </Tooltip>
     </div>;
   }
 
@@ -379,9 +384,11 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
           : <span className="flex-1" />}
         <button type="button" className={clickFixable ? SECONDARY_LIFTED : GHOST} data-catalogue-check-full-review={clickFixable ? 'suggested' : 'true'}
           onClick={onOpenFullReview}>{clickFixable ? COPY.fullReviewClickFix : COPY.fullReview}</button>
-        <button type="button" aria-label={COPY.closeLabel} className={ICON_GHOST} data-catalogue-check-close="true" onClick={() => onClose('closed')}>
-          <X aria-hidden="true" className="size-4" />
-        </button>
+        <Tooltip content={COPY.closeLabel} shortcut="Esc" side="bottom">
+          <button type="button" aria-label={COPY.closeLabel} className={ICON_GHOST} data-catalogue-check-close="true" onClick={() => onClose('closed')}>
+            <X aria-hidden="true" className="size-4" />
+          </button>
+        </Tooltip>
       </div>
       {body}
     </section>
