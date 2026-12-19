@@ -314,12 +314,12 @@ Project Hub's under **Project Hub**.
 | Hold to pan the canvas | Space+drag |
 | Nudge the active layer or crop | Arrow keys |
 | Nudge by 10 px | Shift+Arrows |
-| Apply Free Transform | Release drag |
-| Apply a crop, path, or active transform drag | Enter |
-| Cancel a crop, path, lasso, or active transform drag | Esc |
+| Apply a crop, transform, or path | Enter |
+| Cancel a crop, transform, path, or lasso | Esc |
 | Leave Zen mode | Esc |
 | Set the clone or heal source | Alt+click |
 | Sample the opposite color target | Alt+click |
+| Sample color with Eyedropper while painting or filling | Alt+click |
 | Zoom out with the Zoom tool | Alt+click |
 | Zoom and pan the canvas by touch | Pinch or drag with two fingers |
 
@@ -388,8 +388,9 @@ Hub. Its keys are its own; the editor keymap does not apply.
 | Clear flag | U |
 | Undo last mark | Cmd/Ctrl+Z |
 | Toggle 100% zoom | Z |
-| Compare photos side by side (desktop) | C |
-| Lock 100% zoom while browsing (desktop) | L |
+| Compare photos side by side | C |
+| Lock 100% zoom while browsing | L |
+| Keyboard shortcuts | ? |
 | Close cull mode | Esc |
 
 Setting a rating or a flag **advances** to the next photo in single view; clearing one does not, so you can re-judge
@@ -468,6 +469,7 @@ without an image is left alone.
 | View layer mask alone | Alt+click mask |
 | Enable or disable layer mask | Shift+click mask |
 | Mask to selection (replace / add / subtract / intersect) | Cmd/Ctrl+click / Cmd/Ctrl+Shift+click / Cmd/Ctrl+Alt+click / Cmd/Ctrl+Shift+Alt+click mask |
+| Layer alpha to selection (replace / add / subtract / intersect) | Cmd/Ctrl+click / Cmd/Ctrl+Shift+click / Cmd/Ctrl+Alt+click / Cmd/Ctrl+Shift+Alt+click layer thumbnail |
 | Copy mask to another layer | Alt+drag mask |
 
 **Cmd/Ctrl-click** also works on a **pixel layer thumbnail** in the Layers panel to load that layer's
@@ -493,6 +495,7 @@ Shift+Q is GIMP's own Quick Mask binding and needs an open document.
 | Select layer above | Alt+] |
 | Create or release clipping mask | Cmd/Ctrl+Alt+G |
 | Merge down | Cmd/Ctrl+E |
+| Delete focused layer | Delete / Backspace |
 | Set layer or active paint tool opacity | 1–9, 0 |
 
 Bare digits set the active paint or fill tool's opacity when one is active, or the active layer's
@@ -578,8 +581,8 @@ Toolbar buttons announce themselves to screen readers as *"<Tool> tool, shortcut
 | Brush size up | ] |
 | Brush hardness down | Shift+[ |
 | Brush hardness up | Shift+] |
-| Swap foreground/background | X |
-| Default colors | D |
+| Swap colors | X |
+| Reset colors | D |
 
 Brush size steps adapt to the current size: 1 px below 32, 5 px from 32 to 95, 10 px at 96 and above,
 clamped to 1–512. Hardness moves in 5% steps, clamped to 0–100.
@@ -644,10 +647,11 @@ stays live: **Cmd/Ctrl+K**, **Cmd/Ctrl+/**, **Cmd/Ctrl+,**, **Cmd/Ctrl+N** (with
 the reason *Return to the editor to use this command*.
 
 **Automation or Ask has focus.** The Automation and Creative Studio workspaces are fenced off
-completely so keys there cannot mutate the editor behind them. While **Ask** sits beside the live
-document, editable fields keep all typing keys, while non-editable controls in Ask share editor
-command chords (such as **Cmd/Ctrl+Z** and **Cmd/Ctrl+K**) and **?** / **F1** alongside Ask's own
-review keys.
+completely so keys there cannot mutate the editor behind them. While **Ask** is open, editable
+fields keep all typing keys, non-editable controls keep **?** / **F1** available across Ask states
+(including drafts, set review, and engine tasks) alongside Ask's own review keys, and editor command
+chords (such as **Cmd/Ctrl+Z** and **Cmd/Ctrl+K**) are shared while Ask sits beside the live photo
+without an active draft, set review, or engine task.
 
 ### Escape has an order
 
