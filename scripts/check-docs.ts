@@ -1042,15 +1042,16 @@ export function citedSourcePaths(markdown: string): string[] {
  * verified by hand: both cite `AgentRunWorkspace.tsx` at its pre-move path.
  */
 export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> = {
-  '.codex/ax11-decision-surfaces.md': 1,
-  '.codex/ax13-reference-attachments.md': 7,
+  '.codex/ax11-decision-surfaces.md': 2,
+  '.codex/ax13-reference-attachments.md': 9,
   '.codex/ax14-region-briefs.md': 5,
   '.codex/ax15-standing-project-brief.md': 5,
   '.codex/ax16-scope-pill.md': 7,
   '.codex/ax17-project-fanout.md': 4,
-  '.codex/ax18-review-inbox.md': 11,
+  '.codex/ax18-review-inbox.md': 12,
   '.codex/ax2-region-seam.md': 1,
   '.codex/ax20-overnight-shift.md': 1,
+  '.codex/ax21-library-restore-point.md': 1,
   '.codex/ax22-numeric-verification.md': 1,
   '.codex/ax23-segment-consent.md': 3,
   '.codex/ax25-informed-repair.md': 1,

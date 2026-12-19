@@ -123,7 +123,7 @@ green milestone" belongs in the opening brief, not the resume* — that is the d
   drop **56/49/65 → 46/39/55** and the three interfaces are now exported. **Second**, `REGION_MEMBERSHIP`
   stopped being one central matrix — each region declares its own markers in
   `runWorkspace/<Region>.membership.test.ts` over a shared, marker-free scanner
-  (`src/test/agentRunRegionMembership.ts`), so two lanes touching different regions now touch different
+  (the retired Agent Run region-membership scanner), so two lanes touching different regions now touch different
   files. The scanner blanks comment prose (length-preserving, `check-ui-contract.ts` precedent) before
   the ownership scan, retiring IMP61D's marker-in-a-comment landmine **for this scanner** — proven by
   the M6-red / M7-green / M7b-red triple, where M7b shows a marker in a *string literal* still counts as
