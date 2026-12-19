@@ -5504,13 +5504,13 @@ export function CanvasView() {
       try {
         void Promise.resolve(command.run()).catch(() => {
           showToast(EDITOR_ERROR.newDocumentSetup, 'error', {
-            label: 'Try again',
+            label: 'Try Again',
             run,
           });
         });
       } catch {
         showToast(EDITOR_ERROR.newDocumentSetup, 'error', {
-          label: 'Try again',
+          label: 'Try Again',
           run,
         });
       }
@@ -10944,7 +10944,7 @@ export function CanvasView() {
       {showPerfHud && perfHudUnavailable ? (
         <div className={EDITOR_NOTICE_CLASS + ' border-warn-border bg-warn-surface'} role="status">
           <span className={EDITOR_NOTICE_MESSAGE_CLASS}>Performance diagnostics are unavailable offline.</span>
-          <button className={QUIET_ACTION_CLASS} onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
+          <button className={QUIET_ACTION_CLASS} onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Try Again</button>
         </div>
       ) : null}
       {transientDocumentPreviewState ? (
@@ -11923,8 +11923,8 @@ export function CanvasView() {
         <div className="absolute inset-0 z-40 grid place-items-center bg-canvas p-4" role="status">
           <div className="max-w-sm rounded border border-warn-border bg-warn-surface p-4 text-[12px] leading-5 text-primary shadow-2xl shadow-black/50">
             Cull is unavailable offline until it has been opened once.
-            <button className="btn btn-ghost mo-press ml-2 rounded px-1 font-medium text-secondary hover:bg-button-fill focus-visible:ring-2 focus-visible:ring-accent" onClick={() => { setCullModeUnavailable(false); setCullModeAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
-            <button className="btn btn-ghost mo-press ml-2 rounded px-1 font-medium text-secondary hover:bg-button-fill focus-visible:ring-2 focus-visible:ring-accent" onClick={() => useLibraryStore.getState().closeCull()} type="button">Back to Project</button>
+            <button className="btn btn-ghost focus-ring mo-press ml-2 rounded px-1 font-medium text-secondary hover:bg-button-fill" onClick={() => { setCullModeUnavailable(false); setCullModeAttempt((attempt) => attempt + 1); }} type="button">Try Again</button>
+            <button className="btn btn-ghost focus-ring mo-press ml-2 rounded px-1 font-medium text-secondary hover:bg-button-fill" onClick={() => useLibraryStore.getState().closeCull()} type="button">Back to Project</button>
           </div>
         </div>
       ) : CullMode ? <CullMode /> : <div aria-live="polite" className="sr-only">Loading Cull…</div>

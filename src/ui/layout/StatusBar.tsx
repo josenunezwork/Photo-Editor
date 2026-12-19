@@ -32,7 +32,7 @@ import { Dialog, Tooltip } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndicator';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
 import { isModulePreloadError } from '@/lib/platform/errorLog';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
@@ -256,7 +256,7 @@ function documentSizeStatusMeta(width: number, height: number): StatusBarMeta {
   return {
     ariaLabel: 'Image size: ' + label,
     label,
-    tooltip: 'Image size — change with Image › Image Size (' + shortcutGlyphLabel(SHORTCUTS.imageSize) + ')',
+    tooltip: 'Image size — change with ' + arrowText('Image', 'Image Size') + ' (' + shortcutGlyphLabel(SHORTCUTS.imageSize) + ')',
   };
 }
 
@@ -265,7 +265,7 @@ function documentResolutionStatusMeta(dpi: number): StatusBarMeta {
   return {
     ariaLabel: 'Print resolution: ' + label,
     label,
-    // Image › Image Size edits pixel dimensions only, not DPI; describe where DPI comes from rather than pointing there.
+    // Image → Image Size edits pixel dimensions only, not DPI; describe where DPI comes from rather than pointing there.
     tooltip: 'Print resolution — set when creating or opening the document; saved with exported files',
   };
 }

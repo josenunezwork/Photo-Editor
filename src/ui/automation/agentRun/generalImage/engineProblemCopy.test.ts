@@ -27,13 +27,13 @@ describe('engine problem words: one sentence with the next step, per closed reas
   });
 
   it('in the desktop app, points at its own Accounts and Restart Engine instead of Terminal', () => {
-    expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'claude-cli' }, desktop)).toBe('The Claude command-line tool isn’t signed in. In Preferences › Accounts…, choose Sign in… for Claude, then send again.');
-    expect(engineProblemSentence({ kind: 'cli-signed-out' }, desktop)).toBe('The engine’s command-line tool isn’t signed in. In Preferences › Accounts…, choose Sign in… for it, then send again.');
-    expect(engineProblemSentence({ kind: 'cli-missing', tool: 'codex-cli' }, desktop)).toBe('The Codex command-line tool isn’t installed on this Mac. Install it and sign in under Preferences › Accounts…, then send again.');
-    expect(engineProblemSentence({ kind: 'usage-limit', tool: 'codex-cli' }, desktop)).toBe('Codex has reached its usage limit. Try again when it resets, or choose another under Ask plans with in Preferences › Accounts… and choose Restart Engine.');
-    expect(engineProblemSentence({ kind: 'key-missing', tool: 'gemini' }, desktop)).toBe('The engine has no Gemini key. Add it in Preferences › Accounts…, then choose Restart Engine.');
-    expect(engineProblemSentence({ kind: 'key-refused', tool: 'openai' }, desktop)).toBe('OpenAI didn’t accept the engine’s key. Check it in Preferences › Accounts…, then choose Restart Engine.');
-    expect(engineProblemSentence({ kind: 'sandbox-down' }, desktop)).toBe('The engine’s sandbox isn’t running. In Preferences › Accounts…, choose Start helper, then send again.');
+    expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'claude-cli' }, desktop)).toBe('The Claude command-line tool isn’t signed in. In Preferences → Accounts…, choose Sign in… for Claude, then send again.');
+    expect(engineProblemSentence({ kind: 'cli-signed-out' }, desktop)).toBe('The engine’s command-line tool isn’t signed in. In Preferences → Accounts…, choose Sign in… for it, then send again.');
+    expect(engineProblemSentence({ kind: 'cli-missing', tool: 'codex-cli' }, desktop)).toBe('The Codex command-line tool isn’t installed on this Mac. Install it and sign in under Preferences → Accounts…, then send again.');
+    expect(engineProblemSentence({ kind: 'usage-limit', tool: 'codex-cli' }, desktop)).toBe('Codex has reached its usage limit. Try again when it resets, or choose another under Ask plans with in Preferences → Accounts… and choose Restart Engine.');
+    expect(engineProblemSentence({ kind: 'key-missing', tool: 'gemini' }, desktop)).toBe('The engine has no Gemini key. Add it in Preferences → Accounts…, then choose Restart Engine.');
+    expect(engineProblemSentence({ kind: 'key-refused', tool: 'openai' }, desktop)).toBe('OpenAI didn’t accept the engine’s key. Check it in Preferences → Accounts…, then choose Restart Engine.');
+    expect(engineProblemSentence({ kind: 'sandbox-down' }, desktop)).toBe('The engine’s sandbox isn’t running. In Preferences → Accounts…, choose Start helper, then send again.');
     expect(engineProblemSentence({ kind: 'timed-out', tool: 'gemini' }, desktop)).toBe('Gemini took too long to answer. Try again in a moment.');
   });
 
@@ -47,7 +47,7 @@ describe('engine problem words: one sentence with the next step, per closed reas
   it('never says an internal role name, a path, a key-like token or raw engine text, for any reason, tool and window', () => {
     for (const kind of GENERAL_IMAGE_ENGINE_PROBLEM_KINDS) for (const tool of [undefined, ...GENERAL_IMAGE_ENGINE_PROBLEM_TOOLS]) for (const options of [web, desktop]) {
       const sentence = engineProblemSentence({ kind, ...(tool ? { tool } : {}) }, options);
-      expect(sentence).not.toMatch(/provider|planner|critic|worker|CLI is not signed in|HTTP|\/|\\|sk-|AIza|token|undefined|null|-cli\b/i);
+      expect(sentence).not.toMatch(/provider|planner|critic|worker|CLI is not signed in|HTTP|\/|\\|sk-|AIza|token|undefined|null|-cli\b|›/i);
       expect(sentence).toMatch(/^[A-Z].*\.$/u);
       expect(sentence.split('. ').length).toBeGreaterThanOrEqual(2);
     }

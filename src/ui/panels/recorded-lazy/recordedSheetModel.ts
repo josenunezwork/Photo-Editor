@@ -18,7 +18,7 @@ import {
 import { normalizeRecordedSteerTextV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
 import { RECORDED_GENERALIZE_THRESHOLDS, sayRoleLayerV1 } from '@/lib/automation/recorded/recordedGeneralize';
 import { parseRecordedSteerV1, splitRecordedSteerPhrasesV1 } from '@/lib/automation/recorded/recordedSteer';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 import type { Command } from '@/state/history';
 
 /** Where a recording started: the document and the command just before the first recorded one. */
@@ -75,7 +75,7 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   discardQuestion: 'Discard these recorded steps? They have not been saved.',
   discard: 'Discard',
   keepEditing: 'Keep Editing',
-  savedWhere: 'Run it from a project’s ⋯ menu › Run Automation….',
+  savedWhere: 'Run it from a project’s ' + arrowText('⋯ menu', 'Run Automation…') + '.',
   cancelShort: 'Cancel',
   stoppedShort: { 'nothing-recorded': 'Nothing recorded', 'document-changed': 'Recording stopped', 'history-rewound': 'Recording stopped' },
   lockedWhileSending: 'Locked while sending, so what is shown stays what is leaving.',
