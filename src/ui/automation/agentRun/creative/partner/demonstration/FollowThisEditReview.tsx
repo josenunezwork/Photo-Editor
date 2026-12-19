@@ -26,7 +26,7 @@ export function FollowThisEditReview({ view, onExplain, onPropose, onCancel, onS
   const status = view.refusal ? FOLLOW_THIS_EDIT_FAILURE_COPY(view.refusal)
     : view.phase === 'preparing' ? COPY.preparing : view.phase === 'proposed' ? COPY.proposed
       : view.phase === 'stopped' ? COPY.stopped : view.example?.changed === false ? COPY.unchanged : COPY.description;
-  return <section aria-labelledby={`${id}-title`} className="grid min-w-0 gap-3 rounded border border-border p-3">
+  return <section aria-labelledby={`${id}-title`} className="grid min-w-0 gap-3 rounded-[6px] bg-panel p-3">
     <h3 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.title}</h3>
     <p role="status" className="text-[12px] leading-5 text-secondary">{status}</p>
     {view.example ? <dl className="grid grid-cols-2 gap-2 text-[12px] text-primary">
@@ -36,7 +36,7 @@ export function FollowThisEditReview({ view, onExplain, onPropose, onCancel, onS
     </dl> : null}
     <label htmlFor={`${id}-explanation`} className="text-[12px] text-primary">{COPY.explanation}</label>
     <textarea id={`${id}-explanation`} value={view.explanation} maxLength={2000} readOnly={!editable} placeholder={COPY.placeholder}
-      className="focus-ring min-h-20 w-full resize-y rounded border border-control bg-input p-2 text-[13px] text-primary"
+      className="control-field focus-ring min-h-20 w-full resize-y rounded-[6px] border border-transparent bg-input p-2.5 text-[13px] leading-5 text-primary placeholder:text-muted transition-colors duration-150 ease-pro [@media(prefers-contrast:more)]:border-control"
       onChange={event => { if (editable && view.reviewId) onExplain(view.reviewId, event.target.value); }} />
     <p className="text-[12px] leading-5 text-secondary">{COPY.noReplay}</p>
     {view.phase === 'review' && !adoptionAvailable ? <p id={`${id}-availability`} className="text-[12px] leading-5 text-secondary">{RANGE_COPY.directionUnavailable}</p> : null}

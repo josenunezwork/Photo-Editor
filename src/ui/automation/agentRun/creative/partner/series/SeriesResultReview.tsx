@@ -18,13 +18,13 @@ export function SeriesResultReview({ targets, partial, putBackActions = [] }: {
     {partial ? <p className="border-l-2 border-warn pl-2">{COPY.partial}</p> : null}
     {results.map(target => {
       const action = putBackActions.find(candidate => candidate.documentRefId === target.documentRefId);
-      return <article key={target.documentRefId} className="rounded border border-border p-3">
+      return <article key={target.documentRefId} className="rounded bg-panel-raised p-3">
         <h3 className="break-words font-medium">{target.name}</h3><p>{seriesStatusCopy(target.status)}</p>
         {target.status === 'saved' && action ? <>
           <p className="my-2 text-secondary">{COPY.putBackConsequence}</p>
           {action.reason ? <p className="mb-2 text-secondary">{action.reason}</p> : null}
           <button type="button" disabled={!action.enabled} aria-label={seriesTargetLabel(action.label ?? COPY.putBack, target.name)}
-            className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 rounded border border-transparent bg-button-fill px-3 font-medium text-primary hover:bg-button-fill-hover"
+            className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 font-medium leading-4 text-primary hover:bg-button-fill-hover"
             onClick={() => { if (action.enabled) action.onPutBack(); }}>{action.label ?? COPY.putBack}</button>
         </> : null}
       </article>;

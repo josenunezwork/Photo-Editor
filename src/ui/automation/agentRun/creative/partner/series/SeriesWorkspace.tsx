@@ -23,7 +23,7 @@ import { peekSeriesReviewController, releaseSeriesReviewController, retainSeries
 const NO_CHOICE = '__no-choice__';
 export { peekSeriesReviewController };
 
-const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
+const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium leading-4 text-primary hover:bg-button-fill-hover';
 const noSubscription = () => () => undefined;
 /** The application retains controller/runtime lifetime; only the visible review subscribes. */
 export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, onRetryProjectRead, onOpenActivity, subscriptionActive = true }: {
@@ -79,7 +79,7 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
   };
   if (view.phase === 'loading' || view.phase === 'unavailable') return <section className="grid gap-3 p-3 text-[12px] text-primary">
     <p role="status">{view.phase === 'loading' ? COPY.loading : view.message}</p>
-    <div className="flex flex-wrap gap-3">
+    <div className="flex flex-wrap gap-2">
       {controller.canRecoverInitialSetup() ? <>
         <button type="button" className={CONTROL} onClick={() => {
           if (!controller.canRecoverInitialSetup()) return;
@@ -121,18 +121,18 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
     <p className="leading-5 text-secondary">{view.contextIncluded ? COPY.contextIncluded : COPY.noContextSelected}</p>
     {view.message ? <p role="status">{view.message}</p> : null}
     {!view.targets.length ? <p>{COPY.empty}</p> : null}
-    <div className="grid min-w-0 gap-2">{view.targets.map(target => <Checkbox key={target.documentRefId} className="min-w-0 rounded border border-border p-2" rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11 min-w-0 gap-3"
+    <div className="grid min-w-0 gap-2">{view.targets.map(target => <Checkbox key={target.documentRefId} className="min-w-0 rounded bg-panel-raised p-2" rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11 min-w-0 gap-3"
       checked={view.consideredIds.includes(target.documentRefId)} disabled={snapshot.busy || view.reviewingRemaining && !snapshot.remainingRefIds.includes(target.documentRefId)}
       aria-label={seriesTargetLabel(COPY.includeInSet, target.name)} onChange={event => controller.include(target.documentRefId, event.target.checked)}
       label={<span className="flex min-w-0 items-center gap-3">
-        <LibraryThumbnailImage value={target.thumbnailUrl} fallback={null} wrapperClassName="block h-11 w-11 shrink-0" className="h-11 w-11 object-contain" />
+        <LibraryThumbnailImage value={target.thumbnailUrl} fallback={null} wrapperClassName="block h-11 w-11 shrink-0" className="h-11 w-11 rounded-[6px] bg-input object-contain" />
         <span className="min-w-0 break-words">{target.name}{target.reason ? <span className="block text-secondary">{target.reason}</span> : null}</span>
       </span>} />)}</div>
     <SeriesGroupReview {...groupProps} />
     {view.groups.length < 3 ? <div className="grid min-w-0 gap-2">{view.targets.filter(target => view.consideredIds.includes(target.documentRefId)
       && target.status !== 'excluded' && target.status !== 'unavailable').map(target => <button key={target.documentRefId} type="button" className={CONTROL}
         disabled={snapshot.busy} onClick={() => controller.addGroup(target.documentRefId)}>{seriesTargetLabel(COPY.groupNew, target.name)}</button>)}</div> : null}
-    <div className="flex flex-wrap gap-3">
+    <div className="flex flex-wrap gap-2">
       <button type="button" className={CONTROL} disabled={!view.canPrepare} onClick={() => { void controller.prepare(); }}>{COPY.prepare}</button>
       <button type="button" className={CONTROL} onClick={openActivity}>{COPY.openActivity}</button>
       <button type="button" className={CONTROL} onClick={returnToPhoto}>{COPY.cancel}</button>
@@ -145,7 +145,7 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
     if (subscriptionActive && !snapshot.busy && !view.comparisonInspecting && button instanceof HTMLButtonElement && !button.disabled
       && button.getAttribute('aria-label')?.startsWith(`${COPY.inspect}:`)) comparisonOpener.current = button;
   }}>
-    <div className="flex flex-wrap gap-3 px-3 pt-3">
+    <div className="flex flex-wrap gap-2 px-3 pt-3">
       <button type="button" className={CONTROL} onClick={openActivity}>{COPY.openActivity}</button>
       <button type="button" className={CONTROL} disabled={snapshot.preparation !== null} onClick={() => controller.editScope()}>{COPY.editScope}</button>
     </div>
@@ -163,10 +163,10 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
         if (subscriptionActive) void controller.inspect(targetId);
       }}
       onPrepare={() => undefined} onStop={() => controller.stop()} onReviewRemaining={() => controller.reviewRemaining()} onCancel={returnToPhoto} />
-    {view.putBackTargetId && snapshot.putBackReview ? <section className="mx-3 grid gap-3 rounded border border-border p-3 text-[12px] text-primary">
+    {view.putBackTargetId && snapshot.putBackReview ? <section className="mx-3 grid gap-3 rounded bg-panel-raised p-3 text-[12px] text-primary">
       <h3 className="font-medium">{COPY.putBackReview}</h3>
       <p>{seriesPutBackReviewCopy(view.targets.find(target => target.documentRefId === view.putBackTargetId)?.name ?? view.putBackTargetId, snapshot.putBackReview.expectedVersionSavedAt)}</p>
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap gap-2">
         <button type="button" className={CONTROL} disabled={!view.canPutBack} onClick={() => { void controller.putBack(); }}>{COPY.putBack}</button>
         <button type="button" className={CONTROL} onClick={controller.cancelPutBack}>{COPY.cancelPutBack}</button>
       </div>
@@ -244,7 +244,7 @@ export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection, onOp
           ...(project?.documents.map(ref => ({ value: ref.id, label: ref.title, disabled: ref.source.kind !== 'snapshot' })) ?? [])]} />
     </div>
     <p className="text-secondary">{COPY.localSnapshotRequired}</p>
-    <div className="flex flex-wrap gap-3">
+    <div className="flex flex-wrap gap-2">
       {loadState === 'unavailable' ? <button type="button" className={CONTROL} onClick={() => {
         if (foreground.current?.runtime !== runtime || foreground.current.controller !== null || peekSeriesReviewController(runtime) !== null) return;
         foreground.current = null; setLoadState('loading'); setLibraryReadRevision(value => value + 1);

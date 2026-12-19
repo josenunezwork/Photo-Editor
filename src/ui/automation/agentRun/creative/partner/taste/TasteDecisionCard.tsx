@@ -3,7 +3,8 @@ import { tasteFramesMatchQuestionV1 } from '@/lib/automation/agent/creativePartn
 import type { TasteAnswerV1 } from '@/lib/automation/agent/creativePartner/taste/tasteDecision';
 import type { TasteDecisionCardProps } from './tastePresentationTypes';
 import { TasteComparisonViews } from './TasteComparisonViews';
-import { TASTE_BUTTON, TASTE_COPY as copy } from './tasteCopy';
+import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { TASTE_COPY as copy } from './tasteCopy';
 
 /** Controlled decision content only. Viewing, answering and Done cannot publish. */
 export function TasteDecisionCard(props: TasteDecisionCardProps) {
@@ -42,10 +43,10 @@ export function TasteDecisionCard(props: TasteDecisionCardProps) {
       }} />}
     <div className="flex flex-wrap gap-2">{([
       ['prefer-a', copy.preferA], ['prefer-b', copy.preferB], ['neither', copy.neither], ['too-similar', copy.similar],
-    ] as const).map(([value, label]) => <button key={value} type="button" className={TASTE_BUTTON} disabled={!ready} onClick={() => answer(value)}>{label}</button>)}</div>
+    ] as const).map(([value, label]) => <button key={value} type="button" className={ASK_CONTROL_CLASS} disabled={!ready} onClick={() => answer(value)}>{label}</button>)}</div>
     <p className="text-[11px] text-secondary">{copy.answered(Math.max(0, Math.min(3, answeredQuestions)))}</p>
-    <div className="flex flex-wrap gap-2"><button type="button" className={TASTE_BUTTON} aria-disabled={status === 'preparing'}
+    <div className="flex flex-wrap gap-2"><button type="button" className={ASK_CONTROL_CLASS} aria-disabled={status === 'preparing'}
       onClick={() => { if (status !== 'preparing') props.onDone(); }}>{copy.done}</button>
-      {status === 'preparing' && <button type="button" className={TASTE_BUTTON} onClick={props.onStop}>{copy.stop}</button>}</div>
+      {status === 'preparing' && <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onStop}>{copy.stop}</button>}</div>
   </section>;
 }

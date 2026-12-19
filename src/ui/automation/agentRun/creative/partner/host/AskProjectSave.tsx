@@ -18,7 +18,7 @@ import { ASK_QUIET_ACTION_CLASS } from '@/ui/automation/agentRun/creative/partne
 import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
 
 // Quiet words on the thread's line, not boxed buttons: the line sits among the thread's other quiet actions.
-const SECONDARY_SAVE_CLASS = `${ASK_QUIET_ACTION_CLASS} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`;
+const SECONDARY_SAVE_CLASS = `${ASK_QUIET_ACTION_CLASS} w-fit`;
 
 /**
  * Ask's post-Keep save uses the project save path; leaving Ask or opening the hub fences publication. `otherwise` is

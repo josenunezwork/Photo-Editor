@@ -72,7 +72,7 @@ export function AskProjectExport({ plan, actions, active, onReply }: Readonly<{
     const frame = requestAnimationFrame(() => { section.current?.querySelector<HTMLButtonElement>('section button')?.focus(); });
     return () => { cancelAnimationFrame(frame); };
   }, [running]);
-  return <section aria-label={COPY.exportTitle} data-ask-project-export="true" ref={section} className="grid gap-2 rounded border border-border bg-panel p-3 text-[12px]">
+  return <section aria-label={COPY.exportTitle} data-ask-project-export="true" ref={section} className="grid gap-2 rounded bg-panel-raised p-3 text-[12px]">
     <p>{COPY.plan(plan.photos.length, plan.request.preset)}</p>
     {hasBoth && !workflow.view ? <RadioGroup label={COPY.choice} name={`ask-export-${plan.id}`} rowClassName="min-h-8" value={choice ?? ''}
       options={(['edited', 'originals'] as const).map(value => ({ value, label: COPY[value] }))} onValueChange={value => setChoice(value as 'edited' | 'originals')} /> : null}

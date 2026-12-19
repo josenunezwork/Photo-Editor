@@ -2,7 +2,7 @@ import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import type { RegionReviewControllerV1, RegionReviewViewV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import { REGION_REVIEW_COPY as COPY } from './regionCopy';
 
-const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
+const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium leading-4 text-primary hover:bg-button-fill-hover';
 const FIELDS = ['x', 'y', 'w', 'h'] as const;
 const LABELS = { x: 'x', y: 'y', w: 'width', h: 'height' } as const;
 
@@ -46,7 +46,7 @@ export const RegionRectangleDraft = forwardRef<RegionRectangleDraftHandle, {
       {COPY[LABELS[key]]}
       <input type="number" min={key === 'x' || key === 'y' ? 0 : 1} step="1" value={rect[key]}
         max={key === 'x' || key === 'w' ? view.width : view.height}
-        className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 min-w-0 rounded border border-control bg-input px-2 text-primary"
+        className="control-field focus-ring numeric h-7 [@media(pointer:coarse)]:h-11 min-w-0 rounded border border-transparent bg-input px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro [@media(prefers-contrast:more)]:border-control"
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => { composing.current = false; }}
         onChange={event => {
