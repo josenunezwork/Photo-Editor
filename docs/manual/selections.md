@@ -36,7 +36,7 @@ inclusive range 0–1 (`src/model/Selection.ts`). That has consequences you will
 
 | Surface | What it gives you |
 | --- | --- |
-| **Select** menu | All, None, Invert, Luminosity, Color Range…, Subject, Background, Sky, Feather…, Grow…, Shrink…, Border…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Manage Saved Selections…, Delete Saved Selection… |
+| **Select** menu | All, None, Invert, Luminosity, Color Range…, Subject, Background, Replace Background…, Sky…, SAM 3.1 Object… (or Select Object… in Essentials, agentic builds), Refine Edge…, Feather…, Grow…, Shrink…, Border…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Manage Saved Selections…, Delete Saved Selection… |
 | Toolbar | Marquee (**M**), Lasso (**L**), Magnetic Lasso (**Shift+W**), Magic Wand (**W**) |
 | Tool options bar | Combine mode, per-tool shape/mode/threshold/feather controls, and a guide pill summarising the current settings |
 | Status bar | `Selection:` followed by bounds size, the bounding box's share of the canvas, and feather radius |
@@ -51,7 +51,7 @@ the canvas in Essentials and at the bottom-left in Pro.
 
 ## Local Subject, Background, and Sky selection
 
-The **Select** menu also offers **Subject**, **Background**, and **Sky**. Each opens a local review dialog: the bundled model runs on the current device, the source image never leaves the browser, and no selection changes until you inspect the blue overlay and choose **Use Selection**. Transparent pixels are previewed over a checkerboard so the boundary remains understandable even where the source has alpha.
+The **Select** menu also offers **Subject**, **Background**, **Replace Background…**, and **Sky…**. Each opens a local review dialog: the bundled model runs on the current device, the source image never leaves the browser, and no selection or layer changes until you inspect the preview (**Replace Background…** live-previews choices on the canvas before **Keep**) and confirm (**Use Selection** for selection commands). Transparent pixels are previewed over a checkerboard so the boundary remains understandable even where the source has alpha.
 
 The resulting mask is an ordinary document selection. You can refine it with the tools and commands in this chapter, and Undo removes its single History step. **Sky** is labelled **Sky (Experimental)** in the review dialog because it is a top-edge local estimate rather than a separate model class; inspect it especially carefully around buildings, water, and bright foreground objects. Cancel, Escape, a changed document, or a recreated canvas discards the temporary proposal without changing the selection.
 
@@ -286,7 +286,7 @@ It requires an active **raster** layer. Groups and adjustment layers have no sto
 own, so the item is disabled with "Select a pixel layer before selecting its alpha". Two runtime
 refusals are reported as toasts rather than silence:
 
-- "The active layer has no opaque pixels to select."
+- "This layer has no opaque pixels to select."
 - "Alpha to Selection is unavailable for this layer."
 
 History records `Alpha to selection`.
@@ -372,8 +372,11 @@ Entering and leaving Quick Mask converts nothing and pushes no History entry: th
 *is* the mask you were painting, fractional coverage included. The mode is per session and is never
 saved with the document.
 
-Filter and Image menu operations continue to target the layer while Quick Mask is on, not the mask.
-To reshape the mask itself use Select ▸ Feather, Grow, Shrink, or Border.
+Destructive pixel commands — **Delete**, foreground/background fill (**Alt+Backspace** /
+**Cmd/Ctrl+Backspace**), **Cut Pixels** (**Cmd/Ctrl+X**), **Content-Aware Fill**, **Smooth Fill**,
+**Remove Red-eye**, baked **Image** photo actions, and **Match Color** — are refused aloud while
+Quick Mask is on so they cannot mutate layer pixels under the red overlay. To reshape the mask
+itself use **Select ▸ Refine Edge…**, **Feather…**, **Grow…**, **Shrink…**, or **Border…**.
 
 The tint raster is capped at 4,000,000 screen pixels and is nearest-sampled above that, so a very
 large document cannot make the overlay allocate a document-resolution buffer.
@@ -503,10 +506,10 @@ one History step.
 - **Layer ▸ Selection ▸ Layer Bounds to Selection** (plus **Add Layer Bounds to Selection**,
   **Subtract Layer Bounds from Selection**, **Intersect Layer Bounds with Selection**) — the
   selected non-group layer's document footprint as a rectangle.
-- **Layer ▸ Text ▸ Text to Selection** (plus **Add Text to Selection**, **Subtract Text from
+- **Layer ▸ Specialist Tools ▸ Text ▸ Text to Selection** (Pro menu; Command Palette in Essentials — plus **Add Text to Selection**, **Subtract Text from
   Selection**, **Intersect Text with Selection**) — the rendered type's alpha. It works on locked
   layers.
-- **Layer ▸ Vector ▸ Vector Path to Selection** — a shape or path layer's rendered coverage. It
+- **Layer ▸ Specialist Tools ▸ Vector ▸ Vector Path to Selection** (Pro menu; Command Palette in Essentials) — a shape or path layer's rendered coverage. It
   replaces the selection; there is no Add, Subtract, or Intersect variant. It also works on locked
   layers.
 - **Select ▸ Alpha to Selection** — described above.
@@ -528,7 +531,7 @@ with a reason such as "Make a selection before intersecting layer bounds with it
 - **Image ▸ Crop to Selection** crops the canvas to the selection's bounding rectangle. It asks for
   confirmation first, naming the old and new sizes and stating that it "resets layer offsets to the
   new canvas origin, and clears the active selection. This can be undone from History."
-- **Layer ▸ Masks ▸ Add Mask from Selection** turns the selection into a layer mask, which is the
+- **Layer ▸ Masks ▸ Reveal Selection** (or **Hide Selection**) turns the selection into a layer mask, which is the
   reversible way to hide part of a layer instead of deleting it.
 - **Layer geometry commands** — Center Layer in Selection, Align Layer to Selection …, Snap Layer to
   Selection …, Fit Layer to Selection, Fill Layer to Selection, Crop Layer to Selection, Fit Text to
@@ -666,8 +669,8 @@ crop, and transform); drag back to a zero-area box instead, or undo after releas
 | Deselect | **Cmd/Ctrl+D** |
 | Invert selection | **Shift+Cmd/Ctrl+I** |
 | Toggle Quick Mask | **Shift+Q** |
-| Mask to selection | **Cmd/Ctrl-click** the mask thumbnail |
-| Add / subtract / intersect mask selection | **Cmd/Ctrl+Shift / Cmd/Ctrl+Alt / Cmd/Ctrl+Shift+Alt-click** |
+| Mask or pixel alpha to selection (without switching layer) | **Cmd/Ctrl-click** the mask or pixel thumbnail |
+| Add / subtract / intersect mask or alpha selection | **Cmd/Ctrl+Shift / Cmd/Ctrl+Alt / Cmd/Ctrl+Shift+Alt-click** |
 | Cut selected pixels | **Cmd/Ctrl+X** |
 | Close polygon lasso / magnetic lasso | **Enter** |
 | Remove last magnetic-lasso anchor | **Backspace** or **Delete** |
@@ -677,11 +680,11 @@ crop, and transform); drag back to a zero-area box instead, or undo after releas
 | Draw marquee from the centre | **Alt/Option**-drag |
 | Command palette | **Cmd/Ctrl+K** |
 
-**Help ▸ Keyboard Shortcuts** (**?**) covers part of this list: its **Select** section holds Select
-all, Deselect, Invert selection, and Toggle quick mask, its **Tools** section holds the four tool
-keys, Cut pixels sits under **Edit**, and the command palette under **General**. The canvas gesture
-keys — Enter, Backspace, Esc, and the Shift/Alt marquee modifiers — are not listed there; this table
-is their reference.
+**Help ▸ Keyboard Shortcuts** (**?**) lists these across its sections: **Select** holds Select all,
+Select none, Invert selection, Toggle quick mask, and the mask thumbnail gestures; **Tools** holds
+the four tool keys; **Edit** holds Cut pixels; **Canvas and Pointer** holds Enter and Esc; and
+**Command Palette** holds Cmd/Ctrl+K. The Shift/Alt marquee modifiers and Backspace anchor-removal
+keys live in this table.
 
 ## Related chapters
 

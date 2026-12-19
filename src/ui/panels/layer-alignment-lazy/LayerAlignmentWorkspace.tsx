@@ -152,7 +152,7 @@ export function LayerAlignmentWorkspace({ review, documentName, phase, message, 
                     <div><dt className="text-secondary">{COPY.current}</dt><dd className="break-words font-mono tabular-nums text-primary">{COPY.coordinates(member.current)}</dd></div>
                     <div><dt className="text-secondary">{COPY.proposed}</dt><dd className="break-words font-mono tabular-nums text-primary">{position ? COPY.coordinates(position) : COPY.unavailable}</dd></div>
                   </dl>
-                  {member.block ? <p className="text-danger">{member.block}</p>
+                  {member.block ? <p className="text-ai-error-raised">{member.block}</p>
                     : position ? <p className="text-secondary">{changed ? COPY.changes : COPY.unchanged}</p> : null}
                   {member.hidden ? <p className="text-muted">{COPY.hidden}</p> : null}
                   {member.collapsed ? <p className="text-muted">{COPY.collapsed}</p> : null}

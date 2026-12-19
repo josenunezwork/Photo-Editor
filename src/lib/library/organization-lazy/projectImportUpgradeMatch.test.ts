@@ -31,6 +31,8 @@ function makePhoto(
 describe('normalizePhotoUpgradeStem', () => {
   it('normalizes case, image extensions, and trailing copy markers while preserving SKU structure', () => {
     expect(normalizePhotoUpgradeStem('61362GY.jpg')).toBe('61362gy');
+    expect(normalizePhotoUpgradeStem('61362GY.jpe')).toBe('61362gy');
+    expect(normalizePhotoUpgradeStem('61362GY.HIF')).toBe('61362gy');
     expect(normalizePhotoUpgradeStem('61362gy (1).PNG')).toBe('61362gy');
     expect(normalizePhotoUpgradeStem('61362GY-copy.jpeg')).toBe('61362gy');
     expect(normalizePhotoUpgradeStem('61362GY_copy_2.webp')).toBe('61362gy');
@@ -364,5 +366,56 @@ describe('findImportUpgradeMatches', () => {
       written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
     });
     expect(uncomparedPairs.every(pair => pair.defaultSelected === false && pair.comparisonUnavailable === true)).toBe(true);
+  });
+
+  it('pairs desktop folder-linked photos by folder path basename and strips .hif and .jpe extensions', async () => {
+    const existing: LibraryDocumentRef[] = [
+      {
+        ...makePhoto('ex-folder-hif', '', 320, 320),
+        source: { kind: 'folder', grantId: 'grant-1', path: 'shoot-a/SKU-4001.hif' },
+      },
+      {
+        ...makePhoto('ex-folder-jpe', 'SKU-4002', 320, 320),
+        source: { kind: 'folder', grantId: 'grant-1', path: 'shoot-a/SKU-4002.jpe' },
+      },
+    ];
+    const incoming: LibraryDocumentRef[] = [
+      {
+        ...makePhoto('in-folder-hif', 'Renamed incoming title', 1600, 1600),
+        source: { kind: 'folder', grantId: 'grant-2', path: 'retouched/SKU-4001.HIF' },
+      },
+      {
+        ...makePhoto('in-folder-jpe', 'Another renamed tile', 1600, 1600),
+        source: { kind: 'folder', grantId: 'grant-2', path: 'retouched/SKU-4002.jpe' },
+      },
+    ];
+    const pairs = await findImportUpgradeMatches({
+      documents: [...existing, ...incoming],
+      priorDocumentIds: new Set(existing.map(doc => doc.id)),
+      evaluateVisualMismatches: async candidates => new Map(candidates.map(pair => [pair.existingId, false])),
+    });
+
+    expect(pairs.map(pair => ({
+      existingId: pair.existingId,
+      incomingId: pair.incomingId,
+      stem: pair.stem,
+      incomingFileName: pair.incomingFileName,
+      defaultSelected: pair.defaultSelected,
+    }))).toEqual([
+      {
+        existingId: 'ex-folder-hif',
+        incomingId: 'in-folder-hif',
+        stem: 'sku-4001',
+        incomingFileName: 'SKU-4001.HIF',
+        defaultSelected: true,
+      },
+      {
+        existingId: 'ex-folder-jpe',
+        incomingId: 'in-folder-jpe',
+        stem: 'sku-4002',
+        incomingFileName: 'SKU-4002.jpe',
+        defaultSelected: true,
+      },
+    ]);
   });
 });

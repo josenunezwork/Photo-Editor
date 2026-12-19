@@ -2,9 +2,10 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { INGEST_SKIP_REASONS } from '@/lib/library/bulkIngestSummary';
 import { TooltipProvider } from '@/ui/primitives';
 import { PROJECT_IMPORT_RESULT_COPY as COPY } from '@/ui/projects/projectImportResultCopy';
-import { projectImportResult, type ProjectImportSettlement } from '@/ui/projects/projectImportResultModel';
+import { mergePreSkippedSummary, projectImportResult, type ProjectImportSettlement } from '@/ui/projects/projectImportResultModel';
 import type { ProjectImportResultReview } from '@/ui/projects/useProjectImportResults';
 import { ProjectImportResultDialog } from './ProjectImportResultDialog';
 
@@ -147,5 +148,48 @@ describe('ProjectImportResultDialog', () => {
     expect(screen.getByText('bad-5.png').closest('details')).toBeNull();
     expect(screen.getByText('bad-6.png').closest('details')).not.toBeNull();
     expect(screen.getByText('2 more files').closest('details')?.hasAttribute('open')).toBe(false);
+  });
+
+  it('surfaces pre-skipped folder RAW entries and keeps the unattempted tail aligned when stopped', () => {
+    const sources = [
+      { file: new File(['a'], 'a.jpg') },
+      { file: new File(['b'], 'b.jpg') },
+      { file: new File(['c'], 'c.jpg') },
+    ];
+    const preSkipped = [{ name: 'shot.cr2', reason: INGEST_SKIP_REASONS.rawConvert }];
+    const merged = mergePreSkippedSummary(
+      { added: 1, total: 3, stopped: true, skipped: [] },
+      preSkipped,
+    );
+    const result = makeResult({
+      kind: 'returned',
+      summary: merged,
+      sources,
+      preSkippedCount: preSkipped.length,
+      scanLimitReached: false,
+    });
+
+    expect(result.resolvedTotal).toBe(4);
+    expect(result.reportedAdded).toBe(1);
+    expect(result.skipped).toBe(1);
+    expect(result.unattempted).toBe(2);
+    expect(result.rows.map((row) => [row.kind, row.name.text])).toEqual([
+      ['skipped', 'shot.cr2'],
+      ['unattempted', 'b.jpg'],
+      ['unattempted', 'c.jpg'],
+    ]);
+
+    render(
+      <TooltipProvider>
+        <ProjectImportResultDialog
+          result={result}
+          review={makeReview(3)}
+          workflow={{ close: vi.fn(), dismiss: vi.fn(), restoreFocus: vi.fn() }}
+        />
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByText('shot.cr2').closest('details')).toBeNull();
+    expect(screen.getByText(INGEST_SKIP_REASONS.rawConvert).closest('details')).toBeNull();
   });
 });

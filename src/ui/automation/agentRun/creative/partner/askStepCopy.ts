@@ -31,6 +31,10 @@ export const ASK_STEP_COPY = {
   askAgain: 'Ask Again',
   /** The same control while the box holds unsent words: it opens the review of replacing them. */
   askAgainReview: 'Ask Again: review replacing the words in the box',
+  /** Copies a request's exact words to the clipboard. */
+  copy: 'Copy',
+  /** Shown briefly on the Copy button after the words are copied. */
+  copied: 'Copied',
   /** Ends the prompt row; the same action as Esc. */
   cancel: 'Cancel',
   /** At the right edge of the newest kept row while its Keep is the top of History: the same Undo as Ask's own. */

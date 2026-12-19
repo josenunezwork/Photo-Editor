@@ -169,11 +169,20 @@ import {
 } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
-import { markServiceWorkerUpdateReady, useServiceWorkerUpdateStore } from '@/lib/platform/swUpdate';
+import {
+  markServiceWorkerUpdateReady,
+  useServiceWorkerUpdateStore,
+  watchForServiceWorkerUpdate,
+  type ObservableServiceWorker,
+  type ObservableServiceWorkerContainer,
+  type ObservableServiceWorkerRegistration,
+} from '@/lib/platform/swUpdate';
 import { registerExportDepartureGuard } from '@/lib/shell/exportDepartureGuard';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { consumeEngineOfferFromLocation } from '@/lib/shell/engineOffer';
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
+import { publishGroupEngineBoard } from '@/ui/projects/group-engine/groupEngineBoard';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { createHistoryState, type Command } from '@/state/history';
@@ -1603,6 +1612,190 @@ describe('AppShell service-worker update notice', () => {
     } finally {
       unregisterExportGuard();
       unregisterWriter();
+    }
+  });
+
+  it('still flushes recovery and asks before reloading when a live Ask group run is in progress', async () => {
+    const flush = vi.fn(async (): Promise<RecoveryCheckpointResult> => ({ ok: true, saved: 1, failed: [] }));
+    const unregisterWriter = registerRecoveryCheckpointWriter(flush);
+    try {
+      const showToast = vi.fn();
+      canvasActionsMock.value = { showToast };
+      setViewportWidth(1440);
+      useEditorStore.setState({ hubOpen: false, zenMode: false, dirty: true });
+      publishGroupEngineBoard({ projectId: 'p1', jobId: 'job-1', phase: 'first-sending', count: 3, sent: 1, cameBack: 0 });
+      render(<AppShell />);
+      const reload = vi.fn();
+
+      act(() => {
+        markServiceWorkerUpdateReady(reload);
+      });
+
+      const [, , action] = showToast.mock.calls[0] as [string, string, { label: string; run: () => void }];
+      act(() => {
+        action.run();
+      });
+
+      const dialog = await screen.findByRole('alertdialog', { name: 'Reload to Update?' });
+      expect(flush).toHaveBeenCalledTimes(1);
+      expect(dialog.textContent).toContain('An Ask run is still in progress. Reloading now will stop it and discard unkept results.');
+      expect(reload).not.toHaveBeenCalled();
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Stay' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Reload to Update?' })).toBeNull());
+      expect(reload).not.toHaveBeenCalled();
+
+      act(() => {
+        action.run();
+      });
+      const secondDialog = await screen.findByRole('alertdialog', { name: 'Reload to Update?' });
+      fireEvent.click(within(secondDialog).getByRole('button', { name: 'Reload Anyway' }));
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    } finally {
+      publishGroupEngineBoard(null);
+      unregisterWriter();
+      useEditorStore.setState({ dirty: false });
+    }
+  });
+
+  it('combines multi-tab recovery failure names and active Ask isolation warning in Reload to Update', async () => {
+    const unregisterWriter = registerRecoveryCheckpointWriter(async () => ({
+      ok: false,
+      saved: 0,
+      failed: ['Poster', 'Banner'],
+    }));
+    try {
+      const showToast = vi.fn();
+      canvasActionsMock.value = { showToast };
+      setViewportWidth(1440);
+      useEditorStore.setState({ hubOpen: false, zenMode: false, dirty: true, automationDocumentIsolationActive: true });
+      render(<AppShell />);
+      const reload = vi.fn();
+
+      act(() => {
+        markServiceWorkerUpdateReady(reload);
+      });
+
+      const [, , action] = showToast.mock.calls[0] as [string, string, { label: string; run: () => void }];
+      act(() => {
+        action.run();
+      });
+
+      const dialog = await screen.findByRole('alertdialog', { name: 'Reload to Update?' });
+      expect(dialog.textContent).toContain('Could not save a recovery copy for “Poster”, “Banner”. Reloading now will discard unsaved edits.');
+      expect(dialog.textContent).toContain('An Ask run is still in progress. Reloading now will stop it and discard unkept results.');
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      unregisterWriter();
+      useEditorStore.setState({ dirty: false, automationDocumentIsolationActive: false });
+    }
+  });
+
+  it('blocks reload when a background tab is dirty and recovery fails without tab names, but reloads cleanly when all tabs are clean', async () => {
+    const previousTabs = useDocumentTabsStore.getState();
+    const unregisterWriter = registerRecoveryCheckpointWriter(async () => ({ ok: false, saved: 0, failed: [] }));
+    try {
+      const showToast = vi.fn();
+      canvasActionsMock.value = { showToast };
+      setViewportWidth(1440);
+      // Active tab is clean, but a background tab is dirty.
+      useEditorStore.setState({ hubOpen: false, zenMode: false, dirty: false });
+      useDocumentTabsStore.setState({
+        tabs: [
+          { id: 'bg-dirty', title: 'Background', kind: 'document', dirty: true, memoryBytes: 0, session: { dirty: true } as never },
+        ],
+        activeTabId: 'clean-active',
+      });
+      render(<AppShell />);
+      const reload = vi.fn();
+
+      act(() => {
+        markServiceWorkerUpdateReady(reload);
+      });
+
+      const [, , action] = showToast.mock.calls[0] as [string, string, { label: string; run: () => void }];
+      act(() => {
+        action.run();
+      });
+
+      const dialog = await screen.findByRole('alertdialog', { name: 'Reload to Update?' });
+      expect(dialog.textContent).toContain('Could not save a recovery copy of your open work. Reloading now will discard unsaved edits.');
+      expect(reload).not.toHaveBeenCalled();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Stay' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Reload to Update?' })).toBeNull());
+
+      // Once all tabs are clean, a writer returning ok:false with no failed tabs does not block reload.
+      useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+      act(() => {
+        action.run();
+      });
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    } finally {
+      unregisterWriter();
+      useDocumentTabsStore.setState(previousTabs, true);
+    }
+  });
+
+  it('deduplicates concurrent Reload clicks during checkpoint flush and re-flushes if reload stays alive after a cancelled beforeunload', async () => {
+    let resolveFlush = null as ((result: RecoveryCheckpointResult) => void) | null;
+    const flush = vi.fn(() => new Promise<RecoveryCheckpointResult>((resolve) => {
+      resolveFlush = resolve;
+    }));
+    const unregisterWriter = registerRecoveryCheckpointWriter(flush);
+    const reload = vi.fn();
+    try {
+      const showToast = vi.fn();
+      canvasActionsMock.value = { showToast };
+      setViewportWidth(1440);
+      useEditorStore.setState({ hubOpen: false, zenMode: false, dirty: true });
+      render(<AppShell />);
+
+      // Wire real watchForServiceWorkerUpdate so the cancelled-beforeunload guard in swUpdate is exercised end to end.
+      const stateListeners: Array<() => void> = [];
+      const worker: ObservableServiceWorker = {
+        state: 'installed',
+        addEventListener: (_type, listener) => { stateListeners.push(listener); },
+      };
+      const registration: ObservableServiceWorkerRegistration = {
+        installing: null,
+        waiting: worker,
+        addEventListener: () => {},
+      };
+      const container: ObservableServiceWorkerContainer = {
+        controller: { scriptURL: 'sw.js' },
+        addEventListener: () => {},
+      };
+      act(() => {
+        watchForServiceWorkerUpdate(registration, markServiceWorkerUpdateReady, { container, reload });
+      });
+
+      const [, , action] = showToast.mock.calls[0] as [string, string, { label: string; run: () => void }];
+      // Clicking Reload twice while flush is in flight starts only one flush.
+      act(() => {
+        action.run();
+        action.run();
+      });
+      expect(flush).toHaveBeenCalledTimes(1);
+      expect(reload).not.toHaveBeenCalled();
+
+      act(() => {
+        resolveFlush?.({ ok: true, saved: 1, failed: [] });
+      });
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+
+      // Page stays alive (user cancelled browser beforeunload prompt); after the tick, Reload works again and flushes fresh.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      act(() => {
+        action.run();
+      });
+      expect(flush).toHaveBeenCalledTimes(2);
+      act(() => {
+        resolveFlush?.({ ok: true, saved: 1, failed: [] });
+      });
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+    } finally {
+      unregisterWriter();
+      useEditorStore.setState({ dirty: false });
     }
   });
 });

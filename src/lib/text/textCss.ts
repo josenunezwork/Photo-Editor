@@ -1,12 +1,18 @@
 import {
   paragraphStyleAt,
+  parseTextAlign,
   resolveParagraphStyle,
   resolveRunStyle,
+  sanitizeCssColor,
+  sanitizeCssFontFamily,
   textCarriesParagraphTypography,
   type ResolvedRunStyle,
   type TextContent,
 } from '@/model/Layer';
 import { resolveTextEditingLayout, type TextEditingLayout, type TextFragment } from './text';
+
+const DEFAULT_CSS_COLOR = '#ffffff';
+const DEFAULT_CSS_FONT_FAMILY = 'Inter, system-ui, sans-serif';
 
 /** `text-decoration-line` for a resolved style, or `none`. */
 function decorationValue(style: Pick<ResolvedRunStyle, 'strikethrough' | 'underline'>): string {
@@ -83,7 +89,10 @@ function paragraphStyleDeclarations(text: TextContent, ordinal: number): string 
   const style = resolveParagraphStyle(text, paragraphStyleAt(text, ordinal));
   const declarations: string[] = [];
 
-  if (style.align !== base.align) declarations.push('text-align: ' + style.align + ';');
+  const baseAlign = parseTextAlign(base.align) ?? 'left';
+  const styleAlign = parseTextAlign(style.align) ?? 'left';
+
+  if (styleAlign !== baseAlign) declarations.push('text-align: ' + styleAlign + ';');
   if (style.spaceBefore !== 0) declarations.push('margin-top: ' + cssNumber(style.spaceBefore) + 'px;');
   if (style.spaceAfter !== 0) declarations.push('margin-bottom: ' + cssNumber(style.spaceAfter) + 'px;');
   if (style.firstLineIndent !== 0) declarations.push('text-indent: ' + cssNumber(style.firstLineIndent) + 'px;');
@@ -101,9 +110,13 @@ function fragmentStyleOverrides(text: TextContent, fragment: TextFragment): Arra
   const base = resolveRunStyle(text, undefined);
   const style = fragment.style;
   const overrides: Array<[string, string]> = [];
-  if (style.fontFamily !== base.fontFamily) overrides.push(['font-family', style.fontFamily]);
+  const baseFontFamily = sanitizeCssFontFamily(base.fontFamily) ?? DEFAULT_CSS_FONT_FAMILY;
+  const runFontFamily = sanitizeCssFontFamily(style.fontFamily) ?? DEFAULT_CSS_FONT_FAMILY;
+  const baseColor = sanitizeCssColor(base.color) ?? DEFAULT_CSS_COLOR;
+  const runColor = sanitizeCssColor(style.color) ?? DEFAULT_CSS_COLOR;
+  if (runFontFamily !== baseFontFamily) overrides.push(['font-family', runFontFamily]);
   if (style.fontSize !== base.fontSize) overrides.push(['font-size', cssNumber(style.fontSize) + 'px']);
-  if (style.color !== base.color) overrides.push(['fill', style.color]);
+  if (runColor !== baseColor) overrides.push(['fill', runColor]);
   if (style.fontWeight !== base.fontWeight) overrides.push(['font-weight', Math.round(style.fontWeight).toString()]);
   if (style.fontStretch !== base.fontStretch) overrides.push(['font-stretch', cssNumber(style.fontStretch) + '%']);
   if (style.italic !== base.italic) overrides.push(['font-style', style.italic ? 'italic' : 'normal']);
@@ -295,7 +308,7 @@ export function textLayerSvg(text: TextContent, layerName: string, width: number
   return [
     '<svg xmlns="http://www.w3.org/2000/svg" width="' + cssNumber(width) + '" height="' + cssNumber(height) + '" viewBox="0 0 ' + cssNumber(width) + ' ' + cssNumber(height) + '">',
     ...(layout.clipped && text.boxWidth && text.boxHeight ? ['  <clipPath id="' + escapeHtmlAttribute(className) + '-clip"><rect x="' + cssNumber(text.x) + '" y="' + cssNumber(text.y) + '" width="' + cssNumber(text.boxWidth) + '" height="' + cssNumber(text.boxHeight) + '" /></clipPath>'] : []),
-    '  <text class="' + escapeHtmlAttribute(className) + '" x="' + cssNumber(layout.anchorX) + '" y="' + cssNumber(layout.anchorY) + '" dominant-baseline="text-before-edge"' + (layout.clipped ? ' clip-path="url(#' + escapeHtmlAttribute(className) + '-clip)"' : '') + ' fill="' + escapeHtmlAttribute(text.color) + '" font-family="' + escapeHtmlAttribute(text.fontFamily) + '" font-size="' + cssNumber(layout.effectiveFontSize) + '" font-weight="' + fontWeight + '" font-stretch="' + fontStretch + '" font-style="' + (text.italic ? 'italic' : 'normal') + '" letter-spacing="' + cssNumber(text.letterSpacing) + '"' + textDecoration + capsAttribute + ' text-anchor="' + textAnchor + '" xml:space="preserve">',
+    '  <text class="' + escapeHtmlAttribute(className) + '" x="' + cssNumber(layout.anchorX) + '" y="' + cssNumber(layout.anchorY) + '" dominant-baseline="text-before-edge"' + (layout.clipped ? ' clip-path="url(#' + escapeHtmlAttribute(className) + '-clip)"' : '') + ' fill="' + escapeHtmlAttribute(sanitizeCssColor(text.color) ?? DEFAULT_CSS_COLOR) + '" font-family="' + escapeHtmlAttribute(text.fontFamily) + '" font-size="' + cssNumber(layout.effectiveFontSize) + '" font-weight="' + fontWeight + '" font-stretch="' + fontStretch + '" font-style="' + (text.italic ? 'italic' : 'normal') + '" letter-spacing="' + cssNumber(text.letterSpacing) + '"' + textDecoration + capsAttribute + ' text-anchor="' + textAnchor + '" xml:space="preserve">',
     ...tspans,
     '  </text>',
     '</svg>',
@@ -350,6 +363,9 @@ export function textLayerClipboardPayload(
 
 export function textLayerCss(text: TextContent, selector = '.gimpshop-text'): string {
   const cleanSelector = selector.trim() || '.gimpshop-text';
+  const safeColor = sanitizeCssColor(text.color) ?? DEFAULT_CSS_COLOR;
+  const safeFontFamily = sanitizeCssFontFamily(text.fontFamily) ?? DEFAULT_CSS_FONT_FAMILY;
+  const safeAlign = parseTextAlign(text.align) ?? 'left';
   const fontWeight = typeof text.fontWeight === 'number' ? Math.round(text.fontWeight).toString() : text.bold ? '700' : '400';
   const fontStretch = typeof text.fontStretch === 'number' ? cssNumber(text.fontStretch) + '%' : '100%';
   const fontStyle = text.italic ? 'italic' : 'normal';
@@ -366,22 +382,22 @@ export function textLayerCss(text: TextContent, selector = '.gimpshop-text'): st
     '  position: absolute;',
     '  left: ' + cssNumber(text.x) + 'px;',
     '  top: ' + cssNumber(text.y) + 'px;',
-    '  color: ' + text.color + ';',
-    '  font-family: ' + text.fontFamily + ';',
+    '  color: ' + safeColor + ';',
+    '  font-family: ' + safeFontFamily + ';',
     '  font-size: ' + cssNumber(layout.effectiveFontSize) + 'px;',
     '  line-height: ' + cssNumber(layout.lineHeight / layout.effectiveFontSize) + ';',
     '  letter-spacing: ' + cssNumber(text.letterSpacing) + 'px;',
     '  font-weight: ' + fontWeight + ';',
     '  font-stretch: ' + fontStretch + ';',
     '  font-style: ' + fontStyle + ';',
-    '  text-align: ' + text.align + ';',
+    '  text-align: ' + safeAlign + ';',
     // DT6a layer defaults, emitted only when stated so every pre-DT6a layer's
     // rule stays byte-identical.
     ...(paragraphDefaults.firstLineIndent !== 0 ? ['  text-indent: ' + cssNumber(paragraphDefaults.firstLineIndent) + 'px;'] : []),
     ...(characterDefaults.underline || characterDefaults.strikethrough ? ['  text-decoration: ' + decorationValue(characterDefaults) + ';'] : []),
     ...(characterDefaults.caps === 'all' ? ['  text-transform: uppercase;'] : []),
     ...(characterDefaults.caps === 'small' ? ['  font-variant-caps: small-caps;'] : []),
-    ...(!text.boxWidth && text.align !== 'left' ? ['  transform: translateX(' + (text.align === 'center' ? '-50%' : '-100%') + ');'] : []),
+    ...(!text.boxWidth && safeAlign !== 'left' ? ['  transform: translateX(' + (safeAlign === 'center' ? '-50%' : '-100%') + ');'] : []),
     ...(text.boxWidth ? ['  width: ' + cssNumber(text.boxWidth) + 'px;', '  overflow-wrap: anywhere;'] : []),
     ...(text.boxHeight ? ['  height: ' + cssNumber(text.boxHeight) + 'px;', '  overflow: ' + (text.overflow === 'visible' ? 'visible' : 'hidden') + ';'] : []),
     '  white-space: pre-wrap;',

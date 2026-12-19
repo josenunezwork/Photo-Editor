@@ -10,7 +10,8 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useDocumentIO } from '@/ui/canvas/hooks/useDocumentIO';
-import { folderScanDepthNotice, folderScanLimitNotice } from '@/ui/projects/folderScanCopy';
+import { INGEST_SKIP_REASONS } from '@/lib/library/bulkIngestSummary';
+import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice } from '@/ui/projects/folderScanCopy';
 import { clearPendingDropProjects, getPendingDropProjectCount, subscribeDropProjectRequest, takeDropProjectRequest } from './hubDropProject';
 import { pickFolderAsProject } from './pickFolderAsProject';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
@@ -197,6 +198,53 @@ describe('pickFolderAsProject', () => {
     expect(deps.openFileList).not.toHaveBeenCalled();
     expect(deps.showToast).toHaveBeenCalledExactlyOnceWith(PROJECTS_SECTION_COPY.importFolderFailed, 'error');
     expect(await pickFolderAsProject(deps)).toBe('requested');
+  });
+
+  it('imports readable photos when one file and one subfolder fail to read', async () => {
+    const first = fileEntry('first.jpg');
+    const second = fileEntry('second.jpg');
+    const lockedFile = {
+      kind: 'file' as const,
+      name: 'locked.jpg',
+      getFile: vi.fn(async () => {
+        throw Object.assign(new Error('Denied'), { name: 'NotAllowedError' });
+      }),
+    };
+    const lockedSubfolder = {
+      kind: 'directory' as const,
+      name: 'private',
+      values: vi.fn(() => ({
+        [Symbol.asyncIterator]: () => ({
+          next: () => Promise.reject(Object.assign(new Error('Denied'), { name: 'NotAllowedError' })),
+        }),
+      })),
+    };
+    stubPicker(directoryEntry('Campaign', [first.handle, lockedFile, lockedSubfolder, second.handle]));
+    const deps = ports();
+
+    expect(await pickFolderAsProject(deps)).toBe('requested');
+    const request = takeDropProjectRequest();
+    expect(request?.files).toEqual([first.file, second.file]);
+    expect(request?.preSkipped).toEqual([
+      { name: 'locked.jpg', reason: INGEST_SKIP_REASONS.permissionDenied },
+    ]);
+    expect(deps.showToast).toHaveBeenCalledWith(folderScanUnreadableSubfoldersNotice(1), 'info');
+  });
+
+  it('reports skipped camera RAW files from a picked folder and ignores .DS_Store', async () => {
+    const first = fileEntry('first.jpg');
+    const second = fileEntry('second.jpg');
+    const raw = fileEntry('shot.cr2');
+    const dsStore = fileEntry('.DS_Store');
+    stubPicker(directoryEntry('Campaign', [first.handle, raw.handle, dsStore.handle, second.handle]));
+    const deps = ports();
+
+    expect(await pickFolderAsProject(deps)).toBe('requested');
+    const request = takeDropProjectRequest();
+    expect(request?.files).toEqual([first.file, second.file]);
+    expect(request?.preSkipped).toEqual([{ name: 'shot.cr2', reason: INGEST_SKIP_REASONS.rawConvert }]);
+    expect(raw.handle.getFile).not.toHaveBeenCalled();
+    expect(dsStore.handle.getFile).not.toHaveBeenCalled();
   });
 
   it('does not open tabs or modify existing projects, documents, or originals when requesting a project', async () => {

@@ -406,4 +406,22 @@ describe('native text source history', () => {
     useEditorStore.getState().undo();
     expect(sources.get(layer.id)).toEqual(new Uint8Array([80, 110, 140, 255, 84, 114, 144, 255]));
   });
+
+  it('ignores setTextContent and applyTextStylePreset on a locked text layer', () => {
+    const { source, layer, sources, copy, replace } = setup();
+    useEditorStore.getState().setLayerLocked(layer.id, true);
+    const lockedDocument = useEditorStore.getState().document!;
+    const historyBefore = useEditorStore.getState().history;
+    vi.clearAllMocks();
+
+    useEditorStore.getState().setTextContent(layer.id, { color: '#112233', bold: false });
+    useEditorStore.getState().applyTextStylePreset('text-hero');
+
+    expect(useEditorStore.getState().document).toBe(lockedDocument);
+    expect(useEditorStore.getState().history).toBe(historyBefore);
+    expect(sources.get(layer.id)).toEqual(source);
+    expect(copy).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(renderTextToPixels).not.toHaveBeenCalled();
+  });
 });

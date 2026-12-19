@@ -37,7 +37,7 @@ import { ContinueStrip } from './ContinueStrip';
 import { DocumentNavigator } from '@/ui/layout/DocumentNavigator';
 import { RECOVERY_REVIEW_LABEL, RECOVERY_STARTUP_NOTICE_COPY } from '@/ui/canvas/recoverySessionCopy';
 import type { RecoveryStartupNoticeView } from '@/ui/canvas/hooks/useRecoveryReview';
-import { onRecoveryInventoryChange, readRecoveryInventory } from '@/lib/platform/sessionRecovery';
+import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
@@ -141,49 +141,7 @@ export interface ProjectHubProps
   hasLiveDocument: boolean;
 }
 
-/** Re-reads after mount for a reload, whose previous page can still hold a checkpoint's owner lock. */
-export const RECOVERY_REREAD_DELAYS_MS = [1000, 4000] as const;
-
-/**
- * Whether the hub's Review Recovery Checkpoints button has something to offer: a stored checkpoint
- * for a tab that is not open, or an inventory that could not be confirmed (a failed read is shown,
- * never hidden). No IndexedDB means no checkpoints. Rereads when the open tabs change, when this
- * window saves or deletes a checkpoint, when the window regains focus or visibility (another
- * window may have closed), and at `RECOVERY_REREAD_DELAYS_MS`; the latest read decides.
- */
-export function useRecoveryCheckpointsWaiting(enabled: boolean, tabs: readonly DocumentTabSummary[]): boolean {
-  const [waiting, setWaiting] = useState(false);
-  const tabKey = tabs.map((tab) => tab.id).join('\n');
-
-  useEffect(() => {
-    if (!enabled) return;
-    // Only the latest read may set the state; the cleanup's -1 retires a read still in flight.
-    let latest = 0;
-    const open = new Set(tabKey.split('\n'));
-    const read = (): void => {
-      const request = ++latest;
-      readRecoveryInventory().then(
-        (result) => result.status === 'unconfirmed'
-          || (result.status === 'read' && result.sessions.some((session) => !open.has(session.tabId ?? 'current'))),
-        () => true,
-      ).then((value) => { if (request === latest) setWaiting(value); });
-    };
-    read();
-    const timers = RECOVERY_REREAD_DELAYS_MS.map((delay) => setTimeout(read, delay));
-    const stopListening = onRecoveryInventoryChange(read);
-    addEventListener('focus', read);
-    document.addEventListener('visibilitychange', read);
-    return () => {
-      latest = -1;
-      timers.forEach(clearTimeout);
-      stopListening();
-      removeEventListener('focus', read);
-      document.removeEventListener('visibilitychange', read);
-    };
-  }, [enabled, tabKey]);
-
-  return enabled && waiting;
-}
+export { RECOVERY_REREAD_DELAYS_MS, useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
 
 
 /**
@@ -193,13 +151,18 @@ export function useRecoveryCheckpointsWaiting(enabled: boolean, tabs: readonly D
 function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView | null }) {
   return (
     <div aria-label={notice ? RECOVERY_STARTUP_NOTICE_COPY.region : undefined}
-      className={notice ? 'mx-3 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded bg-panel-raised px-3 py-1.5' : 'contents'}
+      className={notice ? 'mx-3 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-warn-border bg-warn-surface px-3 py-1.5' : 'contents'}
       data-recovery-startup-notice={notice ? notice.kind : undefined} role={notice ? 'region' : undefined}>
+      {notice ? <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} /> : null}
       <p aria-live="polite" className={notice ? 'min-w-0 flex-1 text-[12px] leading-5 text-primary' : 'sr-only'} role="status">{notice?.message ?? ''}</p>
       {notice ? (
         <span className="flex shrink-0 items-center gap-1">
           <button aria-disabled={notice.busy} className={SECONDARY}
             onClick={() => { if (!notice.busy) notice.onRestore(); }} type="button">{notice.actionLabel}</button>
+          {notice.onReview ? (
+            <button aria-disabled={notice.busy} className={GHOST}
+              onClick={() => { if (!notice.busy) notice.onReview?.(); }} type="button">{RECOVERY_STARTUP_NOTICE_COPY.reviewCopy}</button>
+          ) : null}
           <button aria-disabled={notice.busy} className={GHOST}
             onClick={() => { if (!notice.busy) notice.onDismiss(); }} type="button">{RECOVERY_STARTUP_NOTICE_COPY.dismiss}</button>
         </span>
@@ -274,7 +237,9 @@ export function ProjectHub(props: ProjectHubProps) {
   const [searchKind, setSearchKind] = useState<HubSearchKind | 'all'>('all');
   const [searchResultLimit, setSearchResultLimit] = useState(HUB_SEARCH_PAGE_SIZE);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [searchPopoverOpen, setSearchPopoverOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const searchComposingRef = useRef(false);
   const mobileSearchTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -353,7 +318,7 @@ export function ProjectHub(props: ProjectHubProps) {
   // lookup/ARIA coordinate valid in that render, then reconcile state below.
   const activeResultIndex = clampSearchResultIndex(activeIndex, orderedResultCount);
   const allMatchTotal = kindTotals.project + kindTotals.document + kindTotals.recent;
-  const searchActive = !!trimmedQuery;
+  const searchActive = searchPopoverOpen && !!trimmedQuery;
   // A kind chip filtered out every match while other kinds still hold some:
   // say so and offer the rest, rather than the false "No matches".
   const kindHidesMatches = searchKind !== 'all' && !orderedResultCount && allMatchTotal > 0;
@@ -372,7 +337,9 @@ export function ProjectHub(props: ProjectHubProps) {
   }, [orderedResultCount, orderedResultIdentity]);
 
   useEffect(() => {
-    setSearchKind('all');
+    if (!trimmedQuery) {
+      setSearchKind('all');
+    }
   }, [trimmedQuery]);
 
   // The list is `max-h-[60vh] overflow-y-auto` and holds up to twenty rows, so
@@ -408,6 +375,8 @@ export function ProjectHub(props: ProjectHubProps) {
     if (result.kind === 'recent') {
       props.onOpenRecent(result.recentEntry);
       setQuery('');
+      setSearchKind('all');
+      setSearchPopoverOpen(false);
       setMobileSearchOpen(false);
       searchInputRef.current?.blur();
       return;
@@ -426,6 +395,8 @@ export function ProjectHub(props: ProjectHubProps) {
         }, 1_600);
       }
       setQuery('');
+      setSearchKind('all');
+      setSearchPopoverOpen(false);
       setMobileSearchOpen(false);
       searchInputRef.current?.blur();
       if (result.kind === 'project' && result.archived) {
@@ -478,7 +449,7 @@ export function ProjectHub(props: ProjectHubProps) {
     const direction =
       event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     if (direction) {
-      if (!orderedResults.length) {
+      if (!searchActive || !orderedResults.length) {
         return;
       }
       event.preventDefault();
@@ -488,7 +459,7 @@ export function ProjectHub(props: ProjectHubProps) {
       return;
     }
     if (event.key === 'Enter') {
-      const target = orderedResults[activeResultIndex];
+      const target = searchActive ? orderedResults[activeResultIndex] : undefined;
       if (target) {
         event.preventDefault();
         activateSearchResult(target);
@@ -502,8 +473,10 @@ export function ProjectHub(props: ProjectHubProps) {
       event.preventDefault();
       if (query) {
         setQuery('');
+        setSearchPopoverOpen(false);
         return;
       }
+      setSearchPopoverOpen(false);
       restoreMobileSearchFocus.current = mobileSearchOpen;
       setMobileSearchOpen(false);
       searchInputRef.current?.blur();
@@ -591,8 +564,23 @@ export function ProjectHub(props: ProjectHubProps) {
     if (previous.hubProjectId === hubProjectId && previous.hubSection === hubSection) return;
     searchNavigationRef.current = { hubProjectId, hubSection };
     setQuery('');
+    setSearchPopoverOpen(false);
     setMobileSearchOpen(false);
   }, [hubProjectId, hubSection]);
+
+  // Clicking outside the search field and results popover dismisses the dropdown
+  // while keeping the typed query so clicking back into the field reopens it.
+  useEffect(() => {
+    if (!searchActive) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target instanceof Node ? event.target : null;
+      if (target && searchContainerRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"]') && !hubRootRef.current?.contains(target)) return;
+      setSearchPopoverOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => window.removeEventListener('pointerdown', onPointerDown, true);
+  }, [searchActive]);
 
   // While the results popover is open, Escape closes it before any other Hub layer
   // (photo selection, Back) sees the key. Capture phase so it runs first.
@@ -605,6 +593,7 @@ export function ProjectHub(props: ProjectHubProps) {
       event.preventDefault();
       event.stopPropagation();
       setQuery('');
+      setSearchPopoverOpen(false);
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
@@ -776,7 +765,7 @@ export function ProjectHub(props: ProjectHubProps) {
     HUB_SECTION_METAS[0];
   const askEntryClass = clsx('btn btn-quiet focus-ring mo-press inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
   const groupEngineSending = useGroupEngineSending();
-  const askProjectId = hubSection === 'projects' ? hubProjectId : null;
+  const askProjectId = inProjectDetail ? hubProjectId : null;
   const askDestination = askProjectId !== null
     ? ASK_ENTRY_COPY.hubProjectDestination
     : hasLiveDocument
@@ -784,7 +773,12 @@ export function ProjectHub(props: ProjectHubProps) {
       : ASK_ENTRY_COPY.hubEmptyDestination;
   const openHubAsk = () => {
     const library = useLibraryStore.getState();
-    const currentProjectId = library.hubSection === 'projects' ? library.hubProjectId : null;
+    const currentProjectId = library.hubSection === 'projects'
+      && library.projects.some(
+        (project) => project.id === library.hubProjectId && project.archivedAt === undefined && project.deletedAt === undefined,
+      )
+      ? library.hubProjectId
+      : null;
     // A control from the previous route must not open Ask in the wrong workspace.
     if (currentProjectId !== askProjectId) return;
     if (askProjectId !== null) {
@@ -793,6 +787,7 @@ export function ProjectHub(props: ProjectHubProps) {
     }
     if (hasLiveGroupEngineRun() && reopenAskForHubGroupRun()) return;
     if (openAskEntry(__AGENT_RUNS__)) {
+      useAgentWorkspaceStore.setState({ projectScopeId: null });
       rememberAskTriageProject(null, useEditorStore.getState().document?.id ?? null);
       useEditorStore.getState().leaveHubForAsk();
     }
@@ -861,7 +856,10 @@ export function ProjectHub(props: ProjectHubProps) {
             expanding icon field (matching the mobile segmented-row collapse); the
             field pops in when the icon is tapped and the dropdown anchors to it. */}
         {searchVisible ? (
-        <div className={clsx('relative ml-auto flex shrink-0 items-center', mobileSearchOpen && 'max-sm:flex-1')}>
+        <div
+          className={clsx('relative ml-auto flex shrink-0 items-center', mobileSearchOpen && 'max-sm:flex-1')}
+          ref={searchContainerRef}
+        >
           <button
             ref={mobileSearchTriggerRef}
             aria-expanded={mobileSearchOpen}
@@ -899,6 +897,13 @@ export function ProjectHub(props: ProjectHubProps) {
               onChange={(event) => {
                 setSearchResultLimit(HUB_SEARCH_PAGE_SIZE);
                 setQuery(event.target.value);
+                setSearchPopoverOpen(true);
+              }}
+              onClick={() => {
+                setSearchPopoverOpen(true);
+              }}
+              onFocus={() => {
+                setSearchPopoverOpen(true);
               }}
               onCompositionStart={() => {
                 searchComposingRef.current = true;
@@ -954,10 +959,14 @@ export function ProjectHub(props: ProjectHubProps) {
                       )}
                       data-hub-search-kind={kind}
                       key={kind}
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                      }}
                       onClick={() => {
                         setSearchKind(kind);
                         setSearchResultLimit(HUB_SEARCH_PAGE_SIZE);
                         setActiveIndex(0);
+                        searchInputRef.current?.focus({ preventScroll: true });
                       }}
                       type="button"
                     >
@@ -1093,8 +1102,11 @@ export function ProjectHub(props: ProjectHubProps) {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <RecoveryStartupNotice notice={props.recoveryNotice ?? null} />
           {props.onReviewRecovery && recoverable && !props.recoveryReviewOpen && !props.recoveryNotice ? (
-            <button className="btn btn-quiet focus-ring mo-press mx-3 my-1 min-h-9 self-start rounded border border-transparent bg-button-fill px-3 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-              onClick={props.onReviewRecovery} type="button">{RECOVERY_REVIEW_LABEL}</button>
+            <button className={clsx(GHOST, 'mx-3 my-1 self-start')}
+              onClick={props.onReviewRecovery} type="button">
+              <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+              {RECOVERY_REVIEW_LABEL}
+            </button>
           ) : null}
           <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={visibleContinueTabs} />
           <ProjectCleanupNotice />

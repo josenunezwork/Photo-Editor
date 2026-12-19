@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
+import { resetLocalFontSessionForTests } from '@/lib/shell/localFontSession';
 import { centeredCropRect } from '@/tools/cropPresets';
 import { ToolOptionsBar } from './ToolOptionsBar';
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
@@ -368,6 +369,7 @@ afterEach(() => {
   canvasActionsMock.inlineTextStyle = null;
   canvasActionsMock.updateInlineTextStyle = undefined;
   ResizeObserverMock.callbacks.clear();
+  resetLocalFontSessionForTests();
 });
 
 it('labels starting text as a default and changes it without editing the document', () => {
@@ -506,11 +508,11 @@ describe('ToolOptionsBar overflow into More', () => {
 
       setTool('text');
       expect(screen.queryByRole('dialog')).toBeNull();
-      // Text's own list, measured afresh: the font is the last group to leave.
-      expect(barGroups()).toEqual(['text-font']);
+      // Text's own list, measured afresh: text-color is the last group to leave.
+      expect(barGroups()).toEqual(['text-color']);
       width = 1000;
       act(() => ResizeObserverMock.notify());
-      expect(barGroups()).toEqual(['text-style-preset', 'text-font', 'text-line-height', 'text-tracking', 'text-emphasis', 'text-alignment']);
+      expect(barGroups()).toEqual(['text-style-preset', 'text-font', 'text-color', 'text-line-height', 'text-emphasis', 'text-alignment']);
       expect(screen.getByRole('textbox')).not.toBeNull();
       expect(screen.getByRole('spinbutton', { name: 'Text font size' })).not.toBeNull();
     } finally {
@@ -1605,6 +1607,7 @@ describe('preset and specialist controls', () => {
     const onCommit = vi.fn();
     const onCancel = vi.fn();
     const liveEditRef = { current: null as InlineTextEditState | null };
+    const liveSessionRef = { current: null as TextDraftSession | null };
 
     function InlineHarness() {
       const { publishInlineTextStyle } = useCanvasActionsRegistry();
@@ -1615,6 +1618,7 @@ describe('preset and specialist controls', () => {
       const setEdit = (next: InlineTextEditState) => {
         editRef.current = next;
         liveEditRef.current = next;
+        liveSessionRef.current = sessionRef.current;
         setEditState(next);
       };
       const inlineTextBox = useInlineTextBox({ editRef, sessionRef, setEdit });
@@ -1684,11 +1688,11 @@ describe('preset and specialist controls', () => {
       italic: false,
     });
 
-    // Opening and choosing from the Font dropdown updates the inline draft (even when choosing
+    // Opening and choosing from the Font browser updates the inline draft (even when choosing
     // the font already stored in toolOptions) without committing or closing the inline edit.
-    const fontTrigger = screen.getByRole('combobox', { name: 'Text font' });
+    const fontTrigger = screen.getByRole('button', { name: 'Font: Serif' });
     await user.click(fontTrigger);
-    await user.click(await screen.findByRole('option', { name: 'Sans (Inter)' }));
+    await user.click(await screen.findByRole('option', { name: /Use Sans \(Inter\)/ }));
 
     expect(liveEditRef.current?.currentText.fontFamily).toBe('Inter, system-ui, sans-serif');
     expect(screen.getByTestId('live-style').textContent).toBe('Inter, system-ui, sans-serif|true|700|false|left');
@@ -1697,6 +1701,70 @@ describe('preset and specialist controls', () => {
     expect(onCancel).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    // Changing the options-bar Text color swatch updates the live draft and foregroundColor
+    // in one draft undo frame without writing History.
+    const pastBeforeColorPick = liveSessionRef.current!.past.length;
+    const colorSwatch = screen.getByRole('button', { name: 'Text color' });
+    await user.click(colorSwatch);
+    const hexInput = screen.getByRole('textbox', { name: 'Hex' });
+    fireEvent.change(hexInput, { target: { value: '#111111' } });
+    fireEvent.keyDown(hexInput, { key: 'Enter' });
+
+    expect(liveEditRef.current?.currentText.color).toBe('#111111');
+    expect(useEditorStore.getState().foregroundColor).toBe('#111111');
+    expect(liveSessionRef.current!.past.length).toBe(pastBeforeColorPick + 1);
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    // The Justify alignment radio renders a distinct icon from Left.
+    const leftSvg = screen.getByRole('radio', { name: 'Align text left' }).querySelector('svg');
+    const justifySvg = screen.getByRole('radio', { name: 'Justify text' }).querySelector('svg');
+    expect(leftSvg).not.toBeNull();
+    expect(justifySvg).not.toBeNull();
+    expect(justifySvg?.innerHTML).not.toBe(leftSvg?.innerHTML);
+  });
+
+  it('uses FontBrowser in the Text options bar with all built-in fonts and session-cached opt-in local fonts', async () => {
+    const user = userEvent.setup();
+    const queryLocalFonts = vi.fn(async () => [
+      { family: 'Brand Headline', fullName: 'Brand Headline Bold', postscriptName: 'BrandHeadline-Bold', style: 'Bold' },
+    ]);
+    const originalQueryLocalFonts = (window as unknown as { queryLocalFonts?: unknown }).queryLocalFonts;
+    Object.defineProperty(window, 'queryLocalFonts', { configurable: true, value: queryLocalFonts });
+    resetLocalFontSessionForTests();
+
+    try {
+      const first = renderReadyBar('text');
+      expect(queryLocalFonts).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Font: Sans (Inter)' }));
+      // Exposes built-in fonts beyond the legacy 4-entry Select list and does not prompt until clicked.
+      expect(screen.getByRole('option', { name: /Use Verdana/ })).toBeTruthy();
+      expect(queryLocalFonts).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Load local fonts' }));
+      expect(await screen.findByRole('option', { name: /Use Brand Headline/ })).toBeTruthy();
+      expect(queryLocalFonts).toHaveBeenCalledTimes(1);
+
+      // Remounting keeps the loaded local fonts immediately available without re-prompting.
+      first.unmount();
+      renderReadyBar('text');
+      await user.click(screen.getByRole('button', { name: 'Font: Sans (Inter)' }));
+      const brandOption = screen.getByRole('option', { name: /Use Brand Headline/ });
+      expect(screen.queryByRole('button', { name: 'Load local fonts' })).toBeNull();
+      await user.click(brandOption);
+
+      expect(useEditorStore.getState().toolOptions.textFontFamily).toContain('Brand Headline');
+      expect(queryLocalFonts).toHaveBeenCalledTimes(1);
+    } finally {
+      if (originalQueryLocalFonts === undefined) {
+        delete (window as unknown as { queryLocalFonts?: unknown }).queryLocalFonts;
+      } else {
+        Object.defineProperty(window, 'queryLocalFonts', { configurable: true, value: originalQueryLocalFonts });
+      }
+      resetLocalFontSessionForTests();
+    }
   });
 
   it('routes picker targeting and last-sample actions to the intended swatches and palette', async () => {

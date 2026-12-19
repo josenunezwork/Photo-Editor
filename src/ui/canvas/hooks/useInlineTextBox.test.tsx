@@ -100,3 +100,36 @@ it('applies Bold, Italic, Align, and Font to a live inline draft at once without
     italic: true,
   });
 });
+
+it('syncs foregroundColor changes to a live inline draft without writing History and dedupes matching changeLayout + setForegroundColor into one draft frame', () => {
+  const context = harness();
+  context.result.current.beginPlacement({ x: 10, y: 20, w: 160, h: 60 }, true);
+  const before = useEditorStore.getState();
+
+  // Picking a colour in the Color panel or Toolbar updates the live draft immediately.
+  const pastBeforeStorePick = context.sessionRef.current!.past.length;
+  useEditorStore.getState().setForegroundColor('#112233');
+  expect(context.editRef.current?.currentText.color).toBe('#112233');
+  expect(context.sessionRef.current!.past.length).toBe(pastBeforeStorePick + 1);
+  expect(useEditorStore.getState().document).toBe(before.document);
+  expect(useEditorStore.getState().history).toBe(before.history);
+
+  // Calling changeLayout followed by setForegroundColor (as ToolOptionsBar does) pushes only one draft frame.
+  const pastBeforeBarPick = context.sessionRef.current!.past.length;
+  context.result.current.changeLayout({ color: '#cc2200' });
+  useEditorStore.getState().setForegroundColor('#cc2200');
+  expect(context.editRef.current?.currentText.color).toBe('#cc2200');
+  expect(context.sessionRef.current!.past.length).toBe(pastBeforeBarPick + 1);
+  expect(useEditorStore.getState().document).toBe(before.document);
+  expect(useEditorStore.getState().history).toBe(before.history);
+
+  expect(commitInlineTextPlacement(context.editRef.current!, {
+    ...context.sessionRef.current!.current.currentText,
+    content: 'Dark ink',
+  })).toBe('committed');
+  expect(useEditorStore.getState().history.undoStack.length).toBe(before.history.undoStack.length + 1);
+  expect(useEditorStore.getState().document?.layers.find(layer => layer.text)?.text).toMatchObject({
+    color: '#cc2200',
+    content: 'Dark ink',
+  });
+});

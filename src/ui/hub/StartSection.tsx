@@ -5,6 +5,7 @@ import { Code2, FilePlus2, FolderInput, Layers3, Type } from 'lucide-react';
 
 import { DOCUMENT_SIZE_PRESETS, type DocumentSizePreset } from '@/lib/document/documentPresets';
 import { supportsDirectoryPicker } from '@/lib/platform/fsAccess';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import {
   emptyCanvasPresetMeta,
   type EmptyCanvasActionMeta,
@@ -122,6 +123,7 @@ export function StartSection({
   const [imageSizePackOpen, setImageSizePackOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(loadStartMoreOptionsOpen);
   const canPickDirectory = supportsDirectoryPicker();
+  const canImportFolderAsProject = canPickDirectory || getPlatformHost().folders !== null;
   const folderMeta = folderImportMeta(canPickDirectory);
   const toggleMore = () => {
     saveStartMoreOptionsOpen(!moreOpen);
@@ -134,7 +136,7 @@ export function StartSection({
       <div className="mx-auto w-full max-w-[960px]">
         <h2 className="sr-only">{START_SECTION_COPY.heading}</h2>
 
-        <HubPhotoEntry onImportFolderAsProject={canPickDirectory ? onImportFolderAsProject : undefined} onNewProject={onOpenProjects} onSampleProject={onSampleProject} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage}
+        <HubPhotoEntry onImportFolderAsProject={canImportFolderAsProject ? onImportFolderAsProject : undefined} onNewProject={onOpenProjects} onSampleProject={onSampleProject} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage}
           onCreateSample={onCreateSample} moreOpen={moreOpen} onMoreOpenChange={toggleMore} moreExtra={<>
           <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
             <Tooltip content={folderMeta.tooltip} side="top">

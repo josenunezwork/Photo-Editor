@@ -5,7 +5,7 @@ import { pickFolderSource } from '@/lib/platform/folderSource';
 import { pickDirectory, PROJECT_DIRECTORY_SCAN_MAX_DEPTH, scanOpenableFilesInDirectory } from '@/lib/platform/fsAccess';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { PROJECT_FOLDER_SCAN_MAX_FILES, folderScanDepthNotice, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
+import { PROJECT_FOLDER_SCAN_MAX_FILES, folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { projectImportFeedback } from '@/ui/projects/projectImportResultModel';
 import { requestDropProject } from './hubDropProject';
 import { HUB_FOLDER_MATCH_COPY } from './hubFolderMatchCopy';
@@ -33,16 +33,21 @@ function baseName(path: string): string {
 
 /** What a granted folder holds that the project import reads: names and paths only, nothing read yet. */
 export async function listGrantPhotos(folders: PlatformFoldersSection, grantId: string, accept: (name: string) => boolean): Promise<{
-  readonly photos: { readonly path: string; readonly name: string; readonly modified: number }[];
+  readonly photos: { readonly path: string; readonly name: string; readonly modified: number; readonly size: number }[];
+  readonly skippedImages: readonly { readonly name: string; readonly reason: string }[];
   /** The shell stopped at its cap, so names past it were never listed. */
   readonly listingCut: boolean;
   readonly skippedDirectoriesAtMaxDepth: number;
 }> {
   // The shell counts 0 = the folder's own children; the browser scan counts 1.
   const hostDepth = Math.min(GRANT_MAX_DEPTH, Math.max(0, PROJECT_DIRECTORY_SCAN_MAX_DEPTH - 1));
-  const listed = await folders.entries({ grantId, maxDepth: hostDepth, maxFiles: GRANT_MAX_LISTED });
+  const [listed, { skippedFolderImageReason }] = await Promise.all([
+    folders.entries({ grantId, maxDepth: hostDepth, maxFiles: GRANT_MAX_LISTED }),
+    import('@/lib/library/bulkIngestSummary'),
+  ]);
   if (!listed.ok) throw new Error(`folder listing failed (${listed.code})`);
-  const photos: { path: string; name: string; modified: number }[] = [];
+  const photos: { path: string; name: string; modified: number; size: number }[] = [];
+  const skippedImages: { name: string; reason: string }[] = [];
   // The cap counts every name (folders and non-photos too) and a longer reply is refused, so a
   // full reply is a cut one: count it truncated however few photos it held, as the browser scan does.
   let listingCut = folderScanWasTruncated(listed.value.length, GRANT_MAX_LISTED);
@@ -53,11 +58,18 @@ export async function listGrantPhotos(folders: PlatformFoldersSection, grantId: 
       continue;
     }
     const name = baseName(entry.path);
-    if (!accept(name)) continue;
-    if (photos.length < PROJECT_FOLDER_SCAN_MAX_FILES) photos.push({ path: entry.path, name, modified: entry.modified });
-    else listingCut = true;
+    if (!accept(name)) {
+      const reason = skippedFolderImageReason(name);
+      if (reason) skippedImages.push({ name, reason });
+      continue;
+    }
+    if (photos.length < PROJECT_FOLDER_SCAN_MAX_FILES) {
+      photos.push({ path: entry.path, name, modified: entry.modified, size: entry.size });
+    } else {
+      listingCut = true;
+    }
   }
-  return { photos, listingCut, skippedDirectoriesAtMaxDepth };
+  return { photos, skippedImages, listingCut, skippedDirectoriesAtMaxDepth };
 }
 
 /**
@@ -72,7 +84,7 @@ async function pickGrantedFolderAsProject(
   if (!source?.record) return 'cancelled';
   const folderSource = source.record;
   const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
-  const { photos, listingCut, skippedDirectoriesAtMaxDepth } = await listGrantPhotos(folders, folderSource.grantId, isIngestableFileName);
+  const { photos, skippedImages, listingCut, skippedDirectoriesAtMaxDepth } = await listGrantPhotos(folders, folderSource.grantId, isIngestableFileName);
   if (skippedDirectoriesAtMaxDepth > 0) {
     projectImportFeedback(() => deps.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
   }
@@ -82,12 +94,22 @@ async function pickGrantedFolderAsProject(
   }
   if (photos.length === 0) {
     // A cut listing with no photos in it is not an empty folder: the limit notice already said why.
-    if (!limitReached) projectImportFeedback(() => deps.showToast(PROJECTS_SECTION_COPY.importFolderEmpty, 'info'));
+    if (!limitReached) {
+      if (skippedImages.length > 0) {
+        const { ingestSummaryToast } = await import('@/lib/library/bulkIngestSummary');
+        projectImportFeedback(() => deps.showToast(ingestSummaryToast({
+          added: 0, skipped: [...skippedImages], total: skippedImages.length, stopped: false,
+        }), 'info'));
+      } else {
+        projectImportFeedback(() => deps.showToast(PROJECTS_SECTION_COPY.importFolderEmpty, 'info'));
+      }
+    }
     return 'empty';
   }
   // Names only: these hold no bytes.
   const files = photos.map((photo) => new File([], photo.name, { lastModified: photo.modified }));
   const paths = photos.map((photo) => photo.path);
+  const sizes = photos.map((photo) => photo.size);
   deps.beforeRequest?.();
   requestDropProject({
     files,
@@ -96,6 +118,8 @@ async function pickGrantedFolderAsProject(
     folderScan: { limitReached },
     folderSource,
     paths,
+    sizes,
+    ...(skippedImages.length > 0 ? { preSkipped: skippedImages } : {}),
     openInTabs: () => { void openGrantedInTabs(folderSource.grantId, paths, deps); },
     onAlreadyInProject: (match) => {
       const open = () => useLibraryStore.getState().selectHubProject(match.projectId);
@@ -154,18 +178,46 @@ export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promis
     const directory = await pickDirectory();
     if (!directory) return 'cancelled';
 
-    const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
-    const { entries, skippedDirectoriesAtMaxDepth } = await scanOpenableFilesInDirectory(directory, isIngestableFileName, {
+    const [{ isIngestableFileName }, { classifyError, ingestSummaryToast, skippedFolderImageReason }] = await Promise.all([
+      import('@/lib/library/bulkIngest'),
+      import('@/lib/library/bulkIngestSummary'),
+    ]);
+    const skippedImages: { name: string; reason: string }[] = [];
+    const accept = (name: string): boolean => {
+      if (isIngestableFileName(name)) return true;
+      const reason = skippedFolderImageReason(name);
+      if (reason) skippedImages.push({ name, reason });
+      return false;
+    };
+    const { entries, skippedDirectoriesAtMaxDepth, unreadableFiles, unreadableDirectories } = await scanOpenableFilesInDirectory(directory, accept, {
       maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
       maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
     });
     if (skippedDirectoriesAtMaxDepth > 0) {
       projectImportFeedback(() => deps.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
     }
+    if (unreadableDirectories > 0) {
+      projectImportFeedback(() => deps.showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info'));
+    }
     if (entries.length === 0) {
+      if (unreadableFiles.length > 0) {
+        projectImportFeedback(() => deps.showToast(PROJECTS_SECTION_COPY.importFolderFailed, 'error'));
+        return 'failed';
+      }
+      if (skippedImages.length > 0) {
+        projectImportFeedback(() => deps.showToast(ingestSummaryToast({
+          added: 0, skipped: [...skippedImages], total: skippedImages.length, stopped: false,
+        }), 'info'));
+        return 'empty';
+      }
       projectImportFeedback(() => deps.showToast(PROJECTS_SECTION_COPY.importFolderEmpty, 'info'));
       return 'empty';
     }
+
+    const preSkipped = [
+      ...unreadableFiles.map((entry) => ({ name: entry.name, reason: classifyError(entry.error) })),
+      ...skippedImages,
+    ];
 
     const files = entries.map(entry => entry.file);
     const handles = entries.map(entry => entry.handle);
@@ -179,6 +231,7 @@ export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promis
       handles,
       folderName: directory.name,
       folderScan: { limitReached },
+      ...(preSkipped.length > 0 ? { preSkipped } : {}),
       openInTabs: () => { void deps.openFileList(files, {}, handles); },
       onAlreadyInProject: (match) => {
         const open = () => useLibraryStore.getState().selectHubProject(match.projectId);

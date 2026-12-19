@@ -39,6 +39,7 @@ export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
     if (next.textAlign !== prev.textAlign) patch.align = next.textAlign;
     if (next.textLineHeight !== prev.textLineHeight) patch.lineHeight = next.textLineHeight;
     if (next.textLetterSpacing !== prev.textLetterSpacing) patch.letterSpacing = next.textLetterSpacing;
+    if (state.foregroundColor !== previous.foregroundColor) patch.color = state.foregroundColor;
     if (Object.keys(patch).length > 0) changeLayout(patch);
   }), [changeLayout]);
 

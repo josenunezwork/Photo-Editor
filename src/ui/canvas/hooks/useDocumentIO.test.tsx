@@ -22,7 +22,8 @@ import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { takeDropProjectRequest } from '@/ui/hub/hubDropProject';
-import { folderScanDepthNotice, folderScanLimitNotice } from '@/ui/projects/folderScanCopy';
+import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice } from '@/ui/projects/folderScanCopy';
+import { INGEST_SKIP_REASONS } from '@/lib/library/bulkIngestSummary';
 import { createHistoryState } from '@/state/history';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore, type EditorDocumentSession, type LayerResourceBridge } from '@/state/editorStore';
 import { IDBFactory } from 'fake-indexeddb';
@@ -2617,5 +2618,55 @@ describe('hub drop of several photos', () => {
     expect(takeDropProjectRequest()).toBeNull();
     expect(openImage).toHaveBeenCalledTimes(2);
     expect(openPhotoshop).toHaveBeenCalledTimes(1);
+  });
+
+  it('isolates unreadable entries and reports skipped camera RAW files when a folder is dropped on the Hub', async () => {
+    useEditorStore.getState().setHubOpen(true);
+    const { result, openImage, showToast } = renderDropHook();
+    const goodOne = new File(['jpg'], 'one.jpg', { type: 'image/jpeg' });
+    const goodTwo = new File(['jpg'], 'two.jpg', { type: 'image/jpeg' });
+    const rawHandle = { kind: 'file', name: 'shot.cr2', getFile: vi.fn() };
+    const dsStoreHandle = { kind: 'file', name: '.DS_Store', getFile: vi.fn() };
+    const brokenHandle = {
+      kind: 'file',
+      name: 'broken.jpg',
+      getFile: vi.fn(async () => {
+        throw Object.assign(new Error('Denied'), { name: 'NotAllowedError' });
+      }),
+    };
+    const lockedSubfolder = {
+      kind: 'directory',
+      name: 'private',
+      values: vi.fn(() => ({
+        [Symbol.asyncIterator]: () => ({
+          next: () => Promise.reject(Object.assign(new Error('Denied'), { name: 'NotAllowedError' })),
+        }),
+      })),
+    };
+    const folder = {
+      kind: 'directory',
+      name: 'Shoot',
+      async *values() {
+        yield { kind: 'file', name: goodOne.name, getFile: async () => goodOne };
+        yield brokenHandle;
+        yield lockedSubfolder;
+        yield rawHandle;
+        yield dsStoreHandle;
+        yield { kind: 'file', name: goodTwo.name, getFile: async () => goodTwo };
+      },
+    } as unknown as FileSystemDirectoryHandle;
+
+    await result.current.handleCanvasDrop([new File([], 'Shoot')], [Promise.resolve(folder)]);
+
+    expect(openImage).not.toHaveBeenCalled();
+    expect(rawHandle.getFile).not.toHaveBeenCalled();
+    expect(dsStoreHandle.getFile).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledWith(folderScanUnreadableSubfoldersNotice(1), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
+    const request = takeDropProjectRequest();
+    expect(request?.files.map((file) => file.name)).toEqual(['one.jpg', 'two.jpg']);
+    expect(request?.preSkipped).toEqual([
+      { name: 'broken.jpg', reason: INGEST_SKIP_REASONS.permissionDenied },
+      { name: 'shot.cr2', reason: INGEST_SKIP_REASONS.rawConvert },
+    ]);
   });
 });

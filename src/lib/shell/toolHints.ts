@@ -130,6 +130,16 @@ export const QUICK_MASK_REFUSAL_HINT =
   + ') to use this tool.';
 
 /**
+ * Refuses a layer pixel edit (Delete, the fill keys, Cut, menu fills and baked
+ * filters) while quick mask is on. Shown on every refusal, unlike the once-per-session
+ * tool hint, because each press is a deliberate command that would otherwise do nothing.
+ */
+export const QUICK_MASK_LAYER_EDIT_REFUSAL =
+  'Quick mask is on, so this would change the layer instead of the selection. Leave quick mask ('
+  + SHORTCUTS.quickMask
+  + ') first.';
+
+/**
  * Direct Selection's precondition, the same sentence the Inspector's vector
  * gates use. It is a hint rather than a toast, so it takes no trailing period.
  */

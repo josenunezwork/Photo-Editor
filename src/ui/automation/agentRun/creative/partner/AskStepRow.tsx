@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import type { AskMessage } from './askPresentationTypes';
-import { AskTurnAgain } from './AskTurnActions';
+import { AskTurnAgain, AskTurnCopy, canCopyAskTurn } from './AskTurnActions';
 import { AskTurnMark, showHistoryPanel } from './AskTurnGlyph';
 import { askKeepDropped, askTurnKey, type AskKeepStanding } from './askTurnFate';
 import { ASK_REFINE_TURN_WORDS, ASK_STEP_COPY } from './askStepCopy';
@@ -46,6 +46,7 @@ export function AskStepRow({ step, open, onToggle, action = null, again = null, 
   const panelId = useId();
   const { message } = step;
   const asked = message.role === 'user';
+  const showCopy = asked && canCopyAskTurn();
   const reply = asked ? formatAskReplySentence(message.reply) : null;
   return <li data-ask-row-id={step.id} data-ask-step={step.tone} data-ask-request={asked ? 'true' : undefined} className="min-w-0">
     <div className="flex h-6 min-w-0 items-center gap-1">
@@ -62,9 +63,10 @@ export function AskStepRow({ step, open, onToggle, action = null, again = null, 
       <p data-ask-step-words="true" className="min-w-0 whitespace-pre-wrap break-words text-[12px] leading-5 text-secondary">{asked ? `“${message.text}”` : message.text}</p>
       {reply ? <p data-ask-step-reply="true" className="min-w-0 whitespace-pre-wrap break-words text-[12px] leading-5 text-primary">{reply}</p> : null}
       {details}
-      {(asked && again) || showInHistory ? <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+      {(asked && (again || showCopy)) || showInHistory ? <div className="flex min-w-0 flex-wrap items-center gap-x-2">
         {asked && again ? <AskTurnAgain messageId={message.id} onUseRequestAsDraft={again.onAgain} label={again.review ? ASK_STEP_COPY.askAgainReview : undefined}
           disabledReason={again.disabledReason} reasonId={again.reasonId} /> : null}
+        {showCopy ? <AskTurnCopy text={message.text} /> : null}
         {showInHistory ? <button type="button" data-ask-step-show-history="true" className={ASK_QUIET_ACTION_CLASS} onClick={showHistoryPanel}>{ASK_STEP_COPY.showInHistory}</button> : null}
       </div> : null}
     </div> : null}

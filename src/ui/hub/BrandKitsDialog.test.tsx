@@ -4,8 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { sampleTestProof } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { readBrandKits, saveBrandKit, type BrandKitV1 } from '@/lib/library/brandKitStore';
+import type { LibraryProject } from '@/lib/library/types';
+import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import * as lookShare from '@/ui/projects/project-methods-lazy/projectMethodShare';
 import type { OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
 import { BrandKitsDialog } from './BrandKitsDialog';
 import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
@@ -280,4 +283,56 @@ it('uses US spelling and points to Looks, not a retired screen name', () => {
   expect(text).not.toMatch(/colour/i);
   expect(COPY.description).toBe('A brand kit keeps one saved look and your brand colors. Use it from Looks… in any project. Kits stay on this device.');
   expect(COPY.swatchesLabel).toBe('Brand Colors');
+});
+
+it('caches loaded looks across Cancel and reopen within one dialog visit, and resets when the dialog closes', async () => {
+  const storage = memoryStorage();
+  twoKits(storage);
+  const readLooks = vi.fn(async () => [savedLook]);
+  const ui = (open: boolean) => <TooltipProvider>
+    <BrandKitsDialog onOpenChange={vi.fn()} open={open} readLooks={readLooks} storage={storage} />
+  </TooltipProvider>;
+  const view = render(ui(true));
+
+  fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
+  const select = await screen.findByRole('combobox', { name: COPY.lookFieldLabel });
+  await waitFor(() => expect(select.getAttribute('aria-disabled')).toBeNull());
+  expect(readLooks).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole('button', { name: COPY.cancel }));
+  fireEvent.click(screen.getByRole('button', { name: `${COPY.edit} A` }));
+  expect(screen.queryByText(COPY.looksLoading)).toBeNull();
+  expect(readLooks).toHaveBeenCalledTimes(1);
+
+  // Closing the dialog clears the session cache so the next visit picks up newly saved looks.
+  view.rerender(ui(false));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  view.rerender(ui(true));
+  await screen.findByRole('dialog');
+  await waitFor(() => expect(readLooks).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByText(COPY.looksLoading)).toBeNull());
+});
+
+it('passes hydrated library projects to readOtherProjectMethods instead of re-reading IndexedDB', async () => {
+  const storage = memoryStorage();
+  const hydratedProjects: LibraryProject[] = [
+    { id: 'p1', name: 'Catalogue One', createdAt: 1, updatedAt: 10, documents: [] },
+  ];
+  const prev = useLibraryStore.getState();
+  useLibraryStore.setState({ hydrated: true, projects: hydratedProjects });
+  const readSpy = vi.spyOn(lookShare, 'readOtherProjectMethods').mockResolvedValue([savedLook]);
+  try {
+    render(<TooltipProvider>
+      <BrandKitsDialog onOpenChange={vi.fn()} open storage={storage} />
+    </TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
+    const select = await screen.findByRole('combobox', { name: COPY.lookFieldLabel });
+    await waitFor(() => expect(select.getAttribute('aria-disabled')).toBeNull());
+    expect(readSpy).toHaveBeenCalledTimes(1);
+    expect(readSpy.mock.calls[0]?.[0]).toBe('');
+    expect(readSpy.mock.calls[0]?.[1]).toBe(hydratedProjects);
+  } finally {
+    readSpy.mockRestore();
+    useLibraryStore.setState({ hydrated: prev.hydrated, projects: prev.projects });
+  }
 });

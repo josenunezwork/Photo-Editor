@@ -33,6 +33,9 @@ export const PROJECT_EXPORT_ACTIVITY_COPY = {
       : 'What each export on this device requested. It does not show whether the files are still there.';
   },
   unavailableProject: 'Project no longer available',
+  archived: 'Archived',
+  showAll: (count: number) => `Show all ${countNoun(count, 'export')}`,
+  showFewer: 'Show fewer exports',
   openLabel: (projectName: string, summary: string) => `Open ${projectName} · ${summary}`,
   /** The one-line result. Only a complete attempt reads as plain delivery; every other state names itself and keeps its counts. */
   summary: (receipt: ProjectExportReceipt, status: ProjectExportReceiptStatus): string => {

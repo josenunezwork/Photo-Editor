@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
+import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { Archive, Trash2 } from 'lucide-react';
@@ -10,6 +11,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 import { SECONDARY } from './projectButtonStyles';
 import { pickCoverThumbnails } from './browserModel';
+import { PROJECT_COLOR_HEX } from './projectColor';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 
 
@@ -110,6 +112,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   const section = useRef<HTMLElement>(null);
   const notice = useRef<HTMLParagraphElement>(null);
   const focusAfter = useRef<{ id: string | null } | null>(null);
+  const deleteNeighbour = useRef<string | null>(null);
   const viewEpoch = useRef(0);
   useEffect(() => { viewEpoch.current += 1; setRestored(null); }, [view]);
   useLayoutEffect(() => {
@@ -142,6 +145,15 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
     }
     finally { setBusy(false); }
   };
+  const permanentDeleteFocusFallback = () => {
+    const neighbourId = deleteNeighbour.current;
+    deleteNeighbour.current = null;
+    const rows = Array.from(section.current?.querySelectorAll<HTMLElement>('[data-project-row]') ?? []);
+    const neighbour = neighbourId === null ? null : rows.find(el => el.dataset.projectRow === neighbourId) ?? null;
+    return (neighbour ?? rows[0])?.querySelector<HTMLElement>('button')
+      ?? document.querySelector<HTMLElement>('[data-project-scope] button[aria-current="page"]')
+      ?? document.querySelector<HTMLElement>('[data-project-scope] button');
+  };
   return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-label={COPY[view]} ref={section}>
     {restored ? <p className="mt-1 text-[12px] text-secondary outline-none" data-project-lifecycle-restored ref={notice} role="status" tabIndex={-1}>
       {restored.view === 'deleted' ? COPY.restoredNotice(restored.name) : COPY.unarchivedNotice(restored.name)}</p> : null}
@@ -155,16 +167,49 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
         data-project-row={project.id}
         key={project.id} ref={project.id === searchHitId ? searchHit : undefined} tabIndex={project.id === searchHitId ? -1 : undefined}>
         <LifecycleRowThumbnail project={project} />
-        <div className="min-w-0 flex-1"><p className="break-words text-[13px] font-medium text-primary">{project.name}</p>
-          <p className="numeric text-[12px] text-secondary">{COPY.photos(project.documents.length)}</p></div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            {project.colorTag ? (
+              <span
+                aria-label={`Color tag ${project.colorTag}`}
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                data-project-row-color={project.colorTag}
+                role="img"
+                style={{ backgroundColor: PROJECT_COLOR_HEX[project.colorTag] }}
+              />
+            ) : null}
+            <p className="min-w-0 break-words text-[13px] font-medium text-primary">{project.name}</p>
+          </div>
+          <p className="numeric text-[12px] text-secondary" data-project-row-meta={project.id}>{lifecycleRowMeta(project, view)}</p>
+        </div>
         <button aria-disabled={busy} className={SECONDARY} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
-        {view === 'deleted' ? <button aria-disabled={busy} className={SECONDARY} onClick={() => { if (!busy) setTarget(project); }} type="button">{COPY.permanent}</button> : null}
+        {view === 'deleted' ? <button aria-disabled={busy} className={SECONDARY} onClick={() => {
+          if (busy) return;
+          const index = shown.findIndex(item => item.id === project.id);
+          deleteNeighbour.current = (shown[index + 1] ?? shown[index - 1])?.id ?? null;
+          setTarget(project);
+        }} type="button">{COPY.permanent}</button> : null}
       </li>)}</ul>}
     <ConfirmDialog body={target ? COPY.permanentBody(target.name) : ''} confirmLabel={COPY.permanentConfirm}
-      facts={PERMANENT_FACTS} icon={Trash2} subtitle={target?.name} tone="danger"
-      onConfirm={async () => { if (target) { await useLibraryStore.getState().permanentlyDeleteProject(target.id, target.deletedAt); setTarget(null); } }}
+      facts={PERMANENT_FACTS} failureMessage={COPY.failure} icon={Trash2}
+      returnFocusFallback={permanentDeleteFocusFallback} subtitle={target?.name} tone="danger"
+      onConfirm={async () => {
+        if (!target) return;
+        const index = shown.findIndex(item => item.id === target.id);
+        deleteNeighbour.current = (shown[index + 1] ?? shown[index - 1])?.id ?? null;
+        await useLibraryStore.getState().permanentlyDeleteProject(target.id, target.deletedAt);
+        setTarget(null);
+      }}
       onOpenChange={open => { if (!open) setTarget(null); }} open={target !== null} title={COPY.permanentTitle} />
   </section>;
+}
+
+function lifecycleRowMeta(project: LibraryProject, view: Exclude<ProjectLifecycleView, 'active'>): string {
+  const count = project.documents.length;
+  const timestamp = view === 'deleted' ? project.deletedAt : project.archivedAt;
+  if (timestamp === undefined || !Number.isFinite(timestamp)) return COPY.photos(count);
+  const when = formatRecentRelativeTime(timestamp);
+  return view === 'deleted' ? COPY.deletedMeta(count, when) : COPY.archivedMeta(count, when);
 }
 
 /** The newest photo with a stored thumbnail, as on the project's card; nothing when no photo has one. */

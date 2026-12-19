@@ -37,7 +37,7 @@ interface ProjectOptionsMenuProps {
 }
 
 const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center gap-2 rounded px-2 py-1.5 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
-const DANGER_ITEM = ITEM.replace('text-primary', 'text-danger');
+const DANGER_ITEM = ITEM.replace('text-primary', 'text-ai-error-raised');
 const ICON = 'h-3.5 w-3.5 shrink-0';
 
 /** The 14 px icon column: every action the project page offers has a glyph; any other keeps the column empty so labels align. */

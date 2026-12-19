@@ -8,11 +8,16 @@ import { askTriageProjectForDocument, rememberAskTriageProject } from '@/lib/lib
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
+import type { LibraryProject } from '@/lib/library/types';
 import type { RecentFileEntry } from '@/lib/recent/recent';
 import { TooltipProvider } from '@/ui/primitives';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 import { publishGroupEngineBoard, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
+
+function activeProject(id: string, name = id, overrides: Partial<LibraryProject> = {}): LibraryProject {
+  return { id, name, createdAt: 1_000, updatedAt: 2_000, documents: [], ...overrides };
+}
 
 function props(): ProjectHubProps {
   return { projectsSlot: null, continueTabs: [], onActivateTab: vi.fn(), hasLiveDocument: false,
@@ -118,7 +123,7 @@ describe('Project Hub Ask entry explanation', () => {
   });
 
   it('keeps the Hub when a project Ask click arrives before a route change renders', () => {
-    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'catalogue' });
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'catalogue', projects: [activeProject('catalogue')] });
     render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
     const entry = screen.getByRole('button', { name: ASK_ENTRY_COPY.open });
     act(() => {
@@ -130,7 +135,7 @@ describe('Project Hub Ask entry explanation', () => {
   });
 
   it('describes and opens the project destination when a project grid is showing', async () => {
-    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'catalogue' });
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'catalogue', projects: [activeProject('catalogue')] });
     render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
     const entry = screen.getByRole('button', { name: ASK_ENTRY_COPY.open });
     fireEvent.focus(entry);
@@ -139,6 +144,33 @@ describe('Project Hub Ask entry explanation', () => {
     fireEvent.click(entry);
     expect(useEditorStore.getState()).toMatchObject({ hubOpen: true, document: null });
     expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', hubAskProjectId: 'catalogue' });
+  });
+
+  it('keeps Ask unbound and the nav rail in list layout after selecting an archived project from Search', async () => {
+    const archived = activeProject('archive-1', 'Clearance 2025', { archivedAt: 3_000 });
+    useLibraryStore.setState({ hydrated: true, hubSection: 'projects', hubProjectId: null, projects: [archived] });
+    const { container } = render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+
+    const search = screen.getByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel });
+    fireEvent.change(search, { target: { value: 'Clearance' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+
+    expect(useLibraryStore.getState().hubProjectId).toBe(archived.id);
+    expect(container.querySelector('.project-detail-compact-nav, .project-detail-side-nav')).toBeNull();
+
+    const entry = screen.getByRole('button', { name: ASK_ENTRY_COPY.open });
+    fireEvent.focus(entry);
+    expect((await screen.findAllByText(ASK_ENTRY_COPY.hubEmptyDestination)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(ASK_ENTRY_COPY.hubProjectDestination)).toBeNull();
+
+    fireEvent.click(entry);
+    expect(useEditorStore.getState().hubOpen).toBe(false);
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({
+      open: true,
+      surface: 'ask',
+      hubAskProjectId: null,
+      projectScopeId: null,
+    });
   });
 });
 
@@ -153,7 +185,7 @@ describe('Project Hub nav rail', () => {
   });
 
   it('lets the project detail width choose between the two navigation layouts', () => {
-    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'catalogue' });
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'catalogue', projects: [activeProject('catalogue')] });
     const { container } = render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
     const hub = container.querySelector('#project-hub.cq-inline')!;
     expect(hub.querySelectorAll('.project-detail-compact-nav [data-hub-section-focus]')).toHaveLength(3);
@@ -186,7 +218,7 @@ describe('Project Hub search', () => {
 describe('Project Hub Ask lifetime on Escape', () => {
   it('retires Hub Ask when backing out of a project grid and restores closed editor Ask on returning to the editor', () => {
     useEditorStore.setState({ hubOpen: true, document: createBlankDocument(8, 8, 'Open tab') });
-    useLibraryStore.setState({ hydrated: true, hubSection: 'projects', hubProjectId: 'dropped-project' });
+    useLibraryStore.setState({ hydrated: true, hubSection: 'projects', hubProjectId: 'dropped-project', projects: [activeProject('dropped-project')] });
     useAgentWorkspaceStore.setState({ open: false, surface: 'ask', showAskOnPhotoOpen: false, projectScopeId: null, liveRunGuard: false });
 
     render(<TooltipProvider><ProjectHub {...props()} hasLiveDocument /></TooltipProvider>);

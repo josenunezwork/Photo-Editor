@@ -1,3 +1,4 @@
+import { linkedSourceName } from '@/lib/library/linkedSource';
 import {
   projectPhotoHead,
   readPhotoReplacement,
@@ -43,7 +44,7 @@ export interface ImportUpgradeSizeSummary {
   readonly differentShapeCount: number;
 }
 
-const KNOWN_PHOTO_EXTENSION = /\.(?:jpe?g|png|webp|gif|tiff?|bmp|avif|heic|heif|psd|psb|ora|gimpshop)$/iu;
+const KNOWN_PHOTO_EXTENSION = /\.(?:jpe?g|jpe|png|webp|gif|tiff?|bmp|avif|heic|heif|hif|psd|psb|ora|gimpshop)$/iu;
 const TRAILING_PAREN_COPY = /\s*\(\d{1,4}\)$/u;
 const TRAILING_WORD_COPY = /(?:\s*[-_]\s*|\s+)copy(?:\s*[-_]?\s*\d{1,4})?$/iu;
 
@@ -263,7 +264,7 @@ export async function findImportUpgradeMatches(
     }
     if (ref.source.kind === 'placeholder' || idCounts.get(ref.id) !== 1) continue;
     if (priorDocumentIds.has(ref.id)) {
-      const rawName = ref.title || (ref.source.kind === 'handle' ? ref.source.handle.name : '');
+      const rawName = ref.title || (linkedSourceName(ref) ?? '');
       const exactStem = extractExactUpgradeStem(rawName);
       const stem = normalizePhotoUpgradeStem(rawName);
       if (!stem || !exactStem) continue;
@@ -274,8 +275,7 @@ export async function findImportUpgradeMatches(
       continue;
     }
     if (writtenIds && !writtenIds.has(ref.id)) continue;
-    const fileName = writtenFileNames.get(ref.id)
-      ?? (ref.source.kind === 'handle' ? ref.source.handle.name : ref.title);
+    const fileName = writtenFileNames.get(ref.id) ?? linkedSourceName(ref) ?? ref.title;
     const exactStem = extractExactUpgradeStem(fileName);
     const stem = normalizePhotoUpgradeStem(fileName);
     if (!stem || !exactStem) continue;

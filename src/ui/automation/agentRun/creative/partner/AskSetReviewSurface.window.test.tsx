@@ -421,4 +421,79 @@ describe('AskSetReviewSurface virtualization and SetTileCard memoization', () =>
       restoreGeometry();
     }
   });
+
+  it('computes Keep All counts across mounted and off-screen drafts, excluding off-screen ineligible and engine drafts', () => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    const restoreGeometry = installGridGeometry(1336, 720);
+    try {
+      const tiles = Array.from({ length: 120 }, (_, i) => {
+        if (i === 90) return makeTile(i, { checked: false }); // off-screen unchecked
+        if (i === 91) return makeTile(i, { skipped: true, checked: false }); // off-screen skipped
+        if (i === 92) return makeTile(i, { matteConfidence: 'low', subjectReview: 'check-edges', checked: false }); // off-screen edge check
+        if (i === 93) return makeTile(i, { subjectReview: 'choose-product', afterUrl: null, checked: false }); // off-screen needs product choice
+        if (i === 94) return makeTile(i, { subjectReview: 'scene-photo', afterUrl: null, checked: false }); // off-screen scene
+        if (i === 95) return makeTile(i, { smallerVersionAvailable: true, checked: true }); // off-screen smaller version
+        if (i === 96) return makeTile(i, { engineDraft: true, status: 'ready', checked: true }); // off-screen ready engine draft (never joins Keep All)
+        if (i === 97) return makeTile(i, { status: 'kept', checked: false }); // off-screen already kept
+        if (i === 98) return makeTile(i, { status: 'error', afterUrl: null, checked: false }); // off-screen error
+        if (i === 99) return makeTile(i, { isReferenceSource: true, checked: false }); // off-screen reference
+        return makeTile(i);
+      });
+      render(<AskSetReviewSurface {...makeProps(makeView(tiles))} />);
+      const grid = document.querySelector<HTMLElement>('[data-ask-set-grid]')!;
+      // Tiles #91-#100 are off-screen (not mounted in the viewport window).
+      expect(grid.querySelector('[data-ask-set-tile="91"]')).toBeNull();
+      expect(grid.querySelector('[data-ask-set-tile="97"]')).toBeNull();
+      // 120 total - 10 ineligible off-screen tiles = exactly 110 in Keep All.
+      expect(screen.getByRole('button', { name: COPY.keepAll(110) })).toBeTruthy();
+      const status = screen.getByRole('status').textContent ?? '';
+      expect(status).toContain('110 in Keep All');
+      expect(status).toContain('1 edge check');
+      expect(status).toContain('1 needs a product choice');
+      expect(status).toContain('1 scene photo');
+      expect(status).toContain('1 skipped');
+      expect(status).toContain('1 kept');
+      expect(status).toContain('1 unavailable');
+    } finally {
+      restoreGeometry();
+    }
+  });
+
+  it('drops the off-screen engine presenter once the tile scrolls into view or is already ready/kept', () => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    const restoreGeometry = installGridGeometry(1336, 720);
+    try {
+      const tiles = Array.from({ length: 300 }, (_, i) => {
+        if (i === 249) return makeTile(i, { status: 'needs-engine', engineDraft: true, checked: false, enginePreviewCandidateId: 'cand-250' });
+        if (i === 250) return makeTile(i, { status: 'ready', engineDraft: true, checked: false, enginePreviewCandidateId: 'cand-251' });
+        if (i === 251) return makeTile(i, { status: 'kept', engineDraft: true, checked: false, enginePreviewCandidateId: 'cand-252' });
+        return makeTile(i);
+      });
+      const onEnginePreviewPresented = vi.fn();
+      render(<AskSetReviewSurface {...makeProps(makeView(tiles), { onEnginePreviewPresented })} />);
+      const grid = document.querySelector<HTMLElement>('[data-ask-set-grid]')!;
+
+      // Only the unmounted needs-engine tile (#250) gets a hidden presenter; ready (#251) and kept (#252) do not.
+      const presentersBefore = document.querySelectorAll<HTMLImageElement>('[data-ask-set-preview-presenters] img');
+      expect(presentersBefore).toHaveLength(1);
+      expect(presentersBefore[0]?.getAttribute('src')).toBe('blob:after-250');
+
+      // Once tile #250 scrolls into the mounted window, the hidden presenter disappears (no duplicate load).
+      const layout = buildAskSetGridLayout(tiles.map(t => t.id), 5, ASK_SET_GRID_ESTIMATED_HEIGHT, ASK_SET_GRID_GAP, new Map(), new Set());
+      grid.scrollTop = askSetRowScrollTarget(layout, 249, 12, 720, 0, 'nearest')!;
+      fireEvent.scroll(grid);
+      expect(grid.querySelector('[data-ask-set-tile="250"]')).not.toBeNull();
+      expect(document.querySelector('[data-ask-set-preview-presenters]')).toBeNull();
+    } finally {
+      restoreGeometry();
+    }
+  });
 });

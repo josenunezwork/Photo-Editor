@@ -53,6 +53,7 @@ import {
   type HostedCapacityResponse,
 } from '@/lib/hosted/types';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { tabbableElementsIn, trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -833,8 +834,8 @@ function blockingAnnouncement(state: GateState): string {
 function HostedBlockingOverlay({ announcement, children }: { announcement: string; children: ReactNode }) {
   const overlayRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    const target = overlayRef.current?.querySelector<HTMLElement>('input, button, [href], [tabindex]:not([tabindex="-1"])');
-    (target ?? overlayRef.current)?.focus();
+    const target = tabbableElementsIn(overlayRef.current)[0] ?? overlayRef.current;
+    target?.focus();
   }, [announcement]);
 
   return (
@@ -842,6 +843,9 @@ function HostedBlockingOverlay({ announcement, children }: { announcement: strin
       aria-label="Hosted access required"
       aria-modal="true"
       className="fixed inset-0 z-40 bg-app"
+      onKeyDown={(event) => {
+        trapModalTabKey(event, overlayRef.current);
+      }}
       ref={overlayRef}
       role="dialog"
       tabIndex={-1}

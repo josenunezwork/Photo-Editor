@@ -207,10 +207,20 @@ export async function listOpenableFilesInDirectory(
   return entries;
 }
 
+export interface UnreadableDirectoryFile {
+  readonly name: string;
+  readonly path: string;
+  readonly error: unknown;
+}
+
 export interface DirectoryScanResult {
   entries: OpenableFile[];
   /** Subfolders encountered but not entered at the depth limit. */
   skippedDirectoriesAtMaxDepth: number;
+  /** Files whose metadata or contents could not be read (`entry.getFile()` threw). */
+  unreadableFiles: readonly UnreadableDirectoryFile[];
+  /** Subfolders whose contents could not be listed (`dir.values()` threw). */
+  unreadableDirectories: number;
 }
 
 /** Enumerate matching files within the file and depth caps, starting at depth one. */
@@ -223,11 +233,13 @@ export async function scanOpenableFilesInDirectory(
   const maxFiles = Math.max(0, options.maxFiles ?? DEFAULT_MAX_FILES);
   const { onProgress, signal } = options;
   const collected: OpenableFile[] = [];
+  const unreadableFiles: UnreadableDirectoryFile[] = [];
   let skippedDirectoriesAtMaxDepth = 0;
+  let unreadableDirectories = 0;
 
   signal?.throwIfAborted();
   if (maxFiles === 0 || typeof directory.values !== 'function') {
-    return { entries: collected, skippedDirectoriesAtMaxDepth };
+    return { entries: collected, skippedDirectoriesAtMaxDepth, unreadableFiles, unreadableDirectories };
   }
 
   let sliceEntries = 0;
@@ -249,13 +261,23 @@ export async function scanOpenableFilesInDirectory(
 
       if (entry.kind === 'file') {
         if (isOpenable(entry.name)) {
-          const file = await entry.getFile();
-          signal?.throwIfAborted();
-          collected.push({ file, handle: entry, path });
+          try {
+            const file = await entry.getFile();
+            signal?.throwIfAborted();
+            collected.push({ file, handle: entry, path });
+          } catch (error) {
+            if (signal?.aborted) throw error;
+            unreadableFiles.push({ name: entry.name, path, error });
+          }
         }
       } else if (entry.kind === 'directory') {
         if (depth < maxDepth) {
-          await visit(entry, depth + 1, path);
+          try {
+            await visit(entry, depth + 1, path);
+          } catch (error) {
+            if (signal?.aborted) throw error;
+            unreadableDirectories += 1;
+          }
         } else {
           skippedDirectoriesAtMaxDepth += 1;
         }
@@ -280,7 +302,7 @@ export async function scanOpenableFilesInDirectory(
   reportProgress();
   signal?.throwIfAborted();
 
-  return { entries: collected, skippedDirectoriesAtMaxDepth };
+  return { entries: collected, skippedDirectoriesAtMaxDepth, unreadableFiles, unreadableDirectories };
 }
 
 /**

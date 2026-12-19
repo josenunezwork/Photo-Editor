@@ -203,7 +203,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                 {PROJECT_COLLECTION_APPEND_COPY.launch}
               </DropdownMenu.Item>
               <DropdownMenu.Separator className={MENU_SEPARATOR} />
-              <DropdownMenu.Item className={MENU_ITEM + ' hover:text-danger data-[highlighted]:text-danger'} disabled={unavailable} onSelect={() => runOverlayAction(onRemove)}>
+              <DropdownMenu.Item className={MENU_ITEM + ' hover:text-ai-error-raised data-[highlighted]:text-ai-error-raised'} disabled={unavailable} onSelect={() => runOverlayAction(onRemove)}>
                 {COPY.remove}
               </DropdownMenu.Item>
             </DropdownMenu.Content>

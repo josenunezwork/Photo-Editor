@@ -88,6 +88,7 @@ describe('notesCharsRemaining', () => {
 describe('documentSourceBadge', () => {
   it('maps each source kind to its badge label', () => {
     expect(documentSourceBadge(makeRef({ source: { kind: 'handle', handle: {} as FileSystemFileHandle } }))).toBe('File');
+    expect(documentSourceBadge(makeRef({ source: { kind: 'folder', grantId: 'g1', path: 'shoots/a.jpg' } }))).toBe('File');
     expect(documentSourceBadge(makeRef({ source: { kind: 'snapshot', tileDocumentId: 't' } }))).toBe('Snapshot');
     expect(documentSourceBadge(makeRef({ source: { kind: 'placeholder', reason: 'remote-pending' } }))).toBe(
       'On another device',
@@ -99,8 +100,9 @@ describe('documentSourceBadge', () => {
 });
 
 describe('shouldShowSourceBadge', () => {
-  it('shows a badge only for handle and placeholder sources', () => {
+  it('shows a badge only for linked file (handle or folder) and placeholder sources', () => {
     expect(shouldShowSourceBadge(makeRef({ source: { kind: 'handle', handle: {} as FileSystemFileHandle } }))).toBe(true);
+    expect(shouldShowSourceBadge(makeRef({ source: { kind: 'folder', grantId: 'g1', path: 'shoots/a.jpg' } }))).toBe(true);
     expect(shouldShowSourceBadge(makeRef({ source: { kind: 'placeholder', reason: 'remote-pending' } }))).toBe(true);
     expect(shouldShowSourceBadge(makeRef({ source: { kind: 'placeholder', reason: 'remote-handle' } }))).toBe(true);
   });

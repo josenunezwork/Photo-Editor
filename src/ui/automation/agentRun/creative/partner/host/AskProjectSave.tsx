@@ -13,7 +13,9 @@ import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { isProjectPhotoConflictMessage, PROJECT_LINKED_COPY, projectLinkedFailureMessage } from '@/ui/projects/projectLinkedCopy';
 import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError } from '@/lib/platform/storageFullCopy';
-import { openProjectsForStorage } from '@/lib/shell/projectHub';
+import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
+import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
+import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_QUIET_ACTION_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
@@ -41,6 +43,7 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
   const link = document ? getProjectDocumentLink(document.id) : null;
   const project = projects.find(item => item.id === link?.projectId);
   const ref = project?.documents.find(item => item.id === link?.refId);
+  const savedLook = useProjectSavedLookLabel(active && !hubOpen && document && project && ref && ref.source.kind !== 'placeholder' ? project.id : null);
   const openableDocs = project?.documents.filter(item => item.source.kind !== 'placeholder') ?? [];
   const currentIndex = ref ? openableDocs.findIndex(item => item.id === ref.id) : -1;
   const nextRef = currentIndex >= 0 && currentIndex + 1 < openableDocs.length ? openableDocs[currentIndex + 1]! : null;
@@ -157,6 +160,26 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
       storageFull ? <div data-ask-save-storage-full="true" className="flex flex-wrap items-center gap-1.5">
         <p ref={statusRef} tabIndex={-1} role="status">{notice}</p>
         <button type="button" className={SECONDARY_SAVE_CLASS} onClick={() => { openProjectsForStorage(); }}>{OPEN_PROJECTS_FOR_STORAGE}</button>
+      </div> : notice === PROJECT_LINKED_COPY.saved && savedLook && !stale ? <div data-ask-save-apply-look="true" className="flex flex-wrap items-center gap-1.5">
+        <p ref={statusRef} tabIndex={-1} role="status">{notice}</p>
+        <button
+          type="button"
+          className={SECONDARY_SAVE_CLASS}
+          aria-disabled={dirtyInProject || undefined}
+          title={dirtyInProject ? COPY.saveBeforeApplyProjectLook : undefined}
+          onClick={() => {
+            if (dirtyInProject) return;
+            const target = {
+              section: 'projects' as const,
+              projectId: project.id,
+              onApplied: () => requestProjectMethods(project.id, { targetPhotoIds: [ref.id] }),
+            };
+            if (actions.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub(target);
+            else openProjectHub(target);
+          }}
+        >
+          {COPY.applyProjectLook}
+        </button>
       </div> : <p ref={statusRef} tabIndex={-1} role="status">{notice}</p>
     ) : null}
   </section>;

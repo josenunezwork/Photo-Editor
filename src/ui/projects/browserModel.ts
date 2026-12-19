@@ -127,16 +127,18 @@ export function sortProjects(
       return copy.sort((a, b) => b.createdAt - a.createdAt);
     case 'name':
       return copy.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-    case 'size':
+    case 'size': {
+      const bytesByProject = new Map(copy.map((project) => [project, projectLocalStorageBytes(project)]));
       return copy.sort((a, b) => {
-        const aBytes = projectLocalStorageBytes(a);
-        const bBytes = projectLocalStorageBytes(b);
+        const aBytes = bytesByProject.get(a) ?? null;
+        const bBytes = bytesByProject.get(b) ?? null;
         if (aBytes === null || bBytes === null) {
           if (aBytes === bBytes) return b.updatedAt - a.updatedAt;
           return aBytes === null ? 1 : -1;
         }
         return bBytes - aBytes || b.updatedAt - a.updatedAt;
       });
+    }
   }
 }
 

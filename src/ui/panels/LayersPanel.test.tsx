@@ -27,6 +27,9 @@ import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { LayerMaskReviewDialogHost } from '@/ui/dialogs/LayerMaskReviewDialogHost';
 import { closeLayerMaskReview } from '@/ui/dialogs/layerMaskReviewStore';
 import { LAYER_MASK_REVIEW_COPY as MASK_COPY } from '@/ui/dialogs/layerMaskReviewCopy';
+import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
+import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
+import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { LAYER_GROUPING_WORKFLOW_COPY as GROUP_COPY } from './layerGroupingWorkflowCopy';
 import { LAYER_WORKFLOW_FILTER_COPY as FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 import { LayersPanel } from './LayersPanel';
@@ -1091,6 +1094,126 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(within(row('Hero Glow')).getByRole('button', {
       name: 'Layer mask selected for Hero Glow. Shift-click to disable mask, ' + altKeyName() + '-click to view it alone, ' + primaryKeyName() + '-click to load it as a selection.',
     })).toBeTruthy();
+  });
+
+  it('Cmd/Ctrl+Click on an inactive mask thumbnail loads that mask without switching layers and reports empty/unavailable outcomes', async () => {
+    const { base, hero } = installStandardDocument();
+    const originalSelectMask = useEditorStore.getState().selectFromActiveLayerMask;
+    const selectFromActiveLayerMask = vi.fn<typeof originalSelectMask>(async () => 'applied');
+    const showToast = vi.fn();
+    useEditorStore.setState({ selectFromActiveLayerMask });
+    useEditorStore.getState().setActiveLayer(base.id);
+    useMaskViewStore.getState().clear();
+    try {
+      renderPanel({ showToast });
+      const heroMaskButton = within(row('Hero Glow')).getByRole('button', {
+        name: 'Select layer mask for Hero Glow. Shift-click to enable mask, ' + altKeyName() + '-click to view it alone, ' + primaryKeyName() + '-click to load it as a selection.',
+      });
+
+      fireEvent.click(heroMaskButton, { metaKey: true });
+      fireEvent.click(heroMaskButton, { ctrlKey: true, shiftKey: true });
+      fireEvent.click(heroMaskButton, { metaKey: true, altKey: true });
+      fireEvent.click(heroMaskButton, { metaKey: true, shiftKey: true, altKey: true });
+
+      expect(useEditorStore.getState().activeLayerId).toBe(base.id);
+      expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'layer', layerId: base.id });
+      // Cmd/Ctrl+Alt loads with subtract; it must not also open the mask alone.
+      expect(useMaskViewStore.getState().mode).toBeNull();
+      expect(selectFromActiveLayerMask.mock.calls).toEqual([
+        ['replace', undefined, hero.id],
+        ['add', undefined, hero.id],
+        ['subtract', undefined, hero.id],
+        ['intersect', undefined, hero.id],
+      ]);
+      await waitFor(() => expect(showToast).not.toHaveBeenCalled());
+
+      selectFromActiveLayerMask.mockResolvedValueOnce('empty');
+      fireEvent.click(heroMaskButton, { metaKey: true });
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(MENU_BAR_SELECTION_COPY.maskEmpty, 'info'));
+
+      selectFromActiveLayerMask.mockResolvedValueOnce('unavailable');
+      fireEvent.click(heroMaskButton, { metaKey: true });
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error'));
+
+      showToast.mockClear();
+      selectFromActiveLayerMask.mockResolvedValueOnce('superseded');
+      fireEvent.click(heroMaskButton, { metaKey: true });
+      await waitFor(() => expect(selectFromActiveLayerMask).toHaveBeenCalledTimes(7));
+      expect(showToast).not.toHaveBeenCalled();
+    } finally {
+      useEditorStore.setState({ selectFromActiveLayerMask: originalSelectMask });
+    }
+  });
+
+  it('Cmd/Ctrl+Click on a raster pixel thumbnail loads alpha selection without switching layers or clearing Mask View', async () => {
+    const { base, hero, group } = installStandardDocument();
+    const originalAlpha = useEditorStore.getState().alphaToSelection;
+    const alphaToSelection = vi.fn<typeof originalAlpha>(async () => 'applied');
+    const showToast = vi.fn();
+    useEditorStore.setState({ alphaToSelection });
+    useEditorStore.getState().setActiveLayer(hero.id);
+    const docId = useEditorStore.getState().document!.id;
+    useMaskViewStore.getState().toggle(docId, hero.id, 'alone');
+    try {
+      renderPanel({ showToast });
+      const baseThumb = within(row('Background Plate')).getByRole('button', { name: 'Select pixels for layer Background Plate' });
+
+      fireEvent.click(baseThumb, { metaKey: true, shiftKey: true });
+      fireEvent.click(baseThumb, { ctrlKey: true });
+      fireEvent.click(baseThumb, { metaKey: true, altKey: true });
+      fireEvent.click(baseThumb, { metaKey: true, shiftKey: true, altKey: true });
+
+      expect(useEditorStore.getState().activeLayerId).toBe(hero.id);
+      expect(useMaskViewStore.getState().mode).toBe('alone');
+      expect(alphaToSelection.mock.calls).toEqual([
+        [base.id, 'add'],
+        [base.id, 'replace'],
+        [base.id, 'subtract'],
+        [base.id, 'intersect'],
+      ]);
+      await waitFor(() => expect(showToast).not.toHaveBeenCalled());
+
+      alphaToSelection.mockResolvedValueOnce('empty');
+      fireEvent.click(baseThumb, { metaKey: true });
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(MENU_BAR_SELECTION_COPY.alphaEmpty, 'info'));
+
+      alphaToSelection.mockResolvedValueOnce('unavailable');
+      fireEvent.click(baseThumb, { metaKey: true });
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(MENU_BAR_SELECTION_COPY.alphaUnavailable, 'error'));
+
+      // A non-raster thumbnail keeps the active layer and says alpha is unavailable rather than doing nothing.
+      alphaToSelection.mockClear();
+      showToast.mockClear();
+      alphaToSelection.mockResolvedValueOnce('no-layer');
+      const groupThumb = within(row(group.name)).getByRole('button', { name: `Select group ${group.name}` });
+      fireEvent.click(groupThumb, { metaKey: true });
+      expect(useEditorStore.getState().activeLayerId).toBe(hero.id);
+      expect(alphaToSelection.mock.calls).toEqual([[group.id, 'replace']]);
+      await waitFor(() => expect(showToast).toHaveBeenCalledExactlyOnceWith(MENU_BAR_SELECTION_COPY.alphaUnavailable, 'error'));
+    } finally {
+      useMaskViewStore.getState().clear();
+      useEditorStore.setState({ alphaToSelection: originalAlpha });
+    }
+  });
+
+  it('reports empty mask outcomes from mask-select context menu actions', async () => {
+    const { hero } = installStandardDocument();
+    const originalSelectMask = useEditorStore.getState().selectFromActiveLayerMask;
+    const selectFromActiveLayerMask = vi.fn<typeof originalSelectMask>(async () => 'empty');
+    const showToast = vi.fn();
+    useEditorStore.setState({ selectFromActiveLayerMask });
+    try {
+      renderPanel({ showToast });
+      for (const label of [MASK_COMMAND_COPY.selection, MASK_COMMAND_COPY.add, MASK_COMMAND_COPY.subtract, MASK_COMMAND_COPY.intersect]) {
+        showToast.mockClear();
+        await openContextMenu(hero.name);
+        await openContextSubmenu('Masks');
+        fireEvent.click(screen.getByRole('menuitem', { name: label }));
+        await waitFor(() => expect(showToast).toHaveBeenCalledWith(MENU_BAR_SELECTION_COPY.maskEmpty, 'info'));
+      }
+    } finally {
+      useEditorStore.setState({ selectFromActiveLayerMask: originalSelectMask });
+    }
   });
 });
 

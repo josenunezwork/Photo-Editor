@@ -4,16 +4,21 @@
 // backing; it records the compositor boundary which the ordinary brush path
 // must reach.  Quick Mask never reaches that boundary.
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, renderHook } from '@testing-library/react';
 import { useRef, type PointerEvent } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/toolHints';
 import { activeLayerOf } from '@/model/Layer';
 import { createBlankDocument } from '@/model/Document';
+import { createSelectionFromMask } from '@/model/Selection';
 import {
   type LayerResourceBridge,
   useEditorStore,
 } from '@/state/editorStore';
+import { refuseLayerEditDuringQuickMask } from '@/ui/canvas/CanvasView';
 import {
   useCanvasInteraction,
   useCanvasInteractionState,
@@ -41,6 +46,7 @@ function resourceBridge() {
     applyMask: vi.fn(),
     applyCoverage: vi.fn(),
     applyCoverageRegion: vi.fn<LayerResourceBridge['applyCoverageRegion']>(),
+    applySelectionCoverage: vi.fn<NonNullable<LayerResourceBridge['applySelectionCoverage']>>(() => true),
     applyImage: vi.fn(),
     applyDisplacementWarp: vi.fn(),
     resampleDrawable: vi.fn(),
@@ -75,7 +81,7 @@ function pointer(type: 'pointercancel' | 'pointerdown' | 'pointerup', pointerId 
   } as unknown as PointerEvent<HTMLElement>;
 }
 
-function useHarness(): ReturnType<typeof useCanvasInteraction> {
+function useHarness(showToast: CanvasInteractionPorts['showToast'] = vi.fn()): ReturnType<typeof useCanvasInteraction> {
   const state = useCanvasInteractionState();
   // Subscribe so restoreDocumentSession's atomic publication rerenders all
   // routing ports together (document, active target, and Quick Mask flag).
@@ -101,7 +107,7 @@ function useHarness(): ReturnType<typeof useCanvasInteraction> {
     showGuides: editor.showGuides,
     snapToGuides: editor.snapToGuides,
     openImageInDocumentTab: async () => undefined,
-    showToast: vi.fn(),
+    showToast,
     setCursor: editor.setCursor,
     beginInlineTextEdit: vi.fn(() => false),
     commitInlineTextEdit: vi.fn(),
@@ -190,5 +196,128 @@ describe('Quick Mask document-session paint routing', () => {
     act(() => useEditorStore.getState().restoreDocumentSession(tabB));
     expect(useEditorStore.getState().quickMaskActive).toBe(false);
     unmount();
+  });
+
+  it.each([
+    { label: 'Delete', key: 'Delete' },
+    { label: 'Backspace', key: 'Backspace' },
+    { label: 'Alt+Backspace', key: 'Backspace', altKey: true },
+    { label: 'Cmd+Backspace', key: 'Backspace', metaKey: true },
+    { label: 'Ctrl+Backspace', key: 'Backspace', ctrlKey: true },
+  ])('blocks $label from mutating layer pixels while Quick Mask is on, then restores normal editing on exit', ({ key, altKey, metaKey, ctrlKey }) => {
+    const bridge = resourceBridge();
+    const baseDoc = createBlankDocument(8, 8, 'qm-shortcuts');
+    const selectionMask = new Float32Array(64);
+    selectionMask[0] = 1;
+    const withSelection = {
+      ...baseDoc,
+      selection: createSelectionFromMask(8, 8, selectionMask),
+    };
+    useEditorStore.setState({
+      hubOpen: false,
+      resourceBridge: bridge,
+      document: withSelection,
+      foregroundColor: '#ff0000',
+      backgroundColor: '#0000ff',
+    });
+    const showToast = vi.fn();
+    const { unmount } = renderHook(() => useHarness(showToast));
+
+    act(() => {
+      expect(useEditorStore.getState().toggleQuickMask()).toBe('entered');
+    });
+    const historyBefore = useEditorStore.getState().history;
+    const blockedEvent = new KeyboardEvent('keydown', { key, altKey, metaKey, ctrlKey, bubbles: true, cancelable: true });
+
+    act(() => { window.dispatchEvent(blockedEvent); });
+
+    expect(blockedEvent.defaultPrevented).toBe(true);
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(QUICK_MASK_LAYER_EDIT_REFUSAL, 'info');
+    expect(bridge.copyLayer).not.toHaveBeenCalled();
+    expect(bridge.applyCoverage).not.toHaveBeenCalled();
+    expect(bridge.applySelectionCoverage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(historyBefore);
+
+    // Exiting Quick Mask restores normal Delete / Fill behavior.
+    act(() => {
+      expect(useEditorStore.getState().toggleQuickMask()).toBe('exited');
+    });
+    const allowedEvent = new KeyboardEvent('keydown', { key, altKey, metaKey, ctrlKey, bubbles: true, cancelable: true });
+    act(() => { window.dispatchEvent(allowedEvent); });
+
+    expect(bridge.applySelectionCoverage).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history).not.toBe(historyBefore);
+    unmount();
+  });
+
+  it('blocks Alt+Backspace and Cmd+Backspace during Quick Mask even with no active selection', () => {
+    const bridge = resourceBridge();
+    useEditorStore.setState({
+      hubOpen: false,
+      resourceBridge: bridge,
+      document: createBlankDocument(8, 8, 'qm-fill-no-sel'),
+      foregroundColor: '#ff0000',
+      backgroundColor: '#0000ff',
+    });
+    const showToast = vi.fn();
+    const { unmount } = renderHook(() => useHarness(showToast));
+
+    act(() => {
+      expect(useEditorStore.getState().toggleQuickMask()).toBe('entered');
+    });
+    const historyBefore = useEditorStore.getState().history;
+
+    const fgEvent = new KeyboardEvent('keydown', { key: 'Backspace', altKey: true, bubbles: true, cancelable: true });
+    const bgEvent = new KeyboardEvent('keydown', { key: 'Backspace', metaKey: true, bubbles: true, cancelable: true });
+    act(() => {
+      window.dispatchEvent(fgEvent);
+      window.dispatchEvent(bgEvent);
+    });
+
+    expect(fgEvent.defaultPrevented).toBe(true);
+    expect(bgEvent.defaultPrevented).toBe(true);
+    // Every refused press says why; a second press is not silent.
+    expect(showToast).toHaveBeenCalledTimes(2);
+    expect(showToast).toHaveBeenNthCalledWith(1, QUICK_MASK_LAYER_EDIT_REFUSAL, 'info');
+    expect(showToast).toHaveBeenNthCalledWith(2, QUICK_MASK_LAYER_EDIT_REFUSAL, 'info');
+    expect(bridge.copyLayer).not.toHaveBeenCalled();
+    expect(bridge.applyCoverage).not.toHaveBeenCalled();
+    expect(bridge.applySelectionCoverage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(historyBefore);
+    unmount();
+  });
+
+  it('refuses layer pixel commands during Quick Mask before they read or write the layer', () => {
+    const showToast = vi.fn();
+    expect(refuseLayerEditDuringQuickMask(false, showToast)).toBe(false);
+    expect(showToast).not.toHaveBeenCalled();
+
+    expect(refuseLayerEditDuringQuickMask(true, showToast)).toBe(true);
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(QUICK_MASK_LAYER_EDIT_REFUSAL, 'info');
+
+    // Order pin, in addition to the behaviour above: each canvas action that
+    // writes the active layer (Cut, Content-Aware/Smooth Fill, Remove Red-eye,
+    // baked filters, Match Color to Layer Below) refuses before its first readback.
+    const source = readFileSync(resolve(process.cwd(), 'src/ui/canvas/CanvasView.tsx'), 'utf8');
+    const body = (start: string, end: string) => {
+      const from = source.indexOf(start);
+      const to = source.indexOf(end, from);
+      expect(from).toBeGreaterThan(-1);
+      expect(to).toBeGreaterThan(from);
+      return source.slice(from, to);
+    };
+    const guardFirst = (text: string, laterMarkers: readonly string[]) => {
+      const guard = text.indexOf('refuseLayerEditDuringQuickMask(');
+      expect(guard).toBeGreaterThan(-1);
+      for (const marker of laterMarkers) {
+        const at = text.indexOf(marker);
+        expect(at).toBeGreaterThan(guard);
+      }
+    };
+    guardFirst(body('const cutPixelsToClipboard = useCallback(', 'const deferHeavyWork = useCallback('), ['flushPendingRasterCommit()', 'readLayerPixelsSrgbAsync', 'applySelectionEdit']);
+    guardFirst(body('const runSelectionFill = useCallback(', 'const contentAwareFill = useCallback('), ['assertCanvasMutationActive(']);
+    guardFirst(body('const redEyeRemoval = useCallback(', 'const runWholeLayerPixelOp = useCallback('), ['readLayerRegionPixelsSrgb']);
+    guardFirst(body('const runWholeLayerPixelOp = useCallback(', 'const wholeLayerFilterActions'), ['assertCanvasMutationActive(']);
+    guardFirst(body('const matchColorToBelow = useCallback(', 'const pasteImageFromClipboard = useCallback('), ['assertCanvasMutationActive(']);
   });
 });

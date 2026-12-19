@@ -925,4 +925,165 @@ describe('lastWrittenNames reuse for Export Changed', () => {
       }).map(entry => entry.fileName),
     ).toEqual(['Summer_004.jpg', 'Summer_003.jpg']);
   });
+
+  it('keeps duplicate-title names on Export Changed and prevents a new duplicate-title photo from landing on another photo’s file', () => {
+    const dupSubjects = [
+      { id: 'p1', title: 'Chair.png' },
+      { id: 'p2', title: 'Chair.png' },
+      { id: 'p3', title: 'Chair.png' },
+    ];
+    const record = lastWrittenNamesOf([
+      exportedRow(1, 'p1', 'Chair.jpg'),
+      exportedRow(2, 'p2', 'Chair (2).jpg'),
+    ]);
+    // Reversed sort order: p2 still keeps Chair (2).jpg rather than clobbering p1's Chair.jpg.
+    expect(
+      planConfiguredBatchExportNames([dupSubjects[1]!], 'Summer', DEFAULT_BATCH_EXPORT_SETTINGS, undefined, [...dupSubjects].reverse(), undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: record,
+      }).map(entry => entry.fileName),
+    ).toEqual(['Chair (2).jpg']);
+    // New photo p3 (placed first) cannot take p1's Chair.jpg or p2's Chair (2).jpg; it gets Chair (3).jpg.
+    expect(
+      planConfiguredBatchExportNames([dupSubjects[2]!, dupSubjects[1]!], 'Summer', DEFAULT_BATCH_EXPORT_SETTINGS, undefined, [dupSubjects[2]!, dupSubjects[1]!], undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: record,
+      }).map(entry => entry.fileName),
+    ).toEqual(['Chair (3).jpg', 'Chair (2).jpg']);
+  });
+
+  it('keeps SKU names and prevents a new photo with the same SKU or renamed title from taking another photo’s recorded file', () => {
+    const skuSettings: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'sku' };
+    const skuSubjects = [
+      { id: 'p1', title: 'Front.png', product: { sku: 'SKU-A', imagePosition: 1 } },
+      { id: 'p2', title: 'Side.png', product: { sku: 'SKU-A', imagePosition: 2 } },
+      { id: 'p3', title: 'Detail.png', product: { sku: 'SKU-A', imagePosition: 1 } },
+    ];
+    const skuRecord = lastWrittenNamesOf([
+      exportedRow(1, 'p1', 'SKU-A.jpg'),
+      exportedRow(2, 'p2', 'SKU-A_2.jpg'),
+    ]);
+    // p2 keeps SKU-A_2.jpg; new p3 (even with imagePosition 1 and listed first) never lands on SKU-A.jpg or SKU-A_2.jpg.
+    const skuPlanned = planConfiguredBatchExportNames(
+      [skuSubjects[2]!, skuSubjects[1]!], 'Summer', skuSettings, undefined, [skuSubjects[2]!, skuSubjects[0]!, skuSubjects[1]!], undefined,
+      { preserveCatalogueSequence: true, lastWrittenNames: skuRecord },
+    ).map(entry => entry.fileName);
+    expect(skuPlanned[1]).toBe('SKU-A_2.jpg');
+    expect(['SKU-A.jpg', 'SKU-A_2.jpg']).not.toContain(skuPlanned[0]);
+
+    // p1 was recorded as OldChair.jpg, then p1 was renamed to NewChair.png and p2 was renamed to OldChair.png.
+    const renamedRecord = lastWrittenNamesOf([exportedRow(1, 'p1', 'OldChair.jpg')]);
+    const renamed = [
+      { id: 'p1', title: 'NewChair.png' },
+      { id: 'p2', title: 'OldChair.png' },
+    ];
+    expect(
+      planConfiguredBatchExportNames(renamed, 'Summer', DEFAULT_BATCH_EXPORT_SETTINGS, undefined, renamed, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: renamedRecord,
+      }).map(entry => entry.fileName),
+    ).toEqual(['NewChair.jpg', 'OldChair (2).jpg']);
+  });
+
+  it('keeps a removed photo’s recorded sequence name off-limits under title-seq and {title}_{seq} templates', () => {
+    const record = lastWrittenNamesOf([
+      exportedRow(1, 'p1', 'Chair_001.jpg'),
+      exportedRow(2, 'p2', 'Lamp_002.jpg'),
+    ]);
+    // p2 was removed from the project; a new photo p3 shares its title Lamp.png.
+    const remaining = [
+      { id: 'p1', title: 'Chair.png' },
+      { id: 'p3', title: 'Lamp.png' },
+    ];
+    const titleSeq: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'title-seq' };
+    expect(
+      planConfiguredBatchExportNames([remaining[1]!], 'Summer', titleSeq, undefined, remaining, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: record,
+      }).map(entry => entry.fileName),
+    ).toEqual(['Lamp_003.jpg']);
+
+    const titleSeqTpl: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'template', nameTemplate: '{title}_{seq}' };
+    expect(
+      planConfiguredBatchExportNames([remaining[1]!], 'Summer', titleSeqTpl, undefined, remaining, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: record,
+      }).map(entry => entry.fileName),
+    ).toEqual(['Lamp_003.jpg']);
+  });
+
+  it('treats case and Unicode NFC/NFD variants written by two photos as shared and keeps sharedNames isolated per preset directory', () => {
+    // p1 wrote NFD "Cafe\u0301.jpg", p2 wrote NFC lowercase "caf\u00e9.jpg": one filename on disk, so neither reuses it.
+    const unicodeRecord = lastWrittenNamesOf([
+      exportedRow(1, 'p1', 'Cafe\u0301.jpg', 'r-1'),
+      exportedRow(2, 'p2', 'caf\u00e9.jpg', 'r-2'),
+    ]);
+    const cafePhotos = [
+      { id: 'p1', title: 'Caf\u00e9.png' },
+      { id: 'p2', title: 'Caf\u00e9.png' },
+      { id: 'p3', title: 'Caf\u00e9.png' },
+    ];
+    const unicodePlanned = planConfiguredBatchExportNames(
+      cafePhotos, 'Summer', DEFAULT_BATCH_EXPORT_SETTINGS, undefined, cafePhotos, undefined,
+      { preserveCatalogueSequence: true, lastWrittenNames: unicodeRecord },
+    ).map(entry => entry.fileName);
+    expect(unicodePlanned.every(name => name.normalize('NFC').toLowerCase() !== 'caf\u00e9.jpg')).toBe(true);
+    expect(new Set(unicodePlanned.map(name => name.normalize('NFC').toLowerCase())).size).toBe(3);
+
+    // Large/ has a shared name collision on Summer_001.jpg, while Thumb/ kept distinct owners for p1 and p2.
+    const perDirRecord = lastWrittenNamesOf([
+      exportedRow(1, 'p1', 'Large/Summer_001.jpg', 'r-1'),
+      exportedRow(2, 'p2', 'Large/Summer_001.jpg', 'r-2'),
+      exportedRow(3, 'p1', 'Thumb/Summer_001.webp', 'r-1'),
+      exportedRow(4, 'p2', 'Thumb/Summer_002.webp', 'r-1'),
+    ]);
+    const pair = [subjects[0]!, subjects[1]!];
+    expect(
+      planConfiguredBatchExportNames(pair, 'Summer', projectSeq, undefined, subjects, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: perDirRecord,
+        recordFolder: 'Large',
+      }).map(entry => entry.fileName),
+    ).toEqual(['Summer_002.jpg', 'Summer_003.jpg']);
+    expect(
+      planConfiguredBatchExportNames(pair, 'Summer', { ...projectSeq, format: 'webp' }, undefined, subjects, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: perDirRecord,
+        recordFolder: 'Thumb',
+      }).map(entry => entry.fileName),
+    ).toEqual(['Summer_001.webp', 'Summer_002.webp']);
+  });
+
+  it('preserves customSuffix and 4-digit sequence padding from recorded names and widens padding past 999', () => {
+    const withSuffix: BatchExportSettings = { ...projectSeq, customSuffix: 'web' };
+    const suffixRecord = lastWrittenNamesOf([
+      exportedRow(1, 'p1', 'Summer_0041_web.jpg'),
+      exportedRow(2, 'p3', 'Summer_0042_web.jpg'),
+    ]);
+    expect(
+      planConfiguredBatchExportNames([subjects[2]!, subjects[1]!], 'Summer', withSuffix, undefined, subjects, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: suffixRecord,
+      }).map(entry => entry.fileName),
+    ).toEqual(['Summer_0042_web.jpg', 'Summer_0043_web.jpg']);
+    // Changing customSuffix stops reusing the old _web filename.
+    expect(
+      planConfiguredBatchExportNames([subjects[2]!], 'Summer', { ...projectSeq, customSuffix: 'print' }, undefined, subjects, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: suffixRecord,
+      }).map(entry => entry.fileName),
+    ).toEqual(['Summer_003_print.jpg']);
+
+    // Crossing from 999 to 1000 widens padding for new photos while keeping p1's recorded 3-digit name.
+    const rolloverRecord = lastWrittenNamesOf([
+      exportedRow(1, 'p1', 'Summer_001.jpg'),
+      exportedRow(2, 'p4', 'Summer_0999.jpg'),
+    ]);
+    expect(
+      planConfiguredBatchExportNames([subjects[0]!, subjects[1]!, subjects[2]!], 'Summer', projectSeq, undefined, subjects, undefined, {
+        preserveCatalogueSequence: true,
+        lastWrittenNames: rolloverRecord,
+      }).map(entry => entry.fileName),
+    ).toEqual(['Summer_001.jpg', 'Summer_1000.jpg', 'Summer_1001.jpg']);
+  });
 });

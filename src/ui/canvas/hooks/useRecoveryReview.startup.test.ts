@@ -239,4 +239,50 @@ describe('startup recovery tells, it does not open the review', () => {
     await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
     expect(result.current.startupNotice?.message).toContain('“Closed”');
   });
+
+  it('offers onReview on a single-copy notice to open the review without restoring, and omits it when the primary action already opens the review', async () => {
+    const tote = offer('tote', 'Tote bag');
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [tote] });
+    const restoreSessions = vi.fn(restored);
+    const single = renderHook(() => useRecoveryReview(restoreSessions));
+    await waitFor(() => expect(single.result.current.startupNotice).not.toBeNull());
+    expect(single.result.current.startupNotice?.onReview).toBeTypeOf('function');
+
+    act(() => { single.result.current.startupNotice!.onReview!(); });
+    await waitFor(() => expect(single.result.current.open && single.result.current.phase === 'ready').toBe(true));
+    expect(single.result.current.rows).toHaveLength(1);
+    expect(single.result.current.startupNotice).toBeNull();
+    expect(restoreSessions).not.toHaveBeenCalled();
+    single.unmount();
+
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [offer('a', 'One'), offer('b', 'Two')] });
+    const multiple = renderHook(() => useRecoveryReview(vi.fn(restored)));
+    await waitFor(() => expect(multiple.result.current.startupNotice).not.toBeNull());
+    expect(multiple.result.current.startupNotice?.onReview).toBeUndefined();
+    multiple.unmount();
+
+    readRecoveryInventory.mockResolvedValue({ status: 'unconfirmed' });
+    const unconfirmed = renderHook(() => useRecoveryReview(vi.fn(restored)));
+    await waitFor(() => expect(unconfirmed.result.current.startupNotice).not.toBeNull());
+    expect(unconfirmed.result.current.startupNotice?.onReview).toBeUndefined();
+    unconfirmed.unmount();
+  });
+
+  it('ignores onReview while a direct single-copy restore is in progress', async () => {
+    const tote = offer('tote', 'Tote bag');
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [tote] });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const restoreSessions = vi.fn(async (sessions: StoredSession[]) => { await held; return restored(sessions); });
+    const { result } = renderHook(() => useRecoveryReview(restoreSessions));
+    await waitFor(() => expect(result.current.startupNotice?.onReview).toBeTypeOf('function'));
+
+    act(() => { result.current.startupNotice!.onRestore(); });
+    act(() => { result.current.startupNotice!.onReview?.(); });
+    expect(result.current.open).toBe(false);
+    expect(readRecoveryInventory).toHaveBeenCalledTimes(1);
+
+    await act(async () => { release(); await held; });
+    await waitFor(() => expect(result.current.phase).toBe('ready'));
+  });
 });

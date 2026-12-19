@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { encodeTiff } from '@/lib/export/tiff';
 import type { ResourceManager } from '@/engine/ResourceManager';
 import { decodeImageSurface } from './decodeImageSurface';
 import type { ImageDecodeRequest } from './decodeWorkerClient';
-import { decodeToDocument, openImageFile } from './open';
+import * as fastHeaderProbe from './fastHeaderProbe';
+import { decodeToDocument, openImageFile, probePlacedImageSourceSize } from './open';
 import { decodePngPixels } from './pngDecoder';
 
 vi.mock('./afterImagePaint', () => ({ afterImagePaint: () => Promise.resolve() }));
@@ -141,5 +143,77 @@ describe('file reads while opening a photo', () => {
 
     expect(opened.sourceProvenance.original.fingerprint).toBeNull();
     expect(Array.from(opened.pixels!.data)).toEqual(Array.from((await decodePngPixels(png)).data));
+  });
+
+  /** Builds a decodable Classic TIFF whose pixel strip sits first and whose IFD sits at EOF past 512 KiB. */
+  function largeTrailingIfdTiff(width: number, height: number, orientation = 1): File {
+    const base = encodeTiff({ width, height, data: new Uint8Array(width * height * 4).fill(180) });
+    const view = new DataView(base.buffer, base.byteOffset, base.byteLength);
+    const oldIfd = view.getUint32(4, true);
+    const entryCount = view.getUint16(oldIfd, true);
+    // Keep the original external values and strip bytes at their exact offsets, and point IFD0 at EOF past 600 KiB.
+    const newIfd = base.byteLength + 600 * 1024 + (base.byteLength % 2);
+    const out = new Uint8Array(newIfd + 2 + (entryCount + 1) * 12 + 4);
+    out.set(base, 0);
+    const outView = new DataView(out.buffer);
+    outView.setUint32(4, newIfd, true);
+    outView.setUint16(newIfd, entryCount + 1, true);
+    const entries: Array<{ tag: number; bytes: Uint8Array }> = [];
+    for (let index = 0; index < entryCount; index += 1) {
+      const at = oldIfd + 2 + index * 12;
+      entries.push({ tag: view.getUint16(at, true), bytes: base.slice(at, at + 12) });
+    }
+    const orientationEntry = new Uint8Array(12);
+    const oriView = new DataView(orientationEntry.buffer);
+    oriView.setUint16(0, 0x0112, true);
+    oriView.setUint16(2, 3, true);
+    oriView.setUint32(4, 1, true);
+    oriView.setUint16(8, orientation, true);
+    entries.push({ tag: 0x0112, bytes: orientationEntry });
+    entries.sort((left, right) => left.tag - right.tag);
+    entries.forEach((entry, index) => out.set(entry.bytes, newIfd + 2 + index * 12));
+    return new File([uint8ArrayToArrayBuffer(out)], 'studio.tif', { type: 'image/tiff' });
+  }
+
+  it('opens a large trailing-IFD TIFF with a single whole-file read and probes placement without reading the whole file', async () => {
+    const file = largeTrailingIfdTiff(6, 4, 6);
+    const reads = countReads(file);
+    let slicedBytes = 0;
+    const originalSlice = file.slice.bind(file);
+    vi.spyOn(file, 'slice').mockImplementation((start?: number, end?: number, contentType?: string) => {
+      const sub = originalSlice(start, end, contentType);
+      slicedBytes += sub.size;
+      return sub;
+    });
+
+    const probe = await probePlacedImageSourceSize(file, 16_384);
+    expect(probe.source).toEqual({ width: 4, height: 6 });
+    expect(reads).toHaveLength(0);
+    expect(slicedBytes).toBeLessThanOrEqual(512 * 1024);
+
+    const opened = await openImageFile(file);
+    expect(opened.width).toBe(4);
+    expect(opened.height).toBe(6);
+    expect(opened.originalWidth).toBe(4);
+    expect(opened.originalHeight).toBe(6);
+    // Before: openImageFile read the entire TIFF twice concurrently (once in probeImageDimensions, once in openImageFileInternal).
+    expect(reads).toHaveLength(1);
+
+    const placed = await openImageFile(file, {}, 'place');
+    expect(placed.width).toBe(4);
+    expect(placed.height).toBe(6);
+    expect(reads).toHaveLength(2);
+  });
+
+  it('still reads a TIFF only once when the fast header probe returns null', async () => {
+    const tiff = encodeTiff({ width: 5, height: 3, data: new Uint8Array(5 * 3 * 4).fill(90) });
+    const file = new File([uint8ArrayToArrayBuffer(tiff)], 'fallback.tif', { type: 'image/tiff' });
+    const reads = countReads(file);
+    vi.spyOn(fastHeaderProbe, 'probeImageDimensionsFast').mockResolvedValue(null);
+
+    const opened = await openImageFile(file);
+    expect(opened.width).toBe(5);
+    expect(opened.height).toBe(3);
+    expect(reads).toHaveLength(1);
   });
 });

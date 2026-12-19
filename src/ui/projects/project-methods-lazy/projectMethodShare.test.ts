@@ -28,6 +28,7 @@ import {
   type MethodProofContext,
 } from '@/lib/automation/generalImage/methodSampleProof';
 import { sampleTestProof, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import * as libraryDb from '@/lib/library/libraryDb';
 import { saveProject } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { smbMailboxPhotoNames } from '@/../tests/runner/smb-development-photo-files';
@@ -390,6 +391,9 @@ it('never falls back to original photo thumbnails or runLocalMethod, bounds sibl
   let maxInFlight = 0;
   const visited: string[] = [];
   const abortController = new AbortController();
+  vi.spyOn(libraryDb, 'readProjectLookLabels').mockResolvedValue(
+    new Map(siblingProjects.map(project => [project.id, [{ methodId: 'm1', name: 'Look', stale: false }]])),
+  );
   const readSpy = vi.spyOn(methodFlow, 'readSavedProjectMethods').mockImplementation(async projectId => {
     inFlight += 1;
     maxInFlight = Math.max(maxInFlight, inFlight);
@@ -432,6 +436,10 @@ it('ignores stale looks and looks whose settings cannot be read in hasOtherProje
     { id: 'bad-settings', name: 'Bad Settings Shop', createdAt: 1, updatedAt: 10, documents: [] },
   ];
 
+  vi.spyOn(libraryDb, 'readProjectLookLabels').mockResolvedValue(new Map([
+    ['stale-only', [{ methodId: stale.version.methodId, name: 'Stale Look', stale: true }]],
+    ['bad-settings', [{ methodId: built.methodId, name: 'Unreadable Settings Look', stale: false }]],
+  ]));
   const readSpy = vi.spyOn(methodFlow, 'readSavedProjectMethods').mockImplementation(async projectId => {
     if (projectId === 'stale-only') {
       return {

@@ -514,9 +514,21 @@ async function runPresetBatchExport(
         }
       }
     }
+    const folderOutcome = destination.kind === 'folder'
+      ? (!stopped ? 'completed'
+        : endingOutcome(recordHold, sequence.outcomes.length, request)
+          ?? (sequence.results.some(result => result.status === 'failed') ? 'unconfirmed' : 'stopped'))
+      : null;
+    // A folder export that stopped or failed before every chosen preset settled cannot mark any photo written, or
+    // Export Remaining Photos would leave photos out of the missing preset's folder.
+    const discardDelivered = zipIssue
+      ? (zipIssue === 'stopped' ? DELIVERY_COPY.zipStopped : DELIVERY_COPY.failed)
+      : (!allPresetsRan
+        ? (folderOutcome === 'unconfirmed' ? DELIVERY_COPY.failed : DELIVERY_COPY.stopped)
+        : undefined);
     const merged = mergePresetOutcomes(sequence.outcomes, {
       stopped,
-      ...(zipIssue ? { discardDelivered: zipIssue === 'stopped' ? DELIVERY_COPY.zipStopped : DELIVERY_COPY.failed } : {}),
+      ...(discardDelivered !== undefined ? { discardDelivered } : {}),
     });
     // Only photos written by every preset (when every preset ran, and the archive saved for ZIP) are marked delivered.
     const delivered = allPresetsRan && (destination.kind === 'folder' || archiveSaved)
@@ -528,10 +540,7 @@ async function runPresetBatchExport(
       } else if (droppedOutcome) {
         recordDroppedArchiveReceipt(recordHold, droppedOutcome);
       }
-    } else {
-      const folderOutcome = !stopped ? 'completed'
-        : endingOutcome(recordHold, sequence.outcomes.length, request)
-          ?? (sequence.results.some(result => result.status === 'failed') ? 'unconfirmed' : 'stopped');
+    } else if (folderOutcome) {
       recordAggregatePresetExport(recordHold, { outcome: folderOutcome, merged, delivered, filesSaved: true });
     }
     const summary = COPY.presets.several.summary(sequence.results, zipIssue !== null && destination.kind === 'zip');

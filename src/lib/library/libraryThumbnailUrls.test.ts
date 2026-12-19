@@ -3,12 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { appendProjectDocuments, loadProject, saveProject } from './libraryDb';
 import {
+  LIBRARY_THUMBNAIL_HIDDEN_TRIM_MS,
   MAX_LIBRARY_THUMBNAIL_URLS,
   holdLibraryThumbnailUrl,
   libraryThumbnailUrlCount,
   loadLibraryThumbnailUrl,
   peekLibraryThumbnailUrl,
   resetLibraryThumbnailUrlsForTests,
+  trimUnheldLibraryThumbnailUrls,
 } from './libraryThumbnailUrls';
 import type { LibraryDocumentRef } from './types';
 
@@ -54,6 +56,7 @@ describe('Library thumbnail object URLs', () => {
 
   afterEach(() => {
     resetLibraryThumbnailUrlsForTests();
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -90,4 +93,50 @@ describe('Library thumbnail object URLs', () => {
     expect(revoked).toContain(urls[0]);
     expect(libraryThumbnailUrlCount()).toBe(MAX_LIBRARY_THUMBNAIL_URLS);
   }, 60_000);
+
+  it('trims unheld URLs on explicit trim and after 15 s hidden while preserving held URLs', async () => {
+    const listeners = new Set<() => void>();
+    const fakeDocument = {
+      visibilityState: 'visible',
+      addEventListener: (_type: string, listener: () => void) => { listeners.add(listener); },
+      removeEventListener: (_type: string, listener: () => void) => { listeners.delete(listener); },
+      dispatchVisibility: (state: 'visible' | 'hidden') => {
+        fakeDocument.visibilityState = state;
+        for (const listener of listeners) listener();
+      },
+    };
+    vi.stubGlobal('document', fakeDocument);
+
+    const references = await storedReferences(3);
+    const releaseFirst = holdLibraryThumbnailUrl(references[0]!);
+    const urls = await Promise.all(references.map(loadLibraryThumbnailUrl));
+
+    // Explicit trim evicts unheld URLs while keeping the held one alive.
+    trimUnheldLibraryThumbnailUrls();
+    expect(libraryThumbnailUrlCount()).toBe(1);
+    expect(peekLibraryThumbnailUrl(references[0]!)).toBe(urls[0]);
+    expect(revoked).toEqual([urls[1], urls[2]]);
+
+    // Reload reference[1], then hide tab for 15 s (first cancelling once before expiry).
+    const reloaded = await loadLibraryThumbnailUrl(references[1]!);
+    expect(libraryThumbnailUrlCount()).toBe(2);
+    vi.useFakeTimers();
+    fakeDocument.dispatchVisibility('hidden');
+    vi.advanceTimersByTime(LIBRARY_THUMBNAIL_HIDDEN_TRIM_MS - 1_000);
+    expect(libraryThumbnailUrlCount()).toBe(2);
+    fakeDocument.dispatchVisibility('visible');
+    vi.advanceTimersByTime(LIBRARY_THUMBNAIL_HIDDEN_TRIM_MS);
+    expect(libraryThumbnailUrlCount()).toBe(2);
+
+    fakeDocument.dispatchVisibility('hidden');
+    vi.advanceTimersByTime(LIBRARY_THUMBNAIL_HIDDEN_TRIM_MS);
+    expect(libraryThumbnailUrlCount()).toBe(1);
+    expect(peekLibraryThumbnailUrl(references[0]!)).toBe(urls[0]);
+    expect(revoked).toContain(reloaded);
+
+    // Releasing the last hold while still hidden revokes it immediately.
+    releaseFirst();
+    expect(libraryThumbnailUrlCount()).toBe(0);
+    expect(revoked).toContain(urls[0]);
+  });
 });

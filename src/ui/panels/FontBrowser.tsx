@@ -1,19 +1,22 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
+import { clsx } from 'clsx';
 import { Check, ChevronDown, HardDrive, Search } from 'lucide-react';
 
 import {
   buildFontCatalog,
-  discoverLocalFonts,
   filterFontCatalog,
   fontBrowserListKeyboardAction,
   groupFontCatalog,
-  localFontAccessCapability,
   primaryFontFamily,
-  type LocalFontDiscoveryResult,
-  type LocalFontFaceMetadata,
 } from '@/lib/shell/fontCatalog';
+import {
+  canLoadSessionLocalFonts,
+  getLocalFontSessionSnapshot,
+  loadSessionLocalFonts,
+  subscribeLocalFontSession,
+} from '@/lib/shell/localFontSession';
 import { DialogEmptyState, DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { SearchInput } from '@/ui/primitives';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
@@ -21,26 +24,11 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 
 interface FontBrowserProps {
+  align?: 'start' | 'end';
   disabled?: boolean;
   onChange: (fontFamily: string) => void;
+  triggerClassName?: string;
   value: string;
-}
-
-type FontDiscoveryViewStatus = 'idle' | 'loading' | LocalFontDiscoveryResult['status'];
-
-interface FontDiscoveryViewState {
-  message: string;
-  status: FontDiscoveryViewStatus;
-}
-
-function initialDiscoveryState(): FontDiscoveryViewState {
-  const capability = localFontAccessCapability();
-
-  if (capability.status === 'available') {
-    return { status: 'idle', message: capability.message };
-  }
-
-  return capability;
 }
 
 function fontRowDetail(
@@ -62,19 +50,22 @@ function fontRowDetail(
   return 'Built in';
 }
 
-export function FontBrowser({ disabled = false, onChange, value }: FontBrowserProps) {
+export function FontBrowser({ align = 'end', disabled = false, onChange, triggerClassName, value }: FontBrowserProps) {
   const groupIdPrefix = useId();
-  const requestIdRef = useRef(0);
   const listRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const loadButtonRef = useRef<HTMLButtonElement>(null);
-  // Where focus goes after a local-font request settles, set only when focus
-  // would otherwise be lost (on body, or on the load button that may unmount).
-  const pendingFocusRef = useRef<'retry' | 'search' | null>(null);
+  const initiatedLoadRef = useRef(false);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [localFaces, setLocalFaces] = useState<LocalFontFaceMetadata[]>([]);
-  const [discovery, setDiscovery] = useState<FontDiscoveryViewState>(initialDiscoveryState);
+  const session = useSyncExternalStore(
+    subscribeLocalFontSession,
+    getLocalFontSessionSnapshot,
+    getLocalFontSessionSnapshot,
+  );
+  const localFaces = session.faces;
+  const discovery = session;
+  const previousStatusRef = useRef(discovery.status);
   const [activeOptionId, setActiveOptionId] = useState<string | null>(null);
   const catalog = useMemo(() => buildFontCatalog(localFaces, value), [localFaces, value]);
   const filteredCatalog = useMemo(() => filterFontCatalog(catalog, query), [catalog, query]);
@@ -91,60 +82,55 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
     ?? null;
   const selectedEntry = catalog.find((entry) => entry.value === value);
   const selectedLabel = selectedEntry?.label ?? primaryFontFamily(value);
-  const canRequestLocalFonts = discovery.status === 'idle' || discovery.status === 'denied' || discovery.status === 'error';
+  const canRequestLocalFonts = canLoadSessionLocalFonts(discovery.status);
   const localFamilyCount = useMemo(
     () => new Set(localFaces.map((face) => face.family.toLocaleLowerCase('en-US'))).size,
     [localFaces],
   );
 
-  useEffect(() => () => {
-    requestIdRef.current += 1;
-  }, []);
-
+  // Restore focus after a local-font request started in this popover settles,
+  // only when focus would otherwise be lost (on body, or on the load button).
   useLayoutEffect(() => {
-    const target = pendingFocusRef.current;
+    const previousStatus = previousStatusRef.current;
+    previousStatusRef.current = discovery.status;
 
-    if (target === null || discovery.status === 'loading') {
+    if (previousStatus !== 'loading' || discovery.status === 'loading' || !initiatedLoadRef.current) {
       return;
     }
 
-    pendingFocusRef.current = null;
-    (target === 'retry' ? loadButtonRef.current : searchInputRef.current)?.focus();
-  }, [discovery.status]);
+    initiatedLoadRef.current = false;
 
-  const loadLocalFonts = async () => {
-    if (!canRequestLocalFonts) {
+    if (!open) {
       return;
-    }
-
-    const requestId = requestIdRef.current + 1;
-    requestIdRef.current = requestId;
-    setDiscovery({ status: 'loading', message: 'Waiting for permission to list installed fonts…' });
-    const result = await discoverLocalFonts();
-
-    if (requestIdRef.current !== requestId) {
-      return;
-    }
-
-    if (result.status === 'loaded') {
-      setLocalFaces(result.faces);
     }
 
     const activeElement = globalThis.document.activeElement;
     const focusWouldBeLost = activeElement === null
       || activeElement === globalThis.document.body
       || activeElement === loadButtonRef.current;
-    pendingFocusRef.current = focusWouldBeLost
-      ? (result.status === 'denied' || result.status === 'error' ? 'retry' : 'search')
-      : null;
 
-    setDiscovery({ status: result.status, message: result.message });
+    if (!focusWouldBeLost) {
+      return;
+    }
+
+    const target = discovery.status === 'denied' || discovery.status === 'error' ? 'retry' : 'search';
+    (target === 'retry' ? loadButtonRef.current : searchInputRef.current)?.focus();
+  }, [discovery.status, open]);
+
+  const loadLocalFonts = () => {
+    if (!canRequestLocalFonts) {
+      return;
+    }
+
+    initiatedLoadRef.current = true;
+    void loadSessionLocalFonts();
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
 
     if (!nextOpen) {
+      initiatedLoadRef.current = false;
       setQuery('');
       setActiveOptionId(null);
     }
@@ -217,7 +203,10 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
       <Popover.Trigger asChild>
         <button
           aria-label={'Font: ' + selectedLabel}
-          className="btn btn-quiet focus-ring mo-press flex h-7 min-w-0 items-center justify-between gap-2 rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+          className={clsx(
+            'btn btn-quiet focus-ring mo-press flex h-7 min-w-0 items-center justify-between gap-2 rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover',
+            triggerClassName,
+          )}
           data-font-browser-trigger="true"
           disabled={disabled}
           type="button"
@@ -228,7 +217,7 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
-          align="end"
+          align={align}
           aria-label="Font browser"
           collisionPadding={8}
           className="z-50 w-[320px] max-w-[calc(100vw-16px)] rounded-dialog bg-elevated p-2.5 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"

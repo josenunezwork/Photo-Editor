@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ClipboardPaste, FilePlus2, FolderInput, FolderPlus, Images, Layers3 } from 'lucide-react';
 
 import { canImportFromPhotos, importFromPhotos, type PersonEvent } from '@/lib/platform/photosLibraryImport';
@@ -54,7 +54,22 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
   // Which sample tile was pressed; it stays so until the editor or Projects takes over, or the open fails.
   const [busyTile, setBusyTile] = useState<'photo' | 'project' | null>(null);
   const opening = useRef(false);
+  const openedSample = useRef(false);
+  const unmounted = useRef(false);
   const prepared = useRef<Promise<File> | null>(null);
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+      const pending = prepared.current;
+      prepared.current = null;
+      if (!pending || openedSample.current) return;
+      void pending.then(async (file) => {
+        const { releaseWarmedImageOpen } = await import('@/lib/image/open');
+        releaseWarmedImageOpen(file);
+      }).catch(() => undefined);
+    };
+  }, []);
   // The sample photo is fetched on pointer intent and opened only after a click.
   const prepareSamplePhoto = (): Promise<File> => {
     warmEditorEntry();
@@ -63,8 +78,10 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
       const response = await fetch(samplePhotoUrl);
       if (!response.ok) throw new Error('Sample unavailable');
       const file = new File([await response.blob()], SAMPLE_PHOTO_FILE, { type: 'image/jpeg' });
-      const { warmImageOpen } = await import('@/lib/image/open');
-      warmImageOpen(file);
+      if (!unmounted.current) {
+        const { warmImageOpen } = await import('@/lib/image/open');
+        if (!unmounted.current) warmImageOpen(file);
+      }
       return file;
     })();
     prepared.current = pending;
@@ -79,10 +96,15 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
     setBusyTile('photo');
     try {
       const file = await prepareSamplePhoto();
+      openedSample.current = true;
       setHubOpenTransitionFrame({ src: samplePhotoUrl, width: 640, height: 400 });
       const result = await actions.openFileByMode(file, 'open');
-      if (result && !result.opened) clearHubOpenTransitionFrame();
+      if (result && !result.opened) {
+        openedSample.current = false;
+        clearHubOpenTransitionFrame();
+      }
     } catch {
+      openedSample.current = false;
       clearHubOpenTransitionFrame();
       actions.showToast(START_SECTION_COPY.sampleFailure, 'error');
     } finally {

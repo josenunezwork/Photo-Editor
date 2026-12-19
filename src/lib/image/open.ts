@@ -129,6 +129,17 @@ export function warmImageOpen(file: File): void {
   });
 }
 
+/** Drops an unconsumed warmed open and closes its decoded surface once ready. */
+export function releaseWarmedImageOpen(file: File): void {
+  const cached = warmedOpens.get(file);
+  if (!cached) return;
+  warmedOpens.delete(file);
+  void cached.then(
+    warmed => { closeBitmap(warmed.bitmap); },
+    () => undefined,
+  );
+}
+
 export async function openImageFile(
   file: File,
   options: OpenImageOptions = {},
@@ -159,6 +170,22 @@ async function probeDimensionsForImport(
   return probeImageDimensions(file);
 }
 
+async function probeDimensionsWithoutWholeFileRead(
+  file: File,
+  sourceImportMode: RasterSourceImportMode,
+): Promise<{ width: number; height: number } | null> {
+  if (sourceImportMode === 'open') {
+    return probeImageDimensionsFast(file);
+  }
+  if (await isTiffFile(file)) {
+    return probeImageDimensionsFast(file);
+  }
+  return withLoadedImageElement(file, image => ({
+    width: image.naturalWidth,
+    height: image.naturalHeight,
+  }));
+}
+
 async function openImageFileInternal(
   pickedFile: File,
   options: OpenImageOptions = {},
@@ -174,11 +201,15 @@ async function openImageFileInternal(
   // gesture. The identity check is on the File object itself: dimensions from any
   // other source could silently mis-scale the layer.
   const probedDimensions = options.probe?.file === pickedFile ? options.probe.source : null;
-  const [dimensions, content] = await Promise.all([
-    probedDimensions ?? probeDimensionsForImport(file, sourceImportMode),
+  const [probed, content] = await Promise.all([
+    probedDimensions ?? probeDimensionsWithoutWholeFileRead(file, sourceImportMode),
     file.arrayBuffer(),
   ]);
   const sourceBytes = new Uint8Array(content);
+  // A TIFF whose IFD falls outside the bounded header probe reuses the single full-file read above.
+  const dimensions = probed ?? (isTiffSignature(sourceBytes)
+    ? await readTiffDimensionsFromBytes(sourceBytes)
+    : await probeImageDimensions(file));
   const extractedProfile = extractColorProfileFromBytes(sourceBytes);
   // The declared density is kept as authored even when the pixels are downscaled
   // to fit the GPU texture limit: the file's stated dpi is what the user set, and
@@ -602,6 +633,12 @@ function uploadLayerSource(resources: ResourceManager, layerId: string, source: 
 function closeBitmap(source: TexImageSource): void {
   if (typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap) {
     source.close();
+  } else if (
+    (typeof HTMLCanvasElement !== 'undefined' && source instanceof HTMLCanvasElement)
+    || (typeof OffscreenCanvas !== 'undefined' && source instanceof OffscreenCanvas)
+  ) {
+    source.width = 0;
+    source.height = 0;
   }
 }
 
@@ -634,11 +671,26 @@ async function decodeTiffOnThisThread(request: ImageDecodeRequest, bytes: Uint8A
   return unpackDecodedImageSurface(await decodeImageSurface(request, bytes));
 }
 
+async function isTiffFile(file: File): Promise<boolean> {
+  if (typeof file.slice !== 'function' || file.size < 8) return false;
+  try {
+    return isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()));
+  } catch {
+    return false;
+  }
+}
+
+async function readTiffDimensionsFromBytes(bytes: Uint8Array): Promise<{ width: number; height: number }> {
+  const { readTiffDimensions } = await import('./tiffDecoder');
+  return readTiffDimensions(bytes);
+}
+
 async function probeImageDimensions(file: File): Promise<{ width: number; height: number }> {
   // `<img>` cannot decode TIFF; its header gives the displayed size (Orientation applied).
-  if (typeof file.slice === 'function' && file.size >= 8 && isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) {
-    const { readTiffDimensions } = await import('./tiffDecoder');
-    return readTiffDimensions(new Uint8Array(await file.arrayBuffer()));
+  if (await isTiffFile(file)) {
+    const fast = await probeImageDimensionsFast(file);
+    if (fast) return fast;
+    return readTiffDimensionsFromBytes(new Uint8Array(await file.arrayBuffer()));
   }
   return withLoadedImageElement(file, image => ({
     width: image.naturalWidth,

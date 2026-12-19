@@ -101,3 +101,56 @@ it('uses desktop export and recents wording on desktop without browser phrases',
   expect(screen.getByRole('button', { name: 'Open Shop.gimpshop' })).toBeTruthy();
   expect(screen.queryByText(/requested|file picker|Choose .* again|Pick /i)).toBeNull();
 });
+
+it('treats a soft-deleted project receipt as unavailable with no navigation button', () => {
+  const deleted: LibraryProject = { ...project('p-deleted', 'Old Catalogue', 1), deletedAt: 20 };
+  useLibraryStore.setState({ projects: [deleted] });
+  recordProjectExportReceipt(receipt({ id: 'r-deleted', projectId: 'p-deleted', projectCreatedAt: 1 }));
+
+  renderRecents();
+
+  const row = document.querySelector<HTMLElement>('[data-export-receipt="r-deleted"]')!;
+  expect(row.textContent).toContain(EXPORT_COPY.unavailableProject);
+  expect(row.textContent).not.toContain('Old Catalogue');
+  expect(row.querySelector('button')).toBeNull();
+  fireEvent.click(row);
+  expect(openProjectHub).not.toHaveBeenCalled();
+});
+
+it('labels an archived project receipt as archived and keeps navigation working', () => {
+  const archived: LibraryProject = { ...project('p-archived', 'Winter Archive', 1), archivedAt: 20 };
+  useLibraryStore.setState({ projects: [archived] });
+  recordProjectExportReceipt(receipt({ id: 'r-archived', projectId: 'p-archived', projectCreatedAt: 1 }));
+
+  renderRecents();
+
+  const row = document.querySelector<HTMLElement>('[data-export-receipt="r-archived"]')!;
+  expect(row.textContent).toContain('Winter Archive');
+  expect(row.textContent).toContain(`· ${EXPORT_COPY.archived}`);
+  const button = screen.getByRole('button', { name: /Open Winter Archive · Archived · / });
+  fireEvent.click(button);
+  expect(openProjectHub).toHaveBeenCalledExactlyOnceWith({ section: 'projects', projectId: 'p-archived' });
+});
+
+it('caps export receipts at 6 initially and toggles all 12 on demand', () => {
+  useLibraryStore.setState({ projects: [project('p-live', 'Catalogue', 1)] });
+  const now = Date.now();
+  for (let index = 0; index < 12; index += 1) {
+    recordProjectExportReceipt(receipt({ id: `r-${index.toString()}`, at: now - (12 - index) * 1_000 }));
+  }
+
+  renderRecents();
+
+  expect(document.querySelectorAll('[data-export-receipt]')).toHaveLength(6);
+  const expand = screen.getByRole('button', { name: EXPORT_COPY.showAll(12) });
+  expect(expand.getAttribute('aria-expanded')).toBe('false');
+
+  fireEvent.click(expand);
+  expect(document.querySelectorAll('[data-export-receipt]')).toHaveLength(12);
+  const collapse = screen.getByRole('button', { name: EXPORT_COPY.showFewer });
+  expect(collapse.getAttribute('aria-expanded')).toBe('true');
+
+  fireEvent.click(collapse);
+  expect(document.querySelectorAll('[data-export-receipt]')).toHaveLength(6);
+  expect(screen.getByRole('button', { name: EXPORT_COPY.showAll(12) })).toBeTruthy();
+});

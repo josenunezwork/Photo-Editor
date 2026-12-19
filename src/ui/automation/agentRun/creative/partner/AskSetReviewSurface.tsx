@@ -14,6 +14,7 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { busyRefusal, BUSY_REFUSED_CLASS } from '@/ui/primitives/busyRefusal';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { Select } from '@/ui/primitives/Select';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
@@ -92,6 +93,16 @@ export interface AskSetReviewSurfaceProps {
   /** True while the governing group run is locked, even when no queued tiles are waiting their turn. */
   readonly groupLocked?: boolean;
 }
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Stopped status and 100% inspection — Group status copy, photo point helpers, and modal 100% InspectionOverlay.
+//   2. Tile card                          — Memoized SetTileCard with preview, engine questions, and tile actions.
+//   3. Virtualized tile grid              — Windowed AskSetTileGrid with row measurement and scroll focus recovery.
+//   4. Review surface                     — AskSetReviewSurface portal host, engine bar, compare view, and inspection restore.
+// Search for "── N." to jump. Readers that parse this file as text: src/ui/automation/agentRun/generalImage/GeneralImageTaskHost.wholePhoto.test.tsx, src/ui/automation/portalKeymapBoundary.contract.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Stopped status and 100% inspection ────────────────────────────────────
 
 /**
  * Header status line shared by the review surface and AskSetRuntime. After a group run stops, active queued tiles
@@ -190,6 +201,7 @@ function InspectionOverlay({
   readonly onClose: () => void;
 }) {
   const headingId = useId();
+  const overlayRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const [beforeSelected, setShowingBefore] = useState(false);
@@ -266,10 +278,16 @@ function InspectionOverlay({
 
   return (
     <section
+      ref={overlayRef}
+      role="dialog"
+      aria-modal="true"
       aria-labelledby={headingId}
+      data-gimpshop-focus-layer="true"
       data-ask-set-inspection="true"
       data-ask-set-inspection-ordinal={inspection.ordinal}
+      tabIndex={-1}
       onKeyDown={event => {
+        if (trapModalTabKey(event, overlayRef.current)) return;
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
           event.preventDefault(); event.stopPropagation();
           const adjacent = event.key === 'ArrowLeft' ? previous : next;
@@ -424,6 +442,8 @@ interface SetTileCardProps {
   readonly posInSet?: number;
   readonly setSize?: number;
 }
+
+// ── 2. Tile card ─────────────────────────────────────────────────────────────
 
 const SetTileCard = memo(function SetTileCard({
   tile,
@@ -742,6 +762,8 @@ const SetTileCard = memo(function SetTileCard({
   );
 });
 
+// ── 3. Virtualized tile grid ─────────────────────────────────────────────────
+
 function AskSetTileGrid({
   scrollContainerRef,
   tiles,
@@ -1017,6 +1039,8 @@ function AskSetTileGrid({
   </>);
 }
 
+// ── 4. Review surface ────────────────────────────────────────────────────────
+
 export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const {
     view,
@@ -1056,6 +1080,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const [savedLook, setSavedLook] = useState<{ readonly intent: AskSetSessionView['intent']; readonly name: string } | null>(null);
   const reviewEngineButton = useRef<HTMLButtonElement>(null);
   const closeCancelRef = useRef<HTMLButtonElement>(null);
+  const surfaceRef = useRef<HTMLElement>(null);
+  const inspectionOpenerRef = useRef<HTMLElement | null>(null);
+  const wasInspectionOpenRef = useRef(false);
   const gridScrollRef = useRef<HTMLDivElement>(null);
   const savedResultsScrollTop = useRef(0);
   // Stable tile-card dispatchers keep memo(SetTileCard) effective even when callers recreate callbacks on progress ticks.
@@ -1091,7 +1118,18 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const handleRetryTile = useCallback((tileId: string) => tileHandlersRef.current.onRetryTile?.(tileId), []);
   const handleSendTileToEngine = useCallback((tileId: string) => tileHandlersRef.current.onSendTileToEngine?.(tileId), []);
   const handleUndoTile = useCallback((tileId: string) => tileHandlersRef.current.onUndoTile(tileId), []);
-  const handleInspectTile100 = useCallback((tileId: string) => tileHandlersRef.current.onInspectTile100(tileId), []);
+  const handleInspectTile100 = useCallback((tileId: string) => {
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLElement
+      && active !== document.body
+      && active !== document.documentElement
+      && !active.closest('[data-ask-set-inspection="true"]')
+    ) {
+      inspectionOpenerRef.current = active;
+    }
+    tileHandlersRef.current.onInspectTile100(tileId);
+  }, []);
   const handleFixTileAtPoint = useCallback((tileId: string, point: PhotoPoint) => tileHandlersRef.current.onFixTileAtPoint?.(tileId, point), []);
   const handleAuthorizeEngineWholePhoto = useCallback((tileId: string, question: NonNullable<AskSetTileView['engineWholePhotoQuestion']>) => {
     tileHandlersRef.current.onAuthorizeEngineWholePhoto?.(tileId, question);
@@ -1108,7 +1146,40 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const canReviewEngine = engineState === 'connected' || engineState === 'working' || engineState === 'replay';
   // A set painted on the project grid is still live (`view.open`); only this review stands aside for the grid.
   const shown = view.open && view.onGrid !== true;
+  const inspectionOpen = shown && Boolean(view.inspection);
   const checkEngine = shown && Boolean(engineWords) && engineState === 'checking';
+
+  // Capture the opener synchronously before InspectionOverlay's child useEffect focuses the viewport.
+  useLayoutEffect(() => {
+    if (inspectionOpen && !wasInspectionOpenRef.current && !inspectionOpenerRef.current?.isConnected) {
+      const active = document.activeElement;
+      inspectionOpenerRef.current = active instanceof HTMLElement
+        && active !== document.body
+        && active !== document.documentElement
+        && !active.closest('[data-ask-set-inspection="true"]')
+        ? active
+        : null;
+    }
+  }, [inspectionOpen]);
+
+  // Restore in useEffect so AskSetTileGrid's layout scroll-and-focus pass finishes first when a
+  // virtualized row mounts on close; otherwise focus falls back to the captured opener or surface.
+  useEffect(() => {
+    if (!inspectionOpen && wasInspectionOpenRef.current) {
+      const opener = inspectionOpenerRef.current;
+      inspectionOpenerRef.current = null;
+      const active = document.activeElement;
+      const focusLost = active === null || active === document.body || active === document.documentElement;
+      if (shown && focusLost) {
+        const canRestore = opener !== null
+          && opener.isConnected
+          && !opener.matches(':disabled')
+          && !opener.closest('[hidden], [inert], [aria-hidden="true"]');
+        (canRestore ? opener : surfaceRef.current)?.focus({ preventScroll: true });
+      }
+    }
+    wasInspectionOpenRef.current = inspectionOpen;
+  }, [inspectionOpen, shown]);
 
   useEffect(() => {
     if (checkEngine) void generalImageConnection.discover();
@@ -1199,6 +1270,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
 
   const surface = (
     <section
+      ref={surfaceRef}
+      tabIndex={-1}
       aria-labelledby={headingId}
       data-automation-workspace-host="true"
       data-ask-set-review="true"
@@ -1409,7 +1482,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           <p className="p-6 text-center text-[12px] text-secondary">{ASK_SET_COPY.empty}</p>
         ) : mode === 'compare' && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? (
           <Suspense fallback={<p role="status" className="p-6 text-center text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loading}</p>}>
-            <AskSetCompareView tiles={view.tiles} disabled={view.keepingAll} onInspect={onInspectTile100} />
+            <AskSetCompareView tiles={view.tiles} disabled={view.keepingAll} onInspect={handleInspectTile100} />
           </Suspense>
         ) : (
           <AskSetTileGrid

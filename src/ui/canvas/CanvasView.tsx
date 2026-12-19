@@ -240,6 +240,7 @@ import {
 } from '@/lib/shell/guides';
 import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySummary, selectionHudSummary } from '@/lib/selection/selectionHud';
 import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from '@/lib/shell/keymap';
+import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/toolHints';
 import {
   appendActiveNotification,
   conditionNotificationPolicy,
@@ -457,6 +458,7 @@ import {
 } from './pixelOps/regionTileHistory';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './pixelOps/boundedRegionPixelOpTransaction';
 import { applySelectionEdit } from './pixelOps/selectionEdit';
+import { createTransientGpuTrimController, type TransientGpuTrimController } from './transientGpuTrim';
 import { scopedExportPixelsAsync, scopedExportPixels, selectedLayerClipboardRegion, selectedLayerPixelsToClipboardBuffer } from './snapshot/exportRegions';
 import {
   assertSnapshotResourcePixels,
@@ -1119,6 +1121,20 @@ export function antsDashStep(nowMs: number, stepMs: number, reducedMotion: boole
 /** True while the WebGL display is lost, being restored, or has failed: canvas presses are ignored. */
 export function canvasPressIsBlockedByDisplay(engineErrorShown: boolean, contextRestorePending: boolean): boolean {
   return engineErrorShown || contextRestorePending;
+}
+
+/**
+ * Quick mask aims brushes at the selection, so a layer pixel command (Cut, the
+ * menu fills, red-eye, baked filters) must refuse aloud instead of writing the
+ * layer under the red overlay. Call it before any flush, readback or worker.
+ */
+export function refuseLayerEditDuringQuickMask(
+  quickMaskActive: boolean,
+  showToast: (message: string, tone: 'error' | 'info' | 'success') => void,
+): boolean {
+  if (!quickMaskActive) return false;
+  showToast(QUICK_MASK_LAYER_EDIT_REFUSAL, 'info');
+  return true;
 }
 
 /**
@@ -1885,6 +1901,8 @@ export function CanvasView() {
   const historyScrubPreviewDocumentRef = useRef<EditorDocument | null>(null);
   const transientRenderRevisionRef = useRef(INITIAL_TRANSIENT_RENDER_REVISION);
   const renderHaltedRef = useRef(false);
+  const transientGpuTrimmedCompositorRef = useRef<Compositor | null>(null);
+  const transientGpuTrimControllerRef = useRef<TransientGpuTrimController | null>(null);
   const contextRestorePendingRef = useRef(false);
   const contextResourceOwnerRef = useRef<ResourceManager | null>(null);
   const resourceCheckpointRef = useRef<{
@@ -3236,6 +3254,8 @@ export function CanvasView() {
       event.preventDefault();
       renderHaltedRef.current = true;
       cancelIdleRetirementRef.current();
+      transientGpuTrimmedCompositorRef.current = null;
+      transientGpuTrimControllerRef.current?.reset();
       // Halts, marks the restore pending and keeps the page owner right: a loss
       // while a restore is pending never replaces it (contextRestoreSettle.ts).
       noteContextLost(contextRestoreRefs, compositorRef.current?.resources ?? null);
@@ -3366,6 +3386,7 @@ export function CanvasView() {
       if (restoreSettled) {
         dirtyRef.current = true;
         setEngineError(null);
+        transientGpuTrimControllerRef.current?.sync();
       } else if (!reopening) {
         setEngineError(engineDegradedState());
       }
@@ -3507,6 +3528,7 @@ export function CanvasView() {
           if (settleContextRestore(contextRestoreRefs, outcome.kind === 'reopened', compositor.isContextLost())) {
             dirtyRef.current = true;
             setEngineError(null);
+            transientGpuTrimControllerRef.current?.sync();
             if (outcome.kind === 'reopened' && outcome.resumedAtCheckpoint) contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
           } else {
             setEngineError(engineDegradedState());
@@ -3523,6 +3545,8 @@ export function CanvasView() {
       setResourceBridge(null);
       renderHaltedRef.current = true;
       cancelIdleRetirementRef.current();
+      transientGpuTrimmedCompositorRef.current = null;
+      transientGpuTrimControllerRef.current?.reset();
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       setRenderPrecision(null);
@@ -3538,6 +3562,8 @@ export function CanvasView() {
       if (initializeRendererRef.current === initialize) initializeRendererRef.current = null;
       renderHaltedRef.current = true;
       cancelIdleRetirementRef.current();
+      transientGpuTrimmedCompositorRef.current = null;
+      transientGpuTrimControllerRef.current?.reset();
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       canvas.removeEventListener('webglcontextlost', handleContextLost);
@@ -3605,6 +3631,63 @@ export function CanvasView() {
     if (containerRef.current) containerRef.current.inert = hubOpen;
     if (hubOpen) setLayerPicker(null);
   }, [hubOpen, setLayerPicker]);
+
+  useEffect(() => {
+    const trimController = createTransientGpuTrimController({
+      isBusy: () => {
+        const compositor = compositorRef.current;
+        if (!compositor || renderHaltedRef.current || contextRestorePendingRef.current || compositor.isContextLost()) {
+          return false;
+        }
+        return compositor.hasActiveTransientGpuOp()
+          || sourceDocumentEditIsActive()
+          || hasPendingRasterCommit()
+          || tabTransitionRef.current
+          || tabOperationBusyRef.current
+          || canvasPresentationHeld()
+          || deferHeavyWorkRef.current.size > 0
+          || pendingDisplayedFrameCaptureRef.current !== null;
+      },
+      releaseTransientGpuMemory: () => {
+        const compositor = compositorRef.current;
+        if (!compositor || renderHaltedRef.current || contextRestorePendingRef.current || compositor.isContextLost()) {
+          return false;
+        }
+        try {
+          compositor.releaseTransientGpuMemory();
+          transientGpuTrimmedCompositorRef.current = compositor;
+          cancelIdleRetirementRef.current();
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      wakeAfterTrim: () => {
+        transientGpuTrimmedCompositorRef.current = null;
+        dirtyRef.current = true;
+        scheduleRenderRef.current();
+      },
+    });
+    transientGpuTrimControllerRef.current = trimController;
+    const syncVisibility = () => {
+      trimController.setHidden(window.document.visibilityState === 'hidden');
+    };
+    trimController.setHubOpen(useEditorStore.getState().hubOpen);
+    syncVisibility();
+    window.document.addEventListener('visibilitychange', syncVisibility);
+    return () => {
+      window.document.removeEventListener('visibilitychange', syncVisibility);
+      trimController.dispose();
+      if (transientGpuTrimControllerRef.current === trimController) {
+        transientGpuTrimControllerRef.current = null;
+      }
+      transientGpuTrimmedCompositorRef.current = null;
+    };
+  }, [sourceDocumentEditIsActive, tabOperationBusyRef, tabTransitionRef]);
+
+  useEffect(() => {
+    transientGpuTrimControllerRef.current?.setHubOpen(hubOpen);
+  }, [hubOpen]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -3686,6 +3769,11 @@ export function CanvasView() {
         return false;
       }
     };
+    const documentTrimmedHidden = () => (
+      latestRef.current.document !== null
+      && transientGpuTrimmedCompositorRef.current === compositorRef.current
+      && pendingDisplayedFrameCaptureRef.current === null
+    );
     const canWake = () => Boolean(
       pendingPaintFlushRef.current !== null
       || (
@@ -3693,6 +3781,7 @@ export function CanvasView() {
         && !renderHaltedRef.current
         && !compositorRef.current.isContextLost()
         && !canvasPresentationHeld()
+        && !documentTrimmedHidden()
       ),
     );
     const needsAnotherFrame = () => {
@@ -3703,6 +3792,7 @@ export function CanvasView() {
         || renderHaltedRef.current
         || compositor.isContextLost()
         || canvasPresentationHeld()
+        || documentTrimmedHidden()
       ) {
         return false;
       }
@@ -3756,6 +3846,7 @@ export function CanvasView() {
       if (resizingLayerId === null && resizingLayerDrawn) dirtyRef.current = true;
 
       if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost() && !canvasPresentationHeld()
+        && !documentTrimmedHidden()
         && !latestRef.current.document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
         const latest = latestRef.current;
 
@@ -4000,6 +4091,8 @@ export function CanvasView() {
                     && !renderHaltedRef.current
                     && !compositor.isContextLost()
                     && !tabTransitionRef.current
+                    && !documentTrimmedHidden()
+                    && !useEditorStore.getState().hubOpen
                     && useEditorStore.getState().document?.id === expectedDocId
                     && targetLayerId
                     && compositor.warmStrokeBackup(targetLayerId, targetKind)
@@ -7194,6 +7287,9 @@ export function CanvasView() {
   }, [canvasSize.height, canvasSize.width, document, setViewport, showToast]);
 
   const cutPixelsToClipboard = useCallback(async (requestedScale?: ClipboardImageScale) => {
+    if (refuseLayerEditDuringQuickMask(useEditorStore.getState().quickMaskActive, showToast)) {
+      return;
+    }
     flushPendingRasterCommit();
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -7465,6 +7561,9 @@ export function CanvasView() {
       const layer = activeRasterLayer(currentDocument);
       const revisionBefore = currentDocument?.revision ?? null;
 
+      if (!options?.mutationAuthority && refuseLayerEditDuringQuickMask(useEditorStore.getState().quickMaskActive, showToast)) {
+        return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
+      }
       if (!compositor || !currentDocument || !resourceBridge || !layer) {
         showToast(messages.noLayer, 'error');
         return canvasActionNoOp(messages.noLayer, revisionBefore);
@@ -8121,6 +8220,9 @@ export function CanvasView() {
     const document = initial.document;
     const layer = activeRasterLayer(document);
     const bridge = initial.resourceBridge;
+    if (refuseLayerEditDuringQuickMask(initial.quickMaskActive, showToast)) {
+      return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, document?.revision ?? null);
+    }
     if (!compositor || !document || !layer || !bridge || !bridge.captureDrawableTiles || !bridge.restoreDrawableTilesChecked
       || !bridge.applyImageRegion || !document.selection) {
       showToast('Select an unlocked raster layer and make a selection around the eye first.', 'info');
@@ -8232,6 +8334,9 @@ export function CanvasView() {
       const copyLayerChecked = resourceBridge?.copyLayerChecked;
       const restoreLayerChecked = resourceBridge?.restoreLayerChecked;
 
+      if (!options?.mutationAuthority && refuseLayerEditDuringQuickMask(useEditorStore.getState().quickMaskActive, showToast)) {
+        return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
+      }
       if (!compositor || !currentDocument || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer) {
         showToast(noLayerMsg, 'error');
         return canvasActionNoOp(noLayerMsg, revisionBefore);
@@ -8628,6 +8733,9 @@ export function CanvasView() {
     const copyLayerChecked = resourceBridge?.copyLayerChecked;
     const restoreLayerChecked = resourceBridge?.restoreLayerChecked;
 
+    if (!options?.mutationAuthority && refuseLayerEditDuringQuickMask(useEditorStore.getState().quickMaskActive, showToast)) {
+      return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
+    }
     if (!compositor || !currentDocument || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer) {
       const reason = 'Select an unlocked raster layer to match.';
       showToast(reason, 'error');

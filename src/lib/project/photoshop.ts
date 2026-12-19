@@ -37,6 +37,7 @@ import {
   createSmartObjectContent,
   isDefaultBlendIf,
   isOpenBlendIfRange,
+  escapeCssString,
   isSmartObjectLayer,
   layerSourceSize,
   normalizeBlendIf,
@@ -2931,14 +2932,11 @@ function safeFontName(value: string | undefined): string {
 }
 
 // A PSD states its family name verbatim, and the stored value is written
-// straight into copied CSS and into a `style=""` attribute by `textLayerCss`
-// and `textLayerHtml` in `@/lib/text/textCss`, whose attribute escape covers
-// only & < > " — so an unquoted name carrying `}` or `;` would close the rule
-// it lands in. Only a strict CSS custom-ident may stay unquoted; everything
-// else is quoted and escaped exactly as `escapeCssString` in
-// `@/lib/shell/fontCatalog` does, including the backslash that would otherwise
-// escape its own closing quote. fontCatalog is deliberately not imported here:
-// that would cross the lib/shell boundary and move bytes between chunks.
+// straight into copied CSS, `<style>` rawtext, and inline `style=""` attributes
+// by `textLayerCss`, `textLayerHtmlCss`, and `textLayerHtml` in `@/lib/text/textCss`.
+// Only a strict CSS custom-ident may stay unquoted; everything else is quoted and
+// escaped via `escapeCssString` (`\`, `"`, `<` -> `\3c `) so
+// neither the CSS string nor an enclosing `<style>` tag can be closed early.
 const CSS_CUSTOM_IDENT = /^[A-Za-z][A-Za-z0-9-]*$/;
 
 function quoteFontFamily(value: string): string {
@@ -2946,9 +2944,7 @@ function quoteFontFamily(value: string): string {
     return `${value}, sans-serif`;
   }
 
-  const escaped = value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\n\r\f]/g, ' ');
-
-  return `"${escaped}", sans-serif`;
+  return `"${escapeCssString(value)}", sans-serif`;
 }
 
 function readPsdBitDepth(source: PsdPixelData): number {
