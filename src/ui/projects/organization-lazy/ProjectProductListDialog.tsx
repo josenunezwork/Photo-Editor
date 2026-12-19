@@ -698,7 +698,7 @@ export function ProjectProductListDialog({
             {report.absentProducts.length > 0 ? (
               <div data-product-list-absent="true">
                 <DialogDetails summary={COPY.absentHeading(report.absentProducts.length)}>
-                  <ul className="max-h-36 space-y-1 overflow-y-auto rounded-floating bg-control-fill px-3 py-2 text-[11px] text-secondary">
+                  <ul className="space-y-1 rounded-floating bg-control-fill px-3 py-2 text-[11px] text-secondary">
                     {report.absentProducts.slice(0, ABSENT_LIST_CAP).map((candidate) => (
                       <li className="truncate" key={candidate.key}>
                         {formatCandidateOptionLabel(candidate)}

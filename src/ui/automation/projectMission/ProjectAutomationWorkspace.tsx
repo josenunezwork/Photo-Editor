@@ -467,7 +467,7 @@ export function ProjectAutomationWorkspace({
                     {queuedReceiptPresentation.next}
                   </p>
                   <details className="mt-3 text-[12px]">
-                    <summary className="cursor-pointer text-secondary hover:text-primary">
+                    <summary className="focus-ring cursor-pointer rounded text-secondary hover:text-primary">
                       Technical Details
                     </summary>
                     <dl className="mt-3 grid gap-2 sm:grid-cols-[120px_1fr]">

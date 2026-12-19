@@ -62,7 +62,7 @@ export function StylePresetWorkspace({ review, title, description, showLabel, se
           <p className={DIALOG_SECTION_LABEL_CLASS}>{settingsLabel}</p>
           <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} disabled={writing || stored} onClick={onRefresh}>{STYLE_PRESET_COPY.refresh}</button>
         </div>
-        <div className="max-h-64 overflow-y-auto overscroll-contain rounded-floating bg-control-fill">{settings}</div>
+        <div className="rounded-floating bg-control-fill">{settings}</div>
       </div>
       <div role="status" aria-live="polite" aria-atomic="true" className="text-[12px] leading-5 text-secondary">
         {review.stale && !stored ? <p>{STYLE_PRESET_COPY.stale}</p> : null}

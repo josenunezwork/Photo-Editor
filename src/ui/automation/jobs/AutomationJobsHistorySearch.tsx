@@ -30,7 +30,7 @@ export function AutomationJobsHistorySearch({
       <div className="mt-1 flex flex-wrap gap-2">
         <input
           aria-controls="automation-jobs-history-results"
-          className="focus-ring min-h-11 min-w-0 flex-1 rounded border border-control bg-panel px-3 text-[12px] text-primary placeholder:text-muted disabled:opacity-45"
+          className="control-field focus-ring h-7 min-w-0 flex-1 rounded bg-control-fill px-3 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:opacity-45 [@media(pointer:coarse)]:h-11"
           disabled={disabled}
           id="automation-jobs-history-search"
           maxLength={100}
@@ -42,7 +42,7 @@ export function AutomationJobsHistorySearch({
         />
         {query && !disabled ? (
           <button
-            className="btn btn-quiet focus-ring mo-press min-h-11 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+            className="btn btn-quiet focus-ring mo-press min-h-7 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
             onClick={() => {
               onQueryChange('');
               inputRef.current?.focus({ preventScroll: true });

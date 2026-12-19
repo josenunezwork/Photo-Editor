@@ -211,4 +211,17 @@ describe('ShortcutsDialog dialogParts visual language', () => {
     await user.click(doneButton);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
+
+  it('uses a single dialog-body scroller with a sticky search row instead of a nested scrollbox', () => {
+    const dialog = renderShortcuts();
+    const scrollers = [...dialog.querySelectorAll<HTMLElement>('*')].filter((element) =>
+      /(?:^|\s)(?:overflow-auto|overflow-y-auto|max-h-\[min\(60vh)/u.test(element.className),
+    );
+    expect(scrollers).toHaveLength(1);
+    const grid = actionSpans(dialog)[0]?.closest('.cq-grid-pair');
+    expect(grid?.className ?? '').not.toContain('overflow-y-auto');
+    const searchRow = screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' }).closest('.sticky');
+    expect(searchRow?.className ?? '').toContain('-top-4');
+    expect(searchRow?.className ?? '').toContain('bg-elevated');
+  });
 });

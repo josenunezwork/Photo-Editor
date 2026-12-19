@@ -12,10 +12,10 @@ export function CollectionLearningOption({ census, selected, disabled, opening, 
   const choices = collectionLearningChoices(census);
   if (!choices.length) return null;
   return <section aria-label={COPY.title} className="grid gap-2 rounded bg-panel-raised p-3"><h4 className="font-medium">{COPY.title}</h4><p className="text-secondary">{COPY.meaning}</p>
-    <div className="grid gap-1">{COPY.photo}<Select label={COPY.photo} className="min-h-11" disabled={disabled || opening} value={selected || NONE}
+    <div className="grid gap-1">{COPY.photo}<Select label={COPY.photo} className="min-h-7 [@media(pointer:coarse)]:min-h-11" disabled={disabled || opening} value={selected || NONE}
       options={[{ value: NONE, label: COPY.placeholder }, ...choices.map(entry => ({ value: entry.memberId, label: entry.name }))]}
       onChange={memberId => onSelect(memberId === NONE ? '' : memberId)} /></div>
-    <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={disabled || opening || !selected} onClick={onDevelop}>{COPY.develop}</button>
-    {opening ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={onCancel}>{COPY.cancel}</button> : null}
+    <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={disabled || opening || !selected} onClick={onDevelop}>{COPY.develop}</button>
+    {opening ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={onCancel}>{COPY.cancel}</button> : null}
   </section>;
 }

@@ -65,7 +65,7 @@ export function SaveLookWorkspace({ review, onNameChange, onToggle, onSave, onRe
         <p className={DIALOG_SECTION_LABEL_CLASS}>{EFFECTS_LABEL}</p>
         <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onRefresh} disabled={writing || stored}>{SAVE_LOOK_COPY.refresh}</button>
       </div>
-      <ol className="flex max-h-64 flex-col divide-y divide-hairline overflow-y-auto overscroll-contain rounded-floating bg-control-fill" aria-describedby={`${id}-capture-state`}>
+      <ol className="flex flex-col divide-y divide-hairline rounded-floating bg-control-fill" aria-describedby={`${id}-capture-state`}>
         {review.rows.map(row => <li key={row.id} className="px-3 py-1.5">
           <Checkbox checked={review.included.has(row.id)} className="w-full" disabled={!row.node || Boolean(review.candidate) || writing}
             label={<span className="block min-w-0 break-words"><span className="block text-[11px] text-secondary">{lookCapturePosition(row.index)}</span>
