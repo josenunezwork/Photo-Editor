@@ -105,7 +105,7 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
           <p className="mt-2 text-[12px] leading-5 text-secondary">{LAZY_BOUNDARY_COPY.body}</p>
           <div className="mt-4 flex items-center justify-end">
             <button
-              className="focus-ring min-h-11 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-semibold text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover"
+              className="btn btn-solid focus-ring mo-press min-h-11 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover"
               onClick={this.handleReload}
               type="button"
             >

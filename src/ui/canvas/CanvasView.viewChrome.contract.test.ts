@@ -248,7 +248,7 @@ describe('crop commit controls', () => {
     const strip = cropActionStrip();
 
     // Keep the 28 px height for a fine pointer.
-    expect(strip.match(/className="focus-ring h-7 shrink-0/gu) ?? []).toHaveLength(2);
+    expect(strip.match(/className="(?:btn btn-quiet )?focus-ring (?:mo-press )?h-7 shrink-0/gu) ?? []).toHaveLength(2);
     // Geometry scrolls while the crop exits remain outside that scroller.
     expect(strip).toContain('min-w-0 flex-1 overflow-x-auto');
     expect(strip).toContain('overflow-x-auto');
