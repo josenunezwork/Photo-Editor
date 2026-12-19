@@ -1166,6 +1166,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const photoRename = useProjectPhotoRename(project, selection.reserveWork, selection.undoMarks, selection.focusPhotos);
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveTurn);
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
+  const rateGridPhoto = (ref: LibraryDocumentRef, value: number | null) => {
+    if (selection.ids.has(ref.id) && selection.ids.size > 1) selection.run({ kind: 'rating', value }, captureSelectedDocuments());
+    else gridMetadata.rate(ref.id, value);
+  };
+  const flagGridPhoto = (ref: LibraryDocumentRef, value: 'pick' | 'reject' | null) => {
+    if (selection.ids.has(ref.id) && selection.ids.size > 1) selection.run({ kind: 'flag', value }, captureSelectedDocuments());
+    else gridMetadata.flag(ref.id, value);
+  };
   const grid = useProjectGridInteraction({
     projectId: project.id, documents: project.documents, shown: windowedDocuments, allShown: gridDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
     reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef, selectionBarVisible,
@@ -1174,12 +1182,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     select: selection.selectOnly, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
     open: (ref, opener) => openGridPhoto(ref, opener),
     rename: photoRename.begin,
-    rate: (ref, value) => gridMetadata.rate(ref.id, value),
-    flag: (ref, value) => gridMetadata.flag(ref.id, value),
+    rate: rateGridPhoto,
+    flag: flagGridPhoto,
   });
   useProjectGridUndo({
     covered: versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     isCurrentView: selection.isCurrentView, undoNewest: () => void selection.undoMarks(),
+    onSelectAllShown: () => selection.selectShown(visibleDocuments),
   });
   const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
   const latestPrepView = useRef({ project, visible: grid.window.items });
@@ -4221,7 +4230,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
               else selection.selectOnly(ref.id);
             }}
-            onFlagPhoto={(ref, value) => gridMetadata.flag(ref.id, value)}
+            onFlagPhoto={flagGridPhoto}
             onLoadClose={() => grid.setGroupByProduct(false)}
             onMakeFamilyConsistent={(familyPhotos, opener) => {
               if (methodsRefusal !== null || ingestOwnerRef.current || cardIngest?.hasRequest(project.id)) return;
@@ -4231,7 +4240,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             onOpenPhoto={(ref, opener) => gridTileHost.current?.open(ref, opener)}
             onOrderChange={ordered => { groupedOrderRef.current = ordered; }}
             onQuickLookPhoto={grid.openQuickLook}
-            onRatePhoto={(ref, value) => gridMetadata.rate(ref.id, value)}
+            onRatePhoto={rateGridPhoto}
             onRenamePhoto={ref => gridTileHost.current?.renameFromMenu(ref)}
             onToggleCheckPhoto={(ref, extendRange, ordered) => {
               if (extendRange) selection.selectRange(ref.id, ordered, true);

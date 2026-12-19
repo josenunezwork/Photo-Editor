@@ -27,8 +27,8 @@ interface GridPorts {
   selectRange: (id: string, shown: readonly LibraryDocumentRef[]) => void;
   open: (photo: LibraryDocumentRef, opener: HTMLButtonElement) => void;
   rename: (photos: readonly LibraryDocumentRef[]) => void;
-  rate: (photo: LibraryDocumentRef, value: number) => void;
-  flag: (photo: LibraryDocumentRef, value: 'pick' | 'reject') => void;
+  rate: (photo: LibraryDocumentRef, value: number | null) => void;
+  flag: (photo: LibraryDocumentRef, value: 'pick' | 'reject' | null) => void;
 }
 
 /** The grid's content width and the pane's viewport in the grid's own coordinates. */
@@ -40,7 +40,7 @@ const STICKY_HEADER = '[data-project-sticky-top]';
 const FLOATING_SELECTION = '[data-project-selection-floating]';
 
 /** The keys a person alternates quickly while reviewing: move, rate, flag. */
-export const isGridReviewKey = (key: string): boolean => /^(?:Arrow(?:Left|Right|Up|Down)|[1-5pPxX])$/u.test(key);
+export const isGridReviewKey = (key: string): boolean => /^(?:Arrow(?:Left|Right|Up|Down)|Home|End|[0-5pPxXuU])$/u.test(key);
 
 function readPaneViewport(pane: HTMLElement) {
   const paneTop = pane.getBoundingClientRect().top + pane.clientTop;
@@ -481,19 +481,24 @@ export function useProjectGridInteraction(ports: GridPorts) {
   const keyDown = (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => {
     const key = event.key;
     if ((ports.busy && !(isGridReviewKey(key) && ports.savingMarks())) || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Enter', 'F2', '1', '2', '3', '4', '5', 'p', 'P', 'x', 'X'].includes(key)) return;
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ', 'Enter', 'F2', '0', '1', '2', '3', '4', '5', 'p', 'P', 'x', 'X', 'u', 'U'].includes(key)) return;
     event.preventDefault(); event.stopPropagation();
     const index = allIndexById.get(photo.id) ?? -1;
     if (key.startsWith('Arrow')) {
       if (index >= 0) focusPhoto(gridArrowIndex(index, key, gridColumns(), allShown.length), event.shiftKey);
+    } else if (key === 'Home' || key === 'End') {
+      if (allShown.length > 0) focusPhoto(key === 'Home' ? 0 : allShown.length - 1, event.shiftKey);
     } else if (key === ' ') {
       setFocusedPhoto(photo.id, indexById.get(photo.id) ?? index);
       setQuickLookId(photo.id);
     }
     else if (key === 'Enter') ports.open(photo, event.currentTarget);
     else if (key === 'F2') beginRename(photo, ports.selected.has(photo.id) ? ports.selectedPhotos() : [photo]);
-    else if (/^[1-5]$/u.test(key)) ports.rate(photo, Number(key));
-    else ports.flag(photo, key.toLowerCase() === 'p' ? 'pick' : 'reject');
+    else if (/^[0-5]$/u.test(key)) ports.rate(photo, key === '0' ? null : Number(key));
+    else {
+      const lower = key.toLowerCase();
+      ports.flag(photo, lower === 'p' ? 'pick' : lower === 'x' ? 'reject' : null);
+    }
   };
   // One tile carries tabIndex 0. When focus is outside the grid and the roving target sits outside the visible
   // viewport (in overscan or unmounted), a visible tile takes the stop so Tab re-entry never scrolls backward.

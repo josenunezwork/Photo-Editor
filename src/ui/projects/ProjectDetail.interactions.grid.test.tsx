@@ -891,3 +891,85 @@ it('defaults the header export to the visible picks', async () => {
   expect(dialog.queryByRole('button', { name: BATCH_EXPORT_REVIEW_COPY.confirm(2) })).toBeNull();
 });
 
+describe('keyboard selection marks, clear keys, Home/End, and Cmd+A', () => {
+  it('clears a single photo rating with 0 and flag with U via direct grid metadata writes', async () => {
+    const shown = project('project-1', [{ ...versionedDocument(), id: 'ref-1', title: 'Alpha', rating: 4, flag: 'pick' }]);
+    const cleared = project('project-1', [{ ...versionedDocument(), id: 'ref-1', title: 'Alpha' }]);
+    const rate = vi.fn(async () => ({ status: 'changed' as const, project: cleared }));
+    const flag = vi.fn(async () => ({ status: 'changed' as const, project: cleared }));
+    useLibraryStore.setState({ projects: [shown], setDocumentRating: rate, setDocumentFlag: flag });
+    renderDetail(shown);
+
+    const tile = document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-1"]')!;
+    fireEvent.click(tile);
+    fireEvent.keyDown(tile, { key: '0' });
+    await waitFor(() => expect(rate).toHaveBeenCalledWith('project-1', 'ref-1', null));
+    await waitFor(() => expect(tile.disabled).toBe(false));
+    fireEvent.keyDown(tile, { key: 'u' });
+    await waitFor(() => expect(flag).toHaveBeenCalledWith('project-1', 'ref-1', null));
+  });
+
+  it('jumps with Home/End and extends selection with Shift+End in the flat grid', () => {
+    const docs = Array.from({ length: 5 }, (_, index) => ({
+      ...versionedDocument(),
+      id: `ref-${(index + 1).toString()}`,
+      title: `Photo ${(index + 1).toString()}`,
+      addedAt: 100 - index,
+    }));
+    const shown = project('project-1', docs);
+    useLibraryStore.setState({ projects: [shown] });
+    renderDetail(shown);
+
+    const tile = (id: string) => document.querySelector<HTMLButtonElement>(`[data-project-photo-target="${id}"]`)!;
+    const pressedIds = () =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>('[data-project-photo-target][aria-pressed="true"]')).map(
+        button => button.dataset.projectPhotoTarget,
+      );
+
+    fireEvent.click(tile('ref-2'));
+    expect(pressedIds()).toEqual(['ref-2']);
+    fireEvent.keyDown(tile('ref-2'), { key: 'End', shiftKey: true });
+    expect(document.activeElement).toBe(tile('ref-5'));
+    expect(pressedIds()).toEqual(['ref-2', 'ref-3', 'ref-4', 'ref-5']);
+
+    fireEvent.keyDown(tile('ref-5'), { key: 'Home' });
+    expect(document.activeElement).toBe(tile('ref-1'));
+    expect(pressedIds()).toEqual(['ref-1']);
+
+    fireEvent.keyDown(tile('ref-1'), { key: 'End' });
+    expect(document.activeElement).toBe(tile('ref-5'));
+    expect(pressedIds()).toEqual(['ref-5']);
+  });
+
+  it('selects only shown photos on Cmd+A when no input or modal has focus, and leaves native Cmd+A inside the filter input', () => {
+    const docs = [
+      { ...versionedDocument(), id: 'ref-1', title: 'Red chair', addedAt: 103 },
+      { ...versionedDocument(), id: 'ref-2', title: 'Red table', addedAt: 102 },
+      { ...versionedDocument(), id: 'ref-3', title: 'Blue lamp', addedAt: 101 },
+    ];
+    const shown = project('project-1', docs);
+    useLibraryStore.setState({ projects: [shown] });
+    renderDetail(shown);
+
+    const search = screen.getByRole('textbox', { name: PROJECT_PHOTO_QUERY_COPY.titleLabel });
+    fireEvent.change(search, { target: { value: 'Red' } });
+    expect(document.querySelectorAll('[data-project-photo-target]')).toHaveLength(2);
+
+    // Inside the filter input, Cmd+A is not swallowed so native text Select All keeps working.
+    search.focus();
+    const insideInput = fireEvent.keyDown(search, { key: 'a', metaKey: true });
+    expect(insideInput).toBe(true);
+    expect(screen.queryByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select })).toBeNull();
+
+    // Outside inputs, Cmd+A prevents browser chrome text selection and selects only the 2 shown photos.
+    const first = document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-1"]')!;
+    first.focus();
+    const onGrid = fireEvent.keyDown(first, { key: 'a', metaKey: true });
+    expect(onGrid).toBe(false);
+    const bar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
+    expect(within(bar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(2, 0))).toBeTruthy();
+    expect(document.querySelector('[data-project-photo-target="ref-1"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelector('[data-project-photo-target="ref-2"]')?.getAttribute('aria-pressed')).toBe('true');
+  });
+});
+

@@ -74,10 +74,10 @@ export interface ProjectProductFamiliesGridProps {
   readonly onOpenPhoto: (photo: LibraryDocumentRef, opener: HTMLButtonElement) => void;
   readonly onQuickLookPhoto: (photo: LibraryDocumentRef) => void;
   readonly onRenamePhoto: (photo: LibraryDocumentRef) => void;
-  readonly onRatePhoto?: (photo: LibraryDocumentRef, rating: number) => void;
+  readonly onRatePhoto?: (photo: LibraryDocumentRef, rating: number | null) => void;
   /** See `useProjectGridInteraction`: true while the page is busy only with presses being saved. */
   readonly savingMarks?: () => boolean;
-  readonly onFlagPhoto?: (photo: LibraryDocumentRef, flag: 'pick' | 'reject') => void;
+  readonly onFlagPhoto?: (photo: LibraryDocumentRef, flag: 'pick' | 'reject' | null) => void;
   /** Lets the page's one Cmd+Z take back a grouping through this view while it is shown. */
   readonly undoPort?: Ref<ProductFamilyUndoPort>;
   /** The page's Undo: it waits for the project's turn, then calls back through `undoPort`. */
@@ -565,14 +565,15 @@ export function ProjectProductFamiliesGrid({
       event.preventDefault();
       event.stopPropagation();
       onRenamePhoto(photo);
-    } else if (/^[1-5]$/u.test(key) && onRatePhoto) {
+    } else if (/^[0-5]$/u.test(key) && onRatePhoto) {
       event.preventDefault();
       event.stopPropagation();
-      onRatePhoto(photo, Number(key));
-    } else if ((key === 'p' || key === 'P' || key === 'x' || key === 'X') && onFlagPhoto) {
+      onRatePhoto(photo, key === '0' ? null : Number(key));
+    } else if ((key === 'p' || key === 'P' || key === 'x' || key === 'X' || key === 'u' || key === 'U') && onFlagPhoto) {
       event.preventDefault();
       event.stopPropagation();
-      onFlagPhoto(photo, key.toLowerCase() === 'p' ? 'pick' : 'reject');
+      const lower = key.toLowerCase();
+      onFlagPhoto(photo, lower === 'p' ? 'pick' : lower === 'x' ? 'reject' : null);
     }
   };
 
