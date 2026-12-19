@@ -22,6 +22,7 @@ import { installTransientResources, releaseTransientResources, type InstalledTra
 import { contentAwareScaleAlreadyRunningMessage, contentAwareScaleBusyLabel, contentAwareScaleCancelButtonText, contentAwareScaleCancelLabel, contentAwareScaleCancelledMessage, contentAwareScaleDocumentChangedMessage, contentAwareScalePublicationFailedMessage, contentAwareScaleStaleMessage, contentAwareScaleSuccessMessage } from './contentAwareScaleCopy';
 import { contentAwareScaleCommitMatches, contentAwareScaleWorkIsCurrent } from './pixelOps/contentAwareScalePublication';
 import { clearRecoveryCheckpointAfterCompletedAction } from './recoveryCheckpointCleanup';
+import { createRecoveryDeferredCleanup, type DeferredRecoveryCleanupEntry } from './recoveryDeferredCleanup';
 import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
 import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
@@ -121,6 +122,7 @@ import {
   migrateRecoveryDocumentMetadata,
   recoveryCheckpointIdsForDeparture,
   recoveryCheckpointWitnessFromOffer,
+  recoverySavepointCovers,
   type StoredSession,
   type StoredTiledSession,
 } from '@/lib/platform/sessionRecovery';
@@ -217,7 +219,7 @@ import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documen
 import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
-import { documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';
+import { documentTabHasUnsavedWork, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { canSaveCurrentDocumentInHub, saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import {
   clearHubOpenTransitionFrame,
@@ -5857,6 +5859,15 @@ export function CanvasView() {
     }
     void saveCurrentDocumentRef.current?.();
   };
+  const deferredRecoveryCleanupRef = useRef(createRecoveryDeferredCleanup());
+  const runDeferredRecoveryCleanup = useCallback((entry: DeferredRecoveryCleanupEntry) => {
+    void clearRecoveryCheckpointAfterCompletedAction(
+      entry.tabId,
+      cleanupRecoveryCheckpoint,
+      (retry) => showToast(recoveryCleanupFailureMessage(), 'error', retry ? { label: recoveryCleanupRetryLabel, run: retry } : undefined),
+      entry.witness,
+    );
+  }, [showToast]);
   // Crash recovery is intentionally separate from ordinary live tab switching.
   // Every dirty tab gets one structured metadata record plus fingerprinted
   // RGBA8 tiles; clean tabs remove only their own record/tile document. This is
@@ -5981,6 +5992,7 @@ export function CanvasView() {
     // only from the context and tab list this run started from.
     if (!captureStillAllowed()) return refused();
     let releaseResourceVisit: (() => void) | undefined;
+    const savedTabIds: string[] = [];
     const result = await writeRecoveryCheckpointTabs(
       () => { syncLiveDocumentTab(activeDocumentTabIdRef.current); return documentTabsRef.current; },
       // During a live mask drag the tab still holds the last committed session; capturing would end the drag.
@@ -5990,6 +6002,7 @@ export function CanvasView() {
       {
         ...checkpointPixels(compositor),
         onLostMasks: (settled) => { reportLostMasks(settled, 'noticed', showToast); },
+        onTabSaved: (tabId) => { savedTabIds.push(tabId); },
         prepareDocument: async document => {
           if (document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
             const paging = await import('./hooks/documentTabPaging');
@@ -6009,10 +6022,32 @@ export function CanvasView() {
         },
       },
     );
+    if (savedTabIds.length > 0 && !tabTransitionRef.current && !renderHaltedRef.current && !contextRestorePendingRef.current && !compositor.isContextLost()) {
+      deferredRecoveryCleanupRef.current.drainTabs(savedTabIds, runDeferredRecoveryCleanup);
+    }
     return { ...result, ok: result.ok && !tabTransitionRef.current && !renderHaltedRef.current && !contextRestorePendingRef.current && !compositor.isContextLost() };
-  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
+  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, runDeferredRecoveryCleanup, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
 
   useEffect(() => registerRecoveryCheckpointWriter(autosaveRecovery), [autosaveRecovery]);
+
+  useEffect(() => {
+    const reconcile = () => {
+      const tabs = useDocumentTabsStore.getState().tabs;
+      deferredRecoveryCleanupRef.current.reconcileTabs(tabs, (tabId) => {
+        const doc = (activeDocumentTabIdRef.current === tabId
+          ? useEditorStore.getState().document
+          : tabs.find((tab) => tab.id === tabId)?.session?.document) ?? null;
+        const savedSelections = doc ? useEditorStore.getState().savedSelectionsForDocument(doc.id) : undefined;
+        return recoverySavepointCovers(tabId, doc, savedSelections);
+      }, runDeferredRecoveryCleanup);
+    };
+    const unsubscribeTabs = useDocumentTabsStore.subscribe(reconcile);
+    const unsubscribeLibrarySave = useProjectCollectionSaveStore.subscribe(reconcile);
+    return () => {
+      unsubscribeTabs();
+      unsubscribeLibrarySave();
+    };
+  }, [activeDocumentTabIdRef, runDeferredRecoveryCleanup]);
 
   const restoreTiledSession = useCallback(async (offered: StoredTiledSession, transitionToken?: DocumentTransitionToken) => {
     const compositor = compositorRef.current;
@@ -6188,6 +6223,7 @@ export function CanvasView() {
       if (documentTabsRef.current.some((tab) => tab.id === (session.tabId ?? 'current'))) return 'skipped';
       const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);
       let keepCheckpoint = false;
+      let restoredTabId = null as string | null;
       const opened = await runAsNewDocumentTab(session.name, async (transitionToken) => {
         if (isTiledRecoverySession(session)) {
           ({ keepCheckpoint } = await restoreTiledSession(session, transitionToken));
@@ -6202,18 +6238,21 @@ export function CanvasView() {
             transitionToken,
           });
         }
-      }, { allowSessionByteCeiling: true, origin: { kind: 'recovered', name: session.name } });
+      }, {
+        allowSessionByteCeiling: true,
+        origin: { kind: 'recovered', name: session.name },
+        onPermanentPublication: (publication) => { restoredTabId = publication.tabId; },
+      });
 
       if (opened) {
         recoverySuccessObserverRef.current?.(session);
         // The new tab cannot hold a mask that was not read, so the checkpoint is still its only copy.
-        if (cleanupWitness && !keepCheckpoint) {
-          void clearRecoveryCheckpointAfterCompletedAction(
-            session.tabId ?? 'current',
-            cleanupRecoveryCheckpoint,
-            (retry) => showToast(recoveryCleanupFailureMessage(), 'error', retry ? { label: recoveryCleanupRetryLabel, run: retry } : undefined),
-            cleanupWitness,
-          );
+        // Keep the old checkpoint until the restored tab writes its own (or is explicitly saved or closed).
+        if (cleanupWitness && !keepCheckpoint && restoredTabId) {
+          deferredRecoveryCleanupRef.current.enqueue(restoredTabId, {
+            tabId: session.tabId ?? 'current',
+            witness: cleanupWitness,
+          });
         }
       }
       return opened ? 'restored' : 'unconfirmed';

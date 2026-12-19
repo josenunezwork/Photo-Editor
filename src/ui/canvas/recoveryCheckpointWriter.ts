@@ -21,6 +21,7 @@ type Pixels = Pick<
 > & {
   readonly masks: LayerMaskStore;
   readonly onLostMasks: (settled: SettledMasks) => void;
+  readonly onTabSaved?: (tabId: string) => void;
   prepareDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
   releaseDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
 };
@@ -43,13 +44,13 @@ export function checkpointPixels(compositor: Compositor): Omit<Pixels, 'onLostMa
 type ReadSession = (id: string) => DocumentTabSession['session'];
 
 /** A tab is protected only while its document, saved selections and project link still match the stored write. */
-async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { masks, onLostMasks, ...pixels }: Pixels) {
+async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { masks, onLostMasks, onTabSaved: _onTabSaved, ...pixels }: Pixels) {
   const session = tab.session;
   // Project Keep can expose a tentative document while its Library write is pending.
-  if (useEditorStore.getState().automationDocumentIsolationActive) return { tab, saved: false, current: () => false };
+  if (useEditorStore.getState().automationDocumentIsolationActive) return { tab, saved: false, committed: false, current: () => false };
   if (!session?.document || !session.dirty) {
     void clearRecoverySession(tab.id);
-    return { tab, saved: false, current: () => !readSession(tab.id)?.dirty };
+    return { tab, saved: false, committed: false, current: () => !readSession(tab.id)?.dirty };
   }
   const document = session.document;
   const selections = () => useEditorStore.getState().savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS;
@@ -71,9 +72,9 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
       projectLink: recoveryProjectLinkCopy(link), ...pixels,
     });
     if (result.status === 'superseded' && !readSession(tab.id)?.dirty) void clearRecoverySession(tab.id);
-    return { tab, saved: result.status === 'saved' || result.status === 'unchanged', current };
+    return { tab, saved: result.status === 'saved' || result.status === 'unchanged', committed: result.status === 'saved', current };
   } catch {
-    return { tab, saved: false, current };
+    return { tab, saved: false, committed: false, current };
   } finally {
     try { await pixels.releaseDocument?.(document); } catch { /* A failed resource release remains charged to the next visit. */ }
   }
@@ -87,8 +88,10 @@ export async function writeRecoveryCheckpointTabs(readTabs: () => readonly Docum
   for (const tab of readTabs()) {
     if (!tab.session?.dirty) continue;
     const result = results.find((entry) => entry.tab.id === tab.id);
-    if (result?.saved && result.current()) saved += 1;
-    else failed.push(tab.title);
+    if (result?.saved && result.current()) {
+      saved += 1;
+      if (result.committed) pixels.onTabSaved?.(tab.id);
+    } else failed.push(tab.title);
   }
   return { ok: failed.length === 0, saved, failed };
 }
