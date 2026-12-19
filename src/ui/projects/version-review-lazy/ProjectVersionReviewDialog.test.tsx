@@ -389,4 +389,131 @@ describe('ProjectVersionReviewDialog at 24 MP camera dimensions', () => {
     expect(restore).toHaveBeenCalledWith('ver-1');
   });
 
+  it('fits mismatched-size cropped/resized pairs independently in Fit mode and places Before left of After in both modes', async () => {
+    const headWidth = 1000;
+    const headHeight = 1000;
+    const origWidth = 4000;
+    const origHeight = 3000;
+    const headDoc = createBlankDocument(headWidth, headHeight, 'framed-mug');
+    const fittedHead = fittedVersionReviewSize(headWidth, headHeight);
+    const fittedOrig = fittedVersionReviewSize(origWidth, origHeight);
+    const handle = {} as FileSystemFileHandle;
+
+    mocks.loadHeader.mockResolvedValue({
+      document: headDoc,
+      fidelity: 'editable' as const,
+      resourceIds: ['__composite__'],
+      layerSourceResourceIds: new Map(),
+      layerMaskResourceIds: new Map(),
+    });
+    mocks.loadFitted.mockResolvedValue({
+      sourceWidth: headWidth,
+      sourceHeight: headHeight,
+      pixels: solidPreview(fittedHead.width, fittedHead.height, 90, 110, 130),
+    });
+    mocks.loadOriginal.mockResolvedValue({
+      sourceWidth: origWidth,
+      sourceHeight: origHeight,
+      pixels: solidPreview(fittedOrig.width, fittedOrig.height, 140, 120, 100),
+    });
+    mocks.loadRegion.mockResolvedValue({
+      x: 0,
+      y: 0,
+      pixels: solidPreview(120, 120, 90, 110, 130),
+    });
+    mocks.loadOriginalRegion.mockResolvedValue({
+      x: 0,
+      y: 0,
+      pixels: solidPreview(120, 120, 140, 120, 100),
+    });
+
+    const target: VersionReviewTarget = {
+      projectId: 'proj-1',
+      createdAt: 1_000,
+      refId: 'ref-1',
+      identity: 'visit-mismatched',
+      addedAt: 2_000,
+      head: { tileDocumentId: 'tile-head-1k', title: 'framed-mug', width: headWidth, height: headHeight, fidelity: 'editable' },
+      versions: [
+        {
+          id: 'original',
+          tileDocumentId: '',
+          title: 'framed-mug',
+          originalHandle: handle,
+          savedAt: 1_500,
+          description: VERSION_REVIEW_COPY.original,
+        },
+      ],
+    };
+
+    render(
+      <ProjectVersionReviewDialog
+        current={() => true}
+        openCopy={vi.fn()}
+        prepare={(task) => { void task(); }}
+        restore={vi.fn()}
+        target={target}
+      />,
+    );
+
+    await waitFor(() => expect(putImageData).toHaveBeenCalledTimes(2));
+
+    // Side-by-Side: Before (version) is on the left, After (head) is on the right.
+    const stages = Array.from(document.querySelectorAll('[data-version-review-stage]'));
+    expect(stages.map((el) => el.getAttribute('data-version-review-stage'))).toEqual(['version', 'head']);
+
+    const versionStage = stages[0] as HTMLElement;
+    const headStage = stages[1] as HTMLElement;
+    const versionWrapper = versionStage.firstElementChild as HTMLElement;
+    const headWrapper = headStage.firstElementChild as HTMLElement;
+
+    const parsePx = (value: string) => Number.parseFloat(value);
+    // Default stage is 520x420; both 4000x3000 Original and 1000x1000 head must fit cleanly inside stage bounds.
+    expect(parsePx(versionWrapper.style.width)).toBeLessThanOrEqual(520);
+    expect(parsePx(versionWrapper.style.height)).toBeLessThanOrEqual(420);
+    expect(parsePx(versionWrapper.style.width)).toBeCloseTo(504, 1);
+    expect(parsePx(versionWrapper.style.height)).toBeCloseTo(378, 1);
+    expect(parsePx(headWrapper.style.width)).toBeLessThanOrEqual(520);
+    expect(parsePx(headWrapper.style.height)).toBeLessThanOrEqual(420);
+    expect(parsePx(headWrapper.style.width)).toBeCloseTo(404, 1);
+    expect(parsePx(headWrapper.style.height)).toBeCloseTo(404, 1);
+
+    // Explicit 50% zoom uses synchronized pixel scale (2000x1500 vs 500x500) and clamps each pane to its own edges.
+    fireEvent.click(screen.getByRole('button', { name: VERSION_REVIEW_COPY.halfSize }));
+    expect(parsePx(versionWrapper.style.width)).toBeCloseTo(2000, 1);
+    expect(parsePx(headWrapper.style.width)).toBeCloseTo(500, 1);
+    const headTransformBeforePan = headWrapper.style.transform;
+    const versionTransformBeforePan = versionWrapper.style.transform;
+    fireEvent.keyDown(versionStage, { key: 'ArrowRight' });
+    expect(versionWrapper.style.transform).not.toBe(versionTransformBeforePan);
+    // Head is 500px wide inside a 520px stage, so horizontal panning keeps head centered instead of dragging off-edge.
+    expect(headWrapper.style.transform).toBe(headTransformBeforePan);
+
+    // Return to Fit and switch to Split mode: Before is clipped on the left, After is on the right.
+    fireEvent.click(screen.getByRole('button', { name: VERSION_REVIEW_COPY.fit }));
+    fireEvent.click(screen.getByRole('button', { name: VERSION_REVIEW_COPY.split }));
+
+    const splitStage = screen.getByRole('region', { name: VERSION_REVIEW_COPY.compareModeLabel });
+    const splitHeadCanvas = splitStage.querySelector(`canvas[aria-label^="${VERSION_REVIEW_COPY.head}"]`) as HTMLCanvasElement;
+    const splitVersionCanvas = splitStage.querySelector(`canvas[aria-label^="${VERSION_REVIEW_COPY.version}"]`) as HTMLCanvasElement;
+    expect(splitHeadCanvas).not.toBeNull();
+    expect(splitVersionCanvas).not.toBeNull();
+    // Before is inside the left clipPath wrapper; After is the unclipped right/base layer.
+    expect((splitVersionCanvas.parentElement?.parentElement as HTMLElement).style.clipPath).toContain('inset(0 50.00% 0 0)');
+    expect((splitHeadCanvas.parentElement?.parentElement as HTMLElement).style.clipPath ?? '').toBe('');
+    expect(parsePx((splitVersionCanvas.parentElement as HTMLElement).style.width)).toBeCloseTo(504, 1);
+    expect(parsePx((splitHeadCanvas.parentElement as HTMLElement).style.width)).toBeCloseTo(404, 1);
+
+    const beforePill = splitStage.querySelector('[data-compare-pill="before"]');
+    const afterPill = splitStage.querySelector('[data-compare-pill="after"]');
+    expect(beforePill?.textContent).toBe(VERSION_REVIEW_COPY.version);
+    expect(afterPill?.textContent).toContain(VERSION_REVIEW_COPY.head);
+
+    const slider = screen.getByRole('slider', { name: VERSION_REVIEW_COPY.splitSliderLabel });
+    expect(slider.getAttribute('aria-valuetext')).toBe('50% before');
+    const sliderBarLabels = Array.from(slider.parentElement!.querySelectorAll(':scope > span')).map((el) => el.textContent);
+    expect(sliderBarLabels[0]).toBe(VERSION_REVIEW_COPY.version);
+    expect(sliderBarLabels[sliderBarLabels.length - 1]).toBe(VERSION_REVIEW_COPY.head);
+  });
+
 });
