@@ -2831,6 +2831,8 @@ export function MenuBar() {
         items: [
           { label: 'New…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },
           { label: 'Open…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.open, onSelect: () => actions?.openFilePicker() },
+          { label: 'Open Recent…', sideEffect: 'external', opensDialog: true, onSelect: () => setRecentDialogOpen(true) },
+          { label: 'Open Folder…', sideEffect: 'external', opensDialog: true, commandId: 'editor.file.open-folder', onSelect: () => actions?.openFolderPicker() },
           { label: 'Place as Layer…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => actions?.placeFilePicker() },
           {
             label: 'Replace Contents…',
@@ -2840,21 +2842,6 @@ export function MenuBar() {
             disabledReason: paletteDisabledReason('File', 'Replace Contents'),
             onSelect: () => actions?.replaceContentsFilePicker(),
           },
-          { label: '-' },
-          { label: 'Try Sample', sideEffect: 'external', onSelect: () => actions?.createSample() },
-          // Each sample tour item replaces the open document with a fetched
-          // sample, so they carry File's external class explicitly rather than
-          // inheriting it from a group-name regex.
-          ...sampleTourItems.map((item) => ({
-            label: item.commandTitle,
-            sideEffect: 'external' as const,
-            onSelect: () => openSampleTourCommand(item),
-          })),
-          { label: '-' },
-          { label: 'Open Recent…', sideEffect: 'external', opensDialog: true, onSelect: () => setRecentDialogOpen(true) },
-          { label: IMAGE_SIZE_PACK_ENTRY.menu, commandId: 'editor.file.prepare-image-sizes', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => setImageSizePackOpen(true) },
-          { label: START_SECTION_COPY.marketplace + '…', commandId: 'editor.file.make-marketplace-ready-images', sideEffect: 'external', opensDialog: true, onSelect: () => setMarketplaceBatchOpen(true) },
-          { label: 'Open Folder…', sideEffect: 'external', opensDialog: true, commandId: 'editor.file.open-folder', onSelect: () => actions?.openFolderPicker() },
           // Discards the open document with its layers and undo history. It was
           // gated only as a side effect of living in the File menu, whose group
           // rule classifies everything as external; the loss is the point here.
@@ -2879,14 +2866,6 @@ export function MenuBar() {
           { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveCopy : 'Save Project As…', commandId: 'editor.file.save-project-as',
             commandAliasTitle: 'Save Project As', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: openSaveAsDialog },
           { label: '-' },
-          {
-            label: 'Layered Interchange',
-            children: [
-              { label: 'Export OpenRaster (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('openraster') },
-              { label: 'Export OpenRaster — Flattened (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('flattened-openraster') },
-              { label: 'Export Photoshop (.psd)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },
-            ],
-          },
           { commandId: 'editor.file.quick-export', label: 'Quick Export', sideEffect: 'external', shortcut: SHORTCUTS.quickExport, disabled: !hasDocument, onSelect: () => { void quickExportLast(); } },
           { label: 'Quick Export PNG', sideEffect: 'external', disabled: !hasDocument, onSelect: () => actions?.quickExportPng() },
           {
@@ -2899,6 +2878,26 @@ export function MenuBar() {
             disabled: !hasDocument,
             onSelect: openExportDialog,
           },
+          {
+            label: 'Layered Interchange',
+            children: [
+              { label: 'Export OpenRaster (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('openraster') },
+              { label: 'Export OpenRaster — Flattened (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('flattened-openraster') },
+              { label: 'Export Photoshop (.psd)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },
+            ],
+          },
+          { label: '-' },
+          { label: IMAGE_SIZE_PACK_ENTRY.menu, commandId: 'editor.file.prepare-image-sizes', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => setImageSizePackOpen(true) },
+          { label: START_SECTION_COPY.marketplace + '…', commandId: 'editor.file.make-marketplace-ready-images', sideEffect: 'external', opensDialog: true, onSelect: () => setMarketplaceBatchOpen(true) },
+          { label: 'Try Sample', sideEffect: 'external', onSelect: () => actions?.createSample() },
+          // Each sample tour item replaces the open document with a fetched
+          // sample, so they carry File's external class explicitly rather than
+          // inheriting it from a group-name regex.
+          ...sampleTourItems.map((item) => ({
+            label: item.commandTitle,
+            sideEffect: 'external' as const,
+            onSelect: () => openSampleTourCommand(item),
+          })),
           { label: '-' },
           {
             commandId: 'editor.file.copy-to-clipboard',
@@ -3932,7 +3931,6 @@ export function MenuBar() {
           { label: 'Zoom Out', shortcut: SHORTCUTS.zoomOut, disabled: !hasDocument, onSelect: () => { stepViewportZoomAtCenter(useEditorStore.getState, 'out'); } },
           { label: 'Fit on Screen', shortcut: SHORTCUTS.fit, disabled: !hasDocument, onSelect: () => actions?.fitToWindow() },
           { label: 'Actual Size', shortcut: SHORTCUTS.actualSize, disabled: !hasDocument, onSelect: () => actions?.actualSize() },
-          { label: 'Copy Navigator View Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying Navigator view summary', onSelect: copyNavigatorViewSummary },
           {
             label: 'Fit Selection',
             disabled: !canFitViewToSelection,
@@ -3947,32 +3945,6 @@ export function MenuBar() {
           },
           { label: '-' },
           { commandId: 'editor.view.toggle-rulers', label: 'Rulers', checked: showRulers, standaloneToggle: true, shortcut: SHORTCUTS.showRulers, onSelect: toggleRulers },
-          {
-            commandId: 'editor.view.add-annotation',
-            humanOnly: true,
-            label: 'Add Annotation',
-            disabled: !hasDocument,
-            disabledReason: 'Open or create a document before adding an annotation',
-            onSelect: () => actions?.beginAnnotationPlacement(),
-          },
-          {
-            commandId: 'editor.view.inspect-pixel-provenance',
-            humanOnly: true,
-            label: 'Inspect Pixel Provenance',
-            disabled: !hasDocument,
-            disabledReason: 'Open or create a document before inspecting pixel provenance',
-            onSelect: () => actions?.beginPixelProvenanceInspection(),
-          },
-          {
-            commandId: 'editor.view.toggle-annotations',
-            humanOnly: true,
-            label: 'Annotations',
-            checked: showAnnotations,
-            standaloneToggle: true,
-            disabled: !hasDocument,
-            disabledReason: 'Open or create a document before showing annotations',
-            onSelect: toggleAnnotations,
-          },
           {
             label: 'Guides',
             children: [
@@ -3989,6 +3961,24 @@ export function MenuBar() {
           },
           { commandId: 'editor.view.toggle-pixel-grid', label: 'Pixel Grid', checked: showPixelGrid, standaloneToggle: true, shortcut: SHORTCUTS.showPixelGrid, disabled: !hasDocument, onSelect: togglePixelGrid },
           {
+            commandId: 'editor.view.toggle-annotations',
+            humanOnly: true,
+            label: 'Annotations',
+            checked: showAnnotations,
+            standaloneToggle: true,
+            disabled: !hasDocument,
+            disabledReason: 'Open or create a document before showing annotations',
+            onSelect: toggleAnnotations,
+          },
+          {
+            commandId: 'editor.view.add-annotation',
+            humanOnly: true,
+            label: 'Add Annotation',
+            disabled: !hasDocument,
+            disabledReason: 'Open or create a document before adding an annotation',
+            onSelect: () => actions?.beginAnnotationPlacement(),
+          },
+          {
             commandAliasTitle: 'Compare Effects',
             commandId: 'editor.view.toggle-before-after-compare',
             label: 'Before and After',
@@ -3999,9 +3989,19 @@ export function MenuBar() {
             disabledReason: effectComparisonMeta.disabledReason ?? undefined,
             onSelect: toggleCompareEffects,
           },
+          { label: '-' },
           { commandId: 'editor.view.toggle-panels', label: 'Panels', checked: showPanels, standaloneToggle: true, onSelect: togglePanels },
-          { commandId: 'editor.view.toggle-performance-hud', label: 'Performance HUD', checked: showPerfHud, standaloneToggle: true, onSelect: togglePerfHud },
           { commandId: 'editor.view.toggle-zen-mode', label: 'Zen Mode', checked: zenMode, standaloneToggle: true, shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
+          { commandId: 'editor.view.toggle-performance-hud', label: 'Performance HUD', checked: showPerfHud, standaloneToggle: true, onSelect: togglePerfHud },
+          {
+            commandId: 'editor.view.inspect-pixel-provenance',
+            humanOnly: true,
+            label: 'Inspect Pixel Provenance',
+            disabled: !hasDocument,
+            disabledReason: 'Open or create a document before inspecting pixel provenance',
+            onSelect: () => actions?.beginPixelProvenanceInspection(),
+          },
+          { label: 'Copy Navigator View Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying Navigator view summary', onSelect: copyNavigatorViewSummary },
           { label: '-' },
           {
             checked: experienceMode === 'essentials',
@@ -4017,7 +4017,6 @@ export function MenuBar() {
             disabledReason: 'Pro workspace is already active',
             onSelect: () => changeExperienceMode('pro'),
           },
-          { label: '-' },
           {
             label: APPEARANCE_COPY.menu,
             children: APPEARANCE_CHOICES.map(({ value, label }) => ({

@@ -90,10 +90,10 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
           "Layer > Duplicate Selected Layers",
         ],
         "export": [
+          "File > Export Image",
           "File > Export OpenRaster (.ora)",
           "File > Export OpenRaster — Flattened (.ora)",
           "File > Export Photoshop (.psd)",
-          "File > Export Image",
           "File > Quick Export",
           "File > Quick Export PNG",
           "File > Try Sample: Handoff",

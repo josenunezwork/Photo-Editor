@@ -2201,3 +2201,84 @@ describe('menu clicks populate recent commands', () => {
     }
   });
 });
+
+describe('File and View task regrouping', () => {
+  it('groups File by Open, Save, Export, Batch/Samples, and Clipboard and keeps View Zoom/Fit contiguous', () => {
+    const doc = createBlankDocument(64, 48, 'Menu order');
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.setState({ experienceMode: 'pro', hubOpen: false, showPanels: true, zenMode: false });
+
+    render(<MenuBar />);
+
+    const splitSections = (items: TestDropdownItem[]): string[][] => {
+      const sections: string[][] = [[]];
+      for (const item of items) {
+        if (item.label === '-') {
+          sections.push([]);
+        } else {
+          sections[sections.length - 1]!.push(item.label);
+        }
+      }
+      return sections;
+    };
+
+    const fileSections = splitSections(capturedMenu('File'));
+    expect(fileSections).toHaveLength(5);
+    expect(fileSections[0]).toEqual([
+      'New…',
+      'Open…',
+      'Open Recent…',
+      'Open Folder…',
+      'Place as Layer…',
+      'Replace Contents…',
+      'Close Document',
+    ]);
+    expect(fileSections[1]?.[0]).toBe(PROJECT_LINKED_COPY.saveToProjects);
+    expect(fileSections[2]).toEqual([
+      'Quick Export',
+      'Quick Export PNG',
+      EXPORT_IMAGE_COPY.menu,
+      'Layered Interchange',
+    ]);
+    expect(fileSections[3]?.slice(0, 3)).toEqual([
+      'Prepare Image Sizes…',
+      'Make Marketplace-Ready Images…',
+      'Try Sample',
+    ]);
+    expect(fileSections[4]).toEqual([
+      'Copy to Clipboard',
+      'Copy to Clipboard at Scale',
+    ]);
+
+    const viewSections = splitSections(capturedMenu('View'));
+    expect(viewSections).toHaveLength(4);
+    expect(viewSections[0]).toEqual([
+      'Zoom In',
+      'Zoom Out',
+      'Fit on Screen',
+      'Actual Size',
+      'Fit Selection',
+      'Fit Active Layer',
+    ]);
+    expect(viewSections[1]).toEqual([
+      'Rulers',
+      'Guides',
+      'Pixel Grid',
+      'Annotations',
+      'Add Annotation',
+      'Before and After',
+    ]);
+    expect(viewSections[2]).toEqual([
+      'Panels',
+      'Zen Mode',
+      'Performance HUD',
+      'Inspect Pixel Provenance',
+      'Copy Navigator View Summary',
+    ]);
+    expect(viewSections[3]).toEqual([
+      'Use Essentials Workspace',
+      'Use Pro Workspace',
+      'Appearance',
+    ]);
+  });
+});

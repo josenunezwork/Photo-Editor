@@ -16,6 +16,17 @@
             "opensDialog": true
           },
           {
+            "label": "Open Recent…",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
+            "label": "Open Folder…",
+            "commandId": "editor.file.open-folder",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
             "label": "Place as Layer…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -26,32 +37,6 @@
             "label": "Replace Contents…",
             "disabled": true,
             "disabledReason": "Open or create a document before replacing contents",
-            "sideEffect": "external",
-            "opensDialog": true
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Open Recent…",
-            "sideEffect": "external",
-            "opensDialog": true
-          },
-          {
-            "label": "Prepare Image Sizes…",
-            "commandId": "editor.file.prepare-image-sizes",
-            "sideEffect": "external",
-            "opensDialog": true
-          },
-          {
-            "label": "Make Marketplace-Ready Images…",
-            "commandId": "editor.file.make-marketplace-ready-images",
-            "sideEffect": "external",
-            "opensDialog": true
-          },
-          {
-            "label": "Open Folder…",
-            "commandId": "editor.file.open-folder",
             "sideEffect": "external",
             "opensDialog": true
           },
@@ -118,6 +103,21 @@
             "label": "-"
           },
           {
+            "label": "Prepare Image Sizes…",
+            "commandId": "editor.file.prepare-image-sizes",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
+            "label": "Make Marketplace-Ready Images…",
+            "commandId": "editor.file.make-marketplace-ready-images",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
+            "label": "-"
+          },
+          {
             "label": "Copy to Clipboard",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -156,22 +156,6 @@
         "label": "File",
         "paletteOnly": [
           {
-            "label": "Try Sample",
-            "commandId": "editor.file.try-sample"
-          },
-          {
-            "label": "Try Sample: Editable Type",
-            "commandId": "editor.file.try-sample-editable-type"
-          },
-          {
-            "label": "Try Sample: Live Stack",
-            "commandId": "editor.file.try-sample-live-stack"
-          },
-          {
-            "label": "Try Sample: Handoff",
-            "commandId": "editor.file.try-sample-handoff"
-          },
-          {
             "label": "Export OpenRaster (.ora)",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -188,6 +172,22 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.file.export-photoshop-psd"
+          },
+          {
+            "label": "Try Sample",
+            "commandId": "editor.file.try-sample"
+          },
+          {
+            "label": "Try Sample: Editable Type",
+            "commandId": "editor.file.try-sample-editable-type"
+          },
+          {
+            "label": "Try Sample: Live Stack",
+            "commandId": "editor.file.try-sample-live-stack"
+          },
+          {
+            "label": "Try Sample: Handoff",
+            "commandId": "editor.file.try-sample-handoff"
           }
         ]
       },
@@ -2381,21 +2381,6 @@
             "commandId": "editor.view.toggle-rulers"
           },
           {
-            "label": "Add Annotation",
-            "disabled": true,
-            "disabledReason": "Open or create a document before adding an annotation",
-            "commandId": "editor.view.add-annotation",
-            "humanOnly": true
-          },
-          {
-            "label": "Annotations",
-            "checked": true,
-            "disabled": true,
-            "disabledReason": "Open or create a document before showing annotations",
-            "commandId": "editor.view.toggle-annotations",
-            "humanOnly": true
-          },
-          {
             "label": "Guides",
             "children": [
               {
@@ -2435,12 +2420,30 @@
             "commandId": "editor.view.toggle-pixel-grid"
           },
           {
+            "label": "Annotations",
+            "checked": true,
+            "disabled": true,
+            "disabledReason": "Open or create a document before showing annotations",
+            "commandId": "editor.view.toggle-annotations",
+            "humanOnly": true
+          },
+          {
+            "label": "Add Annotation",
+            "disabled": true,
+            "disabledReason": "Open or create a document before adding an annotation",
+            "commandId": "editor.view.add-annotation",
+            "humanOnly": true
+          },
+          {
             "label": "Before and After",
             "shortcut": "Y",
             "checked": false,
             "disabled": true,
             "disabledReason": "Open or create a document before comparing effects",
             "commandId": "editor.view.toggle-before-after-compare"
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Panels",
@@ -2467,9 +2470,6 @@
             "checked": false,
             "disabled": false,
             "disabledReason": "Pro workspace is already active"
-          },
-          {
-            "label": "-"
           },
           {
             "label": "Appearance",
@@ -2499,14 +2499,14 @@
             "commandId": "editor.view.toggle-theme"
           },
           {
+            "label": "Show Performance HUD",
+            "commandId": "editor.view.toggle-performance-hud"
+          },
+          {
             "label": "Copy Navigator View Summary",
             "disabled": true,
             "disabledReason": "Open or create a document before copying Navigator view summary",
             "commandId": "editor.view.copy-navigator-view-summary"
-          },
-          {
-            "label": "Show Performance HUD",
-            "commandId": "editor.view.toggle-performance-hud"
           }
         ]
       },
@@ -2739,6 +2739,17 @@
             "opensDialog": true
           },
           {
+            "label": "Open Recent…",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
+            "label": "Open Folder…",
+            "commandId": "editor.file.open-folder",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
             "label": "Place as Layer…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -2749,52 +2760,6 @@
             "label": "Replace Contents…",
             "disabled": true,
             "disabledReason": "Open or create a document before replacing contents",
-            "sideEffect": "external",
-            "opensDialog": true
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Try Sample",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Editable Type",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Live Stack",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Text as Code",
-            "sideEffect": "external",
-            "menuOnly": true
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Open Recent…",
-            "sideEffect": "external",
-            "opensDialog": true
-          },
-          {
-            "label": "Prepare Image Sizes…",
-            "commandId": "editor.file.prepare-image-sizes",
-            "sideEffect": "external",
-            "opensDialog": true
-          },
-          {
-            "label": "Make Marketplace-Ready Images…",
-            "commandId": "editor.file.make-marketplace-ready-images",
-            "sideEffect": "external",
-            "opensDialog": true
-          },
-          {
-            "label": "Open Folder…",
-            "commandId": "editor.file.open-folder",
             "sideEffect": "external",
             "opensDialog": true
           },
@@ -2835,6 +2800,29 @@
             "label": "-"
           },
           {
+            "label": "Quick Export",
+            "shortcut": "Alt+Shift+Ctrl+E",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.quick-export",
+            "sideEffect": "external"
+          },
+          {
+            "label": "Quick Export PNG",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "external"
+          },
+          {
+            "label": "Export Image…",
+            "shortcut": "Shift+Ctrl+E",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.export-as",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
             "label": "Layered Interchange",
             "children": [
               {
@@ -2861,27 +2849,36 @@
             ]
           },
           {
-            "label": "Quick Export",
-            "shortcut": "Alt+Shift+Ctrl+E",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.file.quick-export",
-            "sideEffect": "external"
+            "label": "-"
           },
           {
-            "label": "Quick Export PNG",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Export Image…",
-            "shortcut": "Shift+Ctrl+E",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.file.export-as",
+            "label": "Prepare Image Sizes…",
+            "commandId": "editor.file.prepare-image-sizes",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "Make Marketplace-Ready Images…",
+            "commandId": "editor.file.make-marketplace-ready-images",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
+            "label": "Try Sample",
+            "sideEffect": "external"
+          },
+          {
+            "label": "Try Sample: Editable Type",
+            "sideEffect": "external"
+          },
+          {
+            "label": "Try Sample: Live Stack",
+            "sideEffect": "external"
+          },
+          {
+            "label": "Try Sample: Text as Code",
+            "sideEffect": "external",
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -5128,12 +5125,6 @@
             "disabledReason": "Open or create a document first"
           },
           {
-            "label": "Copy Navigator View Summary",
-            "disabled": true,
-            "disabledReason": "Open or create a document before copying Navigator view summary",
-            "sideEffect": "external"
-          },
-          {
             "label": "Fit Selection",
             "disabled": true,
             "disabledReason": "Open or create a document before fitting the view to a selection"
@@ -5151,28 +5142,6 @@
             "shortcut": "Ctrl+R",
             "checked": true,
             "commandId": "editor.view.toggle-rulers"
-          },
-          {
-            "label": "Add Annotation",
-            "disabled": true,
-            "disabledReason": "Open or create a document before adding an annotation",
-            "commandId": "editor.view.add-annotation",
-            "humanOnly": true
-          },
-          {
-            "label": "Inspect Pixel Provenance",
-            "disabled": true,
-            "disabledReason": "Open or create a document before inspecting pixel provenance",
-            "commandId": "editor.view.inspect-pixel-provenance",
-            "humanOnly": true
-          },
-          {
-            "label": "Annotations",
-            "checked": true,
-            "disabled": true,
-            "disabledReason": "Open or create a document before showing annotations",
-            "commandId": "editor.view.toggle-annotations",
-            "humanOnly": true
           },
           {
             "label": "Guides",
@@ -5214,6 +5183,21 @@
             "commandId": "editor.view.toggle-pixel-grid"
           },
           {
+            "label": "Annotations",
+            "checked": true,
+            "disabled": true,
+            "disabledReason": "Open or create a document before showing annotations",
+            "commandId": "editor.view.toggle-annotations",
+            "humanOnly": true
+          },
+          {
+            "label": "Add Annotation",
+            "disabled": true,
+            "disabledReason": "Open or create a document before adding an annotation",
+            "commandId": "editor.view.add-annotation",
+            "humanOnly": true
+          },
+          {
             "label": "Before and After",
             "shortcut": "Y",
             "checked": false,
@@ -5222,9 +5206,18 @@
             "commandId": "editor.view.toggle-before-after-compare"
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Panels",
             "checked": true,
             "commandId": "editor.view.toggle-panels"
+          },
+          {
+            "label": "Zen Mode",
+            "shortcut": "F",
+            "checked": false,
+            "commandId": "editor.view.toggle-zen-mode"
           },
           {
             "label": "Performance HUD",
@@ -5232,10 +5225,17 @@
             "commandId": "editor.view.toggle-performance-hud"
           },
           {
-            "label": "Zen Mode",
-            "shortcut": "F",
-            "checked": false,
-            "commandId": "editor.view.toggle-zen-mode"
+            "label": "Inspect Pixel Provenance",
+            "disabled": true,
+            "disabledReason": "Open or create a document before inspecting pixel provenance",
+            "commandId": "editor.view.inspect-pixel-provenance",
+            "humanOnly": true
+          },
+          {
+            "label": "Copy Navigator View Summary",
+            "disabled": true,
+            "disabledReason": "Open or create a document before copying Navigator view summary",
+            "sideEffect": "external"
           },
           {
             "label": "-"
@@ -5251,9 +5251,6 @@
             "checked": true,
             "disabled": true,
             "disabledReason": "Pro workspace is already active"
-          },
-          {
-            "label": "-"
           },
           {
             "label": "Appearance",
@@ -5506,6 +5503,17 @@
             "opensDialog": true
           },
           {
+            "label": "Open Recent…",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
+            "label": "Open Folder…",
+            "commandId": "editor.file.open-folder",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
             "label": "Place as Layer…",
             "disabled": false,
             "sideEffect": "external",
@@ -5515,52 +5523,6 @@
             "label": "Replace Contents…",
             "disabled": true,
             "disabledReason": "Select a raster layer before replacing contents",
-            "sideEffect": "external",
-            "opensDialog": true
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Try Sample",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Editable Type",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Live Stack",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Text as Code",
-            "sideEffect": "external",
-            "menuOnly": true
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Open Recent…",
-            "sideEffect": "external",
-            "opensDialog": true
-          },
-          {
-            "label": "Prepare Image Sizes…",
-            "commandId": "editor.file.prepare-image-sizes",
-            "sideEffect": "external",
-            "opensDialog": true
-          },
-          {
-            "label": "Make Marketplace-Ready Images…",
-            "commandId": "editor.file.make-marketplace-ready-images",
-            "sideEffect": "external",
-            "opensDialog": true
-          },
-          {
-            "label": "Open Folder…",
-            "commandId": "editor.file.open-folder",
             "sideEffect": "external",
             "opensDialog": true
           },
@@ -5597,6 +5559,26 @@
             "label": "-"
           },
           {
+            "label": "Quick Export",
+            "shortcut": "Alt+Shift+Ctrl+E",
+            "disabled": false,
+            "commandId": "editor.file.quick-export",
+            "sideEffect": "external"
+          },
+          {
+            "label": "Quick Export PNG",
+            "disabled": false,
+            "sideEffect": "external"
+          },
+          {
+            "label": "Export Image…",
+            "shortcut": "Shift+Ctrl+E",
+            "disabled": false,
+            "commandId": "editor.file.export-as",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
             "label": "Layered Interchange",
             "children": [
               {
@@ -5620,24 +5602,36 @@
             ]
           },
           {
-            "label": "Quick Export",
-            "shortcut": "Alt+Shift+Ctrl+E",
-            "disabled": false,
-            "commandId": "editor.file.quick-export",
-            "sideEffect": "external"
+            "label": "-"
           },
           {
-            "label": "Quick Export PNG",
-            "disabled": false,
-            "sideEffect": "external"
-          },
-          {
-            "label": "Export Image…",
-            "shortcut": "Shift+Ctrl+E",
-            "disabled": false,
-            "commandId": "editor.file.export-as",
+            "label": "Prepare Image Sizes…",
+            "commandId": "editor.file.prepare-image-sizes",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "Make Marketplace-Ready Images…",
+            "commandId": "editor.file.make-marketplace-ready-images",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
+            "label": "Try Sample",
+            "sideEffect": "external"
+          },
+          {
+            "label": "Try Sample: Editable Type",
+            "sideEffect": "external"
+          },
+          {
+            "label": "Try Sample: Live Stack",
+            "sideEffect": "external"
+          },
+          {
+            "label": "Try Sample: Text as Code",
+            "sideEffect": "external",
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -7851,12 +7845,6 @@
             "disabled": false
           },
           {
-            "label": "Copy Navigator View Summary",
-            "disabled": false,
-            "disabledReason": "Open or create a document before copying Navigator view summary",
-            "sideEffect": "external"
-          },
-          {
             "label": "Fit Selection",
             "disabled": true,
             "disabledReason": "Make a selection before fitting the view to it"
@@ -7874,28 +7862,6 @@
             "shortcut": "Ctrl+R",
             "checked": true,
             "commandId": "editor.view.toggle-rulers"
-          },
-          {
-            "label": "Add Annotation",
-            "disabled": false,
-            "disabledReason": "Open or create a document before adding an annotation",
-            "commandId": "editor.view.add-annotation",
-            "humanOnly": true
-          },
-          {
-            "label": "Inspect Pixel Provenance",
-            "disabled": false,
-            "disabledReason": "Open or create a document before inspecting pixel provenance",
-            "commandId": "editor.view.inspect-pixel-provenance",
-            "humanOnly": true
-          },
-          {
-            "label": "Annotations",
-            "checked": true,
-            "disabled": false,
-            "disabledReason": "Open or create a document before showing annotations",
-            "commandId": "editor.view.toggle-annotations",
-            "humanOnly": true
           },
           {
             "label": "Guides",
@@ -7933,6 +7899,21 @@
             "commandId": "editor.view.toggle-pixel-grid"
           },
           {
+            "label": "Annotations",
+            "checked": true,
+            "disabled": false,
+            "disabledReason": "Open or create a document before showing annotations",
+            "commandId": "editor.view.toggle-annotations",
+            "humanOnly": true
+          },
+          {
+            "label": "Add Annotation",
+            "disabled": false,
+            "disabledReason": "Open or create a document before adding an annotation",
+            "commandId": "editor.view.add-annotation",
+            "humanOnly": true
+          },
+          {
             "label": "Before and After",
             "shortcut": "Y",
             "checked": false,
@@ -7941,9 +7922,18 @@
             "commandId": "editor.view.toggle-before-after-compare"
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Panels",
             "checked": true,
             "commandId": "editor.view.toggle-panels"
+          },
+          {
+            "label": "Zen Mode",
+            "shortcut": "F",
+            "checked": false,
+            "commandId": "editor.view.toggle-zen-mode"
           },
           {
             "label": "Performance HUD",
@@ -7951,10 +7941,17 @@
             "commandId": "editor.view.toggle-performance-hud"
           },
           {
-            "label": "Zen Mode",
-            "shortcut": "F",
-            "checked": false,
-            "commandId": "editor.view.toggle-zen-mode"
+            "label": "Inspect Pixel Provenance",
+            "disabled": false,
+            "disabledReason": "Open or create a document before inspecting pixel provenance",
+            "commandId": "editor.view.inspect-pixel-provenance",
+            "humanOnly": true
+          },
+          {
+            "label": "Copy Navigator View Summary",
+            "disabled": false,
+            "disabledReason": "Open or create a document before copying Navigator view summary",
+            "sideEffect": "external"
           },
           {
             "label": "-"
@@ -7970,9 +7967,6 @@
             "checked": true,
             "disabled": true,
             "disabledReason": "Pro workspace is already active"
-          },
-          {
-            "label": "-"
           },
           {
             "label": "Appearance",
@@ -8229,6 +8223,12 @@
             "opensDialog": true
           },
           {
+            "label": "Open Folder…",
+            "commandId": "editor.file.open-folder",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
             "label": "Prepare Image Sizes…",
             "commandId": "editor.file.prepare-image-sizes",
             "sideEffect": "external",
@@ -8237,12 +8237,6 @@
           {
             "label": "Make Marketplace-Ready Images…",
             "commandId": "editor.file.make-marketplace-ready-images",
-            "sideEffect": "external",
-            "opensDialog": true
-          },
-          {
-            "label": "Open Folder…",
-            "commandId": "editor.file.open-folder",
             "sideEffect": "external",
             "opensDialog": true
           }
