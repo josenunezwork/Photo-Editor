@@ -79,7 +79,13 @@ export function AskTurnCopy({ text }: AskTurnCopyProps) {
   const onCopy = () => {
     const writeText = navigator.clipboard?.writeText;
     if (typeof writeText !== 'function') return;
-    void Promise.resolve(writeText.call(navigator.clipboard, text)).then(() => {
+    let pending: unknown;
+    try {
+      pending = writeText.call(navigator.clipboard, text);
+    } catch {
+      return;
+    }
+    void Promise.resolve(pending).then(() => {
       if (!mounted.current) return;
       if (timer.current !== null) window.clearTimeout(timer.current);
       setCopied(true);

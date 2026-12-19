@@ -1,12 +1,13 @@
 import { useLibraryStore } from '@/state/libraryStore';
 import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetReviewCopy';
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { clearAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { AskConversation, askSpokenDurationMs } from './AskConversation';
+import { AskExperience } from './AskExperience';
 import { ASK_TURN_COPY_CONFIRM_MS } from './AskTurnActions';
 import { askTurnKey } from './askTurnFate';
 import { ASK_STEP_COPY } from './askStepCopy';
@@ -616,12 +617,11 @@ describe('Ask conversation: Ask Again in an opened row', () => {
     open('r1');
     const copy = document.querySelector<HTMLButtonElement>('[data-ask-row-id="r1"] [data-ask-turn-copy]')!;
     expect(copy).not.toBeNull();
-    await act(async () => {
-      fireEvent.click(copy);
-      await Promise.resolve();
-    });
+    fireEvent.click(copy);
     expect(writeText).toHaveBeenCalledExactlyOnceWith('Make it warmer');
-    expect(copy.textContent).toBe(ASK_STEP_COPY.copied);
+    await waitFor(() => {
+      expect(copy.textContent).toBe(ASK_STEP_COPY.copied);
+    });
   });
 });
 
@@ -736,6 +736,38 @@ describe('Ask conversation: Ask Again and Copy on a settled latest turn', () => 
     rendered.rerender(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={multiRestored}
       onUseRequestAsDraft={vi.fn()} />);
     expect(screen.getAllByText(ASK_STEP_COPY.earlierSession)).toHaveLength(1);
+  });
+
+  it('fills the request box without sending when clicking Ask Again on the latest settled turn in AskExperience', () => {
+    const onInput = vi.fn();
+    const onDraftChange = vi.fn();
+    const keptTurn = [{ id: 'r1', role: 'user' as const, text: 'Warm up the table and keep the label neutral', reply: 'Warmer', replyDrafted: true, unkept: false }];
+    const onUseRequestAsDraft = vi.fn((messageId: string) => {
+      const match = keptTurn.find(entry => entry.id === messageId);
+      if (!match) return { code: 'refused' as const, reason: 'unavailable' as const };
+      onDraftChange({ text: match.text, context: null });
+      return { code: 'staged' as const };
+    });
+    render(<AskExperience
+      view={creativeAssignmentViewFixtureV1({ publication: 'committed', presentation: 'live-document' })}
+      messages={keptTurn}
+      draft={{ text: '', context: null }}
+      onDraftChange={onDraftChange}
+      onInput={onInput}
+      onKeep={vi.fn()}
+      onUseRequestAsDraft={onUseRequestAsDraft}
+      presentation="column"
+      activeBody="conversation"
+      onBodyChange={vi.fn()}
+      onShowEditorPanels={vi.fn()}
+      onRequestReview={vi.fn()} />);
+
+    const againButton = document.querySelector<HTMLButtonElement>('[data-ask-row-id="r1"] [data-ask-turn-again]')!;
+    expect(againButton).not.toBeNull();
+    fireEvent.click(againButton);
+    expect(onUseRequestAsDraft).toHaveBeenCalledExactlyOnceWith('r1');
+    expect(onDraftChange).toHaveBeenCalledExactlyOnceWith({ text: 'Warm up the table and keep the label neutral', context: null });
+    expect(onInput).not.toHaveBeenCalled();
   });
 });
 

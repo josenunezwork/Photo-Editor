@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskConversation } from './AskConversation';
@@ -122,5 +122,17 @@ describe('AskTurnCopy', () => {
     });
     expect(writeText).toHaveBeenCalledOnce();
     expect(button.textContent).toBe(ASK_STEP_COPY.copy);
+  });
+
+  it('stays on Copy without throwing when clipboard.writeText throws synchronously', async () => {
+    const writeText = vi.fn(() => { throw new Error('blocked'); });
+    setClipboard(writeText);
+    render(<AskTurnCopy text="Make it brighter" />);
+    const button = screen.getByRole('button', { name: ASK_STEP_COPY.copy });
+    expect(() => { fireEvent.click(button); }).not.toThrow();
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledOnce();
+      expect(button.textContent).toBe(ASK_STEP_COPY.copy);
+    });
   });
 });

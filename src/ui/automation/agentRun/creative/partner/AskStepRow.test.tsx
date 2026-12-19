@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskConversation, AskRefusalChips } from './AskConversation';
@@ -58,6 +58,9 @@ describe('AskStepRow', () => {
       expect(document.querySelector('[data-ask-row-id="a1"] [data-ask-turn-copy]')).toBeNull();
       fireEvent.click(copyButton);
       expect(writeText).toHaveBeenCalledExactlyOnceWith('Warm shadows and keep label crisp');
+      await waitFor(() => {
+        expect(copyButton.textContent).toBe(ASK_STEP_COPY.copied);
+      });
     } finally {
       if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
       else delete (navigator as unknown as { clipboard?: unknown }).clipboard;
