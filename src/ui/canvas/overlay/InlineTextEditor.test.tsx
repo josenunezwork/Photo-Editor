@@ -2,10 +2,15 @@
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRef, lazy, Suspense, useState, type ComponentProps } from 'react';
+import { createRef, lazy, Suspense, useRef, useState, type ComponentProps } from 'react';
 
-import { inlineTextBoxCopy } from '@/ui/canvas/textEditCopy';
+import { createTextDraftSession, type TextDraftSession } from '@/lib/text/textDraft';
+import { createDocument } from '@/model/Document';
 import { createRasterLayer, createTextContent } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import type { InlineTextEditState } from '@/ui/canvas/hooks/interactionTypes';
+import { useInlineTextBox } from '@/ui/canvas/hooks/useInlineTextBox';
+import { inlineTextBoxCopy } from '@/ui/canvas/textEditCopy';
 
 import { InlineTextEditor as InlineTextPresentation } from './InlineTextEditor';
 import { InlineTextEditorPlane } from './InlineTextEditorPlane';
@@ -557,6 +562,165 @@ describe('InlineTextEditor deferred mount', () => {
       expect(planeCaret.style.backgroundColor).toBe('rgb(17, 17, 17)');
     } finally {
       getContext.mockRestore();
+    }
+  });
+
+  it('keeps content and fontSize intact across width-handle resize, commits one History entry, and undoes cleanly', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const container = document.createElement('div');
+    container.getBoundingClientRect = () => ({ left: 0, top: 0, right: 200, bottom: 150, width: 200, height: 150, x: 0, y: 0, toJSON: () => ({}) });
+    document.body.append(container);
+
+    const layer = createRasterLayer({ id: 'caption-layer', name: 'Caption', width: 200, height: 150 });
+    layer.text = {
+      align: 'left',
+      bold: false,
+      color: '#111111',
+      content: 'Product title that wraps',
+      fontFamily: 'Arial',
+      fontSize: 20,
+      italic: false,
+      letterSpacing: 0,
+      lineHeight: 1.25,
+      x: 120,
+      y: 80,
+      boxWidth: 60,
+      boxHeight: 40,
+      overflow: 'clip',
+    };
+    const initialDoc = createDocument({ name: 'Card', width: 200, height: 150, layers: [layer], activeLayerId: layer.id });
+    useEditorStore.setState({ resourceBridge: null });
+    useEditorStore.getState().setDocument(initialDoc);
+    const beforeState = useEditorStore.getState();
+
+    const sessionHolder: { current: TextDraftSession | null } = { current: null };
+    const editHolder: { current: InlineTextEditState | null } = { current: null };
+
+    function Harness() {
+      const initialEdit: InlineTextEditState = {
+        bounds: { x: 120, y: 80, w: 60, h: 40 },
+        baseContent: layer.text!.content,
+        baseRevision: initialDoc.revision,
+        currentText: layer.text!,
+        documentId: initialDoc.id,
+        expectedDocument: initialDoc,
+        draft: layer.text!.content,
+        layerId: layer.id,
+        original: layer.text!.content,
+        splices: [],
+      };
+      const [edit, setEditState] = useState<InlineTextEditState>(initialEdit);
+      const editRef = useRef<InlineTextEditState | null>(initialEdit);
+      const sessionRef = useRef<TextDraftSession | null>(null);
+      if (!sessionRef.current) {
+        sessionRef.current = createTextDraftSession(layer.text!, { start: 0, end: layer.text!.content.length, direction: 'forward' });
+      }
+      editRef.current = edit;
+      editHolder.current = edit;
+      sessionHolder.current = sessionRef.current;
+      const { changeLayout } = useInlineTextBox({
+        editRef,
+        sessionRef,
+        setEdit: (next) => {
+          editRef.current = next;
+          setEditState(next);
+        },
+      });
+      return (
+        <InlineTextInput
+          ariaLabel="Edit text"
+          inputRef={createRef<HTMLTextAreaElement>()}
+          onCancel={vi.fn()}
+          onCommit={vi.fn()}
+          onInputMutation={() => ({ ok: true })}
+          origin={{ x: 0, y: 0 }}
+          value={edit.draft}
+        >
+          <InlineTextEditorPlane
+            containerRef={{ current: container }}
+            fallbackHeight={25}
+            layer={layer}
+            onLayoutChange={changeLayout}
+            text={edit.currentText}
+            value={edit.draft}
+            viewport={{ panX: 0, panY: 0, zoom: 1 }}
+          />
+        </InlineTextInput>
+      );
+    }
+
+    try {
+      render(<Harness />);
+      const widthHandle = screen.getByRole('button', { name: inlineTextBoxCopy.width });
+      let captured: number | null = null;
+      Object.defineProperties(widthHandle, {
+        hasPointerCapture: { configurable: true, value: (id: number) => captured === id },
+        releasePointerCapture: { configurable: true, value: () => { captured = null; } },
+        setPointerCapture: { configurable: true, value: (id: number) => { captured = id; } },
+      });
+
+      const down = new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 180, clientY: 100 });
+      Object.defineProperty(down, 'pointerId', { value: 9 });
+      fireEvent(widthHandle, down);
+
+      for (const clientX of [190, 195, 260]) {
+        const move = new MouseEvent('pointermove', { bubbles: true, button: 0, clientX, clientY: 220 });
+        Object.defineProperty(move, 'pointerId', { value: 9 });
+        fireEvent(widthHandle, move);
+      }
+
+      const up = new MouseEvent('pointerup', { bubbles: true, button: 0, clientX: 260, clientY: 220 });
+      Object.defineProperty(up, 'pointerId', { value: 9 });
+      fireEvent(widthHandle, up);
+
+      // Dragging writes zero History entries until Commit and preserves content, fontSize, and boxHeight.
+      expect(useEditorStore.getState().document).toBe(beforeState.document);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(beforeState.history.undoStack.length);
+      expect(editHolder.current?.currentText).toMatchObject({
+        boxWidth: 80,
+        boxHeight: 40,
+        content: 'Product title that wraps',
+        fontSize: 20,
+      });
+
+      const finalText = sessionHolder.current!.current.currentText;
+      const status = useEditorStore.getState().commitTextSplices(layer.id, {
+        baseContent: editHolder.current!.baseContent,
+        baseRevision: editHolder.current!.baseRevision,
+        documentId: editHolder.current!.documentId,
+        expectedDocument: editHolder.current!.expectedDocument,
+        finalContent: finalText.content,
+        layout: finalText,
+        splices: [],
+      });
+      expect(status).toBe('committed');
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(beforeState.history.undoStack.length + 1);
+      expect(useEditorStore.getState().document?.layers[0]?.text).toMatchObject({
+        boxWidth: 80,
+        boxHeight: 40,
+        content: 'Product title that wraps',
+        fontSize: 20,
+      });
+
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().document).toBe(beforeState.document);
+      expect(useEditorStore.getState().document?.layers[0]?.text).toMatchObject({
+        boxWidth: 60,
+        boxHeight: 40,
+        content: 'Product title that wraps',
+        fontSize: 20,
+      });
+
+      useEditorStore.getState().redo();
+      expect(useEditorStore.getState().document?.layers[0]?.text).toMatchObject({
+        boxWidth: 80,
+        boxHeight: 40,
+        content: 'Product title that wraps',
+        fontSize: 20,
+      });
+    } finally {
+      getContext.mockRestore();
+      container.remove();
     }
   });
 });
