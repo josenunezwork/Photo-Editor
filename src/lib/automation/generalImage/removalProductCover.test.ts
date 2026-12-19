@@ -54,8 +54,6 @@ describe('local removal product cover', () => {
     expect(extent).not.toBeNull();
     expect(extent!.solidShare).toBeGreaterThan(0.75);
     const glyph = glyphMatte(scene, scene.margin);
-    let onProduct = 0, product = 0, ink = 0;
-    for (let i = 0; i < W * H; i++) if (scene.product[i]) { product++; if (glyph[i]) onProduct++; if (scene.ink[i]) ink++; }
     // Dense lettering with its shadow margin covers more than half the product by area, yet none of it solidly.
     expect(localRemovalProductCover(atlas, 'working', { width: W, height: H }, fullMatte(glyph), TEXT, INTENT)).toBeNull();
   });

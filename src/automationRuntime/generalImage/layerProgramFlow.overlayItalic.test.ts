@@ -100,7 +100,7 @@ describe('italic caption with a light outline and a drop shadow, over a product 
 
 describe('overlayStrokesRetry across runs', () => {
   const scene = makeItalicScene();
-  const { model, near } = setup(scene);
+  const { model } = setup(scene);
   const raster: Raster = { width: IW, height: IH, data: scene.marked };
   const atlas = model.toPartAtlas(raster);
   // Any reliable scene part stands in for the planner's extent: the retry only reads its bounds.
