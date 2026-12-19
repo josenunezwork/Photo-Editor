@@ -751,6 +751,14 @@ export function ProjectBatchExportReviewDialog({
       : null;
   const altTextTokens = batchExportAltTextTokens(altTextLook !== undefined);
   const [fileSizeInvalid, setFileSizeInvalid] = useState(false);
+  const [editPresetOpen, setEditPresetOpen] = useState(false);
+  useEffect(() => {
+    if (!open || !severalActive) setEditPresetOpen(false);
+  }, [open, severalActive]);
+  const showSingleSettings = !severalActive || editPresetOpen;
+  useEffect(() => {
+    if (!showSingleSettings) setFileSizeInvalid(false);
+  }, [showSingleSettings]);
   // Each ticked preset is planned as if it were chosen in the preset row: its settings over the draft, the draft's
   // clash choice kept. A preset whose names cannot be made stops the export with the preset's name and the reason.
   const severalPlan = useMemo(() => {
@@ -796,8 +804,9 @@ export function ProjectBatchExportReviewDialog({
     return runs.length >= MIN_PRESET_BATCH ? { runs, problem: null } : null;
     // presetsRevision is not read: it stands for the presets in storage, which an Update changes under the same ids.
   }, [activeDocuments, canChooseSource, draft, lookName, namingUniverse, projectName, resume, savedPresets, severalActive, severalIds]);
-  const exportProblem = templateProblem ?? folderTemplateProblem ?? altTextProblem ?? (fileSizeInvalid ? COPY.fileSize.invalid : null)
-    ?? severalPlan?.problem ?? null;
+  const exportProblem = severalActive
+    ? (severalPlan?.problem ?? null)
+    : (templateProblem ?? folderTemplateProblem ?? altTextProblem ?? (fileSizeInvalid ? COPY.fileSize.invalid : null));
   const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope) && exportProblem === null;
   const altTextPreview = useMemo(() => {
     if (!altTextParse?.ok || altTextTemplateNeedsLook(altTextParse.parts, altTextLook)) return [];
@@ -915,7 +924,9 @@ export function ProjectBatchExportReviewDialog({
     if (!mayExport) return;
     const lookOnly = lookOnlyMode;
     const presetRuns = severalPlan && destination.kind !== 'downloads' ? severalPlan.runs : undefined;
-    const exportSettings = lookOnly ? normalizeBatchExportSettings(draft) : writeRememberedBatchExportSettings(draft);
+    const exportSettings = lookOnly || presetRuns
+      ? normalizeBatchExportSettings(draft)
+      : writeRememberedBatchExportSettings(draft);
     if (lookOnly) {
       writeRememberedBatchExportSettings(rememberLookExportChoices(draft, readRememberedBatchExportSettings()));
     } else {
@@ -1011,7 +1022,7 @@ export function ProjectBatchExportReviewDialog({
     }));
   }, [keptScope, scopeId, scopeOptions]);
 
-  const showPresetLink = presetsCanSave && !lookOnlyMode && !resume;
+  const showPresetLink = presetsCanSave && !lookOnlyMode && !resume && showSingleSettings;
   const formatChoices: DialogChoice<BatchExportFormat>[] = (Object.keys(COPY.formats) as BatchExportFormat[]).map(format => ({
     value: format, label: COPY.formats[format], hint: EXPORT_LAYOUT_COPY.formatHints[format], icon: FORMAT_ICONS[format],
   }));
@@ -1047,9 +1058,12 @@ export function ProjectBatchExportReviewDialog({
               className={`${DIALOG_SUBMIT_BUTTON_CLASS} whitespace-nowrap`}
               data-batch-export-confirm="true"
               disabled={picking || !mayExport}
-              aria-describedby={templateProblem ? `${formId}-template-help`
-                : folderTemplateProblem ? `${formId}-folder-template-help` : altTextProblem ? `${formId}-alt-text-help`
-                : fileSizeInvalid ? `${formId}-file-limit-help` : undefined}
+              aria-describedby={severalActive
+                ? (severalPlan?.problem ? `${formId}-several-problem` : undefined)
+                : (templateProblem ? `${formId}-template-help`
+                  : folderTemplateProblem ? `${formId}-folder-template-help`
+                    : altTextProblem ? `${formId}-alt-text-help`
+                      : fileSizeInvalid ? `${formId}-file-limit-help` : undefined)}
               title={exportProblem ?? undefined}
               {...sizeGuard.press}
               onClick={(event) => { if (sizeGuard.admit(event)) confirmWhere(); }}
@@ -1079,7 +1093,10 @@ export function ProjectBatchExportReviewDialog({
           {lookOnlyMode || resume ? null : (
             <ExportPresetRow
               draft={draft}
-              onApply={(preset) => setDraft(current => applyPresetToDraft(current, preset))}
+              onApply={(preset) => {
+                setDraft(current => applyPresetToDraft(current, preset));
+                if (severalActive) setEditPresetOpen(true);
+              }}
               onPresetsChange={presetsChanged}
               saveRequest={presetSaveRequest}
             />
@@ -1166,6 +1183,46 @@ export function ProjectBatchExportReviewDialog({
         )}
         </div>
 
+        {severalActive ? (
+          <div className="grid gap-1.5 rounded-floating bg-control-fill px-3 py-2" data-batch-export-several-summary="true">
+            <span className={GROUP_LABEL_CLASS}>{COPY.presets.several.summaryTitle}</span>
+            {severalPlan?.problem ? (
+              <p className="text-[11px] leading-4 text-primary" id={`${formId}-several-problem`} role="alert">{severalPlan.problem}</p>
+            ) : (
+              <ul className="grid gap-1" role="list">
+                {(severalPlan?.runs ?? []).map((run) => {
+                  const firstPath = run.names[0] ? `${run.folderName}/${run.names[0].fileName}` : `${run.folderName}/`;
+                  const size = run.settings.longEdgePreset === 'full' ? COPY.presets.several.sizeFull
+                    : run.settings.longEdgePreset === 'square' ? COPY.presets.several.sizeSquare(run.settings.customLongEdgePx)
+                      : COPY.presets.several.sizeLongEdge(run.settings.longEdgePreset === 'custom'
+                        ? run.settings.customLongEdgePx : Number(run.settings.longEdgePreset));
+                  return (
+                    <li className="break-words text-[12px] leading-4 text-primary" key={run.presetId}>
+                      {COPY.presets.several.summaryLine(firstPath, EXPORT_LAYOUT_COPY.formatNames[run.settings.format], size)}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        ) : null}
+
+        {severalActive && !resume ? (
+          <button
+            aria-controls={`${formId}-edit-preset-body`}
+            aria-expanded={editPresetOpen}
+            className="focus-ring flex w-full items-baseline gap-2 rounded text-left"
+            data-batch-export-edit-preset-toggle="true"
+            onClick={() => setEditPresetOpen(shown => !shown)}
+            type="button"
+          >
+            <span aria-hidden="true" className={`text-[11px] text-secondary transition-transform ${editPresetOpen ? 'rotate-90' : ''}`}>▸</span>
+            <span className={GROUP_LABEL_CLASS}>{COPY.presets.several.editSettings}</span>
+          </button>
+        ) : null}
+
+        {showSingleSettings ? (
+        <div className="grid gap-4" id={severalActive ? `${formId}-edit-preset-body` : undefined}>
         <div aria-labelledby={`${formId}-group-format`} className={GROUP_CLASS} role="group">
         <span className="sr-only" id={`${formId}-group-format`}>{COPY.groups.format}</span>
         <DialogChoiceCards
@@ -1563,6 +1620,8 @@ export function ProjectBatchExportReviewDialog({
         />
         </div>
         </div>
+        </div>
+        ) : null}
       </div>
     </Dialog>
   );

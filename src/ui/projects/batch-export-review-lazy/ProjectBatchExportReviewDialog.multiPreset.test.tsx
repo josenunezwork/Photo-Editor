@@ -238,4 +238,63 @@ describe('export dialog: several presets', () => {
     await vi.waitFor(() => expect(resumeConfirm).toHaveBeenCalledTimes(1));
     expect(resumeConfirm.mock.calls[0]![0].presetRuns).toBeUndefined();
   });
+
+  it('does not let an invalid hidden single-preset draft ({look} template or bad KB) disable a valid multi-preset export', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn<(review: ConfirmedBatchExportReview) => void>();
+    render(
+      <ProjectBatchExportReviewDialog
+        documents={photos} scope="Selected" lookStates={new Map()} onCancel={vi.fn()} onConfirm={onConfirm} open
+        projectName="Catalogue"
+        initialSettings={{ ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'template', nameTemplate: '{look}-{title}' }}
+      />,
+      { wrapper: TooltipPrimitive.Provider },
+    );
+    // Single-preset mode is blocked by {look} without a Look.
+    expect(primary().disabled).toBe(true);
+
+    // Ticking 2 valid presets unblocks Export even though the unused draft still has {look}.
+    await tick(user, 'Site', 'Market/Place');
+    expect(primary().disabled).toBe(false);
+    await user.click(primary());
+    await vi.waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    expect(onConfirm.mock.calls[0]![0].presetRuns?.map(run => run.presetId)).toEqual(['site', 'market']);
+    cleanup();
+
+    // Same for an invalid file-size KB input typed before ticking 2 presets.
+    window.localStorage.removeItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY);
+    const kbConfirm = show();
+    const kbInput = screen.getByLabelText(COPY.fileSize.label);
+    await user.type(kbInput, '0');
+    expect(primary().disabled).toBe(true);
+    await tick(user, 'Site', 'Market/Place');
+    expect(primary().disabled).toBe(false);
+    await user.click(primary());
+    await vi.waitFor(() => expect(kbConfirm).toHaveBeenCalledTimes(1));
+    expect(kbConfirm.mock.calls[0]![0].presetRuns?.map(run => run.presetId)).toEqual(['site', 'market']);
+  });
+
+  it('shows the preset folders summary and collapses single-preset fields until editing a preset', async () => {
+    const user = userEvent.setup();
+    show();
+    // Single-preset controls and Save as Preset… start visible.
+    expect(document.querySelector('[data-batch-export-save-preset]')).not.toBeNull();
+    expect(screen.getByRole('combobox', { name: COPY.namingLabel })).toBeTruthy();
+
+    await tick(user, 'Site', 'Market/Place');
+    const summary = document.querySelector('[data-batch-export-several-summary]');
+    expect(summary).not.toBeNull();
+    expect(summary?.textContent).toContain('Site/Catalogue_001.jpg · JPEG, 2048 px');
+    expect(summary?.textContent).toContain('Market_Place/p0.png · PNG, 1600 px square');
+
+    // Unused single-preset controls and footer Save as Preset… stay collapsed.
+    expect(screen.queryByRole('combobox', { name: COPY.namingLabel })).toBeNull();
+    expect(document.querySelector('[data-batch-export-save-preset]')).toBeNull();
+
+    // Choosing a preset in ExportPresetRow auto-expands the single-preset editor and restores Save as Preset….
+    await user.click(screen.getByRole('combobox', { name: COPY.presets.label }));
+    await user.click(await screen.findByRole('option', { name: 'Site' }));
+    expect(screen.getByRole('combobox', { name: COPY.namingLabel })).toBeTruthy();
+    expect(document.querySelector('[data-batch-export-save-preset]')).not.toBeNull();
+  });
 });
