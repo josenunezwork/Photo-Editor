@@ -6,17 +6,17 @@
 // Workspace was not associated with the three checkboxes it acts beside and
 // Foreground/Background were not a pair. These cases pin the association the
 // layout only ever implied.
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { experienceModeOption } from '@/lib/shell/experienceMode';
-import { DEFAULT_APPEARANCE } from '@/lib/platform/appearance';
+import { APPEARANCE_RESOLVED_EVENT, DEFAULT_APPEARANCE, type AppearanceState } from '@/lib/platform/appearance';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { PreferencesDialog } from './PreferencesDialog';
-import { PAID_IMAGE_GENERATION_PREFERENCE_COPY } from './preferencesCopy';
+import { PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFERENCES_COPY } from './preferencesCopy';
 
 
 afterEach(cleanup);
@@ -27,11 +27,12 @@ function renderPreferences(
   onResetWorkspace = vi.fn(),
   onOpenChange = vi.fn(),
   onThemeChange = vi.fn(),
+  appearance: AppearanceState = DEFAULT_APPEARANCE,
 ) {
   return render(
     <TooltipProvider>
       <PreferencesDialog
-        appearance={DEFAULT_APPEARANCE}
+        appearance={appearance}
         canResetWorkspace={canResetWorkspace}
         experienceMode="pro"
         onAccentChange={vi.fn()}
@@ -242,5 +243,25 @@ describe('PreferencesDialog dialogParts language', () => {
     expect(description?.textContent).toBeTruthy();
     expect(description?.className).toContain('pl-[calc(30px+0.5rem)]');
     expect(description?.className).not.toContain('pl-6');
+  });
+
+  it('shows what System theme resolves to and describes Show Ask when a photo opens', () => {
+    const view = renderPreferences();
+    const appearance = screen.getByRole('region', { name: 'Appearance' });
+    expect(within(appearance).getByText(PREFERENCES_COPY.themeFollowing('dark'))).toBeTruthy();
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(APPEARANCE_RESOLVED_EVENT, { detail: { theme: 'light' } }));
+    });
+    expect(within(appearance).getByText(PREFERENCES_COPY.themeFollowing('light'))).toBeTruthy();
+
+    const askSwitch = screen.getByRole('switch', { name: ASK_PHOTO_OPEN_COPY.preference });
+    const askDescriptionId = askSwitch.getAttribute('aria-describedby');
+    expect(askDescriptionId).toBeTruthy();
+    expect(document.getElementById(askDescriptionId!)?.textContent).toBe(ASK_PHOTO_OPEN_COPY.description);
+
+    view.unmount();
+    renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { ...DEFAULT_APPEARANCE, theme: 'dark' });
+    expect(screen.queryByText(/Following your system/)).toBeNull();
   });
 });
