@@ -2,13 +2,14 @@ export const WHITE_BALANCE_PICK_COPY = {
   button: 'Pick neutral point on photo',
   buttonUnavailable: 'Works on image and adjustment layers once they have loaded',
   help: 'Click a neutral grey or off-white area on the photo to set Temperature and Tint. Escape cancels.',
+  strongColour: 'Pick a neutral grey or off-white area — this spot has too strong a colour to correct.',
   clipped: 'Pick a mid-tone neutral grey or off-white area — this spot is clipped.',
   dark: 'Pick a mid-tone neutral grey or off-white area — this spot is too dark.',
   transparent: 'Pick a spot on the photo — this area is transparent.',
   outOfBounds: 'Click inside the layer to sample a neutral spot.',
 } as const;
 
-export type WhiteBalancePickRejectReason = 'out-of-bounds' | 'transparent' | 'dark' | 'clipped';
+export type WhiteBalancePickRejectReason = 'out-of-bounds' | 'transparent' | 'dark' | 'clipped' | 'colourful';
 
 export type WhiteBalancePickResult =
   | {
@@ -72,8 +73,14 @@ export function solveWhiteBalanceForRgb(r: number, g: number, b: number): WhiteB
   const sg = Math.max(g, MIN_CHANNEL_FLOOR);
   const sb = Math.max(b, MIN_CHANNEL_FLOOR);
   const k = 3 / (1 / sr + 1 / sg + 1 / sb);
-  const tint = clamp((1 - k / sg) / 0.12, -1, 1);
-  const temperature = clamp((k / sr - k / sb) / 0.60, -1, 1);
+  const rawTint = (1 - k / sg) / 0.12;
+  const rawTemperature = (k / sr - k / sb) / 0.60;
+  // A strongly coloured spot is not a cast: clamping would apply an extreme correction.
+  if (Math.abs(rawTint) > 1 || Math.abs(rawTemperature) > 1) {
+    return { ok: false, reason: 'colourful', message: WHITE_BALANCE_PICK_COPY.strongColour };
+  }
+  const tint = clamp(rawTint, -1, 1);
+  const temperature = clamp(rawTemperature, -1, 1);
   return {
     ok: true,
     temperature: Object.is(temperature, -0) ? 0 : temperature,

@@ -46,37 +46,21 @@ describe('solveWhiteBalanceForRgb', () => {
     expect(outG).toBeCloseTo(outB, 6);
   });
 
-  it('clamps extreme casts cleanly to [-1, 1] without producing NaN', () => {
-    const veryWarm = solveWhiteBalanceForRgb(0.9, 0.5, 0.1);
-    expect(veryWarm.ok).toBe(true);
-    if (veryWarm.ok) {
-      expect(veryWarm.temperature).toBe(-1);
-      expect(veryWarm.tint).toBeGreaterThanOrEqual(-1);
-      expect(veryWarm.tint).toBeLessThanOrEqual(1);
+  it('refuses strongly coloured spots instead of applying a clamped extreme correction', () => {
+    for (const [r, g, b] of [[0.9, 0.5, 0.1], [0.8, 0.4, 0], [0.1, 0.2, 0.9], [0.7, 0.2, 0.7], [1, 0, 0]] as const) {
+      const result = solveWhiteBalanceForRgb(r, g, b);
+      expect(result).toEqual({ ok: false, reason: 'colourful', message: WHITE_BALANCE_PICK_COPY.strongColour });
     }
+  });
 
-    const zeroBlue = solveWhiteBalanceForRgb(0.8, 0.4, 0);
-    expect(zeroBlue.ok).toBe(true);
-    if (zeroBlue.ok) {
-      expect(Number.isFinite(zeroBlue.temperature)).toBe(true);
-      expect(Number.isFinite(zeroBlue.tint)).toBe(true);
-      expect(zeroBlue.temperature).toBe(-1);
-      expect(zeroBlue.tint).toBe(1);
-    }
-
-    const deepMagentaCool = solveWhiteBalanceForRgb(0.1, 0.2, 0.9);
-    expect(deepMagentaCool.ok).toBe(true);
-    if (deepMagentaCool.ok) {
-      expect(deepMagentaCool.temperature).toBe(1);
-      expect(deepMagentaCool.tint).toBeGreaterThanOrEqual(-1);
-      expect(deepMagentaCool.tint).toBeLessThanOrEqual(1);
-    }
-
-    const extremeMagenta = solveWhiteBalanceForRgb(0.7, 0.2, 0.7);
-    expect(extremeMagenta.ok).toBe(true);
-    if (extremeMagenta.ok) {
-      expect(extremeMagenta.temperature).toBeCloseTo(0, 6);
-      expect(extremeMagenta.tint).toBe(-1);
+  it('keeps a mild cast within range and a neutral grey at zero change', () => {
+    const grey = solveWhiteBalanceForRgb(0.5, 0.5, 0.5);
+    expect(grey.ok && grey.temperature === 0 && grey.tint === 0).toBe(true);
+    const mild = solveWhiteBalanceForRgb(0.6, 0.5, 0.42);
+    expect(mild.ok).toBe(true);
+    if (mild.ok) {
+      expect(Math.abs(mild.temperature)).toBeLessThanOrEqual(1);
+      expect(Math.abs(mild.tint)).toBeLessThanOrEqual(1);
     }
   });
 
