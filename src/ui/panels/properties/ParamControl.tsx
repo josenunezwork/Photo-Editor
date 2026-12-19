@@ -129,7 +129,7 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
   }
 
   if (spec.kind === 'levels') {
-    return <LevelsWidget createGesture={createGesture(spec.name)} histogram={histogram} levels={isLevelsMap(value) ? value : defaultLevelsMap()} onSet={(levels) => setParam(spec.name, levels)} />;
+    return <LevelsWidget nodeId={node.id} createGesture={createGesture(spec.name)} histogram={histogram} levels={isLevelsMap(value) ? value : defaultLevelsMap()} onSet={(levels) => setParam(spec.name, levels)} />;
   }
 
   if (spec.kind === 'curve') {
