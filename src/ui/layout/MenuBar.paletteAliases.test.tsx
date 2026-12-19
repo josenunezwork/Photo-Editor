@@ -6,10 +6,12 @@
 // actually arrive, so this test renders the real MenuBar, reads the commands it
 // registers before the table resolves, and requires the curated words to appear
 // once it has.
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
+import { createBlankDocument } from '@/model/Document';
+import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 
 type TestDropdownItem = {
   children?: TestDropdownItem[];
@@ -25,7 +27,7 @@ function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: 
   const renderItems = (entries: TestDropdownItem[]): React.ReactNode => entries.map((item, index) => (
     item.label === '-' ? null : (
       <div key={`${item.label}-${index}`}>
-        <button data-command-id={item.commandId} disabled={item.disabled} type="button">{item.label}</button>
+        <button data-command-id={item.commandId} disabled={item.disabled} onClick={() => item.onSelect?.()} type="button">{item.label}</button>
         {item.children ? renderItems(item.children) : null}
       </div>
     )
@@ -61,8 +63,14 @@ const goToPanel = vi.hoisted(() => (() => {
   const fn = (...args: unknown[]) => { calls.push(args); };
   return Object.assign(fn, { calls });
 })());
+const paletteSnapshots: Array<readonly PaletteCommand[]> = [];
 vi.mock('./usePanelNavigation', () => ({ usePanelNavigation: () => goToPanel }));
-vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
+vi.mock('@/ui/layout/CommandPalette', () => ({
+  CommandPalette: ({ commands }: { commands: readonly PaletteCommand[] }) => {
+    paletteSnapshots.push(commands);
+    return null;
+  },
+}));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
 vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BAR_PORTAL_ID: 'test-contextual-actions', ContextualActionBar: () => null }));
 
@@ -82,6 +90,7 @@ function keywordsOf(sources: readonly EditorCommandSource[], title: string): str
 afterEach(() => {
   cleanup();
   registrations.length = 0;
+  paletteSnapshots.length = 0;
 });
 
 describe('command palette curated synonyms', () => {
@@ -148,20 +157,33 @@ describe('command palette aliases for rows that left the menu', () => {
     }
   });
 
-  it('attaches ai/assistant keywords to Ask and save-project aliases to Save Project As', async () => {
-    useEditorStore.setState({ document: null, experienceMode: 'pro', hubOpen: false, showPanels: true });
+  it('attaches ai/assistant keywords to Ask and save-project aliases to Save Project File and Save a Copy as File', async () => {
+    const doc = createBlankDocument(32, 32, 'Linked photo');
+    rememberProjectDocumentLink(doc.id, { projectId: 'catalogue', refId: 'photo' });
+    useEditorStore.setState({ document: doc, experienceMode: 'pro', hubOpen: false, showPanels: true });
     registrations.length = 0;
+    paletteSnapshots.length = 0;
     render(<MenuBar />);
 
-    await waitFor(() => {
-      const latest = registrations[registrations.length - 1] ?? [];
-      expect(latest.find((source) => source.automation?.id === 'editor.file.save-project-as')?.keywords).toContain('gimpshop');
-    }, { timeout: 3000 });
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Command Palette…' }));
 
-    const asPalette = (registrations[registrations.length - 1] ?? []) as readonly PaletteCommand[];
-    for (const query of ['ai', 'assistant', 'prompt', 'engine']) {
-      expect(rankPaletteCommands(asPalette, query).map((m) => m.command.automation?.id), query).toContain('editor.window.agent-run');
+      await waitFor(() => {
+        const latest = paletteSnapshots[paletteSnapshots.length - 1] ?? [];
+        expect(latest.find((cmd) => cmd.id === 'editor.file.save-project-as')?.title).toBe('Save a Copy as File');
+        expect(latest.find((cmd) => cmd.id === 'editor.file.save-project-as')?.keywords).toContain('gimpshop');
+        expect(latest.find((cmd) => cmd.title === 'Save Project File')?.keywords).toContain('gimpshop');
+      }, { timeout: 3000 });
+
+      const asPalette = paletteSnapshots[paletteSnapshots.length - 1] ?? [];
+      for (const query of ['ai', 'assistant', 'prompt', 'engine']) {
+        expect(rankPaletteCommands(asPalette, query).map((m) => m.command.id), query).toContain('editor.window.agent-run');
+      }
+      expect(rankPaletteCommands(asPalette, 'save project as')[0]?.command.id).toBe('editor.file.save-project-as');
+      expect(rankPaletteCommands(asPalette, 'gimpshop').map((m) => m.command.title)).toContain('Save Project File');
+    } finally {
+      forgetProjectDocumentLink(doc.id);
+      useEditorStore.setState({ document: null });
     }
-    expect(rankPaletteCommands(asPalette, 'gimpshop').map((m) => m.command.automation?.id)).toContain('editor.file.save-project-as');
   });
 });
