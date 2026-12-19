@@ -87,7 +87,11 @@ export function compilerBinary(root, compiler) {
 function resolveOrder(projects, root, exists) {
   const order = expandProjects(projects);
   const needsApp = order.some(project => (DEPENDS[project] ?? []).includes('app'));
-  if (needsApp && !order.includes('app') && !exists(resolve(root, APP_BUILD_INFO))) {
+  // `scripts` reads app declarations in place of the source it used to parse, so it always refreshes them first (an
+  // up-to-date `tsc -b` is quick); a stale cache would hide an app change that breaks a script. The test projects only
+  // need a first build.
+  const needsFresh = order.includes('scripts');
+  if (needsApp && !order.includes('app') && (needsFresh || !exists(resolve(root, APP_BUILD_INFO)))) {
     return ['app', ...order];
   }
   return order;

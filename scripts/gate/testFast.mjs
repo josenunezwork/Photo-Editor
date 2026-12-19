@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isInfrastructure } from '../gate.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const NPX = process.platform === 'win32' ? 'npx.cmd' : 'npx';
@@ -45,6 +46,18 @@ export function isForbiddenPath(file) {
   return /^tests\/fixtures\/photos(?:\/|$)/i.test(normalized)
     || /^\.tmp(?:\/|$)/i.test(normalized)
     || /(?:^|\/)[^/]*held?out[^/]*(?:\/|$)/i.test(normalized);
+}
+
+/**
+ * Changes whose reach a static import graph cannot see: global test set-up (and what it imports), the Vitest and Vite
+ * configs, the test runner, package manifests and tsconfig files. The gate treats these as shared test infrastructure;
+ * so does `test:fast`, which then fails closed and runs every unit test (photo-walking suites still excluded). The gate's
+ * own scripts keep their selected tests, so editing this selector does not pull in the whole corpus.
+ * @param {string} file
+ */
+export function forcesFullRun(file) {
+  const normalized = normalizePath(file);
+  return isInfrastructure(normalized) && !/^scripts\/(?:gate|refresh-pins)(?:[.-]|\/)/.test(normalized);
 }
 
 /** @param {string} file */
@@ -171,6 +184,22 @@ export function extractEdges(file, source, root, options = {}) {
 }
 
 /**
+ * Source `import('...')` edges only. Not followed in general (they link the store and image hubs into one cycle), but a
+ * changed file that no test reaches any other way is traced through its lazy importers, so it never selects nothing
+ * while a lazy consumer is under test.
+ * @param {string} file @param {string} source @param {string} root
+ * @returns {Set<string>}
+ */
+export function dynamicEdges(file, source, root) {
+  /** @type {Set<string>} */
+  const targets = new Set();
+  for (const match of stripComments(source).matchAll(/\bimport\s*\(\s*['"`]((?:@\/|\.{1,2}\/|\/src\/)[^'"`\s$]+)['"`]\s*\)/g)) {
+    for (const candidate of resolveLocalCandidates(normalizePath(file), match[1], root)) targets.add(candidate);
+  }
+  return targets;
+}
+
+/**
  * Walk `src/`, `scripts/`, and `tests/unit/` only, skipping forbidden directories.
  * @param {string} root
  * @returns {string[]}
@@ -292,6 +321,8 @@ export function selectFastTests(options) {
   const testSizes = new Map();
   /** @type {Map<string, Set<string>>} */
   const reverse = new Map();
+  /** @type {Map<string, Set<string>>} */
+  const dynamicReverse = new Map();
 
   for (const file of scannedFiles) {
     const abs = resolve(root, file);
@@ -305,6 +336,13 @@ export function selectFastTests(options) {
       let list = testsByDir.get(dir);
       if (!list) { list = []; testsByDir.set(dir, list); }
       list.push(file);
+    }
+    if (!isTest) {
+      for (const target of dynamicEdges(file, source, root)) {
+        let callers = dynamicReverse.get(target);
+        if (!callers) { callers = new Set(); dynamicReverse.set(target, callers); }
+        callers.add(file);
+      }
     }
     const edges = extractEdges(file, source, root, { isTest });
     for (const target of edges) {
@@ -398,6 +436,21 @@ export function selectFastTests(options) {
         }
       }
     }
+
+    // Fail closed: a changed module that no test reaches by a static import or a neighbouring file is traced through
+    // the modules that load it lazily, and through the tests beside or above those.
+    const reached = directCandidates.size > 0 || hop1NonTests.some(mid => (reverse.get(mid)?.size ?? 0) > 0);
+    if (!reached) {
+      for (const lazy of dynamicReverse.get(file) ?? []) {
+        for (const testFile of testsByDir.get(dirname(lazy)) ?? []) {
+          const lazyStem = basename(lazy).replace(/\.[^.]+$/, '');
+          if (basename(testFile).startsWith(`${lazyStem}.`) && admit(testFile)) hop2TestsBucket.add(testFile);
+        }
+        for (const importer of reverse.get(lazy) ?? []) {
+          if (allTests.has(importer) && admit(importer)) hop2TestsBucket.add(importer);
+        }
+      }
+    }
   }
 
   /** @type {string[]} */
@@ -420,7 +473,10 @@ export function selectFastTests(options) {
   let finalList = ordered;
   if (!all && ordered.length > totalLimit) {
     cappedFrom = ordered.length;
-    finalList = ordered.slice(0, totalLimit);
+    // The cap never drops a changed test or a test named after a changed file; only the wider reach is trimmed.
+    const protectedTests = ordered.filter(file => changedTests.has(file) || exactColocatedAll.has(file));
+    const rest = ordered.filter(file => !changedTests.has(file) && !exactColocatedAll.has(file));
+    finalList = [...protectedTests, ...rest.slice(0, Math.max(0, totalLimit - protectedTests.length))];
   }
 
   return {
@@ -494,6 +550,18 @@ export function runTestFast(argv = process.argv.slice(2), io = {}) {
   const options = parseArgs(argv);
   const started = Date.now();
   const changed = options.explicitChanged.length > 0 ? options.explicitChanged : getChanged(root);
+  const forcing = changed.map(normalizePath).filter(file => !isForbiddenPath(file) && forcesFullRun(file));
+  if (forcing.length > 0) {
+    log(`test:fast: shared test infrastructure changed (${forcing.slice(0, 3).join(', ')}${forcing.length > 3 ? ', ...' : ''}); running every unit test`);
+    const excludes = options.includePhotoTests ? []
+      : [...PHOTO_WALKING_BASENAMES].map(name => `**/${name}`).concat('**/methodLocalMarginText.catalogue-*.test.ts')
+        .flatMap(glob => ['--exclude', glob]);
+    if (options.dryRun) {
+      log(`vitest run ${[...options.forwardedArgs, ...excludes].join(' ')}`);
+      return 0;
+    }
+    return runVitest([...options.forwardedArgs, ...excludes], root);
+  }
   const selection = selectFastTests({
     root,
     changed,
@@ -508,6 +576,8 @@ export function runTestFast(argv = process.argv.slice(2), io = {}) {
   }
 
   if (selection.selected.length === 0) {
+    const code = selection.changed.filter(file => /\.(?:[cm]?[jt]sx?)$/.test(file) && !isVitestTestFile(file));
+    if (code.length > 0) log(`test:fast: no test reaches ${code.slice(0, 3).join(', ')}${code.length > 3 ? ', ...' : ''}; run npm run gate for wider cover`);
     log(`test:fast: 0 matching tests for ${selection.changed.length} changed file(s) (${elapsedMs} ms); skipping vitest.`);
     return 0;
   }

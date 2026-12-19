@@ -205,6 +205,14 @@ describe('typecheck side by side', () => {
     expect(serialCalls).toEqual(['-b tsconfig.app.json', '--noEmit -p tsconfig.scripts.json']);
   });
 
+  it('refreshes the app declarations before scripts even when they already exist, so a stale cache cannot hide a break', () => {
+    const calls: string[] = [];
+    const result = runTypecheck({ root, projects: ['scripts'], env: {}, exists: () => true,
+      run: (_binary, args) => { calls.push(args.join(' ')); return 0; }, log: () => {} });
+    expect(result.status).toBe(0);
+    expect(calls).toEqual(['-b tsconfig.app.json', '--noEmit -p tsconfig.scripts.json']);
+  });
+
   it('every project that runs beside another writes its own tsbuildinfo', () => {
     const configOf = (project: string) => PROJECTS[project][PROJECTS[project].length - 1];
     const buildInfo = (config: string) => {

@@ -233,3 +233,45 @@ describe('testFast CLI runner', () => {
     expect(testFast.readChangedFiles(root)).toEqual(['src/base.ts']);
   });
 });
+
+describe('testFast fails closed', () => {
+  it.each([
+    'src/test/setup.ts', 'src/test/typedArrayEquality.ts', 'src/lib/platform/resourceScope.ts', 'vitest.config.ts',
+    'vite.config.ts', 'package.json', 'tsconfig.app.json', 'tests/runner/isolated-projects.ts',
+  ])('runs every unit test, minus photo suites, when %s changes', (changedFile: string) => {
+    const root = makeRepo({ 'src/a.ts': 'export const a = 1;\n', 'src/a.test.ts': "import { a } from './a';\nexport const x = a;\n" });
+    const runVitest = vi.fn((_args: string[], _root: string) => 0);
+    const logs: string[] = [];
+    testFast.runTestFast(['--', '--reporter=dot'], { root, getChanged: () => [changedFile], runVitest, log: (line: string) => logs.push(line) });
+    expect(logs.join('\n')).toContain('running every unit test');
+    const args = runVitest.mock.calls[0]![0];
+    expect(args.slice(0, 1)).toEqual(['--reporter=dot']);
+    expect(args.filter(arg => !arg.startsWith('--') || arg === '--exclude')).not.toContain('src/a.test.ts');
+    expect(args).toContain('**/methodLocalRunner.test.ts');
+  });
+
+  it('keeps selecting for a narrow src/test fixture, a test file, and the gate scripts', () => {
+    for (const file of ['src/test/perspectiveRoomFixture.ts', 'scripts/gate.test.ts', 'scripts/gate.mjs', 'scripts/gate/testFast.mjs']) {
+      expect(testFast.forcesFullRun(file)).toBe(false);
+    }
+  });
+
+  it('traces a changed module through the module that loads it lazily when nothing else reaches it', () => {
+    const root = makeRepo({
+      'src/lazy.ts': 'export const lazy = 1;\n',
+      'src/host.ts': "export const load = () => import('./lazy');\n",
+      'src/host.test.ts': "import { load } from './host';\nexport const x = load;\n",
+    });
+    const selection = testFast.selectFastTests({ root, changed: ['src/lazy.ts'] });
+    expect(selection.selected).toEqual(['src/host.test.ts']);
+  });
+
+  it('never trims a test named after a changed file when capping', () => {
+    const files: Record<string, string> = { 'src/m.ts': 'export const m = 1;\n', 'src/m.test.ts': "import { m } from './m';\nexport const x = m;\n" };
+    for (let i = 0; i < 8; i++) files[`src/u${i}.test.ts`] = "import { m } from './m';\nexport const y = m;\n";
+    const root = makeRepo(files);
+    const selection = testFast.selectFastTests({ root, changed: ['src/m.ts'], totalLimit: 3 });
+    expect(selection.selected).toContain('src/m.test.ts');
+    expect(selection.selected).toHaveLength(3);
+  });
+});
