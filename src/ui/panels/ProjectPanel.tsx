@@ -25,7 +25,7 @@ import { ConfirmDialog, Dropdown, IconButton, Tooltip, type DropdownItem } from 
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState, type DialogFact } from '@/ui/primitives/dialogParts';
 import { downloadBlob } from '@/lib/export/encode';
-import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
+import { isAnyLinkedSource, linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
 import { assessProjectSnapshotCapacity, projectDocumentToFile } from '@/lib/library/projectDocuments';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 // The dock caption is an 11px line with no room for a persistence control, and a
@@ -46,7 +46,7 @@ import {
 import { openProjectPhotoWithGuard } from '@/ui/projects/openProjectPhotoGuard';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
-import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
+import { LINKED_FILE_PERMISSION_DENIED_ERROR, linkedReadFailureMessage, PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_CLEANUP_COPY } from '@/ui/projects/projectCleanupCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -241,14 +241,15 @@ export function ProjectPanel() {
   };
 
   // Reconstruct a document ref into a downloadable File. Snapshot-backed refs
-  // rebuild their composite from the durable tile database; handle-backed refs
-  // re-request read permission then read the original file losslessly.
+  // rebuild their composite from the durable tile database; linked refs
+  // (browser file handles and desktop folder-grant files) read the original
+  // file losslessly through `readLinkedFile`.
   const resolveDocumentFile = async (ref: LibraryDocumentRef): Promise<File | null> => {
-    if (isLinkedSource(ref.source)) {
+    if (isAnyLinkedSource(ref.source)) {
       const read = await readLinkedFile(ref.source, { prompt: true });
       if (read.ok) return read.file;
-      if ('error' in read) throw read.error;
-      throw new Error('Permission to read the file was denied.');
+      if (read.reason === 'missing' || read.reason === 'no-access') throw read.error;
+      throw new Error(LINKED_FILE_PERMISSION_DENIED_ERROR);
     }
 
     return projectDocumentToFile(ref);
@@ -309,6 +310,8 @@ export function ProjectPanel() {
     }
 
     setWorking(true);
+    // Only a failure of the linked read itself is explained as a missing file or refused access.
+    const linkedRead: { failure?: { readonly error: unknown; readonly kind: LibraryDocumentRef['source']['kind'] } } = {};
 
     try {
       const { tabs, activeTabId } = useDocumentTabsStore.getState();
@@ -337,14 +340,20 @@ export function ProjectPanel() {
             }
             return { opened: true };
           }
-          if (activeRef.source.kind !== 'handle') {
+          if (!isAnyLinkedSource(activeRef.source)) {
             return { opened: false, reason: PROJECT_DETAIL_COPY.openReplacedWhileOpening };
           }
-          const file = await resolveDocumentFile(activeRef);
-          if (!file) {
-            return { opened: false, reason: 'This document’s pixels are no longer available.' };
+          let file: File | null;
+          try {
+            file = await resolveDocumentFile(activeRef);
+          } catch (error) {
+            linkedRead.failure = { error, kind: activeRef.source.kind };
+            throw error;
           }
-          const opened = await actions.openFileByMode(file, 'open', {}, activeRef.source.handle);
+          if (!file) {
+            return { opened: false, reason: PROJECT_DETAIL_COPY.openPixelsUnavailable };
+          }
+          const opened = await actions.openFileByMode(file, 'open', {}, linkedFileHandle(activeRef.source));
           return opened.opened ? { opened: true } : { opened: false };
         },
         onConfirmedOpen: (confirmedRef, projectCreatedAt) => {
@@ -365,8 +374,11 @@ export function ProjectPanel() {
       }
       // Best-effort open-tracking analytics (never blocks or fails the open).
       void touchProjectOpened(project.id, guarded.ref.id);
-    } catch {
-      actions.showToast(PROJECT_DETAIL_COPY.openDocumentFailed, 'error');
+    } catch (error) {
+      const failure = linkedRead.failure?.error === error ? linkedRead.failure : null;
+      const message = (failure ? linkedReadFailureMessage(error, failure.kind, PROJECT_DETAIL_COPY.openLinkedPanelPermissionDenied) : null)
+        ?? PROJECT_DETAIL_COPY.openDocumentFailed;
+      actions.showToast(message, 'error');
     } finally {
       setWorking(false);
     }
