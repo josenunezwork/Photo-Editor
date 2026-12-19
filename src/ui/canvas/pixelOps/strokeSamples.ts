@@ -330,7 +330,7 @@ export function cloneSourceRegion(
  * gesture-lifetime tile cache when the source is the backup, so neither the
  * photo's size nor the stroke's length enters a frame's cost.
  */
-export function convolveFramePixels(session: ConvolveSession, rect: StrokeDirtyRect): Uint8Array {
+export function convolveFramePixels(session: ConvolveSession, rect: StrokeDirtyRect, opacity = 1): Uint8Array {
   const pixelCount = rect.w * rect.h;
   if (!session.coverageBuffer || session.coverageBuffer.length < pixelCount) session.coverageBuffer = new Float32Array(pixelCount);
   if (!session.frameBuffer || session.frameBuffer.length < pixelCount * 4) session.frameBuffer = new Uint8Array(pixelCount * 4);
@@ -345,7 +345,7 @@ export function convolveFramePixels(session: ConvolveSession, rect: StrokeDirtyR
   } else {
     source = { x: 0, y: 0, width: session.sourcePixels.width, height: session.sourcePixels.height, data: session.sourcePixels.data };
   }
-  return convolveRegion(source, session.width, session.height, coverage, rect, session.mode, session.rate, session.frameBuffer);
+  return convolveRegion(source, session.width, session.height, coverage, rect, session.mode, session.rate, session.frameBuffer, opacity);
 }
 
 /**
@@ -353,12 +353,12 @@ export function convolveFramePixels(session: ConvolveSession, rect: StrokeDirtyR
  * when the region upload is refused. Reads the complete stroke-start source, so
  * it costs what every frame used to; null when that source cannot be read.
  */
-export function convolveWholeDrawablePixels(session: ConvolveSession): Uint8Array | null {
+export function convolveWholeDrawablePixels(session: ConvolveSession, opacity = 1): Uint8Array | null {
   const source = session.sourceSnapshot
     ? session.sourceSnapshot.readRegion({ x: 0, y: 0, w: session.width, h: session.height })
     : session.sourcePixels;
   if (!source || source.width !== session.width || source.height !== session.height) return null;
-  return convolveStroke(source.data, session.width, session.height, strokeCoverageSource(session.stroke), strokeDirtyRect(session.stroke), session.mode, session.rate);
+  return convolveStroke(source.data, session.width, session.height, strokeCoverageSource(session.stroke), strokeDirtyRect(session.stroke), session.mode, session.rate, opacity);
 }
 /** What `sourceToDocumentPoint` answers for a point a perspective quad cannot project. */
 const UNPROJECTABLE_COORDINATE = -1e9;

@@ -22,6 +22,7 @@ import { rasterizeRectangle } from '@/model/Selection';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import { strokeCoverageSource, strokeDirtyRect, type BrushStroke } from '@/tools/paint/brush';
 import { convolveCenterWeight, convolveStroke, type ConvolveMode } from '@/tools/paint/convolve';
+import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
 import {
   useCanvasInteraction,
   useCanvasInteractionState,
@@ -155,7 +156,7 @@ function pointer(type: 'pointerdown' | 'pointerup' | 'pointermove', x: number, y
   } as unknown as PointerEvent<HTMLElement>;
 }
 
-function useHarness(compositor: Compositor, schedulePaintFrameFlush?: (flush: () => void) => void) {
+function useHarness(compositor: Compositor, schedulePaintFrameFlush?: (flush: () => void) => void, showToast: CanvasInteractionPorts['showToast'] = vi.fn()) {
   const state = useCanvasInteractionState();
   const editor = useEditorStore();
   const container = document.createElement('div');
@@ -181,7 +182,7 @@ function useHarness(compositor: Compositor, schedulePaintFrameFlush?: (flush: ()
     showGuides: false,
     snapToGuides: false,
     openImageInDocumentTab: async () => undefined,
-    showToast: vi.fn(),
+    showToast,
     setCursor: editor.setCursor,
     beginInlineTextEdit: vi.fn(() => false),
     commitInlineTextEdit: vi.fn(),
@@ -216,6 +217,7 @@ function openPhoto(backend: { bridge: LayerResourceBridge }, mode: ConvolveMode)
       ...useEditorStore.getState().toolOptions,
       brushSize: BRUSH_SIZE,
       brushHardness: 50,
+      brushOpacity: 100,
       brushSmoothing: 0,
       blurSharpenMode: mode,
       blurSharpenRate: 50,
@@ -235,8 +237,9 @@ function drawStroke(
   compositor: Compositor,
   schedulePaintFrameFlush?: (flush: () => void) => void,
   afterMove?: (step: number) => void,
+  showToast?: CanvasInteractionPorts['showToast'],
 ): BrushStroke {
-  const { result, unmount } = renderHook(() => useHarness(compositor, schedulePaintFrameFlush));
+  const { result, unmount } = renderHook(() => useHarness(compositor, schedulePaintFrameFlush, showToast));
   let stroke: BrushStroke | null = null;
   act(() => result.current.api.onPointerDown(pointer('pointerdown', START.x, START.y)));
   for (let step = 1; step <= MOVES; step += 1) {
@@ -406,7 +409,7 @@ describe('Blur/Sharpen frames on a large photo', () => {
     } as unknown as Compositor;
 
     openPhoto({ bridge: gpuBridge }, mode);
-    // Brush Opacity < 100 must NOT dampen Blur/Sharpen (CPU convolveRegion mixes by coverage with opacity = 1).
+    // Brush Opacity scales Blur/Sharpen strength on both GPU and CPU paths.
     useEditorStore.setState({ toolOptions: { ...useEditorStore.getState().toolOptions, brushOpacity: 35 } });
 
     drawStroke(gpuCompositor);
@@ -421,7 +424,7 @@ describe('Blur/Sharpen frames on a large photo', () => {
     expect(applyGpuBrushDabs.mock.calls[0]?.[8]).toBe(true); // restyle on opening frame
     expect(applyGpuBrushDabs.mock.calls[1]?.[8]).toBe(false); // incremental on subsequent frames
     for (const call of applyGpuBrushDabs.mock.calls) {
-      expect(call[10]).toBe(1); // opacity is always 1 for Blur/Sharpen
+      expect(call[10]).toBeCloseTo(0.35, 6);
       expect(call[13]).toEqual(expectedEffect);
     }
 
@@ -516,5 +519,31 @@ describe('Blur/Sharpen frames on a large photo', () => {
     expect(Buffer.from(midBackend.drawables.get(LAYER_ID)!).equals(Buffer.from(expected2))).toBe(true);
     act(() => useEditorStore.getState().undo());
     expect(Buffer.from(midBackend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
+  });
+
+  it('honors brushOpacity on CPU Blur/Sharpen and discards 0% opacity strokes with no History entry', () => {
+    const original = photoPixels();
+    const cpuBackend = createPixelBackend(original, true);
+    openPhoto(cpuBackend, 'blur');
+    useEditorStore.setState({ toolOptions: { ...useEditorStore.getState().toolOptions, brushOpacity: 40 } });
+
+    const halfStroke = drawStroke(cpuBackend.compositor);
+    const expected40 = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(halfStroke), strokeDirtyRect(halfStroke), 'blur', 50, 0.4);
+    const expected100 = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(halfStroke), strokeDirtyRect(halfStroke), 'blur', 50, 1);
+    const actual40 = cpuBackend.drawables.get(LAYER_ID)!;
+    expect(Buffer.from(actual40).equals(Buffer.from(expected40))).toBe(true);
+    expect(Buffer.from(actual40).equals(Buffer.from(expected100))).toBe(false);
+
+    // 0% opacity leaves pixels unchanged, pushes no History step, and shows the zero-opacity info toast.
+    const zeroBackend = createPixelBackend(original, true);
+    const showToast = vi.fn();
+    openPhoto(zeroBackend, 'sharpen');
+    useEditorStore.setState({ toolOptions: { ...useEditorStore.getState().toolOptions, brushOpacity: 0 } });
+
+    drawStroke(zeroBackend.compositor, undefined, undefined, showToast);
+
+    expect(Buffer.from(zeroBackend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(showToast).toHaveBeenCalledWith(toolOptionsBarCopy.zeroOpacityNoPaint, 'info');
   });
 });

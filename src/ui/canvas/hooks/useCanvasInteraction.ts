@@ -980,9 +980,11 @@ function flushConvolveSession(
   session: ConvolveSession,
   target: DrawableTarget,
   applyImageReplaceScoped: ApplyImageReplaceScopedPort,
+  opacity: number,
   forceSync = false,
   presentAfter = forceSync,
 ): void {
+  const clampedOpacity = Math.min(1, Math.max(0, opacity));
   const flush = session.frameFlush;
   if (flush && !forceSync && flush.flushedOnce && flush.scheduleFrameFlush) {
     if (!flush.pendingFrameFlush) {
@@ -991,7 +993,7 @@ function flushConvolveSession(
       flush.scheduleFrameFlush(() => {
         flush.pendingFrameFlush = false;
         if (!flush.isActive() || drawableBecameHidden(queuedIn, session.layerId)) return;
-        flushConvolveSession(session, target, applyImageReplaceScoped, true, false);
+        flushConvolveSession(session, target, applyImageReplaceScoped, clampedOpacity, true, false);
       });
     }
     return;
@@ -1018,7 +1020,7 @@ function flushConvolveSession(
       dabs,
       !gpu.flushedOnce,
       [0, 0, 0, 1],
-      1,
+      clampedOpacity,
       false,
       'normal',
       gpu.effect,
@@ -1052,14 +1054,14 @@ function flushConvolveSession(
   if (!session.sourceSnapshot && session.sourcePixels.data.length === 0) return;
   const full = { x: 0, y: 0, w: target.width, h: target.height };
   if (session.wholeDrawableRewrite) {
-    const pixels = convolveWholeDrawablePixels(session);
+    const pixels = convolveWholeDrawablePixels(session, clampedOpacity);
     if (pixels) applyImageReplaceScoped(target, session.backupId, full, pixels);
-  } else if (applyImageReplaceScoped(target, session.backupId, rect, convolveFramePixels(session, rect))) {
+  } else if (applyImageReplaceScoped(target, session.backupId, rect, convolveFramePixels(session, rect, clampedOpacity))) {
     recordConvolveWrittenTiles(session, rect);
   } else {
     // The region seam refused: rewrite the whole drawable, now and on every later frame.
     session.wholeDrawableRewrite = true;
-    const pixels = convolveWholeDrawablePixels(session);
+    const pixels = convolveWholeDrawablePixels(session, clampedOpacity);
     if (pixels) applyImageReplaceScoped(target, session.backupId, full, pixels);
   }
   completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
@@ -1517,6 +1519,7 @@ interface ConvolveContinuePorts extends ConvolveFramePorts {
 interface ConvolveFinishPorts extends ConvolveFramePorts, LayerSessionSettlementPorts {
   readonly commitRegionTileCommand: NonNullable<LayerSessionSettlementPorts['commitRegionTileCommand']>;
   readonly planTileHistory: PlanTileHistoryPort;
+  readonly showToast: ShowNotification;
 }
 
 interface SmudgeBeginPorts {
@@ -1738,7 +1741,7 @@ const convolveSessionMachine = createLayerSessionMachine<
       kind: 'session',
       target,
       session,
-      apply: () => flushConvolveSession(session, target, ports.applyImageReplaceScoped, true),
+      apply: () => flushConvolveSession(session, target, ports.applyImageReplaceScoped, ports.brushOptions().opacity / 100, true),
     };
   },
   motion: {
@@ -1746,11 +1749,18 @@ const convolveSessionMachine = createLayerSessionMachine<
     smoothing: (ports) => ports.smoothing,
     applySample: (ports, session, target, sample) => {
       extendBrushStroke(session.stroke, sample, convolveBrushOptions(ports.brushOptions(), isGpuConvolveActive(session)), ports.document?.selection ?? null);
-      flushConvolveSession(session, target, ports.applyImageReplaceScoped);
+      flushConvolveSession(session, target, ports.applyImageReplaceScoped, ports.brushOptions().opacity / 100);
     },
   },
   planFinish: (ports, session, target) => {
-    flushConvolveSession(session, target, ports.applyImageReplaceScoped, true);
+    const opacityPercent = ports.brushOptions().opacity;
+    if (opacityPercent <= 0) {
+      session.sourceSnapshot?.dispose();
+      ports.restoreTarget(target, session.backupId);
+      ports.showToast(toolOptionsBarCopy.zeroOpacityNoPaint, 'info');
+      return { kind: 'discard' };
+    }
+    flushConvolveSession(session, target, ports.applyImageReplaceScoped, opacityPercent / 100, true);
     session.sourceSnapshot?.dispose();
     if (!strokeHasCoverage(session.stroke)) return { kind: 'discard' };
     const label = session.mode === 'blur' ? 'Blur stroke' : 'Sharpen stroke';
@@ -3982,10 +3992,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     convolveRef, getDrawableTarget,
     {
       applyImageReplaceScoped, brushOptions: brushOptionsForEffect, copyTarget, restoreTarget,
-      commitRegionTileCommand, commitCompletedResourceCommand, document, planTileHistory,
+      commitRegionTileCommand, commitCompletedResourceCommand, document, planTileHistory, showToast,
     },
     pointerId,
-  ), [applyImageReplaceScoped, brushOptionsForEffect, commitCompletedResourceCommand, commitRegionTileCommand, convolveRef, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget]);
+  ), [applyImageReplaceScoped, brushOptionsForEffect, commitCompletedResourceCommand, commitRegionTileCommand, convolveRef, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, showToast]);
 
   const beginSmudge = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => smudgeSessionMachine.begin(
     smudgeRef, getDrawableTarget,

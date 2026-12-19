@@ -65,6 +65,7 @@ export function convolveRegion(
   mode: ConvolveMode,
   rate: number,
   out?: Uint8Array,
+  opacity = 1,
 ): Uint8Array {
   const { x: rx, y: ry, w: rw, h: rh } = rect;
   const bytes = rw * rh * 4;
@@ -84,6 +85,7 @@ export function convolveRegion(
   const stride = source.width * 4;
   const center = convolveCenterWeight(mode, rate);
   const divisor = center + 8;
+  const clampedOpacity = Math.min(1, Math.max(0, opacity));
   const maxX = width - 1;
   const maxY = height - 1;
 
@@ -97,8 +99,9 @@ export function convolveRegion(
     let xCenter = (rx - source.x) * 4;
     for (let col = 0; col < rw; col += 1, target += 4, xCenter += 4) {
       const self = rowCenter + xCenter;
-      const rawAmount = coverage[coverageRow + col] ?? 0;
-      if (!(rawAmount > 0)) {
+      const rawCoverage = coverage[coverageRow + col] ?? 0;
+      const amount = (rawCoverage >= 1 ? 1 : rawCoverage > 0 ? rawCoverage : 0) * clampedOpacity;
+      if (!(amount > 0)) {
         output[target] = src[self]!;
         output[target + 1] = src[self + 1]!;
         output[target + 2] = src[self + 2]!;
@@ -114,7 +117,6 @@ export function convolveRegion(
         output[target + 3] = 0;
         continue;
       }
-      const amount = rawAmount >= 1 ? 1 : rawAmount;
       const x = rx + col;
       const xLeft = x > 0 ? xCenter - 4 : xCenter;
       const xRight = x < maxX ? xCenter + 4 : xCenter;
@@ -204,6 +206,7 @@ export function convolveStroke(
   rect: StrokeDirtyRect | null,
   mode: ConvolveMode,
   rate: number,
+  opacity = 1,
 ): Uint8Array {
   const output = new Uint8Array(width * height * 4);
   if (source instanceof Uint8Array && source.length >= output.length) {
@@ -237,7 +240,7 @@ export function convolveStroke(
   // `output` still holds the source here and the region result lands in its own
   // buffer, so the whole drawable can serve as the source window without a copy.
   const whole: ConvolveSourceWindow = { x: 0, y: 0, width, height, data: output };
-  const pixels = convolveRegion(whole, width, height, regionCoverage, region, mode, rate);
+  const pixels = convolveRegion(whole, width, height, regionCoverage, region, mode, rate, undefined, opacity);
   for (let row = 0; row < region.h; row += 1) {
     output.set(pixels.subarray(row * region.w * 4, (row + 1) * region.w * 4), ((region.y + row) * width + region.x) * 4);
   }
