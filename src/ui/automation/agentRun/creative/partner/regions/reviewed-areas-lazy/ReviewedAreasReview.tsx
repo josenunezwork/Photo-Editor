@@ -40,7 +40,7 @@ export function ReviewedAreasReview({ snapshot, retired, onInspect, canUse, onUs
       total: coverage?.code === 'coverage' ? coverage.sourcePixels : 0 });
   }
   return <div className="grid min-w-0 gap-3 text-[12px] text-primary">
-    <p className="text-secondary">{snapshot.regions.length ? COPY.meaning : COPY.empty}</p>
+    <p className={snapshot.regions.length ? 'text-secondary' : 'p-6 text-center text-secondary'}>{snapshot.regions.length ? COPY.meaning : COPY.empty}</p>
     <div className="grid gap-2" role="group" aria-label={COPY.title}>
       {snapshot.regions.map((area, index) => <div key={area.acceptanceId} className="grid min-w-0 gap-1">
         <button type="button" className={TOGGLE_CLASS} aria-disabled={retired}
@@ -57,11 +57,11 @@ export function ReviewedAreasReview({ snapshot, retired, onInspect, canUse, onUs
       <p className="text-secondary">{selected.preview === 'ready' ? COPY.previewMeaning
         : selected.preview === 'released' ? COPY.previewReleased : selected.preview === 'busy' ? COPY.inspectionBusy
         : selected.preview === 'stale-binding' ? COPY.bindingStale : selected.preview === 'native-unavailable' ? COPY.nativeUnavailable : COPY.previewUnavailable}</p>
-      {selected.preview === 'ready' ? <p className="text-secondary">{COPY.support(selected.covered, selected.total)}</p> : null}
+      {selected.preview === 'ready' ? <p className="numeric text-secondary">{COPY.support(selected.covered, selected.total)}</p> : null}
       <dl className="grid min-w-0 gap-1 break-all text-[11px] text-secondary">
         <dt>{COPY.identity}</dt><dd>{region.regionId}</dd>
         <dt>{COPY.acceptance}</dt><dd>{region.acceptanceId}</dd>
-        <dt>{COPY.source}</dt><dd>{region.source.revision} · {dimensionText(region.width, region.height)}</dd>
+        <dt>{COPY.source}</dt><dd className="numeric">{region.source.revision} · {dimensionText(region.width, region.height)}</dd>
         <dt>{COPY.reference}</dt><dd>{region.referenceBranchId}</dd>
       </dl>
       <button type="button" className={ASK_CONTROL_CLASS} aria-disabled={retired || !canUse(region.acceptanceId)}

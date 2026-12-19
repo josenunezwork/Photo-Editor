@@ -44,7 +44,7 @@ export function TasteDecisionCard(props: TasteDecisionCardProps) {
     <div className="flex flex-wrap gap-2">{([
       ['prefer-a', copy.preferA], ['prefer-b', copy.preferB], ['neither', copy.neither], ['too-similar', copy.similar],
     ] as const).map(([value, label]) => <button key={value} type="button" className={ASK_CONTROL_CLASS} disabled={!ready} onClick={() => answer(value)}>{label}</button>)}</div>
-    <p className="text-[11px] text-secondary">{copy.answered(Math.max(0, Math.min(3, answeredQuestions)))}</p>
+    <p className="numeric text-[11px] text-secondary">{copy.answered(Math.max(0, Math.min(3, answeredQuestions)))}</p>
     <div className="flex flex-wrap gap-2"><button type="button" className={ASK_CONTROL_CLASS} aria-disabled={status === 'preparing'}
       onClick={() => { if (status !== 'preparing') props.onDone(); }}>{copy.done}</button>
       {status === 'preparing' && <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onStop}>{copy.stop}</button>}</div>

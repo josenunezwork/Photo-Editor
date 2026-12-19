@@ -111,7 +111,7 @@ export function TasteComparisonLauncher({ view, onStart }: Readonly<{
         if (properties.length === 1) start(shown, properties[0]!, event.currentTarget);
         else setState({ choices: shown, failure: null });
       }}>{choices ? copy.closeChooser : properties.length === 1 ? propertyLabel(properties[0]!.axis) : copy.compare}</button>
-    {!choices && properties.length === 1 ? <p id={`${ids}-value`} className="text-[11px] leading-4 text-secondary">{propertyValue(properties[0]!)}</p> : null}
+    {!choices && properties.length === 1 ? <p id={`${ids}-value`} className="numeric text-[11px] leading-4 text-secondary">{propertyValue(properties[0]!)}</p> : null}
     {choices ? <div id={`${ids}-choices`} className="grid min-w-0 gap-2 rounded bg-panel-raised p-2.5"
       role="group" aria-label={copy.chooseProperty}>
       <p className="text-[12px] leading-5 text-secondary">{copy.propertyMeaning}</p>
@@ -119,7 +119,7 @@ export function TasteComparisonLauncher({ view, onStart }: Readonly<{
         <button type="button" className={ASK_CONTROL_CLASS}
           aria-disabled={stale || !available} aria-describedby={`${ids}-${property.axis}-value${message ? ` ${ids}-status` : ''}`}
           onClick={event => { if (!stale && available) start(choices, property, event.currentTarget); }}>{propertyLabel(property.axis)}</button>
-        <p id={`${ids}-${property.axis}-value`} className="text-[11px] leading-4 text-secondary">{propertyValue(property)}</p>
+        <p id={`${ids}-${property.axis}-value`} className="numeric text-[11px] leading-4 text-secondary">{propertyValue(property)}</p>
       </div>)}
     </div> : null}
     <p id={`${ids}-status`} role="status" className="text-[11px] leading-4 text-secondary">{message}</p>

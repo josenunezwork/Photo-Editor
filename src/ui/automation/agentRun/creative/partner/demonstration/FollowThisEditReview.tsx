@@ -29,7 +29,7 @@ export function FollowThisEditReview({ view, onExplain, onPropose, onCancel, onS
   return <section aria-labelledby={`${id}-title`} className="grid min-w-0 gap-3 rounded-[6px] bg-panel p-3">
     <h3 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.title}</h3>
     <p role="status" className="text-[12px] leading-5 text-secondary">{status}</p>
-    {view.example ? <dl className="grid grid-cols-2 gap-2 text-[12px] text-primary">
+    {view.example ? <dl className="numeric grid grid-cols-2 gap-2 text-[12px] text-primary">
       <div><dt className="text-secondary">{COPY.before}</dt><dd>{COPY.value(view.example.before)}</dd></div>
       <div><dt className="text-secondary">{COPY.after}</dt><dd>{COPY.value(view.example.after)}</dd></div>
       <div className="col-span-2 text-secondary">{COPY.steps(view.example.commandCount)}</div>

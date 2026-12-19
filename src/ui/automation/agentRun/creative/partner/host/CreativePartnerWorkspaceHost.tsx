@@ -424,7 +424,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     {project.brief ? <div className="grid gap-1 text-[11px] text-secondary" data-ask-project-brief="true"><span className="inline-flex h-6 w-fit items-center rounded-full bg-control-fill px-2.5 text-[12px] font-medium text-secondary">{ASK_PROJECT_COPY.following}</span>
       {rules.protectLabelColours ? <p>{ASK_PROJECT_COPY.labels}</p> : null}
       {rules.protectWhiteBackground ? <p>{ASK_PROJECT_COPY.white}</p> : null}
-      {rules.noted.length ? <details><summary className="focus-ring cursor-pointer">{ASK_PROJECT_COPY.noted}</summary><ul>{rules.noted.map((line, index) => <li key={index}>{line}</li>)}</ul></details> : null}
+      {rules.noted.length ? <details><summary className="focus-ring -mx-1.5 cursor-pointer rounded px-1.5 py-0.5 transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary">{ASK_PROJECT_COPY.noted}</summary><ul>{rules.noted.map((line, index) => <li key={index}>{line}</li>)}</ul></details> : null}
     </div> : null}
 
   </div> : null;
@@ -2814,7 +2814,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     onClickCapture={() => { setInteractedPhoto(currentDocumentId); }}>
     {draftReplacement.state.review ? <AskDraftReplacementReview review={draftReplacement.state.review}
       onCancel={draftReplacement.cancel} onConfirm={draftReplacement.confirm} onRestoreFocus={draftReplacement.restoreFocus} /> : null}
-    {!view || !displayView ? <div className="grid gap-3 p-4">
+    {!view || !displayView ? <div className={failure ? 'grid gap-3 p-4' : 'grid gap-3 p-6 text-center'}>
       <p role="status" className="text-[12px] leading-5 text-secondary">{failure ?? COPY.loading}</p>
       {failure ? <button ref={retryButtonRef} type="button" className={ASK_CONTROL_CLASS} onClick={event => {
         retryFocusPending.current = event.detail === 0 && document.activeElement === event.currentTarget;
@@ -3004,7 +3004,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
               if (sessionRef.current?.client.getView().assignmentId === id) onInput({ type: 'stop' });
             }} /> : null}
           {savedSeriesStatus === 'loading' || savedSeriesStatus === 'unavailable' || savedSeriesStatus === 'partial'
-            ? <div className="grid gap-2"><p role="status" className="text-[12px] leading-5 text-secondary">{savedSeriesStatus === 'loading' ? COPY.savedSeriesLoading
+            ? <div className="grid gap-2"><p role="status" className={savedSeriesStatus === 'loading' ? 'p-6 text-center text-[12px] leading-5 text-secondary' : 'text-[12px] leading-5 text-secondary'}>{savedSeriesStatus === 'loading' ? COPY.savedSeriesLoading
               : savedSeriesStatus === 'partial' ? (savedSeries.length > 0 ? COPY.savedSeriesPartialWithReviews : COPY.savedSeriesPartial)
                 : COPY.savedSeriesUnavailable}</p>
               {savedSeriesStatus !== 'loading' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => setRetry(value => value + 1)}>{COPY.refreshSavedReviews}</button> : null}</div> : null}

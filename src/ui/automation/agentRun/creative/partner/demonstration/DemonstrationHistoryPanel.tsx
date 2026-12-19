@@ -107,7 +107,7 @@ export function DemonstrationHistoryPanel({ controller, onDirectionReady, foregr
           if (!ownership.current() || controller.getView().history !== view.history || !view.history) return;
           retireFocus(); controller.stage(view.history.listId, row.count);
         }} />)}
-    </div> : historyRefusal ? null : <p className="text-[12px] leading-5 text-secondary">{COPY.noHistory}</p>}
+    </div> : historyRefusal ? null : <p className="p-6 text-center text-[12px] leading-5 text-secondary">{COPY.noHistory}</p>}
     <DemonstrationRangeReview view={view} disabled={disabled} onCheck={(range, origin) => {
       if (!ownership.current() || composing.current || controller.getView() !== view || view.stagedRange !== range) return;
       rememberFocus('check', range, origin); void controller.check(range);
