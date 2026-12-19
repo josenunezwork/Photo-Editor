@@ -49,7 +49,7 @@ import { hasProjectContinueHistory, projectContinueTarget, projectContinueSource
 import { useProjectEditingSession } from './useProjectEditingSession';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
-import { openHubAskEntry } from '@/lib/shell/askEntryRouting';
+import { openHubAskEntry, registerHubAskPhotoOpener } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -2485,6 +2485,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     selectProjectReviewPhotos(project.id, [refId]);
     return true;
   } : undefined;
+  // Ask beside this page sends an engine request's photo here to open, as a double-click on its tile does.
+  const openForAskEngine = useRef(handleOpenDocument);
+  openForAskEngine.current = handleOpenDocument;
+  useEffect(() => __AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? registerHubAskPhotoOpener(project.id, refId => {
+    const ref = useLibraryStore.getState().projects.find(entry => entry.id === project.id)?.documents.find(doc => doc.id === refId);
+    return ref ? openForAskEngine.current(ref) : Promise.resolve(false);
+  }) : undefined, [project.id]);
   const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
   // Show Files beside the last export: the record's files with each photo's name now.
   const exportFiles = useMemo(() => delivery?.record ? { last: delivery.record, documents: project.documents } : null,

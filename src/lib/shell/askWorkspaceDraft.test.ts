@@ -53,4 +53,14 @@ describe('recipient-specific Ask drafts', () => {
     // A send obeys the same guards as a draft: it never overwrites unsent words.
     expect(publishAskWorkspaceDraft('brighter', 'send')).toBe('pending');
   });
+
+  it('hands engine words for an opened photo past a box in use, naming that photo', () => {
+    setAskWorkspaceComposerOccupied(true);
+    expect(publishAskWorkspaceDraft('cooler')).toBe('occupied');
+    expect(publishAskWorkspaceDraft(' replace the background ', 'engine', 'photo-1')).toBe('published');
+    const pending = useAskWorkspaceDraftStore.getState().pending!;
+    expect(pending).toMatchObject({ text: 'replace the background', intent: 'engine', documentId: 'photo-1' });
+    expect(consumeAskWorkspaceDraft(pending.sequence)).toBe('replace the background');
+    expect(useAskWorkspaceDraftStore.getState().pending).toBeNull();
+  });
 });
