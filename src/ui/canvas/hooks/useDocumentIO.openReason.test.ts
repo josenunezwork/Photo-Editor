@@ -40,14 +40,23 @@ describe('a single file the decoder refuses with a plain reason', () => {
     expect(text).toContain('The file is unchanged.');
   });
 
-  it('tells a camera RAW to go through DNG', async () => {
+  it('tells a camera RAW (including DNG) to convert to JPEG, PNG or TIFF', async () => {
     const raw = new Error('Camera RAW (NEF) is not supported yet; convert it to DNG first.');
     const { io, showToast } = documentIO(async () => { throw new Error('This camera RAW file could not be decoded.', { cause: raw }); });
     await io.current.openPickedFiles([new File(['II*'], 'shot.nef', { type: 'image/x-nikon-nef' })], 'open');
     const text = toastText(showToast);
     expect(text).toContain('“shot.nef” is a camera RAW file the editor can’t read yet.');
-    expect(text).toContain('Convert it to DNG');
+    expect(text).toContain('Convert it to JPEG, PNG or TIFF');
+    expect(text).not.toContain('DNG');
     expect(text).not.toContain('opened elsewhere');
+
+    const dng = documentIO(async () => { throw new Error('decode failed'); });
+    await dng.io.current.openPickedFiles([new File(['II*'], 'shot.dng', { type: 'image/x-adobe-dng' })], 'open');
+    const dngText = toastText(dng.showToast);
+    expect(dngText).toContain('“shot.dng” is a camera RAW file the editor can’t read yet.');
+    expect(dngText).toContain('Convert it to JPEG, PNG or TIFF');
+    expect(dngText).not.toContain('Try a');
+    expect(dngText).not.toContain('DNG');
   });
 
   it('keeps the generic advice for a damaged TIFF', async () => {
@@ -72,14 +81,16 @@ describe('a single file the decoder refuses with a plain reason', () => {
   it('names the reasons in a batch', async () => {
     const { io, showToast } = documentIO(async (file) => {
       if (file.name === 'scan.tif') throw bigTiff();
-      if (file.name === 'shot.nef') throw new Error('decode failed');
+      if (file.name === 'shot.nef' || file.name === 'shot.dng') throw new Error('decode failed');
     });
     await io.current.openPickedFiles([
       new File(['II+'], 'scan.tif', { type: 'image/tiff' }),
       new File(['II*'], 'shot.nef', { type: 'image/x-nikon-nef' }),
+      new File(['II*'], 'shot.dng', { type: 'image/x-adobe-dng' }),
     ], 'open');
     const text = toastText(showToast);
     expect(text).toContain('scan.tif (file type not supported)');
-    expect(text).toContain('shot.nef (camera RAW: convert to DNG)');
+    expect(text).toContain('shot.nef (camera RAW: convert to JPEG, PNG or TIFF)');
+    expect(text).toContain('shot.dng (camera RAW: convert to JPEG, PNG or TIFF)');
   });
 });
