@@ -4,6 +4,7 @@ import { generalImageModelMoney } from './generalImageSetupCopy';
 import type { GeneralImageFollowupState, GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { ASK_CHIP_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { GENERAL_IMAGE_COPY as ENGINE_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_FOLLOWUP_CAUSE_COPY as CAUSE_COPY, generalImageFollowupCauseLine, isGeneralImageFollowupRouteCause } from './generalImageFollowupCauseCopy';
@@ -88,7 +89,7 @@ function ReturnArrowGlyph() {
  * on screen when the panel mounts is simply there, and nothing moves under reduced motion.
  */
 function FollowupNotice({ text }: Readonly<{ text: string | null }>) {
-  const still = useStillMotion();
+  const still = usePrefersReducedMotion();
   const line = useRef<HTMLParagraphElement>(null);
   const shown = useRef(text);
   useLayoutEffect(() => {
@@ -143,19 +144,6 @@ export function strengthThumbScale(value: number): number {
   return Math.round((0.9 + 0.3 * (1 - clampDose(value) / DOSE_MAX)) * 1000) / 1000;
 }
 
-function useStillMotion(): boolean {
-  const query = () => { try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null; } catch { return null; } };
-  const [still, setStill] = useState(() => query()?.matches === true);
-  useEffect(() => {
-    const list = query();
-    if (!list?.addEventListener) return undefined;
-    const change = () => setStill(list.matches);
-    list.addEventListener('change', change);
-    return () => list.removeEventListener('change', change);
-  }, []);
-  return still;
-}
-
 /**
  * The Ask dose track for a follow-up's strength (0 to 100): a fine neutral line with a notch at 100 % ("as made"),
  * an Ask fill from 0 to the thumb, and the Ask spark as the thumb. One role="slider";
@@ -165,7 +153,7 @@ function useStillMotion(): boolean {
 function StrengthDose({ label, value, disabled, onChange, onCommit }: Readonly<{
   label: string; value: number; disabled: boolean; onChange: (value: number) => void; onCommit: () => void;
 }>) {
-  const still = useStillMotion();
+  const still = usePrefersReducedMotion();
   const track = useRef<HTMLDivElement>(null);
   const drag = useRef(null as number | null);
   const [held, setHeld] = useState(false);

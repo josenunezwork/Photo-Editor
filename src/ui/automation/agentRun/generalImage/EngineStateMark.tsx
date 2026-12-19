@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { GeneralImageEngineProblemKind } from '@/lib/automation/generalImage/engineProblem';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import { prefersReducedMotionNow } from '@/ui/hooks/usePrefersReducedMotion';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
 /** "Absent or not ready", the dash the engine signal already uses. */
@@ -109,8 +110,6 @@ function glyph(kind: EngineStateMarkKind, absent: boolean, small: boolean): Reac
 /** A glyph whose meaning is its dash pattern fades in whole: drawing it on would animate the very dashes that say "absent". */
 const fadesWhole = (kind: EngineStateMarkKind, absent: boolean) => kind === 'signed-out' || kind === 'tool-missing' || kind === 'timed-out' || (kind === 'key' && absent);
 
-const stillNow = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
 /**
  * The drawn mark of one kind of engine stop, on the 16-unit glyph grid. Decorative: the headline beside it carries the
  * words. It always renders its final geometry; the one-time draw-on is added after mount by the Web Animations API and
@@ -128,7 +127,7 @@ export function EngineStateMark({ kind, absent = false, size = 20, className }: 
   // Once per mount on purpose: a mark that changes kind in place swaps without replaying the entrance.
   useLayoutEffect(() => {
     const svg = root.current;
-    if (!svg || typeof svg.animate !== 'function' || stillNow() || document.visibilityState === 'hidden') return undefined;
+    if (!svg || typeof svg.animate !== 'function' || prefersReducedMotionNow() || document.visibilityState === 'hidden') return undefined;
     const running: Animation[] = [];
     const drawn = [...svg.querySelectorAll<SVGGeometryElement>('[data-draw]')];
     const restore = (path: SVGGeometryElement) => { path.removeAttribute('pathLength'); path.style.strokeDasharray = ''; };

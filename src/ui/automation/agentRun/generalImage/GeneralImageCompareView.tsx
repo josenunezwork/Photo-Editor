@@ -4,6 +4,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { createGeneralImageOverlayPreview, decodeGeneralImagePixels, deriveGeneralImageChangeOverlay, deriveGeneralImageProtectedOverlay, generalImageByteLength } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { Select } from '@/ui/primitives/Select';
 
 import type { GeneralImageCompareViewProps } from './generalImageWorkspaceTypes';
@@ -115,19 +116,6 @@ export function swipePillOpacity(fraction: number, width: number, candidateLabel
   };
 }
 
-function useStillMotion(): boolean {
-  const query = () => { try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null; } catch { return null; } };
-  const [still, setStill] = useState(() => query()?.matches === true);
-  useEffect(() => {
-    const list = query();
-    if (!list?.addEventListener) return undefined;
-    const change = () => setStill(list.matches);
-    list.addEventListener('change', change);
-    return () => list.removeEventListener('change', change);
-  }, []);
-  return still;
-}
-
 /**
  * The house compare grip, drawn inside the frame: a full-height divider, a round disc with the <|> glyph in the Ask
  * hue, and Result and Source pills that fade as the divider nears them. One role="slider" carries the value, the
@@ -138,7 +126,7 @@ function useStillMotion(): boolean {
 function SwipeGrip({ value, onChange, label, valueText, candidateLabel, sourceLabel }: Readonly<{
   value: number; onChange: (value: number) => void; label: string; valueText: string; candidateLabel: string; sourceLabel: string;
 }>) {
-  const still = useStillMotion();
+  const still = usePrefersReducedMotion();
   const area = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointerId: number; offset: number } | null>(null);
   const [width, setWidth] = useState(0);

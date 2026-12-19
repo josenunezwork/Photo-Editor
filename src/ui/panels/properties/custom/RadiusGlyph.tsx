@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { isScrubGesture } from '@/lib/shell/scrub';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
 import { EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter } from '@/ui/panels/properties/ParameterSliderControls';
@@ -31,23 +32,6 @@ const REACH_PX = 48;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const tidy = (value: number) => { const next = Number(value.toFixed(6)); return next === 0 ? 0 : next; };
-
-function prefersStill(): boolean {
-  try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
-}
-
-/** Follows the user's motion setting live, so the glyph stops easing the moment they ask for it. */
-function useStill(): boolean {
-  const [still, setStill] = useState(prefersStill);
-  useEffect(() => {
-    const media = typeof globalThis.matchMedia === 'function' ? globalThis.matchMedia('(prefers-reduced-motion: reduce)') : null;
-    if (!media?.addEventListener) return;
-    const update = () => setStill(media.matches);
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, []);
-  return still;
-}
 
 /**
  * The blur dot spreads across the whole range: a compact, crisp dot at the bottom, a wide feathered haze at the top.
@@ -92,7 +76,7 @@ function Glyph({ variant, scale, t, dragging, still }: { variant: RadiusGlyphVar
  * from the middle scrubs the value. The drag is relative to where the press began, so a click never jumps the value.
  */
 export function RadiusGlyph({ createGesture, label, value, min, max, step, defaultValue, variant = 'radius', suffix, onSet, onChange }: RadiusGlyphProps) {
-  const still = useStill();
+  const still = usePrefersReducedMotion();
   const [dragging, setDragging] = useState(false);
   const [clampNotice, setClampNotice] = useState(null as string | null);
   const drag = useRef(null as { pointerId: number; startDist: number; startValue: number; handle: EffectGesture<number> | null; retire?: () => void } | null);

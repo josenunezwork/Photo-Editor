@@ -5,9 +5,15 @@ import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { GradientRampReviewProps } from '@/ui/panels/gradient-ramp-lazy/GradientRampReview';
 import { captureEffectStackDrag } from './effectStackDragModel';
-import { inspectorNumericDraftActive } from './effectStackBrowserModel';
 import { boundedGradientRamp, copyGradientRamp, gradientRampOwnsState, type GradientRampApplyResult, type GradientRampReviewOwner } from './gradientRampReviewOwner';
 import { GRADIENT_RAMP_REVIEW_COPY as COPY } from './gradientRampReviewCopy';
+import {
+  PROPERTIES_REVIEW_PREVIEW_ATTRIBUTES,
+  drawerDeparted,
+  ownReviewElement,
+  panelPresented,
+  previewDeparted,
+} from './propertiesReviewPresentation';
 
 interface RampContext {
   readonly active: boolean;
@@ -40,36 +46,10 @@ interface ReviewState {
   readonly message: string;
 }
 
-const PREVIEW_ATTRIBUTES = ['data-effect-comparison-active', 'data-effect-solo-active', 'data-look-preview-active', 'data-transient-document-preview-active', 'data-history-scrub-active', 'data-wand-preview-active'];
+const RAMP_PANEL_PRESENTED_OPTIONS = { checkComputedStyle: false, allowOwnReviewInert: true } as const;
 
 function ownReview(token?: string): HTMLElement | undefined {
-  return token ? [...globalThis.document.querySelectorAll<HTMLElement>('[data-gradient-ramp-review]')]
-    .find((element) => element.dataset.gradientRampReview === token) : undefined;
-}
-
-function previewDeparted(records: MutationRecord[]): boolean {
-  const canvas = globalThis.document.getElementById('canvas-workspace');
-  return PREVIEW_ATTRIBUTES.some((name) => canvas?.getAttribute(name) === 'true')
-    || records.some((record) => record.target === canvas && PREVIEW_ATTRIBUTES.includes(record.attributeName ?? '')
-      && record.oldValue === 'true');
-}
-
-function drawerDeparted(drawer: Element | null, records: MutationRecord[], token?: string): boolean {
-  const maskedByReview = ownReview(token) !== undefined;
-  return drawer !== null && (drawer.getAttribute('data-narrow-panel-sheet') !== 'open'
-    || (!maskedByReview && drawer.getAttribute('aria-hidden') === 'true') || records.some((record) => record.target === drawer
-      && ((record.attributeName === 'data-narrow-panel-sheet' && record.oldValue === 'closed')
-        || (!maskedByReview && record.attributeName === 'aria-hidden' && record.oldValue === 'true'))));
-}
-
-function panelPresented(panel: HTMLDivElement, token?: string): boolean {
-  if (!panel.isConnected || globalThis.document.visibilityState !== 'visible' || inspectorNumericDraftActive(panel) || previewDeparted([])) return false;
-  const review = ownReview(token);
-  for (let element: HTMLElement | null = panel; element; element = element.parentElement) {
-    if (element.hidden || (!review && (element.hasAttribute('inert') || element.getAttribute('aria-hidden') === 'true'))) return false;
-  }
-  return [...globalThis.document.querySelectorAll(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)]
-    .every((surface) => surface.contains(panel) || Boolean(review && surface.contains(review)));
+  return ownReviewElement('data-gradient-ramp-review', 'gradientRampReview', token);
 }
 
 /** Strong native state exists only during synchronous settlement, never across the optional import. */
@@ -106,7 +86,7 @@ function settleRampAdmission(contextRef: { current: RampContext }, opener: WeakR
     if (interrupted || !sameIntake(state) || current.previewConflict() || current.nodeId !== initial.nodeId || !owner || !node
       || !gradientRampOwnsState(owner, state) || !boundedGradientRamp(node.params.gradient)
       || !panel || panel !== initialPanel || !opener.deref()?.isConnected || !panel.contains(opener.deref() ?? null)
-      || !panelPresented(panel) || drawerDeparted(panel.closest('[data-narrow-panel-sheet]'), [])) {
+      || !panelPresented(panel, undefined, RAMP_PANEL_PRESENTED_OPTIONS) || drawerDeparted(panel.closest('[data-narrow-panel-sheet]'), [])) {
       return null;
     }
     return { owner, original: owner.original, panel: new WeakRef(panel), opener, retired: false, applying: false, consumed: false, presented: false };
@@ -121,7 +101,7 @@ function settleRampAdmission(contextRef: { current: RampContext }, opener: WeakR
 function observeRampVisit(visit: Visit, validate: () => void, retire: () => void): Observation {
   const drawer = visit.panel.deref()?.closest('[data-narrow-panel-sheet]') ?? null;
   const observer = new MutationObserver((records) => {
-    if (drawerDeparted(drawer, records, visit.owner.token) || previewDeparted(records)) retire();
+    if (drawerDeparted(drawer, records, ownReview(visit.owner.token)) || previewDeparted(records)) retire();
     else validate();
   });
   const leave = () => retire();
@@ -148,7 +128,7 @@ function observeRampVisit(visit: Visit, validate: () => void, retire: () => void
   try {
     if (drawer) observer.observe(drawer, { attributes: true, attributeFilter: ['data-narrow-panel-sheet', 'aria-hidden'], attributeOldValue: true });
     const canvas = globalThis.document.getElementById('canvas-workspace');
-    if (canvas) observer.observe(canvas, { attributes: true, attributeFilter: PREVIEW_ATTRIBUTES, attributeOldValue: true });
+    if (canvas) observer.observe(canvas, { attributes: true, attributeFilter: [...PROPERTIES_REVIEW_PREVIEW_ATTRIBUTES], attributeOldValue: true });
     window.addEventListener('blur', leave);
     window.addEventListener('pagehide', leave);
     globalThis.document.addEventListener('visibilitychange', visibility);
@@ -195,11 +175,12 @@ export function useGradientRampReview(context: RampContext) {
     const panel = visit.panel.deref();
     const observation = observationRef.current;
     const records = observation?.observer?.takeRecords() ?? [];
-    if (drawerDeparted(observation?.drawer ?? null, records, visit.owner.token) || previewDeparted(records)) visit.retired = true;
+    const review = ownReview(visit.owner.token);
+    if (drawerDeparted(observation?.drawer ?? null, records, review) || previewDeparted(records)) visit.retired = true;
     return visitRef.current === visit && !visit.retired && current.active && !current.previewConflict()
       && current.documentId === visit.owner.documentId && current.layerId === visit.owner.layerId
       && current.nodeId === visit.owner.sourceId && panel !== undefined && panel === current.sectionRef.current
-      && panelPresented(panel, visit.owner.token);
+      && panelPresented(panel, review, RAMP_PANEL_PRESENTED_OPTIONS);
   }, []);
   const validate = useCallback(() => {
     const visit = visitRef.current;

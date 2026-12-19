@@ -5,6 +5,7 @@ import { clsx } from 'clsx';
 import { clampFinite } from '@/lib/mathUtils';
 import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { isScrubGesture } from '@/lib/shell/scrub';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
 import { formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
@@ -33,25 +34,6 @@ export interface FillBarProps {
   snapMarks?: boolean;
 }
 
-const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
-
-function prefersReducedMotion(): boolean {
-  try { return globalThis.matchMedia?.(REDUCED_MOTION).matches === true; } catch { return false; }
-}
-
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(prefersReducedMotion);
-  useEffect(() => {
-    const query = globalThis.matchMedia?.(REDUCED_MOTION);
-    if (!query) return undefined;
-    const update = () => setReduced(query.matches);
-    update();
-    query.addEventListener?.('change', update);
-    return () => query.removeEventListener?.('change', update);
-  }, []);
-  return reduced;
-}
-
 function snapTo(value: number, min: number, max: number, grid: number): number {
   const snapped = min + Math.round((value - min) / grid) * grid;
   const next = Number(clampFinite(snapped, min, max).toFixed(6));
@@ -64,7 +46,7 @@ function snapTo(value: number, min: number, max: number, grid: number): number {
  * zero fills from zero. Shift snaps to ten steps, Alt moves ten times finer.
  */
 export function FillBar({ label, value, min, max, step, defaultValue, createGesture, onChange, suffix = '', format, disabled = false, className, tint: tintColour, negativeTint, snapMarks = false }: FillBarProps) {
-  const reduced = useReducedMotion();
+  const reduced = usePrefersReducedMotion();
   const barRef = useRef<HTMLDivElement>(null);
   const shimmerRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointerId: number; x: number; raw: number; handle: EffectGesture<number> | null; retire?: () => void } | null>(null);

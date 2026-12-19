@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { clsx } from 'clsx';
 
 import { isScrubGesture } from '@/lib/shell/scrub';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
 import { EffectNumberInput, formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
@@ -42,21 +43,6 @@ const EASE = 'transform 180ms cubic-bezier(0.4, 0, 0.2, 1)';
 const bound = (b: AxisBound, axis: Axis): number => (typeof b === 'number' ? b : b[axis]);
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
 const tidy = (n: number): number => { const r = Number(n.toFixed(6)); return r === 0 ? 0 : r; };
-
-function usePrefersReducedMotion(): boolean {
-  const query = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-  const [reduced, setReduced] = useState(() => query()?.matches ?? false);
-  useEffect(() => {
-    const list = query();
-    if (!list) return undefined;
-    const sync = () => setReduced(list.matches);
-    sync();
-    list.addEventListener?.('change', sync);
-    return () => list.removeEventListener?.('change', sync);
-  }, []);
-  return reduced;
-}
 
 /**
  * A 2D pad for a centre-point pair. Drag the puck (Shift locks the dominant axis, Alt moves at a tenth of the speed,
