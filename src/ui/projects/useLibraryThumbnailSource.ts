@@ -37,8 +37,11 @@ export function useLibraryThumbnail(value: string | null | undefined): LibraryTh
 
   if (direct) return { source: direct, pending: false };
   if (!reference) return { source: null, pending: false };
-  if (loaded?.reference === reference) return { source: loaded.url, pending: false };
   const known = peekLibraryThumbnailUrl(reference);
+  // Never return a blob URL that was revoked after this component released its hold.
+  if (loaded?.reference === reference && (loaded.url === null || known === loaded.url)) {
+    return { source: loaded.url, pending: false };
+  }
   return { source: known, pending: known === null };
 }
 

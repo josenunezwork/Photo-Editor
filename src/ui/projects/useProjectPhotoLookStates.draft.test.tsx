@@ -109,11 +109,36 @@ it('keeps a mounted tile\'s draft URL alive past the 200-entry scroll cap while 
   }
   await waitFor(() => expect(scrolled.result.current).not.toBeNull());
   scrolled.unmount();
-  await Promise.resolve();
+  await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:draft-2'));
   expect(projectReadyDraftUrlCount()).toBe(200);
   expect(URL.revokeObjectURL).not.toHaveBeenCalledWith('blob:draft-1');
-  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:draft-2');
   mounted.unmount();
+});
+
+it('never returns a revoked draft URL when ready toggles off, gets trimmed, and toggles back on', async () => {
+  vi.spyOn(automationJobsDatabase, 'readMethodCandidate').mockResolvedValue(candidate);
+  act(() => useAutomationJobsStore.setState({
+    jobs: [{ ...fakeRunJob(['p1'], { nextOrdinal: 1, activeOrdinal: null }, 'succeeded', 'proj-toggle'), id: 'toggle-job', createdAt: 1 }],
+  }));
+  const seenAfterTrim: Array<string | null> = [];
+  let recording = false;
+  const view = renderHook(({ ready }) => {
+    const url = useProjectReadyDraft('proj-toggle', 'p1', ready);
+    if (recording) seenAfterTrim.push(url);
+    return url;
+  }, { initialProps: { ready: true } });
+
+  await waitFor(() => expect(view.result.current).toBe('blob:draft-1'));
+  view.rerender({ ready: false });
+  expect(view.result.current).toBeNull();
+
+  trimProjectReadyDraftUrls();
+  await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:draft-1'));
+
+  recording = true;
+  view.rerender({ ready: true });
+  await waitFor(() => expect(view.result.current).toBe('blob:draft-2'));
+  expect(seenAfterTrim).not.toContain('blob:draft-1');
 });
 
 it('revokes unheld draft URLs on project switch and after 15 s hidden, preserving mounted holds', async () => {
@@ -132,8 +157,7 @@ it('revokes unheld draft URLs on project switch and after 15 s hidden, preservin
 
   // Explicit trim revokes unheld only.
   trimProjectReadyDraftUrls();
-  await Promise.resolve();
-  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:draft-2');
+  await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:draft-2'));
   expect(URL.revokeObjectURL).not.toHaveBeenCalledWith('blob:draft-1');
 
   // Project switch revokes held entry from the old project as soon as it unmounts.
@@ -141,8 +165,7 @@ it('revokes unheld draft URLs on project switch and after 15 s hidden, preservin
   await waitFor(() => expect(tileB.result.current).toBe('blob:draft-3'));
   expect(URL.revokeObjectURL).not.toHaveBeenCalledWith('blob:draft-1');
   heldA.unmount();
-  await Promise.resolve();
-  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:draft-1');
+  await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:draft-1'));
 
   // Hidden tab trims unheld entries only after 15 s, cancelled if visible before expiry.
   tileB.unmount();
@@ -159,7 +182,7 @@ it('revokes unheld draft URLs on project switch and after 15 s hidden, preservin
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
   document.dispatchEvent(new Event('visibilitychange'));
   vi.advanceTimersByTime(PROJECT_READY_DRAFT_HIDDEN_TRIM_MS);
-  await Promise.resolve();
+  vi.useRealTimers();
+  await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:draft-3'));
   expect(projectReadyDraftUrlCount()).toBe(0);
-  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:draft-3');
 });

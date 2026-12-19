@@ -159,6 +159,7 @@ export const PROJECT_READY_DRAFT_HIDDEN_TRIM_MS = 15_000;
 interface DraftUrlEntry {
   readonly projectId: string;
   readonly promise: Promise<string | null>;
+  url: string | null;
 }
 
 const draftUrls = new Map<string, DraftUrlEntry>();
@@ -258,10 +259,14 @@ function readDraftUrl(projectId: string, jobId: string, ordinal: number): Promis
   if (hit) { draftUrls.delete(key); draftUrls.set(key, hit); return hit.promise; }
   // A failed or empty read is not remembered, so a tile that mounts again tries once more.
   const promise = draftObjectUrl(jobId, ordinal).catch(() => null).then(url => {
-    if (!url && draftUrls.get(key)?.promise === promise) draftUrls.delete(key);
+    const current = draftUrls.get(key);
+    if (current?.promise === promise) {
+      if (url) current.url = url;
+      else draftUrls.delete(key);
+    }
     return url;
   });
-  draftUrls.set(key, { projectId, promise });
+  draftUrls.set(key, { projectId, promise, url: null });
   evictDraftUrls();
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') onDraftVisibilityChange();
   return promise;
@@ -330,7 +335,9 @@ export function useProjectReadyDraft(projectId: string, photoId: string, ready: 
       releaseHold();
     };
   }, [key, projectId]);
-  return key && draft?.key === key ? draft.url : null;
+  // Never hand a revoked URL back to an <img> if the entry was trimmed while this tile had released its hold.
+  const liveUrl = key ? draftUrls.get(key)?.url ?? null : null;
+  return key && draft?.key === key && liveUrl === draft.url ? draft.url : null;
 }
 
 /** Item lists read for held-photo reasons, per job revision; one read serves every held tile of that run. */

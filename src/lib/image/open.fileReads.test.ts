@@ -198,6 +198,11 @@ describe('file reads while opening a photo', () => {
     expect(opened.originalHeight).toBe(6);
     // Before: openImageFile read the entire TIFF twice concurrently (once in probeImageDimensions, once in openImageFileInternal).
     expect(reads).toHaveLength(1);
+
+    const placed = await openImageFile(file, {}, 'place');
+    expect(placed.width).toBe(4);
+    expect(placed.height).toBe(6);
+    expect(reads).toHaveLength(2);
   });
 
   it('still reads a TIFF only once when the fast header probe returns null', async () => {
