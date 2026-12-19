@@ -449,7 +449,7 @@ export function detectUniformTextCornerScale(
   const scaleX = dotTop / buLen;
   const scaleY = dotLeft / bvLen;
   if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY) || scaleX <= 0 || scaleY <= 0
-    || Math.abs(scaleX - scaleY) > 1e-3 * Math.max(1, scaleX, scaleY)) {
+    || Math.abs(scaleX - scaleY) > 1e-3 * Math.max(scaleX, scaleY)) {
     return null;
   }
 

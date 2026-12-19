@@ -112,8 +112,40 @@ describe('detectUniformTextCornerScale', () => {
     const uniform = [{ x: 10, y: 15 }, { x: 130, y: 15 }, { x: 130, y: 75 }, { x: 10, y: 75 }] as const;
     expect(detectUniformTextCornerScale(layer, before, uniform)).toEqual({ scale: 3, nextOffset: { x: 10, y: 15 } });
 
+    const theta = Math.PI / 6;
+    const ux = Math.cos(theta);
+    const uy = Math.sin(theta);
+    const vx = -uy;
+    const vy = ux;
+    const rotOrigin = { x: 20, y: 30 };
+    const rotBefore = [
+      rotOrigin,
+      { x: rotOrigin.x + 40 * ux, y: rotOrigin.y + 40 * uy },
+      { x: rotOrigin.x + 40 * ux + 20 * vx, y: rotOrigin.y + 40 * uy + 20 * vy },
+      { x: rotOrigin.x + 20 * vx, y: rotOrigin.y + 20 * vy },
+    ] as const;
+    const rotAfter = [
+      { x: 5, y: 12 },
+      { x: 5 + 80 * ux, y: 12 + 80 * uy },
+      { x: 5 + 80 * ux + 40 * vx, y: 12 + 80 * uy + 40 * vy },
+      { x: 5 + 40 * vx, y: 12 + 40 * vy },
+    ] as const;
+    const rotDetected = detectUniformTextCornerScale({ ...layer, rotation: theta }, rotBefore, rotAfter);
+    expect(rotDetected).not.toBeNull();
+    expect(rotDetected!.scale).toBeCloseTo(2, 8);
+    expect(rotDetected!.nextOffset).toEqual({ x: 5, y: 12 });
+
     const nonUniform = [{ x: 10, y: 15 }, { x: 130, y: 15 }, { x: 130, y: 45 }, { x: 10, y: 45 }] as const;
     expect(detectUniformTextCornerScale(layer, before, nonUniform)).toBeNull();
+
+    // Small-scale shrink must still reject relative non-uniformity (e.g. 0.05 vs 0.0509).
+    const nonUniformShrink = [
+      { x: 10, y: 15 },
+      { x: 10 + 40 * 0.05, y: 15 },
+      { x: 10 + 40 * 0.05, y: 15 + 20 * 0.0509 },
+      { x: 10, y: 15 + 20 * 0.0509 },
+    ] as const;
+    expect(detectUniformTextCornerScale(layer, before, nonUniformShrink)).toBeNull();
 
     const perspective = [{ x: 10, y: 15 }, { x: 130, y: 20 }, { x: 130, y: 75 }, { x: 10, y: 75 }] as const;
     expect(detectUniformTextCornerScale(layer, before, perspective)).toBeNull();

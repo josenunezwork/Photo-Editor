@@ -603,6 +603,11 @@ describe('native point-text source growth', () => {
     state.undo();
     expect(useEditorStore.getState().document).toBe(before);
     expect(resources.get(layer.id)!.source).toEqual(beforeSource);
+
+    // Redo restores the scaled document and native source dimensions.
+    state.redo();
+    expect(useEditorStore.getState().document).toBe(after);
+    expect(resources.get(layer.id)!.source.width).toBe(scaled.sourceSize.w);
   });
 
   it('shrinks point text uniformly and refuses out-of-bounds or locked uniform scales', () => {
@@ -620,8 +625,18 @@ describe('native point-text source growth', () => {
     expect(useEditorStore.getState().document).toBe(before);
     expect(useEditorStore.getState().history).toBe(beforeHistory);
 
+    // Locked text layer refuses uniform scaling without mutating document/history.
+    state.setLayerLocked(layer.id, true);
+    const lockedDoc = useEditorStore.getState().document!;
+    const lockedHistory = useEditorStore.getState().history;
+    expect(state.scaleTextLayerUniformly(layer.id, 0.5, beforeTopLeft, lockedDoc)).toBe(false);
+    expect(useEditorStore.getState().document).toBe(lockedDoc);
+    expect(useEditorStore.getState().history).toBe(lockedHistory);
+    state.setLayerLocked(layer.id, false);
+    const unlockedDoc = useEditorStore.getState().document!;
+
     // Valid shrink updates fontSize and sourceSize cleanly and restores on Undo.
-    expect(state.scaleTextLayerUniformly(layer.id, 0.5, beforeTopLeft, before)).toBe(true);
+    expect(state.scaleTextLayerUniformly(layer.id, 0.5, beforeTopLeft, unlockedDoc)).toBe(true);
     const shrunk = useEditorStore.getState().document!.layers[0]!;
     expect(shrunk.text!.fontSize).toBe(36);
     expect(shrunk.sourceSize.w).toBeLessThan(beforeLayer.sourceSize.w);
@@ -629,6 +644,6 @@ describe('native point-text source growth', () => {
     expect(resources.get(layer.id)!.source.width).toBe(shrunk.sourceSize.w);
 
     state.undo();
-    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().document).toBe(unlockedDoc);
   });
 });
