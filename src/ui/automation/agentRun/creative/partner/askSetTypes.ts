@@ -85,6 +85,12 @@ export interface AskSetInspectionView {
   readonly beforeUrl: string | null;
   readonly afterUrl: string | null;
   readonly error: string | null;
+  /**
+   * The tile's draft preview (`AskSetTileView.afterUrl`) this view was opened against. Keep from the 100% view is
+   * offered only while the tile still shows that draft: a redraft or a new engine candidate presented under the open
+   * view would otherwise let Keep store a result other than the one on screen.
+   */
+  readonly draftUrl?: string | null;
 }
 
 export interface AskSetSessionView {

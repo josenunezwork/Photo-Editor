@@ -1637,6 +1637,8 @@ it('inspectTile100 on an engineDraft tile encodes candidate pixels for After whi
     expect(inspection.beforeUrl).toBeTruthy();
     expect(inspection.afterUrl).toBeTruthy();
     expect(inspection.afterUrl).not.toBe(inspection.beforeUrl);
+    // The view is tied to the draft the tile shows, so Keep from it stores what is on screen.
+    expect(inspection.draftUrl).toBe(tile.afterUrl);
 
     const readBlobBytes = (url: string) => new Promise<Uint8Array>((resolve, reject) => {
       const reader = new FileReader();

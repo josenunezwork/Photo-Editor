@@ -345,6 +345,7 @@ it('offers Keep inside 100% view for ready engineDraft tiles, disables it on Bef
       beforeUrl: 'blob:before-1',
       afterUrl: 'blob:after-1',
       error: null,
+      draftUrl: 'blob:after-1',
     };
     const readyTile = tile(1, { status: 'ready', beforeUrl: 'blob:before-1', afterUrl: 'blob:after-1', engineDraft: true });
     const mounted = draw(view({ tiles: [readyTile], inspection }), <div data-testid="group-card" />, undefined, { onKeepTile });
@@ -371,8 +372,30 @@ it('offers Keep inside 100% view for ready engineDraft tiles, disables it on Bef
     fireEvent.click(within(overlay).getByRole('button', { name: COPY.beforeTag }));
     expect(keepButton.getAttribute('aria-disabled')).toBeNull();
 
-    // While keeping, the button reflects progress, keeps focus via aria-disabled, and refuses clicks.
     const none = () => undefined;
+    // A new draft presented on the tile under the open view (a later engine candidate) hides Keep: the view still
+    // shows the draft it was opened on, and Keep would store the other one.
+    mounted.rerender(<AskSetReviewSurface
+      view={view({ tiles: [{ ...readyTile, afterUrl: 'blob:after-1-next' }], inspection })}
+      engineCost={engineCost}
+      inline
+      groupCard={<div data-testid="group-card" />}
+      onToggleChecked={none}
+      onKeepTile={onKeepTile}
+      onKeepAll={none}
+      onToggleSkipTile={none}
+      onUndoTile={none}
+      onInspectTile100={none}
+      onCloseInspection={none}
+      onChangeScope={none}
+      onChangeFidelity={none}
+      onStop={none}
+      onClose={none}
+      onStartEngine={vi.fn()}
+    />);
+    expect(overlay.querySelector('[data-ask-set-inspection-keep]')).toBeNull();
+
+    // While keeping, the button reflects progress, keeps focus via aria-disabled, and refuses clicks.
     mounted.rerender(<AskSetReviewSurface
       view={view({ tiles: [{ ...readyTile, busyAction: 'keeping' }], inspection })}
       engineCost={engineCost}

@@ -247,6 +247,7 @@ function InspectionOverlay({
     && !inspection.loading
     && !inspection.error
     && inspection.afterUrl
+    && inspection.draftUrl === tile.afterUrl
     && !tile.noChange
     && isReadySetDraft(tile)
     && (tile.busyAction === null || tile.busyAction === 'keeping'),

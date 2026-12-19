@@ -79,14 +79,14 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
         beforeUrl: null,
         afterUrl: null,
         error: null,
+        draftUrl: tile.afterUrl,
       });
 
       const isEngineDraft = Boolean(tile.engineDraft);
       const initialEngineTask = isEngineDraft ? internal.engineController?.getSnapshot() : null;
-      const hasEngineCandidate = Boolean(
-        initialEngineTask?.selectedCandidateId
-        && initialEngineTask.candidates.some(item => item.id === initialEngineTask.selectedCandidateId),
-      );
+      // The candidate the tile shows now: a later one is never drawn here, so the view matches `draftUrl`.
+      const engineCandidate = initialEngineTask?.candidates.find(item => item.id === initialEngineTask.selectedCandidateId);
+      const hasEngineCandidate = Boolean(engineCandidate);
       const originalOnly = !tile.afterUrl || (isEngineDraft && !hasEngineCandidate);
       const skipOnDeviceOps = originalOnly || isEngineDraft;
       const inspectReq = {
@@ -132,10 +132,9 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
           );
         }
 
-        if (isEngineDraft && hasEngineCandidate) {
+        if (isEngineDraft && engineCandidate) {
           const latestTask = internal.engineController?.getSnapshot();
-          const selectedCandidate = latestTask?.candidates.find(item => item.id === latestTask.selectedCandidateId);
-          if (!selectedCandidate) throw new Error(ASK_SET_COPY.previewFailed);
+          const selectedCandidate = engineCandidate;
           // Dynamic import mirrors useAskSetEngine so agent-ask-set adds no static cross-chunk import.
           const { decodeGeneralImagePixels, encodeGeneralImagePng } = await import('@/lib/automation/generalImage/pixels');
           const candidateRgba = decodeGeneralImagePixels(selectedCandidate.pixels);
