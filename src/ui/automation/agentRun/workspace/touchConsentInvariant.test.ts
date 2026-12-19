@@ -86,7 +86,7 @@ const surface = (name: string): string => {
  * swipe, fling, long-press, or double-tap.
  */
 const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
-  'agentRun/creative/partner/AskCanvasStatus.tsx': ['onClick='],
+  'agentRun/creative/partner/AskCanvasStatus.tsx': ['onClick=', 'onStop='],
   'agentRun/creative/partner/AskDecisionSlot.tsx': ['onClick='],
   'agentRun/workspace/AgentWorkspaceShell.tsx': ['onClose=', 'onRequestSheetMode='],
   'agentRun/workspace/AgentWorkspacePeekContext.tsx': [],
