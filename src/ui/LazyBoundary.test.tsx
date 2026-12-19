@@ -156,7 +156,9 @@ describe('LazyBoundary', () => {
         </CatchAll>,
       );
 
-      fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+      const reloadButton = screen.getByRole('button', { name: 'Reload' });
+      fireEvent.click(reloadButton);
+      fireEvent.click(reloadButton);
       expect(flush).toHaveBeenCalledTimes(1);
       expect(reload).not.toHaveBeenCalled();
 

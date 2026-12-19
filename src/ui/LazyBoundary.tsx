@@ -64,6 +64,8 @@ export const LAZY_BOUNDARY_COPY = {
 
 export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState> {
   private mounted = false;
+  private reloading = false;
+  private reloadTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(props: LazyBoundaryProps) {
     super(props);
@@ -83,6 +85,10 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
 
   componentWillUnmount(): void {
     this.mounted = false;
+    if (this.reloadTimer !== undefined) {
+      clearTimeout(this.reloadTimer);
+      this.reloadTimer = undefined;
+    }
     if (typeof window === 'undefined') return;
     window.removeEventListener('online', this.handleOnline);
     window.removeEventListener('offline', this.handleOffline);
@@ -114,16 +120,20 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
   }
 
   private handleReload = (): void => {
-    if (this.state.reloading) return;
+    if (this.reloading) return;
+    this.reloading = true;
     this.setState({ reloading: true });
-    let timer: ReturnType<typeof setTimeout> | undefined;
     void Promise.race([
-      flushRecoveryCheckpoint(),
+      flushRecoveryCheckpoint().catch(() => undefined),
       new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, LAZY_BOUNDARY_CHECKPOINT_TIMEOUT_MS);
+        this.reloadTimer = setTimeout(resolve, LAZY_BOUNDARY_CHECKPOINT_TIMEOUT_MS);
       }),
     ]).finally(() => {
-      if (timer !== undefined) clearTimeout(timer);
+      if (this.reloadTimer !== undefined) {
+        clearTimeout(this.reloadTimer);
+        this.reloadTimer = undefined;
+      }
+      this.reloading = false;
       if (!this.mounted) return;
       this.setState({ reloading: false });
       if (this.props.reload) {
