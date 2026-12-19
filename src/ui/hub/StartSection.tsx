@@ -188,7 +188,7 @@ export function StartSection({
                             {item.targetPanel === 'layers' ? 'Layers' : 'Inspector'}
                           </span>
                         </span>
-                        <span aria-hidden="true" className="block truncate text-[11px] font-medium text-primary">{item.label}</span>
+                        <span aria-hidden="true" className="block text-[11px] font-medium text-primary">{item.label}</span>
                         <span className="mt-1 block text-[11px] leading-4 text-secondary">{item.body}</span>
                       </button>
                     </Tooltip>

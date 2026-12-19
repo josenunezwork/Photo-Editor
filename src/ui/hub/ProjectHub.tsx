@@ -520,7 +520,7 @@ export function ProjectHub(props: ProjectHubProps) {
       <div
         aria-selected={active}
         className={clsx(
-          'cursor-pointer px-3 py-1.5',
+          'cursor-pointer px-3 py-1.5 transition-colors duration-150 ease-pro',
           active ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
         )}
         data-active={active ? 'true' : undefined}
@@ -969,7 +969,7 @@ export function ProjectHub(props: ProjectHubProps) {
                   role="listbox"
                 >
                   {!orderedResults.length ? (
-                    <div className="px-3 py-2 text-[12px] text-secondary" data-hub-search-empty>
+                    <div className="p-6 text-center text-[12px] text-secondary" data-hub-search-empty>
                       {emptySentence}
                     </div>
                   ) : (

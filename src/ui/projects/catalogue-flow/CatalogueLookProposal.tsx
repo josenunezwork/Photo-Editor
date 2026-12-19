@@ -422,7 +422,7 @@ function LookChips({ chips, disabled, onChip }: {
     <span className={TRACK}>
       <button aria-pressed={view.shadow} className={`${SEGMENT} gap-1`} data-catalogue-look-chip="shadow" disabled={disabled}
         onClick={() => onChip({ kind: 'shadow', on: !view.shadow })} type="button">
-        {view.shadow ? <Check aria-hidden="true" className="h-3 w-3" /> : null}{COPY.softShadow}
+        {view.shadow ? <Check aria-hidden="true" className="h-3.5 w-3.5" /> : null}{COPY.softShadow}
       </button>
     </span>
   </div>;

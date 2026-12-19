@@ -1648,7 +1648,7 @@ export function ProjectsSection() {
                   ))}
                 </div>
               ) : projects.length > 0 ? (
-                <div className="rounded-panel bg-panel-raised p-4 text-[12px] text-secondary" data-project-filter-empty="true">
+                <div className="flex flex-col items-center p-6 text-center text-[12px] text-secondary" data-project-filter-empty="true">
                   <p>{colorFilterActive || statusFilterActive
                     ? PROJECTS_SECTION_COPY.filteredEmpty(
                       usedColorTags.filter((tag) => colorFilter.has(tag)),

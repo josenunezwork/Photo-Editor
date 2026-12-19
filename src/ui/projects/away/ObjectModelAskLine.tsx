@@ -48,7 +48,7 @@ function ObjectModelAskLine({ model, waiting }: { readonly model: ObjectModelAsk
   // The button leaves while the model downloads; the line keeps its height (`BAND_LINE`), so nothing under it moves.
   return <div className={`${BAND_LINE} flex-wrap`} data-object-model-ask={model.state}>
     <div className="flex min-w-0 items-center gap-1.5">
-      {model.state === 'downloading' ? <BusyMark progress={fraction} size={12} /> : null}
+      {model.state === 'downloading' ? <BusyMark progress={fraction} size={14} /> : null}
       <p className="min-w-0 tabular-nums" role="status">{view.text}</p>
     </div>
     {view.action ? <button className={SECONDARY} data-object-model-ask-control={model.state === 'failed' ? 'try-again' : 'download'}

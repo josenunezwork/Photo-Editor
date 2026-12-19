@@ -13,7 +13,7 @@ export function ProjectImportResultNotice({ workflow, extraAction }: { workflow:
       <div key={result.id} data-project-import-result={result.id} className="space-y-1.5">
         {result.stopReason ? <p role="status" className="break-words text-primary">{result.stopReason.text}</p> : null}
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <span className="min-w-0 flex-1 truncate text-primary" title={COPY.retention}>
+          <span className="min-w-0 flex-1 break-words text-primary" title={COPY.retention}>
             {COPY.banner(result)}
           </span>
           {hasDiagnostics ? <button type="button" data-project-import-review className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"

@@ -80,7 +80,7 @@ function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; pro
   });
   return <div className="flex flex-wrap items-center gap-2 border-b border-border bg-panel-raised px-4 py-2"
     data-project-deleted-notice={kind === 'deleted' ? true : undefined} data-project-lifecycle-notice={kind}>
-    <p className="min-w-0 max-w-full truncate text-[12px] text-primary" role="status" title={project.name}>
+    <p className="min-w-0 max-w-full break-words text-[12px] text-primary" role="status" title={project.name}>
       {kind === 'deleted' ? COPY.deletedNotice(project.name) : COPY.archivedNotice(project.name)}</p>
     <button aria-disabled={busy} className={SECONDARY} onClick={() => void undo()} ref={undoButton} type="button">{COPY.undo}</button>
     {error ? <p className="text-[12px] text-primary" role="alert">{COPY.failure}</p> : null}
@@ -156,7 +156,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
         key={project.id} ref={project.id === searchHitId ? searchHit : undefined} tabIndex={project.id === searchHitId ? -1 : undefined}>
         <LifecycleRowThumbnail project={project} />
         <div className="min-w-0 flex-1"><p className="break-words text-[13px] font-medium text-primary">{project.name}</p>
-          <p className="text-[12px] text-secondary">{COPY.photos(project.documents.length)}</p></div>
+          <p className="numeric text-[12px] text-secondary">{COPY.photos(project.documents.length)}</p></div>
         <button aria-disabled={busy} className={SECONDARY} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
         {view === 'deleted' ? <button aria-disabled={busy} className={SECONDARY} onClick={() => { if (!busy) setTarget(project); }} type="button">{COPY.permanent}</button> : null}
       </li>)}</ul>}
