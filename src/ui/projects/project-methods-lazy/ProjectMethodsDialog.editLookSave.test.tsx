@@ -14,7 +14,7 @@ import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
 // Edit Look save gate: after Edit Look, Save stays disabled until every sample is accepted and a
 // non-blank name is entered. Saving persists exactly once with the edited name.
-const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), deleteVersion: vi.fn(), readVersionUse: vi.fn(),
+const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), deleteVersion: vi.fn(), readVersionUse: vi.fn(), readReferenced: vi.fn(),
   learnBrandMarks: vi.fn(), runSubmission: vi.fn(), submit: vi.fn(), connection: { phase: 'absent' } }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => mocks.connection, subscribe: () => () => undefined, discover: vi.fn(), connect: vi.fn(),
@@ -29,6 +29,10 @@ vi.mock('./projectMethodFlow', async importOriginal => ({
   projectMethodRunSubmission: mocks.runSubmission,
 }));
 vi.mock('@/ui/projects/look-versions/lookVersionUse', () => ({ readLookVersionUse: mocks.readVersionUse }));
+vi.mock('@/lib/automation/project/jobs/projectMethodCoverage', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodCoverage')>(),
+  readReferencedProjectMethodDigests: mocks.readReferenced,
+}));
 vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodSourceReader')>(),
   readProjectMethodSource: mocks.readSource,
@@ -219,6 +223,8 @@ it('warns about the 12-version limit before trials and lets the person free a sl
   mocks.accept.mockResolvedValue(true);
   mocks.save.mockResolvedValueOnce('quota').mockResolvedValueOnce('saved');
   mocks.readVersionUse.mockResolvedValue(new Map());
+  // Every stored version is still used by a past run, so saving cannot make room on its own.
+  mocks.readReferenced.mockResolvedValue(versions.map(entry => entry.version.contentDigest));
   mocks.deleteVersion.mockImplementation(async (_projectId, target) => {
     currentVersions = currentVersions.filter(entry => entry.version.contentDigest !== target.contentDigest);
     return true;
@@ -229,7 +235,7 @@ it('warns about the 12-version limit before trials and lets the person free a sl
   await user.click(await screen.findByRole('button', { name: EDIT_COPY.editLook }));
 
   // Before trials start, Settings warns that all 12 version slots are occupied.
-  const preWarning = await screen.findByText(COPY.versionSlotWarning(12, GENERAL_IMAGE_METHOD_LIMITS.projectVersions));
+  const preWarning = await screen.findByText(COPY.versionSlotWarning(GENERAL_IMAGE_METHOD_LIMITS.projectVersions));
   expect(preWarning).toBeTruthy();
 
   // Change a setting so successorProjectMethod produces a distinct v13 candidate, then run trials.
@@ -267,4 +273,28 @@ it('warns about the 12-version limit before trials and lets the person free a sl
   await user.click(screen.getByRole('button', { name: COPY.saveVersion }));
   await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
   expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1);
+});
+
+it('does not warn about the version limit when saving can make room by dropping an unused older version', async () => {
+  const settings = { ...HAND_BUILT_DEFAULTS, name: 'Full look', request: 'Full look' };
+  const proof = { trials: ids.slice(0, 3).map(id => ({ sample: { id } })), parameters: {} };
+  const builtVersions = [await handBuiltMethodVersion({ ...settings, margin: 0.05 })];
+  for (let index = 1; index < GENERAL_IMAGE_METHOD_LIMITS.projectVersions; index++) {
+    const next = await successorProjectMethod(builtVersions.at(-1)!, builtVersions,
+      await handBuiltMethodVersion({ ...settings, margin: 0.05 + index * 0.005 }));
+    if (!next) throw new Error(`Failed to build version ${index + 1}`);
+    builtVersions.push(next);
+  }
+  const versions = builtVersions.map(version => ({ version, proof, stale: false }));
+  mocks.readSaved.mockImplementation(async () => ({ methods: [{ methodId: builtVersions[0]!.methodId, name: settings.name, versions }] }));
+  // Version 1 is no longer used by any run, so the save drops it and the new version fits.
+  mocks.readReferenced.mockResolvedValue(versions.slice(1).map(entry => entry.version.contentDigest));
+
+  const user = userEvent.setup();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  await user.click(await screen.findByRole('button', { name: EDIT_COPY.editLook }));
+  await screen.findByRole('button', { name: COPY.tryOnSamples });
+  await waitFor(() => expect(mocks.readReferenced).toHaveBeenCalledWith(project.id, builtVersions[0]!.methodId, expect.anything()));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(screen.queryByText(COPY.versionSlotWarning(GENERAL_IMAGE_METHOD_LIMITS.projectVersions))).toBeNull();
 });

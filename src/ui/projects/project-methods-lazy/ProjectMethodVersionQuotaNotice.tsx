@@ -1,11 +1,42 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { readReferencedProjectMethodDigests } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { SavedProjectMethod } from './projectMethodFlow';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON } from './projectMethodsStyles';
 
-export function isLookAtVersionLimit(base: SavedProjectMethod | null): boolean {
+function isLookAtVersionLimit(base: SavedProjectMethod | null): boolean {
   return Boolean(base && base.versions.length >= GENERAL_IMAGE_METHOD_LIMITS.projectVersions);
+}
+
+/**
+ * True only when saving a successor of `base` would be refused for room: the look holds 12 versions and saving cannot
+ * drop an older one because every version but the newest (the new version's parent) is still used by a run, a draft or
+ * a kept photo's Undo. Mirrors the pruning rule in `saveProvenProjectMethod`; an unreadable run list counts as all used.
+ * Reads only.
+ */
+export function useLookVersionSlotBlocked(projectId: string, base: SavedProjectMethod | null): boolean {
+  const atLimit = isLookAtVersionLimit(base);
+  const key = base ? `${projectId}:${base.methodId}:${base.versions.map(entry => entry.version.contentDigest).join(',')}` : '';
+  const [blocked, setBlocked] = useState<{ readonly key: string; readonly value: boolean } | null>(null);
+  useEffect(() => {
+    if (!atLimit || !base) return undefined;
+    let current = true;
+    const latest = base.versions.at(-1)?.version;
+    const digests = base.versions.map(entry => entry.version.contentDigest);
+    void readReferencedProjectMethodDigests(projectId, base.methodId, automationJobsDatabase).catch(() => null).then(referenced => {
+      if (!current) return;
+      // Only a v6 successor can make room by dropping an unused older version; any other look is full at 12.
+      if (latest?.definition.schema !== 'general-image-method-v6') { setBlocked({ key, value: true }); return; }
+      const used = new Set(referenced ?? digests);
+      const prunable = digests.filter(digest => digest !== latest.contentDigest && !used.has(digest)).length;
+      setBlocked({ key, value: prunable < digests.length - GENERAL_IMAGE_METHOD_LIMITS.projectVersions + 1 });
+    });
+    return () => { current = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the stored digests so a fresh base object with the same versions does not re-read.
+  }, [atLimit, key]);
+  return atLimit && blocked?.key === key && blocked.value;
 }
 
 interface Props {
@@ -44,7 +75,7 @@ export function ProjectMethodVersionQuotaNotice({
       <div className="flex flex-wrap items-center justify-between gap-2">
         {mode === 'before-trial' ? (
           <p className="min-w-0 flex-1 text-[12px] text-primary" role="status">
-            {COPY.versionSlotWarning(base.versions.length, GENERAL_IMAGE_METHOD_LIMITS.projectVersions)}
+            {COPY.versionSlotWarning(GENERAL_IMAGE_METHOD_LIMITS.projectVersions)}
           </p>
         ) : null}
         <button

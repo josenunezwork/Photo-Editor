@@ -408,8 +408,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   saveQuota: 'There’s no room for another version of this look. Delete an old version first.',
   manageVersions: 'Manage Versions…',
   manageVersionsHide: 'Hide Versions',
-  versionSlotWarning: (count: number, limit: number) =>
-    `This look already has ${count} of ${limit} saved versions. If every version is still used by a past run, delete an older version before saving a new one.`,
+  versionSlotWarning: (limit: number) =>
+    `This look has ${limit} saved versions, and every older one is still used by a past run, so a new version can’t be saved yet. Delete an older version first.`,
   manageVersionsOlderNote: 'Delete an older version to free a slot. The current version stays as the base for your new version.',
   manageVersionsNoneDeletable: 'No older versions can be deleted here.',
   saved: (name: string, version: number) => `Saved ${name}, version ${version}`,

@@ -76,7 +76,7 @@ import { filterSampleOptionsByTitle } from './projectMethodSampleFilter';
 import { PROJECT_METHOD_SAMPLE_FILTER_COPY as FIND_COPY } from './projectMethodSampleFilterCopy';
 import { ProjectMethodMiddleName } from './ProjectMethodMiddleName';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
-import { isLookAtVersionLimit, ProjectMethodVersionQuotaNotice } from './ProjectMethodVersionQuotaNotice';
+import { ProjectMethodVersionQuotaNotice, useLookVersionSlotBlocked } from './ProjectMethodVersionQuotaNotice';
 import { PROJECT_METHOD_STEP_TRAIL_COPY as TRAIL_COPY } from './projectMethodStepTrailCopy';
 import { sampleReadinessText, sharedSampleReason } from './projectMethodSampleNotes';
 import { affectedRunIds, defaultRunScope } from './projectMethodAffectedScope';
@@ -699,6 +699,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   }, [fixedScope, newPhotoLimit, projectSizeSplit.groups, savedLooks]);
   const [renaming, setRenaming] = useState<{ method: SavedProjectMethod; name: string } | null>(null);
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
+  // The pre-trial room warning shows only when saving a new version would really be refused for room.
+  const versionSlotBlocked = useLookVersionSlotBlocked(project.id, base);
   // What deleting the version would cost: undefined while it is read, null when the runs could not be read.
   const [deleteUse, setDeleteUse] = useState<LookVersionUse | null | undefined>(undefined);
   // A newer saved version with other content (not rename-only) already makes Keep refuse this version's drafts.
@@ -1759,7 +1761,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             {!keptTrials.length && scopeIds.length >= 3 ? <button className={PRIMARY} disabled={!selection?.canTry || startingTrial}
               onClick={continueFromSamples} type="button">{reproof.next ? (waitingForLogos ? COPY.checkingLogosBeforeTry : COPY.tryOnSamples) : COPY.retrySetUp}</button> : null}
           </div> : null}
-          {base && isLookAtVersionLimit(base) ? (
+          {base && versionSlotBlocked ? (
             <ProjectMethodVersionQuotaNotice
               base={base}
               disabled={proofBusy || startingTrial}
@@ -1852,7 +1854,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       </section> : null}
 
       {view === 'request' ? <div className={liveStageShown ? 'grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(320px,440px)]' : 'contents'}>
-      {base && isLookAtVersionLimit(base) ? (
+      {base && versionSlotBlocked ? (
         <ProjectMethodVersionQuotaNotice
           base={base}
           className={liveStageShown ? 'lg:col-span-2' : ''}
