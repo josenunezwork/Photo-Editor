@@ -1062,9 +1062,10 @@ async function runMethodFilesWithWorkers(
       const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
       const dynamicMismatches: string[] = [];
       if (savedBindingValue) {
-        if (!sameJson(savedBindingValue.brandMarksDigest, binding.brandMarksDigest)) dynamicMismatches.push('brandMarksDigest changed');
-        if (!sameJson(savedBindingValue.recurringCaptions, binding.recurringCaptions)) dynamicMismatches.push('recurringCaptions changed');
-        if (!sameJson(savedBindingValue.capabilitySummariesDigest, binding.capabilitySummariesDigest)) dynamicMismatches.push('capabilitySummariesDigest changed');
+        const expectedBrandMarksDigest = options.brandMarks === 'off' ? undefined : brandMarksDigest;
+        if (!sameJson(savedBindingValue.brandMarksDigest, expectedBrandMarksDigest)) dynamicMismatches.push('brandMarksDigest changed');
+        if (!sameJson(savedBindingValue.recurringCaptions, recurringCaptions?.receipt)) dynamicMismatches.push('recurringCaptions changed');
+        if (!sameJson(savedBindingValue.capabilitySummariesDigest, capabilitySummariesDigest)) dynamicMismatches.push('capabilitySummariesDigest changed');
       }
       throw resumeMismatch(dynamicMismatches.length
         ? `The look, settings or prepared inputs changed (${dynamicMismatches.join('; ')})`

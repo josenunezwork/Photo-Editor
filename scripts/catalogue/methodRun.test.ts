@@ -1971,8 +1971,7 @@ it('fails fast on static --resume mismatches naming the changed field without sp
   const prepareSpy = vi.spyOn(methodWorker, 'prepareMethodSetPhoto');
   const captionSpy = vi.spyOn(methodRecurringCaptions, 'learnRecurringCatalogueCaptions');
   try {
-    const otherLook = structuredClone(fixture.method);
-    otherLook.name = 'Different Look';
+    const otherLook = { ...fixture.method, name: 'Different Look' };
     await expect(runMethodFiles({ ...options, method: otherLook, resume: true, execute: undefined }))
       .rejects.toThrow(/The Look changed/u);
     await expect(runMethodFiles({ ...options, parameters: { margin: 0.2 }, resume: true, execute: undefined }))
