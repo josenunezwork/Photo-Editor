@@ -265,7 +265,7 @@ import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
 import { CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraightPaintGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
-import { toolCursorClass } from './toolCursor';
+import { ALT_EYEDROPPER_TOOLS, toolCursorClass } from './toolCursor';
 import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
 import { toolPressBlock, type ToolPressBlock } from './toolPressBlock';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
@@ -3575,9 +3575,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const cloneSourceSet = useEditorStore((state) => activeTool === 'clone' && cloneSourcePoint(state.cloneSource, state.document?.id) !== null);
   const moveAutoSelect = toolOptions.moveAutoSelect;
   const pressBlock = useMemo(() => toolPressBlock({
-    activeTool, document, activeEditTarget, quickMaskActive, settingSource, spotPointArmed,
+    activeTool, document, activeEditTarget, quickMaskActive, settingSource, altKey: modifierKeys.altKey,
+    pickerSampleMerged: toolOptions.pickerSampleMerged, spotPointArmed,
     moveAutoSelect, guidesShown: showGuides, cloneSourceSet: activeTool === 'clone' ? cloneSourceSet : undefined,
-  }), [activeEditTarget, activeTool, cloneSourceSet, document, moveAutoSelect, showGuides, quickMaskActive, settingSource, spotPointArmed]);
+  }), [activeEditTarget, activeTool, cloneSourceSet, document, modifierKeys.altKey, moveAutoSelect, showGuides, quickMaskActive, settingSource, spotPointArmed, toolOptions.pickerSampleMerged]);
   const pressBlockRef = useRef(pressBlock);
   pressBlockRef.current = pressBlock;
   pressBlockedRef.current = pressBlock !== null;
@@ -5661,6 +5662,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     run.timer = 0;
     run.point = null;
     run.docPoint = null;
+    run.sampledAt = -Infinity;
     run.sampledPixel = '';
     // A read still in flight belongs to the hidden swatch; its result is dropped.
     run.reading = 0;
@@ -5716,9 +5718,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (!run.frame) run.frame = window.requestAnimationFrame(samplePickerLoupe);
     }, PICKER_LOUPE_SETTLE_MS);
   }, [samplePickerLoupe]);
+  const altEyedropperActive = !quickMaskActive && modifierKeys.altKey && ALT_EYEDROPPER_TOOLS.has(activeTool);
   useEffect(() => {
-    if (activeTool !== 'picker') hidePickerLoupe();
-  }, [activeTool, hidePickerLoupe]);
+    if (activeTool === 'picker') return;
+    if (!altEyedropperActive || spacePanning || pressBlock !== null || strokeRef.current !== null || interactionRef.current !== null) {
+      hidePickerLoupe();
+      return;
+    }
+    const point = brushCursorRef.current;
+    if (point && document) trackPickerLoupe(point, screenToDocument(point));
+  }, [activeTool, altEyedropperActive, brushCursorRef, document, hidePickerLoupe, interactionRef, pressBlock, screenToDocument, spacePanning, strokeRef, trackPickerLoupe]);
   useEffect(() => hidePickerLoupe, [hidePickerLoupe]);
 
   const commitGradient = useCallback(
@@ -6576,6 +6585,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     }
 
+    // Quick Mask above routes its strokes to the selection. Outside Quick Mask,
+    // Alt+Click on paint and fill tools samples the foreground colour without
+    // mutating pixels or pushing History (Clone and Heal keep Alt for source).
+    if (!useEditorStore.getState().quickMaskActive && event.altKey && event.button === 0 && ALT_EYEDROPPER_TOOLS.has(activeTool)) {
+      straightPaintGesture?.retire();
+      runPicker(docPoint, false);
+      event.preventDefault();
+      return;
+    }
+
     // Quick Mask above routes its strokes to the selection. Here, visibility
     // applies to both drawables, while live-content protection applies to pixels.
     if (isProtectedLayerRasterMutationTool(activeTool)) {
@@ -7228,8 +7247,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setSelectionMoveHover((current) => (current === overSelection ? current : overSelection));
     if (activeTool === 'heal' && event.buttons === 0) updateHealEdgeReadout(point);
     if (pressBlockRef.current) placePressBlockReadout(point);
-    if (activeTool === 'picker' && event.buttons === 0 && !spacePressedRef.current) trackPickerLoupe(point, docPoint);
-    else if (activeTool === 'picker') hidePickerLoupe();
+    const altEyedropperHover = !quickMaskActive && modifierKeysRef.current.altKey && ALT_EYEDROPPER_TOOLS.has(activeTool) && !pressBlockRef.current;
+    if ((activeTool === 'picker' || altEyedropperHover) && event.buttons === 0 && !spacePressedRef.current) trackPickerLoupe(point, docPoint);
+    else if (activeTool === 'picker' || ALT_EYEDROPPER_TOOLS.has(activeTool)) hidePickerLoupe();
     const cropTarget = activeTool === 'crop' && interaction?.type === 'crop' && document
       ? (() => {
           const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
@@ -8640,7 +8660,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             ? activeHandleCursorClass
             : activeSelectionCursorClass
               ? activeSelectionCursorClass
-              : toolCursorClass({ activeTool, altKey: modifierKeys.altKey, pressBlocked: pressBlock !== null, settingSource });
+              : toolCursorClass({ activeTool, altKey: modifierKeys.altKey, pressBlocked: pressBlock !== null, settingSource, quickMaskActive });
   const clearPointerCursor = useCallback(() => {
     clearHealEdgeReadout();
     straightPaintGesture?.leave();
