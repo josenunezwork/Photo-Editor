@@ -819,7 +819,7 @@ export interface RegionalRepairTraceEvent {
   readonly layerId: string;
   readonly admitted: boolean;
   /** The first gate that refused the call; null when it was admitted. */
-  readonly gate: 'consent' | 'service' | 'capacity' | 'removal-layer' | 'spent' | 'matte' | 'comparison' | 'people' | 'feasibility' | 'live' | 'program' | null;
+  readonly gate: 'consent' | 'service' | 'capacity' | 'removal-layer' | 'spent' | 'matte' | 'comparison' | 'people' | 'feasibility' | 'live' | 'program' | 'target' | null;
   readonly reason: string;
   /**
    * Where the decision was taken: 'pass-1' right after the local draft, 'finding' when a review finding was weighed for

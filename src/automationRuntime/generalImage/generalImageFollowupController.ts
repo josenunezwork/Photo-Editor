@@ -24,7 +24,7 @@ export type GeneralImageFollowupFailureCause = import('@/lib/automation/generalI
 const REGIONAL_GATE_CAUSE: Readonly<Record<NonNullable<NonNullable<GeneralImageTaskView['regionalRepairTrace']>[number]['gate']>, GeneralImageFollowupFailureCause>> = {
   consent: 'consent-off', service: 'service-unavailable', capacity: 'no-headroom', comparison: 'no-headroom',
   'removal-layer': 'scope-refused', spent: 'scope-refused', matte: 'scope-refused', people: 'scope-refused',
-  feasibility: 'scope-refused', program: 'scope-refused', live: 'unknown',
+  feasibility: 'scope-refused', program: 'scope-refused', target: 'scope-refused', live: 'unknown',
 };
 
 /** A follow-up regional repair this pass refused (the trace is reset at each flow run); null when none was refused. */

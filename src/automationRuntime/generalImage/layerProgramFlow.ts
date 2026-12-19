@@ -2,7 +2,7 @@ import { planCatalogueFramePlacement } from './catalogueFramePlacement';
 import { evaluatePaidEligibleMarks } from '@/lib/automation/generalImage/markGroundingConfirmation';
 import { extractOverlayStrokes } from '@/lib/automation/generalImage/overlayStrokeMatte';
 import {
-  intentRemovesLogo, intentRemovesMark, isLocalProductRemovalRefusal, isProductCoverCheckedSource, localProductRemovalRefusal,
+  intentRemovesLettering, intentRemovesLogo, intentRemovesMark, isLocalProductRemovalRefusal, isProductCoverCheckedSource, localProductRemovalRefusal,
   LOCAL_REMOVAL_MAX_SOLID_PRODUCT_SHARE, measureRemovalProductCover, requestRemovesLogo, type CheckedRemovalWrite,
 } from '@/lib/automation/generalImage/removalProductCover';
 import { classifyPaidRescueMembership, firstFailingOperand } from '@/lib/automation/generalImage/paidRescueApplicability';
@@ -60,7 +60,7 @@ import { normalizeLayerProgramUpscale } from '@/lib/automation/generalImage/upsc
 import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
 import { missedSiblingProtectedFrame } from '@/lib/automation/generalImage/sources/missedSiblingProtection';
 import { resolveProgramRecolorTargets } from '@/lib/automation/generalImage/recolorLayer';
-import { rankCrops, rankCropsWithOptions, type RankCropsHotspot } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { dilateSquare, rankCrops, rankCropsWithOptions, type RankCropsHotspot } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { buildVerificationDossier, type DossierRemovalWitness } from '@/lib/automation/generalImage/verificationDossier';
 import type { ProductReviewFact } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
@@ -1335,11 +1335,21 @@ export function lineageRemovesMark(program: LayerProgram, layerId: string): bool
 }
 
 /**
- * The rectangle a refused cover's paid edit may write: the bounding box of the layer's matte (the lettering area),
- * padded by 2% of the photo's longer side (the margin `overlayStrokesRetry` draws its strokes query with) and clipped to
- * the photo. Null when the matte cannot be resolved or is empty.
+ * Whether the intent of the layer or of any layer in its repair lineage removes lettering or a logo-style overlay
+ * (`intentRemovesLettering`): the only removals the paid product-cover edit takes. Dust, scuffs, stains and labels keep
+ * the strokes retry.
  */
-export function productCoverEditRect(where: MatteExpr, atlas: PartAtlas, resolve: ResolveMatteFn): PixelRect | null {
+export function lineageRemovesLettering(program: LayerProgram, layerId: string): boolean {
+  const lineage = repairLayerLineage(program, layerId);
+  return program.intent.some(entry => lineage.has(entry.layerId) && intentRemovesLettering(entry.say));
+}
+
+/**
+ * The rectangle a refused cover's paid edit may write: the bounding box of the layer's matte (the lettering area),
+ * padded by `padScale` times 2% of the photo's longer side (the margin `overlayStrokesRetry` draws its strokes query
+ * with) and clipped to the photo. Null when the matte cannot be resolved or is empty.
+ */
+export function productCoverEditRect(where: MatteExpr, atlas: PartAtlas, resolve: ResolveMatteFn, padScale = 1): PixelRect | null {
   let matte: ResolvedMatte;
   try {
     matte = resolve(where, undefined, atlas, 'working');
@@ -1354,7 +1364,7 @@ export function productCoverEditRect(where: MatteExpr, atlas: PartAtlas, resolve
   }
   if (x1 < 0) return null;
   const { width, height } = atlas.workingSize;
-  const pad = Math.round(0.02 * Math.max(width, height));
+  const pad = Math.round(0.02 * padScale * Math.max(width, height));
   const left = Math.max(0, roi.x + x0 - pad), top = Math.max(0, roi.y + y0 - pad);
   const right = Math.min(width, roi.x + x1 + 1 + pad), bottom = Math.min(height, roi.y + y1 + 1 + pad);
   return right > left && bottom > top ? { x: left, y: top, width: right - left, height: bottom - top } : null;
@@ -1366,16 +1376,29 @@ export function productCoverEditRect(where: MatteExpr, atlas: PartAtlas, resolve
  */
 export const PRODUCT_COVER_EDIT_CHANGE_LEVELS = 24;
 /**
- * The share of a refused cover's lettering (its overlay stroke core) a paid draft may leave unchanged: a few
- * antialiased edge pixels, not a word.
+ * The share of a refused cover's lettering (its overlay stroke core) a paid draft may leave visible: a few antialiased
+ * edge pixels, not a word.
  */
 export const PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK = 0.02;
+/**
+ * A stroke core pixel is still lettering when the paid draft keeps more than this share of the ink's colour distance
+ * from the local surface around it: a pale ghost of the letters moved far from the ink but is not gone.
+ */
+export const PRODUCT_COVER_EDIT_GHOST_CONTRAST = 0.35;
+/**
+ * Product detail outside the lettering: a photo edge at least this strong (sRGB levels to a right or lower neighbour)
+ * that the paid draft must keep. Fine surface grain stays under it.
+ */
+export const PRODUCT_COVER_EDIT_DETAIL_EDGE = 24;
+/** The side of the tiles product detail outside the lettering is judged in, so a small logo is not diluted by the rest. */
+const PRODUCT_COVER_EDIT_DETAIL_TILE = 24;
 /** Why a refused cover's paid draft was not kept (journal and receipts). */
 export const PRODUCT_COVER_EDIT_COPY = Object.freeze({
   offGrid: 'The paid image did not match the photo, so it was not used.',
   leftover: 'The paid image left some of the lettering, so it was not used.',
+  detail: 'The paid image erased product detail beside the lettering, so it was not used.',
   witness: 'The paid image did not pass the removal check on the lettering area, so it was not used.',
-  couldFinish: 'The paid image service could remove this lettering without erasing the product, but it isn’t allowed for this request, so nothing was sent.',
+  couldFinish: 'This lettering covers too much of the product to remove on this device, and the paid image service isn’t allowed for this request, so nothing was sent.',
   coversProduct: (solidShare: number) => `The paid image changed ${Math.round(solidShare * 100)}% of the product as one solid area, `
     + `more than the ${Math.round(LOCAL_REMOVAL_MAX_SOLID_PRODUCT_SHARE * 100)}% allowed, so it was not used.`,
 });
@@ -2556,6 +2579,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const recipient = input.paidPatchRecipient ?? '';
   type PaidSource = Extract<Parameters<RunSourceFn>[0], { generative: unknown }>;
   let admittedPaidSource: PaidSource | null = null;
+  /** Paid Sources whose request went to the provider port (not refused, replayed or never rendered). */
+  const paidSourcesSent = new WeakSet<PaidSource>();
   const guardSource = (port: RunSourceFn): RunSourceFn => (source, crop, alpha, ring, stage, renderSignal) => {
     if ('generative' in source) {
       if (paidMarkSourceScope(source)) {
@@ -2573,6 +2598,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           isCurrent: () => isLive() && renderSignal?.aborted !== true },
         admitted ? () => {
           if (pendingPaidRepair?.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionDispatch(pendingPaidRepair.memberLayerIds.length), 'observation');
+          paidSourcesSent.add(source);
           return port(source, crop, alpha, ring, stage, renderSignal);
         } : undefined);
       }
@@ -3248,6 +3274,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       return false;
     },
     add: (layerId: string) => { sessionSpentRemovals.add(`${sourceSha256}\u0000${layerId}`); },
+    /** Only for a booking whose request never went out (`restorePaidIncumbent` on the product-cover route). */
+    release: (layerId: string) => { sessionSpentRemovals.delete(`${sourceSha256}\u0000${layerId}`); },
   };
   let usedUnionPaidRescue = false;
   const removalPrecedesAssetLayer = (active: LayerProgram, section: 'pre' | 'post', layerId: string): boolean => {
@@ -3592,6 +3620,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     admittedPaidSource = null;
     evaluatingRepair = false;
     resumedLocalExecution = pending.localExecution;
+    if (pending.regionalRoute === 'product-cover' && !paidSourcesSent.has(pending.source)) {
+      // A refused cover's edit that never went out (a sibling's refusal, a lost target, no capacity at the call) costs
+      // nothing: its booking is released and the layer goes back to main's path. It re-executes (its "local draft" is the
+      // photo as it was, which never ran the refusal) so the strokes retry can take it; it does not take this route again.
+      spentRemovalLayers.release(pending.layer.id);
+      productCoverEditSent.delete(pending.layer.id);
+      productCoverEditDropped.add(pending.layer.id);
+      resumedLocalExecution = undefined;
+    }
     const attempts = current.attempts.map(attempt => {
       if (attempt.attemptId !== repairAttemptId) return attempt;
       const { replacementLayerIds: _removedLayers, ...retained } = attempt;
@@ -3602,6 +3639,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     closeGroupedCannotPaid(repairAttemptId, restored);
     return restored;
   };
+  /** Layers whose refused cover took the paid edit this run and sent it: a rejected edit ends there, not on the strokes. */
+  const productCoverEditSent = new Set<string>();
+  /** Layers whose refused cover's edit was dispatched but never sent: main's strokes retry takes them, not this route. */
+  const productCoverEditDropped = new Set<string>();
   const rollBackRepair = (current: LayerProgram, reason: string, sourceFailed = true): LayerProgram => {
     const attempts = current.attempts.map(attempt => {
       if (attempt.attemptId !== repairAttemptId) return attempt;
@@ -3656,7 +3697,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
     if (spentRemovalLayers.has(layerId, active) && secondDraftLayer !== layerId) return ['spent', 'This removal already used its regional image call.'];
     if (draft === undefined) {
+      // Main's footprint checks without a retained patch: no reframe, no asset layer after the removal (the earlier pixel
+      // edit check needs the edit rectangle, so `dispatchProductCoverEdit` runs it).
       if (active.reframe) return ['matte', 'The removal is under a reframe.'];
+      if (removalPrecedesAssetLayer(active, active.pre.some(item => item.id === layerId) ? 'pre' : 'post', layerId)) {
+        return ['matte', 'The removal comes before an asset layer.'];
+      }
       return input.rankLayerCandidates && (!sharePreviews || input.hasPaidComparisonCapacity?.() === false)
         ? ['comparison', 'There is no capacity to compare a paid patch with the local result.'] : null;
     }
@@ -4029,49 +4075,137 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     objectQueryPart(evidence.localProgram));
     if (cover) return PRODUCT_COVER_EDIT_COPY.coversProduct(cover.solidShare);
     // The witness and the retained-contour read skip lettering the answer left untouched. The overlay's own strokes
-    // (`extractOverlayStrokes` on the photo, read only) do not: a stroke core pixel the answer did not move is
-    // lettering still there.
-    const strokes = extractOverlayStrokes(workingSource, evidence.roi);
+    // (`extractOverlayStrokes` on the photo, read only) do not. A stroke core pixel is gone only when the answer brought
+    // it near the surface around it (the answer's own pixels outside the stroke mask, averaged over a few stroke widths:
+    // the photo's are not used, since ink the mask missed tints them) or far from the ink (detail the lettering hid, such
+    // as a dark number under red letters). A pale ghost, still on the ink's side of that surface, counts as lettering.
+    const { roi } = evidence;
+    const strokes = extractOverlayStrokes(workingSource, roi);
     if (strokes.status === 'found') {
+      const radius = Math.max(4, Math.ceil(3 * strokes.strokeDepthPx));
+      const rw = roi.width + 1, sums = new Float64Array(rw * (roi.height + 1) * 4);
+      for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+        const i = (y + roi.y) * width + x + roi.x, cell = ((y + 1) * rw + x + 1) * 4, up = (y * rw + x + 1) * 4;
+        const left = ((y + 1) * rw + x) * 4, diagonal = (y * rw + x) * 4, surface = strokes.mask[i] ? 0 : 1;
+        for (let c = 0; c < 4; c++) {
+          const value = c < 3 ? surface * paid.data[i * 4 + c]! : surface;
+          sums[cell + c] = value + sums[up + c]! + sums[left + c]! - sums[diagonal + c]!;
+        }
+      }
       let ink = 0, kept = 0;
-      for (let i = 0; i < strokes.core.length; i++) {
+      for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+        const i = (y + roi.y) * width + x + roi.x;
         if (!strokes.core[i]) continue;
+        const x0 = Math.max(0, x - radius), y0 = Math.max(0, y - radius);
+        const x1 = Math.min(roi.width, x + radius + 1), y1 = Math.min(roi.height, y + radius + 1);
+        const box = (c: number) => sums[(y1 * rw + x1) * 4 + c]! - sums[(y0 * rw + x1) * 4 + c]!
+          - sums[(y1 * rw + x0) * 4 + c]! + sums[(y0 * rw + x0) * 4 + c]!;
+        const count = box(3);
+        if (count < 1) continue;
+        let inkDistance = 0, paidDistance = 0, fromInk = 0;
+        for (let c = 0; c < 3; c++) {
+          const surface = box(c) / count, before = workingSource.data[i * 4 + c]!, after = paid.data[i * 4 + c]!;
+          inkDistance += (before - surface) ** 2;
+          paidDistance += (after - surface) ** 2;
+          fromInk += (after - before) ** 2;
+        }
+        if (inkDistance < PRODUCT_COVER_EDIT_DETAIL_EDGE ** 2) continue;
         ink++;
-        if (!changed[i]) kept++;
+        if (paidDistance > PRODUCT_COVER_EDIT_GHOST_CONTRAST ** 2 * inkDistance
+          && fromInk < (1 - PRODUCT_COVER_EDIT_GHOST_CONTRAST) ** 2 * inkDistance) kept++;
       }
       if (ink && kept > PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK * ink) {
-        return `${PRODUCT_COVER_EDIT_COPY.leftover} (${kept} of ${ink} lettering pixels unchanged)`;
+        return `${PRODUCT_COVER_EDIT_COPY.leftover} (${kept} of ${ink} lettering pixels still visible)`;
+      }
+    }
+    // Product detail beside the lettering. Main's detail-retention veto weighs structure a local draft recovered, and
+    // here the local draft is the photo itself, so it can never fire; this holds the photo's own strong edges outside the
+    // lettering to the answer, per tile, so a logo or door number partly in the box cannot be erased under cover of the
+    // rest of the zone. The lettering is the stroke core grown by half a stroke and 2 px (the stroke mask, with its
+    // shadow and dilation, swallows small detail beside the letters), else the layer's core grown 2 px. An edge redrawn a
+    // pixel away counts as kept.
+    const lettering = strokes.status === 'found'
+      ? Uint8Array.from({ length: roi.width * roi.height }, (_, i) => strokes.core[(Math.floor(i / roi.width) + roi.y) * width + i % roi.width + roi.x]!)
+      : Uint8Array.from(evidence.core);
+    const near = dilateSquare(lettering, roi.width, roi.height, 2 + (strokes.status === 'found' ? Math.ceil(strokes.strokeDepthPx) : 0));
+    const edgeAt = (raster: Raster, x: number, y: number) => {
+      if (x < 0 || y < 0 || x + 1 >= width || y + 1 >= height) return 0;
+      const at = (y * width + x) * 4;
+      let edge = 0;
+      for (const next of [at + 4, at + width * 4]) for (let c = 0; c < 3; c++) edge = Math.max(edge, Math.abs(raster.data[at + c]! - raster.data[next + c]!));
+      return edge;
+    };
+    const tile = PRODUCT_COVER_EDIT_DETAIL_TILE, columns = Math.ceil(roi.width / tile);
+    const total = new Float64Array(columns * Math.ceil(roi.height / tile)), lost = new Float64Array(total.length);
+    const strong = new Uint32Array(total.length);
+    for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+      const i = y * roi.width + x;
+      if (!matte.alpha[i] || near[i]) continue;
+      const gx = x + roi.x, gy = y + roi.y, before = edgeAt(workingSource, gx, gy);
+      if (before < PRODUCT_COVER_EDIT_DETAIL_EDGE) continue;
+      let after = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) after = Math.max(after, edgeAt(paid, gx + dx, gy + dy));
+      const at = Math.floor(y / tile) * columns + Math.floor(x / tile);
+      total[at]! += before;
+      lost[at]! += Math.max(0, before - after);
+      strong[at]!++;
+    }
+    for (let at = 0; at < total.length; at++) {
+      if (strong[at]! >= 12 && lost[at]! > PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION * total[at]!) {
+        return `${PRODUCT_COVER_EDIT_COPY.detail} (${Math.round(100 * lost[at]! / total[at]!)}% of the edges in one area)`;
       }
     }
     const witness = shouldEscalateRemoval(measureWitness({ before: workingSource, draft: paid, matte, core: evidence.core }));
     return witness.escalate ? `${PRODUCT_COVER_EDIT_COPY.witness} (${witness.reason})` : null;
   };
-  /** Layers whose refused cover took the paid edit this run: a rejected edit ends there, not on the strokes retry. */
-  const productCoverEditSent = new Set<string>();
   let productCoverConsentNoted = false;
   /**
    * The paid regional edit for lettering whose local removal the product-cover guard refused (owner 2026-12-19: the
    * on-device strokes retry leaves letter ghosts on large captions). It is `dispatchRegionalRepair` without a local
    * draft: the same gates (`regionalRepairRefusal`), write scope, people exclusion, feasibility hold, zone, spent book
-   * and pending comparison. The write area is `productCoverEditRect` cut by `paidMarkWriteScope`; the local draft it is
-   * judged against is the photo as it was, since no local removal ran (`productCoverPaidRefusal` adds its own checks).
+   * and pending comparison. The write area is `productCoverEditRect` cut by `paidMarkWriteScope` and by what main's zone
+   * protects; the local draft it is judged against is the photo as it was, since no local removal ran
+   * (`productCoverPaidRefusal` adds its own checks). `targetConfirmed`: this pass's grounding confirmed every target for a
+   * paid call (no doubt, question or unconfirmed layer the paid-eligibility check did not confirm), the test the pending
+   * comparison applies again on the next pass; no exemption stands in for it.
    */
-  const dispatchProductCoverEdit = async (active: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>): Promise<boolean> => {
+  const dispatchProductCoverEdit = async (
+    active: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>, targetConfirmed: boolean,
+  ): Promise<boolean> => {
     const route = 'product-cover' as const, layerId = layer.id;
     const trace = (gate: RegionalRepairGate | null, reason: string) => {
       traceRegionalRepair(Object.freeze({ route, layerId, admitted: gate === null, gate, reason }));
       return gate === null;
     };
+    if ([...repairLayerLineage(active, layerId)].some(id => productCoverEditDropped.has(id))) {
+      return trace('spent', 'This removal’s paid edit was not sent; the on-device retry takes it.');
+    }
     const refusal = regionalRepairRefusal(active, layerId, undefined);
     if (refusal?.[0] === 'consent' && !productCoverConsentNoted) {
-      // The run ends as it would without this route; the journal says the service could have finished it.
+      // The run ends as it would without this route; the line states only what the guard measured and that nothing went out.
       productCoverConsentNoted = true;
       input.onJournal?.('experiment', PRODUCT_COVER_EDIT_COPY.couldFinish, 'refused');
     }
     if (refusal) return trace(...refusal);
+    if (!targetConfirmed) return trace('target', 'The lettering is not confirmed for a paid call.');
     const section = active.pre.some(item => item.id === layerId) ? 'pre' as const : 'post' as const;
-    const roi = productCoverEditRect(layer.where, shadowAtlas(active, atlas), shadowResolve(active, resolveMatte));
+    // A second draft asks for a wider box, as main's second draft asks for a wider halo (`SECOND_DRAFT_HALO_PX`).
+    const roi = productCoverEditRect(layer.where, shadowAtlas(active, atlas), shadowResolve(active, resolveMatte),
+      secondDraftLayer === layerId ? 2 : 1);
     if (!roi) return trace('matte', 'The lettering area could not be resolved.');
+    // The service is bound to the original task photo: an earlier layer writing inside the box (main's "depends on an
+    // earlier pixel edit", read there from the retained patch) needs its own input.
+    const sectionLayers = section === 'pre' ? active.pre : [...active.pre, ...active.post];
+    for (const earlier of sectionLayers.slice(0, sectionLayers.findIndex(item => item.id === layerId))) {
+      let written: ResolvedMatte;
+      try {
+        written = shadowResolve(active, resolveMatte)(earlier.where, earlier.protect, shadowAtlas(active, atlas), 'working');
+      } catch {
+        return trace('matte', 'The layer depends on an earlier pixel edit.');
+      }
+      const overlap = resolvedMatteWriteAlpha(written, atlas.workingSize, roi);
+      if (!overlap || overlap.some(Boolean)) return trace('matte', 'The layer depends on an earlier pixel edit.');
+    }
     let admitted = paidMarkWriteScope(active, layer, atlas, [input.writePermissionMask, userPermissionMask])('working', roi);
     const people = input.resolvePersonMask?.() ?? personMask;
     if (people) {
@@ -4089,6 +4223,20 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const lettering = grounded?.some(Boolean) ? grounded
       : resolvedMatteWriteAlpha(shadowResolve(active, resolveMatte)(layer.where, undefined, shadowAtlas(active, atlas), 'working'), atlas.workingSize, roi);
     if (!lettering) return trace('matte', 'The lettering area is not reliable.');
+    // What main's zone (`buildPaidRemovalZoneForLayer`) protects inside the box stays out of the write area: reliable
+    // edge-protected detail, the layer's own protect matte, and other layers' targets (theirs to edit).
+    const protect = reliableEdgeProtectedMask(layer.where, atlas, roi);
+    if (!protect) return trace('matte', 'The protected detail around the lettering is not reliable.');
+    if (layer.protect) {
+      const kept = resolvedMatteWriteAlpha(baseResolveMatte(layer.protect, undefined, atlas, 'working'), atlas.workingSize, roi);
+      if (!kept) return trace('matte', 'The area to keep is not reliable.');
+      kept.forEach((value, index) => { if (value) protect[index] = 255; });
+    }
+    for (const other of [...active.pre, ...active.post]) {
+      if (other.id === layerId || other.kind !== 'patch') continue;
+      resolveGroundedMark(other.where, atlas, 'working', roi)?.forEach((value, index) => { if (value && !lettering[index]) protect[index] = 255; });
+    }
+    admitted = admitted.map((value, index) => protect[index] ? 0 : value);
     const core = limitWriteAlpha(lettering, admitted);
     if (!core.some(Boolean)) return trace('matte', 'No permitted lettering pixels remain.');
     if (input.allowPaidRemoval?.({ layerId, roi, core, alpha: admitted, canOverride: false }) === false) {
@@ -4105,14 +4253,20 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     // lettering spanning a product that zone's halo and relight band take in the whole product and its outline, which
     // the hallucination check then rightly refuses, and the crop sent would be larger than the lettering's box. A zone
     // (not a mark scope) because the layer's own matte is narrower than the padded box the runner must accept.
+    // Landmarks: a product part partly inside the box is checked on the part of it that is, not only one wholly inside
+    // (main's rule for its zone), so a logo straddling the box edge is held too. The lettering's own part is not one.
+    const targetIds = new Set(collectMatteRefs(layer.where).map(ref => atlas.getPartMeta?.(ref)?.id ?? ('part' in ref ? ref.part : undefined)));
     const landmarks = scene.parts.flatMap(part => {
-      if (!part.reliable || !['hardware', 'label', 'logo', 'product-subpart'].includes(part.kind)) return [];
+      if (!part.reliable || targetIds.has(part.id) || !['hardware', 'label', 'logo', 'product-subpart'].includes(part.kind)) return [];
       const box = normalizedBoxToPixelBox(part.box, atlas.workingSize);
-      return box.x > roi.x && box.y > roi.y && box.x + box.width < roi.x + roi.width && box.y + box.height < roi.y + roi.height ? [box] : [];
+      const x0 = Math.max(box.x, roi.x), y0 = Math.max(box.y, roi.y);
+      const x1 = Math.min(box.x + box.width, roi.x + roi.width), y1 = Math.min(box.y + box.height, roi.y + roi.height);
+      return x1 - x0 >= 4 && y1 - y0 >= 4 ? [{ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }] : [];
     });
     registerPaidRemovalZone(source, Object.freeze({ roi, frameSize: atlas.workingSize, core, zone: admitted,
-      protect: new Uint8Array(admitted.length), bounds: roi, haloPx: 0 }));
+      protect, bounds: roi, haloPx: 0 }));
     admittedPaidSource = source;
+    // Booked before the call as main books it; `restorePaidIncumbent` releases both when the request never goes out.
     spentRemovalLayers.add(layerId);
     productCoverEditSent.add(layerId);
     // No local removal ran: the draft it is judged against is the photo itself, with nothing retained.
@@ -4142,7 +4296,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     secondDraftLayer = layerId;
     try {
       program = restored;
-      if (failed.regionalRoute === 'product-cover' ? !await dispatchProductCoverEdit(restored, failed.layer)
+      // A product-cover second draft follows a first that survived this pass's target confirmation (the pending check).
+      if (failed.regionalRoute === 'product-cover' ? !await dispatchProductCoverEdit(restored, failed.layer, true)
         : !await dispatchRegionalRepair(failed.regionalRoute, restored, layerId, failed.instruction, failed.localExecution, failed.pass1Read)) return false;
     } finally {
       secondDraftLayer = null;
@@ -4672,8 +4827,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       });
       const regionalTargetExempt = pendingPaidRepair?.regionalRoute !== undefined && (
         pendingPaidRepair.regionalRoute === 'followup'
-        || ((pendingPaidRepair.regionalRoute === 'witness' || pendingPaidRepair.regionalRoute === 'product-cover')
-          && witnessTargetExempt(pendingPaidRepair.localProgram))
+        || (pendingPaidRepair.regionalRoute === 'witness' && witnessTargetExempt(pendingPaidRepair.localProgram))
         || (bestVerdict !== null && allUnconfirmedLayerIds.every(id =>
           paidEligibleConfirmedLayerIds.has(id) || bestReviewedGrounding.has(id)))
       );
@@ -5282,8 +5436,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
         // Lettering refused for covering the product takes the paid regional edit (`dispatchProductCoverEdit`) when its
         // gates admit it; a layer whose edit was sent this run ends here (the ladder decides) rather than on the strokes.
-        if (coverRefusal && refusedLayer?.kind === 'patch' && lineageRemovesMark(program, refusedLayer.id)) {
-          if (await dispatchProductCoverEdit(program, refusedLayer)) {
+        if (coverRefusal && refusedLayer?.kind === 'patch' && lineageRemovesLettering(program, refusedLayer.id)) {
+          const targetConfirmed = !grounding.doubts.length && !questions.length && !queryGrounding.skipReframe
+            && !hasPaidBlockingUnconfirmedLayers;
+          if (await dispatchProductCoverEdit(program, refusedLayer, targetConfirmed)) {
             const halted = checkLive(program);
             if (halted) return halted;
             onProgram?.(program);
@@ -5453,9 +5609,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             return paid != null && !shouldEscalateRemoval(paid).escalate ? local.kinds : undefined;
           })();
           const localKeepsObject = localContour !== null ? localContour > MARK_CONTOUR_LIMIT || silhouetteKept : localWitness?.escalate === true;
-          // A refused cover's edit is judged against the photo as it was, which shows the lettering by construction.
-          const coverRoute = evidence.regionalRoute === 'product-cover';
-          const localShowsObject = (coverRoute || localKeepsObject) && (paidContour === null || paidContour <= MARK_CONTOUR_LIMIT);
+          const localShowsObject = localKeepsObject && (paidContour === null || paidContour <= MARK_CONTOUR_LIMIT);
           const detail = evaluatePaidDetailRetentionVeto({ before: workingSource, local: localAlone,
             paid: paidAlone, roi, admittedAlpha: evidence.matte.alpha });
           // The veto keeps structure the local draft recovered from under the mark (an unmix that brings back a glyph or
@@ -5473,7 +5627,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const showdownRead = (draft: Raster) => witnessMemo.peek({ before: evidence.before, draft, matte: comparedMatte, core: evidence.core });
           const escapedScope = evidence.surgicalScope && !boundedRepairDelta(evidence.localExecution.raster,
             execution.raster, surgicalScopeAt(evidence.surgicalScope, evidence.localExecution.raster));
-          const coverCheck = coverRoute && !measured.fastFailed && !escapedScope && !vetoed
+          const coverCheck = evidence.regionalRoute === 'product-cover' && !measured.fastFailed && !escapedScope && !vetoed
             ? productCoverPaidRefusal(evidence, paidAlone, comparedMatte) : null;
           const comparison = measured.fastFailed || escapedScope || vetoed || coverCheck
             ? { winner: 'local' as const, rankCalls: 0,
