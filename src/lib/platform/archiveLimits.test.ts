@@ -288,4 +288,104 @@ describe('limitedUnzipSync', () => {
     expect(files.mimetype).toEqual(strToU8('image/openraster'));
     expect(files['stack.xml']).toEqual(strToU8('<image version="0.0.6" w="10" h="10"><stack /></image>'));
   });
+
+  it('reads well-formed ZIP64 archives with stored, deflated, and directory entries cleanly', () => {
+    const entries = [
+      { name: 'data/', bytes: new Uint8Array(0), deflate: false },
+      { name: 'data/stored.bin', bytes: new Uint8Array([10, 20, 30, 40]), deflate: false },
+      { name: 'stack.xml', bytes: strToU8('<image version="0.0.6" w="4" h="4"><stack /></image>'), deflate: true },
+    ];
+    const parts: Uint8Array[] = [];
+    const central: Uint8Array[] = [];
+    let offset = 0;
+
+    const setUint64 = (view: DataView, at: number, value: number) => {
+      view.setUint32(at, value >>> 0, true);
+      view.setUint32(at + 4, Math.floor(value / 0x1_0000_0000), true);
+    };
+
+    for (const entry of entries) {
+      const nameBytes = strToU8(entry.name);
+      const crc = crc32(entry.bytes);
+      const compressed = entry.deflate ? deflateSync(entry.bytes, { level: 6 }) : entry.bytes;
+      const method = entry.deflate ? 8 : 0;
+
+      const local = new Uint8Array(30 + nameBytes.byteLength);
+      const lv = new DataView(local.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 45, true);
+      lv.setUint16(6, 0x0800, true);
+      lv.setUint16(8, method, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, compressed.byteLength, true);
+      lv.setUint32(22, entry.bytes.byteLength, true);
+      lv.setUint16(26, nameBytes.byteLength, true);
+      local.set(nameBytes, 30);
+
+      // Put size, compressedSize, and offset into the ZIP64 extra field (tag 0x0001).
+      const extraLen = 4 + 24;
+      const cd = new Uint8Array(46 + nameBytes.byteLength + extraLen);
+      const cv = new DataView(cd.buffer);
+      cv.setUint32(0, CENTRAL, true);
+      cv.setUint16(4, 45, true);
+      cv.setUint16(6, 45, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, method, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, 0xffffffff, true);
+      cv.setUint32(24, 0xffffffff, true);
+      cv.setUint16(28, nameBytes.byteLength, true);
+      cv.setUint16(30, extraLen, true);
+      cv.setUint32(42, 0xffffffff, true);
+      cd.set(nameBytes, 46);
+      const extraAt = 46 + nameBytes.byteLength;
+      cv.setUint16(extraAt, 0x0001, true);
+      cv.setUint16(extraAt + 2, 24, true);
+      setUint64(cv, extraAt + 4, entry.bytes.byteLength);
+      setUint64(cv, extraAt + 12, compressed.byteLength);
+      setUint64(cv, extraAt + 20, offset);
+
+      parts.push(local, compressed);
+      central.push(cd);
+      offset += local.byteLength + compressed.byteLength;
+    }
+
+    const directoryOffset = offset;
+    const directorySize = central.reduce((sum, part) => sum + part.byteLength, 0);
+    const zip64EndOffset = directoryOffset + directorySize;
+    const zip64 = new Uint8Array(56 + 20);
+    const zv = new DataView(zip64.buffer);
+    zv.setUint32(0, 0x06064b50, true);
+    setUint64(zv, 4, 44);
+    zv.setUint16(12, 45, true);
+    zv.setUint16(14, 45, true);
+    setUint64(zv, 24, entries.length);
+    setUint64(zv, 32, entries.length);
+    setUint64(zv, 40, directorySize);
+    setUint64(zv, 48, directoryOffset);
+    zv.setUint32(56, 0x07064b50, true);
+    setUint64(zv, 64, zip64EndOffset);
+    zv.setUint32(72, 1, true);
+
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, 0xffff, true);
+    ev.setUint16(10, 0xffff, true);
+    ev.setUint32(12, 0xffffffff, true);
+    ev.setUint32(16, 0xffffffff, true);
+
+    const all = [...parts, ...central, zip64, eocd];
+    const archive = new Uint8Array(all.reduce((sum, part) => sum + part.byteLength, 0));
+    let at = 0;
+    for (const part of all) {
+      archive.set(part, at);
+      at += part.byteLength;
+    }
+
+    const files = limitedUnzipSync(archive, 'Test archive');
+    expect(files['data/']).toEqual(new Uint8Array(0));
+    expect(files['data/stored.bin']).toEqual(new Uint8Array([10, 20, 30, 40]));
+    expect(files['stack.xml']).toEqual(strToU8('<image version="0.0.6" w="4" h="4"><stack /></image>'));
+  });
 });

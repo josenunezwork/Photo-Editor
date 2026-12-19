@@ -418,4 +418,23 @@ describe('loadPinnedUpscaleModelBytes bounded streaming', () => {
     expect(loaded).toEqual(good);
     expect(cache.put).toHaveBeenCalledOnce();
   });
+
+  it('rejects a truncated streamed response without writing to Cache Storage', async () => {
+    const good = new Uint8Array([9, 8, 7, 6, 5, 4, 3, 2]);
+    const spec = await testSpec(good);
+    const { caches, cache } = makeFakeCaches();
+    const truncated = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(good.subarray(0, 4));
+        controller.close();
+      },
+    });
+    const fakeFetch = vi.fn(async () => new Response(truncated, { headers: { 'content-length': '4' } }));
+
+    await expect(loadPinnedUpscaleModelBytes(spec, {
+      caches,
+      fetch: fakeFetch as unknown as typeof fetch,
+    })).rejects.toBeInstanceOf(EnhancedUpscaleModelCorruptError);
+    expect(cache.put).not.toHaveBeenCalled();
+  });
 });

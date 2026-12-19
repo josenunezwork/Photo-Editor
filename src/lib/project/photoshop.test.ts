@@ -1833,6 +1833,12 @@ describe('CMYK and PSB import (compat corpus classes)', () => {
     const okBytes = buildNested(8);
     expect(parsePhotoshopBuffer(okBytes).document.layers.length).toBe(9);
 
+    const boundaryOkBytes = buildNested(64);
+    expect(parsePhotoshopBuffer(boundaryOkBytes).document.layers.length).toBe(65);
+
+    const boundaryFailBytes = buildNested(65);
+    expect(() => parsePhotoshopBuffer(boundaryFailBytes)).toThrow(/maximum depth of 64/);
+
     const deepBytes = buildNested(70);
     expect(() => parsePhotoshopBuffer(deepBytes)).toThrow(/maximum depth of 64/);
     const deepFile = new File([deepBytes as Uint8Array<ArrayBuffer>], 'deep.psd', { type: PHOTOSHOP_MIME_TYPE });
