@@ -1545,6 +1545,18 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
       </div>
 
+      {active && activeLayer.type === 'raster' && activeLayer.visible && !activeLayer.locked && !activeLayer.clipToBelow ? (
+        <div className="px-3 pb-2" data-inspector-contact-shadow="true">
+          <button
+            className="btn btn-quiet focus-ring mo-press min-h-8 w-full rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+            onClick={() => void actions?.addContactShadow()}
+            type="button"
+          >
+            {CONTACT_SHADOW_COPY.menu}
+          </button>
+        </div>
+      ) : null}
+
       <InspectorDisclosure
         id="position"
         onOpenChange={(open) => setInspectorDisclosureOpen('position', open)}
@@ -3685,10 +3697,6 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
         </TooltipButton>
       </div>
 
-      {active && layer.type === 'raster' && layer.visible && !layer.locked && !layer.clipToBelow && layer.hasMask && layer.maskEnabled && (
-        <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-          onClick={() => void actions?.addContactShadow()} type="button">{CONTACT_SHADOW_COPY.menu}</button>
-      )}
       {styles.length === 0 ? (
         <div className="rounded bg-inset px-3 py-4 text-center">
           <Sparkles aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />

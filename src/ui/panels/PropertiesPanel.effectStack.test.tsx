@@ -12,6 +12,7 @@ import {
   persistInspectorDisclosurePrefs,
 } from '@/lib/shell/panelDock';
 import { ADJUSTMENT_HISTOGRAM_UNAVAILABLE_COPY } from '@/lib/shell/autoEnhanceCopy';
+import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
@@ -498,4 +499,22 @@ it('puts parameters immediately after the compact heading and keeps management c
   const eye = toolbar.querySelector('[data-selected-effect-state]');
   expect(eye).not.toBeNull();
   expect(management.contains(eye)).toBe(false);
+});
+
+it('surfaces Add Contact Shadow for an unlocked, unmasked raster layer without expanding Layer styles', () => {
+  act(() => {
+    useEditorStore.getState().newDocument(40, 30, 'transparent');
+    persistInspectorDisclosurePrefs(DEFAULT_INSPECTOR_DISCLOSURE_PREFS);
+  });
+  render(
+    <CanvasActionsProvider>
+      <TooltipProvider>
+        <PropertiesPanel />
+      </TooltipProvider>
+    </CanvasActionsProvider>,
+  );
+  const button = screen.getByRole('button', { name: CONTACT_SHADOW_COPY.menu });
+  expect(button).toBeTruthy();
+  expect(button.closest('[data-inspector-contact-shadow]')).not.toBeNull();
+  expect(screen.getByRole('button', { name: /^Layer styles / }).getAttribute('aria-expanded')).toBe('false');
 });

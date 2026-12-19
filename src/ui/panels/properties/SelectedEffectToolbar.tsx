@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowLeft, ArrowUp, Copy, Ellipsis, RotateCcw, Trash2 } from 'lucide-react';
 
 import { getOpDefinition } from '@/engine/ops/registry';
@@ -27,6 +27,35 @@ interface SelectedEffectToolbarProps {
 }
 
 export function SelectedEffectToolbar({ management, stateToggle, node, index, total, filtering, hidden, known, onAction, onBack, onReveal, undoLabel, message }: SelectedEffectToolbarProps) {
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const nodeId = node?.id ?? null;
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [nodeId]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const details = detailsRef.current;
+      if (!details || !details.open) return;
+      const target = event.target;
+      if (!(target instanceof Node) || details.contains(target)) return;
+      if (target instanceof Element && target.closest('[data-gimpshop-focus-layer]')) return;
+      details.open = false;
+      setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [menuOpen]);
+
+  const closeMenu = () => {
+    const details = detailsRef.current;
+    if (details) details.open = false;
+    setMenuOpen(false);
+  };
+
   const definition = known && node ? getOpDefinition(node.type) : null;
   const label = definition?.label ?? node?.type ?? '';
   // An undo offer that only repeats the selected adjustment's name says nothing the title does not.
@@ -46,16 +75,29 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
             <span className="sr-only">{effectStackPositionText(index + 1, total)}</span>
           </div>
         </div>
-        <details className="shrink-0" data-effect-management="true" key={node.id}
+        <details className="shrink-0" data-effect-management="true" key={node.id} ref={detailsRef}
+          onToggle={(event) => {
+            setMenuOpen(event.currentTarget.open);
+          }}
           onKeyDown={(event) => {
             if (event.key !== 'Escape' || event.nativeEvent.isComposing
               || !event.currentTarget.contains(event.target as Node)) return;
             event.stopPropagation();
             event.currentTarget.open = false;
+            setMenuOpen(false);
             event.currentTarget.querySelector('summary')?.focus();
           }}>
           <Tooltip content={EFFECT_WORKSPACE_COPY.actions} side="left">
-            <summary aria-label={EFFECT_WORKSPACE_COPY.actions} className="focus-ring flex h-7 w-7 cursor-pointer list-none items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11">
+            <summary
+              aria-label={EFFECT_WORKSPACE_COPY.actions}
+              className="focus-ring flex h-7 w-7 cursor-pointer list-none items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              onClick={(event) => {
+                // `<details>` dispatches `toggle` asynchronously after click, so sync immediately
+                // to catch an outside click in the same turn while keeping `onToggle` authoritative.
+                const details = detailsRef.current;
+                if (!event.defaultPrevented && details) setMenuOpen(!details.open);
+              }}
+            >
               <Ellipsis aria-hidden="true" className="h-3.5 w-3.5" />
             </summary>
           </Tooltip>
@@ -67,16 +109,16 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
               <TooltipIconButton tooltip={filtering ? EFFECT_WORKSPACE_COPY.reorderHelp : index >= total - 1 ? EFFECT_WORKSPACE_COPY.atBottom : effectWorkspaceActionLabel('down', label)} side="bottom" className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={filtering || index >= total - 1} label={effectWorkspaceActionLabel('down', label)} onClick={() => onAction('down')} size="sm">
                 <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
               </TooltipIconButton>
-              <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!known} label={effectWorkspaceActionLabel('duplicate', label)} onClick={() => onAction('duplicate')} side="bottom" size="sm" tooltip={known ? effectWorkspaceActionLabel('duplicate', label) : EFFECT_WORKSPACE_COPY.unavailableHelp}>
+              <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!known} label={effectWorkspaceActionLabel('duplicate', label)} onClick={() => { onAction('duplicate'); closeMenu(); }} side="bottom" size="sm" tooltip={known ? effectWorkspaceActionLabel('duplicate', label) : EFFECT_WORKSPACE_COPY.unavailableHelp}>
                 <Copy aria-hidden="true" className="h-3.5 w-3.5" />
               </TooltipIconButton>
-              <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={effectWorkspaceActionLabel('delete', label)} onClick={() => onAction('delete')} side="bottom" size="sm" tooltip={effectWorkspaceActionLabel('delete', label)}>
+              <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={effectWorkspaceActionLabel('delete', label)} onClick={() => { onAction('delete'); closeMenu(); }} side="bottom" size="sm" tooltip={effectWorkspaceActionLabel('delete', label)}>
                 <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
               </TooltipIconButton>
             </div>
             {lut ? <div className="flex flex-wrap gap-1.5">
               <Tooltip content={known ? EFFECT_WORKSPACE_COPY.fullResetHelp : EFFECT_WORKSPACE_COPY.unavailableHelp} side="bottom">
-                <button aria-label={effectWorkspaceActionLabel('reset', label)} className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" aria-disabled={!known} onClick={() => { if (known) onAction('reset'); }} type="button">{EFFECT_WORKSPACE_COPY.fullReset}</button>
+                <button aria-label={effectWorkspaceActionLabel('reset', label)} className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" aria-disabled={!known} onClick={() => { if (known) { onAction('reset'); closeMenu(); } }} type="button">{EFFECT_WORKSPACE_COPY.fullReset}</button>
               </Tooltip>
             </div> : null}
             {lut ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.fullResetHelp}</p> : null}
