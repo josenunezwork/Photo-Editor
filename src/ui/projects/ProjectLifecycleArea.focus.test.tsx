@@ -115,9 +115,10 @@ it('confirming Delete Permanently moves focus to the neighbour row, or to the sc
   const dialog = await screen.findByRole('alertdialog');
   fireEvent.click(within(dialog).getByRole('button', { name: COPY.permanentConfirm }));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-  await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
-  expect(document.activeElement).not.toBe(document.body);
-  expect((document.activeElement as HTMLElement).closest('[data-project-row]')?.getAttribute('data-project-row')).toBe('b');
+  await waitFor(() => {
+    expect(document.activeElement).not.toBe(document.body);
+    expect((document.activeElement as HTMLElement).closest('[data-project-row]')?.getAttribute('data-project-row')).toBe('b');
+  });
 
   // Deleting the last remaining row lands on the active scope navigation button.
   const lastDelete = screen.getByRole('button', { name: COPY.permanent });
@@ -126,8 +127,7 @@ it('confirming Delete Permanently moves focus to the neighbour row, or to the sc
   const secondDialog = await screen.findByRole('alertdialog');
   fireEvent.click(within(secondDialog).getByRole('button', { name: COPY.permanentConfirm }));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-  await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.deleted }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.deleted })));
 });
 
 it('a rejected permanent delete shows the project failure copy instead of the generic fallback', async () => {
