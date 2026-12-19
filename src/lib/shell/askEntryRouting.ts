@@ -11,10 +11,11 @@ import { takeEngineLinkArrival } from './engineOffer';
 export function openAskEntry(available: boolean): boolean {
   const workspace = useAgentWorkspaceStore.getState();
   if (!available || workspace.liveRunGuard) return false;
+  const library = useLibraryStore.getState();
   useAgentWorkspaceStore.setState({
     hubAskProjectId: null,
     editorAskBeforeHub: null,
-    projectScopeId: useEditorStore.getState().hubOpen ? useLibraryStore.getState().hubProjectId : null,
+    projectScopeId: useEditorStore.getState().hubOpen && library.hubSection === 'projects' ? library.hubProjectId : null,
   });
   workspace.setSurface('ask');
   workspace.openWorkspace();
@@ -24,6 +25,9 @@ export function openAskEntry(available: boolean): boolean {
 /** Opens Ask seated beside a project in the Hub without overwriting the editor's Ask context. */
 export function openHubAskEntry(available: boolean, projectId: string): boolean {
   if (!available) return false;
+  const library = useLibraryStore.getState();
+  if (!useEditorStore.getState().hubOpen || library.hubSection !== 'projects') return false;
+  if (library.hubProjectId !== null && library.hubProjectId !== projectId) return false;
   return useAgentWorkspaceStore.getState().openHubProjectAsk(projectId);
 }
 

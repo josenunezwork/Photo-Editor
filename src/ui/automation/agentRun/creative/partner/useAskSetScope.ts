@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from 'react';
 import { readAskScopeFacts, useAskScopeFacts } from './scope/askScopeFacts';
-import { askActiveScope, judgeAskSet, type AskActiveScope, type AskScopeFacts, type AskSetBinding, type AskSetReader } from './scope/askSetScope';
+import { askActiveScope, judgeAskSet, type AskActiveScope, type AskScopeFacts, type AskSetBinding, type AskSetCloseReason, type AskSetReader } from './scope/askSetScope';
 
 type AskSettledPlace = NonNullable<AskScopeFacts['settled']>;
 
@@ -90,7 +90,7 @@ export function useAskSetScopeWatcher(scope: AskSetScopeBinding, options: {
   readonly intent: object | null;
   /** The review's own busy work: Keep All, a 100% view loading, a busy photo. */
   readonly viewWork: boolean;
-  readonly retire: () => void;
+  readonly retire: (reason: AskSetCloseReason) => void;
   readonly scopeRef: MutableRefObject<AskActiveScope>;
   readonly setScope: (scope: AskActiveScope) => void;
 }): { readonly outOfScope: boolean } {
@@ -112,7 +112,8 @@ export function useAskSetScopeWatcher(scope: AskSetScopeBinding, options: {
       const binding = bindingRef.current;
       const shown = open || intent !== null;
       if (binding !== null && (binding.kind === 'project' || shown)) {
-        if (judgeAskSet(binding, facts, binding.kind === 'project' && !shown ? 'unshown' : 'live').action === 'close') retire();
+        const verdict = judgeAskSet(binding, facts, binding.kind === 'project' && !shown ? 'unshown' : 'live');
+        if (verdict.action === 'close') retire(verdict.reason);
       } else if (!shown && !facts.transient) {
         const idleScope = askActiveScope(facts, null);
         if (scopeRef.current !== idleScope) {
