@@ -40,6 +40,7 @@ const canvasActionsMock = vi.hoisted(() => ({
     previewSelectionOverlay?: (selection: unknown) => void;
     previewLookPreset?: (request: unknown) => boolean;
     readProjectSaveDestination?: () => Pick<ProjectSaveDestination, 'kind'>;
+    reviewRecoveryCheckpoints?: () => void;
     saveProject?: () => Promise<boolean>;
     saveCurrentDocument?: () => Promise<boolean>;
     showToast?: (message: string, tone?: string) => void;
@@ -2146,5 +2147,60 @@ describe('Browse Looks command search entry', () => {
         target: { kind: 'disclosure', id: 'looks', documentId: doc.id, layerId },
       },
     });
+  });
+});
+
+describe('Review Recovery Checkpoints in File menu and Command Search', () => {
+  it.each([
+    ['editor', false],
+    ['Project Hub', true],
+  ] as const)('exposes File → Review Recovery Checkpoints… and finds it via "recovery" on the %s', async (_surface, hubOpen) => {
+    const reviewRecoveryCheckpoints = vi.fn();
+    canvasActionsMock.current = { reviewRecoveryCheckpoints };
+    useEditorStore.setState({
+      document: hubOpen ? null : createBlankDocument(16, 8, 'Recovery'),
+      experienceMode: 'essentials',
+      hubOpen,
+      showPanels: true,
+      zenMode: false,
+    });
+    const user = userEvent.setup();
+    render(<MenuBar />);
+
+    const fileItems = capturedMenu('File');
+    const recentIndex = fileItems.findIndex((item) => item.label === 'Open Recent…');
+    expect(recentIndex).toBeGreaterThanOrEqual(0);
+    expect(fileItems[recentIndex + 1]).toMatchObject({
+      commandId: 'editor.file.review-recovery-checkpoints',
+      label: 'Review Recovery Checkpoints…',
+      sideEffect: 'view',
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Review Recovery Checkpoints…' }));
+    expect(reviewRecoveryCheckpoints).toHaveBeenCalledTimes(1);
+
+    // Human-only: stays out of the agent-facing command catalog.
+    expect(registeredCommands.current.some((command) => command.id === 'editor.file.review-recovery-checkpoints')).toBe(false);
+
+    await user.keyboard('{Meta>}k{/Meta}');
+    await screen.findByRole('textbox', { name: 'Command palette search' });
+
+    for (const query of ['recovery', 'autosave', 'crash']) {
+      const match = rankPaletteCommands(searchCommands.current, query).find(
+        (entry) => entry.command.id === 'editor.file.review-recovery-checkpoints',
+      )?.command;
+      expect(match, query).toMatchObject({
+        title: 'Review Recovery Checkpoints',
+        group: 'File',
+        humanOnly: true,
+        enabled: true,
+      });
+    }
+
+    const recoveryMatch = rankPaletteCommands(searchCommands.current, 'recovery').find(
+      (entry) => entry.command.id === 'editor.file.review-recovery-checkpoints',
+    )!.command;
+    act(() => { recoveryMatch.run(); });
+    expect(reviewRecoveryCheckpoints).toHaveBeenCalledTimes(2);
   });
 });

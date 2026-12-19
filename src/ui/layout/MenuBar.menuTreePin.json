@@ -38,6 +38,13 @@
             "opensDialog": true
           },
           {
+            "label": "Review Recovery Checkpoints…",
+            "commandId": "editor.file.review-recovery-checkpoints",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
             "label": "Prepare Image Sizes…",
             "commandId": "editor.file.prepare-image-sizes",
             "sideEffect": "external",
@@ -2776,6 +2783,13 @@
             "label": "Open Recent…",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "Review Recovery Checkpoints…",
+            "commandId": "editor.file.review-recovery-checkpoints",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
           },
           {
             "label": "Prepare Image Sizes…",
@@ -5541,6 +5555,13 @@
             "opensDialog": true
           },
           {
+            "label": "Review Recovery Checkpoints…",
+            "commandId": "editor.file.review-recovery-checkpoints",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
             "label": "Prepare Image Sizes…",
             "commandId": "editor.file.prepare-image-sizes",
             "sideEffect": "external",
@@ -8218,6 +8239,13 @@
             "label": "Open Recent…",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "Review Recovery Checkpoints…",
+            "commandId": "editor.file.review-recovery-checkpoints",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
           },
           {
             "label": "Prepare Image Sizes…",

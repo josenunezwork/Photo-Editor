@@ -193,13 +193,18 @@ export function useRecoveryCheckpointsWaiting(enabled: boolean, tabs: readonly D
 function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView | null }) {
   return (
     <div aria-label={notice ? RECOVERY_STARTUP_NOTICE_COPY.region : undefined}
-      className={notice ? 'mx-3 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded bg-panel-raised px-3 py-1.5' : 'contents'}
+      className={notice ? 'mx-3 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-warn-border bg-warn-surface px-3 py-1.5' : 'contents'}
       data-recovery-startup-notice={notice ? notice.kind : undefined} role={notice ? 'region' : undefined}>
+      {notice ? <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} /> : null}
       <p aria-live="polite" className={notice ? 'min-w-0 flex-1 text-[12px] leading-5 text-primary' : 'sr-only'} role="status">{notice?.message ?? ''}</p>
       {notice ? (
         <span className="flex shrink-0 items-center gap-1">
           <button aria-disabled={notice.busy} className={SECONDARY}
             onClick={() => { if (!notice.busy) notice.onRestore(); }} type="button">{notice.actionLabel}</button>
+          {notice.onReview ? (
+            <button aria-disabled={notice.busy} className={GHOST}
+              onClick={() => { if (!notice.busy) notice.onReview?.(); }} type="button">{RECOVERY_STARTUP_NOTICE_COPY.reviewCopy}</button>
+          ) : null}
           <button aria-disabled={notice.busy} className={GHOST}
             onClick={() => { if (!notice.busy) notice.onDismiss(); }} type="button">{RECOVERY_STARTUP_NOTICE_COPY.dismiss}</button>
         </span>
@@ -1093,8 +1098,11 @@ export function ProjectHub(props: ProjectHubProps) {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <RecoveryStartupNotice notice={props.recoveryNotice ?? null} />
           {props.onReviewRecovery && recoverable && !props.recoveryReviewOpen && !props.recoveryNotice ? (
-            <button className="btn btn-quiet focus-ring mo-press mx-3 my-1 min-h-9 self-start rounded border border-transparent bg-button-fill px-3 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-              onClick={props.onReviewRecovery} type="button">{RECOVERY_REVIEW_LABEL}</button>
+            <button className={clsx(GHOST, 'mx-3 my-1 self-start')}
+              onClick={props.onReviewRecovery} type="button">
+              <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+              {RECOVERY_REVIEW_LABEL}
+            </button>
           ) : null}
           <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={visibleContinueTabs} />
           <ProjectCleanupNotice />

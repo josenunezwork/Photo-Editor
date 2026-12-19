@@ -2840,6 +2840,7 @@ export function MenuBar() {
           })),
           { label: '-' },
           { label: 'Open Recent…', sideEffect: 'external', opensDialog: true, onSelect: () => setRecentDialogOpen(true) },
+          { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Checkpoints…', opensDialog: true, sideEffect: 'view', onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
           { label: IMAGE_SIZE_PACK_ENTRY.menu, commandId: 'editor.file.prepare-image-sizes', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => setImageSizePackOpen(true) },
           { label: START_SECTION_COPY.marketplace + '…', commandId: 'editor.file.make-marketplace-ready-images', sideEffect: 'external', opensDialog: true, onSelect: () => setMarketplaceBatchOpen(true) },
           { label: 'Open Folder…', sideEffect: 'external', opensDialog: true, commandId: 'editor.file.open-folder', onSelect: () => actions?.openFolderPicker() },
@@ -4263,6 +4264,7 @@ export function MenuBar() {
           shortcut: item.shortcut,
           keywords: joinCommandKeywords(
             item.commandId === 'editor.window.agent-run' ? 'agent run local automation'
+              : item.commandId === 'editor.file.review-recovery-checkpoints' ? 'recovery autosave crash restore checkpoints'
               : item.commandAliasTitle ? commandAliasKeywords?.(item.commandAliasTitle) : undefined,
             commandAliasKeywords?.(title),
           ),

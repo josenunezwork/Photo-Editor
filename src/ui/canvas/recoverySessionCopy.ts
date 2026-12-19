@@ -167,6 +167,7 @@ export const RECOVERY_STARTUP_NOTICE_COPY = {
   unavailable: 'Recovery storage is unavailable, so unsaved work from an earlier session cannot be checked.',
   restore: 'Restore',
   review: 'Review Checkpoints',
+  reviewCopy: 'Review…',
   dismiss: 'Dismiss',
   region: 'Recovery copies from an earlier session',
 } as const;
