@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { HubEmptyState } from './HubEmptyState';
 import { useLibraryStore } from '@/state/libraryStore';
 import { History, Image as ImageIcon, FolderOpen, PackageCheck, PackageX } from 'lucide-react';
@@ -19,6 +19,7 @@ import {
 } from '@/lib/library/recentAssetView';
 import type { LibraryProject, RecentAsset } from '@/lib/library/types';
 import { recentFileKindLabel, type RecentFileEntry } from '@/lib/recent/recent';
+import { inferGridColumns, nextGridIndex } from '@/lib/shell/gridRoving';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { Tooltip } from '@/ui/primitives';
@@ -96,6 +97,26 @@ export function RecentsSection({
 }: RecentsSectionProps) {
   const projects = useLibraryStore(state => state.projects);
   const exports = useSyncExternalStore(subscribeProjectExportActivity, readProjectExportActivity);
+  const [activeRecentId, setActiveRecentId] = useState<string | null>(null);
+  const recentButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const rovingRecentId = recentPreview.some((entry) => entry.id === activeRecentId)
+    ? activeRecentId
+    : recentPreview[0]?.id ?? null;
+
+  const handleRecentKeyDown = (index: number, event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) {
+      return;
+    }
+    const columns = inferGridColumns(recentPreview.map((entry) => recentButtonRefs.current.get(entry.id)), 4);
+    const nextIndex = nextGridIndex(event.key, index, recentPreview.length, columns);
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextEntry = recentPreview[nextIndex];
+    if (!nextEntry) return;
+    setActiveRecentId(nextEntry.id);
+    recentButtonRefs.current.get(nextEntry.id)?.focus();
+  };
+
   const exportList = exports.length > 0 ? <ProjectExportList projects={projects} receipts={exports} /> : null;
   if (recentPreview.length === 0) {
     return (
@@ -124,8 +145,8 @@ export function RecentsSection({
         <div className="text-[11px] font-medium uppercase tracking-normal text-muted">{RECENTS_SECTION_COPY.activityHeading}</div>
         {activityDescription ? <div className="mt-0.5 text-[11px] text-secondary">{activityDescription}</div> : null}
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 lg:grid-cols-4">
-        {recentPreview.map((entry) => {
+      <div className="mt-3 grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 lg:grid-cols-4" data-recents-grid="true">
+        {recentPreview.map((entry, index) => {
           const thumbnail = recentAssetThumbnail(recentAssets, entry);
           const hasHandle = recentAssetHasHandle(recentAssets, entry) || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects);
           const action = hasHandle ? RECENTS_SECTION_COPY.reopenLabel(entry.name) : RECENTS_SECTION_COPY.pickAgainLabel(entry.name);
@@ -136,9 +157,15 @@ export function RecentsSection({
                 aria-label={action}
                 className="group focus-ring overflow-hidden rounded-floating bg-panel text-left transition-colors duration-150 ease-pro hover:bg-panel-raised"
                 onClick={() => onOpenRecent(entry)}
-                onFocus={warmEditorEntry}
+                onFocus={() => { setActiveRecentId(entry.id); warmEditorEntry(); }}
+                onKeyDown={(event) => handleRecentKeyDown(index, event)}
                 onPointerDown={warmEditorEntry}
                 onPointerEnter={warmEditorEntry}
+                ref={(node) => {
+                  if (node) recentButtonRefs.current.set(entry.id, node);
+                  else recentButtonRefs.current.delete(entry.id);
+                }}
+                tabIndex={entry.id === rovingRecentId ? 0 : -1}
                 type="button"
               >
                 <span className="block aspect-[4/3] w-full overflow-hidden bg-inset">

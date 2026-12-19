@@ -1348,3 +1348,78 @@ describe('ColorPanel extracted palette review', () => {
     expect(useEditorStore.getState().savedPaletteUndo).toBeNull();
   });
 });
+
+describe('ColorPanel swatch grid roving keyboard navigation', () => {
+  const tenColors = Array.from({ length: 10 }, (_, index) => `#${(index + 1).toString(16).padStart(2, '0')}2244`);
+
+  it('keeps one Tab stop across Recent color swatches and moves across 8-column rows with Arrows, Home, and End', async () => {
+    useEditorStore.setState({ foregroundColor: '#abcdef', recentColors: tenColors, savedColors: [] });
+    renderPanel();
+
+    const swatches = tenColors.map((color, index) => screen.getByRole('button', {
+      name: index === 0
+        ? `Use most recent color ${color.toUpperCase()} for foreground`
+        : `Use recent color ${index + 1} ${color.toUpperCase()} for foreground`,
+    }));
+    expect(swatches.filter((button) => button.tabIndex === 0)).toEqual([swatches[0]]);
+
+    const user = userEvent.setup();
+    swatches[0]!.focus();
+
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(swatches[1]);
+    expect(swatches.filter((button) => button.tabIndex === 0)).toEqual([swatches[1]]);
+
+    // 8 columns on desktop: index 1 -> index 9.
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(swatches[9]);
+
+    await user.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(swatches[1]);
+
+    await user.keyboard('{End}');
+    expect(document.activeElement).toBe(swatches[9]);
+
+    await user.keyboard('{Home}');
+    expect(document.activeElement).toBe(swatches[0]);
+  });
+
+  it('keeps one roving swatch stop in Saved colors, navigates with Arrows/Home/End, and deletes with Delete/Backspace', async () => {
+    useEditorStore.setState({ foregroundColor: '#abcdef', recentColors: [], savedColors: tenColors });
+    renderPanel();
+
+    const swatchOf = (color: string) => screen.getByRole('button', {
+      name: `Use saved color ${color.toUpperCase()} for foreground`,
+    });
+    const removeOf = (color: string) => screen.getByRole('button', {
+      name: `Remove saved color ${color.toUpperCase()}`,
+    });
+
+    const initialSwatches = tenColors.map(swatchOf);
+    const initialRemoves = tenColors.map(removeOf);
+    expect(initialSwatches.filter((button) => button.tabIndex === 0)).toEqual([initialSwatches[0]]);
+    expect(initialRemoves.filter((button) => button.tabIndex === 0)).toEqual([initialRemoves[0]]);
+
+    const user = userEvent.setup();
+    initialSwatches[0]!.focus();
+
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(swatchOf(tenColors[8]!));
+    expect(removeOf(tenColors[8]!).tabIndex).toBe(0);
+    expect(removeOf(tenColors[0]!).tabIndex).toBe(-1);
+
+    await user.keyboard('{Home}{ArrowRight}');
+    expect(document.activeElement).toBe(swatchOf(tenColors[1]!));
+
+    // Delete removes the focused saved swatch and hands focus to the surviving neighbor swatch.
+    await user.keyboard('{Delete}');
+    expect(useEditorStore.getState().savedColors).not.toContain(tenColors[1]);
+    expect(document.activeElement).toBe(swatchOf(tenColors[2]!));
+    expect(swatchOf(tenColors[2]!).tabIndex).toBe(0);
+
+    // Backspace also removes the focused saved swatch.
+    await user.keyboard('{Backspace}');
+    expect(useEditorStore.getState().savedColors).not.toContain(tenColors[2]);
+    expect(document.activeElement).toBe(swatchOf(tenColors[3]!));
+  });
+});

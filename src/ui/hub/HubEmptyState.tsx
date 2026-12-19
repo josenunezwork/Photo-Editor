@@ -20,6 +20,8 @@ export interface HubEmptyStateProps {
   primary?: HubEmptyAction;
   /** One optional quiet action beside the primary. */
   ghost?: HubEmptyAction;
+  /** Additional custom actions rendered in the same centered row after `ghost`. */
+  extraActions?: ReactNode;
   /** Meta text under the buttons (for example the storage caution). */
   meta?: string;
   /** Extra attributes for the wrapper, such as the pane's `data-*` marker. */
@@ -42,7 +44,7 @@ function ActionButton({ action, className }: { action: HubEmptyAction; className
  * the pane with its middle at one third of the height. The flex-1 / flex-[2] spacers do that without
  * a measured offset, so it holds at every window size.
  */
-export function HubEmptyState({ icon: Icon, title, description, primary, ghost, meta, wrapperProps }: HubEmptyStateProps) {
+export function HubEmptyState({ icon: Icon, title, description, primary, ghost, extraActions, meta, wrapperProps }: HubEmptyStateProps) {
   return (
     <div className="flex h-full min-h-[280px] flex-1 flex-col items-center px-4" {...wrapperProps}>
       <div aria-hidden="true" className="flex-1" />
@@ -50,10 +52,11 @@ export function HubEmptyState({ icon: Icon, title, description, primary, ghost, 
         <Icon aria-hidden="true" className="h-6 w-6 text-muted" />
         <h2 className="mt-3 text-[15px] font-semibold text-primary">{title}</h2>
         <p className="mt-1 max-w-[60ch] text-[13px] text-secondary">{description}</p>
-        {primary || ghost ? (
+        {primary || ghost || extraActions ? (
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             {primary ? <ActionButton action={primary} className={PRIMARY} /> : null}
             {ghost ? <ActionButton action={ghost} className={GHOST} /> : null}
+            {extraActions}
           </div>
         ) : null}
         {meta ? <p className="mt-3 max-w-[60ch] text-[11px] text-secondary">{meta}</p> : null}
