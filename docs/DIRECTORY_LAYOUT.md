@@ -63,7 +63,6 @@ src/
       agentShift/     # scheduled browser-shift status and operator controls
       aiTreatment/    # editor overlay for CLI treatment runs
       jobs/           # durable automation-job and current-run surfaces
-      projectFanOut/  # reviewed project fan-out controls and status
       projectMission/ # project recipe runner and batch model
       shared/         # cross-lane registries, navigation, and presentation helpers
     creativeStudio/  # lazy zero-authority creative planning surface
@@ -100,7 +99,7 @@ src/
         mcp/          # companion inbox protocol, client, and tool catalog
         operation/    # operation policy, allowlist, taste ledgers, and persistence
         plan/         # plan records, edits, presets, and scorecards
-        project/      # project fan-out plans, ledgers, and persistence
+        project/      # project look grants, rehearsal, and series adaptation/review
         recipe/       # photo-action conversion, agent recipe actions, and document builders
         review/       # run observations, outcome verification, and repair decisions
         run/          # conversations, checkpoints, history, receipts, replay, retries, and continuation

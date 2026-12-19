@@ -18,7 +18,7 @@ import {
   type AutomationJobLoadResult,
   type AutomationJobMutationResult,
 } from './database';
-import { methodCandidateByteLength, validateMethodCandidate, type ParsedProjectMethodPlan } from './projectMethodCandidate';
+import { methodCandidateByteLength, validateMethodCandidate } from './projectMethodCandidate';
 import { adoptEncodedCandidate, decodeStoredCandidate, encodeStoredCandidate, takeEncodedCandidate, type EncodedStoredCandidate } from './projectMethodCandidateCodec';
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { projectMethodTargetCurrent, projectMethodTargetHead, sameProjectMethodSourceHead } from './projectMethodPlan';
@@ -178,13 +178,6 @@ export interface CapturedMethodJournalWrite extends Omit<MethodJournalWrite, 'ex
 const CANDIDATE_STORAGE_TOTAL_ID = 'method-candidate-storage-total-v1';
 const MAX_CANDIDATE_STORAGE_BYTES = 4 * 1024 ** 3;
 
-/**
- * The serial run's own plan and its `readProjectMethodPlan` result, built once per run from the same plan object. Staging
- * with it skips only the per-photo job reload and plan parse: the candidate is still checked against `parsed`, and the
- * transaction still decodes the stored row and refuses unless its plan equals `plan`.
- */
-export interface ProjectMethodRunPlan { readonly plan: AutomationJobPlan; readonly parsed: ParsedProjectMethodPlan }
-
 /** Staging adds one refusal of its own: the prepared-results limit, with the sizes a person needs to act on it. */
 export type ProjectMethodStageResult = AutomationJobMutationResult
   | { status: 'storage-full'; neededBytes: number; heldByOtherJobs: number };
@@ -333,12 +326,10 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
 
     /** Candidate bytes and their successful item receipt settle together, without a Library write. */
     async stageMethodCandidate(jobId: string, authority: AutomationJobFence | { readonly reviewFailure: string },
-      candidate: ProjectMethodCandidateRecord, verifiedWorkerPlan?: AutomationJobPlan, runPlan?: ProjectMethodRunPlan): Promise<ProjectMethodStageResult> {
-      // A serial run passes its plan so each photo skips the reload and full decode; the transaction proves it below.
-      const ownRunPlan = verifiedWorkerPlan ? undefined : runPlan;
-      const checkedPlan = verifiedWorkerPlan ?? ownRunPlan?.plan ?? (await ports.load(jobId)).job?.plan;
+      candidate: ProjectMethodCandidateRecord, verifiedWorkerPlan?: AutomationJobPlan): Promise<ProjectMethodStageResult> {
+      const checkedPlan = verifiedWorkerPlan ?? (await ports.load(jobId)).job?.plan;
       if (!checkedPlan || checkedPlan.kind !== PROJECT_METHOD_JOB_KIND || candidate.jobId !== jobId
-        || (!verifiedWorkerPlan && !await validateMethodCandidate(checkedPlan, candidate, ownRunPlan ? { parsedPlan: ownRunPlan.parsed } : undefined))) {
+        || (!verifiedWorkerPlan && !await validateMethodCandidate(checkedPlan, candidate))) {
         return { status: 'invalid-transition' };
       }
       // The per-candidate refusal stays on raw bytes; the store and its totals count the compressed row.

@@ -1148,7 +1148,8 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   // Historical citations retain their pre-retirement source revision in the retirement import map.
   '.codex/cc3-continuous-canvas-experience.md': 1,
   '.codex/cc6-references-and-series-memory.md': 4,
-  '.codex/cr9-do-this-to-the-rest.md': 3,
+  // +2 after retiring the dormant AX17 project fan-out substrate (agentProjectFanOutPlan.ts citations).
+  '.codex/cr9-do-this-to-the-rest.md': 5,
   '.codex/north-star-creative-continuity.md': 2,
   '.codex/ux7-20260915-feel-finished.md': 1,
   '.codex/ux9-20260916-close-the-census.md': 2,

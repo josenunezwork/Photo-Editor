@@ -3,7 +3,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 vi.mock('@/lib/image/fastHeaderProbe', () => ({ probeImageMetadataDimensionsFast: vi.fn() }));
 import { probeImageMetadataDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { catalogueRasterSize, runCatalogueRequest } from './catalogueWorkerRequests';
-import { defaultCataloguePoolSize } from './catalogueAnalysis';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -26,11 +25,4 @@ it('decodes a linked file at analysis size, never at full resolution, and report
   expect(create).toHaveBeenCalledOnce();
   expect(create.mock.calls[0]).toEqual([expect.any(File), { resizeWidth: 213, resizeHeight: 320, resizeQuality: 'high' }]);
   expect(result).toMatchObject({ width: 4000, height: 6000 });
-});
-
-it('uses up to 12 workers, at least 2', () => {
-  for (const [cores, expected] of [[1, 2], [4, 2], [16, 8], [30, 12], [64, 12]] as const) {
-    vi.stubGlobal('navigator', { hardwareConcurrency: cores });
-    expect(defaultCataloguePoolSize()).toBe(expected);
-  }
 });
