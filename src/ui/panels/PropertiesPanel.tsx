@@ -797,7 +797,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           <div className="mt-3 flex flex-wrap justify-center gap-1.5">
             {state.actions.map((action, index) => (
               <button
-                className={`focus-ring inline-flex h-7 items-center gap-1.5 rounded px-2 text-[11px] transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ${index === 0 ? 'bg-action text-white hover:bg-action-hover' : 'bg-panel text-secondary hover:bg-hover hover:text-primary'}`}
+                className={`focus-ring inline-flex h-7 items-center gap-1.5 rounded px-2 text-[11px] transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ${index === 0 ? 'bg-action text-on-action hover:bg-action-hover' : 'bg-panel text-secondary hover:bg-hover hover:text-primary'}`}
                 title={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions ? FIRST_RUN_EMPTY_COPY.editorStarting : undefined}
                 disabled={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions}
                 key={action.kind}

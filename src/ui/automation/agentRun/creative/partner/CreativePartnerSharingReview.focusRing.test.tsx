@@ -19,7 +19,7 @@ afterEach(cleanup);
  * no forced-colors fallback, all three of which `src/index.css` gives
  * `.focus-ring` and none of which an `outline` alone provides. Send also put
  * `text-primary` on the stable `bg-action` fill; every other action button in
- * the product puts `text-white` there, which is the pair the action token's
+ * the product puts `text-on-action` there, which is the pair the action token's
  * contrast is measured against.
  *
  * jsdom cannot prove a ring is painted — that check belongs in the browser
@@ -68,7 +68,7 @@ describe('CP sharing review focus treatment', () => {
     render(<CreativePartnerSharingReview {...props()} />);
     const send = screen.getByRole('button', { name: COPY.send });
     expect(send.className.split(' ')).toContain('bg-action');
-    expect(send.className.split(' ')).toContain('text-white');
+    expect(send.className.split(' ')).toContain('text-on-action');
     expect(send.className).not.toContain('text-primary');
   });
 });

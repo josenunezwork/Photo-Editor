@@ -15,9 +15,11 @@
   --text-secondary: #aeaeb2;
   --text-muted: #adadb1;
   --text-on-canvas: #adadb1;
-  --accent: #0a84ff;
-  --accent-hover: #54a7ff;
-  --accent-muted: #0d447c;
+  /* Graphite ink, not a hue: coral (--ask) is the only colour accent. Content on an accent fill uses --on-accent. */
+  --accent: #d1d1d6;
+  --accent-hover: #e5e5ea;
+  --accent-muted: #545458;
+  --on-accent: #1c1c1e;
   --ask: #ff7a50;
   --ask-hover: #ff9674;
   --ask-muted: #4d2e23;
@@ -50,9 +52,12 @@
   --ai-error: var(--danger);
   --ai-error-raised: #ff8279;
   /* Primary actions stay contrast-safe even when the personalized accent changes. */
-  --action: #0071e3;
-  --action-hover: #0072e4;
-  --action-border: #54a7ff;
+  --action: #d1d1d6;
+  --action-hover: #e5e5ea;
+  --action-border: #d1d1d6;
+  --on-action: #1c1c1e;
+  /* Marks drawn over the photo (handles, region boxes, the navigator's view) stay blue: they must read on any photo. */
+  --canvas-ink: #54a7ff;
   --danger: #ff453a;
   --danger-action: #bd3028;
   --danger-action-hover: #c43128;
@@ -149,9 +154,10 @@
   --text-secondary: #505050;
   --text-muted: #5e5e5e;
   --text-on-canvas: #f5f5f5;
-  --accent: #086acb;
-  --accent-hover: #0759aa;
-  --accent-muted: #d2e4f6;
+  --accent: #2c2c2e;
+  --accent-hover: #48484a;
+  --accent-muted: #dcdce0;
+  --on-accent: #ffffff;
   --ask: #a63811;
   --ask-hover: #8f2e0b;
   --ask-muted: #fbe6dc;
@@ -165,9 +171,11 @@
   --energy-key: rgba(255, 255, 255, 0.85);
   --energy-track: rgba(255, 255, 255, 0.24);
   --energy-veil: rgba(0, 0, 0, 0.6);
-  --action: #316ccc;
-  --action-hover: #295bab;
-  --action-border: #1d4ed8;
+  --action: #2c2c2e;
+  --action-hover: #48484a;
+  --action-border: #2c2c2e;
+  --on-action: #ffffff;
+  --canvas-ink: #1d4ed8;
   --danger: #b91c1c;
   --danger-action: #b91c1c;
   --danger-action-hover: #c62828;

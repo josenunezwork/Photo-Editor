@@ -57,7 +57,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
           const current = row.id === view.selectedId;
           return <li key={row.id} data-management-row-current={current || undefined}
             className={'flex min-w-0 items-center gap-3 border-t border-hairline px-3 py-2 first:border-t-0' + (current ? ' bg-accent-surface' : '')}>
-            <span aria-hidden="true" className={'flex h-8 w-8 shrink-0 items-center justify-center rounded ' + (current ? 'bg-action text-white' : 'bg-inset text-secondary')}>
+            <span aria-hidden="true" className={'flex h-8 w-8 shrink-0 items-center justify-center rounded ' + (current ? 'bg-action text-on-action' : 'bg-inset text-secondary')}>
               <SquareDashed className="h-3.5 w-3.5" />
             </span>
             <span aria-hidden="true" className="min-w-0 flex-1">

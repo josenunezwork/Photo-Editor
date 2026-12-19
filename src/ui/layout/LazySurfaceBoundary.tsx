@@ -60,7 +60,7 @@ export class LazySurfaceBoundary extends Component<LazySurfaceBoundaryProps, { e
 }
 
 const SURFACE_BUTTON_CLASS = 'focus-ring rounded border border-border bg-input px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
-const SURFACE_PRIMARY_BUTTON_CLASS = 'focus-ring rounded border border-action-border bg-action px-3 py-2 text-[12px] font-medium text-white hover:bg-action-hover disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-action';
+const SURFACE_PRIMARY_BUTTON_CLASS = 'focus-ring rounded border border-action-border bg-action px-3 py-2 text-[12px] font-medium text-on-action hover:bg-action-hover disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-action';
 
 function SurfaceFrame({ name, onClose, presentation = 'inline', children }: Pick<LazySurfaceBoundaryProps, 'name' | 'onClose' | 'presentation' | 'children'>) {
   return presentation === 'dialog'

@@ -9,7 +9,7 @@
 const BASE = 'focus-ring mo-press inline-flex min-h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded text-[12px] font-medium transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 /** The step's one forward action: exactly one per screen or dialog. */
-export const PRIMARY = `${BASE} border border-action-border bg-action px-3 text-white hover:bg-action-hover`;
+export const PRIMARY = `${BASE} border border-action-border bg-action px-3 text-on-action hover:bg-action-hover`;
 /** The repeated per-row forward action (Keep, Accept) when the screen already has its one primary. */
 export const TINTED = `${BASE} border border-transparent bg-accent-surface px-3 text-primary hover:bg-accent-surface-strong`;
 /** Other named actions: a quiet fill. */
@@ -31,7 +31,7 @@ export const ICON_GHOST = 'focus-ring mo-press inline-grid h-7 w-7 shrink-0 plac
 
 /** A Review card that holds keyboard focus wears the accent ring, and its Keep turns Primary: one clear target for J/K. */
 export const FOCUS_CARD = 'group/card has-[:focus-visible]:shadow-[inset_0_0_0_2px_var(--accent-hover)]';
-export const CARD_KEEP = `${TINTED} group-focus-visible/card:border-action-border group-focus-visible/card:bg-action group-focus-visible/card:text-white group-has-[:focus-visible]/card:border-action-border group-has-[:focus-visible]/card:bg-action group-has-[:focus-visible]/card:text-white`;
+export const CARD_KEEP = `${TINTED} group-focus-visible/card:border-action-border group-focus-visible/card:bg-action group-focus-visible/card:text-on-action group-has-[:focus-visible]/card:border-action-border group-has-[:focus-visible]/card:bg-action group-has-[:focus-visible]/card:text-on-action`;
 
 /** A full-round 24 px jump chip in a row of places to go (Need a check's groups). The current place takes the accent surface. */
 export const CHIP = 'focus-ring mo-press inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-[current=true]:bg-accent-surface aria-[current=true]:text-primary [@media(pointer:coarse)]:h-11';

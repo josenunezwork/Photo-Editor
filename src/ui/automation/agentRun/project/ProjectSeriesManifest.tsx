@@ -79,7 +79,7 @@ export function ProjectSeriesManifest({ prepared, intent, titles, onAccept }: Pr
     <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.caveat}</p>
     <p className="mt-2 text-[11px] text-secondary">{COPY.keepOpen}</p>
     {candidateIds.length === 0 ? <p className="mt-2 text-[12px] text-secondary">{COPY.empty}</p> : null}
-    <button className="focus-ring mt-3 min-h-11 w-full rounded border border-action-border bg-action px-3 text-[12px] text-white hover:bg-action-hover disabled:opacity-45" disabled={disabled || chosen.length === 0} onClick={() => void accept()} type="button">{status === 'pending' ? COPY.pending : COPY.accept(chosen.length)}</button>
+    <button className="focus-ring mt-3 min-h-11 w-full rounded border border-action-border bg-action px-3 text-[12px] text-on-action hover:bg-action-hover disabled:opacity-45" disabled={disabled || chosen.length === 0} onClick={() => void accept()} type="button">{status === 'pending' ? COPY.pending : COPY.accept(chosen.length)}</button>
     {status !== 'ready' && status !== 'pending' ? <p className="mt-2 text-[12px] text-secondary" role="status">{COPY[status]}</p> : null}
   </section>;
 }
@@ -137,7 +137,7 @@ export function ProjectSeriesIntentControls({ project, canaryDocumentRefId, orde
       </li>;
     })}</ul>
     <p className="mt-2 text-[11px] leading-5 text-secondary">{INTENT_COPY.saveBoundary}</p>
-    <button className="focus-ring mt-2 min-h-11 w-full rounded border border-action-border bg-action px-3 text-[12px] text-white hover:bg-action-hover disabled:opacity-45" disabled={!confirmed || orderedOtherTargetIds.every((id) => excluded.includes(id))} onClick={() => onPrepare({ comparableLightingConfirmed: confirmed, excludedRefIds: [...excluded], preserveMoodRefIds: [...mood], neutralPatches: Object.values(patches).filter((patch) => !excluded.includes(patch.documentRefId) && !mood.includes(patch.documentRefId)) })} type="button">{busy ? INTENT_COPY.preparing : INTENT_COPY.saveAndPrepare}</button>
+    <button className="focus-ring mt-2 min-h-11 w-full rounded border border-action-border bg-action px-3 text-[12px] text-on-action hover:bg-action-hover disabled:opacity-45" disabled={!confirmed || orderedOtherTargetIds.every((id) => excluded.includes(id))} onClick={() => onPrepare({ comparableLightingConfirmed: confirmed, excludedRefIds: [...excluded], preserveMoodRefIds: [...mood], neutralPatches: Object.values(patches).filter((patch) => !excluded.includes(patch.documentRefId) && !mood.includes(patch.documentRefId)) })} type="button">{busy ? INTENT_COPY.preparing : INTENT_COPY.saveAndPrepare}</button>
   </fieldset>
     {busy ? <button className="focus-ring mt-2 min-h-11 w-full rounded border border-border px-3 text-[12px] text-primary hover:bg-hover" onClick={onStop} type="button">{INTENT_COPY.stop}</button> : null}
   </>;

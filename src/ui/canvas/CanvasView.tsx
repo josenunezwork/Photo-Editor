@@ -3760,7 +3760,7 @@ export function CanvasView() {
     const refreshHandleInk = () => {
       const root = globalThis.document.documentElement;
       lightHandleInk = root.dataset.theme === 'light'
-        ? getComputedStyle(root).getPropertyValue('--action-border').trim()
+        ? getComputedStyle(root).getPropertyValue('--canvas-ink').trim()
         : null;
       paintedOverlaySignature = null;
     };
@@ -10730,7 +10730,7 @@ export function CanvasView() {
           <p className={EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring whitespace-pre-line'} tabIndex={0}>{engineError.body}</p>
           <button
             className={enginePanel.reload === 'primary'
-              ? 'focus-ring pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded border border-action-border bg-action px-3 text-[11px] font-semibold text-white hover:bg-action-hover [@media(pointer:coarse)]:min-h-11'
+              ? 'focus-ring pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded border border-action-border bg-action px-3 text-[11px] font-semibold text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11'
               : QUIET_ACTION_CLASS}
             onClick={() => window.location.reload()}
             type="button"
@@ -10953,7 +10953,7 @@ export function CanvasView() {
                 Cancel
               </button>
               <button
-                className="focus-ring inline-flex min-h-8 items-center justify-center rounded border border-action-border bg-action px-2.5 text-[11px] font-medium text-white hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
+                className="focus-ring inline-flex min-h-8 items-center justify-center rounded border border-action-border bg-action px-2.5 text-[11px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={commitInlineTextEdit}
                 type="button"
               >
@@ -11470,7 +11470,7 @@ export function CanvasView() {
         <div className={DIALOG_FOOTER_CLASS}>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setRemoveBackgroundReview(null)} type="button">Cancel</button>
           <button
-            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary hover:bg-action hover:text-white`}
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary hover:bg-action hover:text-on-action`}
             onClick={() => {
               const binding = removeBackgroundReview;
               const state = useEditorStore.getState();

@@ -109,7 +109,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
           <span className="text-[13px] text-secondary">{FIRST_RUN_COPY.dropOr}</span>
           <Tooltip content={emptyCanvasActionMeta('open').tooltip} side="bottom">
-            <button className={`focus-ring inline-flex h-7 items-center rounded px-4 text-[13px] font-semibold transition-colors [@media(pointer:coarse)]:h-11 ${prominent ? 'bg-action text-white hover:bg-action-hover' : 'bg-[var(--control-fill)] text-primary hover:bg-[var(--control-hover)]'}`} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
+            <button className={`focus-ring inline-flex h-7 items-center rounded px-4 text-[13px] font-semibold transition-colors [@media(pointer:coarse)]:h-11 ${prominent ? 'bg-action text-on-action hover:bg-action-hover' : 'bg-[var(--control-fill)] text-primary hover:bg-[var(--control-hover)]'}`} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
               {FIRST_RUN_COPY.choose}
             </button>
           </Tooltip>

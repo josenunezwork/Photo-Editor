@@ -6,7 +6,7 @@ the app compiles; `npm run docs:check` fails when a token there is missing from 
 
 ## Design system (the "amazing UI" — adhere to these tokens)
 Graphite is the default dark theme, in the spirit of Apple's pro apps (ADR 0112). Quiet grey chrome
-keeps attention on the photograph; blue marks manual selection and focus, and coral identifies Ask. Panels remain opaque. Variables
+keeps attention on the photograph; a graphite ink marks selection, checked state and focus, and coral identifies Ask, the one colour accent. Panels remain opaque. Variables
 follow the system by default. View → Appearance offers System, Light and Dark, remembered on this device (ADR 0131). Existing explicit choices are preserved.
 
 ```css
@@ -25,9 +25,10 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --text-secondary:        #aeaeb2;
 --text-muted:            #adadb1;
 --text-on-canvas:        #adadb1;
---accent:                #0a84ff;
---accent-hover:          #54a7ff;
---accent-muted:          #0d447c;
+--accent:                #d1d1d6;                    /* graphite ink: selection, checked, active tool */
+--accent-hover:          #e5e5ea;                    /* also the focus ring */
+--accent-muted:          #545458;
+--on-accent:             #1c1c1e;                    /* marks and glyphs on an accent fill */
 --ask:                   #ff7a50;
 --ask-hover:             #ff9674;
 --ask-muted:             #4d2e23;
@@ -54,9 +55,11 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --ai-advisory-surface:   var(--warn-surface);
 --ai-error:              var(--danger);
 --ai-error-raised:       #ff8279;                    /* clears 4.5:1 on raised and floating surfaces */
---action:                #0071e3;
---action-hover:          #0072e4;
---action-border:         #54a7ff;
+--action:                #d1d1d6;                    /* ordinary confirm; Ask's own action stays coral */
+--action-hover:          #e5e5ea;
+--action-border:         #d1d1d6;
+--on-action:             #1c1c1e;
+--canvas-ink:            #54a7ff;                    /* marks over the photo (handles, region boxes) stay blue */
 --danger:                #ff453a;
 --danger-action:         #bd3028;
 --danger-action-hover:   #c43128;
@@ -148,9 +151,10 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --text-secondary: #505050;
   --text-muted: #5e5e5e;
   --text-on-canvas: #f5f5f5;
-  --accent: #086acb;
-  --accent-hover: #0759aa;
-  --accent-muted: #d2e4f6;
+  --accent: #2c2c2e;
+  --accent-hover: #48484a;
+  --accent-muted: #dcdce0;
+  --on-accent: #ffffff;
   --ask: #a63811;
   --ask-hover: #8f2e0b;
   --ask-muted: #fbe6dc;
@@ -163,9 +167,11 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --energy-key: rgba(255, 255, 255, 0.85);
   --energy-track: rgba(255, 255, 255, 0.24);
   --energy-veil: rgba(0, 0, 0, 0.6);
-  --action: #316ccc;
-  --action-hover: #295bab;
-  --action-border: #1d4ed8;
+  --action: #2c2c2e;
+  --action-hover: #48484a;
+  --action-border: #2c2c2e;
+  --on-action: #ffffff;
+  --canvas-ink: #1d4ed8;
   --danger: #b91c1c;
   --danger-action: #b91c1c;
   --danger-action-hover: #c62828;
@@ -214,7 +220,7 @@ for quiet tinted surfaces, and the action/label pair for solid actions. The top-
 the tint with primary text. Composer focus, starting-point hover/focus, draft badge, Keep,
 and the engine progress line share the signature. While a draft shows, Keep over the photo is the
 one solid Ask action; the composer send and panel Keep stay quiet. Discard and Before stay neutral.
-Manual controls, ordinary focus, Export and dialog actions retain blue. The workspace pill is neutral.
+Manual controls, ordinary focus, Export and dialog actions use the graphite ink, never coral. The workspace pill is neutral.
 
 The signature is the warm coral `#ff7a50`, the owner's choice (ADR 0112 amendment). It reads apart from yellow
 warning `#ffd60a` and red danger `#ff453a` in ordinary vision; labels and shapes still carry meaning, never colour
@@ -298,10 +304,11 @@ noticed. The gate checks presence, not byte-equality: the alignment and comments
 readers, and `tokens.css` is the only thing the app compiles.
 
 **The state colours carry state as a border, an icon, or a fill — never as label text.** Measured on
-`panel` / `panel-raised` / `hover`, `--danger` is 4.09 / 3.33 / 3.33 and `--accent` is
-3.82 / 3.11 / 3.11. Put the hue on the frame and keep the sentence on primary or secondary text.
-Use `--action` and `--danger-action` for white action labels (4.70:1 and 5.81:1; hover 4.64:1 and
-5.50:1). The state washes need no opacity modifier: Tailwind 3 emits no CSS for `bg-danger/10`
+`panel` / `panel-raised` / `hover`, `--danger` is 4.09 / 3.33 / 3.33. Put the hue on the frame and keep the
+sentence on primary or secondary text. `--accent` is the graphite ink (9.16 / 7.46 / 7.46 dark, 12.45 / 13.35 /
+10.96 light); glyphs on its fill use `--on-accent` (11.18:1 dark, 13.94:1 light), never white. Action labels sit
+on `--action` in `--on-action` (11.18:1, hover 13.55:1 dark; 13.94:1, hover 9.12:1 light) and on
+`--danger-action` in white (5.81:1; hover 5.50:1). The state washes need no opacity modifier: Tailwind 3 emits no CSS for `bg-danger/10`
 on a bare `var()` colour; `npm run ui:contract:check` rejects it.
 
 | Text token | Panel | Raised / hover | Active |
@@ -326,8 +333,9 @@ to force existing chrome onto it:
 Light appearance maps existing black shadow utilities to `--shadow-raised` (small/medium),
 `--shadow-floating` (ordinary floating chrome), and `--shadow-modal` (2xl). The lighter ramp
 avoids black halos against neutral light chrome; dark utilities retain their existing values.
-Blue action buttons use a white inset and `--action-border` outer keyboard ring in light appearance.
-Light crop and transform outlines use `--action-border` at 2px so fractional canvas positions retain
+Ink action buttons and solid accent fills draw keyboard focus as a `--bg-input` inset keyline with an
+`--action-border` outer ring, in both appearances, because an ink ring would vanish into the ink fill.
+Light crop and transform outlines use `--canvas-ink` at 2px so fractional canvas positions retain
 an opaque edge, with at least 3:1 contrast over both white and black. Dark outlines keep their existing ink and width.
 
 **Radius spelling.** Use the bare Tailwind `rounded` utility (which maps to `--radius`), never

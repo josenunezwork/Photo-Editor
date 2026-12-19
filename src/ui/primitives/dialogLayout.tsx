@@ -139,7 +139,7 @@ export const DIALOG_PRIMARY_LIFT_CLASS =
   '[&:not(:focus-visible)]:shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_1px_2px_rgba(0,0,0,0.3)]';
 
 export const DIALOG_SUBMIT_BUTTON_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} ${PRESS_CLASS} hover:bg-action-hover hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action ${DIALOG_PRIMARY_LIFT_CLASS} ${PRESS_CLASS} hover:bg-action-hover hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-on-action disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
 
 /**
  * Extra classes for a primary action that is unavailable but stays focusable

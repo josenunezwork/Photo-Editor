@@ -70,7 +70,7 @@ export function HostedAccountButton() {
         </div>
         {accountError ? <p className="mt-3 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{accountError}</p> : null}
         <button
-          className="focus-ring mt-4 inline-flex h-9 w-full items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[11px] font-semibold text-white hover:bg-action-hover disabled:opacity-60"
+          className="focus-ring mt-4 inline-flex h-9 w-full items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[11px] font-semibold text-on-action hover:bg-action-hover disabled:opacity-60"
           disabled={hosted.billingBusy !== null}
           onClick={() => {
             setAccountStaleError(null);

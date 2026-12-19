@@ -172,7 +172,7 @@ function ProjectMethodStepTrail({ current }: { current: number }) {
         className={`flex min-w-0 items-center gap-2.5 rounded px-3 py-2 ${state === 'current' ? 'bg-elevated shadow-sm ring-1 ring-inset ring-accent' : ''}`}
         data-project-method-step-state={state} key={step}>
         <span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-[12px] font-semibold tabular-nums ${
-          state === 'current' ? 'bg-action text-white' : state === 'done' ? 'bg-accent-surface text-accent' : 'bg-elevated text-secondary ring-1 ring-inset ring-hairline'}`}
+          state === 'current' ? 'bg-action text-on-action' : state === 'done' ? 'bg-accent-surface text-accent' : 'bg-elevated text-secondary ring-1 ring-inset ring-hairline'}`}
           data-project-method-step-number={state === 'done' ? undefined : 'true'}>
           {state === 'done' ? <Check className="h-3.5 w-3.5" /> : index + 1}
         </span>
@@ -1715,7 +1715,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                     {unavailable ? <span className="px-1 text-center text-[11px] text-secondary">{COPY.samplePreviewUnavailable}</span> : null}
                     {/* The check sits top-left like the project grid's: filled when chosen, an empty ring on hover or focus. */}
                     <span aria-hidden="true" className={`absolute left-2 top-2 grid h-6 w-6 place-items-center rounded-full transition-opacity duration-150 ${chosen
-                      ? 'bg-action text-white shadow-sm ring-2 ring-white'
+                      ? 'bg-action text-on-action shadow-sm ring-2 ring-white'
                       : 'border-2 border-white bg-black/25 opacity-0 shadow-sm group-hover:opacity-100 group-focus-visible:opacity-100'}`}
                       data-project-method-sample-check={chosen ? 'chosen' : 'available'}>
                       {chosen ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : null}

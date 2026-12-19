@@ -124,7 +124,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
               Copy diagnostic details
             </button>
             <button
-              className="focus-ring min-h-11 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
+              className="focus-ring min-h-11 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-semibold text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover"
               onClick={this.handleReload}
               type="button"
             >

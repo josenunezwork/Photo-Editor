@@ -1208,7 +1208,7 @@ function JobRow({
       <div className="mt-3 flex flex-wrap gap-2" aria-label="Activity actions" role="group">
         {project?.available && onOpenProject ? (
           <button
-            className="focus-ring inline-flex min-h-11 items-center rounded border border-action-border bg-action px-3 text-[11px] font-medium text-white hover:bg-action-hover"
+            className="focus-ring inline-flex min-h-11 items-center rounded border border-action-border bg-action px-3 text-[11px] font-medium text-on-action hover:bg-action-hover"
             onClick={() => isLook ? onOpenProject(project.id, job.id) : onOpenProject(project.id)}
             type="button"
           >

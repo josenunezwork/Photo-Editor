@@ -2071,7 +2071,7 @@ function HistoryEmptyState({
       <div className="text-[12px] font-medium text-secondary">{state.title}</div>
       <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.kind === 'no-document' ? FIRST_RUN_EMPTY_COPY.historyPurpose : state.body}</div>
       {state.kind === 'no-document' && onOpenPhoto ? <button type="button"
-        className="focus-ring mt-3 h-7 rounded bg-action px-3 text-[12px] font-medium text-white hover:bg-action-hover"
+        className="focus-ring mt-3 h-7 rounded bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover"
         onClick={onOpenPhoto}>{FIRST_RUN_EMPTY_COPY.openPhoto}</button> : null}
       {state.kind === 'clear-search' ? (
         <button

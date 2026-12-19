@@ -329,7 +329,7 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
                 <div className="flex items-center gap-1.5">
                   <DraftNumberInput
                     aria-label={label}
-                    className="selection:bg-action selection:text-white"
+                    className="selection:bg-action selection:text-on-action"
                     inputRef={fieldRef}
                     label=""
                     math

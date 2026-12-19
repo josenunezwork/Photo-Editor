@@ -2809,7 +2809,7 @@ export function LayersPanel() {
             <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
             <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
             {emptyState.kind === 'no-document' && actions ? <button type="button"
-              className="focus-ring mt-3 h-7 rounded bg-action px-3 text-[11px] text-white hover:bg-action-hover"
+              className="focus-ring mt-3 h-7 rounded bg-action px-3 text-[11px] text-on-action hover:bg-action-hover"
               onClick={() => void actions.openFilePicker()}>{FIRST_RUN_EMPTY_COPY.openPhoto}</button> : null}
             {emptyState.kind === 'create-stack' ? (
               <div className="mt-3 flex flex-wrap justify-center gap-1.5">

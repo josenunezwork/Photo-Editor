@@ -330,7 +330,7 @@
     border-radius: 4px;
     background-color: var(--field-fill);
     box-shadow: inset 0 0 0 1.5px var(--control-track);
-    color: #fff;
+    color: var(--on-accent);
     cursor: pointer;
     vertical-align: middle;
     transition: background-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
@@ -425,6 +425,11 @@
 
   :where(input[type='checkbox'][role='switch']:checked) {
     background-color: var(--accent);
+  }
+
+  /* A white knob vanishes on the dark theme's light graphite track; the on-accent ink reads on both themes' fill. */
+  :where(input[type='checkbox'][role='switch']:checked)::before {
+    background-color: var(--on-accent);
   }
 
   :where(input[type='checkbox'][role='switch']:checked)::before {
@@ -1204,8 +1209,17 @@
     --tw-shadow-color: var(--shadow-modal);
   }
 
-  /* A blue inset disappears into a blue action. White separates focus from the fill. */
+  /* An ink ring disappears into an ink fill. The field colour separates focus from the fill. */
   :root[data-theme='light'] .focus-ring.bg-action:focus-visible {
+    --focus-ring-color: var(--bg-input);
+    box-shadow:
+      inset 0 0 0 2px var(--bg-input),
+      0 0 0 3px var(--action-border);
+  }
+
+  /* The same keyline on the dark theme's light fill, and on any solid accent fill (a switch, a pressed swatch). */
+  :root:not([data-theme='light']) .focus-ring.bg-action:focus-visible,
+  .focus-ring.bg-accent:focus-visible {
     --focus-ring-color: var(--bg-input);
     box-shadow:
       inset 0 0 0 2px var(--bg-input),

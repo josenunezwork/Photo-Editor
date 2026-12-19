@@ -26,7 +26,7 @@ export function SeriesKeepReview({ targets, selectedIds, reviewedIds, canKeep, b
     {onReview ? <button type="button" disabled={!canReview || exact} className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-control px-3 text-primary hover:bg-hover disabled:opacity-50"
       onClick={() => { if (canReview && !exact) onReview(); }}>{COPY.reviewSelected}</button> : null}
     <button type="button" disabled={!canKeep || !exact} aria-describedby={blockedReason || !exact ? `${id}-reason` : undefined}
-      className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover disabled:opacity-50"
+      className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded bg-action px-3 text-on-action hover:bg-action-hover disabled:opacity-50"
       onClick={() => { if (canKeep && exact) onKeep(); }}>{seriesKeepCopy(selectedIds.length)}</button>
   </section>;
 }

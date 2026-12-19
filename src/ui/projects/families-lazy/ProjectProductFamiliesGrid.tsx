@@ -1062,7 +1062,7 @@ export function ProjectProductFamiliesGrid({
                         <button
                           aria-disabled={makeRefusal !== null || undefined}
                           aria-label={refusedProjectControlName(COPY.makeFamilyConsistentLabel(family.label), makeRefusal)}
-                          className="focus-ring inline-flex min-h-8 items-center rounded bg-action px-2.5 text-[11px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                          className="focus-ring inline-flex min-h-8 items-center rounded bg-action px-2.5 text-[11px] font-semibold text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
                           data-product-family-make-consistent={family.id}
                           onClick={event => {
                             if (makeRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);

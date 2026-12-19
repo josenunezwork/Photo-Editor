@@ -873,7 +873,7 @@ const SIGN_OUT_DANGER_BUTTON_CLASS =
   `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center justify-center rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
 
 const HOSTED_PRIMARY_BUTTON_CLASS =
-  `focus-ring inline-flex h-10 w-full items-center justify-center gap-2 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] hover:bg-action-hover disabled:cursor-wait disabled:opacity-40 disabled:active:scale-100`;
+  `focus-ring inline-flex h-10 w-full items-center justify-center gap-2 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-on-action ${DIALOG_PRIMARY_LIFT_CLASS} transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] hover:bg-action-hover disabled:cursor-wait disabled:opacity-40 disabled:active:scale-100`;
 
 const PRO_ACCESS_FACTS = [
   { label: 'Guaranteed access when free seats are full', tone: 'success' as const },

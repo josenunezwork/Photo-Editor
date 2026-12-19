@@ -220,7 +220,7 @@ function SamCandidateCards({
                 {isSelected ? (
                   <span
                     aria-hidden="true"
-                    className="flex h-4 w-4 shrink-0 animate-pop-in items-center justify-center rounded-full bg-action text-white"
+                    className="flex h-4 w-4 shrink-0 animate-pop-in items-center justify-center rounded-full bg-action text-on-action"
                   >
                     <Check className="h-2.5 w-2.5" strokeWidth={3} />
                   </span>

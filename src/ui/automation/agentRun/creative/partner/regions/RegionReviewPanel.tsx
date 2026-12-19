@@ -52,7 +52,7 @@ export function RegionReviewPanel({ controller, onAccepted, onCancel, onMark, on
     <RegionRefinementControls controller={controller} view={view} />
     {view.support && view.phase !== 'refining' ? <p className="text-[12px] text-secondary">{regionSupportCopy(view.support.edited, view.support.feathered)}</p> : null}
     <div className="flex flex-wrap gap-2">
-      <button type="button" className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded bg-action px-3 text-[12px] text-white disabled:opacity-50"
+      <button type="button" className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded bg-action px-3 text-[12px] text-on-action disabled:opacity-50"
         disabled={!view.canAccept || rectangleDirty} onClick={() => { if (rectangleDirty) return; void controller.accept().then(region => { if (region) onAccepted(region); }); }}>{COPY.useArea}</button>
       {onMark && editable ? <button type="button" className={CONTROL} onClick={onMark}>{COPY.mark}</button> : null}
       {view.phase === 'reviewing' ? <button type="button" className={CONTROL} onClick={() => controller.beginRefinement()}>{COPY.refine}</button> : null}

@@ -255,7 +255,7 @@ export function ProjectFanOutPanel({
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <button
-                      className="focus-ring min-h-8 rounded bg-action px-3 text-[11px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                      className="focus-ring min-h-8 rounded bg-action px-3 text-[11px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked}
                       onClick={() => void decide({
                         kind: 'canary-accept',
@@ -288,7 +288,7 @@ export function ProjectFanOutPanel({
                 <div className="flex flex-wrap gap-2 border-t border-border pt-2">
                   {canReviewTarget ? (
                     <button
-                      className="focus-ring min-h-8 rounded bg-action px-3 text-[11px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                      className="focus-ring min-h-8 rounded bg-action px-3 text-[11px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked}
                       onClick={() => void decide({
                         kind: 'reviewed-continue',
@@ -350,7 +350,7 @@ export function ProjectFanOutPanel({
                   />
                   <div className="flex flex-wrap gap-2">
                     <button
-                      className="focus-ring min-h-8 rounded bg-action px-3 text-[11px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                      className="focus-ring min-h-8 rounded bg-action px-3 text-[11px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked || trimmedSkipReason.length === 0}
                       onClick={() => void (async () => {
                         const saved = await decide({

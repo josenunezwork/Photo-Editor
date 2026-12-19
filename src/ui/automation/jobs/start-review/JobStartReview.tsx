@@ -69,7 +69,7 @@ export function JobStartReview({ owner, dispatch }: {
         <p aria-atomic="true" aria-live="polite">{draft.notBeforeAt === null ? copy.noDraft : automationJobEarliestStartTime(draft.notBeforeAt)}</p>
       </section>
       <p className="text-primary" id={`${id}-problem`} role="status">{problem}</p>
-      <button className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-[12px] text-white hover:bg-action-hover disabled:opacity-50"
+      <button className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-[12px] text-on-action hover:bg-action-hover disabled:opacity-50"
         disabled={draft.notBeforeAt === null || draft.problem !== null} type="submit">{copy.save}</button>
     </form>
     <p className="leading-5 text-secondary">{copy.runtime}</p>

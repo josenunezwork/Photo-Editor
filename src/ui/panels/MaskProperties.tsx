@@ -112,7 +112,7 @@ function MaskNumber({
         <div className="flex shrink-0 items-center gap-1.5">
           <DraftNumberInput
             aria-label={label}
-            className="selection:bg-action selection:text-white"
+            className="selection:bg-action selection:text-on-action"
             label=""
             math
             max={max}

@@ -533,7 +533,7 @@ function HostedCloudBackupSection({
                 id="cloud-backup-toggle"
                 role="switch"
               >
-                <span className={'inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform duration-150 ease-pro ' + (enabled ? 'translate-x-5' : 'translate-x-0.5')} />
+                <span className={'inline-block h-3.5 w-3.5 rounded-full transition-transform duration-150 ease-pro ' + (enabled ? 'translate-x-5 bg-on-accent' : 'translate-x-0.5 bg-white')} />
               </DisabledCloudAction>
             </Tooltip>
           ) : <button
@@ -551,8 +551,8 @@ function HostedCloudBackupSection({
           >
             <span
               className={
-                'inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform duration-150 ease-pro ' +
-                (enabled ? 'translate-x-5' : 'translate-x-0.5')
+                'inline-block h-3.5 w-3.5 rounded-full transition-transform duration-150 ease-pro ' +
+                (enabled ? 'translate-x-5 bg-on-accent' : 'translate-x-0.5 bg-white')
               }
             />
           </button>}
@@ -580,7 +580,7 @@ function HostedCloudBackupSection({
               <Tooltip content={controlsDisabledReason}>
                 <DisabledCloudAction
                   ariaLabel={state === 'error' ? CLOUD_RETRY_BACKUP_LABEL : CLOUD_BACKUP_NOW}
-                  className="focus-ring inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded bg-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro"
+                  className="focus-ring inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded bg-action px-2.5 text-[12px] font-medium text-on-action transition-colors duration-150 ease-pro"
                   dataAttributes={{ 'data-cloud-backup-now': 'true' }}
                 >
                   <Cloud aria-hidden="true" className="h-3.5 w-3.5" />
@@ -588,7 +588,7 @@ function HostedCloudBackupSection({
                 </DisabledCloudAction>
               </Tooltip>
               ) : <button
-              className="focus-ring inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded bg-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-40"
+              className="focus-ring inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded bg-action px-2.5 text-[12px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-40"
               data-cloud-backup-now="true"
               onClick={backupNow}
               type="button"
