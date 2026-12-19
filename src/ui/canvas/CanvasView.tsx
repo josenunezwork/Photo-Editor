@@ -3679,9 +3679,13 @@ export function CanvasView() {
         || renderHaltedRef.current
         || compositor.isContextLost()
         || canvasPresentationHeld()
-        || latestRef.current.document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))
       ) {
         return false;
+      }
+      // Hydration finishing writes nothing this loop observes, so an owed frame
+      // keeps polling, as the old loop did, until the photo's pages are back.
+      if (latestRef.current.document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
+        return dirtyRef.current;
       }
       const wantQuickMaskGpu = Boolean(
         latestRef.current.document

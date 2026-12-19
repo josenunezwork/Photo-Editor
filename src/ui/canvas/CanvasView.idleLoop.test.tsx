@@ -486,6 +486,10 @@ describe('CanvasView idle loop trigger wiring', () => {
     expect(CANVAS_VIEW).toContain('subscribeCanvasPresentationHold(() => { if (!canvasPresentationHeld()) dirtyRef.current = true; })');
     expect(CANVAS_VIEW).toContain('if (!documentTabsBusy && dirtyRef.current) scheduleRenderRef.current();');
     expect(CANVAS_VIEW).toContain('if (restoreSettled) {\n        dirtyRef.current = true;');
+    // A frame owed while the photo is paged keeps polling until hydration lands.
+    const needsStart = CANVAS_VIEW.indexOf('const needsAnotherFrame = () => {');
+    const needsBlock = CANVAS_VIEW.slice(needsStart, CANVAS_VIEW.indexOf('const controller = createCanvasIdleRenderController(', needsStart));
+    expect(needsBlock).toMatch(/isLayerResourcePaged\(layer\.id\)\)\) \{\s*return dirtyRef\.current;/);
 
     // Context loss, init failure, compositor teardown, and render failure all cancel idle retirement
     expect(CANVAS_VIEW.split('cancelIdleRetirementRef.current();').length).toBeGreaterThanOrEqual(4);

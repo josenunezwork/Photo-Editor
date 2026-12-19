@@ -778,6 +778,8 @@ describe('Ask draft preview warm retention across settle pauses', () => {
       compositor.pool.retireIdle(Number.NaN);
       compositor.pool.retireIdle(15_999);
       expect(compositor.creativeNativeAllocationStats().draftCacheBytes).toBeGreaterThan(0);
+      // The idle timer keeps itself armed for the settled draft even when the pool has nothing to evict.
+      expect(compositor.pool.nextIdleRetirementDelayMs(15_999)).toBe(1);
 
       // A full-res pan render while already inactive must NOT reset the 15 s idle countdown.
       compositor.render(docA, { ...viewport, panX: 10 }, canvasSize);
