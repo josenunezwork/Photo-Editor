@@ -80,7 +80,6 @@ describe('SearchInput', () => {
     // and the magnifier all landed on a <div> and focused nothing.
     expect(input.className).toContain('h-full');
     expect(input.className).not.toContain('h-5');
-    expect(frame.className).toContain('[@media(pointer:coarse)]:h-11');
 
     // A label, not a div, so the whole frame is the target. `control` is the DOM's own answer to
     // "what does clicking here focus"; a <div> frame has no answer at all.

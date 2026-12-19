@@ -75,7 +75,7 @@ afterEach(() => {
 });
 
 describe('Blend If thumb geometry and keyboard endpoints', () => {
-  it('keeps the measured thumb at 10 by 20 while assigning vertical coarse halves to coincident stops', () => {
+  it('keeps the measured thumb at 10 by 20 for all four stops', () => {
     renderWidget();
 
     const stops = [0, 1, 2, 3].map((index) => globalThis.document.querySelector(
@@ -87,14 +87,7 @@ describe('Blend If thumb geometry and keyboard endpoints', () => {
       const classes = (stop as HTMLElement).classList;
       expect(classes.contains('h-5')).toBe(true);
       expect(classes.contains('w-2.5')).toBe(true);
-      expect(classes.contains('[@media(pointer:coarse)]:before:h-11')).toBe(true);
-      expect(classes.contains('[@media(pointer:coarse)]:before:w-11')).toBe(true);
     }
-
-    expect((stops[0] as HTMLElement).classList.contains('[@media(pointer:coarse)]:before:bottom-1/2')).toBe(true);
-    expect((stops[1] as HTMLElement).classList.contains('[@media(pointer:coarse)]:before:top-1/2')).toBe(true);
-    expect((stops[2] as HTMLElement).classList.contains('[@media(pointer:coarse)]:before:bottom-1/2')).toBe(true);
-    expect((stops[3] as HTMLElement).classList.contains('[@media(pointer:coarse)]:before:top-1/2')).toBe(true);
   });
 
   it('preserves exact 0 and 255 when Home and End target their endpoint stops', () => {

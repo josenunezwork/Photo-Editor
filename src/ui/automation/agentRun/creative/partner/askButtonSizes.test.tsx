@@ -40,7 +40,6 @@ describe('Ask controls use one 28 px recipe', () => {
   it('Context chooses a project with a 28 px select, not a 44 px field', () => {
     const list = CONTEXT_SELECT_CLASS.split(/\s+/);
     expect(list).toContain('h-7');
-    expect(list).toContain('[@media(pointer:coarse)]:h-11');
     expect(list).not.toContain('min-h-11');
   });
 

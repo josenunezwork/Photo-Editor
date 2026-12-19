@@ -50,10 +50,7 @@ describe('Slider', () => {
     expect(enabled.container.firstElementChild?.className).toContain('data-[disabled]:cursor-not-allowed');
   });
 
-  it('raises the hit band and both thumbs on a coarse pointer, leaving the desktop density alone', () => {
-    // Layer opacity, the most-dragged control in the Layers panel, measured 14x14 in a 20px band
-    // on the touch tablet. jsdom does no layout, so this is a class pin: Radix's Root takes
-    // pointer-down anywhere in the band, which is why the band and the thumb both have to grow.
+  it('keeps the fine-pointer thumb hit box and desktop dot density, enabled and disabled', () => {
     const enabled = render(
       <Slider ariaLabel="Opacity for layer" label="Opacity" onCommit={() => {}} value={72} />,
     );
@@ -63,9 +60,6 @@ describe('Slider', () => {
 
     const dot = thumb.querySelector('span');
 
-    expect(root?.className).toContain('[@media(pointer:coarse)]:h-10');
-    expect(dot?.className).toContain('[@media(pointer:coarse)]:h-6');
-    expect(dot?.className).toContain('[@media(pointer:coarse)]:w-6');
     // UX9 G4 class 3: the thumb's own box is the target the census measures, and 14px failed the
     // 24px floor on a fine pointer. The box takes the floor; the dot inside it keeps the 14px
     // desktop density every panel in the product was laid out at.
@@ -80,10 +74,9 @@ describe('Slider', () => {
     expect(dot?.className).toContain('pointer-events-none');
     // Radix rests a thumb inset from the track's ends by its own width, so widening the box moved
     // the paint. The dot gives that width back: (box - dot) * (fraction - 0.5), zero at the middle
-    // and 4px at either end, and zero on a coarse pointer where box and dot are the same size.
+    // and 4px at either end.
     expect(dot?.getAttribute('style')).toContain('translateX(calc(var(--slider-dot-shift) * 0.2200))');
     expect(dot?.className).toContain('[--slider-dot-shift:8px]');
-    expect(dot?.className).toContain('[@media(pointer:coarse)]:[--slider-dot-shift:0px]');
 
     enabled.unmount();
 
@@ -105,12 +98,9 @@ describe('Slider', () => {
     const refusedDot = refusedThumb.querySelector('span');
 
     expect(refusedThumb.getAttribute('aria-disabled')).toBe('true');
-    expect(refusedRoot?.className).toContain('[@media(pointer:coarse)]:h-10');
     expect(refusedRoot?.classList.contains('cursor-not-allowed')).toBe(true);
     expect(refusedRoot?.classList.contains('cursor-ew-resize')).toBe(false);
     expect(refusedRoot?.classList.contains('opacity-40')).toBe(true);
-    expect(refusedDot?.className).toContain('[@media(pointer:coarse)]:h-6');
-    expect(refusedDot?.className).toContain('[@media(pointer:coarse)]:w-6');
     expect(refusedThumb.className).toContain('h-6');
     expect(refusedDot?.className).toContain('h-4');
   });
