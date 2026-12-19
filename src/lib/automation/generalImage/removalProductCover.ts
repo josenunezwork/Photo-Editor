@@ -213,7 +213,7 @@ export function localRemovalProductCover(
 export function localProductRemovalRefusal(cover: Pick<ProductRemovalCover, 'share' | 'solidShare'>): string {
   const percent = (value: number) => Math.round(value * 100);
   return `${COPY.localProductRemovalRefused} It covered ${percent(cover.share)}% of the product, ${percent(cover.solidShare)}% `
-    + `as one solid area; at most ${percent(LOCAL_REMOVAL_MAX_SOLID_PRODUCT_SHARE)}% may be solid.`;
+    + `as one solid area; at most ${percent(LOCAL_REMOVAL_MAX_SOLID_PRODUCT_SHARE)}% may be solid. ${COPY.overlayStrokesRoute}`;
 }
 
 export function isLocalProductRemovalRefusal(reason: string | undefined): boolean {

@@ -1,0 +1,10 @@
+{
+  "lane": "cx-mb-textoverlay",
+  "files": [
+    "src/lib/automation/generalImage/roleProgram.ts",
+    "src/lib/automation/generalImage/sceneModelBuilder.ts",
+    "src/lib/automation/generalImage/overlayStrokeMatte.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Additive only. sceneModelBuilder.ts gains a case for the new 'overlay-strokes' query kind (and its three missing-reason strings); every existing query kind takes the same path as before. roleProgram.ts lists 'overlay-strokes' among the ungeneralizable kinds, so generalizeLayerProgramToRoleProgram never stores it: no saved Look or role program can carry the kind, and Method/saved-Look replay never reaches the new case. Output, mattes, holds and proofs of every saved Look are unchanged. overlayStrokeMatte.ts is new and joins the covered list because sceneModelBuilder.ts imports it; it runs only for an 'overlay-strokes' query, which no saved Look can carry."
+}

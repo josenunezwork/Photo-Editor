@@ -1,3 +1,4 @@
+import { extractOverlayStrokes } from './overlayStrokeMatte';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { buildRegularGridIndex, confirmGroundingCandidates, groundingNoun, hasGroundingAttributes, measureGroundingColour, parseExtraMarkAttributes, parseGroundingAttributes } from './groundingConfirmation';
 import { proposeDetachedCornerMarks } from '@/lib/marketplace/brandMarks';
@@ -440,6 +441,9 @@ const QUERY_COPY = Object.freeze({
   shadowMissing: 'Couldn\u2019t measure a shadow attached to that part.',
   colorRegionNone: 'Couldn\u2019t find that colour there.',
   colorRegionFlood: 'That colour fills most of the box, so it is the surface, not a mark on it.',
+  overlayStrokesWeak: 'The lettering is too close to the product\u2019s own colour to tell its strokes from the product, so I left the product unchanged.',
+  overlayStrokesNone: 'Couldn\u2019t find lettering or a graphic printed over that area.',
+  overlayStrokesSolid: 'That colour fills a solid area there, so it is part of the product, not lettering printed over it.',
   detectorSilent: (noun: string) =>
     `The object detector isn\u2019t answering, so I couldn\u2019t locate the ${noun} and left the photo unchanged.`,
 });
@@ -1926,6 +1930,32 @@ class SceneModelImpl implements SceneModel {
         return part
           ? Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) })
           : Object.freeze({ status: 'missing', reason: 'Couldn\u2019t outline that mark.' });
+      }
+
+      case 'overlay-strokes': {
+        // Lettering or a graphic overlaid on the surface in the box: only its strokes, their edges and soft shadow.
+        const box = normalizedBoxToPixelBox(query.near, this.workingSize);
+        const found = extractOverlayStrokes(this.source, box);
+        if (found.status !== 'found') {
+          return Object.freeze({ status: 'missing', reason: found.status === 'weak' ? QUERY_COPY.overlayStrokesWeak
+            : found.status === 'solid' ? QUERY_COPY.overlayStrokesSolid : QUERY_COPY.overlayStrokesNone });
+        }
+        const part = this.makePartFromWorkingAlpha({
+          name: id,
+          kind: 'mark',
+          label: 'overlaid lettering',
+          tier: 1,
+          alpha: found.mask,
+          markCore: found.core,
+          writeScope: this.makeWriteScope(query.near, null, found.mask),
+          confidence: 0.85,
+          scoreKind: 'classical',
+          provenance: 'tier1-mark-stroke',
+          metadata: { overlayStrokes: true, overlayContrast: Math.round(found.contrast) },
+        });
+        return part
+          ? Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) })
+          : Object.freeze({ status: 'missing', reason: QUERY_COPY.overlayStrokesNone });
       }
 
       case 'person-selection': {

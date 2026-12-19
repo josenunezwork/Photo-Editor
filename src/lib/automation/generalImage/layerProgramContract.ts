@@ -671,6 +671,11 @@ export function parsePartQuery(value: unknown): PartQuery | null {
       const near = v ? parseNormRect(v.near) : null;
       return v && near ? Object.freeze({ kind: 'mark-stroke' as const, near }) : null;
     }
+    case 'overlay-strokes': {
+      const v = readExactDataRecord(value, { required: ['kind', 'near'] });
+      const near = v ? parseNormRect(v.near) : null;
+      return v && near ? Object.freeze({ kind: 'overlay-strokes' as const, near }) : null;
+    }
     case 'auto-people': {
       const v = readExactDataRecord(value, { required: ['kind'] });
       return v ? Object.freeze({ kind: 'auto-people' as const }) : null;
@@ -2930,7 +2935,7 @@ const REPAIR_MATTE_EXPR_SCHEMA = buildMatteExprSchema(1, SHARED_PART_REF, SIGNED
  * Every parsed query kind, as the reply filter reads it (`auto-hardware` also carries `interior-holes`). Each schema
  * variant offers its first kind; `capability-mask` has no variant, so no turn offers it.
  */
-type OfferedQueryKind = 'find' | 'mark-stroke' | 'auto-people' | 'auto-hardware' | 'person-selection' | 'capability-mask'
+type OfferedQueryKind = 'find' | 'mark-stroke' | 'overlay-strokes' | 'auto-people' | 'auto-hardware' | 'person-selection' | 'capability-mask'
   | 'sam-points' | 'scattered-defects' | 'attached-shadow' | 'color-region';
 
 type PartQueryVariantSchema = Record<string, unknown> & {
@@ -2960,6 +2965,12 @@ function partQueryVariants(
       additionalProperties: false,
       required: ['kind', 'near'],
       properties: { kind: { type: 'string', enum: ['mark-stroke'] }, near: rect },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'near'],
+      properties: { kind: { type: 'string', enum: ['overlay-strokes'] }, near: rect },
     },
     {
       type: 'object',
@@ -3027,7 +3038,7 @@ function partQueryVariants(
 
 // capability-mask is not offered: no production host resolves it (every use grounds as missing). Saved role programs
 // still carry it, so parsePartQuery keeps reading it.
-const PLAN_QUERY_KINDS: readonly OfferedQueryKind[] = ['find', 'mark-stroke', 'auto-people', 'auto-hardware', 'person-selection'];
+const PLAN_QUERY_KINDS: readonly OfferedQueryKind[] = ['find', 'mark-stroke', 'overlay-strokes', 'auto-people', 'auto-hardware', 'person-selection'];
 // person-selection resolves only from the person's own mark (the task wires resolvePersonSelection only for one), so a
 // turn whose scene has no hasUserMask leaves it out of the plan and surface-repair menus: it could only fail to ground.
 // mark-stroke grounds from pixels in its box, mark or not, and stays.

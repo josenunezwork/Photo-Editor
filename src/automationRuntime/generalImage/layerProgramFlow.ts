@@ -1,7 +1,7 @@
 import { planCatalogueFramePlacement } from './catalogueFramePlacement';
 import { evaluatePaidEligibleMarks } from '@/lib/automation/generalImage/markGroundingConfirmation';
 import {
-  isLocalProductRemovalRefusal, isProductCoverCheckedSource, localProductRemovalRefusal,
+  intentRemovesMark, isLocalProductRemovalRefusal, isProductCoverCheckedSource, localProductRemovalRefusal,
   measureRemovalProductCover, type CheckedRemovalWrite,
 } from '@/lib/automation/generalImage/removalProductCover';
 import { classifyPaidRescueMembership, firstFailingOperand } from '@/lib/automation/generalImage/paidRescueApplicability';
@@ -159,6 +159,8 @@ import {
   computeRing,
   DEFAULT_MATTE_BAND_PX,
   extractMatteCrop,
+  isProtectedCornerMarkRef,
+  normalizeMatteExpr,
   projectWriteScope,
   protectMatteEdgeBand,
   resolveGroundedMark,
@@ -1195,8 +1197,123 @@ function clampResolvedMatteToUserMask(
   return Object.freeze({ ...matte, roi: Object.freeze({ ...matte.roi }), alpha: alphaCopy, band: bandCopy, ...(matte.edge ? { edge: 'bounded' as const } : {}) });
 }
 
+/** A corner mark is the layer's own mark when this share of it lies in the target, and it fills this share of the target. */
+const COINCIDENT_MARK_INSIDE_SHARE = 0.8;
+const COINCIDENT_MARK_TARGET_SHARE = 0.5;
+
+/**
+ * A mark removal whose target was grounded by its own query (a find or pick) while the scene also holds the same mark
+ * as an edge-protected part (the corner mark the scene found by itself) would have the runner protect the very
+ * pixels it removes: the step renders, so it reads Done, and the logo stays. Such a layer names that part too
+ * (`{ union: [where, part] }`), so the write scope treats it as the target. Only a corner mark the scene found
+ * (`isProtectedCornerMarkRef`) that mostly lies in the target and fills most of it counts; door digits, labels and
+ * other protected detail inside a removal box stay protected.
+ */
+export function adoptCoincidentProtectedMarks(program: LayerProgram, atlas: PartAtlas, resolve: ResolveMatteFn): LayerProgram {
+  const protectedIds = atlas.listEdgeProtectedParts?.() ?? [];
+  if (!protectedIds.length) return program;
+  const frame = atlas.workingSize.width * atlas.workingSize.height;
+  const adopt = (layer: Layer): Layer => {
+    const say = program.intent.find(entry => entry.layerId === layer.id)?.say;
+    if (layer.kind !== 'patch' || !isProductCoverCheckedSource(layer.source, say) || !intentRemovesMark(say)) return layer;
+    const named = new Set(collectMatteRefs(layer.where).map(ref => atlas.getPartMeta?.(ref)?.id ?? ('part' in ref ? ref.part : '')));
+    let target: ResolvedMatte;
+    try {
+      target = resolve(layer.where, undefined, atlas, 'working');
+    } catch {
+      return layer;
+    }
+    // The resolver answers in the roi (the runner's) or on the whole frame (the scene's).
+    const fullFrame = target.alpha.length === frame && target.alpha.length !== target.roi.width * target.roi.height;
+    const full = new Uint8Array(frame);
+    let targetPixels = 0;
+    for (let y = 0; y < target.roi.height; y++) for (let x = 0; x < target.roi.width; x++) {
+      const fx = target.roi.x + x, fy = target.roi.y + y;
+      if (fx < 0 || fy < 0 || fx >= atlas.workingSize.width || fy >= atlas.workingSize.height) continue;
+      const f = fy * atlas.workingSize.width + fx;
+      if (!target.alpha[fullFrame ? f : y * target.roi.width + x]) continue;
+      full[f] = 1;
+      targetPixels++;
+    }
+    if (!targetPixels) return layer;
+    const coincident = protectedIds.filter(id => {
+      if (named.has(id) || !atlas.isReliable({ part: id }) || !isProtectedCornerMarkRef(atlas, { part: id })) return false;
+      const mask = atlas.getMask({ part: id }, 'working');
+      if (mask?.length !== frame) return false;
+      let pixels = 0, inside = 0;
+      for (let i = 0; i < frame; i++) {
+        if (mask[i]! < 128) continue;
+        pixels++;
+        if (full[i]) inside++;
+      }
+      return pixels > 0 && inside >= COINCIDENT_MARK_INSIDE_SHARE * pixels && inside >= COINCIDENT_MARK_TARGET_SHARE * targetPixels;
+    });
+    if (!coincident.length) return layer;
+    const where = parseMatteExpr(normalizeMatteExpr({ union: [layer.where, ...coincident.map(part => ({ part }))] },
+      GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxMatteTerms));
+    return where ? Object.freeze({ ...layer, where }) : layer;
+  };
+  // Post layers under a reframe resolve on the reframed grid, where the scene's parts are not.
+  const pre = program.pre.map(adopt), post = program.reframe ? program.post : program.post.map(adopt);
+  if (pre.every((layer, i) => layer === program.pre[i]) && post.every((layer, i) => layer === program.post[i])) return program;
+  return Object.freeze({ ...program, pre: Object.freeze(pre), post: Object.freeze(post) });
+}
+
 /** The attempt a product-cover refusal records: against the matte, never against the Source it would have run. */
 export const PRODUCT_COVER_RUNG = 'matte:product-cover';
+/** The host's retry of a product-cover refusal on the overlay's own strokes. */
+export const OVERLAY_STROKES_RUNG = 'host:adjust-matte:overlay-strokes';
+
+/**
+ * A layer refused for covering a product, retargeted to the overlay's own strokes: an `overlay-strokes` query over the
+ * refused matte's extent replaces its `where`, and a flat colour fill (the backdrop painted over a caption) becomes a
+ * ring fill, so each stroke is rebuilt from the product beside it. Null once the layer was retargeted, for a post
+ * layer under a reframe (its extent is on another grid), or when the refused matte cannot be resolved.
+ */
+export function overlayStrokesRetry(
+  program: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>, atlas: PartAtlas, resolve: ResolveMatteFn,
+  attemptId: () => string,
+): LayerProgram | null {
+  const inPre = program.pre.some(item => item.id === layer.id);
+  if (!inPre && program.reframe) return null;
+  const lineage = repairLayerLineage(program, layer.id);
+  if (program.attempts.some(attempt => attempt.rung === OVERLAY_STROKES_RUNG && lineage.has(attempt.layerId))) return null;
+  let matte: ResolvedMatte;
+  try {
+    matte = resolve(layer.where, undefined, atlas, 'working');
+  } catch {
+    return null;
+  }
+  const { roi, alpha } = matte;
+  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+    if (!alpha[y * roi.width + x]) continue;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  if (x1 < 0) return null;
+  const { width, height } = atlas.workingSize;
+  const pad = Math.round(0.02 * Math.max(width, height));
+  const toGrid = (value: number, side: number) => Math.max(0, Math.min(10_000, Math.round(value * 10_000 / side)));
+  const near: NormRect = Object.freeze({
+    left: toGrid(roi.x + x0 - pad, width), top: toGrid(roi.y + y0 - pad, height),
+    right: toGrid(roi.x + x1 + 1 + pad, width), bottom: toGrid(roi.y + y1 + 1 + pad, height),
+  });
+  const queryId = `${layer.id}_strokes_${program.attempts.length + 1}`;
+  const source: Source = 'fill' in layer.source && Array.isArray(layer.source.fill) ? Object.freeze({ fill: 'match-ring' as const }) : layer.source;
+  const retarget = (layers: readonly Layer[]) => Object.freeze(layers.map(item => item.id === layer.id
+    ? Object.freeze({ ...layer, where: Object.freeze({ part: queryId }), source }) : item));
+  const next: LayerProgram = Object.freeze({
+    ...program,
+    queries: Object.freeze([...program.queries, Object.freeze({ id: queryId, query: Object.freeze({ kind: 'overlay-strokes' as const, near }) })]),
+    pre: inPre ? retarget(program.pre) : program.pre,
+    post: inPre ? program.post : retarget(program.post),
+  });
+  return recordLayerProgramAttempt(next, {
+    attemptId: attemptId(), layerId: layer.id, rung: OVERLAY_STROKES_RUNG, sourceKind: describeSourceKind(source),
+    outcome: 'applied', costMicros: 0,
+  });
+}
+
 /** A find query's object (not lettering or a mark): a removal naming it on a product removes that object. */
 function objectQueryPart(program: LayerProgram): (partId: string) => boolean {
   return partId => program.queries.some(entry => entry.id === partId && entry.query.kind === 'find'
@@ -4076,6 +4193,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         program = matteGrounding.program;
         onProgram?.(program);
       }
+      const adopted = adoptCoincidentProtectedMarks(program, atlas, baseResolveMatte);
+      if (adopted !== program) {
+        program = adopted;
+        onProgram?.(program);
+      }
       if (queryGrounding.fringeGrowth?.length) input.onFringeGrowth?.(queryGrounding.fringeGrowth);
       const grounding = {
         skippedLayerIds: [...queryGrounding.skippedLayerIds, ...matteGrounding.skippedLayerIds],
@@ -4961,6 +5083,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         repairDoubt = refusalDoubt;
         sourceRefusal = refusalDoubt;
 
+        // A matte covering the product refuses every local removal Source alike, so only a new matte can help: the
+        // overlay's own strokes, once per layer (`overlayStrokesRetry`). When that is spent the repair ladder decides.
+        const strokesRetry = coverRefusal && refusedLayer?.kind === 'patch'
+          ? overlayStrokesRetry(program, refusedLayer, shadowAtlas(activeProgram, atlas), shadowResolve(activeProgram, resolveMatte),
+            nextAttemptId) : null;
+        if (strokesRetry) {
+          program = strokesRetry;
+          onProgram?.(program);
+          repairSteps += 1;
+          continue;
+        }
         if (refusedLayer?.kind === 'patch' && !coverRefusal) {
           // Refill the candidate list after refusals so the initial competition cap cannot hide an available Source.
           const [next] = proposeLayerCandidates(refusedLayer, {

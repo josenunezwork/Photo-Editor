@@ -51,6 +51,8 @@ export type NormPoint = readonly [number, number];
 export type PartQuery =
   | Readonly<{ kind: 'find'; noun: string; count: 'one' | 'all'; within?: PartRef; near?: NormRect }>
   | Readonly<{ kind: 'mark-stroke'; near: NormRect }>
+  /** Lettering or a graphic overlaid on a surface inside `near`: its strokes only (overlayStrokeMatte.ts). */
+  | Readonly<{ kind: 'overlay-strokes'; near: NormRect }>
   | Readonly<{ kind: 'auto-people' }>
   | Readonly<{ kind: 'auto-hardware' | 'interior-holes'; inside: PartRef }>
   | Readonly<{ kind: 'person-selection'; regionKey: string }>

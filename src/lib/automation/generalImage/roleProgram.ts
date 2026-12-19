@@ -1597,6 +1597,7 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
       // its `near` box or seeded by this photo's review, and a shadow `of` one grounded part is not the scene's
       // `cast-shadow` role. Storing any of these as a role would replay a different region.
       case 'mark-stroke':
+      case 'overlay-strokes':
       case 'person-selection':
       case 'sam-points':
       case 'color-region':
