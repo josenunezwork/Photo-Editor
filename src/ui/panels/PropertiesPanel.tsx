@@ -220,8 +220,10 @@ import {
 import { stackMoveTarget } from './stackReorder';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-/** Effects whose panel opens like a Photoshop adjustment dialog, so Escape cancels a fresh one. */
-const CANCELABLE_ON_ESCAPE: ReadonlySet<AdjustmentOpType> = new Set<AdjustmentOpType>(['levels', 'curves', 'hue-saturation']);
+/** Parameterised adjustments and filters (excluding imported 3D LUTs) cancel on Escape while fresh and untouched. */
+function isCancelableOnEscape(type: AdjustmentOpType): boolean {
+  return type !== '3d-lut' && hasOp(type) && getOpDefinition(type).params.length > 0;
+}
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Shared inspector primitives           — Constants and disclosure/popover helpers centralize panel chrome without owning editor state.
@@ -1293,10 +1295,10 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               className="focus-ring border-b border-border px-3 py-2"
               data-effect-editor={selectedNode.id}
               onKeyDown={(event) => {
-                // Escape on a Levels, Curves or Hue-Saturation that was just added and never touched
+                // Escape on a parameterised adjustment or filter that was just added and never touched
                 // cancels it like a dialog's Cancel: the node and its History step both go.
                 if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing
-                  || !CANCELABLE_ON_ESCAPE.has(selectedNode.type)) return;
+                  || !isCancelableOnEscape(selectedNode.type)) return;
                 const owner = useEditorStore.getState();
                 if (untouchedTopEffectId(owner.document, selectedNode.type) !== selectedNode.id
                   || !owner.discardJustAddedEffect(activeLayer.id, selectedNode.id)) return;

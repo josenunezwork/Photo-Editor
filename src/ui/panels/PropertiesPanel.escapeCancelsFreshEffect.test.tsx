@@ -39,8 +39,17 @@ function openFresh(type: AdjustmentOpType) {
   return { node, region };
 }
 
-describe('Escape in a freshly added Levels, Curves or Hue-Saturation panel', () => {
-  it.each(['levels', 'curves', 'hue-saturation'] as const)('removes an untouched %s with no History entry left', (type) => {
+describe('Escape in a freshly added parameterised adjustment or filter panel', () => {
+  it.each([
+    'levels',
+    'curves',
+    'hue-saturation',
+    'exposure',
+    'color-balance',
+    'gaussian-blur',
+    'sharpen',
+    'film-grain',
+  ] as const)('removes an untouched %s with no History entry left', (type) => {
     const { node, region } = openFresh(type);
     region.focus();
 
@@ -50,6 +59,16 @@ describe('Escape in a freshly added Levels, Curves or Hue-Saturation panel', () 
     expect(history().undoStack).toHaveLength(0);
     expect(history().redoStack).toHaveLength(0);
     expect(useEditorStore.getState().selectedEffectId).not.toBe(node.id);
+  });
+
+  it('does not cancel a zero-parameter instant effect like Invert on Escape', () => {
+    const { region } = openFresh('invert-perceptual');
+    region.focus();
+
+    fireEvent.keyDown(region, { key: 'Escape' });
+
+    expect(effects().map(effect => effect.type)).toEqual(['vibrance', 'invert-perceptual']);
+    expect(history().undoStack).toHaveLength(1);
   });
 
   it('keeps an effect whose settings were changed', () => {

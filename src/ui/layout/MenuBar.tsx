@@ -75,7 +75,7 @@ import { useLayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicate
 import { LayerDuplicateLoadBoundary } from '@/ui/layout/menuBar/LayerDuplicateLoadBoundary';
 import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
 import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanelState';
-import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
+import { getOpDefinition, opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { getLayerAndDescendantIds } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
@@ -2522,14 +2522,13 @@ export function MenuBar() {
     const addEffectItem = (label: string, type: AdjustmentOpType): DropdownItem => {
       const binding = menuEffectPreview({ type }, label, () => addEffectToActiveLayer(type));
       const item = { label, shortcut: effectShortcuts[type], disabled: !canAddEffect, ...binding };
-      if (type !== 'levels' && type !== 'curves' && type !== 'hue-saturation') return item;
-      // Same rule as Cmd+L / Cmd+M / Cmd+U: an untouched top effect of this kind is reopened, not stacked.
-      const reveal = type !== 'hue-saturation';
+      if (getOpDefinition(type).params.length === 0) return item;
+      // Parameterised adjustments and filters reveal Inspector and reopen an untouched top effect instead of stacking.
       const onSelect = () => {
         if (untouchedTopEffectId(useEditorStore.getState().document, type)) binding.preview.hide();
-        openToneAdjustmentOfType(type, binding.onSelect, reveal);
+        openToneAdjustmentOfType(type, binding.onSelect, true);
       };
-      return reveal ? { ...item, managesFocusOnClose: true, onSelect } : { ...item, onSelect };
+      return { ...item, managesFocusOnClose: true, onSelect };
     };
 
     const addAdjustmentLayerItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
