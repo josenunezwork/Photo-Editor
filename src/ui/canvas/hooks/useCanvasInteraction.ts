@@ -3430,10 +3430,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return false;
       }
 
-      const rawSample: BrushSample = { x: docPoint.x, y: docPoint.y, pressure: pointerPressure(event) };
-      session.lastRaw = rawSample;
-      const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
-      extendBrushStroke(session.stroke, smoothed, quickMaskPaintOptions(session.kind), null);
+      const paintOptions = quickMaskPaintOptions(session.kind);
+      const coalesced = coalescedDocSamples.get(event);
+      if (coalesced && coalesced.length > 1) {
+        for (let i = 0; i < coalesced.length; i += 1) {
+          const item = coalesced[i]!;
+          const rawSample: BrushSample = { x: item.docPoint.x, y: item.docPoint.y, pressure: item.pressure };
+          session.lastRaw = rawSample;
+          const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
+          extendBrushStroke(session.stroke, smoothed, paintOptions, null);
+        }
+      } else {
+        const rawSample: BrushSample = { x: docPoint.x, y: docPoint.y, pressure: pointerPressure(event) };
+        session.lastRaw = rawSample;
+        const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
+        extendBrushStroke(session.stroke, smoothed, paintOptions, null);
+      }
       session.revision += 1;
       return true;
     },
@@ -7359,7 +7371,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if (strokeRef.current?.pointerId === event.pointerId || cloneRef.current?.pointerId === event.pointerId) {
+    if (
+      strokeRef.current?.pointerId === event.pointerId
+      || cloneRef.current?.pointerId === event.pointerId
+      || quickMaskStrokeRef.current?.pointerId === event.pointerId
+      || convolveRef.current?.pointerId === event.pointerId
+      || smudgeRef.current?.pointerId === event.pointerId
+    ) {
       populateCoalescedDocSamples(event, getLocalPoint, screenToDocument);
     }
 

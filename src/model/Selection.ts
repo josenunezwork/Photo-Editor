@@ -180,6 +180,26 @@ function emptySelectionOver(width: number, height: number, data: Float32Array): 
 
 // ── 2. Bounds and Boolean Combines ───────────────────────────────────────────
 
+/** Recomputes tight non-zero selection bounds strictly inside `[xStart, xEndExclusive) × [yStart, yEndExclusive)`. */
+export function selectionBoundsInWindow(
+  width: number,
+  data: Float32Array,
+  xStart: number,
+  xEndExclusive: number,
+  yStart: number,
+  yEndExclusive: number,
+): SelectionBounds | null {
+  const height = width > 0 ? Math.floor(data.length / width) : 0;
+  return boundsInWindow(
+    width,
+    data,
+    Math.max(0, xStart),
+    Math.min(width, xEndExclusive),
+    Math.max(0, yStart),
+    Math.min(height, yEndExclusive),
+  );
+}
+
 function boundsInWindow(
   width: number,
   data: Float32Array,

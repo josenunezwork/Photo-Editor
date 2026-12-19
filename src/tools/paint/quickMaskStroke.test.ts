@@ -238,4 +238,64 @@ describe('composeQuickMaskSelection tile fast path', () => {
     const result = composeQuickMaskSelection(base, SW, SH, reader, 1, 'eraser', 100, strokeDirtyRect(erase));
     expect(result).toBeNull();
   });
+
+  it.each([
+    ['black brush partial edge', 0, 'brush', 255, 310, 80, false],
+    ['eraser partial edge', 1, 'eraser', 255, 310, 80, false],
+    ['black brush interior only', 0, 'brush', 335, 310, 16, false],
+    ['eraser full selection', 1, 'eraser', 330, 310, 400, true],
+    ['black brush full selection', 0, 'brush', 330, 310, 400, true],
+  ] as const)('handles %s on sparse tiled coverage without calling coverageAt and matches reference byte-for-byte', (_label, gray, kind, cx, cy, size, expectNull) => {
+    const base = baseSelection();
+    const stroke = beginBrushStroke(SW, SH, { x: 0, y: 0 }, { x: cx, y: cy, pressure: 1 }, { ...options, size, hardness: 100, kind }, null);
+    const reader = strokeCoverageSource(stroke) as TiledStrokeCoverageReader;
+    let coverageAtCalls = 0;
+    const counting: TiledStrokeCoverageReader = {
+      width: reader.width,
+      height: reader.height,
+      coverageAt: (x, y) => {
+        coverageAtCalls += 1;
+        return reader.coverageAt(x, y);
+      },
+      forEachAllocatedTile: (rect, visit) => reader.forEachAllocatedTile(rect, visit),
+    };
+    const rect = strokeDirtyRect(stroke);
+
+    const fast = composeQuickMaskSelection(base, SW, SH, counting, gray, kind, 100, rect);
+    const slow = composeQuickMaskSelection(base, SW, SH, referenceReader(reader), gray, kind, 100, rect);
+
+    expect(coverageAtCalls).toBe(0);
+    if (expectNull) {
+      expect(fast).toBeNull();
+      expect(slow).toBeNull();
+      return;
+    }
+    expect(fast).not.toBeNull();
+    expect(slow).not.toBeNull();
+    expect(fast!.bounds).toEqual(slow!.bounds);
+    let maxAbsDiff = 0;
+    for (let i = 0; i < fast!.data.length; i += 1) {
+      const d = Math.abs(fast!.data[i]! - slow!.data[i]!);
+      if (d > maxAbsDiff) maxAbsDiff = d;
+    }
+    expect(maxAbsDiff).toBe(0);
+  });
+
+  it('returns null without calling coverageAt when shrinking an empty base', () => {
+    const stroke = beginBrushStroke(SW, SH, { x: 0, y: 0 }, { x: 300, y: 300, pressure: 1 }, { ...options, kind: 'eraser' }, null);
+    const reader = strokeCoverageSource(stroke) as TiledStrokeCoverageReader;
+    let coverageAtCalls = 0;
+    const counting: TiledStrokeCoverageReader = {
+      width: reader.width,
+      height: reader.height,
+      coverageAt: (x, y) => {
+        coverageAtCalls += 1;
+        return reader.coverageAt(x, y);
+      },
+      forEachAllocatedTile: (rect, visit) => reader.forEachAllocatedTile(rect, visit),
+    };
+    expect(composeQuickMaskSelection(null, SW, SH, counting, 0, 'brush', 100, strokeDirtyRect(stroke))).toBeNull();
+    expect(composeQuickMaskSelection(null, SW, SH, counting, 1, 'eraser', 100, strokeDirtyRect(stroke))).toBeNull();
+    expect(coverageAtCalls).toBe(0);
+  });
 });
