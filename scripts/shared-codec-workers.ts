@@ -10,6 +10,7 @@ const ENTRIES = new Map([
   ['src/ui/canvas/segmentation-lazy/subjectCutout.worker.ts', 'subjectCutout.worker'],
   ['src/ui/canvas/segmentation-lazy/objectSegmentation.worker.ts', 'objectSegmentation.worker'],
   ['src/ui/canvas/segmentation-lazy/promptSegmentation.worker.ts', 'promptSegmentation.worker'],
+  ['src/lib/library/projectThumbnail.worker.ts', 'projectThumbnail.worker'],
 ]);
 
 

@@ -13,6 +13,12 @@ import {
 import { evaluateRemoteModelArtifacts } from './remote-model-artifacts';
 import { checkStampedServiceWorker, isInstallPrecachedImageDecodeAssetPath } from './sw-build';
 import { offlineDecisionErrors } from './offline-plan';
+import {
+  computeWorkerEvaluatedClosures,
+  evaluateWorkerEvaluatedClosures,
+  formatWorkerEvaluatedClosuresSummary,
+  type WorkerEvaluatedClosureMetric,
+} from './worker-closure-guard';
 import { isRecord } from '@/lib/guards';
 import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 
@@ -4140,12 +4146,14 @@ export function formatBundleGuardReport(params: {
   readonly growthEvaluation: GrowthAlarmEvaluation | null;
   readonly attribution: DistAttributionSummary;
   readonly crossModeNotice: string | null;
+  readonly workerEvaluatedClosures?: readonly WorkerEvaluatedClosureMetric[];
   readonly structuralStatus: {
     readonly precacheImportClean: boolean;
     readonly shapeClean: boolean;
     readonly startupResidencyClean: boolean;
     readonly wasmClean: boolean;
     readonly provenanceAndRoutingClean: boolean;
+    readonly workerClosureClean?: boolean;
   };
 }): string {
   const lines: string[] = [];
@@ -4384,6 +4392,12 @@ export function formatBundleGuardReport(params: {
   lines.push(
     `  LiteRT runtime, remote-model pins, worker routing & companion absence: ${params.structuralStatus.provenanceAndRoutingClean ? 'PASS' : 'FAIL'}`,
   );
+  if (params.workerEvaluatedClosures !== undefined) {
+    lines.push(
+      `  Worker evaluated-closure & page-chunk fence: ${(params.structuralStatus.workerClosureClean ?? true) ? 'PASS' : 'FAIL'} (${params.workerEvaluatedClosures.length.toString()} workers checked)`,
+    );
+    lines.push(...formatWorkerEvaluatedClosuresSummary(params.workerEvaluatedClosures));
+  }
   if (params.growthEvaluation && params.growthEvaluation.staleAllowances.length > 0) {
     lines.push(
       `  Note: ${params.growthEvaluation.staleAllowances.length.toString()} stale allowance entry(s) in ${BUNDLE_GROWTH_ALLOWANCES_PATH} grant 0 B and will be pruned by npm run pins.`,
@@ -4543,6 +4557,12 @@ function run(): void {
     precachePolicy,
   );
   const workerArtifactErrors = evaluateWorkerArtifactRouting(javaScriptArtifacts, precachePolicy);
+  const workerEvaluatedClosures = computeWorkerEvaluatedClosures(report, javaScriptArtifacts, {
+    hasInstallPrecache: precacheReport.offlineArtifact,
+  });
+  const workerClosureErrors = evaluateWorkerEvaluatedClosures(workerEvaluatedClosures, {
+    allChunkSources: report.allChunkSources,
+  });
   const companionErrors = evaluateAgentCompanionArtifactAbsence(javaScriptArtifacts, artifactMode);
   const remoteModelErrors = evaluateRemoteModelArtifacts(javaScriptArtifacts);
   const commandPaletteErrors = evaluateCommandPaletteArtifact(dist);
@@ -4632,6 +4652,7 @@ function run(): void {
     ...precacheOrphanErrors,
     ...workerOutputErrors,
     ...workerArtifactErrors,
+    ...workerClosureErrors,
     ...companionErrors,
     ...remoteModelErrors,
     ...commandPaletteErrors,
@@ -4665,6 +4686,7 @@ function run(): void {
     growthEvaluation,
     attribution,
     crossModeNotice,
+    workerEvaluatedClosures,
     structuralStatus: {
       precacheImportClean:
         precacheManifestErrors.length === 0
@@ -4681,6 +4703,7 @@ function run(): void {
         && remoteModelErrors.length === 0
         && commandPaletteErrors.length === 0
         && segmentationErrors.length === 0,
+      workerClosureClean: workerClosureErrors.length === 0,
     },
   });
 

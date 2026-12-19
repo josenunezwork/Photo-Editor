@@ -11,12 +11,12 @@
  */
 
 import type { LibraryDocumentRef } from './types';
-import { isLocalLibraryImageDataUrl } from './thumbnailSizing';
+import { isLocalLibraryImageDataUrl, MAX_RENDERED_GRID_THUMBNAIL_EDGE } from './thumbnailBudget';
 
 export const MAX_PROJECT_THUMBNAIL_CACHE_ENTRIES = 128;
 /** Where WebP encoding is unavailable the canvas returns multi-megabyte PNG data URLs, so entries alone do not bound memory. */
 export const MAX_PROJECT_THUMBNAIL_CACHE_CHARS = 32 * 1024 * 1024;
-export const MAX_RENDERED_GRID_THUMBNAIL_EDGE = 1024;
+export { MAX_RENDERED_GRID_THUMBNAIL_EDGE };
 
 interface CachedThumbnailEntry {
   readonly edge: number;
