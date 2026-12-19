@@ -471,7 +471,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       if (!resolved) return 'unhandled';
       // On an engine-only set, a standalone whole-set request ("make these brighter") still starts a new on-device set,
       // while relative steering ("a bit less") and per-tile changes stay inside the set with a plain refusal.
-      if (isEngineOnlySetIntent(intent) && resolved.kind === 'whole-set-adjust' && creativeAssignmentFollowUpV1(text) === null) return 'unhandled';
+      if (isEngineOnlySetIntent(intent) && resolved.kind === 'whole-set-adjust' && creativeAssignmentFollowUpV1(resolved.words) === null) return 'unhandled';
       return 'run';
     },
     [describeTiles, intent, open, followUpStateRef, pendingReferenceRef, tilesRef],

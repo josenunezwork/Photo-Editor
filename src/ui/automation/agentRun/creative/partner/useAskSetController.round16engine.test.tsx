@@ -269,4 +269,25 @@ it('handles skip, include, keep all and adjustment follow-ups on an engine-only 
   expect(handled).toBe(true);
   expect(hook.result.current.view.intent?.engineStepWords).toBe('remove the price tag');
   expect(replies.at(-1)).toEqual({ text: COPY.replyEngineSetAdjustUnavailable, drafted: false });
+
+  await act(async () => {
+    handled = await hook.result.current.handleFollowUp('actually, a bit less, thanks', () => (text, drafted) => { replies.push({ text, drafted }); });
+  });
+  expect(handled).toBe(true);
+  expect(hook.result.current.view.intent?.engineStepWords).toBe('remove the price tag');
+  expect(replies.at(-1)).toEqual({ text: COPY.replyEngineSetAdjustUnavailable, drafted: false });
+
+  await act(async () => {
+    handled = await hook.result.current.handleFollowUp('undo #2', () => (text, drafted) => { replies.push({ text, drafted }); });
+  });
+  expect(handled).toBe(true);
+  expect(hook.result.current.view.tiles.map(tile => [tile.ordinal, tile.skipped])).toEqual([[1, false], [2, true]]);
+  expect(replies.at(-1)).toEqual({ text: COPY.replyUndoneTiles([2]), drafted: true });
+
+  await act(async () => {
+    handled = await hook.result.current.handleFollowUp('include #2', () => (text, drafted) => { replies.push({ text, drafted }); });
+  });
+  expect(handled).toBe(true);
+  expect(hook.result.current.view.tiles.map(tile => [tile.ordinal, tile.skipped])).toEqual([[1, false], [2, false]]);
+  expect(replies.at(-1)).toEqual({ text: COPY.replyRequeuedTiles([2]), drafted: true });
 });

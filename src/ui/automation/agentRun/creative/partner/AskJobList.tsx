@@ -17,7 +17,9 @@ function SetPhotoTile({ value }: Readonly<{ value: string }>) {
   const isRef = isLibraryThumbnailReference(value);
   const resolved = useLibraryThumbnailSource(isRef ? value : null);
   const src = isRef ? resolved : value;
-  return src ? <img src={src} alt="" decoding="async" draggable={false} className="h-11 w-5 object-cover" /> : null;
+  return src
+    ? <img src={src} alt="" decoding="async" draggable={false} className="h-11 w-5 object-cover" />
+    : <span className="block h-11 w-5 bg-panel-raised" />;
 }
 
 function JobThumbnail({ row, thumbnails, setPhotos }: Readonly<{ row: AskJobRow;

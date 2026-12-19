@@ -242,12 +242,13 @@ describe('AskExperience set job list', () => {
       rememberProjectPhotoSelection(project.id, []);
     });
     const onInput = vi.fn();
+    const onDraftChange = vi.fn();
     const onMakeConsistent = vi.fn();
-    render(
+    const mounted = render(
       <AskExperience
         view={unboundView()}
         draft={{ text: '', context: null }}
-        onDraftChange={vi.fn()}
+        onDraftChange={onDraftChange}
         onInput={onInput}
         onKeep={vi.fn()}
         onMakeConsistent={onMakeConsistent}
@@ -262,8 +263,25 @@ describe('AskExperience set job list', () => {
     expect(document.querySelector('[data-ask-job-list="set"]')).toBeNull();
     fireEvent.click(document.querySelector('[data-ask-composer-ideas]')!);
     expect(document.querySelector('[data-ask-job-list="set"]')).not.toBeNull();
+    mounted.rerender(
+      <AskExperience
+        view={unboundView()}
+        draft={{ text: 'consist', context: null }}
+        onDraftChange={onDraftChange}
+        onInput={onInput}
+        onKeep={vi.fn()}
+        onMakeConsistent={onMakeConsistent}
+        canAdmitProjectSet
+        presentation="column"
+        activeBody="conversation"
+        onBodyChange={vi.fn()}
+        onShowEditorPanels={vi.fn()}
+        onRequestReview={vi.fn()}
+      />,
+    );
     fireEvent.click(rowButton('Make these consistent'));
     expect(onMakeConsistent).toHaveBeenCalledTimes(1);
+    expect(onDraftChange).toHaveBeenCalledExactlyOnceWith({ text: '', context: null });
     expect(onInput).not.toHaveBeenCalled();
   });
 });

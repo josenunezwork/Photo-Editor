@@ -735,6 +735,7 @@ export function AskExperience(props: AskExperienceProps) {
     if (row.action === 'open-setup') { (onOpenEngineDoor ?? openEngineOptions)(); return; }
     if (row.action === 'write') { writeStarter(row.text); return; }
     if (row.id === 'set-consistent' && setSelectedCount === 0 && props.onMakeConsistent) {
+      if (draft.text.length > 0) onDraftChange({ text: '', context: null });
       closeOptions();
       props.onMakeConsistent();
       return;
