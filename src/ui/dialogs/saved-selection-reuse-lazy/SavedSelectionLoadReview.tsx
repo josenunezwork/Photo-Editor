@@ -301,9 +301,9 @@ export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
                   ) : null}
                 </div>
                 {selectedSizeLine ? (
-                  <p className="truncate text-[12px] tabular-nums text-secondary">{selectedSizeLine}</p>
+                  <p className="break-words text-[12px] leading-4 tabular-nums text-secondary">{selectedSizeLine}</p>
                 ) : null}
-                <p className="truncate text-[11px] leading-4 tabular-nums text-muted">
+                <p className="break-words text-[11px] leading-4 tabular-nums text-muted">
                   {`${view.ready ? COPY.current : COPY.lastReviewed} · ${currentSelectionSummary}`}
                 </p>
               </div>

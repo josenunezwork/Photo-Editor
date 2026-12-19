@@ -71,7 +71,7 @@ export function ExportPresetPanel({ picker, candidate, selectedPreset, retainedR
             if (event.key === 'Enter') { event.preventDefault(); actions.save(); }
           }} placeholder={COPY.presetPlaceholder} value={name} />
         <button aria-describedby="export-preset-details" aria-label={saveRefusal ? exportActionLabel(COPY.save, saveRefusal) : undefined}
-          className="btn btn-quiet focus-ring mo-press inline-flex h-8 items-center gap-1 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
+          className="btn btn-quiet focus-ring mo-press inline-flex h-8 items-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
           disabled={saveRefusal !== null} onClick={actions.save} title={saveRefusal ?? COPY.presetExclusions} type="button"><Save aria-hidden="true" className="h-3.5 w-3.5" />{COPY.save}</button>
       </div>
       {/* What a preset stores is longer than one sentence, so it describes Save rather than standing beside it. */}

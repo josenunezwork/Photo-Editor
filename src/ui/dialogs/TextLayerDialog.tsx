@@ -437,8 +437,8 @@ export function TextLayerDialog({
 function textDialogStyleButtonClass(): string {
   return [
     'focus-ring control-segment inline-flex h-6 min-w-7 items-center justify-center rounded-[6px] px-1.5 text-secondary',
-    'transition-[color,background-color,box-shadow] duration-150 ease-pro hover:text-primary',
-    'data-[state=on]:bg-elevated data-[state=on]:text-primary data-[state=on]:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]',
+    'transition-[color,background-color,box-shadow] duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
+    'data-[state=on]:bg-elevated data-[state=on]:text-primary data-[state=on]:hover:bg-elevated data-[state=on]:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]',
     '[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11',
   ].join(' ');
 }

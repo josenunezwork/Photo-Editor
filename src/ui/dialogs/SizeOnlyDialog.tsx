@@ -208,7 +208,7 @@ function CanvasAnchorPreview({
         />
       </svg>
       <div className="min-w-0 flex-1 space-y-0.5">
-        <div className="truncate text-[12px] font-medium text-primary">{anchorLabel}</div>
+        <div className="break-words text-[12px] font-medium leading-4 text-primary">{anchorLabel}</div>
         <div className={`text-[11px] leading-4 ${crops ? 'text-warn' : 'text-muted'}`}>
           {stateLine}
         </div>

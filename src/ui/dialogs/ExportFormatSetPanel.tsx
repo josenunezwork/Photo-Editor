@@ -31,7 +31,7 @@ export function ExportFormatSetPanel({ primary, formats, files, dimensionsAvaila
     </div>
     <h4 className="text-[12px] font-medium text-primary">{COPY.plan}</h4>
     {error ? <p className="rounded-floating bg-danger-surface px-3 py-2 text-[11px] leading-4 text-primary" role="alert">{error}</p> : null}
-    <ol className="max-h-64 space-y-1 overflow-y-auto">
+    <ol className="max-h-64 space-y-1 overflow-y-auto pb-1.5">
       {files.map((file, index) => <li key={index} className="rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4">
         <p className="break-all text-primary">{file.fileName}</p>
         {dimensionsAvailable ? <p className="numeric text-muted">{dimensionText(file.width, file.height)}</p> : null}
