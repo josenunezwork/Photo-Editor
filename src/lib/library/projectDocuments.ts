@@ -22,8 +22,15 @@ import { createId, createRasterLayer, layerSourceSize, normalizeLayerTextStyles,
 import { normalizeLayoutFrames } from '@/model/LayoutFrame';
 import { formatBytes } from '@/lib/document/documentStats';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
-import { downsamplePixelBuffer, fittedDimensionsForEdge } from '@/lib/image/downsamplePixelBuffer';
+import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from './projectSnapshotLimits';
+import {
+  PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID,
+  PROJECT_SNAPSHOT_TILE_DATABASE,
+  loadSnapshotFittedComposite,
+  type FittedCompositeResult,
+  type ProjectSnapshotResourceCache,
+} from './projectSnapshotCompositeRead';
 
 import {
   decodeRecoveryPixelResource,
@@ -83,7 +90,7 @@ import { clearGridDerivatives, deleteGridDerivative } from './projectGridDerivat
 // ── 1. Storage Constants and Snapshot Types ────────────────────────────────────────────────────────────────────────
 
 /** The second, durable tile database — never purged by crash recovery. */
-export const PROJECT_SNAPSHOT_TILE_DATABASE = 'gimpshop-library-tiles';
+export { PROJECT_SNAPSHOT_TILE_DATABASE };
 
 /** Per-snapshot logical ceiling (supports 50–100+ MP editable captures) and fallback aggregate ceiling. */
 export const MAX_PROJECT_SNAPSHOT_RECORD_BYTES = 1024 * 1024 * 1024;
@@ -91,7 +98,7 @@ export const MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES = 4 * 1024 * 1024 * 1024;
 export { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from './projectSnapshotLimits';
 
 /** Reserved resource id for the flattened full-document raster. */
-export const PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID = '__composite__';
+export { PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID };
 
 const snapshotStore = new IndexedDbTileStore({ databaseName: PROJECT_SNAPSHOT_TILE_DATABASE, reuseConnection: true });
 
@@ -1200,10 +1207,7 @@ function isValidSnapshotResourceRef(value: unknown): value is ProjectDocumentSna
     && candidate.height > 0;
 }
 
-export interface ProjectSnapshotResourceCache {
-  take(contentHash: string): PixelBuffer | undefined;
-  remember(contentHash: string, pixels: PixelBuffer): void;
-}
+export type { ProjectSnapshotResourceCache };
 
 async function loadResourceBuffer(
   tileDocumentId: string,
@@ -1494,11 +1498,7 @@ export async function loadProjectDocumentComposite(tileDocumentId: string): Prom
   }
 }
 
-export interface FittedCompositeResult {
-  readonly pixels: PixelBuffer;
-  readonly sourceWidth: number;
-  readonly sourceHeight: number;
-}
+export type { FittedCompositeResult };
 
 export { downsamplePixelBuffer };
 
@@ -1518,124 +1518,11 @@ export async function loadProjectDocumentFittedComposite(
 
   try {
     await snapshotMutationQueue;
-    const record = await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId);
-    if (record?.payload?.resourceRefs !== undefined) {
-      let remembered = false;
-      const fittedCache = cache ? {
-        take: (hash: string) => cache.take(hash),
-        remember: (hash: string, pixels: PixelBuffer) => { remembered = true; cache.remember(hash, pixels); },
-      } : undefined;
-      const composite = await loadResourceBuffer(tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, record, undefined, fittedCache);
-      if (!composite) return null;
-      const ref = record.payload.resourceRefs[PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID];
-      if (!remembered && isValidSnapshotResourceRef(ref)) cache?.remember(ref.contentHash, composite);
-      return {
-        pixels: downsamplePixelBuffer(composite, maxEdge),
-        sourceWidth: composite.width,
-        sourceHeight: composite.height,
-      };
-    }
-
-    let output: PixelBuffer | null = null;
-    let accR: Uint32Array | null = null;
-    let accG: Uint32Array | null = null;
-    let accB: Uint32Array | null = null;
-    let accA: Uint32Array | null = null;
-    let accSamples: Uint32Array | null = null;
-    let xMap: Uint16Array | null = null;
-    let dstW = 0;
-    let dstH = 0;
-    let directPixels: Uint8Array | null = null;
-
-    const meta = await snapshotStore.scanLayerTiles(
-      tileDocumentId,
-      PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID,
-      ({ width, height, tileSize }) => {
-        const safeTileSize = Math.max(1, Math.floor(tileSize));
-        const target = fittedDimensionsForEdge(width, height, maxEdge);
-        dstW = target.width;
-        dstH = target.height;
-        if (dstW === width && dstH === height) {
-          directPixels = new Uint8Array(width * height * 4);
-          return (tile) => {
-            const originX = tile.column * safeTileSize;
-            const originY = tile.row * safeTileSize;
-            for (let row = 0; row < tile.height && originY + row < height; row += 1) {
-              const copyWidth = Math.min(tile.width, width - originX);
-              if (copyWidth <= 0) continue;
-              const srcStart = row * tile.width * 4;
-              const dstStart = ((originY + row) * width + originX) * 4;
-              directPixels!.set(tile.data.subarray(srcStart, srcStart + copyWidth * 4), dstStart);
-            }
-          };
-        }
-
-        const dstCount = dstW * dstH;
-        accR = new Uint32Array(dstCount);
-        accG = new Uint32Array(dstCount);
-        accB = new Uint32Array(dstCount);
-        accA = new Uint32Array(dstCount);
-        accSamples = new Uint32Array(dstCount);
-        xMap = new Uint16Array(width);
-        for (let sx = 0; sx < width; sx += 1) {
-          xMap[sx] = Math.min(dstW - 1, Math.floor((sx * dstW) / width));
-        }
-        return (tile) => {
-          const originX = tile.column * safeTileSize;
-          const originY = tile.row * safeTileSize;
-          const tileData = tile.data;
-          for (let row = 0; row < tile.height && originY + row < height; row += 1) {
-            const sy = originY + row;
-            const dyOffset = Math.min(dstH - 1, Math.floor((sy * dstH) / height)) * dstW;
-            const copyWidth = Math.min(tile.width, width - originX);
-            let srcOffset = row * tile.width * 4;
-            for (let col = 0; col < copyWidth; col += 1) {
-              const dstIdx = dyOffset + xMap![originX + col]!;
-              const a = tileData[srcOffset + 3]!;
-              if (a > 0) {
-                accR![dstIdx] = accR![dstIdx]! + tileData[srcOffset]! * a;
-                accG![dstIdx] = accG![dstIdx]! + tileData[srcOffset + 1]! * a;
-                accB![dstIdx] = accB![dstIdx]! + tileData[srcOffset + 2]! * a;
-                accA![dstIdx] = accA![dstIdx]! + a;
-              }
-              accSamples![dstIdx] = accSamples![dstIdx]! + 1;
-              srcOffset += 4;
-            }
-          }
-        };
-      },
-    );
-
-    if (!meta) {
-      return null;
-    }
-
-    if (directPixels) {
-      output = { width: dstW, height: dstH, data: directPixels };
-    } else if (accR && accG && accB && accA && accSamples) {
-      const rArr = accR as Uint32Array;
-      const gArr = accG as Uint32Array;
-      const bArr = accB as Uint32Array;
-      const aArr = accA as Uint32Array;
-      const sArr = accSamples as Uint32Array;
-      const dstCount = dstW * dstH;
-      const out = new Uint8Array(dstCount * 4);
-      for (let index = 0; index < dstCount; index += 1) {
-        const totalA = aArr[index]!;
-        const samples = sArr[index]!;
-        if (totalA === 0 || samples === 0) continue;
-        const outOffset = index * 4;
-        out[outOffset] = Math.round(rArr[index]! / totalA);
-        out[outOffset + 1] = Math.round(gArr[index]! / totalA);
-        out[outOffset + 2] = Math.round(bArr[index]! / totalA);
-        out[outOffset + 3] = Math.round(totalA / samples);
-      }
-      output = { width: dstW, height: dstH, data: out };
-    }
-
-    return output
-      ? { pixels: output, sourceWidth: meta.width, sourceHeight: meta.height }
-      : null;
+    return await loadSnapshotFittedComposite(tileDocumentId, maxEdge, {
+      store: snapshotStore,
+      cache,
+      decodeResource: decodeSnapshotResourceOffThread,
+    });
   } catch {
     return null;
   }

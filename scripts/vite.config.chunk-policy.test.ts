@@ -257,8 +257,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(197);
-    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(197);
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(196);
+    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(196);
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/libraryNotifications.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/projectPhotoHead.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain('src/ui/projects/projectDocumentLinkage.ts');
@@ -1835,7 +1835,6 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/open.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/density.ts' },
-  { chunk: 'image-open', match: 'exact', path: 'src/lib/image/fastHeaderProbe.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
   { chunk: 'composite-export', match: 'exact', path: 'src/ui/canvas/hooks/compositeExportActions.ts' },
   { chunk: 'crop-controls', match: 'exact', path: 'src/ui/canvas/overlay/CropActionStrip.tsx' },
@@ -2325,10 +2324,17 @@ it('keeps worker entrypoints out of the Ask UI barrel and keeps eager scheduling
     ['src/ui/canvas/agent/partner/askPreparation.worker.ts', 'askPreparation.worker', 'agent-lazy'],
     ['src/lib/automation/generalImage/pixelPreparation.worker.ts', 'pixelPreparation.worker', 'agent-lazy'],
     ['src/ui/canvas/segmentation-lazy/subjectCutout.worker.ts', 'subjectCutout.worker', 'worker-lazy'],
+    ['src/lib/library/projectThumbnail.worker.ts', 'projectThumbnail.worker', 'worker-lazy'],
   ]) {
     expect(manualChunkForPinnedSource(`/repo/${path}`)).toBe(name);
     expect(emittedChunkFileName(name!)).toBe(`${root}/[name]-[hash].js`);
   }
+  expect(manualChunkForPinnedSource('/repo/src/lib/library/thumbnailBudget.ts')).toBe('worker-codec-core');
+  expect(manualChunkForPinnedSource('/repo/src/lib/platform/tileStore.ts')).toBe('tile-store');
+  expect(manualChunkForPinnedSource('/repo/src/lib/image/fastHeaderProbe.ts')).toBe('project-thumbnail-shared');
+  expect(manualChunkForPinnedSource('/repo/src/lib/image/downsamplePixelBuffer.ts')).toBe('project-thumbnail-shared');
+  expect(manualChunkForPinnedSource('/repo/src/lib/library/projectGridDerivativeStore.ts')).toBe('project-thumbnail-shared');
+  expect(manualChunkForPinnedSource('/repo/src/lib/library/projectSnapshotCompositeRead.ts')).toBe('project-snapshot-read');
   expect(manualChunkForPinnedSource('/repo/src/lib/shell/askIdleScheduler.ts')).toBe('worker-codec-core');
   expect(manualChunkForPinnedSource('/repo/src/lib/selection/subjectMask.ts')).toBe('segmentation-worker-math');
   expect(emittedChunkFileName('segmentation-worker-math')).toBe('segmentation-lazy/[name]-[hash].js');

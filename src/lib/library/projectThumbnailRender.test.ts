@@ -15,7 +15,7 @@ import { renderProjectThumbnail } from './projectThumbnailRender';
 import { MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
 
 const fitted = vi.hoisted(() => vi.fn());
-vi.mock('./projectDocuments', () => ({ loadProjectDocumentFittedComposite: fitted }));
+vi.mock('./projectSnapshotCompositeRead', () => ({ loadSnapshotFittedComposite: fitted }));
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 

@@ -137,7 +137,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/projectMethodSampleSubject.worker': 115 * KB,
   'worker-lazy/projectMethodSampleTrial.worker': 340 * KB,
   'worker-lazy/projectPhotoPrep.worker': 135 * KB,
-  'worker-lazy/projectThumbnail.worker': 165 * KB,
+  'worker-lazy/projectThumbnail.worker': 85 * KB,
   'worker-lazy/refinement.worker': 20 * KB,
   'worker-lazy/selectionFill.worker': 25 * KB,
   'worker-lazy/subjectCutout.worker': 220 * KB,

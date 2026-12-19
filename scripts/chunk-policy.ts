@@ -246,7 +246,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/platform/indexedDb.ts',
   'src/lib/platform/perfStats.ts',
   'src/lib/platform/resourceScope.ts',
-  'src/lib/platform/tileStore.ts',
   'src/lib/project/projectFileKinds.ts',
   'src/lib/recent/recent.ts',
   'src/lib/recent/recentColors.ts',
