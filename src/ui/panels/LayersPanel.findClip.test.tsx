@@ -54,6 +54,8 @@ describe('Find Layers flow and Layer Tools reach', () => {
     expect(surface.className).not.toMatch(/(^|\s)absolute(\s|$)/);
     expect(surface.className).toMatch(/(^|\s)shrink-0(\s|$)/);
     expect(surface.querySelector('[data-layer-tools="true"]')).toBeNull();
+    const listScroll = panel.querySelector<HTMLElement>('[data-layer-list-scroll="true"]')!;
+    expect(Boolean(tools.compareDocumentPosition(listScroll) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     const nested = [surface, ...surface.querySelectorAll<HTMLElement>('*')].filter((el) => SCROLLS.test(el.getAttribute('class') ?? ''));
     expect(nested).toEqual([]);
   });

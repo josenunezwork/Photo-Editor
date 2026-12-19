@@ -368,8 +368,8 @@ describe('LayersPanel document and row presentation', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const top = this.hasAttribute('data-layer-search-query') ? 0
         : this.querySelector('[role="treegrid"]') && this.classList.contains('overflow-hidden') ? 128 : 0;
-      // The empty status line takes no height and the collapsed Layer Tools summary takes 28px; the Essentials tail is what follows the list.
-      const height = this.className === 'relative' ? 0 : this.hasAttribute('data-layer-tools') ? 28 : this.classList.contains('sticky') ? 38 : this.hasAttribute('data-layer-id') ? 53
+      // The empty status line between the list and the footer takes no height; the Essentials tail is what follows the list.
+      const height = this.className === 'relative' ? 0 : this.classList.contains('sticky') ? 38 : this.hasAttribute('data-layer-id') ? 53
         : this.hasAttribute('data-layer-search-query') ? 553
           : this.classList.contains('overflow-hidden') ? 371 : 384;
       return { x: 0, y: top, top, bottom: top + height, left: 0, right: 270, width: 270, height, toJSON: () => ({}) };
@@ -382,8 +382,8 @@ describe('LayersPanel document and row presentation', () => {
     </TooltipProvider></CanvasActionsProvider>);
     const scroll = screen.getByRole('treegrid', { name: 'Layers' }).closest<HTMLElement>('[data-layer-list-scroll]')!;
     const box = scroll.parentElement!;
-    // Essentials counts what follows the list (status + collapsed Layer Tools + footer); Pro reserves footer only.
-    expect(box.style.maxHeight).toBe(workspace === 'essentials' ? '161px' : '214px');
+    // Essentials now counts what follows the list (footer + status), since its panel fills the dock and has slack below it.
+    expect(box.style.maxHeight).toBe('214px');
     expect(scroll.style.scrollSnapType).toBe('y mandatory');
     expect(box.style.flexShrink).toBe('0');
     expect((parseFloat(box.style.maxHeight) - 2) % 53).toBe(0);
@@ -2329,6 +2329,15 @@ describe('LayersPanel calm by default (UX10)', () => {
     const multiDialog = await screen.findByRole('alertdialog', { name: 'Delete Selected Layers' });
     expect(multiDialog.textContent).toContain('2 selected layers');
     fireEvent.click(within(multiDialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+
+    // Pressing Backspace while focused on the layer name button also opens Delete confirmation.
+    const heroNameButton = within(heroRow).getByRole('button', { name: 'Hero Glow' });
+    heroNameButton.focus();
+    fireEvent.keyDown(heroNameButton, { key: 'Backspace' });
+    const nameDialog = await screen.findByRole('alertdialog', { name: 'Delete Selected Layers' });
+    fireEvent.click(within(nameDialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 
     // While renaming, Backspace and Delete edit the text input instead of opening Delete confirmation.
     fireEvent.keyDown(heroRow, { key: 'F2' });

@@ -1125,6 +1125,8 @@ export function LayersPanel() {
   const layerListRef = useRef<HTMLDivElement | null>(null);
   const layerScrollRef = useRef<HTMLDivElement | null>(null);
   const initialRevealRef = useRef({ documentId: document?.id, pending: true });
+  const activeLayerHasMask = Boolean(findLayerById(document?.layers, activeLayerId)?.hasMask);
+  const hasDocumentSelection = Boolean(document?.selection?.bounds);
   useLayoutEffect(() => {
     const panel = panelRef.current;
     const list = layerListRef.current;
@@ -1187,7 +1189,7 @@ export function LayersPanel() {
     observer.observe(panel);
     observer.observe(list);
     return () => { observer.disconnect(); cancelAnimationFrame(revealFrame); };
-  }, [document?.id, layerFilterKey, activeLayerId, findLayersRevealed, layerToolsOpen]);
+  }, [document?.id, layerFilterKey, activeLayerId, findLayersRevealed, layerToolsOpen, layerFiltersExpanded, activeLayerHasMask, hasDocumentSelection]);
   const maskReuseWorkflow = useMaskReuseWorkflow(panelRef, layerListRef);
   const MaskReuseWorkspace = maskReuseWorkflow.presentation?.workspace;
   const clippingWorkflow = useLayerClippingWorkflow(panelRef);
@@ -2315,6 +2317,10 @@ export function LayersPanel() {
         cancelRename(event.currentTarget);
       }
     },
+    onDeleteRequest: (layer: Layer) => {
+      if (!admitEdit()) return;
+      requestDeleteLayer(layer);
+    },
     onRenameStart: (layer: Layer) => startRename(layer),
     onNamePointerDown: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
       // Shift/Cmd/Ctrl presses extend the selection; they never start a rename.
@@ -2546,172 +2552,6 @@ export function LayersPanel() {
           onReviewControlRemoved={() => setRestoreFilterDisclosureFocus(true)}
         />
       ) : null}
-      </div>
-
-      {showSelectionMaskAction ? (
-        <button
-          className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 self-start rounded px-2.5 text-[12px] font-medium bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-          onClick={() => {
-            const state = useEditorStore.getState();
-            if (state.document !== document || !activeLayer || state.activeLayerId !== activeLayer.id) return;
-            addLayerMask('selection');
-            if (useEditorStore.getState().activeEditTarget?.kind === 'mask') focusLayerRow(activeLayer.id);
-          }}
-          type="button"
-        >
-          {LAYER_MASK_TARGET_COPY.fromSelection}
-        </button>
-      ) : null}
-      {activeLayer?.hasMask && document ? (
-        <div className="flex shrink-0 items-center" data-layer-mask-properties-slot="true">
-          <MaskProperties layer={activeLayer} documentId={document.id}
-            maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer.id} />
-        </div>
-      ) : null}
-      {showMaskBackdropHint ? (
-        <p className="px-1 text-[11px] leading-4 text-secondary">{LAYER_MASK_TARGET_COPY.backdrop}</p>
-      ) : null}
-
-      <ScrollArea.Root
-        className={clsx(
-          'relative min-h-10 flex-1 overflow-hidden rounded border transition-colors duration-150 ease-pro',
-          fileDragActive ? 'border-accent bg-accent-surface' : 'border-transparent',
-        )}
-        onDragLeave={handleFileListDragLeave}
-        onDragOver={handleFileListDragOver}
-        onDrop={handleFileListDrop}
-        type="auto"
-      >
-        <ScrollArea.Viewport
-          className="h-full w-full overscroll-contain [&>div]:!block [&>div]:w-full"
-          data-layer-list-scroll="true"
-          ref={layerScrollRef}
-        >
-        {fileDragActive ? (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-1 z-10 grid place-items-center rounded border border-dashed border-accent bg-accent-veil text-center text-[11px] font-medium text-primary"
-          >
-            {document ? FILE_DROP_OVERLAY_LABELS.place : FILE_DROP_OVERLAY_LABELS.open}
-          </div>
-        ) : null}
-        {/*
-          The panel's only live region, and it carries transitions only: it holds
-          '' at rest and never a standing figure such as the stack count. It is
-          mounted outside the empty-state branch so a press that empties the list
-          still has somewhere to land. The trailing zero-width marker alternates
-          with the press count so that two presses producing the same sentence
-          are two content changes; a synchronous clear-then-set is not an option,
-          because React batches it away before the region ever sees the empty
-          value.
-        */}
-        <div aria-atomic="true" aria-live="polite" className="sr-only">
-          {visibilityAnnouncement.text + (visibilityAnnouncement.seq % 2 === 1 ? '\u200B' : '')}
-        </div>
-        {layers.length === 0 || !document ? (
-          <div className="flex min-h-[220px] flex-col items-center justify-center px-3 py-6 text-center">
-            {emptyState.kind === 'clear-filters' ? (
-              <Search aria-hidden="true" className="mb-2 h-5 w-5 text-muted" />
-            ) : (
-              <ImagePlus aria-hidden="true" className="mb-2 h-5 w-5 text-muted" />
-            )}
-            <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
-            <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
-            {emptyState.kind === 'no-document' && actions ? <button type="button"
-              className="btn btn-solid focus-ring mo-press mt-3 h-7 rounded bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover"
-              onClick={() => void actions.openFilePicker()}>{FIRST_RUN_EMPTY_COPY.openPhoto}</button> : null}
-            {emptyState.kind === 'create-stack' ? (
-              <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-                <button
-                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-                  onClick={() => addFromEmptyStack(() => addLayer())}
-                  type="button"
-                >
-                  <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                  Add layer
-                </button>
-                <button
-                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-                  onClick={() => addFromEmptyStack(() => addGroup())}
-                  type="button"
-                >
-                  <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                  Add group
-                </button>
-              </div>
-            ) : null}
-            {emptyState.kind === 'clear-filters' ? (
-              <button
-                className="btn btn-quiet focus-ring mo-press mt-3 min-h-7 [@media(pointer:coarse)]:min-h-11 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-                onClick={clearLayerFilters}
-                type="button"
-              >
-                Clear filters
-              </button>
-            ) : null}
-          </div>
-        ) : (
-          <div
-            aria-colcount={5}
-            aria-label="Layers"
-            aria-multiselectable="true"
-            aria-rowcount={layers.length}
-            className="min-h-0"
-            ref={layerListRef}
-            role="treegrid"
-          >
-            <LayerRowMenuContext.Provider value={rowMenuContext}>
-            {layers.map((layer) => {
-              const blockingGroupName = layerRowBlockingAncestorName(layerTreeIndex, layer.id);
-              const selected = selectedLayerIdSet.has(layer.id);
-              const thumbnail = thumbnails[layer.id];
-              return (
-                <LayerRow
-                  active={layer.id === activeLayerId}
-                  batchVisibilityCount={selected && selectionCount > 1 ? selectionCount : 0}
-                  blockingGroupName={layer.visible ? blockingGroupName : null}
-                  canDrag={!layerFilterActive}
-                  clippingBaseName={layer.clipToBelow && document ? clippingBaseForLayer(document.layers, layer.id)?.name ?? null : null}
-                  depth={layerRowDepth(layerTreeIndex, layer.id)}
-                  dragging={draggingLayerIds.includes(layer.id)}
-                  dropIndicator={dropIndicator?.layerId === layer.id ? dropIndicator.position : null}
-                  focusable={layer.id === focusableLayerId}
-                  forceExpanded={layerFilterActive}
-                  groupChildCount={layer.type === 'group' ? layerRowChildCount(layerTreeIndex, layer.id) : undefined}
-                  handlers={rowHandlers}
-                  key={layer.id}
-                  layer={layer}
-                  maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === layer.id}
-                  matchedSearch={layerSearchResult.matchingLayerIds.has(layer.id)}
-                  pixelActive={activeEditTarget?.kind === 'layer' && activeEditTarget.layerId === layer.id}
-                  renaming={renamingLayerId === layer.id}
-                  selected={selected}
-                  thumbnailLayer={thumbnail?.layer}
-                  thumbnailMask={thumbnail?.mask}
-                />
-              );
-            })}
-            </LayerRowMenuContext.Provider>
-          </div>
-        )}
-        </ScrollArea.Viewport>
-        <ScrollArea.Scrollbar className="flex w-2.5 touch-none select-none p-0.5" orientation="vertical">
-          <ScrollArea.Thumb className="relative flex-1 rounded-full bg-hover" />
-        </ScrollArea.Scrollbar>
-      </ScrollArea.Root>
-
-      <div className="relative">
-        <p
-          aria-atomic="true"
-          className={clsx(
-            'break-words text-[12px] text-secondary',
-            dragFeedback && 'pointer-events-none absolute bottom-full left-0 right-0 z-10 mb-2 line-clamp-2 rounded border px-2 py-1.5 shadow-sm shadow-black/20',
-            dragFeedback && (dropIndicator ? 'border-accent bg-panel' : 'border-warn bg-warn-surface'),
-          )}
-          role="status"
-        >
-          {dragFeedback || moveNotice || ''}
-        </p>
       </div>
 
       {/* A running tool keeps its disclosure open so its launcher can receive focus when the review closes. */}
@@ -2949,6 +2789,172 @@ export function LayersPanel() {
           </div>
         </div>
       </details>
+
+      {showSelectionMaskAction ? (
+        <button
+          className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 self-start rounded px-2.5 text-[12px] font-medium bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+          onClick={() => {
+            const state = useEditorStore.getState();
+            if (state.document !== document || !activeLayer || state.activeLayerId !== activeLayer.id) return;
+            addLayerMask('selection');
+            if (useEditorStore.getState().activeEditTarget?.kind === 'mask') focusLayerRow(activeLayer.id);
+          }}
+          type="button"
+        >
+          {LAYER_MASK_TARGET_COPY.fromSelection}
+        </button>
+      ) : null}
+      {activeLayer?.hasMask && document ? (
+        <div className="flex shrink-0 items-center" data-layer-mask-properties-slot="true">
+          <MaskProperties layer={activeLayer} documentId={document.id}
+            maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer.id} />
+        </div>
+      ) : null}
+      {showMaskBackdropHint ? (
+        <p className="px-1 text-[11px] leading-4 text-secondary">{LAYER_MASK_TARGET_COPY.backdrop}</p>
+      ) : null}
+
+      <ScrollArea.Root
+        className={clsx(
+          'relative min-h-10 flex-1 overflow-hidden rounded border transition-colors duration-150 ease-pro',
+          fileDragActive ? 'border-accent bg-accent-surface' : 'border-transparent',
+        )}
+        onDragLeave={handleFileListDragLeave}
+        onDragOver={handleFileListDragOver}
+        onDrop={handleFileListDrop}
+        type="auto"
+      >
+        <ScrollArea.Viewport
+          className="h-full w-full overscroll-contain [&>div]:!block [&>div]:w-full"
+          data-layer-list-scroll="true"
+          ref={layerScrollRef}
+        >
+        {fileDragActive ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-1 z-10 grid place-items-center rounded border border-dashed border-accent bg-accent-veil text-center text-[11px] font-medium text-primary"
+          >
+            {document ? FILE_DROP_OVERLAY_LABELS.place : FILE_DROP_OVERLAY_LABELS.open}
+          </div>
+        ) : null}
+        {/*
+          The panel's only live region, and it carries transitions only: it holds
+          '' at rest and never a standing figure such as the stack count. It is
+          mounted outside the empty-state branch so a press that empties the list
+          still has somewhere to land. The trailing zero-width marker alternates
+          with the press count so that two presses producing the same sentence
+          are two content changes; a synchronous clear-then-set is not an option,
+          because React batches it away before the region ever sees the empty
+          value.
+        */}
+        <div aria-atomic="true" aria-live="polite" className="sr-only">
+          {visibilityAnnouncement.text + (visibilityAnnouncement.seq % 2 === 1 ? '\u200B' : '')}
+        </div>
+        {layers.length === 0 || !document ? (
+          <div className="flex min-h-[220px] flex-col items-center justify-center px-3 py-6 text-center">
+            {emptyState.kind === 'clear-filters' ? (
+              <Search aria-hidden="true" className="mb-2 h-5 w-5 text-muted" />
+            ) : (
+              <ImagePlus aria-hidden="true" className="mb-2 h-5 w-5 text-muted" />
+            )}
+            <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
+            <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
+            {emptyState.kind === 'no-document' && actions ? <button type="button"
+              className="btn btn-solid focus-ring mo-press mt-3 h-7 rounded bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover"
+              onClick={() => void actions.openFilePicker()}>{FIRST_RUN_EMPTY_COPY.openPhoto}</button> : null}
+            {emptyState.kind === 'create-stack' ? (
+              <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+                <button
+                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                  onClick={() => addFromEmptyStack(() => addLayer())}
+                  type="button"
+                >
+                  <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                  Add layer
+                </button>
+                <button
+                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                  onClick={() => addFromEmptyStack(() => addGroup())}
+                  type="button"
+                >
+                  <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+                  Add group
+                </button>
+              </div>
+            ) : null}
+            {emptyState.kind === 'clear-filters' ? (
+              <button
+                className="btn btn-quiet focus-ring mo-press mt-3 min-h-7 [@media(pointer:coarse)]:min-h-11 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                onClick={clearLayerFilters}
+                type="button"
+              >
+                Clear filters
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <div
+            aria-colcount={5}
+            aria-label="Layers"
+            aria-multiselectable="true"
+            aria-rowcount={layers.length}
+            className="min-h-0"
+            ref={layerListRef}
+            role="treegrid"
+          >
+            <LayerRowMenuContext.Provider value={rowMenuContext}>
+            {layers.map((layer) => {
+              const blockingGroupName = layerRowBlockingAncestorName(layerTreeIndex, layer.id);
+              const selected = selectedLayerIdSet.has(layer.id);
+              const thumbnail = thumbnails[layer.id];
+              return (
+                <LayerRow
+                  active={layer.id === activeLayerId}
+                  batchVisibilityCount={selected && selectionCount > 1 ? selectionCount : 0}
+                  blockingGroupName={layer.visible ? blockingGroupName : null}
+                  canDrag={!layerFilterActive}
+                  clippingBaseName={layer.clipToBelow && document ? clippingBaseForLayer(document.layers, layer.id)?.name ?? null : null}
+                  depth={layerRowDepth(layerTreeIndex, layer.id)}
+                  dragging={draggingLayerIds.includes(layer.id)}
+                  dropIndicator={dropIndicator?.layerId === layer.id ? dropIndicator.position : null}
+                  focusable={layer.id === focusableLayerId}
+                  forceExpanded={layerFilterActive}
+                  groupChildCount={layer.type === 'group' ? layerRowChildCount(layerTreeIndex, layer.id) : undefined}
+                  handlers={rowHandlers}
+                  key={layer.id}
+                  layer={layer}
+                  maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === layer.id}
+                  matchedSearch={layerSearchResult.matchingLayerIds.has(layer.id)}
+                  pixelActive={activeEditTarget?.kind === 'layer' && activeEditTarget.layerId === layer.id}
+                  renaming={renamingLayerId === layer.id}
+                  selected={selected}
+                  thumbnailLayer={thumbnail?.layer}
+                  thumbnailMask={thumbnail?.mask}
+                />
+              );
+            })}
+            </LayerRowMenuContext.Provider>
+          </div>
+        )}
+        </ScrollArea.Viewport>
+        <ScrollArea.Scrollbar className="flex w-2.5 touch-none select-none p-0.5" orientation="vertical">
+          <ScrollArea.Thumb className="relative flex-1 rounded-full bg-hover" />
+        </ScrollArea.Scrollbar>
+      </ScrollArea.Root>
+
+      <div className="relative">
+        <p
+          aria-atomic="true"
+          className={clsx(
+            'break-words text-[12px] text-secondary',
+            dragFeedback && 'pointer-events-none absolute bottom-full left-0 right-0 z-10 mb-2 line-clamp-2 rounded border px-2 py-1.5 shadow-sm shadow-black/20',
+            dragFeedback && (dropIndicator ? 'border-accent bg-panel' : 'border-warn bg-warn-surface'),
+          )}
+          role="status"
+        >
+          {dragFeedback || moveNotice || ''}
+        </p>
+      </div>
 
       {/*
         `sticky`, because in Pro this panel renders inside PanelDock's
@@ -3265,6 +3271,7 @@ interface LayerRowHandlers {
   onKeyDown: (layer: Layer, event: KeyboardEvent<HTMLDivElement>) => void;
   onRenameCommit: (layerId: string) => void;
   onRenameKeyDown: (layer: Layer, event: KeyboardEvent<HTMLInputElement>) => void;
+  onDeleteRequest: (layer: Layer) => void;
   onRenameStart: (layer: Layer) => void;
   onNamePointerDown: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => void;
   onRenameValueChange: (value: string) => void;
@@ -3586,6 +3593,16 @@ const LayerRow = memo(function LayerRow({
                         event.preventDefault();
                         event.stopPropagation();
                         handlers.onRenameStart(layer);
+                      } else if (
+                        (event.key === 'Delete' || event.key === 'Backspace')
+                        && !event.metaKey
+                        && !event.ctrlKey
+                        && !event.altKey
+                        && !event.shiftKey
+                      ) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        handlers.onDeleteRequest(layer);
                       }
                     }}
                     tabIndex={focusable ? 0 : -1}

@@ -111,6 +111,20 @@ describe('reorderLayerSet into a collapsed group', () => {
 
     expect(rowIds(next)).toEqual(['group', 'base', 'cutout', 'shadow']);
     expect(next.layers.filter((layer) => layer.parentId === group.id).map((layer) => layer.id)).toEqual(['shadow', 'cutout', 'base']);
+
+    // Multi-layer drop preserves order at the top of the group without dropping or duplicating any layer.
+    const extra = createRasterLayer({ height: 40, id: 'extra', name: 'Extra', width: 40 });
+    const multiDoc = createDocument({
+      activeLayerId: extra.id,
+      height: 40,
+      layers: [base, extra, group, shadow, cutout],
+      name: 'Multi-layer group drop',
+      width: 40,
+    });
+    const multiNext = reorderLayerSet(multiDoc, [base.id, extra.id], group.id, 'inside');
+    expect(multiNext.layers).toHaveLength(multiDoc.layers.length);
+    expect(new Set(multiNext.layers.map((layer) => layer.id)).size).toBe(multiDoc.layers.length);
+    expect(rowIds(multiNext)).toEqual(['group', 'extra', 'base', 'cutout', 'shadow']);
   });
 
   it('still refuses a drop that changes nothing', () => {
@@ -176,6 +190,12 @@ describe('moveLayerSetOneStep and moveLayerSetToSiblingBoundary', () => {
     const groupedDoc = createDocument({ activeLayerId: 'g', height: 40, layers: [base, group, g1, g2], name: 'Grouped', width: 40 });
     // Group is already at top of root; selecting its bottom child too must not shift the child inside the group.
     expect(moveLayerSetOneStep(groupedDoc, ['g', 'g1'], 1)).toBe(groupedDoc);
+
+    // Selecting a root layer and a child inside an unselected group moves each within its own parent without losing or duplicating any layer.
+    const mixed = moveLayerSetOneStep(groupedDoc, ['base', 'g1'], 1);
+    expect(mixed.layers).toHaveLength(groupedDoc.layers.length);
+    expect(new Set(mixed.layers.map((layer) => layer.id)).size).toBe(groupedDoc.layers.length);
+    expect(rowIds(mixed)).toEqual(['base', 'g', 'g1', 'g2']);
   });
 });
 
