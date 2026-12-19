@@ -9,6 +9,7 @@ import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconTile, DialogPreviewStrip, type DialogFact } from '@/ui/primitives/dialogParts';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -124,6 +125,7 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
   const memberPage = Math.min(targetPage, targetPages - 1);
   const blocked = !enabled || Boolean(review.reason) || !review.preset;
   const closeMeta = dialogCloseMeta(COPY.title);
+  const closeTooltip = useQuietCloseTooltip(true);
   const close = () => { if (!composingRef.current) onClose(); };
   const facts: DialogFact[] = review.members.map((member) => member.block
     ? { label: COPY.blockedRow(member.path, member.block), tone: 'danger' }
@@ -133,7 +135,10 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px]" />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(680px,calc(100vw-24px))]' })}
-        data-gimpshop-focus-layer="true" data-layer-style-selection-dialog="true" ref={bindContent}
+        data-gimpshop-focus-layer="true" data-layer-style-selection-dialog="true"
+        onKeyDownCapture={closeTooltip.wake}
+        onPointerMove={closeTooltip.wake}
+        ref={bindContent}
         onCloseAutoFocus={(event) => event.preventDefault()}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -152,7 +157,7 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
               <DialogPrimitive.Description className={DIALOG_SUBTITLE_CLASS}>{COPY.description}</DialogPrimitive.Description>
             </div>
           </div>
-          <Tooltip content={closeMeta.tooltip} side="bottom">
+          <Tooltip content={closeMeta.tooltip} {...closeTooltip.tooltip} side="bottom">
             <IconButton label={closeMeta.ariaLabel} onClick={close} size="sm"><X aria-hidden="true" className="h-4 w-4" /></IconButton>
           </Tooltip>
         </div>

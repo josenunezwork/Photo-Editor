@@ -46,6 +46,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogIconTile, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
+import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 
 import { AUTOMATION_JOB_SERIES_COPY } from './automationJobSeriesCopy';
 import {
@@ -1756,6 +1757,10 @@ export function AutomationJobsDialog({
   const getTargetResultsVisit = useCallback(() => recoveryOpenVisitRef.current, []);
   const targetResults = useAutomationJobTargetResults(open, jobs, getTargetResultsVisit);
   const targetResultsReview = open ? targetResults.review : null;
+  useDialogFocusRestore(
+    open && targetResultsReview === null,
+    () => globalThis.document.getElementById('project-hub'),
+  );
   // The loaded review stays mounted until Jobs closes, including its lazy-load failure path.
   const [targetResultsLoaded, setTargetResultsLoaded] = useState(false);
   if (targetResultsReview && !targetResultsLoaded) setTargetResultsLoaded(true);
@@ -2796,6 +2801,9 @@ export function AutomationJobsDialog({
           data-automation-jobs-dialog="true"
           data-automation-workspace-host="true"
           onClickCapture={controlOutcomes.retirePresentation}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+          }}
           onEscapeKeyDown={(event) => {
             if (event.isComposing || event.keyCode === 229) { event.preventDefault(); return; }
             startReview.closeOnEscape(event);

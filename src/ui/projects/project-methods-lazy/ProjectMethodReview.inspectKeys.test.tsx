@@ -364,6 +364,7 @@ it('opens Review shortcuts on ? inside the inspector, ignores text inputs, and r
   fireEvent.click(within(card(0)).getByRole('button', { name: INSPECT_COPY.inspect }));
   const viewport = await screen.findByRole('region', { name: INSPECT_COPY.viewport });
   const inspectorDialog = screen.getByRole('dialog', { name: INSPECT_COPY.title(title(0)) });
+  expect(inspectorDialog.getAttribute('data-gimpshop-focus-layer')).toBe('true');
 
   // Pressing ? inside an editable input inside the inspector stays ignored.
   const input = document.createElement('input');

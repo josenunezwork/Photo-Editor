@@ -323,6 +323,7 @@ interface AddPopoverProps {
   readonly children: ReactNode;
   readonly contentClassName: string;
   readonly iconClassName: string;
+  readonly label: string;
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
   readonly triggerClassName: string;
@@ -333,6 +334,7 @@ function AddPopover({
   children,
   contentClassName,
   iconClassName,
+  label,
   onOpenChange,
   open,
   triggerClassName,
@@ -349,6 +351,7 @@ function AddPopover({
       <Popover.Portal>
         <Popover.Content
           align="end"
+          aria-label={label}
           collisionPadding={8}
           className={clsx(
             contentClassName,
@@ -1074,6 +1077,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             <AddPopover
               contentClassName="z-50 w-[292px] rounded bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
               iconClassName="h-3.5 w-3.5"
+              label="Add adjustment"
               open={addPopoverOpen}
               onOpenChange={(open) => {
                 setAddPopoverOpen(open);
@@ -3476,6 +3480,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
           <AddPopover
             contentClassName="z-50 w-[278px] rounded bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
             iconClassName="h-3 w-3"
+            label="Add layer style"
             open={styleAddPopoverOpen}
             onOpenChange={(open) => {
               setStyleAddPopoverOpen(open);

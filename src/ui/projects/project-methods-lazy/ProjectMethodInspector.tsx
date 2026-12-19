@@ -184,6 +184,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70" />
       <Dialog.Content aria-describedby="method-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-panel bg-panel text-primary shadow-2xl outline-none"
+        data-gimpshop-focus-layer="true"
         ref={content}
         onOpenAutoFocus={event => {
           event.preventDefault();

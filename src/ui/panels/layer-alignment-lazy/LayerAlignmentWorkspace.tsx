@@ -8,6 +8,7 @@ import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogChoiceCards, DialogDetails, DialogIconTile, DialogPreviewStrip,
   type DialogChoice, type DialogFact } from '@/ui/primitives/dialogParts';
 import { IconButton } from '@/ui/primitives/IconButton';
@@ -59,6 +60,7 @@ export function LayerAlignmentWorkspace({ review, documentName, phase, message, 
   const bounds = review.bounds[target];
   const closeLabel = enabled ? COPY.close : COPY.done;
   const closeMeta = dialogCloseMeta(COPY.title);
+  const closeTooltip = useQuietCloseTooltip(true);
   const close = () => { if (!composingRef.current) onClose(); };
   const blocked = !enabled || Boolean(proposal.reason);
   const choices: DialogChoice<LayerAlignTarget>[] = (['canvas', 'selection'] as const).map((value) => ({
@@ -71,6 +73,8 @@ export function LayerAlignmentWorkspace({ review, documentName, phase, message, 
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px]" />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(640px,calc(100vw-24px))]' })}
         data-gimpshop-focus-layer="true" data-layer-alignment-dialog="true"
+        onKeyDownCapture={closeTooltip.wake}
+        onPointerMove={closeTooltip.wake}
         ref={(node) => { contentRef.current = node; bindContent(node); }}
         onCloseAutoFocus={(event) => event.preventDefault()}
         onOpenAutoFocus={(event) => {
@@ -93,7 +97,7 @@ export function LayerAlignmentWorkspace({ review, documentName, phase, message, 
               <DialogPrimitive.Description className={DIALOG_SUBTITLE_CLASS}>{COPY.subtitle}</DialogPrimitive.Description>
             </div>
           </div>
-          <Tooltip content={closeMeta.tooltip} side="bottom">
+          <Tooltip content={closeMeta.tooltip} {...closeTooltip.tooltip} side="bottom">
             <IconButton label={closeMeta.ariaLabel} onClick={close} size="sm"><X aria-hidden="true" className="h-4 w-4" /></IconButton>
           </Tooltip>
         </div>
