@@ -10,7 +10,7 @@ vi.mock('@/lib/automation/project/jobs/projectMethodCandidate', () => ({
   materializeProjectMethodCandidate: mainThreadMaterialize,
 }));
 
-const { FULL_SIZE_PASS_WAIT_MS, createFullSizePassPorts, fullSizePassState, startFullSizePass, subscribeFullSizePass } = await import('./projectMethodFullSizePass');
+const { FULL_SIZE_PASS_WAIT_MS, createFullSizePassPorts, fullSizePassConcurrency, fullSizePassState, startFullSizePass, subscribeFullSizePass } = await import('./projectMethodFullSizePass');
 type Ports = import('./projectMethodFullSizePass').FullSizePassPorts;
 
 let nextJob = 0;
@@ -366,6 +366,56 @@ describe('createFullSizePassPorts', () => {
     beginCatalogueKeepAll('fullsize-project', 1);
     endCatalogueKeepAll('fullsize-project');
     expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe('memory-bounded concurrency for the full-size pass', () => {
+  it('sizes up to 3 workers for <=12 MP photos and caps to 1 for >12 MP photos', () => {
+    const smallTargets = Array.from({ length: 10 }, () => ({ sourceJson: JSON.stringify({ width: 2000, height: 2000 }) }));
+    const largeTargets = Array.from({ length: 10 }, () => ({ sourceJson: JSON.stringify({ width: 6000, height: 4000 }) }));
+    expect(fullSizePassConcurrency(smallTargets, 10, { hardwareConcurrency: 8, deviceMemory: 8 })).toBe(3);
+    expect(fullSizePassConcurrency(smallTargets, 10, { hardwareConcurrency: 4, deviceMemory: 8 })).toBe(2);
+    expect(fullSizePassConcurrency(smallTargets, 1, { hardwareConcurrency: 8, deviceMemory: 8 })).toBe(1);
+    expect(fullSizePassConcurrency(largeTargets, 10, { hardwareConcurrency: 16, deviceMemory: 16 })).toBe(1);
+  });
+
+  it('materializes up to concurrency drafts in parallel while committing recordPassed in strict ordinal order', async () => {
+    const job = fakeJob(5);
+    const resolvers = new Map<number, () => void>();
+    let peakInFlight = 0;
+    let inFlight = 0;
+    const p = ports(job, {
+      concurrency: 3,
+      materialize: vi.fn((_plan, record) => {
+        inFlight++;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        return new Promise<ProjectMethodMaterialization>(resolve => {
+          resolvers.set(record.ordinal, () => {
+            inFlight--;
+            resolve(full(record));
+          });
+        });
+      }),
+    });
+    startFullSizePass(job, ordinals(5), p);
+    await vi.waitFor(() => expect(resolvers.size).toBe(3));
+    expect(peakInFlight).toBe(3);
+
+    // Finish ordinal 2 and 1 before ordinal 0: commits must wait for ordinal 0 so recordPassed stays ordered.
+    resolvers.get(2)!();
+    resolvers.get(1)!();
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(p.recordPassed).not.toHaveBeenCalled();
+
+    resolvers.get(0)!();
+    await vi.waitFor(() => expect(p.recordPassed).toHaveBeenCalledTimes(3));
+    expect(p.recordPassed.mock.calls.map(([input]) => input.ordinal)).toEqual([0, 1, 2]);
+    await vi.waitFor(() => expect(resolvers.has(3) && resolvers.has(4)).toBe(true));
+    resolvers.get(4)!();
+    resolvers.get(3)!();
+    await finished(job.id);
+    expect(p.recordPassed.mock.calls.map(([input]) => input.ordinal)).toEqual([0, 1, 2, 3, 4]);
+    expect(fullSizePassState(job.id)).toMatchObject({ passed: new Set([0, 1, 2, 3, 4]), left: 0, working: false });
   });
 });
 

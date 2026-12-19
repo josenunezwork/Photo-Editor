@@ -406,3 +406,39 @@ describe('too-large skip does not confirm handle access', () => {
     expect(requests).toEqual(['p0', 'p1']);
   });
 });
+
+describe('500-photo handle project does not re-queue thumbnail-evicted prepared photos', () => {
+  it('dispatches 0 worker jobs on a library metadata edit when all 500 handle photos already have valid prep', async () => {
+    const count = 500;
+    const docs = Array.from({ length: count }, (_, i) => ({
+      id: `h${i}`, title: `h${i}`, width: 2000, height: 2000, thumbnail: null, layerCount: 1, addedAt: 1,
+      source: { kind: 'handle' as const, handle: { name: `h${i}.jpg` } as FileSystemFileHandle },
+    }));
+    const largeProject: LibraryProject = { ...project, documents: docs };
+    ports.load.mockResolvedValue(largeProject);
+    // All 500 photos already have valid prep in IndexedDB, while none (or only 128) are in the thumbnail LRU.
+    ports.read.mockResolvedValue(new Map(docs.map(doc => [doc.id, { witness: {} }])));
+
+    const dispatched: string[] = [];
+    prep = startProjectIdlePrep(largeProject, {
+      visiblePhotoIds: () => docs.slice(0, 20).map(d => d.id),
+      workerFactory: () => {
+        const w = new TestWorker();
+        workers.push(w);
+        w.postMessage.mockImplementation(req => { dispatched.push(req.ref.id); });
+        return w as unknown as Worker;
+      },
+    });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(dispatched).toHaveLength(0);
+    expect(workers).toHaveLength(0);
+
+    // Simulate rating/flagging a photo (fires subscribeLibraryChanges).
+    const notify = ports.subscribe.mock.calls[0]![0] as (change: { kind: string; projectId: string }) => void;
+    notify({ kind: 'project-updated', projectId: largeProject.id });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(dispatched).toHaveLength(0);
+    expect(workers).toHaveLength(0);
+    expect(pendingProjectPhotoPrepCount()).toBe(0);
+  });
+});

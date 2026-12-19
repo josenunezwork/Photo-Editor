@@ -204,3 +204,47 @@ it('only budgets the result when an editable original is already stored', async 
   headers.mockRejectedValue(new Error('Corrupt header'));
   expect(await ports.estimatePublication(project.id, target, output)).toBeNull();
 });
+
+it('chunks priorThumbnails prefetch in slices of 256 for 300+ photos during bulk Keep', async () => {
+  vi.stubGlobal('Worker', class { terminate() {} postMessage() {} });
+  vi.stubGlobal('OffscreenCanvas', class {});
+  const count = 300;
+  const docs = Array.from({ length: count }, (_, i) => ({
+    id: `photo-${i}`,
+    title: `Photo ${i}`,
+    width: 400,
+    height: 400,
+    layerCount: 1,
+    addedAt: 1,
+    thumbnail: `libthumb:project:photo-${i}:1`,
+    source: { kind: 'snapshot' as const, tileDocumentId: `tile-${i}`, fidelity: 'editable' as const },
+  }));
+  const largeProject: LibraryProject = { ...project, documents: docs };
+  const readThumbs = vi.spyOn(libraryDb, 'readLibraryThumbnailRecords').mockImplementation(async values =>
+    new Map(values.filter((v): v is string => typeof v === 'string').map(v => [v, null])));
+  const version = await sampleTestVersion();
+  const scope = {
+    targets: docs.map(doc => ({
+      documentRefId: doc.id,
+      headTileDocumentId: doc.source.tileDocumentId,
+      revisionAtAdd: null,
+      versionCount: 0,
+      sourceJson: JSON.stringify({ width: doc.width, height: doc.height }),
+    })),
+  };
+  try {
+    await withBulkProjectMethodKeepPorts(actions, async ports => {
+      const prepared = ports.prepareKeep?.(
+        'job-300',
+        docs.map((_, i) => i),
+        largeProject,
+        { version, scope, projectId: largeProject.id } as never,
+      );
+      expect(prepared).not.toBeNull();
+      await prepared?.dispose();
+    });
+    expect(readThumbs.mock.calls.map(call => call[0].length)).toEqual([256, 44]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

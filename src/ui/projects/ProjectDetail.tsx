@@ -1162,7 +1162,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const showingHub = useEditorStore(state => state.hubOpen);
   // The suggested look tries its samples on this device; background prep would take the same cores.
   const [lookTrying, setLookTrying] = useState(false);
-  const prepBlocked = !showingHub || working || dragActive || ingestPhase !== null || methodsOpen !== null || methodJobActive || lookTrying;
+  const prepBlocked = !showingHub || working || dragActive || ingestPhase !== null || methodsOpen !== null
+    || methodJobActive || lookTrying || keepingReady !== null || fullSize.pendingPhotoIds.size > 0;
   const canStartPrep = !prepBlocked && project.documents.length > 0;
   useLayoutEffect(() => {
     latestPrepView.current = { project, visible: grid.window.items };
