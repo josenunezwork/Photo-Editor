@@ -33,7 +33,7 @@ export function ProjectSourceRecoveryBody({ controller }: { controller: SourceRe
     {view.rows.length > 0 ? <p className="text-[12px] text-primary" role="status">{view.message}</p>
       : <div className="rounded-floating bg-control-fill" role="status"><DialogEmptyState icon={FolderCheck} message={view.message} /></div>}
     {view.rows.length > 0 ? <p className={DIALOG_SECTION_LABEL_CLASS}>{COPY.sourcesLabel}</p> : null}
-    <ul className="space-y-2 pb-2">
+    <ul className="max-h-72 space-y-2 overflow-auto pb-2">
       {view.rows.slice(start, start + PAGE_SIZE).map(row => <li key={row.target.id} className="rounded-floating bg-control-fill p-3 text-[12px] text-primary">
         <div className="flex items-start gap-2">
           {row.status === 'ready' ? <Checkbox checked={row.selected} label=""

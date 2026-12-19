@@ -221,7 +221,7 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
           <DialogEmptyState icon={FolderPlus} message={COPY.noProjects} />
         ) : (
           <div className="space-y-3">
-            <div className="sticky -top-4 z-10 -mx-4 space-y-1.5 bg-elevated px-4 pb-3 pt-3">
+            <div className="space-y-1.5">
               <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.destinations}</div>
               <SearchInput
                 className="h-8 w-full"
@@ -259,7 +259,7 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
             ) : (
               <fieldset className="space-y-2" disabled={!drafting}>
                 <legend className="sr-only">{COPY.destinations}</legend>
-                <div className="space-y-2 p-0.5 pb-2">
+                <div className="max-h-60 space-y-2 overflow-y-auto overscroll-contain p-0.5 pb-2">
                   {visible.map((choice) => {
                     const selected = shown.destination?.id === choice.id;
                     const projectedTotal = choice.count + shown.count;

@@ -39,7 +39,6 @@ import {
   type AutomationJobStatus,
 } from '@/lib/automation/project/jobs/index';
 import { saveTextFile } from '@/lib/export/encode';
-import { BUTTON_DANGER_GHOST } from '@/ui/primitives/buttonStyles';
 import { loadProjectsStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { automationJobAllowsSeriesReviewV1 } from '@/lib/automation/project/jobs/types';
@@ -1275,7 +1274,7 @@ function JobRow({
         ) : null}
         {interactiveRun.showGenericRunnerControls && cancelCopy ? (
           <button
-            className={BUTTON_DANGER_GHOST}
+            className="focus-ring inline-flex min-h-7 items-center gap-1 rounded border border-danger bg-danger-surface px-3 text-[11px] text-primary hover:bg-danger-surface-strong [@media(pointer:coarse)]:min-h-11"
             disabled={
               rowPending !== null || copyPending !== null ||
               job.control.kind === 'cancel'

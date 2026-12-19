@@ -113,7 +113,7 @@ function OwnedDuplicateLayerReview({ workflow }: { workflow: LayerDuplicateWorkf
                   {admission.includeSelection ? COPY.selected : COPY.activeOnly}
                 </p>
               </div>
-              <ul className="divide-y divide-hairline pb-1.5 pt-0.5">
+              <ul className="max-h-40 divide-y divide-hairline overflow-y-auto pb-1.5 pt-0.5">
                 {scope.rows.map((row) => (
                   <li className="flex min-h-8 items-center justify-between gap-2 px-3 py-1.5 text-[12px]" key={row.id}>
                     <span className="min-w-0 flex-1 break-words text-primary">{row.path}</span>

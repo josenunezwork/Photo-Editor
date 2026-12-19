@@ -298,7 +298,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
       {view.rows.length > 0 ? (
         <ol
           aria-label={COPY.title}
-          className="divide-y divide-hairline rounded-floating bg-control-fill py-1"
+          className="max-h-[34vh] divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill py-1"
         >
           {view.rows.map((row, index) => {
             const ref = docsById.get(row.target.id);
