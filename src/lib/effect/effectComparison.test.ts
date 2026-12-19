@@ -6,6 +6,7 @@ import { makeAdjustmentLayer, makeGroupLayer, makeRasterLayer } from '@/test/fac
 
 import {
   DEFAULT_EFFECT_COMPARISON_SPLIT,
+  effectComparisonBeforeCaptureKey,
   effectComparisonCaptureKey,
   effectComparisonControlMeta,
   effectComparisonOwnsEscape,
@@ -14,6 +15,7 @@ import {
   effectComparisonSplitFromPointer,
   effectComparisonSummary,
   effectComparisonVisibleGeometry,
+  effectComparisonWindowSplit,
   normalizeEffectComparisonSplit,
 } from './effectComparison';
 
@@ -448,5 +450,75 @@ describe('effectComparisonCaptureKey', () => {
       canvas: { width: 0, height: 0, dpr: 1 },
       drawingBuffer: { width: 0, height: 0 },
     });
+  });
+});
+
+describe('effectComparisonBeforeCaptureKey', () => {
+  const baseLayer = makeRasterLayer({ id: 'photo', name: 'Photo', width: 100, height: 80 });
+  const baseDoc = documentWith([baseLayer]);
+  const base = {
+    backdropGeneration: 3,
+    canvasSize: { width: 800, height: 600, dpr: 2 },
+    contentGeneration: 7,
+    document: baseDoc,
+    drawingBuffer: { width: 1600, height: 1200 },
+    getSourceRevision: (layerId: string) => (layerId === 'photo' ? 4 : 0),
+    viewport: { panX: 25, panY: -10, zoom: 1.25 },
+  };
+
+  it('ignores document.revision, layer.effects, and layer.styles so slider drags reuse Before', () => {
+    const initial = effectComparisonBeforeCaptureKey(base);
+    const effectChanged = effectComparisonBeforeCaptureKey({
+      ...base,
+      document: {
+        ...baseDoc,
+        revision: 99,
+        layers: [{
+          ...baseLayer,
+          effects: [effect('exp-1')],
+          styles: [createLayerStyle('drop-shadow')],
+        }],
+      },
+    });
+    expect(effectChanged).toBe(initial);
+  });
+
+  it('changes for every non-effect layer, selection, source-revision, viewport, and backdrop dependency', () => {
+    const key = effectComparisonBeforeCaptureKey(base);
+    const secondLayer = makeRasterLayer({ id: 'overlay', name: 'Overlay', width: 100, height: 80 });
+    const variants = [
+      { ...base, backdropGeneration: 4 },
+      { ...base, contentGeneration: 8 },
+      { ...base, viewport: { ...base.viewport, zoom: 2 } },
+      { ...base, canvasSize: { ...base.canvasSize, width: 801 } },
+      { ...base, drawingBuffer: { ...base.drawingBuffer, width: 1601 } },
+      { ...base, getSourceRevision: () => 5 },
+      { ...base, document: { ...baseDoc, width: 101 } },
+      { ...base, document: { ...baseDoc, selection: { id: 'sel-1', width: 100, height: 80, data: new Float32Array(1), bounds: { x: 0, y: 0, w: 10, h: 10 }, feather: 0 } } },
+      { ...base, document: { ...baseDoc, layers: [{ ...baseLayer, visible: false }] } },
+      { ...base, document: { ...baseDoc, layers: [{ ...baseLayer, opacity: 0.5 }] } },
+      { ...base, document: { ...baseDoc, layers: [{ ...baseLayer, blendMode: 'multiply' as const }] } },
+      { ...base, document: { ...baseDoc, layers: [{ ...baseLayer, offset: { x: 4, y: 0 } }] } },
+      { ...base, document: { ...baseDoc, layers: [{ ...baseLayer, size: { w: 50, h: 80 } }] } },
+      { ...base, document: { ...baseDoc, layers: [{ ...baseLayer, rotation: 0.1 }] } },
+      { ...base, document: { ...baseDoc, layers: [{ ...baseLayer, hasMask: true, maskEnabled: true }] } },
+      { ...base, document: { ...baseDoc, layers: [{ ...baseLayer, maskProperties: { feather: 4 } }] } },
+      { ...base, document: { ...baseDoc, layers: [{ ...baseLayer, clipToBelow: true }] } },
+      { ...base, document: { ...baseDoc, layers: [{ ...baseLayer, blendIf: { channel: 'gray' as const, thisLayer: [10, 20, 255, 255] as [number, number, number, number], underlying: [0, 0, 255, 255] as [number, number, number, number] } }] } },
+      { ...base, document: { ...baseDoc, layers: [baseLayer, secondLayer] } },
+    ];
+
+    expect(variants.every((variant) => effectComparisonBeforeCaptureKey(variant) !== key)).toBe(true);
+  });
+});
+
+describe('effectComparisonWindowSplit', () => {
+  it('keeps uncropped and endpoint splits unchanged and maps cropped windows to document space', () => {
+    expect(effectComparisonWindowSplit(0.5, { cropped: false, fullWidth: 6000, width: 1350, x: 0 })).toBe(0.5);
+    expect(effectComparisonWindowSplit(0, { cropped: true, fullWidth: 6000, width: 1600, x: 2000 })).toBe(0);
+    expect(effectComparisonWindowSplit(1, { cropped: true, fullWidth: 6000, width: 1600, x: 2000 })).toBe(1);
+    expect(effectComparisonWindowSplit(0.5, { cropped: true, fullWidth: 6000, width: 1600, x: 2000 })).toBe(0.625);
+    expect(effectComparisonWindowSplit(0.2, { cropped: true, fullWidth: 6000, width: 1600, x: 2000 })).toBe(0);
+    expect(effectComparisonWindowSplit(0.8, { cropped: true, fullWidth: 6000, width: 1600, x: 2000 })).toBe(1);
   });
 });
