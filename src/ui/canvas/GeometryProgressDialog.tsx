@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
+import { useThrottledLiveAnnouncement } from '@/ui/hooks/useThrottledLiveAnnouncement';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_RICH_TITLE_CLASS,
@@ -61,6 +62,12 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
   const activeDocument = useEditorStore((state) => state.document);
   const { operation, percent } = parseGeometryProgress(work.label);
   const statusAnnouncement = work.label.endsWith('…') ? work.label : busyWorkAnnouncement(work.label);
+  const liveAnnouncement = useThrottledLiveAnnouncement({
+    phase: percent !== null ? `progress:${operation}` : `indeterminate:${operation}`,
+    text: statusAnnouncement,
+    progress: percent !== null ? percent / 100 : null,
+    throttle: percent !== null,
+  });
   const subtitle = activeDocument && Number.isFinite(activeDocument.width) && Number.isFinite(activeDocument.height)
     ? `${activeDocument.name} · ${dimensionText(activeDocument.width, activeDocument.height, '')}`
     : null;
@@ -119,8 +126,8 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
                   {percent}%
                 </span>
               ) : null}
-              <span aria-live="polite" className="sr-only" role="status">
-                {statusAnnouncement}
+              <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">
+                {liveAnnouncement}
               </span>
             </div>
             <div

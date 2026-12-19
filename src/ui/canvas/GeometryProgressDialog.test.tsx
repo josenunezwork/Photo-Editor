@@ -12,6 +12,7 @@ const initialDocument = useEditorStore.getState().document;
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   document.body.replaceChildren();
   useEditorStore.setState({ document: initialDocument });
 });
@@ -126,6 +127,41 @@ describe('geometry progress outside isolated editor chrome', () => {
     const dialog = screen.getByRole('dialog', { name: geometryEditProgressTitle });
     expect(dialog.textContent).toContain('Restoring…');
     expect(dialog.textContent).not.toContain('Restoring……');
+    unmount();
+  });
+
+  it('throttles rapid 1%-99% updates to start and 25%/50%/75% milestones while updating visible percentage and announcing Restoring immediately', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+
+    const emitted: string[] = [];
+    const record = () => {
+      const text = screen.getByRole('status').textContent ?? '';
+      if (emitted.at(-1) !== text) emitted.push(text);
+    };
+
+    const workAt = (pct: number) => ({ label: geometryEditProgressMessage({ kind: 'flip-horizontal' }, pct), cancel: vi.fn() });
+    const { rerender, unmount } = render(<GeometryProgressDialog work={workAt(1)} />);
+    record();
+
+    for (let pct = 2; pct <= 99; pct += 1) {
+      vi.setSystemTime((pct - 1) * 20);
+      rerender(<GeometryProgressDialog work={workAt(pct)} />);
+      expect(screen.getByRole('dialog', { name: geometryEditProgressTitle }).textContent).toContain(`${pct}%`);
+      record();
+    }
+
+    vi.setSystemTime(2_100);
+    rerender(<GeometryProgressDialog work={{ label: geometryEditRestoringMessage, cancel: null }} />);
+    record();
+
+    expect(emitted).toEqual([
+      busyWorkAnnouncement(geometryEditProgressMessage({ kind: 'flip-horizontal' }, 1)),
+      busyWorkAnnouncement(geometryEditProgressMessage({ kind: 'flip-horizontal' }, 25)),
+      busyWorkAnnouncement(geometryEditProgressMessage({ kind: 'flip-horizontal' }, 50)),
+      busyWorkAnnouncement(geometryEditProgressMessage({ kind: 'flip-horizontal' }, 75)),
+      busyWorkAnnouncement(geometryEditRestoringMessage),
+    ]);
     unmount();
   });
 });

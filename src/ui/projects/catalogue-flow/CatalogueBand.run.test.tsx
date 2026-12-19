@@ -30,7 +30,7 @@ describe('CatalogueBand: the running screen', () => {
   it('counts in words, draws the ready / need-you split in place of the plain track, and lights the mark', () => {
     const { container } = render(<CatalogueBand model={model(40, 31, 6)} details={{}} handlers={handlers({ onStopRun: vi.fn() })} />);
     expect(screen.getByText(COPY.runCount(40, 120))).toBeTruthy();
-    expect(screen.getByText(/31 ready · 6 need you/u)).toBeTruthy();
+    expect(screen.getByText(/31 ready · 6 need you/u, { selector: 'p > span' })).toBeTruthy();
     expect(grow(container)).toEqual({ ready: 31, held: 6, settled: 3, todo: 80 });
     expect(container.querySelector('[data-catalogue-band-split]')!.getAttribute('aria-hidden')).toBe('true');
     expect(container.querySelector('[data-catalogue-band-track]')).toBeNull();
