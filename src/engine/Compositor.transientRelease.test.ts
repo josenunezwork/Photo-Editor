@@ -405,13 +405,15 @@ describe('Compositor.releaseTransientGpuMemory', () => {
     const W = 6000;
     const H = 4000;
 
+    const exposure = createAdjustmentNode('exposure');
+    const bc = createAdjustmentNode('brightness-contrast');
     const baseLayer: Layer = {
       ...createRasterLayer({ id: 'bg', name: 'BG', width: W, height: H }),
       effects: [
-        createAdjustmentNode('exposure', { exposure: 0.4 }),
-        createAdjustmentNode('brightness-contrast', { brightness: 0.1, contrast: 0.2 }),
+        { ...exposure, params: { ...exposure.params, exposure: 0.4 } },
+        { ...bc, params: { ...bc.params, brightness: 0.1, contrast: 0.2 } },
       ],
-      styles: [createLayerStyle('stroke', { size: 4 })],
+      styles: [createLayerStyle('stroke')],
     };
     compositor.resources.ensureLayerTexture(baseLayer.id, W, H);
     compositor.resources.ensureLayerTexture('stroke-backup', W, H);
@@ -503,10 +505,11 @@ describe('Compositor.releaseTransientGpuMemory', () => {
     const W = 64;
     const H = 48;
 
+    const exposure = createAdjustmentNode('exposure');
     const bg = createRasterLayer({ id: 'bg', name: 'BG', width: W, height: H });
     const fg: Layer = {
       ...createRasterLayer({ id: 'fg', name: 'FG', width: W, height: H, opacity: 0.65 }),
-      effects: [createAdjustmentNode('exposure', { exposure: 0.5 })],
+      effects: [{ ...exposure, params: { ...exposure.params, exposure: 0.5 } }],
     };
 
     const bgPixels = new Uint8Array(W * H * 4);
@@ -571,6 +574,44 @@ describe('Compositor.releaseTransientGpuMemory', () => {
     resolveReadback!({ width: W, height: H, data: new Uint8Array(W * H * 4) });
     await pending;
     expect(compositor.hasActiveTransientGpuOp()).toBe(false);
+
+    compositor.dispose();
+  });
+
+  it('retires OpExecutor drag caches after 15 s via pool.retireIdle and accounts for cachedIntermediateBlur in effectCacheBytes', () => {
+    const mock = createMockWebGL2();
+    const compositor = new Compositor(mock.canvas);
+    const W = 6000;
+    const H = 4000;
+    const singleFboBytes = W * H * 8; // 192,000,000 B
+
+    const exposure = createAdjustmentNode('exposure');
+    const unsharp = createAdjustmentNode('unsharp-mask');
+    const layer: Layer = {
+      ...createRasterLayer({ id: 'photo', name: 'Photo', width: W, height: H }),
+      effects: [
+        { ...exposure, params: { ...exposure.params, exposure: 0.3 } },
+        { ...unsharp, params: { ...unsharp.params, stdDev: 4, scale: 1.0, threshold: 0 } },
+      ],
+    };
+    compositor.resources.ensureLayerTexture(layer.id, W, H);
+    const doc: Document = {
+      ...createDocument({ id: 'doc-drag', name: 'Drag', width: W, height: H, layers: [layer] }),
+      revision: 1,
+    };
+
+    compositor.composite(doc);
+    // Exposure + Unsharp Mask holds layerCache + prefixCache + cachedIntermediateBlur (576 MB at 24 MP).
+    expect(compositor.creativeNativeAllocationStats().effectCacheBytes).toBe(3 * singleFboBytes);
+    expect(compositor.pool.nextIdleRetirementDelayMs(1_000)).toBe(15_000);
+
+    compositor.pool.retireIdle(1_000);
+    compositor.pool.retireIdle(15_999);
+    expect(compositor.creativeNativeAllocationStats().effectCacheBytes).toBe(3 * singleFboBytes);
+
+    compositor.pool.retireIdle(16_000);
+    // Drag caches (prefixCache + cachedIntermediateBlur = 384 MB) retired; layerCache (192 MB) stays warm.
+    expect(compositor.creativeNativeAllocationStats().effectCacheBytes).toBe(singleFboBytes);
 
     compositor.dispose();
   });

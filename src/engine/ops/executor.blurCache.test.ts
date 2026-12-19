@@ -270,3 +270,60 @@ describe('OpExecutor intermediate blur checkpoint keeps the blur pass instead of
     expect(h.destroyed).toEqual([]);
   });
 });
+
+describe('OpExecutor drag-cache idle retirement and VRAM accounting', () => {
+  it('keeps prefixCache and cachedIntermediateBlur hot during slider drags and retires both after 15 s quiet while keeping layerCache warm', () => {
+    const h = createHarness();
+    // 24 MP (6000 x 4000) RGBA16F = 192,000,000 bytes per full-res FBO.
+    const bigSource = { width: 6000, height: 4000, tag: 'source-24mp', bind: vi.fn() } as unknown as Parameters<OpExecutor['applyLayerEffects']>[1];
+    const exposure: AdjustmentNode = { id: 'e1', type: 'exposure', enabled: true, params: { exposure: 0.4, blackLevel: 0 } };
+    const unsharp = (scale: number): AdjustmentNode => ({
+      id: 'u1', type: 'unsharp-mask', enabled: true, params: { stdDev: 4, scale, threshold: 0 },
+    });
+
+    h.executor.applyLayerEffects('layer-24mp', bigSource, [exposure, unsharp(0.5)], 1);
+    const singleFboBytes = 6000 * 4000 * 8;
+    expect(h.executor.layerCacheRetainedBytes()).toBe(singleFboBytes);
+    expect(h.executor.prefixCacheRetainedBytes()).toBe(singleFboBytes);
+    expect(h.executor.intermediateBlurRetainedBytes()).toBe(singleFboBytes);
+    expect(
+      h.executor.layerCacheRetainedBytes()
+      + h.executor.prefixCacheRetainedBytes()
+      + h.executor.intermediateBlurRetainedBytes(),
+    ).toBe(3 * singleFboBytes); // 576 MB immediately after drag
+    expect(h.executor.nextIdleDragCacheDelayMs(1_000)).toBe(OpExecutor.DRAG_CACHE_IDLE_RETIREMENT_MS);
+
+    // Arm the idle clock at t = 1,000 ms; at 15,999 ms both drag caches remain hot.
+    h.executor.retireIdleDragCaches(1_000);
+    expect(h.executor.nextIdleDragCacheDelayMs(11_000)).toBe(5_000);
+    h.executor.retireIdleDragCaches(15_999);
+    expect(h.executor.prefixCacheRetainedBytes()).toBe(singleFboBytes);
+    expect(h.executor.intermediateBlurRetainedBytes()).toBe(singleFboBytes);
+
+    // Continuing the slider drag touches both caches and resets the 15 s countdown without recomputing blur.
+    h.executor.applyLayerEffects('layer-24mp', bigSource, [exposure, unsharp(1.2)], 1);
+    expect(h.applyGaussianBlur).toHaveBeenCalledTimes(1);
+    expect(h.executor.nextIdleDragCacheDelayMs(16_000)).toBe(OpExecutor.DRAG_CACHE_IDLE_RETIREMENT_MS);
+    h.executor.retireIdleDragCaches(16_000);
+    h.executor.retireIdleDragCaches(30_999);
+    expect(h.executor.prefixCacheRetainedBytes()).toBe(singleFboBytes);
+    expect(h.executor.intermediateBlurRetainedBytes()).toBe(singleFboBytes);
+
+    // A plain layerCache hit (unchanged params) must NOT extend drag-cache lifetime.
+    h.executor.applyLayerEffects('layer-24mp', bigSource, [exposure, unsharp(1.2)], 1);
+    expect(h.executor.nextIdleDragCacheDelayMs(30_999)).toBe(1);
+
+    // After 15,000 ms of quiet, both drag caches retire to 0 bytes (saving 384 MB at 24 MP) while layerCache stays warm.
+    h.executor.retireIdleDragCaches(31_000);
+    expect(h.executor.prefixCacheRetainedBytes()).toBe(0);
+    expect(h.executor.intermediateBlurRetainedBytes()).toBe(0);
+    expect(h.executor.layerCacheRetainedBytes()).toBe(singleFboBytes);
+    expect(h.executor.nextIdleDragCacheDelayMs(31_000)).toBeNull();
+
+    // Subsequent identical composite still hits layerCache with zero recomputation.
+    h.executor.applyLayerEffects('layer-24mp', bigSource, [exposure, unsharp(1.2)], 1);
+    expect(h.applyGaussianBlur).toHaveBeenCalledTimes(1);
+    expect(h.executor.prefixCacheRetainedBytes()).toBe(0);
+    expect(h.executor.intermediateBlurRetainedBytes()).toBe(0);
+  });
+});

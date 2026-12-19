@@ -464,23 +464,28 @@ export class Compositor {
     this.caps = context.caps;
     this.formats = context.formats;
     this.pool = new FboPool(this.gl, this.formats);
-    // Piggyback on the pool's idle timer drive so detached checkpoints and settled
-    // draft-preview caches retire after 15 s of quiet without adding extra hooks
-    // in CanvasView.
+    // Piggyback on the pool's idle timer drive so detached checkpoints, settled
+    // draft-preview caches, and OpExecutor drag caches retire after 15 s of
+    // quiet without adding extra hooks in CanvasView.
     const poolRetireIdle = this.pool.retireIdle.bind(this.pool);
     this.pool.retireIdle = (nowMs: number): void => {
       poolRetireIdle(nowMs);
       this.retireIdlePrefixComposite(nowMs);
       this.retireIdleDraftResources(nowMs);
+      if (!this.disposed) {
+        this.ops?.retireIdleDragCaches(nowMs);
+      }
     };
-    // The idle timer asks this when it should fire next; a checkpoint or draft
-    // still waiting out its own 15 s must keep it armed as the pool would.
+    // The idle timer asks this when it should fire next; a checkpoint, draft, or
+    // OpExecutor drag cache still waiting out its 15 s must keep it armed as the
+    // pool would.
     const poolNextIdleDelay = this.pool.nextIdleRetirementDelayMs.bind(this.pool);
     this.pool.nextIdleRetirementDelayMs = (nowMs: number): number | null => {
       const delays = [
         poolNextIdleDelay(nowMs),
         this.nextIdlePrefixCompositeDelayMs(nowMs),
         this.nextIdleDraftResourcesDelayMs(nowMs),
+        this.disposed ? null : (this.ops?.nextIdleDragCacheDelayMs(nowMs) ?? null),
       ].filter((delay): delay is number => delay !== null);
       return delays.length > 0 ? Math.min(...delays) : null;
     };
@@ -3977,7 +3982,9 @@ export class Compositor {
     const pixelBytes = this.formats.type === this.gl.UNSIGNED_BYTE ? 4 : 8;
     let accumulatorBytes = 0;
     for (const framebuffer of new Set([this.accumulatorA, this.accumulatorB, this.prefixComposite])) if (framebuffer) accumulatorBytes += framebuffer.texture.width * framebuffer.texture.height * pixelBytes;
-    const effectCacheBytes = this.ops.layerCacheRetainedBytes() + this.ops.prefixCacheRetainedBytes();
+    const effectCacheBytes = this.ops.layerCacheRetainedBytes()
+      + this.ops.prefixCacheRetainedBytes()
+      + (this.ops.intermediateBlurRetainedBytes?.() ?? 0);
     const styleCacheBytes = this.layerStyles?.retainedBytes() ?? 0;
     const placedCopyBytes = this.placedCopies?.retainedBytes() ?? 0;
     const draftCacheBytes = this.retainedAskDraftBytes();

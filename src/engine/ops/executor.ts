@@ -243,6 +243,11 @@ export class OpExecutor {
     blurKey: string;
     framebuffer: Framebuffer;
   } | null = null;
+  /** Quiet window matching `FboPool.IDLE_RETIREMENT_MS` before drag-only FBOs retire. */
+  static readonly DRAG_CACHE_IDLE_RETIREMENT_MS = 15_000;
+  private dragCacheUseCount = 0;
+  private dragCacheIdleSinceMs: number | null = null;
+  private dragCacheIdleSinceUses = 0;
   private activeEffectInputContext: {
     layerId: string;
     baseKey: string;
@@ -401,6 +406,7 @@ export class OpExecutor {
         framebuffer: prefixFb,
         bytes,
       });
+      this.touchDragCaches?.();
     }
 
     // Make room *before* the stack runs rather than evicting after the insert.
@@ -453,6 +459,13 @@ export class OpExecutor {
       throw error;
     }
 
+    // If the stack just populated drag checkpoints (prefix or intermediate blur)
+    // for `layerId`, trim inactive layers from `layerCache` so they do not stack
+    // on top of the active drag buffers.
+    if (((this.prefixCacheRetainedBytes?.() ?? 0) + (this.intermediateBlurRetainedBytes?.() ?? 0)) > 0) {
+      this.evictLayerCache(layerId, bytes, null);
+    }
+
     this.layerCache.delete(layerId);
     this.layerCache.set(layerId, { key, baseKey, nodeHashes, framebuffer, bytes });
 
@@ -482,6 +495,7 @@ export class OpExecutor {
       && prefixEntry.nodeHashes.length < enabled.length
       && prefixEntry.nodeHashes.every((hash, idx) => hash === nodeHashes[idx])
     ) {
+      this.touchDragCaches?.();
       const startIdx = prefixEntry.nodeHashes.length;
       if (startIdx < enabled.length - 1) {
         // Extend the prefix checkpoint up to the earliest node that changed relative to the last render.
@@ -514,6 +528,7 @@ export class OpExecutor {
             framebuffer: nextFb,
             bytes,
           });
+          this.touchDragCaches?.();
           if (this.activeEffectInputContext) {
             this.activeEffectInputContext.upstreamHash = nodeHashes.slice(0, targetPrefixLen).join('|');
           }
@@ -570,6 +585,7 @@ export class OpExecutor {
       framebuffer: prefixFb,
       bytes,
     });
+    this.touchDragCaches?.();
 
     const savedPrefix = this.prefixCache.get(layerId)!;
     if (this.activeEffectInputContext) {
@@ -655,6 +671,80 @@ export class OpExecutor {
     return bytes;
   }
 
+  intermediateBlurRetainedBytes(): number {
+    const cached = this.cachedIntermediateBlur;
+    if (!cached) {
+      return 0;
+    }
+    const { width, height } = cached.framebuffer.texture;
+    return layerEffectCacheEntryBytes(width, height, this.formats.type !== this.gl.UNSIGNED_BYTE);
+  }
+
+  private hasDragCaches(): boolean {
+    return ((this.prefixCache?.size ?? 0) > 0) || Boolean(this.cachedIntermediateBlur);
+  }
+
+  private touchDragCaches(): void {
+    this.dragCacheUseCount = (this.dragCacheUseCount ?? 0) + 1;
+    this.dragCacheIdleSinceMs = null;
+  }
+
+  /**
+   * Destroys drag-only checkpoints (`prefixCache` and `cachedIntermediateBlur`)
+   * once slider interaction has been quiet for {@link DRAG_CACHE_IDLE_RETIREMENT_MS},
+   * leaving `layerCache` warm for normal compositing.
+   */
+  retireIdleDragCaches(nowMs: number): void {
+    if (!this.hasDragCaches()) {
+      this.dragCacheIdleSinceMs = null;
+      return;
+    }
+    if (!Number.isFinite(nowMs)) {
+      return;
+    }
+    const uses = this.dragCacheUseCount ?? 0;
+    if (
+      this.dragCacheIdleSinceMs === null
+      || this.dragCacheIdleSinceMs === undefined
+      || this.dragCacheIdleSinceUses !== uses
+    ) {
+      this.dragCacheIdleSinceMs = nowMs;
+      this.dragCacheIdleSinceUses = uses;
+      return;
+    }
+    if (nowMs - this.dragCacheIdleSinceMs < OpExecutor.DRAG_CACHE_IDLE_RETIREMENT_MS) {
+      return;
+    }
+    if (this.cachedIntermediateBlur) {
+      this.cachedIntermediateBlur.framebuffer.destroy();
+      this.cachedIntermediateBlur = null;
+    }
+    if (this.prefixCache) {
+      for (const prefix of this.prefixCache.values()) {
+        prefix.framebuffer.destroy();
+      }
+      this.prefixCache.clear();
+    }
+    this.dragCacheIdleSinceMs = null;
+    this.dragCacheIdleSinceUses = uses;
+  }
+
+  /** Milliseconds until {@link retireIdleDragCaches} can free drag checkpoints, or `null` when none are held. */
+  nextIdleDragCacheDelayMs(nowMs: number): number | null {
+    if (!this.hasDragCaches()) {
+      return null;
+    }
+    const uses = this.dragCacheUseCount ?? 0;
+    if (
+      this.dragCacheIdleSinceMs === null
+      || this.dragCacheIdleSinceMs === undefined
+      || this.dragCacheIdleSinceUses !== uses
+    ) {
+      return OpExecutor.DRAG_CACHE_IDLE_RETIREMENT_MS;
+    }
+    return Math.max(0, OpExecutor.DRAG_CACHE_IDLE_RETIREMENT_MS - (nowMs - this.dragCacheIdleSinceMs));
+  }
+
   /**
    * Frees cached entries until an incoming entry of `incomingBytes` fits inside
    * the byte budget, and returns a framebuffer the caller may reuse for it
@@ -685,10 +775,29 @@ export class OpExecutor {
     incomingBytes: number,
     recycleSize: { readonly width: number; readonly height: number } | null,
   ): Framebuffer | null {
-    let bytes = this.layerCacheRetainedBytes() - (this.layerCache.get(keepLayerId)?.bytes ?? 0) + incomingBytes;
+    let blurBytes = this.intermediateBlurRetainedBytes?.() ?? 0;
+    const prefixBytes = this.prefixCacheRetainedBytes?.() ?? 0;
+    let bytes = this.layerCacheRetainedBytes()
+      - (this.layerCache.get(keepLayerId)?.bytes ?? 0)
+      + incomingBytes
+      + prefixBytes
+      + blurBytes;
 
     if (bytes <= LAYER_EFFECT_CACHE_BUDGET_BYTES) {
       return null;
+    }
+
+    if (this.cachedIntermediateBlur && this.cachedIntermediateBlur.layerId !== keepLayerId) {
+      this.cachedIntermediateBlur.framebuffer.destroy();
+      this.cachedIntermediateBlur = null;
+      bytes -= blurBytes;
+      blurBytes = 0;
+      if (!this.hasDragCaches?.()) {
+        this.dragCacheIdleSinceMs = null;
+      }
+      if (bytes <= LAYER_EFFECT_CACHE_BUDGET_BYTES) {
+        return null;
+      }
     }
 
     let recycled: Framebuffer | null = null;
@@ -928,6 +1037,7 @@ export class OpExecutor {
       }
       this.prefixCache.clear();
     }
+    this.dragCacheIdleSinceMs = null;
 
     for (const cached of this.layerCache.values()) {
       cached.framebuffer.destroy();
@@ -1507,6 +1617,7 @@ export class OpExecutor {
       && existing.framebuffer.texture.width === width
       && existing.framebuffer.texture.height === height
     ) {
+      this.touchDragCaches?.();
       return consume(existing.framebuffer.texture);
     }
 
@@ -1528,6 +1639,7 @@ export class OpExecutor {
       blurKey: fullBlurKey,
       framebuffer: cacheFb,
     };
+    this.touchDragCaches?.();
     return consume(cacheFb.texture);
   }
 

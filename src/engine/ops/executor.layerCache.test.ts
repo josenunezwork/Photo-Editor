@@ -417,4 +417,72 @@ describe('OpExecutor upstream prefix checkpoint keeps the pass result instead of
     expect(pool.release).not.toHaveBeenCalled();
     expect(destroyed).toEqual([]);
   });
+
+  it('budgets prefixCache and cachedIntermediateBlur against LAYER_EFFECT_CACHE_BUDGET_BYTES during multi-layer compositing', () => {
+    const destroyed: string[] = [];
+    let seq = 0;
+    const pool = { detach: vi.fn(), adopt: vi.fn(), release: vi.fn() };
+    const applyEffects = vi.fn((_source: unknown, effects: unknown[]) =>
+      leasedResult(4000, 3000, `pass-${String(++seq)}:${String(effects.length)}`, destroyed),
+    );
+    const executor = Object.assign(Object.create(OpExecutor.prototype) as object, {
+      gl: { UNSIGNED_BYTE: 0x1401 },
+      formats: { type: 0x140b },
+      pool,
+      layerCache: new Map(),
+      prefixCache: new Map(),
+      cachedIntermediateBlur: null as {
+        layerId: string;
+        baseKey: string;
+        blurKey: string;
+        framebuffer: StubFramebuffer;
+      } | null,
+      activeEffectInputContext: null,
+      docCoordFrame: null,
+      exactSpatialOps: false,
+      applyEffects,
+      copyInto: vi.fn(),
+      createFramebuffer: vi.fn((w: number, h: number) => leasedResult(w, h, `owned-${String(++seq)}`, destroyed).framebuffer),
+    }) as unknown as OpExecutor;
+
+    const source = { width: 4000, height: 3000 } as unknown as Parameters<OpExecutor['applyLayerEffects']>[1];
+    const single = [{ id: 's1', type: 'brightness-contrast', enabled: true, params: { contrast: 0.1 } }] as unknown as Parameters<OpExecutor['applyLayerEffects']>[2];
+    const twoNode = [
+      { id: 'e1', type: 'exposure', enabled: true, params: { exposure: 0.4 } },
+      { id: 'c1', type: 'brightness-contrast', enabled: true, params: { contrast: 0.2 } },
+    ] as unknown as Parameters<OpExecutor['applyLayerEffects']>[2];
+
+    // Cache inactive layer-b (96 MB) first, then edit layer-a with a 2-node stack (layerCache 96 MB + prefixCache 96 MB).
+    // Combined with layer-b that would be 288 MB > 256 MiB, so inactive layer-b is evicted instead of stacking.
+    executor.applyLayerEffects('layer-b', source, single, 1);
+    expect(executor.layerCacheRetainedBytes()).toBe(4000 * 3000 * 8);
+
+    executor.applyLayerEffects('layer-a', source, twoNode, 1);
+    const cacheKeysAfterA = [...((executor as unknown as { layerCache: Map<string, unknown> }).layerCache.keys())];
+    expect(cacheKeysAfterA).toEqual(['layer-a']);
+    expect(executor.prefixCacheRetainedBytes()).toBe(4000 * 3000 * 8);
+    expect(executor.layerCacheRetainedBytes() + executor.prefixCacheRetainedBytes()).toBeLessThanOrEqual(LAYER_EFFECT_CACHE_BUDGET_BYTES);
+
+    // Seed a cachedIntermediateBlur owned by layer-a (96 MB); switching to render layer-b (96 MB)
+    // alongside layer-a's layerCache (96 MB) would hit 288 MB > 256 MiB, so layer-a's stale blur cache is dropped
+    // while both layer-a and layer-b stay in layerCache (192 MB <= 256 MiB).
+    const staleBlurFb = leasedResult(4000, 3000, 'stale-blur-a', destroyed).framebuffer;
+    (executor as unknown as { cachedIntermediateBlur: unknown }).cachedIntermediateBlur = {
+      layerId: 'layer-a',
+      baseKey: '1:4000x3000',
+      blurKey: 'layer-a:blur',
+      framebuffer: staleBlurFb,
+    };
+    expect(executor.intermediateBlurRetainedBytes()).toBe(4000 * 3000 * 8);
+
+    executor.applyLayerEffects('layer-b', source, single, 1);
+    expect(executor.intermediateBlurRetainedBytes()).toBe(0);
+    expect(destroyed).toContain('stale-blur-a');
+    expect(executor.layerCacheRetainedBytes()).toBe(2 * 4000 * 3000 * 8);
+    expect(
+      executor.layerCacheRetainedBytes()
+      + executor.prefixCacheRetainedBytes()
+      + executor.intermediateBlurRetainedBytes(),
+    ).toBeLessThanOrEqual(LAYER_EFFECT_CACHE_BUDGET_BYTES);
+  });
 });
