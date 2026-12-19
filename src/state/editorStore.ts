@@ -1109,7 +1109,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
    * that does not want it — and 'empty' is returned BEFORE any commit, so a
    * mask with no coverage leaves the current selection and History alone.
    */
-  selectFromActiveLayerMask: (mode?: SelectionCombineMode, signal?: AbortSignal) => Promise<LayerSelectionResult>;
+  selectFromActiveLayerMask: (mode?: SelectionCombineMode, signal?: AbortSignal, layerId?: string | null) => Promise<LayerSelectionResult>;
   selectLuminosity: () => Promise<LayerSelectionResult>;
   alphaToSelection: (layerId?: string | null, mode?: SelectionCombineMode) => Promise<LayerSelectionResult>;
   groupActiveLayer: (includeSelection?: boolean, name?: string) => void;
@@ -7410,7 +7410,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
       return get().document === after;
     },
-    selectFromActiveLayerMask: (mode, signal) => selectFromLayer('mask', null, mode, signal),
+    selectFromActiveLayerMask: (mode, signal, layerId) => selectFromLayer('mask', layerId ?? null, mode, signal),
     selectLuminosity: () => selectFromLayer('luminosity'),
     alphaToSelection: (layerId, mode) => selectFromLayer('alpha', layerId, mode),
     groupActiveLayer: (includeSelection = true, name) => {

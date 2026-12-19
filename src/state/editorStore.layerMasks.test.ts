@@ -250,6 +250,21 @@ describe('layer mask history', () => {
     state().undo(); expect(state().document).toBe(before);
   });
 
+  it('loads a specified inactive layer mask without changing activeLayerId', async () => {
+    state().addLayerMask('white'); masks.set('a', new Float32Array([1, 0]));
+    state().setActiveLayer('b'); state().addLayerMask('white'); masks.set('b', new Float32Array([0, 1]));
+    state().setActiveLayer('a');
+    expect(state().activeLayerId).toBe('a');
+
+    expect(await state().selectFromActiveLayerMask('replace', undefined, 'b')).toBe('applied');
+    expect(state().activeLayerId).toBe('a');
+    expect(state().document?.activeLayerId).toBe('a');
+    expect(state().document?.selection?.data).toEqual(new Float32Array([0, 1]));
+
+    expect(await state().selectFromActiveLayerMask('add', undefined, 'a')).toBe('applied');
+    expect(state().document?.selection?.data).toEqual(new Float32Array([1, 1]));
+  });
+
   it('copies and replaces masks on another layer in one entry, undoing exact resources and properties', () => {
     state().addLayerMask('white'); state().setLayerMaskProperties('a', { inverted: true, density: 0.7 });
     const before = state().document; const count = state().history.undoStack.length;

@@ -3673,7 +3673,15 @@ export function MenuBar() {
                 label: MASK_COMMAND_COPY[mode], sideEffect: 'reversible-edit' as const,
                 disabled: !activeLayer?.hasMask,
                 disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
-                onSelect: () => selectFromActiveLayerMask(mode),
+                onSelect: async () => {
+                  const result = await selectFromActiveLayerMask(mode);
+
+                  if (result === 'empty') {
+                    actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
+                  } else if (result !== 'applied' && result !== 'superseded') {
+                    actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
+                  }
+                },
               })),
               { commandId: 'editor.layer.mask-copy', label: MASK_COMMAND_COPY.copy, sideEffect: 'read', disabled: !activeLayer?.hasMask,
                 disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,

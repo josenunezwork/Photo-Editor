@@ -1960,6 +1960,31 @@ describe('selection commands that can legitimately find nothing', () => {
     expect(showToast).toHaveBeenCalledWith(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
   });
 
+  it.each([
+    'Add Mask to Selection',
+    'Subtract Mask from Selection',
+    'Intersect Mask with Selection',
+  ])('reports empty and unavailable mask outcomes for %s', async (label) => {
+    const emptyToast = renderWithResult('empty');
+    await runSelectCommand(label);
+    expect(emptyToast).toHaveBeenCalledExactlyOnceWith(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
+
+    cleanup();
+    const unavailableToast = renderWithResult('unavailable');
+    await runSelectCommand(label);
+    expect(unavailableToast).toHaveBeenCalledExactlyOnceWith(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
+
+    cleanup();
+    const appliedToast = renderWithResult('applied');
+    await runSelectCommand(label);
+    expect(appliedToast).not.toHaveBeenCalled();
+
+    cleanup();
+    const supersededToast = renderWithResult('superseded');
+    await runSelectCommand(label);
+    expect(supersededToast).not.toHaveBeenCalled();
+  });
+
   it('says a layer with no light pixels has nothing to select', async () => {
     const showToast = renderWithResult('empty');
 
