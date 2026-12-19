@@ -1,5 +1,5 @@
 {
   "file": "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts",
-  "sha256": "71f994f87950777d2a06487edc251f7eaf1dc4128b91c569c53ac25f7ffa25b3",
-  "reason": "ps-keeptap: The keep worker adds one optional field, fullSize (the receipt and review override of a full-size result it materialized itself), to its answer; the keep host forwards it to the existing try/catch-wrapped, never-awaited onFullSizeResult tap and removes it before Keep sees the result. Pixels, snapshot, digests, accept/refuse branches and every other field are unchanged (projectMethodKeepHost.fullSize.test.ts asserts Keep gets the same result as from an old message, with no, a throwing and a never-settling listener), so no saved Look can produce different output or holds."
+  "sha256": "1f6629a8579a1757b284fae36dc6b18d5a6fa82de6092e33037f48e45f00fd81",
+  "reason": "mb-b-proj-b: Performance-only batching and caching with identical outputs and holds: projectMethodExecutor reuses a fresh run submission's targetWitness.originalByteDigest when !hadPriorAttempt and file:${lastModified}:${size} matches (byte-identical photoSetDigest); projectMethodKeep.worker caches the initial committed CAS key set per worker lifetime (cleared on error/context loss, fail-closed via saveCasDocument); projectMethodKeepHost chunks priorThumbnails prefetch in slices of 256 for >256 photos."
 }

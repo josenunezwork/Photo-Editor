@@ -1,17 +1,16 @@
 {
-  "base": "95c4af364d6ae3dfbdd72aede7b6d9065d67e9354298bf133c01d41f56ee6f79",
-  "accepted": "986acab301bec8b87e3b08ade854fe24ac937209a1dfa4c1338fd3b291659d0c",
+  "base": "986acab301bec8b87e3b08ade854fe24ac937209a1dfa4c1338fd3b291659d0c",
+  "accepted": "d2cc665407eb1eaa52fcd3c0176450d5a8e6978f41be277ff81731deb82d955a",
   "declarations": [
     {
-      "lane": "cx-mb-textoverlay",
+      "lane": "mb-b-proj-b",
       "files": [
-        "src/lib/automation/generalImage/roleProgram.ts",
-        "src/lib/automation/generalImage/sceneModelBuilder.ts",
-        "src/lib/automation/generalImage/overlayStrokeMatte.ts",
-        "src/lib/automation/generalImage/matteWriteScope.ts"
+        "src/lib/automation/project/jobs/projectMethodExecutor.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts"
       ],
       "kind": "equivalent",
-      "reason": "Additive only. sceneModelBuilder.ts gains a case for the new 'overlay-strokes' query kind (and its three missing-reason strings); every existing query kind takes the same path as before. roleProgram.ts lists 'overlay-strokes' among the ungeneralizable kinds, so generalizeLayerProgramToRoleProgram never stores it: no saved Look or role program can carry the kind, and Method/saved-Look replay never reaches the new case. Output, mattes, holds and proofs of every saved Look are unchanged. overlayStrokeMatte.ts is new and joins the covered list because sceneModelBuilder.ts imports it; it runs only for an 'overlay-strokes' query, which no saved Look can carry. matteWriteScope.ts (stage 3): layerWriteScope also admits the product under the mark for a local removal whose mark target names an 'overlay-strokes' query; the condition reads only program.queries, and no saved Look or role program can carry that query kind (see above), so every saved Look takes exactly the earlier path."
+      "reason": "Performance-only batching and caching with identical outputs and holds: projectMethodExecutor reuses a fresh run submission's targetWitness.originalByteDigest when !hadPriorAttempt and file:${lastModified}:${size} matches (byte-identical photoSetDigest); projectMethodKeep.worker caches the initial committed CAS key set per worker lifetime (cleared on error/context loss, fail-closed via saveCasDocument); projectMethodKeepHost chunks priorThumbnails prefetch in slices of 256 for >256 photos."
     }
   ],
   "legacyIdentity": []
