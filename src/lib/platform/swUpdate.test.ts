@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   markServiceWorkerUpdateReady,
   reloadForServiceWorkerUpdate,
+  scheduleServiceWorkerUpdateChecks,
+  SERVICE_WORKER_UPDATE_CHECK_INTERVAL_MS,
   useServiceWorkerUpdateStore,
   watchForServiceWorkerUpdate,
   type ObservableServiceWorker,
@@ -217,6 +219,130 @@ describe('watchForServiceWorkerUpdate', () => {
     container.fireControllerChange();
 
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('observes a worker already in registration.installing on entry', () => {
+    const registration = new MockRegistration();
+    const installingWorker = new MockWorker('installing');
+    registration.installing = installingWorker;
+    const container = new MockContainer({ scriptURL: 'sw.js' });
+    const onUpdateReady = vi.fn();
+
+    watchForServiceWorkerUpdate(registration, onUpdateReady, { container, reload: () => {} });
+    expect(onUpdateReady).not.toHaveBeenCalled();
+
+    installingWorker.transitionTo('installed');
+    expect(onUpdateReady).toHaveBeenCalledTimes(1);
+  });
+
+  it('announces on controllerchange for an already-controlled tab without auto-reloading', () => {
+    const registration = new MockRegistration();
+    const container = new MockContainer({ scriptURL: 'sw.js' });
+    const onUpdateReady = vi.fn();
+    const reload = vi.fn();
+
+    watchForServiceWorkerUpdate(registration, onUpdateReady, { container, reload });
+
+    // Another tab activated a newer worker and claimed this tab without updatefound here.
+    container.fireControllerChange();
+
+    expect(onUpdateReady).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('stays silent on first-install controllerchange, then announces on a later controllerchange', () => {
+    const registration = new MockRegistration();
+    const container = new MockContainer(null); // first install
+    const onUpdateReady = vi.fn();
+    const reload = vi.fn();
+
+    watchForServiceWorkerUpdate(registration, onUpdateReady, { container, reload });
+
+    // First install's clients.claim() flips hadController without announcing.
+    container.fireControllerChange();
+    expect(onUpdateReady).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+
+    // A later deploy claimed from another tab now announces without reloading.
+    container.fireControllerChange();
+    expect(onUpdateReady).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('scheduleServiceWorkerUpdateChecks', () => {
+  class MockEventTarget<T extends string> {
+    private readonly listeners = new Map<T, Set<() => void>>();
+
+    addEventListener(type: T, listener: () => void): void {
+      let set = this.listeners.get(type);
+      if (!set) {
+        set = new Set();
+        this.listeners.set(type, set);
+      }
+      set.add(listener);
+    }
+
+    removeEventListener(type: T, listener: () => void): void {
+      this.listeners.get(type)?.delete(listener);
+    }
+
+    fire(type: T): void {
+      for (const listener of [...(this.listeners.get(type) ?? [])]) {
+        listener();
+      }
+    }
+  }
+
+  it('calls registration.update() on visible and online, throttled to 60 minutes, and skips offline', () => {
+    const visibilityTarget = new MockEventTarget<'visibilitychange'>();
+    const onlineTarget = new MockEventTarget<'online'>();
+    const update = vi.fn(() => Promise.reject(new Error('network blip')));
+    let currentTime = 1_000_000;
+    let online = false;
+    let visibility = 'hidden';
+
+    const stop = scheduleServiceWorkerUpdateChecks(
+      { update },
+      {
+        now: () => currentTime,
+        isOnline: () => online,
+        visibilityState: () => visibility,
+        visibilityTarget,
+        onlineTarget,
+      },
+    );
+
+    // Hidden transition is ignored.
+    visibilityTarget.fire('visibilitychange');
+    expect(update).not.toHaveBeenCalled();
+
+    // Visible while offline is skipped and must not consume the throttle window.
+    visibility = 'visible';
+    visibilityTarget.fire('visibilitychange');
+    expect(update).not.toHaveBeenCalled();
+
+    // Coming online triggers an update check immediately.
+    online = true;
+    onlineTarget.fire('online');
+    expect(update).toHaveBeenCalledTimes(1);
+
+    // Another visible transition within 60 minutes is throttled.
+    currentTime += SERVICE_WORKER_UPDATE_CHECK_INTERVAL_MS - 1;
+    visibilityTarget.fire('visibilitychange');
+    expect(update).toHaveBeenCalledTimes(1);
+
+    // Once 60 minutes have elapsed, returning to visibility checks again.
+    currentTime += 1;
+    visibilityTarget.fire('visibilitychange');
+    expect(update).toHaveBeenCalledTimes(2);
+
+    // Cleanup detaches listeners.
+    stop();
+    currentTime += SERVICE_WORKER_UPDATE_CHECK_INTERVAL_MS;
+    visibilityTarget.fire('visibilitychange');
+    onlineTarget.fire('online');
+    expect(update).toHaveBeenCalledTimes(2);
   });
 });
 

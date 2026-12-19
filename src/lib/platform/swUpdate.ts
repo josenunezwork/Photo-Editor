@@ -11,9 +11,10 @@
  * This module detects that transition and surfaces an explicit
  * "Update available — Reload" affordance instead. It never reloads the tab out
  * from under the user on its own: the reload only happens when the user asks
- * for it (see reloadForServiceWorkerUpdate). The controllerchange listener is a
- * guard that prevents a double reload if the controller swaps at the same
- * instant the user clicks, not an automatic-reload trigger.
+ * for it (see reloadForServiceWorkerUpdate). On an already-controlled tab,
+ * controllerchange announces that another tab activated a newer worker (without
+ * auto-reloading) and guards against a double reload if the controller swaps at
+ * the same instant the user clicks.
  *
  * The watcher is written against minimal structural interfaces (not the DOM
  * lib types) so it can be unit-tested in a Node environment with hand-rolled
@@ -90,6 +91,7 @@ export function watchForServiceWorkerUpdate(
   let announced = false;
   let reloading = false;
   let reloadRequested = false;
+  let hadController = Boolean(container?.controller);
 
   const triggerReload = () => {
     reloading = true;
@@ -124,7 +126,7 @@ export function watchForServiceWorkerUpdate(
   const trackInstalling = (worker: ObservableServiceWorker | null | undefined) => {
     // Only a page that is already controlled has an old bundle to reconcile;
     // the absence of a controller means this is a first install, not an update.
-    if (!worker || !container?.controller) {
+    if (!worker || (!hadController && !container?.controller)) {
       return;
     }
 
@@ -145,12 +147,24 @@ export function watchForServiceWorkerUpdate(
     trackInstalling(registration.installing);
   });
 
-  // An update that finished installing before we started watching leaves a
-  // waiting worker; surface it without needing a fresh updatefound event.
+  // An update that started or finished installing before we began watching
+  // sits in installing or waiting; observe both without waiting for another
+  // updatefound event.
+  trackInstalling(registration.installing);
   trackInstalling(registration.waiting);
 
   if (container) {
     container.addEventListener('controllerchange', () => {
+      // If another tab activated a newer worker while this tab was already
+      // controlled, announce the update without reloading automatically. On a
+      // first install's clients.claim(), simply record that this tab is now
+      // controlled so future swaps do announce.
+      if (hadController) {
+        announce();
+      } else {
+        hadController = true;
+      }
+
       // Do NOT reload just because the controller changed — with unconditional
       // skipWaiting that happens on every deploy and would silently interrupt
       // the user's work. Only honour a reload the user already requested, and
@@ -161,6 +175,96 @@ export function watchForServiceWorkerUpdate(
       triggerReload();
     });
   }
+}
+
+/** Minimal registration surface needed to ask the browser for an update check. */
+export interface UpdatableServiceWorkerRegistration {
+  update(): Promise<unknown>;
+}
+
+/** Browser targets and clock hooks for scheduling periodic update checks. */
+export interface ScheduleServiceWorkerUpdateChecksOptions {
+  /** Minimum interval between update() calls. Defaults to 60 minutes. */
+  minIntervalMs?: number;
+  /** Clock used to enforce the throttle. Defaults to Date.now. */
+  now?: () => number;
+  /** Online check; skips update() while offline. Defaults to navigator.onLine !== false. */
+  isOnline?: () => boolean;
+  /** Visibility reader; skips hidden transitions. Defaults to document.visibilityState. */
+  visibilityState?: () => string;
+  /** Target emitting visibilitychange events. Defaults to document. */
+  visibilityTarget?: {
+    addEventListener(type: 'visibilitychange', listener: () => void): void;
+    removeEventListener(type: 'visibilitychange', listener: () => void): void;
+  } | null;
+  /** Target emitting online events. Defaults to window. */
+  onlineTarget?: {
+    addEventListener(type: 'online', listener: () => void): void;
+    removeEventListener(type: 'online', listener: () => void): void;
+  } | null;
+}
+
+/** Throttle window between visibility/online service-worker update checks. */
+export const SERVICE_WORKER_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+
+/**
+ * Ask the browser to check for a newer service worker when a long-lived tab or
+ * installed PWA returns to visibility or reconnects online, throttled to at
+ * most once per interval and skipped while offline.
+ */
+export function scheduleServiceWorkerUpdateChecks(
+  registration: UpdatableServiceWorkerRegistration,
+  options: ScheduleServiceWorkerUpdateChecksOptions = {},
+): () => void {
+  const minIntervalMs = options.minIntervalMs ?? SERVICE_WORKER_UPDATE_CHECK_INTERVAL_MS;
+  const now = options.now ?? (() => Date.now());
+  const isOnline = options.isOnline ?? (() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
+  const visibilityState = options.visibilityState ?? (() => (typeof document === 'undefined' ? 'visible' : document.visibilityState));
+  const visibilityTarget = options.visibilityTarget === undefined
+    ? (typeof document === 'undefined' ? null : document)
+    : options.visibilityTarget;
+  const onlineTarget = options.onlineTarget === undefined
+    ? (typeof window === 'undefined' ? null : window)
+    : options.onlineTarget;
+
+  let lastCheckedAt = -Infinity;
+
+  const checkForUpdate = () => {
+    if (!isOnline()) {
+      return;
+    }
+    const current = now();
+    if (current - lastCheckedAt < minIntervalMs) {
+      return;
+    }
+    lastCheckedAt = current;
+    try {
+      void Promise.resolve(registration.update()).catch(() => {
+        /* update checks are best-effort; offline or transient network failures are expected */
+      });
+    } catch {
+      /* ignore synchronous update failures on retiring registrations */
+    }
+  };
+
+  const onVisibilityChange = () => {
+    if (visibilityState() !== 'visible') {
+      return;
+    }
+    checkForUpdate();
+  };
+
+  const onOnline = () => {
+    checkForUpdate();
+  };
+
+  visibilityTarget?.addEventListener('visibilitychange', onVisibilityChange);
+  onlineTarget?.addEventListener('online', onOnline);
+
+  return () => {
+    visibilityTarget?.removeEventListener('visibilitychange', onVisibilityChange);
+    onlineTarget?.removeEventListener('online', onOnline);
+  };
 }
 
 interface ServiceWorkerUpdateState {
