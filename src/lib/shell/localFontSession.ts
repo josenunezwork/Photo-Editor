@@ -29,7 +29,7 @@ function initialSnapshot(): LocalFontSessionSnapshot {
 }
 
 function notify(): void {
-  for (const listener of listeners) {
+  for (const listener of [...listeners]) {
     listener();
   }
 }
@@ -89,6 +89,20 @@ export function loadSessionLocalFonts(): Promise<LocalFontSessionSnapshot> {
         faces: result.status === 'loaded' ? result.faces : current.faces,
         status: result.status,
         message: result.message,
+      };
+      snapshot = next;
+      inFlight = null;
+      notify();
+      return next;
+    } catch {
+      if (epoch !== requestEpoch) {
+        return getLocalFontSessionSnapshot();
+      }
+
+      const next: LocalFontSessionSnapshot = {
+        faces: current.faces,
+        status: 'error',
+        message: 'Local fonts could not be loaded. Built-in fonts are still available.',
       };
       snapshot = next;
       inFlight = null;

@@ -121,4 +121,26 @@ describe('localFontSession', () => {
       message: 'Installed fonts are private until you choose Load local fonts.',
     });
   });
+
+  it('settles to retryable error status instead of staying stuck loading if discovery rejects', async () => {
+    discoverLocalFonts.mockRejectedValueOnce(new Error('unexpected failure'));
+    const settled = await loadSessionLocalFonts();
+
+    expect(settled).toEqual({
+      faces: [],
+      status: 'error',
+      message: 'Local fonts could not be loaded. Built-in fonts are still available.',
+    });
+    expect(getLocalFontSessionSnapshot()).toEqual(settled);
+    expect(canLoadSessionLocalFonts(settled.status)).toBe(true);
+
+    discoverLocalFonts.mockResolvedValueOnce({
+      status: 'loaded',
+      faces: SAMPLE_FACES,
+      message: 'Loaded 1 local font family.',
+    });
+    const retried = await loadSessionLocalFonts();
+    expect(retried.status).toBe('loaded');
+    expect(retried.faces).toEqual(SAMPLE_FACES);
+  });
 });
