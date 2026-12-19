@@ -38,6 +38,7 @@ import {
   presetDiffersFromDraft,
   readBatchExportPresets,
   removeBatchExportPreset,
+  readRememberedSeveralPresetIds,
   resolveRememberedSeveralPresets,
   updateBatchExportPreset,
   writeBatchExportPresets,
@@ -220,6 +221,11 @@ function folderTemplateProblemFor(
   if (gap?.kind === 'look') return COPY.template.noLook;
   if (gap?.kind === 'empty') return COPY.folderTemplate.emptyFolder(gap.title);
   return null;
+}
+
+/** This project's remembered several-preset ticks that still name at least two saved presets. */
+function rememberedSeveralIds(projectId: string | undefined, saved: readonly BatchExportPreset[]): string[] {
+  return projectId ? resolveRememberedSeveralPresets(saved, readRememberedSeveralPresetIds(projectId)).map(preset => preset.id) : [];
 }
 
 /**
@@ -491,6 +497,8 @@ export interface BatchExportReviewRequest {
 export interface ProjectBatchExportReviewDialogProps extends BatchExportReviewRequest {
   readonly open: boolean;
   readonly projectName: string;
+  /** The project whose several-preset choice is remembered; without it nothing is read or remembered. */
+  readonly projectId?: string;
   readonly onConfirm: (review: ConfirmedBatchExportReview) => void;
   readonly onCancel: () => void;
 }
@@ -500,6 +508,7 @@ export interface ProjectBatchExportReviewDialogProps extends BatchExportReviewRe
 export function ProjectBatchExportReviewDialog({
   open,
   projectName,
+  projectId,
   documents,
   namingUniverse,
   scope,
@@ -560,7 +569,7 @@ export function ProjectBatchExportReviewDialog({
   // preset row, which also drops ticks for presets no longer saved.
   const [savedPresets, setSavedPresets] = useState<readonly BatchExportPreset[]>(() => readBatchExportPresets());
   const [severalIds, setSeveralIds] = useState<string[]>(() =>
-    lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : resolveRememberedSeveralPresets(savedPresets).map(preset => preset.id),
+    lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveralIds(projectId, savedPresets),
   );
   const presetsChanged = useCallback((next: readonly BatchExportPreset[]) => {
     const saved = new Set(next.map(preset => preset.id));
@@ -698,10 +707,10 @@ export function ProjectBatchExportReviewDialog({
       const saved = readBatchExportPresets();
       setSavedPresets(saved);
       setSeveralIds(
-        lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : resolveRememberedSeveralPresets(saved).map(preset => preset.id),
+        lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveralIds(projectId, saved),
       );
     }
-  }, [initialSettings, lookOnlyMode, open, resume, resumedSeveral]);
+  }, [initialSettings, lookOnlyMode, open, projectId, resume, resumedSeveral]);
 
   // Any change of scope, chosen or suggested, forgets the photos left out of the scope before it.
   const activeScopeId = activeScope?.id;
@@ -940,8 +949,8 @@ export function ProjectBatchExportReviewDialog({
       : writeRememberedBatchExportSettings(draft);
     if (lookOnly) {
       writeRememberedBatchExportSettings(rememberLookExportChoices(draft, readRememberedBatchExportSettings()));
-    } else {
-      writeRememberedSeveralPresetIds(presetRuns ? presetRuns.map(run => run.presetId) : []);
+    } else if (projectId) {
+      writeRememberedSeveralPresetIds(projectId, presetRuns ? presetRuns.map(run => run.presetId) : []);
     }
     const settings: BatchExportSettings = canChooseSource ? exportSettings : { ...exportSettings, sourceChoice: 'edited' };
     onConfirm({

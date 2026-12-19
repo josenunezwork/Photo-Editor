@@ -8,6 +8,8 @@ import {
 } from '@/lib/library/batchExportNamePlanner';
 import { parseFolderTemplate, parseNameTemplate } from '@/lib/library/batchExportNameTemplate';
 import {
+  readBatchExportPresets,
+  readRememberedSeveralPresetIds,
   resolveRememberedSeveralPresets,
   type BatchExportPreset,
 } from '@/lib/library/batchExportPresets';
@@ -39,9 +41,9 @@ export function catalogueExportSettings(remembered: BatchExportSettings = readRe
   return { ...rest, sourceChoice: 'edited' };
 }
 
-/** Remembered multi-preset selection that still resolves to at least two saved presets, in list order. */
-export function catalogueExportPresets(): BatchExportPreset[] {
-  return resolveRememberedSeveralPresets();
+/** This project's remembered several-preset choice that still resolves to at least two saved presets, in list order. */
+export function catalogueExportPresets(projectId: string): BatchExportPreset[] {
+  return resolveRememberedSeveralPresets(readBatchExportPresets(), readRememberedSeveralPresetIds(projectId));
 }
 
 /**
@@ -76,7 +78,9 @@ export interface CatalogueQuickExportRequest {
   readonly lookStates: ReadonlyMap<string, ProjectPhotoLookState>;
   readonly fixKinds?: ReadonlyMap<string, ProjectMethodFixKind>;
   readonly settings?: BatchExportSettings;
+  /** The presets to run; absent, this project's remembered several-preset choice (by `projectId`) is used. */
   readonly presets?: readonly BatchExportPreset[];
+  readonly projectId?: string;
   readonly preserveCatalogueSequence?: boolean;
   readonly now?: number;
 }
@@ -149,7 +153,7 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
     capturedAt: request.now ?? Date.now(),
     ...(fixKinds?.size ? { fixKinds } : {}),
   });
-  const activePresets = request.presets ?? resolveRememberedSeveralPresets();
+  const activePresets = request.presets ?? (request.projectId ? catalogueExportPresets(request.projectId) : []);
   if (activePresets.length >= MIN_PRESET_BATCH) {
     const folders = presetFolderNames(activePresets.map(preset => preset.name));
     const presetRuns: PresetExportRun[] = [];

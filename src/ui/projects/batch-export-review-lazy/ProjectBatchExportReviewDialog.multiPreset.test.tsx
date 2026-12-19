@@ -43,11 +43,12 @@ const presets: BatchExportPreset[] = [
 const where = () => screen.getByRole('combobox', { name: COPY.whereLabel });
 const primary = () => document.querySelector<HTMLButtonElement>('[data-batch-export-confirm]')!;
 
-function show() {
+function show(projectId = 'shop') {
   const onConfirm = vi.fn<(review: ConfirmedBatchExportReview) => void>();
   render(
     <ProjectBatchExportReviewDialog
       documents={photos} scope="Selected" lookStates={new Map()} onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue"
+      projectId={projectId}
     />,
     { wrapper: TooltipPrimitive.Provider },
   );
@@ -175,14 +176,23 @@ describe('export dialog: several presets', () => {
     await tick(user, 'Site', 'Market/Place', 'Third');
     await user.click(primary());
     await vi.waitFor(() => expect(firstConfirm).toHaveBeenCalledTimes(1));
-    expect(readRememberedSeveralPresetIds()).toEqual(['site', 'market', 'third']);
+    expect(readRememberedSeveralPresetIds('shop')).toEqual(['site', 'market', 'third']);
     cleanup();
 
     // Reopening pre-ticks all 3 remembered presets without re-opening the checklist.
-    const secondConfirm = show();
+    show();
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Site' }).checked).toBe(true);
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Market/Place' }).checked).toBe(true);
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Third' }).checked).toBe(true);
+    expect(primary().textContent).toBe(SEVERAL.confirm(2, 3));
+    cleanup();
+
+    // The choice belongs to this project: another project's dialog starts with nothing ticked.
+    show('other-shop');
+    expect(primary().textContent).toBe(COPY.confirm(2));
+    cleanup();
+
+    const secondConfirm = show();
     expect(primary().textContent).toBe(SEVERAL.confirm(2, 3));
 
     // Hiding the checklist and confirming a single-preset export clears the remembered IDs.
@@ -191,7 +201,7 @@ describe('export dialog: several presets', () => {
     await user.click(primary());
     await vi.waitFor(() => expect(secondConfirm).toHaveBeenCalledTimes(1));
     expect(secondConfirm.mock.calls[0]![0].presetRuns).toBeUndefined();
-    expect(readRememberedSeveralPresetIds()).toEqual([]);
+    expect(readRememberedSeveralPresetIds('shop')).toEqual([]);
     cleanup();
 
     // Reopening now starts clean without multi-preset active.
@@ -205,14 +215,14 @@ describe('export dialog: several presets', () => {
     await tick(user, 'Site', 'Market/Place');
     await user.click(primary());
     await vi.waitFor(() => expect(firstConfirm).toHaveBeenCalledTimes(1));
-    expect(readRememberedSeveralPresetIds()).toEqual(['site', 'market']);
+    expect(readRememberedSeveralPresetIds('shop')).toEqual(['site', 'market']);
     cleanup();
 
     const lookConfirm = vi.fn<(review: ConfirmedBatchExportReview) => void>();
     render(
       <ProjectBatchExportReviewDialog
         documents={photos} scope="Kept" lookName="Warm Studio" lookStates={new Map()} onCancel={vi.fn()}
-        onConfirm={lookConfirm} open projectName="Catalogue"
+        onConfirm={lookConfirm} open projectName="Catalogue" projectId="shop"
       />,
       { wrapper: TooltipPrimitive.Provider },
     );
@@ -221,14 +231,14 @@ describe('export dialog: several presets', () => {
     await vi.waitFor(() => expect(lookConfirm).toHaveBeenCalledTimes(1));
     expect(lookConfirm.mock.calls[0]![0].presetRuns).toBeUndefined();
     // Look-only export leaves the catalogue's remembered multi-preset setup untouched.
-    expect(readRememberedSeveralPresetIds()).toEqual(['site', 'market']);
+    expect(readRememberedSeveralPresetIds('shop')).toEqual(['site', 'market']);
     cleanup();
 
     const resumeConfirm = vi.fn<(review: ConfirmedBatchExportReview) => void>();
     render(
       <ProjectBatchExportReviewDialog
         documents={photos} scope="Selected" lookStates={new Map()} onCancel={vi.fn()} onConfirm={resumeConfirm}
-        open projectName="Catalogue"
+        open projectName="Catalogue" projectId="shop"
         resume={{ settings: DEFAULT_BATCH_EXPORT_SETTINGS, names: planConfiguredBatchExportNames(photos, 'Catalogue', DEFAULT_BATCH_EXPORT_SETTINGS), destination: 'zip' }}
       />,
       { wrapper: TooltipPrimitive.Provider },

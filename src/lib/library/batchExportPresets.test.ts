@@ -4,6 +4,7 @@ import {
   BATCH_EXPORT_PRESETS_PROBE_KEY,
   BATCH_EXPORT_PRESETS_STORAGE_KEY,
   BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY,
+  MAX_REMEMBERED_SEVERAL_PRESET_PROJECTS,
   MAX_BATCH_EXPORT_PRESETS,
   addBatchExportPreset,
   applyPresetToDraft,
@@ -227,23 +228,42 @@ describe('batchExportPresetsCanSave', () => {
 });
 
 describe('remembered several-preset selection', () => {
-  it('round-trips deduplicated preset IDs and clears to an empty list', () => {
+  it('keeps each project its own deduplicated preset IDs and forgets one project on an empty list', () => {
     const store = memory();
-    expect(writeRememberedSeveralPresetIds(['a', 'b', 'a', '', 'c'], store)).toBe(true);
-    expect(store.map.get(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY)).toBe('["a","b","c"]');
-    expect(readRememberedSeveralPresetIds(store)).toEqual(['a', 'b', 'c']);
-    expect(writeRememberedSeveralPresetIds([], store)).toBe(true);
-    expect(readRememberedSeveralPresetIds(store)).toEqual([]);
+    expect(writeRememberedSeveralPresetIds('shop-a', ['a', 'b', 'a', '', 'c'], store)).toBe(true);
+    expect(writeRememberedSeveralPresetIds('shop-b', ['x', 'y'], store)).toBe(true);
+    expect(store.map.get(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY)).toBe('[["shop-a",["a","b","c"]],["shop-b",["x","y"]]]');
+    expect(readRememberedSeveralPresetIds('shop-a', store)).toEqual(['a', 'b', 'c']);
+    expect(readRememberedSeveralPresetIds('shop-b', store)).toEqual(['x', 'y']);
+    expect(readRememberedSeveralPresetIds('shop-c', store)).toEqual([]);
+    // A one-preset export in another project leaves this project's choice alone.
+    expect(writeRememberedSeveralPresetIds('shop-b', [], store)).toBe(true);
+    expect(readRememberedSeveralPresetIds('shop-b', store)).toEqual([]);
+    expect(readRememberedSeveralPresetIds('shop-a', store)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('keeps at most the 50 most recently exported projects', () => {
+    const store = memory();
+    for (let index = 0; index < MAX_REMEMBERED_SEVERAL_PRESET_PROJECTS + 5; index += 1) {
+      writeRememberedSeveralPresetIds(`p${index}`, ['a', 'b'], store);
+    }
+    writeRememberedSeveralPresetIds('p2', [], store);
+    const stored = JSON.parse(store.map.get(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY)!) as unknown[];
+    expect(stored).toHaveLength(MAX_REMEMBERED_SEVERAL_PRESET_PROJECTS);
+    expect(readRememberedSeveralPresetIds('p4', store)).toEqual([]);
+    expect(readRememberedSeveralPresetIds('p5', store)).toEqual(['a', 'b']);
+    expect(readRememberedSeveralPresetIds(`p${MAX_REMEMBERED_SEVERAL_PRESET_PROJECTS + 4}`, store)).toEqual(['a', 'b']);
   });
 
   it('reads damaged, foreign or refusing storage as empty and never throws', () => {
-    for (const bad of ['{nope', '42', '{"ids":["a"]}', 'null', '[1,null,""]']) {
-      expect(readRememberedSeveralPresetIds(memory({ [BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY]: bad }))).toEqual([]);
+    for (const bad of ['{nope', '42', '{"ids":["a"]}', 'null', '[1,null,""]', '["a","b"]', '[["p",[1,null]]]']) {
+      expect(readRememberedSeveralPresetIds('p', memory({ [BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY]: bad }))).toEqual([]);
     }
-    expect(readRememberedSeveralPresetIds(null)).toEqual([]);
-    expect(readRememberedSeveralPresetIds({ getItem: () => { throw new Error('denied'); } })).toEqual([]);
-    expect(writeRememberedSeveralPresetIds(['a', 'b'], null)).toBe(false);
-    expect(writeRememberedSeveralPresetIds(['a', 'b'], { setItem: () => { throw new Error('quota'); } })).toBe(false);
+    expect(writeRememberedSeveralPresetIds('p', ['a', 'b'], memory({ [BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY]: '{nope' }))).toBe(true);
+    expect(readRememberedSeveralPresetIds('p', null)).toEqual([]);
+    expect(readRememberedSeveralPresetIds('p', { getItem: () => { throw new Error('denied'); } })).toEqual([]);
+    expect(writeRememberedSeveralPresetIds('p', ['a', 'b'], null)).toBe(false);
+    expect(writeRememberedSeveralPresetIds('p', ['a', 'b'], { getItem: () => null, setItem: () => { throw new Error('quota'); } })).toBe(false);
   });
 
   it('resolves saved presets in list order and returns empty when fewer than two match', () => {

@@ -2875,7 +2875,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     summary: quickExportCode.catalogueExportSummary(
       quickExportCode.catalogueExportSettings(),
       quickExportDocuments.length,
-      quickExportCode.catalogueExportPresets(),
+      quickExportCode.catalogueExportPresets(project.id),
     ),
     withoutLook: quickExportDocuments.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
     // Only a plain Export of photos with no edits sends "originals"; Export Changed sends photos changed by definition.
@@ -2892,6 +2892,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     // The dialog names photos with unsaved edits and waits for the look ledger; one click never skips either.
     if (photoLookSnapshot.status !== 'ready' || quickExportDocuments.some(ref => unsaved.has(ref.id))) { openDialog(); return; }
     const review = quickExportCode.catalogueQuickExport({
+      projectId: project.id,
       documents: quickExportDocuments,
       namingUniverse: exportableProjectDocuments,
       projectName: project.name,

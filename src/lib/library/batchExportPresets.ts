@@ -3,7 +3,7 @@ import { normalizeBatchExportSettings, type BatchExportSettings } from './batchE
 
 /** Additive key: the remembered-settings key and its format are untouched. */
 export const BATCH_EXPORT_PRESETS_STORAGE_KEY = 'gimpshop.batchExportPresets.v1';
-/** Additive key: preset IDs remembered from the last multi-preset export (IDs only, never replace or handles). */
+/** Additive key: per project, the preset IDs its last several-preset export used (IDs only, never replace or handles). */
 export const BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY = 'gimpshop.batchExportSeveralPresets.v1';
 export const MAX_BATCH_EXPORT_PRESETS = 24;
 export const MAX_BATCH_EXPORT_PRESET_NAME_LENGTH = 40;
@@ -171,28 +171,54 @@ function parseSeveralPresetIds(value: unknown): string[] {
   return out;
 }
 
-/** Remembered preset IDs from the last multi-preset export; damaged or missing storage reads as empty. */
+/** Projects whose several-preset choice is kept; the least recently exported is forgotten first. */
+export const MAX_REMEMBERED_SEVERAL_PRESET_PROJECTS = 50;
+
+/** Stored as `[projectId, presetIds][]`, oldest first; anything damaged reads as an empty list. */
+function readSeveralPresetEntries(storage: Pick<Storage, 'getItem'>): [string, string[]][] {
+  const stored = storage.getItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY);
+  if (!stored) return [];
+  const value = JSON.parse(stored) as unknown;
+  if (!Array.isArray(value)) return [];
+  const entries: [string, string[]][] = [];
+  for (const entry of value) {
+    if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !entry[0]) continue;
+    const ids = parseSeveralPresetIds(entry[1]);
+    if (ids.length > 0) entries.push([entry[0], ids]);
+  }
+  return entries.slice(-MAX_REMEMBERED_SEVERAL_PRESET_PROJECTS);
+}
+
+/** Preset IDs this project's last several-preset export used; damaged or missing storage reads as empty. */
 export function readRememberedSeveralPresetIds(
+  projectId: string,
   storage: Pick<Storage, 'getItem'> | null = localStorageOrNull(),
 ): string[] {
   if (!storage) return [];
   try {
-    const stored = storage.getItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY);
-    if (!stored) return [];
-    return parseSeveralPresetIds(JSON.parse(stored) as unknown);
+    return readSeveralPresetEntries(storage).find(([id]) => id === projectId)?.[1] ?? [];
   } catch {
     return [];
   }
 }
 
-/** Stores only preset IDs (never settings, conflict policies or folder handles); pass [] to clear. */
+/**
+ * Stores only this project's preset IDs (never settings, conflict policies or folder handles); [] forgets them.
+ * At most {@link MAX_REMEMBERED_SEVERAL_PRESET_PROJECTS} projects are kept.
+ */
 export function writeRememberedSeveralPresetIds(
+  projectId: string,
   ids: readonly string[],
-  storage: Pick<Storage, 'setItem'> | null = localStorageOrNull(),
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null = localStorageOrNull(),
 ): boolean {
-  if (!storage) return false;
+  if (!storage || !projectId) return false;
   try {
-    storage.setItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY, JSON.stringify(parseSeveralPresetIds(ids)));
+    let entries: [string, string[]][];
+    try { entries = readSeveralPresetEntries(storage); } catch { entries = []; }
+    entries = entries.filter(([id]) => id !== projectId);
+    const kept = parseSeveralPresetIds(ids);
+    if (kept.length > 0) entries.push([projectId, kept]);
+    storage.setItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY, JSON.stringify(entries.slice(-MAX_REMEMBERED_SEVERAL_PRESET_PROJECTS)));
     return true;
   } catch {
     return false;
@@ -201,8 +227,8 @@ export function writeRememberedSeveralPresetIds(
 
 /** Saved presets matching the remembered multi-preset IDs in list order, or empty when fewer than two match. */
 export function resolveRememberedSeveralPresets(
-  presets: readonly BatchExportPreset[] = readBatchExportPresets(),
-  rememberedIds: readonly string[] = readRememberedSeveralPresetIds(),
+  presets: readonly BatchExportPreset[],
+  rememberedIds: readonly string[],
 ): BatchExportPreset[] {
   if (rememberedIds.length < 2) return [];
   const wanted = new Set(rememberedIds);
