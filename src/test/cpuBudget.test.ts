@@ -1,3 +1,4 @@
+import { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cpuBudgetMs, measureBestCpuMs, measureCpuMs } from './cpuBudget';
 
@@ -15,6 +16,19 @@ describe('cpuBudget', () => {
     const wallMs = performance.now() - wallStart;
     expect(wallMs).toBeGreaterThanOrEqual(35);
     expect(cpuMs).toBeLessThan(20);
+  });
+
+  it('does not charge a busy sibling thread to the measured call', async () => {
+    if (typeof (process as { threadCpuUsage?: unknown }).threadCpuUsage !== 'function') return;
+    const busy = Array.from({ length: 3 }, () => new Worker('let a = 0; for (;;) a = (a + 1) | 0;', { eval: true }));
+    try {
+      await new Promise<void>(resolve => { setTimeout(resolve, 150); });
+      const sab = new Int32Array(new SharedArrayBuffer(4));
+      const cpuMs = measureBestCpuMs(() => { Atomics.wait(sab, 0, 0, 100); }, { runs: 1, warmup: 0 });
+      expect(cpuMs).toBeLessThan(40);
+    } finally {
+      await Promise.all(busy.map(worker => worker.terminate()));
+    }
   });
 
   it('returns the minimum CPU time across runs <= a single slow run', () => {

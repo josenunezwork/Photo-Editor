@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
+import { measureCpuMs } from '@/test/cpuBudget';
 import { measureRemovalCollateralDraft } from './removalCollateralDraft';
 
 // Synthetic, deterministic scenes: a removal zone (x 100..399, y 180..339) on wood grain with a pale cable bar as the
@@ -189,14 +190,13 @@ describe('measureRemovalCollateralDraft', () => {
       }
     }
     const softZone = { core, protectedPixels: new Uint8Array(p) };
-    // Process CPU time, best of two: synchronous single-threaded work without OS scheduling jitter under load.
+    // Thread CPU time, best of two: synchronous single-threaded work without OS scheduling jitter under load.
     let elapsed = Infinity;
     let report = null as ReturnType<typeof measureRemovalCollateralDraft> | null;
     for (let run = 0; run < 2; run++) {
-      const start = process.cpuUsage();
-      report = measureRemovalCollateralDraft(src, out, zone, zone, w, h, softZone);
-      const used = process.cpuUsage(start);
-      elapsed = Math.min(elapsed, (used.user + used.system) / 1000);
+      const measured = measureCpuMs(() => measureRemovalCollateralDraft(src, out, zone, zone, w, h, softZone));
+      report = measured.result;
+      elapsed = Math.min(elapsed, measured.cpuMs);
     }
     console.log(`12 MP measure: ${Math.round(elapsed)} ms CPU`);
     expect(report?.erased ?? 0).toBe(0);
