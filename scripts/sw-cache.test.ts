@@ -860,6 +860,15 @@ describe('storage that is full', () => {
 });
 
 describe('recovering after Cache Storage eviction', () => {
+  it('asks the network for nothing when the install files and build order are whole', async () => {
+    const browser = await installed();
+    await browser.warm();
+    requested = [];
+    expect(await browser.warm()).toEqual({ stored: 0, kept: 2, failed: 0, skipped: 0 });
+    await browser.get('./', 'navigate');
+    expect(requested).toEqual([]);
+  });
+
   it('restores install files and build order on one online navigation even without 40 MB spare room', async () => {
     const browser = await installed();
     browser.storage.clear();
