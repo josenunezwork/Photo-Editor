@@ -150,7 +150,7 @@ function AnnotationEditor({
       <div className="mt-1.5 flex shrink-0 justify-end">
         <button
           aria-label="Delete annotation"
-          className="focus-ring inline-flex min-h-7 items-center gap-1 rounded px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-danger-surface"
+          className="focus-ring inline-flex min-h-7 items-center gap-1.5 rounded px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-danger-surface"
           onClick={() => onDelete(annotation.id)}
           type="button"
         >

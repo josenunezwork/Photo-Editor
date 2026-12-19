@@ -111,7 +111,7 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
         <div className="px-4 pb-4">
           <div className="flex flex-col gap-2 rounded-floating bg-control-fill px-3.5 py-3">
             <div className="flex items-center justify-between gap-3">
-              <span aria-hidden="true" className="min-w-0 truncate text-[13px] font-medium leading-4 text-primary">
+              <span aria-hidden="true" className="min-w-0 flex-1 text-[13px] font-medium leading-4 text-primary">
                 {displayOperationText(operation)}
               </span>
               {percent !== null ? (

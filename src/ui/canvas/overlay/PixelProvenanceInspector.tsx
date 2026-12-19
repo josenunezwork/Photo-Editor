@@ -154,7 +154,7 @@ function LayerTable({ inspection }: { readonly inspection: PixelProvenanceInspec
               <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary transition-transform group-open:rotate-90" />
               <h3 className="min-w-0 flex-1 break-words text-[12px] font-semibold text-primary" id={`pixel-provenance-layer-${layer.id}`}>
                 {layer.name}
-                <span className="font-normal text-secondary"> · {COPY.layerCount(layer.stages.length)}</span>
+                <span className="font-normal tabular-nums text-secondary"> · {COPY.layerCount(layer.stages.length)}</span>
               </h3>
             </summary>
             <section aria-labelledby={`pixel-provenance-layer-${layer.id}`} className="border-t border-border px-3">
@@ -228,7 +228,7 @@ function PixelProvenanceInspectorContent({ onOpenChange, result }: PixelProvenan
       {inspection ? (
         <div className="mt-3 space-y-3">
           <div className="rounded-floating bg-accent-surface p-3 text-[12px] leading-5 text-primary">
-            <div className="font-semibold">Pixel {inspection.coordinate.x}, {inspection.coordinate.y}</div>
+            <div className="font-semibold tabular-nums">Pixel {inspection.coordinate.x}, {inspection.coordinate.y}</div>
             <div>{headline}</div>
             {agentPlace ? <div>{agentPlace}</div> : null}
             <div className="mt-1"><ColorValue color={inspection.final} /></div>
@@ -238,7 +238,7 @@ function PixelProvenanceInspectorContent({ onOpenChange, result }: PixelProvenan
               {COPY.stageCap(inspection.stageCap.evaluated, inspection.stageCap.evaluated + inspection.stageCap.omitted)}
             </p>
           ) : null}
-          {inspection.layers.length > 0 ? <LayerTable inspection={inspection} /> : <p className="text-[12px] text-secondary">{COPY.noLayer}</p>}
+          {inspection.layers.length > 0 ? <LayerTable inspection={inspection} /> : <p className="p-6 text-center text-[12px] text-secondary">{COPY.noLayer}</p>}
         </div>
       ) : <UnavailableContent result={result as PixelProvenanceUnavailable} />}
     </Dialog>
