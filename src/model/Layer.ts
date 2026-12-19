@@ -5,6 +5,17 @@ import type { AdjustmentNode } from './AdjustmentNode';
 import type { BlendMode, LayerType, Point, Size } from './types';
 import type { VectorContent } from './VectorContent';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Text Contracts and CSS Sanitizers      — Text types, run/paragraph bounds, and CSS color and font-family sanitizers.
+//   2. Text Run and Paragraph Normalization   — Run/paragraph resolution, grapheme snapping, typography defaults, and cloning.
+//   3. Layer Types, Blend If, and Smart Objects — Layer record shapes, styles, Blend If ranges, and Smart Object helpers.
+//   4. Layer and Text Factories               — Starting text defaults, style presets, ID generation, and layer constructors.
+//   5. Layer Normalization and Lookups        — Persistence normalizers for Blend If, text styles, and source sizes, plus lookups.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Text Contracts and CSS Sanitizers ──────────────────────────────────────
+
 /**
  * Horizontal alignment. `justify` is DT6a's addition and is paragraph-shaped:
  * it only means anything against a finite `boxWidth`, and the renderer
@@ -425,6 +436,8 @@ export function sanitizeCssFontFamily(value: unknown): string | undefined {
 
   return sanitizedTokens.length > 0 ? sanitizedTokens.join(', ') : undefined;
 }
+
+// ── 2. Text Run and Paragraph Normalization ───────────────────────────────────
 
 function clampNumeric(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -942,6 +955,8 @@ export function cloneTextContent(text: TextContent): TextContent {
   };
 }
 
+// ── 3. Layer Types, Blend If, and Smart Objects ───────────────────────────────
+
 /**
  * Optional non-destructive perspective transform: the four document-space corners
  * that the layer's un-transformed display rect (`0,0 → size.w,size.h`) lands on,
@@ -1217,6 +1232,8 @@ export interface Layer {
   collapsed: boolean;
   colorLabel: LayerColorLabel;
 }
+
+// ── 4. Layer and Text Factories ───────────────────────────────────────────────
 
 /** Keeps a new caption readable at fit zoom, with familiar six-pixel size increments. */
 export function startingTextFontSize(width: number, height: number): number {
@@ -1494,6 +1511,8 @@ export function createAdjustmentLayer({
 function finiteSourceDimension(value: number | undefined, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
+
+// ── 5. Layer Normalization and Lookups ────────────────────────────────────────
 
 /** Runtime-safe source dimensions for migrated/hand-authored layer objects. */
 export function layerSourceSize(layer: Pick<Layer, 'size' | 'sourceSize' | 'type'>): Size {
