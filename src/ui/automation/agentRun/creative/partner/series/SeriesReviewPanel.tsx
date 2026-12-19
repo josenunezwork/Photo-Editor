@@ -49,9 +49,9 @@ export function SeriesReviewPanel(props: SeriesReviewPanelProps) {
       <p className="break-words text-[12px] text-secondary">{props.projectName} · {COPY.example}: {props.exampleName}</p>
       <p className="text-[12px] leading-5 text-secondary">{COPY.draftConsequence}</p>
     </header>
-    <p role="status" className="text-[12px] leading-5">{seriesCountCopy(counts.total, counts.selected, counts.attention, counts.unchanged, counts.excluded, counts.unavailable, counts.pending, counts.saved, counts.ready)}</p>
-    <p className="text-[12px] text-secondary">{seriesBudgetCopy(props.state.scope.targetRefIds.length, props.state.budget.activeMillisecondsSpent)}</p>
-    {!targets.length ? <p className="text-[12px] text-secondary">{COPY.empty}</p> : null}
+    <p role="status" className="numeric text-[12px] leading-5">{seriesCountCopy(counts.total, counts.selected, counts.attention, counts.unchanged, counts.excluded, counts.unavailable, counts.pending, counts.saved, counts.ready)}</p>
+    <p className="numeric text-[12px] text-secondary">{seriesBudgetCopy(props.state.scope.targetRefIds.length, props.state.budget.activeMillisecondsSpent)}</p>
+    {!targets.length ? <p className="p-6 text-center text-[12px] text-secondary">{COPY.empty}</p> : null}
     {props.blockedReason ? <p className="text-[12px] text-secondary">{props.blockedReason}</p> : null}
     {props.groupReview ? <SeriesGroupReview {...props.groupReview} targets={targets} disabled={props.groupReview.disabled || busy} /> : null}
     <div className="flex flex-wrap gap-2">

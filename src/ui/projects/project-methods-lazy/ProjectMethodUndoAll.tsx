@@ -40,11 +40,11 @@ export function ProjectMethodReviewMenu({
   return <DropdownMenu.Root modal={false}>
     <DropdownMenu.Trigger asChild>
       <button aria-describedby={ariaDescribedBy} className={`${triggerClassName ?? BUTTON} gap-1.5`} disabled={disabled} type="button" {...{ [triggerDataAttribute]: 'true' }}>
-        <MoreHorizontal aria-hidden="true" className="h-4 w-4" />{COPY.reviewMore}
+        <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />{COPY.reviewMore}
       </button>
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal>
-      <DropdownMenu.Content align="end" className="z-50 min-w-[220px] rounded border border-border bg-panel-raised p-1 text-[12px] shadow-xl shadow-black/30"
+      <DropdownMenu.Content align="end" className="z-50 min-w-[220px] rounded-floating border border-border bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
         onCloseAutoFocus={event => { if (opensDialog.current) { opensDialog.current = false; event.preventDefault(); } }} side={side} sideOffset={4}>
         {items.map(item => <DropdownMenu.Item className={ITEM} disabled={item.disabled} key={item.key}
           onSelect={() => { opensDialog.current = item.opensDialog !== false; item.onSelect(); }} {...{ [item.dataAttribute]: 'true' }}>{item.label}</DropdownMenu.Item>)}

@@ -156,7 +156,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
         key={project.id} ref={project.id === searchHitId ? searchHit : undefined} tabIndex={project.id === searchHitId ? -1 : undefined}>
         <LifecycleRowThumbnail project={project} />
         <div className="min-w-0 flex-1"><p className="break-words text-[13px] font-medium text-primary">{project.name}</p>
-          <p className="text-[12px] text-secondary">{COPY.photos(project.documents.length)}</p></div>
+          <p className="numeric text-[12px] text-secondary">{COPY.photos(project.documents.length)}</p></div>
         <button aria-disabled={busy} className={SECONDARY} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
         {view === 'deleted' ? <button aria-disabled={busy} className={SECONDARY} onClick={() => { if (!busy) setTarget(project); }} type="button">{COPY.permanent}</button> : null}
       </li>)}</ul>}

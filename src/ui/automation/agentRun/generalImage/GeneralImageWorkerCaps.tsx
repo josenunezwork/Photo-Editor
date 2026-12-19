@@ -18,7 +18,7 @@ function dollarsToMicros(value: string): number | null {
 export function GeneralImageWorkerCaps({ pairingAddress }: Readonly<{ pairingAddress: string }>) {
   const [open, setOpen] = useState(false);
   return <details className="rounded bg-panel p-3" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary className="focus-ring cursor-pointer font-medium text-primary">{COPY.limits}</summary>
+    <summary className="focus-ring cursor-pointer rounded px-1.5 py-1 font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill">{COPY.limits}</summary>
     {open ? <WorkerCapsForm pairingAddress={pairingAddress} /> : null}
   </details>;
 }
@@ -74,7 +74,7 @@ function WorkerCapsForm({ pairingAddress }: Readonly<{ pairingAddress: string }>
         { key: 'daily', label: COPY.daily, value: daily, set: setDaily }]).map(({ key, label, value, set }) =>
         <label key={key} className="grid gap-1 text-primary">{label}
           <input type="number" min="0" max={maxSpendDollars()} step="0.000001" inputMode="decimal" required
-            className="control-field focus-ring h-7 w-full rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
+            className="numeric control-field focus-ring h-7 w-full rounded bg-control-fill px-2 text-[12px] tabular-nums text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
             value={value} onChange={event => { set(event.currentTarget.value); setStatus('ready'); }} />
         </label>)}
       <button type="submit" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={sessionMicros === null || dailyMicros === null}>{COPY.save}</button>

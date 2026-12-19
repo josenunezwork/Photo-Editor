@@ -502,9 +502,9 @@ function SavedSelectionCompactDialog() {
                   dataUrl={livePreviewUrl}
                 />
                 <div className="min-w-0 flex-1 space-y-0.5">
-                  <p className="truncate text-[13px] font-medium text-primary">Active selection</p>
-                  <p className="truncate text-[12px] tabular-nums text-secondary">{activeSizeLine}</p>
-                  <p className="truncate text-[11px] leading-4 tabular-nums text-muted">{activeCoverageLine}</p>
+                  <p className="break-words text-[13px] font-medium leading-4 text-primary">Active selection</p>
+                  <p className="break-words text-[12px] leading-4 tabular-nums text-secondary">{activeSizeLine}</p>
+                  <p className="break-words text-[11px] leading-4 tabular-nums text-muted">{activeCoverageLine}</p>
                 </div>
               </section>
             ) : (
@@ -617,7 +617,7 @@ function SavedSelectionCompactDialog() {
                     ) : null}
                   </div>
                   {selectedSizeLine ? (
-                    <p className="truncate text-[12px] tabular-nums text-secondary">{selectedSizeLine}</p>
+                    <p className="break-words text-[12px] leading-4 tabular-nums text-secondary">{selectedSizeLine}</p>
                   ) : null}
                 </div>
               </section>

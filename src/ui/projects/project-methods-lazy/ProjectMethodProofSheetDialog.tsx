@@ -407,11 +407,11 @@ export function ProjectMethodProofSheetDialog({
     <div className="flex w-full items-center justify-between gap-3" data-proof-sheet-footer="true">
       <div className="min-w-0 flex-1">
         {saving ? (
-          <p className="truncate text-[12px] tabular-nums text-primary" data-proof-sheet-progress="true" role="status">
+          <p className="text-[12px] tabular-nums text-primary" data-proof-sheet-progress="true" role="status">
             {COPY.preparingPage(saving.page, saving.total)}
           </p>
         ) : statusMessage ? (
-          <p className="truncate text-[12px] text-secondary" data-proof-sheet-status="true" role="status">
+          <p className="text-[12px] text-secondary" data-proof-sheet-status="true" role="status">
             {statusMessage}
           </p>
         ) : null}

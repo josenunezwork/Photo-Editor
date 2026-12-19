@@ -105,7 +105,7 @@ export function SeriesNeutralAreaPicker(props: SeriesNeutralAreaProps) {
       <button type="button" className={CONTROL} disabled={!geometry || zoom <= 1} onClick={() => setZoom(value => Math.max(1, value - 1))}>{COPY.zoomOut}</button>
       <button type="button" className={CONTROL} disabled={!geometry || zoom >= 4} onClick={() => setZoom(value => Math.min(4, value + 1))}>{COPY.zoomIn}</button>
     </div>
-    <details><summary className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer text-[12px] text-secondary">{COPY.neutralDetails}</summary>
+    <details className="space-y-2"><summary className="focus-ring -mx-1.5 min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer rounded px-1.5 py-1 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary">{COPY.neutralDetails}</summary>
       <div className="grid grid-cols-2 gap-2">{(['x', 'y', 'width', 'height'] as const).map(key => <DraftNumberInput key={key} label={COPY[key]}
         value={patch.rect[key]} disabled={!editable} step={1} min={key === 'x' || key === 'y' ? 0 : 1}
         max={{ x: width - 1, y: height - 1, width: width - patch.rect.x, height: height - patch.rect.y }[key]}

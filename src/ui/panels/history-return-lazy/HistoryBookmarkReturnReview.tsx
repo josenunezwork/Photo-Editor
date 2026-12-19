@@ -33,10 +33,10 @@ export function HistoryBookmarkReturnReview(props: BookmarkReturnReviewProps) {
       {interval && !result ? <>
         <p>{interval.direction === 'current' ? COPY.already : returnReviewCount(interval.direction, interval.count)}</p>
         {interval.rows.length ? <>
-          <ol aria-label={COPY.commands} className="max-h-52 list-decimal space-y-1 overflow-y-auto pl-6" start={interval.offset + 1}>
+          <ol aria-label={COPY.commands} className="numeric max-h-52 list-decimal space-y-1 overflow-y-auto pb-1 pl-6" start={interval.offset + 1}>
             {interval.rows.map(row => <li className="break-words" key={row.ordinal}>{row.label}</li>)}
           </ol>
-          <p aria-live="polite">{returnReviewPage(interval.offset, interval.offset + interval.rows.length, interval.count)}</p>
+          <p aria-live="polite" className="numeric">{returnReviewPage(interval.offset, interval.offset + interval.rows.length, interval.count)}</p>
           <div className="flex flex-wrap gap-1">
             <button aria-disabled={!ready || interval.offset === 0} className={CONTROL} onClick={() => {
               if (ready && interval.offset > 0) controller.page(interval.offset - RETURN_REVIEW_PAGE_SIZE);

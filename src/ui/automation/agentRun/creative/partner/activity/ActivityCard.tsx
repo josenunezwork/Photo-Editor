@@ -42,7 +42,7 @@ export function ActivityCard({ card, onOpenReview, onStop, reviewUnavailableReas
     {card.project ? <p className="break-words text-secondary">{card.project}</p> : null}
     {card.direction ? <p className="break-words text-secondary">{card.direction}</p> : null}
     <p className="mt-2">{card.status}</p>
-    {card.progress ? <p className="text-secondary">{card.progress}</p> : null}
+    {card.progress ? <p className="tabular-nums text-secondary">{card.progress}</p> : null}
     {card.detail ? <p className="break-words text-secondary">{card.detail}</p> : null}
     {card.partial ? <p className="mt-2 border-l-2 border-warn pl-2">{COPY.partial}</p> : null}
     <p className="mt-2 text-secondary">{COPY[card.origin]}</p>

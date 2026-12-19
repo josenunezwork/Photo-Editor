@@ -1502,7 +1502,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       <div
         aria-label={HISTORY_TIMELINE_LABEL}
         aria-orientation={emptyState ? undefined : 'vertical'}
-        className="max-h-[300px] overflow-y-auto rounded-floating bg-control-fill"
+        className="max-h-[300px] overflow-y-auto rounded-floating bg-control-fill pb-1"
         onBlur={(event) => {
           const nextTarget = event.relatedTarget;
           if (nextTarget instanceof Node) {
@@ -1622,7 +1622,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       {recipeWorkflow.review && !RecipeRecorder ? <p className="text-[11px] text-secondary" role="status">{HISTORY_RECIPE_WORKFLOW_COPY.loading}</p> : null}
       {recipeWorkflow.loadFailed ? <div className="space-y-2 rounded-floating border border-warn-border bg-warn-surface p-2.5" role="status">
         <p className="text-[11px] text-primary">{HISTORY_RECIPE_WORKFLOW_COPY.loadFailed}</p>
-        <button className="focus-ring rounded bg-elevated px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-hover" onClick={recipeWorkflow.dismissLoadFailure} type="button">{HISTORY_RECIPE_WORKFLOW_COPY.dismiss}</button>
+        <button className="focus-ring rounded bg-elevated px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover" onClick={recipeWorkflow.dismissLoadFailure} type="button">{HISTORY_RECIPE_WORKFLOW_COPY.dismiss}</button>
       </div> : null}
       {recipeWorkflow.review && RecipeRecorder ? <RecipeRecorder workflow={recipeWorkflow} /> : null}
     </div>
@@ -1738,7 +1738,7 @@ function HistoryBookmarks({
           {retainedCount > 0 ? HISTORY_SNAPSHOT_NO_MATCHES_BODY : HISTORY_SNAPSHOT_EMPTY_BODY}
         </div>
       ) : (
-        <ul aria-label="Named history bookmarks" className="max-h-[144px] divide-y divide-hairline overflow-y-auto border-t border-hairline">
+        <ul aria-label="Named history bookmarks" className="max-h-[144px] divide-y divide-hairline overflow-y-auto border-t border-hairline pb-1">
           {[...bookmarks].reverse().map((bookmark) => (
             <HistoryBookmarkRow
               bookmark={bookmark}

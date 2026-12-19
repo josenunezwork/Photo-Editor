@@ -31,8 +31,8 @@ export function SeriesComparisonReview({ controller, view, onClose, onReturnSele
   return <section data-series-comparison aria-labelledby={id} className="cq-inline grid min-w-0 gap-3 rounded bg-panel-raised p-3 text-[12px] text-primary">
     <h3 ref={heading} id={id} tabIndex={-1} className="focus-ring break-words font-medium">{target.name}</h3>
     <div role="status" aria-live="polite" aria-atomic="true" className="grid min-w-0 gap-1">
-      <p className="min-w-0 break-words">{seriesComparisonPositionCopy(sequence.index, sequence.targetRefIds.length)} · {target.name}</p>
-      <p>{seriesStatusCopy(target.status)} · {seriesComparisonSelectedCopy(view.selectedIds.length)}</p>
+      <p className="numeric min-w-0 break-words">{seriesComparisonPositionCopy(sequence.index, sequence.targetRefIds.length)} · {target.name}</p>
+      <p className="numeric">{seriesStatusCopy(target.status)} · {seriesComparisonSelectedCopy(view.selectedIds.length)}</p>
       {target.reason ? <p className="break-words text-secondary">{target.reason}</p> : null}
       <p className="text-secondary">{view.comparisonInspecting ? COPY.inspectingComparison : view.fullSourcePreviewUrl ? COPY.fullSourceComparison
         : view.snapshot.sourceInspection ? COPY.comparisonSourceChanged : COPY.comparisonSourceUnavailable}</p>
@@ -49,9 +49,9 @@ export function SeriesComparisonReview({ controller, view, onClose, onReturnSele
     <p className="text-secondary">{COPY.previewScope}</p>
     <div className="cq-grid-pair grid min-w-0 gap-3">
       <figure className="grid min-w-0 gap-1.5"><figcaption className="text-secondary">{sourceLabel}</figcaption>{sourceUrl
-        ? <img src={sourceUrl} alt={seriesTargetLabel(sourceLabel, target.name)} className="max-h-80 w-full rounded-[6px] bg-input object-contain" /> : <p>{COPY.noPreview}</p>}</figure>
+        ? <img src={sourceUrl} alt={seriesTargetLabel(sourceLabel, target.name)} className="max-h-80 w-full rounded-[6px] bg-input object-contain" /> : <p className="p-6 text-center text-secondary">{COPY.noPreview}</p>}</figure>
       <figure className="grid min-w-0 gap-1.5"><figcaption className="text-secondary">{COPY.draftPreview}</figcaption>{draftUrl
-        ? <img src={draftUrl} alt={seriesTargetLabel(COPY.draftPreview, target.name)} className="max-h-80 w-full rounded-[6px] bg-input object-contain" /> : <p>{COPY.noPreview}</p>}</figure>
+        ? <img src={draftUrl} alt={seriesTargetLabel(COPY.draftPreview, target.name)} className="max-h-80 w-full rounded-[6px] bg-input object-contain" /> : <p className="p-6 text-center text-secondary">{COPY.noPreview}</p>}</figure>
     </div>
     <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" checked={target.selected} disabled={busy || !target.canSelect} label={COPY.comparisonSelect}
       aria-label={seriesTargetLabel(COPY.comparisonSelect, target.name)} aria-describedby={`${id}-selection`}

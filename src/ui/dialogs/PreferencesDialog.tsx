@@ -230,7 +230,7 @@ export function PreferencesDialog({
               </div>
               <div className="inline-flex w-fit max-w-full items-center gap-2 rounded-floating bg-control-fill py-0.5 pl-1.5 pr-2.5">
                 <ColorSwatch hideLabel label={COPY.customAccent} onChange={onAccentChange} value={accentVarsFor(appearance.accent, appearance.theme).accent} />
-                <span className="min-w-0 truncate font-mono text-[11px] tabular-nums text-secondary">{accentVarsFor(appearance.accent, appearance.theme).accent}</span>
+                <span className="min-w-0 break-all font-mono text-[11px] tabular-nums text-secondary">{accentVarsFor(appearance.accent, appearance.theme).accent}</span>
               </div>
             </div>
           </div>

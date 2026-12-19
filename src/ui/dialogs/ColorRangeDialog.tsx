@@ -515,10 +515,10 @@ export function ColorRangeDialog({
             overlay={showOverlay}
           />
           <div className="min-w-0 flex-1 space-y-0.5">
-            <p className="truncate text-[13px] font-medium tabular-nums text-primary">{previewHeadline}</p>
-            <p className="truncate text-[12px] leading-4 tabular-nums text-secondary">{previewDetail}</p>
+            <p className="break-words text-[13px] font-medium leading-4 tabular-nums text-primary">{previewHeadline}</p>
+            <p className="break-words text-[12px] leading-4 tabular-nums text-secondary">{previewDetail}</p>
             {previewOrigin ? (
-              <p className="truncate text-[11px] leading-4 tabular-nums text-muted">{previewOrigin}</p>
+              <p className="break-words text-[11px] leading-4 tabular-nums text-muted">{previewOrigin}</p>
             ) : null}
           </div>
           <Tooltip content={showOverlay ? 'Hide the selection overlay' : 'Show the selection overlay'} side="top">

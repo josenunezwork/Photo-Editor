@@ -31,10 +31,12 @@ const CHECKERBOARD_STYLE: CSSProperties = {
 
 const SEGMENT_TRACK_CLASS = 'inline-flex flex-wrap items-center gap-0.5 rounded bg-control-fill-hover p-0.5';
 const SEGMENT_BTN_BASE =
-  'focus-ring inline-flex min-h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-[12px] font-medium transition-[color,background-color,box-shadow] duration-150 ease-pro motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11';
+  'focus-ring inline-flex min-h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] text-[12px] font-medium transition-[color,background-color,box-shadow] duration-150 ease-pro motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11';
+const SEGMENT_BTN_TEXT = `${SEGMENT_BTN_BASE} px-2.5`;
+const SEGMENT_BTN_ICON = `${SEGMENT_BTN_BASE} w-7 [@media(pointer:coarse)]:w-11`;
 const SEGMENT_BTN_ACTIVE =
   'bg-elevated font-medium text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]';
-const SEGMENT_BTN_IDLE = 'text-secondary hover:text-primary';
+const SEGMENT_BTN_IDLE = 'text-secondary hover:bg-button-fill hover:text-primary';
 const SECONDARY_ACTION_CLASS =
   `btn btn-quiet focus-ring mo-press inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`;
 
@@ -139,8 +141,8 @@ function PaneHeader({
       <div className="flex items-center gap-2 text-muted">
         {time ? <span className="tabular-nums">{time}</span> : null}
         {!isOriginalVersionSource(source) ? <details className="group/snap relative">
-          <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-0.5 rounded px-1.5 py-0.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [&::-webkit-details-marker]:hidden">
-            <ChevronRight aria-hidden="true" className="h-3 w-3 transition-transform duration-[var(--motion-fast)] ease-pro group-open/snap:rotate-90" />
+          <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-1 rounded px-1.5 py-0.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [&::-webkit-details-marker]:hidden">
+            <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 transition-transform duration-[var(--motion-fast)] ease-pro group-open/snap:rotate-90" />
             {COPY.details}
           </summary>
           <p className="mt-1 break-all rounded bg-elevated px-2 py-1.5 text-[12px] text-secondary">
@@ -241,7 +243,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
         >
           <button
             aria-pressed={viewport.mode === 'side-by-side'}
-            className={`${SEGMENT_BTN_BASE} ${viewport.mode === 'side-by-side' ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
+            className={`${SEGMENT_BTN_TEXT} ${viewport.mode === 'side-by-side' ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
             onClick={() => viewport.setMode('side-by-side')}
             type="button"
           >
@@ -250,7 +252,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </button>
           <button
             aria-pressed={viewport.mode === 'split'}
-            className={`${SEGMENT_BTN_BASE} ${viewport.mode === 'split' ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
+            className={`${SEGMENT_BTN_TEXT} ${viewport.mode === 'split' ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
             onClick={() => viewport.setMode('split')}
             type="button"
           >
@@ -267,7 +269,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           >
           <button
             aria-label={COPY.zoomOut}
-            className={`${SEGMENT_BTN_BASE} ${SEGMENT_BTN_IDLE} px-2`}
+            className={`${SEGMENT_BTN_ICON} ${SEGMENT_BTN_IDLE}`}
             onClick={() => viewport.stepZoom(-1)}
             type="button"
           >
@@ -281,7 +283,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </span>
           <button
             aria-label={COPY.zoomIn}
-            className={`${SEGMENT_BTN_BASE} ${SEGMENT_BTN_IDLE} px-2`}
+            className={`${SEGMENT_BTN_ICON} ${SEGMENT_BTN_IDLE}`}
             onClick={() => viewport.stepZoom(1)}
             type="button"
           >
@@ -289,7 +291,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </button>
           <button
             aria-pressed={viewport.zoomMode === 'fit'}
-            className={`${SEGMENT_BTN_BASE} ${viewport.zoomMode === 'fit' ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
+            className={`${SEGMENT_BTN_TEXT} ${viewport.zoomMode === 'fit' ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
             onClick={viewport.setZoomToFit}
             type="button"
           >
@@ -297,7 +299,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </button>
           <button
             aria-pressed={viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 0.5) < 0.01}
-            className={`${SEGMENT_BTN_BASE} numeric tabular-nums ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 0.5) < 0.01 ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
+            className={`${SEGMENT_BTN_TEXT} numeric tabular-nums ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 0.5) < 0.01 ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
             onClick={() => viewport.setZoomScale(0.5)}
             type="button"
           >
@@ -305,7 +307,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </button>
           <button
             aria-pressed={viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 1) < 0.01}
-            className={`${SEGMENT_BTN_BASE} numeric tabular-nums ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 1) < 0.01 ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
+            className={`${SEGMENT_BTN_TEXT} numeric tabular-nums ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 1) < 0.01 ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
             data-version-review-zoom-100="true"
             onClick={() => viewport.setZoomScale(1)}
             type="button"
@@ -314,14 +316,14 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </button>
           <button
             aria-pressed={viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 2) < 0.01}
-            className={`${SEGMENT_BTN_BASE} numeric tabular-nums ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 2) < 0.01 ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
+            className={`${SEGMENT_BTN_TEXT} numeric tabular-nums ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 2) < 0.01 ? SEGMENT_BTN_ACTIVE : SEGMENT_BTN_IDLE}`}
             onClick={() => viewport.setZoomScale(2)}
             type="button"
           >
             {COPY.doubleSize}
           </button>
           {viewport.isPanned ? (
-            <button className={`${SEGMENT_BTN_BASE} ${SEGMENT_BTN_IDLE}`} onClick={viewport.resetPan} type="button">
+            <button className={`${SEGMENT_BTN_TEXT} ${SEGMENT_BTN_IDLE}`} onClick={viewport.resetPan} type="button">
               {COPY.centerView}
             </button>
           ) : null}

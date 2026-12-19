@@ -200,7 +200,7 @@ export function PerfHud() {
             size="sm"
             tooltip="Copy performance benchmark summary"
           >
-            <Copy aria-hidden="true" className="h-3 w-3" />
+            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
         </div>
       ) : null}

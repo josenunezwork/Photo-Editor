@@ -1474,7 +1474,7 @@ function ContrastReadout({
     <div aria-label={meta.ariaLabel} className="flex min-h-8 flex-wrap items-center justify-between gap-y-1 rounded-floating bg-control-fill px-2 py-1 text-[11px]" role="group">
       <Tooltip content={meta.tooltip} side="bottom">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-muted">Contrast</span>
+          <span className="shrink-0 text-muted">Contrast</span>
           <span aria-hidden="true" className="inline-flex shrink-0 overflow-hidden rounded border border-border">
             <span className="h-3 w-3" style={{ backgroundColor: foregroundColor }} />
             <span className="h-3 w-3" style={{ backgroundColor }} />

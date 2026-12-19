@@ -3,12 +3,12 @@ import * as ContextMenu from '@radix-ui/react-context-menu';
 import { Check, ChevronRight } from 'lucide-react';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 
-const ITEM = 'focus-ring flex cursor-default items-center justify-between gap-6 rounded px-3 py-2 outline-none data-[highlighted]:bg-hover data-[disabled]:opacity-50';
-const CONTENT = 'z-50 min-w-40 rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl';
-const SEPARATOR = 'my-1 h-px bg-border';
+const ITEM = 'focus-ring flex cursor-default items-center justify-between gap-6 rounded px-2 py-1.5 outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[disabled]:opacity-50';
+const CONTENT = 'z-50 min-w-40 rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]';
+const SEPARATOR = 'my-1 h-px bg-hairline';
 
 function Hint({ keys }: { keys?: string }) {
-  return keys ? <span className="text-secondary" aria-hidden="true">{keys}</span> : null;
+  return keys ? <span className="ml-auto text-muted" aria-hidden="true">{keys}</span> : null;
 }
 
 /** A fixed leading slot so a marked label does not shift against an unmarked one. */

@@ -214,7 +214,7 @@ function SamCandidateCards({
             >
               {mask.thumb ? <SamCandidateMaskPreview selected={isSelected} thumb={mask.thumb} /> : null}
               <span className="flex w-full min-w-0 items-center justify-between gap-1.5">
-                <span className="min-w-0 truncate text-[13px] font-medium leading-4 text-primary">
+                <span className="min-w-0 text-[13px] font-medium leading-4 text-primary">
                   {copy.candidate(index)}
                 </span>
                 {isSelected ? (

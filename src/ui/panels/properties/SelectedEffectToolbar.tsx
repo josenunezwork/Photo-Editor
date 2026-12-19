@@ -59,7 +59,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
               <Ellipsis aria-hidden="true" className="h-3.5 w-3.5" />
             </summary>
           </Tooltip>
-          <div className="absolute right-2 z-20 mt-1 max-h-[min(440px,60vh)] w-[250px] space-y-2 overflow-y-auto rounded-floating bg-panel-raised p-2 shadow-xl shadow-black/30">
+          <div className="absolute right-2 z-20 mt-1 max-h-[min(440px,60vh)] w-[250px] space-y-2 overflow-y-auto rounded-floating border border-border bg-elevated p-2 [box-shadow:var(--shadow-dialog)]">
             <div className="flex flex-wrap items-center gap-1">
               <TooltipIconButton tooltip={filtering ? EFFECT_WORKSPACE_COPY.reorderHelp : index <= 0 ? EFFECT_WORKSPACE_COPY.atTop : effectWorkspaceActionLabel('up', label)} side="bottom" className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={filtering || index <= 0} label={effectWorkspaceActionLabel('up', label)} onClick={() => onAction('up')} size="sm">
                 <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />

@@ -379,7 +379,7 @@ function EngineSection({ setup, actions, onSetup, onRecheck, clis, confirmed }: 
         {!starting && note === COPY.sandboxFailed ? <Glyph icon={CircleAlert} name="sandbox-failed" /> : null}
         <span className="min-w-0 flex-1">{starting ? COPY.startingSandbox : SANDBOX_COPY[setup.sandbox]}</span>
         {setup.sandbox === 'not-installed' ? <details className="w-full text-muted">
-          <summary className="cursor-pointer">{COPY.sandboxHowToSummary}</summary>
+          <summary className="focus-ring -mx-1 cursor-pointer rounded px-1 py-0.5 transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary">{COPY.sandboxHowToSummary}</summary>
           <p>{COPY.sandboxHowTo}</p>
         </details> : null}
         {setup.sandbox === 'not-installed' ? <button type="button" className={BUTTON} disabled={rechecking} aria-busy={rechecking || undefined}

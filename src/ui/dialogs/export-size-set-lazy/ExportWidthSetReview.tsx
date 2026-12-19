@@ -123,8 +123,8 @@ export function ExportWidthSetReview({ context, expected, getCurrent, onApply, o
       <div className="flex items-start gap-2.5 px-3.5 pb-2.5 pt-3.5">
         <DialogIconTile icon={Scaling} tone="tool" />
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-[15px] font-semibold leading-5 text-primary" id="export-width-set-title">{COPY.title}</h3>
-          <p className="truncate text-[12px] leading-4 text-secondary" id="export-width-set-description" title={subtitle}>{subtitle}</p>
+          <h3 className="break-words text-[15px] font-semibold leading-5 text-primary" id="export-width-set-title">{COPY.title}</h3>
+          <p className="break-words text-[12px] leading-4 text-secondary" id="export-width-set-description" title={subtitle}>{subtitle}</p>
         </div>
       </div>
 

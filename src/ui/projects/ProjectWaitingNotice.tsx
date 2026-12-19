@@ -18,14 +18,14 @@ export function ProjectWaitingReviewMenu({ batches, children, onOpen }: {
     <DropdownMenu.Trigger asChild ref={trigger}>{children}</DropdownMenu.Trigger>
     <DropdownMenu.Portal>
       <DropdownMenu.Content align="start"
-        className="z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] max-w-[var(--radix-dropdown-menu-content-available-width)] overflow-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-secondary shadow-xl"
+        className="z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] max-w-[var(--radix-dropdown-menu-content-available-width)] overflow-auto rounded-floating border border-border bg-elevated p-1 text-[12px] text-secondary [box-shadow:var(--shadow-dialog)]"
         sideOffset={4}
         onCloseAutoFocus={event => {
           if (openingReview.current) event.preventDefault();
           openingReview.current = false;
         }}>
         {batches.map(({ label, destination }) => <DropdownMenu.Item key={destination.jobId}
-          className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 outline-none data-[highlighted]:bg-hover data-[highlighted]:text-primary [@media(pointer:coarse)]:min-h-11"
+          className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1.5 outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary [@media(pointer:coarse)]:min-h-11"
           onSelect={() => {
             if (!trigger.current) return;
             openingReview.current = true;

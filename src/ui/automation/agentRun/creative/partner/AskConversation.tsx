@@ -524,9 +524,9 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   const keepStanding = useAskKeepStanding();
   /** The photos a turn touched and the versions it saved, for the turn in progress and for an opened step row. */
   const turnDetails = (message: AskMessage): ReactNode => <>
-    {message.photoIds?.length ? <details className="text-[11px] text-secondary"><summary className="focus-ring cursor-pointer">{ASK_PROJECT_COPY.affected(message.photoIds.length)}</summary><ul>{message.photoIds.map(id => <li key={id}>{photoNames.get(id) ?? ASK_PROJECT_COPY.photoUnavailable}</li>)}</ul></details> : null}
+    {message.photoIds?.length ? <details className="text-[11px] text-secondary"><summary className="focus-ring -mx-1 cursor-pointer rounded px-1 transition-colors duration-150 hover:bg-button-fill hover:text-primary">{ASK_PROJECT_COPY.affected(message.photoIds.length)}</summary><ul>{message.photoIds.map(id => <li key={id}>{photoNames.get(id) ?? ASK_PROJECT_COPY.photoUnavailable}</li>)}</ul></details> : null}
     {message.savedPhotos?.length && onReviewSavedPhoto ? <details className="text-[11px] text-secondary">
-      <summary className="focus-ring cursor-pointer">{ASK_SET_REVIEW_COPY.savedPhotos(message.savedPhotos.length)}</summary>
+      <summary className="focus-ring -mx-1 cursor-pointer rounded px-1 transition-colors duration-150 hover:bg-button-fill hover:text-primary">{ASK_SET_REVIEW_COPY.savedPhotos(message.savedPhotos.length)}</summary>
       <p>{ASK_SET_REVIEW_COPY.savedPhotosMeaning}</p>
       <ul className="grid gap-1">{message.savedPhotos.map(photo => {
         const ref = projects.find(project => project.id === photo.projectId)?.documents.find(ref => ref.id === photo.photoId);

@@ -197,10 +197,10 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
               <button
                 aria-disabled={addRefusal ? 'true' : undefined}
                 aria-label={addRefusal ? COPY.addSize + '. ' + addRefusal : undefined}
-                className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-9"
+                className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-9"
                 onClick={() => { if (!addRefusal) onEdit({ type: 'add', scale: nextFreeExportScale(queue.items, savable.maxScale) }); }}
                 type="button"
-              ><Plus aria-hidden="true" className="h-3 w-3" />{COPY.addSize}</button>
+              ><Plus aria-hidden="true" className="h-3.5 w-3.5" />{COPY.addSize}</button>
             </Tooltip>
             <Dropdown
               align="end"
@@ -292,13 +292,13 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
               <button
                 aria-description={refusal}
                 aria-disabled={refusal ? 'true' : undefined}
-                className="focus-ring inline-flex h-6 items-center gap-1 rounded-full bg-control-fill px-2.5 text-[12px] font-medium tabular-nums text-secondary transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98] aria-disabled:cursor-default aria-disabled:bg-[var(--button-disabled-fill)] aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-[var(--button-disabled-fill)] aria-disabled:hover:text-[var(--button-disabled-text)] aria-disabled:active:scale-100 [@media(pointer:coarse)]:h-9"
+                className="focus-ring inline-flex h-6 items-center gap-1.5 rounded-full bg-control-fill px-2.5 text-[12px] font-medium tabular-nums text-secondary transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98] aria-disabled:cursor-default aria-disabled:bg-[var(--button-disabled-fill)] aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-[var(--button-disabled-fill)] aria-disabled:hover:text-[var(--button-disabled-text)] aria-disabled:active:scale-100 [@media(pointer:coarse)]:h-9"
                 key={scale}
                 onClick={() => { if (!refusal) onEdit({ type: 'add', scale }); }}
                 title={refusal}
                 type="button"
               >
-                <Plus aria-hidden="true" className="h-3 w-3" />{exportScaleLabel(scale)}
+                <Plus aria-hidden="true" className="h-3.5 w-3.5" />{exportScaleLabel(scale)}
               </button>
             );
           })}

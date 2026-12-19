@@ -318,11 +318,11 @@ function InspectionOverlay({
         data-ask-set-inspection-viewport="true"
       >
         {inspection.loading ? (
-          <p role="status" className="p-4 text-[12px] text-on-canvas">
+          <p role="status" className="p-6 text-center text-[12px] text-on-canvas">
             {COPY.inspectLoading}
           </p>
         ) : inspection.error ? (
-          <p role="status" className="p-4 text-[12px] text-on-canvas">
+          <p role="status" className="p-6 text-center text-[12px] text-on-canvas">
             {inspection.error}
           </p>
         ) : activeUrl ? (
@@ -474,7 +474,7 @@ function SetTileCard({
         ) : null}
         <span
           data-ask-set-ordinal={tile.ordinal}
-          className="inline-flex h-5 min-w-6 shrink-0 items-center justify-center rounded bg-panel-raised px-1.5 text-[11px] font-semibold text-primary"
+          className="inline-flex h-5 min-w-6 shrink-0 items-center justify-center rounded bg-panel-raised px-1.5 text-[11px] font-semibold tabular-nums text-primary"
         >
           #{tile.ordinal}
         </span>
@@ -980,9 +980,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3"
       >
         {waitingForTiles ? null : view.tiles.length === 0 ? (
-          <p className="p-4 text-[12px] text-secondary">{ASK_SET_COPY.empty}</p>
+          <p className="p-6 text-center text-[12px] text-secondary">{ASK_SET_COPY.empty}</p>
         ) : mode === 'compare' && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? (
-          <Suspense fallback={<p role="status" className="p-4 text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loading}</p>}>
+          <Suspense fallback={<p role="status" className="p-6 text-center text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loading}</p>}>
             <AskSetCompareView tiles={view.tiles} disabled={view.keepingAll} onInspect={onInspectTile100} />
           </Suspense>
         ) : (

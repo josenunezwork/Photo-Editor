@@ -105,10 +105,10 @@ export function GeneralImageConnectionStatus({
     setOpen(next);
     if (next) { setChecked(true); void generalImageConnection.discover(); }
   }}>
-    <Popover.Trigger type="button" data-engine-status-badge className={badgeClass}>{dot}<Tooltip content={label} side="top"><span aria-live="polite" className="truncate">{label}</span></Tooltip></Popover.Trigger>
+    <Popover.Trigger type="button" data-engine-status-badge className={badgeClass}>{dot}<Tooltip content={label} side="top"><span aria-live="polite">{label}</span></Tooltip></Popover.Trigger>
     <Popover.Portal>
       <Popover.Content data-automation-workspace-host="true" align="end" aria-label={ENGINE_DOOR_COPY.title} sideOffset={5} collisionPadding={12}
-        className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-floating border border-border bg-panel-raised p-3 shadow-lg"
+        className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-floating border border-border bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)]"
         onOpenAutoFocus={event => { event.preventDefault(); statusRef.current?.focus(); }}>
         {body}
       </Popover.Content>

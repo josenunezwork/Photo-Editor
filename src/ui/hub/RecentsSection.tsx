@@ -49,8 +49,8 @@ function ProjectExportRow({ receipt, projects }: { receipt: ProjectExportReceipt
       <Icon aria-hidden="true" className={`h-4 w-4 shrink-0 ${status === 'complete' ? 'text-success' : 'text-warn'}`} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[12px] font-medium text-primary">{project ? project.name : EXPORT_COPY.unavailableProject}</span>
-        <span className="block truncate text-[11px] text-secondary" data-export-receipt-summary={status}>{summary}</span>
-        {detail ? <span className="block truncate text-[11px] text-secondary">{detail}</span> : null}
+        <span className="block break-words text-[11px] text-secondary" data-export-receipt-summary={status}>{summary}</span>
+        {detail ? <span className="block break-words text-[11px] text-secondary">{detail}</span> : null}
       </span>
       <span className="numeric shrink-0 text-[11px] text-muted">{formatRecentRelativeTime(receipt.at)}</span>
     </>

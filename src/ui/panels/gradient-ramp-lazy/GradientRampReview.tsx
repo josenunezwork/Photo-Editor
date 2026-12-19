@@ -50,7 +50,7 @@ function RampField({ name, label, value, valid, disabled, onCommit }: {
     setInvalid(false);
   };
   return <label className="block space-y-1 text-[12px] text-secondary">{label}
-    <input aria-invalid={invalid || undefined} autoComplete="off" className="focus-ring block h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary tabular-nums hover:bg-control-fill-hover"
+    <input aria-invalid={invalid || undefined} autoComplete="off" className="focus-ring block h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary tabular-nums transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
       data-draft-active={dirty ? 'true' : undefined} defaultValue={value} disabled={disabled} maxLength={name === 'color' ? 7 : 64} name={name}
       onBlur={settle} onCompositionEnd={(event) => {
         composingRef.current = false;

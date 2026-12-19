@@ -30,10 +30,10 @@ export function ProjectMethodReviewMoreMenu({ items }: { readonly items: readonl
   if (!items.length) return null;
   return <DropdownMenu.Root modal={false} open={open} onOpenChange={setOpen}>
     <DropdownMenu.Trigger asChild>
-      <button aria-label={REVIEW_COPY.moreLabel} className={GHOST} data-project-method-review-more="true" type="button">{REVIEW_COPY.more}<ChevronDown aria-hidden="true" className="h-3 w-3 text-muted" /></button>
+      <button aria-label={REVIEW_COPY.moreLabel} className={GHOST} data-project-method-review-more="true" type="button">{REVIEW_COPY.more}<ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" /></button>
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal>
-      <DropdownMenu.Content align="end" className="z-50 min-w-[220px] max-w-[320px] rounded-floating border border-border bg-panel-raised p-1 text-[12px] shadow-xl shadow-black/30" side="top" sideOffset={6}>
+      <DropdownMenu.Content align="end" className="z-50 min-w-[220px] max-w-[320px] rounded-floating border border-border bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]" side="top" sideOffset={6}>
         {items.map(item => {
           const line = item.disabled && item.disabledReason ? item.disabledReason : item.help;
           const helpId = line ? `method-review-more-${item.key}-help` : undefined;
@@ -41,7 +41,7 @@ export function ProjectMethodReviewMoreMenu({ items }: { readonly items: readonl
           if (item.checked !== undefined) {
             return <DropdownMenu.CheckboxItem {...item.hook} aria-describedby={helpId} aria-label={line ? item.label : undefined} checked={item.checked}
               className={ITEM} disabled={item.disabled} key={item.key} onSelect={item.onSelect}>
-              <span className="flex items-center gap-1.5">{item.label}{item.checked ? <Check aria-hidden="true" className="h-3 w-3 text-accent" /> : null}</span>
+              <span className="flex items-center gap-1.5">{item.label}{item.checked ? <Check aria-hidden="true" className="h-3.5 w-3.5 text-accent" /> : null}</span>
               {help}
             </DropdownMenu.CheckboxItem>;
           }

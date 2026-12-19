@@ -28,8 +28,8 @@ export function DemonstrationRangeReview({ view, disabled, onCheck, onReturn, on
     <section aria-labelledby={`${id}-title`} className="grid min-w-0 gap-2 rounded-[6px] bg-panel p-3">
       <h4 id={`${id}-title`} className="text-[12px] font-medium text-primary">{COPY.title}</h4>
       {range ? <>
-        <p className="text-[12px] text-secondary">{COPY.count(range.count)}</p>
-        <ol tabIndex={0} aria-labelledby={`${id}-title`} className="focus-ring grid max-h-48 list-decimal gap-1 overflow-auto pl-5 text-[12px] leading-5 text-primary">
+        <p className="numeric text-[12px] text-secondary">{COPY.count(range.count)}</p>
+        <ol tabIndex={0} aria-labelledby={`${id}-title`} className="focus-ring grid max-h-48 list-decimal gap-1 overflow-auto pb-1 pl-5 pr-1 text-[12px] leading-5 text-primary">
           {rowsFor(view.history, range).map(row => <li key={row.commandId} className="break-words">{row.label}</li>)}
         </ol>
         <p role="status" className="text-[12px] leading-5 text-secondary">{view.checking ? COPY.checking : checked ? COPY.checked : attempted ? COPY.attempted
@@ -44,8 +44,8 @@ export function DemonstrationRangeReview({ view, disabled, onCheck, onReturn, on
     </section>
     {note ? <section aria-labelledby={`${id}-note`} className="grid min-w-0 gap-2 rounded-[6px] bg-panel p-3">
       <h4 id={`${id}-note`} className="text-[12px] font-medium text-primary">{COPY.noteTitle}</h4>
-      <p className="text-[12px] text-secondary">{COPY.noteSource(note.source.count)}</p>
-      <ol tabIndex={0} aria-labelledby={`${id}-note`} className="focus-ring grid max-h-48 list-decimal gap-1 overflow-auto pl-5 text-[12px] leading-5 text-primary">
+      <p className="numeric text-[12px] text-secondary">{COPY.noteSource(note.source.count)}</p>
+      <ol tabIndex={0} aria-labelledby={`${id}-note`} className="focus-ring grid max-h-48 list-decimal gap-1 overflow-auto pb-1 pl-5 pr-1 text-[12px] leading-5 text-primary">
         {rowsFor(view.history, note.source).map(row => <li key={row.commandId} className="break-words">{row.label}</li>)}
       </ol>
       <blockquote tabIndex={0} aria-labelledby={`${id}-note`} className="focus-ring max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-[6px] bg-input p-2 text-[12px] leading-5 text-primary">{note.text}</blockquote>

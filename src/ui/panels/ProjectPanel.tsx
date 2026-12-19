@@ -570,7 +570,7 @@ export function ProjectPanel() {
 
                     return (
                     <li
-                      className="flex items-center gap-2 rounded px-1.5 py-1 hover:bg-hover"
+                      className="flex items-center gap-2 rounded px-1.5 py-1 transition-colors duration-150 ease-pro hover:bg-hover"
                       data-project-document-row={ref.id}
                       key={ref.id}
                     >
@@ -607,25 +607,25 @@ export function ProjectPanel() {
                       >
                         <button
                           aria-label={refusedProjectControlName('Open ' + ref.title, working ? PROJECT_BUSY_REFUSAL : (isPlaceholder ? PROJECT_PLACEHOLDER_REFUSAL : null))}
-                          className="btn btn-ghost focus-ring mo-press inline-flex h-7 w-7 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+                          className="btn btn-ghost focus-ring mo-press inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                           data-project-document-open={ref.id}
                           aria-disabled={working || isPlaceholder || undefined}
                           onClick={() => { if (!working && !isPlaceholder) void handleOpenDocument(project, ref); }}
                           type="button"
                         >
-                          <ExternalLink aria-hidden="true" className="h-3 w-3" />
+                          <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
                         </button>
                       </Tooltip>
                       <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Remove from project'} side="left">
                         <button
                           aria-label={refusedProjectControlName('Remove ' + ref.title + ' from ' + project.name, working ? PROJECT_BUSY_REFUSAL : null)}
-                          className="btn btn-ghost focus-ring mo-press inline-flex h-7 w-7 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger"
+                          className="btn btn-ghost focus-ring mo-press inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger"
                           data-project-document-remove={ref.id}
                           aria-disabled={working || undefined}
                           onClick={() => { if (!documentWorkBusy()) setRemoveTarget({ project, ref }); }}
                           type="button"
                         >
-                          <X aria-hidden="true" className="h-3 w-3" />
+                          <X aria-hidden="true" className="h-3.5 w-3.5" />
                         </button>
                       </Tooltip>
                     </li>

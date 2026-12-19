@@ -88,7 +88,7 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
           <div className="min-w-0 flex-1">
             <div className={DIALOG_SECTION_LABEL_CLASS}>Version</div>
             <div
-              className="mt-0.5 truncate text-[12px] font-medium leading-4 tabular-nums text-primary"
+              className="mt-0.5 break-words text-[12px] font-medium leading-4 tabular-nums text-primary"
               data-about-version="true"
               title={versionLine}
             >

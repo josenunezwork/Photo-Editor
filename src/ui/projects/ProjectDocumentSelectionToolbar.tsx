@@ -15,8 +15,8 @@ import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
 /** Sits in the grid toolbar, so it takes that row's ghost look; its pressed state is a tint, not a border. */
 const SELECTION_TOGGLE = PROJECT_TOOLBAR_GHOST;
 const MENU_CONTENT = 'z-50 min-w-[220px] max-w-[300px] rounded-floating bg-elevated p-1 text-[13px] text-primary [box-shadow:var(--shadow-dialog)]';
-const MENU_ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
-const MENU_SEPARATOR = 'my-1 h-px bg-border';
+const MENU_ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const MENU_SEPARATOR = 'my-1 h-px bg-hairline';
 
 /**
  * Selection mode toggle in the project page's filter row. The floating toolbar
@@ -105,7 +105,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
           <DropdownMenu.Trigger asChild>
             <button aria-label={COPY.moreLabel} className={GHOST + ' pr-2'} data-project-selection-more="true" disabled={busy} ref={actionsTriggerRef} title={busyTitle} type="button">
               {COPY.more}
-              <ChevronDown aria-hidden="true" className="h-3 w-3" />
+              <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>

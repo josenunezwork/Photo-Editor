@@ -140,7 +140,7 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
                 <p className="text-[11px] leading-4 tabular-nums text-muted">{COPY.dimensions(ref.width, ref.height)}
                   {showSize && size ? <><br />{size}</> : null}
                 </p>
-                {!keeperCard && !isExcluded && warnings.length ? <p className="flex gap-1 text-[11px] leading-4 text-primary"><TriangleAlert aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 text-warn" />{COPY.hasExtras(warnings)}</p> : null}
+                {!keeperCard && !isExcluded && warnings.length ? <p className="flex gap-1 text-[11px] leading-4 text-primary"><TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" />{COPY.hasExtras(warnings)}</p> : null}
                 {!keeperCard ? <div className="mt-auto space-y-1.5 pt-1">
                   {!isExcluded ? <Checkbox aria-label={COPY.select(ref.title)} checked={remove} label={COPY.removeOne}
                       onChange={event => {

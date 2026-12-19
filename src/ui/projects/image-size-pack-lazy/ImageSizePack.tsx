@@ -207,7 +207,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
             </div> : <DialogEmptyState icon={ImagePlus} message={COPY.dropHint} action={<button className={secondary} type="button" onClick={() => fileInput.current?.click()}>{COPY.choose}</button>} />}
           </div>
           {files.length ? <DialogDetails summary={<>{COPY.sourceDetails} · {COPY.files(files.length)}</>}>
-            <ul className="max-h-28 overflow-auto text-[11px] text-secondary">{files.map((file, i) => <li className="break-all" key={i}>{COPY.source(i, file.name)}{files.filter(f => f.name === file.name).length > 1 ? <span className="block">{COPY.duplicateName}</span> : null}</li>)}</ul>
+            <ul className="max-h-28 overflow-auto pb-2 text-[11px] text-secondary">{files.map((file, i) => <li className="break-all" key={i}>{COPY.source(i, file.name)}{files.filter(f => f.name === file.name).length > 1 ? <span className="block">{COPY.duplicateName}</span> : null}</li>)}</ul>
           </DialogDetails> : null}
           <Switch className="w-full rounded-floating bg-control-fill px-3 py-2" label={COPY.srgbLabel} description={COPY.srgb} checked={srgb} onChange={e => { revoke(); setSrgb(e.target.checked); }} />
           <div className="space-y-2">
@@ -231,9 +231,9 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
       </section>
       <section ref={results} tabIndex={-1} hidden={!expanded} className="min-w-0 space-y-3 outline-none md:overflow-y-auto" aria-label={COPY.preview}>
         <p className="text-secondary">{busy ? COPY.delivering : settled ? COPY.selectionReadyHint : COPY.selectionHint}</p>
-        {state.outcomes.length ? <ul aria-label={COPY.progress(done, state.outcomes.length)} className="max-h-60 space-y-1.5 overflow-y-auto">
+        {state.outcomes.length ? <ul aria-label={COPY.progress(done, state.outcomes.length)} className="max-h-60 space-y-1.5 overflow-y-auto pb-2">
           {state.outcomes.map(row => <li key={row.id} className="rounded bg-control-fill p-2">
-            <p className="break-words">{COPY.source(row.sourceIndex, row.sourceName)} · {row.target.name} · {COPY.dimensions(row.target.width, row.target.height)} · {row.state === 'ready' ? COPY.ready : row.state === 'held' ? COPY.held : COPY.pending}</p>
+            <p className="break-words tabular-nums">{COPY.source(row.sourceIndex, row.sourceName)} · {row.target.name} · {COPY.dimensions(row.target.width, row.target.height)} · {row.state === 'ready' ? COPY.ready : row.state === 'held' ? COPY.held : COPY.pending}</p>
             {row.state === 'ready' ? <div className="flex flex-wrap items-center gap-2">
 <Checkbox aria-label={COPY.selectOutput(row.filename!)} checked={selectedRows.includes(row)} className="min-w-0 flex-1" disabled={locked || !ready.includes(row)} label={<span className="break-all">{row.filename}</span>} onChange={event => toggle(row, event.target.checked)} rowClassName="min-h-11" />
               <button className={`${secondary} ${activeId === row.id ? 'bg-active' : ''}`} aria-label={COPY.inspect(row.filename!)} type="button"
@@ -276,10 +276,10 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
     </div>
     <footer className="shrink-0 space-y-2 rounded-floating bg-dialog-footer p-3 text-[12px]" aria-label={COPY.delivery}>
       <div role="status" aria-live="polite" className="space-y-1">
-        <div className="flex flex-wrap items-center justify-between gap-2"><p>{state.outcomes.length ? COPY.progress(done, state.outcomes.length) : COPY.empty}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2"><p className="tabular-nums">{state.outcomes.length ? COPY.progress(done, state.outcomes.length) : COPY.empty}</p>
           {state.outcomes.length && !locked ? <button className={secondary} onClick={() => { results.current?.scrollIntoView({ block: 'start' }); results.current?.focus({ preventScroll: true }); }}>{COPY.viewResults}</button> : null}
         </div>
-        {state.outcomes.length ? <p>{COPY.counts(ready.length, held, selectedRows.length, state.outcomes.length - selectedRows.length)}</p> : null}
+        {state.outcomes.length ? <p className="tabular-nums">{COPY.counts(ready.length, held, selectedRows.length, state.outcomes.length - selectedRows.length)}</p> : null}
         {notice ? <p className="text-secondary">{notice}</p> : null}
         {locked ? <p className="text-secondary">{busy ? (delivery.current?.active ? COPY.delivering : COPY.closedDelivery) : COPY.setupLocked}</p> : null}
       </div>
@@ -288,8 +288,8 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
           <button className={secondary} disabled={!ready.length} onClick={() => { if (canSelect()) setSelected({ binding: resultBinding(state)!, keys: ready.map(outputKey) }); }}>{COPY.allReady(ready.length)}</button>
           <button className={secondary} disabled={!selectedRows.length} onClick={() => setSelected(null)}>{COPY.clearSelection}</button>
         </div>
-        <p>{selectedRows.length ? COPY.selected(selectedRows.length, selectedBytes) : COPY.none}</p>
-        {selectedRows.length ? <details open><summary className="focus-ring cursor-pointer">{COPY.delivery}</summary><ul className="max-h-16 overflow-y-auto text-secondary">{selectedRows.map(row => <li key={row.id} className="break-all">{row.filename} · {COPY.dimensions(row.target.width, row.target.height)} · {COPY.bytes(row.bytes!.length)}</li>)}</ul></details> : null}
+        <p className="tabular-nums">{selectedRows.length ? COPY.selected(selectedRows.length, selectedBytes) : COPY.none}</p>
+        {selectedRows.length ? <details open><summary className="focus-ring cursor-pointer">{COPY.delivery}</summary><ul className="max-h-16 overflow-y-auto pb-2 tabular-nums text-secondary">{selectedRows.map(row => <li key={row.id} className="break-all">{row.filename} · {COPY.dimensions(row.target.width, row.target.height)} · {COPY.bytes(row.bytes!.length)}</li>)}</ul></details> : null}
       </> : null}
       <div className="flex flex-wrap justify-end gap-2">
         {locked ? <button className={secondary} type="button" onClick={() => { revoke(false); setNotice(busy ? COPY.closedDelivery : COPY.stopped); }}>{COPY.stop}</button> : <>

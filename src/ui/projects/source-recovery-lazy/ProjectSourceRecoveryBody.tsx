@@ -33,7 +33,7 @@ export function ProjectSourceRecoveryBody({ controller }: { controller: SourceRe
     {view.rows.length > 0 ? <p className="text-[12px] text-primary" role="status">{view.message}</p>
       : <div className="rounded-floating bg-control-fill" role="status"><DialogEmptyState icon={FolderCheck} message={view.message} /></div>}
     {view.rows.length > 0 ? <p className={DIALOG_SECTION_LABEL_CLASS}>{COPY.sourcesLabel}</p> : null}
-    <ul className="max-h-72 space-y-2 overflow-auto">
+    <ul className="max-h-72 space-y-2 overflow-auto pb-2">
       {view.rows.slice(start, start + PAGE_SIZE).map(row => <li key={row.target.id} className="rounded-floating bg-control-fill p-3 text-[12px] text-primary">
         <div className="flex items-start gap-2">
           {row.status === 'ready' ? <Checkbox checked={row.selected} label=""
@@ -50,11 +50,11 @@ export function ProjectSourceRecoveryBody({ controller }: { controller: SourceRe
     </ul>
     {view.rows.length > 0 ? <div className="flex flex-wrap items-center gap-2">
       <button className={buttonClass} disabled={shownPage === 0} onClick={() => setPage(shownPage - 1)} type="button">{COPY.previous}</button>
-      <span className="text-[12px] text-secondary">{COPY.page(start + 1, Math.min(start + PAGE_SIZE, view.rows.length), view.rows.length)}</span>
+      <span className="text-[12px] tabular-nums text-secondary">{COPY.page(start + 1, Math.min(start + PAGE_SIZE, view.rows.length), view.rows.length)}</span>
       <button className={buttonClass} disabled={shownPage === lastPage} onClick={() => setPage(shownPage + 1)} type="button">{COPY.next}</button>
     </div> : null}
     <div className="flex items-center justify-between gap-2 pt-2" data-testid="source-recovery-footer">
-      <span className="self-center text-[12px] text-secondary">{view.phase === 'review' ? COPY.selected(selected) : null}</span>
+      <span className="self-center text-[12px] tabular-nums text-secondary">{view.phase === 'review' ? COPY.selected(selected) : null}</span>
       <button className={view.phase === 'running' ? DIALOG_CANCEL_BUTTON_CLASS : RECOVERY_PRIMARY_BUTTON_CLASS}
         aria-disabled={view.phase === 'review' ? !selected : view.phase === 'running' && view.stopping}
         onClick={() => {

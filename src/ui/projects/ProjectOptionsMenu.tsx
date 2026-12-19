@@ -36,11 +36,11 @@ interface ProjectOptionsMenuProps {
   triggerRef: RefObject<HTMLButtonElement>;
 }
 
-const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center gap-2 rounded px-2 py-1.5 text-primary outline-none data-[highlighted]:bg-hover aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
+const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center gap-2 rounded px-2 py-1.5 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
 const DANGER_ITEM = ITEM.replace('text-primary', 'text-danger');
-const ICON = 'h-4 w-4 shrink-0';
+const ICON = 'h-3.5 w-3.5 shrink-0';
 
-/** The 16 px icon column: every action the project page offers has a glyph; any other keeps the column empty so labels align. */
+/** The 14 px icon column: every action the project page offers has a glyph; any other keeps the column empty so labels align. */
 const ACTION_ICONS: Record<string, LucideIcon> = {
   'continue-project': ArrowRight, 'archive-project': Archive, 'add-current': ImagePlus, 'add-files': FilePlus,
   'add-folder': FolderPlus, export: Download, 'export-photos': Download, 'saved-context': History,
@@ -117,7 +117,7 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
             // The description shows as a tooltip, so every row is one line and the list keeps its rhythm.
             return action.detail ? <Tooltip content={action.detail} key={action.key} side="left">{item}</Tooltip> : item;
           })}
-          <DropdownMenu.Separator className="my-1 h-px bg-border" />
+          <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
           <DropdownMenu.Item className={ITEM} onSelect={() => { renameRequestedRef.current = true; }}>
             <IconSlot icon={Pencil} />
             {PROJECT_CARD_COPY.renameAction}
@@ -137,7 +137,7 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
             </>}
             triggerClassName={ITEM}
           />
-          <DropdownMenu.Separator className="my-1 h-px bg-border" />
+          <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
           <DropdownMenu.Item
             className={DANGER_ITEM}
             data-project-detail-delete="true"

@@ -85,7 +85,7 @@ function Styles({ styles }: { styles: readonly (LayerStylePreset['styles'][numbe
   const total = Math.max(1, Math.ceil(styles.length / STYLE_PAGE_SIZE));
   const current = Math.min(page, total - 1);
   return <div className="space-y-2">
-    {styles.length === 0 ? <p className="text-muted">{COPY.noStyles}</p> : <ol className="flex flex-col divide-y divide-hairline rounded-floating bg-control-fill" start={current * STYLE_PAGE_SIZE + 1}>
+    {styles.length === 0 ? <p className="p-6 text-center text-[12px] text-secondary">{COPY.noStyles}</p> : <ol className="flex flex-col divide-y divide-hairline rounded-floating bg-control-fill" start={current * STYLE_PAGE_SIZE + 1}>
       {styles.slice(current * STYLE_PAGE_SIZE, (current + 1) * STYLE_PAGE_SIZE).map((style, index) => <li className="min-w-0 px-3 py-2" key={style.id ?? index}>
         <div className="flex items-center gap-2">
           <StyleSwatch styles={[style]} />
@@ -164,7 +164,7 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
                 label={COPY.members(review.memberIds.length)} max={STRIP_MAX} total={review.memberIds.length} />
               : <ul aria-label={COPY.members(review.memberIds.length)} className="flex flex-wrap items-center gap-1.5" data-style-member-chips="">
                 {review.members.slice(0, STRIP_MAX).map((member) => <li className="max-w-full truncate rounded-full bg-control-fill px-2.5 py-1 text-[12px] text-secondary" key={member.id} title={member.path}>{member.path}</li>)}
-                {review.memberIds.length > STRIP_MAX ? <li className="px-1 text-[12px] text-muted">+{review.memberIds.length - STRIP_MAX}</li> : null}
+                {review.memberIds.length > STRIP_MAX ? <li className="numeric px-1 text-[12px] text-muted">+{review.memberIds.length - STRIP_MAX}</li> : null}
               </ul>}
           </section>
           <fieldset className="min-w-0 space-y-2" disabled={!enabled}>
@@ -172,7 +172,7 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
             <label className="sr-only" htmlFor={fieldId + '-search'}>{COPY.searchLabel}</label>
             <div className="relative flex items-center gap-2">
               <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted" />
-              <input className="focus-ring h-8 w-full rounded bg-control-fill pl-8 pr-3 text-[13px] text-primary placeholder:text-muted hover:bg-control-fill-hover [@media(pointer:coarse)]:h-11"
+              <input className="focus-ring h-8 w-full rounded bg-control-fill pl-8 pr-3 text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:h-11"
                 id={fieldId + '-search'} onChange={(event) => { setSearch(event.currentTarget.value); setPresetPage(0); }}
                 placeholder={COPY.search} ref={firstChoiceRef} type="search" value={search} />
               {search ? <button className={BUTTON + ' shrink-0'} onClick={() => { if (!composingRef.current) { setSearch(''); setPresetPage(0); firstChoiceRef.current?.focus(); } }} type="button">{COPY.clear}</button> : null}
@@ -192,7 +192,7 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
               </label>)}
             </div>
             {options.some((option) => !option.valid) ? <p className="text-[11px] text-muted" id={fieldId + '-invalid'}>{COPY.unavailablePreset}</p> : null}
-            {options.length === 0 ? <p className="text-[12px] text-secondary">{COPY.noPresets}</p> : null}
+            {options.length === 0 ? <p className="p-6 text-center text-[12px] text-secondary">{COPY.noPresets}</p> : null}
           </fieldset>
           <Pager change={(page) => { if (!composingRef.current) setPresetPage(page); }} page={choicePage} total={presetPages} />
           <section aria-labelledby={fieldId + '-result'} className="space-y-2">

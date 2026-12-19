@@ -187,7 +187,7 @@ function StatusValue({ className, compactLabel, icon: Icon, meta }: { className?
             <span className="inline-block whitespace-nowrap" ref={fullLabelRef}>{meta.label}</span>
           </span>
         ) : null}
-        {Icon ? <Icon aria-hidden="true" className="mr-1 inline-block shrink-0 align-[-2px]" size={14} /> : null}
+        {Icon ? <Icon aria-hidden="true" className="mr-1.5 inline-block shrink-0 align-[-2px]" size={14} /> : null}
         <span aria-hidden="true">{compact && compactLabel ? <LayerName name={compactLabel} /> : meta.label}</span>
         <span className="sr-only" id={descriptionId}>{meta.ariaLabel}</span>
       </span>
@@ -198,7 +198,7 @@ function StatusValue({ className, compactLabel, icon: Icon, meta }: { className?
 function PickerStatusValue({ meta }: { meta: PickerStatusBarMeta }) {
   return (
     <Tooltip content={meta.tooltip} side="top">
-      <span className="relative flex min-w-0 items-center gap-1">
+      <span className="relative flex min-w-0 items-center gap-1.5">
         {meta.swatchHex ? (
           <span
             aria-hidden="true"

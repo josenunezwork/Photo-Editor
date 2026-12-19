@@ -46,7 +46,7 @@ function CrossMark() {
   return <svg {...glyphProps('withdraw')}><path d={ASK_BARE_CROSS_PATH} /></svg>;
 }
 
-const ROW_CLASS = 'group relative grid min-h-7 min-w-0 grid-cols-[12px_1fr_auto] items-center gap-2 rounded-sm px-1';
+const ROW_CLASS = 'group relative grid min-h-7 min-w-0 grid-cols-[12px_1fr_auto] items-center gap-2 rounded-sm px-1 transition-colors duration-150';
 const HEADING_CLASS = 'flex h-7 min-w-0 items-center gap-2 px-1 text-[11px] font-medium leading-4 text-secondary';
 
 /**

@@ -139,7 +139,7 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
         </div>
         <DialogPrimitive.Description className="mt-3 text-[12px] leading-5 text-secondary">{SUBTITLE}</DialogPrimitive.Description>
         <p className="mt-3 break-words text-[12px] text-primary">{COPY.source(source.name)}</p>
-        <p className="mt-1 text-[11px] text-secondary">{COPY.address(source.ref.shapeIndex, source.ref.subpathIndex, source.ref.anchorIndex)}</p>
+        <p className="numeric mt-1 text-[11px] text-secondary">{COPY.address(source.ref.shapeIndex, source.ref.subpathIndex, source.ref.anchorIndex)}</p>
         <div className="mt-2">
           <DialogDetails summary="How it works">
             <p className="text-[12px] leading-5 text-secondary">{COPY.explanation}</p>

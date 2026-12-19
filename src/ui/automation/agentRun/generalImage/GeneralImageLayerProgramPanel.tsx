@@ -304,7 +304,7 @@ export function GeneralImageLayerProgramPanel({
           open={moreOpen || focusedInMore}
           onToggle={event => setMoreOpen(event.currentTarget.open)}
         >
-          <summary className="focus-ring w-fit cursor-pointer rounded text-[11px] font-medium leading-4 text-secondary hover:text-primary">{CHECK_COPY.moreToCheck(moreCount)}</summary>
+          <summary className="focus-ring w-fit cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary">{CHECK_COPY.moreToCheck(moreCount)}</summary>
           <ul className="mt-1.5 grid gap-1.5">
             {moreConcerns.map(note => <li key={note} data-general-image-product-concern="true" className="break-words text-[12px] leading-4 text-primary">{note}</li>)}
             {moreDoubts.map((doubt, index) => doubtItem(doubt, shownDoubts.length + index))}

@@ -1747,7 +1747,7 @@ export function ExportDialog({
                         <span className="min-w-0 truncate whitespace-pre">{' · ' + summary.encodingText}</span>
                       </div>
                     ) : (
-                      <div className="truncate text-[11px] text-muted">
+                      <div className="break-words text-[11px] leading-4 text-muted">
                         {exportScope === 'selection' ? 'Selection' : exportScope === 'active-layer' ? 'Active layer' : 'Whole image'} · {summary.encodingText}
                       </div>
                     )}
@@ -2201,7 +2201,7 @@ export function ExportDialog({
                     user has to read in full; `truncate` cut it to a handful of
                     characters at the dialog's phone width. The file-name preview
                     above stays truncated — shortening a name is correct. */}
-                {exportError ? <div className="mt-0.5 line-clamp-3 rounded bg-danger-surface px-2.5 py-1 text-[11px] leading-4 text-primary" role="alert">{exportError}</div> : null}
+                {exportError ? <div className="mt-0.5 break-words rounded bg-danger-surface px-2.5 py-1 text-[11px] leading-4 text-primary" role="alert">{exportError}</div> : null}
                 {partialBatch && !settledComplete ? (
                   <div className="mt-1 text-[11px] leading-4 text-secondary" role="status">
                     {partialSourceInvalid ? EXPORT_SOURCE_REVIEW_COPY.remaining : remainingRevision

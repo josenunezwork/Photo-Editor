@@ -740,7 +740,7 @@ export function ProjectProductFamiliesGrid({
             <DropdownMenu.Portal>
               <DropdownMenu.Content
                 align="end"
-                className="z-50 min-w-[200px] max-w-[280px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl"
+                className="z-50 min-w-[200px] max-w-[280px] rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
                 ref={node => {
                   const previous = focusedNode.current;
                   if (!node || !previous || previous.isConnected || previous.getAttribute('role') !== 'menuitem') return;
@@ -794,7 +794,7 @@ export function ProjectProductFamiliesGrid({
                 </DropdownMenu.Item>
                 {hasGroupingItems ? (
                   <>
-                    <DropdownMenu.Separator className="my-1 h-px bg-border" />
+                    <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
                     {owningFamily ? (
                       <DropdownMenu.Item
                         className={MENU_ITEM_CLASS}
@@ -815,7 +815,7 @@ export function ProjectProductFamiliesGrid({
                         </DropdownMenu.SubTrigger>
                         <DropdownMenu.Portal>
                           <DropdownMenu.SubContent
-                            className="z-50 max-h-64 min-w-[200px] max-w-[280px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl"
+                            className="z-50 max-h-64 min-w-[200px] max-w-[280px] overflow-y-auto rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
                             sideOffset={4}
                           >
                             {owningFamily ? (
@@ -828,7 +828,7 @@ export function ProjectProductFamiliesGrid({
                             ) : null}
                             {otherFamilies.map(target => (
                               <DropdownMenu.Item
-                                className={`${MENU_ITEM_CLASS} truncate`}
+                                className={`${MENU_ITEM_CLASS} block truncate leading-5`}
                                 key={target.id}
                                 onSelect={() => void applyOverride(photo.id, { kind: 'family', id: target.id, label: target.label }, true)}
                               >
@@ -837,7 +837,7 @@ export function ProjectProductFamiliesGrid({
                             ))}
                             {looseCandidates.map(other => (
                               <DropdownMenu.Item
-                                className={`${MENU_ITEM_CLASS} truncate`}
+                                className={`${MENU_ITEM_CLASS} block truncate leading-5`}
                                 key={other.id}
                                 onSelect={() => void pairLoosePhotos(photo.id, other, true)}
                               >

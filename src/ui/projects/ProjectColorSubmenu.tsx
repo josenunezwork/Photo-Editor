@@ -45,7 +45,7 @@ export function ProjectColorSubmenu({ colorTag, onColor, trigger, triggerClassNa
                 {indicator}
               </DropdownMenu.RadioItem>
             ))}
-            <DropdownMenu.Separator className="my-1 h-px bg-border" />
+            <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
             <DropdownMenu.RadioItem className={itemClassName} value="none" {...itemAttributes(null)}>
               {PROJECT_CARD_COPY.noColorLabel}
               {indicator}

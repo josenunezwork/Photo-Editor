@@ -1463,7 +1463,7 @@ function GradientRampEditor({
       <Popover.Trigger asChild>
         <button
           aria-label={`Edit custom gradient with ${countNoun(normalized.length, 'color stop')}`}
-          className="btn btn-quiet focus-ring mo-press flex h-7 w-28 items-center gap-2 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+          className="btn btn-quiet focus-ring mo-press numeric flex h-7 w-28 items-center gap-2 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           type="button"
         >
           <span className="h-3 flex-1 rounded-sm border border-border" style={{ backgroundImage: `linear-gradient(90deg, ${cssGradient})` }} />
@@ -1516,7 +1516,7 @@ function GradientRampEditor({
               );
             })}
           </div>
-          <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+          <div className="max-h-56 space-y-1.5 overflow-y-auto pb-1 pr-1">
             {normalized.map((stop, index) => (
               <Fragment key={stop.id}>
               <div className="grid grid-cols-[16px_34px_1fr_66px_28px] items-center gap-2">
@@ -1553,7 +1553,7 @@ function GradientRampEditor({
                 <button
                   aria-disabled={normalized.length <= 2 ? 'true' : undefined}
                   aria-label={toolOptionsBarCopy.deleteGradientStop(index + 1)}
-                  className="focus-ring rounded p-1 text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-danger aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--button-disabled-text)]"
+                  className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-danger aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--button-disabled-text)]"
                   onClick={() => {
                     if (normalized.length <= 2) return;
                     const nextStop = normalized[index + 1] ?? normalized[index - 1];
@@ -1578,7 +1578,7 @@ function GradientRampEditor({
             ))}
           </div>
           <button
-            className={POPOVER_QUIET_BUTTON_CLASS + ' mt-3 h-7 gap-1 px-2'}
+            className={POPOVER_QUIET_BUTTON_CLASS + ' mt-3 h-7 gap-1.5 px-2.5'}
             onClick={addStop}
             type="button"
           >
@@ -1979,9 +1979,9 @@ function BrushTipPicker({
           <Popover.Content align="start" className={POPOVER_SURFACE_CLASS + ' w-[286px]'} sideOffset={6}>
             <div className="mb-2 flex items-center justify-between px-1">
               <span className={DIALOG_SECTION_LABEL_CLASS}>{toolOptionsBarCopy.brushTipsHeading}</span>
-              <span className="text-[11px] text-muted">{customTips.length}/{MAX_CUSTOM_BRUSH_TIPS} custom</span>
+              <span className="numeric text-[11px] text-muted">{customTips.length}/{MAX_CUSTOM_BRUSH_TIPS} custom</span>
             </div>
-            <div className="max-h-72 space-y-1 overflow-y-auto">
+            <div className="max-h-72 space-y-1 overflow-y-auto pb-1">
               <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === null ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} onClick={() => void selectTip(null)} ref={roundTipRef} type="button">
                 <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><span className="h-6 w-6 rounded-full bg-white" /></span> Round (default)
               </button>
@@ -1997,11 +1997,11 @@ function BrushTipPicker({
                     <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-canvas"><BrushTipThumbnail dataUrl={stored.dataUrl} tip={decodedTips[stored.id]} /></span>
                     <span className="truncate">{stored.name}</span>
                   </button>
-                  <button aria-label={'Delete brush tip “' + stored.name + '”'} className="focus-ring rounded p-1 text-muted hover:bg-danger-surface hover:text-danger" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                  <button aria-label={'Delete brush tip “' + stored.name + '”'} className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
                 </div>
               ))}
             </div>
-            <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className={POPOVER_QUIET_BUTTON_CLASS + ' mt-2 h-7 w-full justify-center gap-2'} disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
+            <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className={POPOVER_QUIET_BUTTON_CLASS + ' mt-2 h-7 w-full justify-center gap-1.5'} disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
               <Upload aria-hidden="true" className="h-3.5 w-3.5" /> Import Tip…
             </button>
             {brushTipLibraryFull ? <p className="mt-1 text-[11px] text-muted" id="brush-tip-library-full-hint">{toolOptionsBarCopy.brushTipLibraryFull(MAX_CUSTOM_BRUSH_TIPS)}</p> : null}
