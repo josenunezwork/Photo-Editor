@@ -94,13 +94,13 @@ export function GeneralImageConnectionStatus({
     const sentenceHidden = (phase === 'connected' || phase === 'working') && sentence === info.sentence;
     return <div className="px-3 py-1"><div data-engine-connection={phase} className="grid gap-2 text-[11px] leading-4 text-secondary">
       <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5 outline-none" aria-description={imageServiceOff ? COPY.imageServiceOff : undefined}>
-        {dot}<Tooltip content={dotTitle} side="top"><span className={sentenceHidden ? 'sr-only' : 'truncate'}>{sentence}</span></Tooltip>
+        {dot}<Tooltip content={dotTitle} side="top"><span className={sentenceHidden ? 'sr-only' : 'break-words'}>{sentence}</span></Tooltip>
       </p>
     </div></div>;
   }
 
   const label = !checked && phase === 'checking' ? COPY.idle : info.label;
-  const badgeClass = 'focus-ring inline-flex h-8 min-w-[108px] max-w-full shrink-0 items-center justify-center gap-1.5 rounded px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary';
+  const badgeClass = 'focus-ring inline-flex h-7 min-w-[108px] max-w-full shrink-0 items-center justify-center gap-1.5 rounded px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
   return <Popover.Root open={open} onOpenChange={next => {
     setOpen(next);
     if (next) { setChecked(true); void generalImageConnection.discover(); }

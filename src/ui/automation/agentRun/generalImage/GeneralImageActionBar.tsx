@@ -234,7 +234,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     props.onKeep(modelAccepted ? undefined : 'human');
   };
 
-  return <section ref={sectionRef} tabIndex={-1} aria-label={ACTION_COPY.taskActions} data-general-image-action-bar="true" className="grid shrink-0 gap-1 border-t border-border bg-panel px-2 py-0.5">
+  return <section ref={sectionRef} tabIndex={-1} aria-label={ACTION_COPY.taskActions} data-general-image-action-bar="true" className="grid shrink-0 gap-2 border-t border-border bg-panel px-2 py-2">
     <GeneralImageQueuedDirection view={view} fenced={fenced} onWithdraw={props.onWithdrawDirection} />
 
     {phase === 'idle' || view === null ? <div className="grid gap-1">
@@ -259,7 +259,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
 
     {/* What to check is said before the buttons; the row then reads from the ways out to the primary action, which is last. */}
     {hasDecisionActions && !props.resultOnPhoto && props.criticWarning && canKeep ? <p data-general-image-critic-warning="true" role="status" className="rounded border border-warn-border bg-warn-surface px-2 py-1 text-[12px] leading-4 text-primary">{props.criticWarning}</p> : null}
-    {hasDecisionActions ? <div className="flex flex-wrap gap-1">
+    {hasDecisionActions ? <div className="flex flex-wrap gap-2">
       {/* While the progress rail shows Stop it also shows the pause, so the run has one control group. */}
       {active && !props.selected && !props.stopInProgress ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={view?.holdRequested ? props.onCancelHold : props.onHold}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
       {!answering || freshTaskRequired ? stopAction : null}
@@ -280,7 +280,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     {continuation && view?.canContinue && !continuationBlocked ? <GeneralImagePaidHoldDisclosure entry="continue" summary={props.continueHoldSummary} /> : null}
     {inputVisible && !props.suppressDirection && answering ? <GeneralImagePaidHoldDisclosure entry="answer" summary={props.answerHoldSummary !== undefined ? props.answerHoldSummary : (props.sendHoldSummary ?? props.continueHoldSummary)} /> : null}
     {inputVisible && !props.suppressDirection && !answering && !(continuation && !props.refiningResult) && (!followupResult || direction) ? <GeneralImagePaidHoldDisclosure entry="send" summary={followupResult && sendHold ? COPY.possibleFollowupHold(sendHold) : sendHold} /> : null}
-    {inputVisible && !props.suppressDirection ? <form className="flex flex-wrap gap-1" onSubmit={event => {
+    {inputVisible && !props.suppressDirection ? <form className="flex flex-wrap items-center gap-2" onSubmit={event => {
         event.preventDefault();
         if (direction.length > 0) lastSentAt.current = Date.now();
         if (answering) { if (canSendDirection) props.onAnswer(direction); return; }
@@ -289,7 +289,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
         if (canSendDirection) props.onSendDirection();
       }}>
         <label className="sr-only" htmlFor="general-image-direction">{answering ? COPY.answer : continuation && !props.refiningResult ? COPY.continuationDirection : ACTION_COPY.direction}</label>
-        <input ref={props.directionInputRef} id="general-image-direction" aria-describedby={answering ? props.answerDescriptionId ?? undefined : undefined} className="focus-ring min-h-11 min-w-36 basis-36 flex-1 rounded border border-control bg-input px-2 text-[12px] text-primary" value={props.direction} maxLength={4000}
+        <input ref={props.directionInputRef} id="general-image-direction" aria-describedby={answering ? props.answerDescriptionId ?? undefined : undefined} className="control-field focus-ring h-7 min-w-36 basis-36 flex-1 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11" value={props.direction} maxLength={4000}
           placeholder={answering ? COPY.answer : continuation && !props.refiningResult ? COPY.continuationDirection : ACTION_COPY.directionPlaceholder}
           onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} onKeyDown={directionKeyDown}
           onFocus={() => setDirectionFocused(true)} onBlur={() => setDirectionFocused(false)}

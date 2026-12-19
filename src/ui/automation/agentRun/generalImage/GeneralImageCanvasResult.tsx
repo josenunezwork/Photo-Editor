@@ -561,7 +561,7 @@ export function GeneralImageCanvasProgress({
     <div data-general-image-latest-slot="true" className="absolute" style={photoFrame}><CrossfadeSlot frame={latestFrame} reducedMotion={reducedMotion} /></div>
     {/* The attempt's own badge only when the pill is not already naming the draft's state. */}
     {drawn && !(showWait && pillLabel) ? <div aria-hidden="true" className="absolute" style={photoFrame}>
-      <span data-general-image-pill-avoid="true" className="floating-material absolute bottom-2 left-2 rounded-full border border-border px-2 py-1 text-[11px] font-medium text-primary">{step === 'checking' ? COPY.step.checking : COPY.attemptLabel(latest.number)}</span>
+      <span data-general-image-pill-avoid="true" className="floating-material absolute bottom-2 left-2 inline-flex h-6 items-center rounded-full border border-border px-2.5 text-[12px] font-medium text-primary">{step === 'checking' ? COPY.step.checking : COPY.attemptLabel(latest.number)}</span>
     </div> : null}
     <div data-general-image-partial-slot="true" className="absolute overflow-hidden" style={photoFrame}><CrossfadeSlot frame={partialFrame} reducedMotion={reducedMotion} /></div>
     {/* One moving thing on the photo: light on the person's mark, else on the area Ask is working in, else on the photo's
@@ -591,7 +591,7 @@ export function GeneralImageCanvasProgress({
       <GeneralImagePaidHoldDisclosure entry="question-answer" summary={groundingHoldSummary} />
     </div> : null}
     {showWait && pillLabel ? <div ref={pillRef} data-general-image-photo-pill={photoStep} data-general-image-photo-pill-edge={pillPlace.edge} data-general-image-photo-pill-behind={behindDraft ? 'draft' : undefined}
-      className="floating-material pointer-events-none absolute flex w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-3.5 py-1.5 text-[12px] leading-4 text-primary shadow-xl shadow-black/30"
+      className="floating-material pointer-events-none absolute flex min-h-6 w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-2.5 py-0.5 text-[12px] leading-4 text-primary shadow-xl shadow-black/30"
       style={{ left: pillPlace.centre, top: pillPlace.top, transform: 'translateX(-50%)' }}>
       <span aria-hidden="true" data-general-image-photo-pill-dot="static" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ask)' }} />
       <span className="font-medium">{pillLabel}</span>
@@ -932,7 +932,7 @@ function GeneralImageCanvasLoupe({
       role="region"
       aria-label={COPY.loupeRegion}
       data-general-image-loupe="true"
-      className={`absolute left-1/2 z-[14] grid -translate-x-1/2 gap-1.5 rounded border border-border bg-panel-raised p-2 shadow-xl max-w-[calc(100vw-2rem)] ${popoverPositionClass}`}
+      className={`absolute left-1/2 z-[14] grid -translate-x-1/2 gap-2 rounded-floating border border-border bg-panel-raised p-2 shadow-xl max-w-[calc(100vw-2rem)] ${popoverPositionClass}`}
       onKeyDown={event => {
         event.stopPropagation();
         if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
@@ -957,7 +957,7 @@ function GeneralImageCanvasLoupe({
               type="button"
               data-general-image-loupe-mode={item}
               aria-pressed={effectiveMode === item}
-              className={`focus-ring rounded px-2 py-0.5 text-[11px] leading-4 ${effectiveMode === item ? 'border border-ask bg-ask-muted font-medium text-primary' : 'border border-border bg-panel text-secondary hover:text-primary'}`}
+              className={`focus-ring rounded px-2 py-0.5 text-[12px] leading-4 transition-colors duration-150 ease-pro ${effectiveMode === item ? 'bg-accent-surface font-medium text-primary' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
               onClick={() => setMode(item)}
             >
               {labelForMode(item)}
@@ -967,14 +967,14 @@ function GeneralImageCanvasLoupe({
         <button
           type="button"
           aria-label={COPY.loupeClose}
-          className="focus-ring rounded px-1.5 py-0.5 text-[11px] leading-4 text-secondary hover:text-primary"
+          className="focus-ring rounded px-1.5 py-0.5 text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
           onClick={() => { setOpen(false); toggleRef.current?.focus(); }}
         >
           ×
         </button>
       </div>
       {snapshot && currentUrl ? (
-        <div className="flex items-center justify-center overflow-auto rounded border border-border bg-panel">
+        <div className="flex items-center justify-center overflow-auto rounded bg-inset">
           <img
             data-general-image-loupe-image="true"
             src={currentUrl}
@@ -1319,7 +1319,7 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
       >{reducedMotion ? null : <DoubtScan />}</div> : null}
       {canReview && !before ? <ResultDivider split={split} onChange={next => { setRevealState('settled'); setSplit(next); updateView({ comparing: next > 0, split: next }); }} /> : null}
     </div>
-    {showKeepProgress ? <div data-general-image-keep-progress="true" className="floating-material pointer-events-none absolute z-[11] flex w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-3.5 py-1.5 text-[12px] leading-4 text-primary shadow-xl" style={{
+    {showKeepProgress ? <div data-general-image-keep-progress="true" className="floating-material pointer-events-none absolute z-[11] flex min-h-6 w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-2.5 py-0.5 text-[12px] leading-4 text-primary shadow-xl" style={{
       left: host.clientWidth > 0 ? Math.min(Math.max(frame.left + frame.width / 2, 120), Math.max(120, host.clientWidth - 120)) : frame.left + frame.width / 2,
       top: host.clientHeight > 0 ? Math.min(Math.max(frame.top + 12, 12), Math.max(12, host.clientHeight - 96)) : frame.top + 12,
       transform: 'translateX(-50%)',

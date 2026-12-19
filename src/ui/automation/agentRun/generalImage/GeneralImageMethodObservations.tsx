@@ -13,7 +13,7 @@ export function GeneralImageMethodObservations({ observations, disabled, onRetai
   if (!observations.length) return null;
   return <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{title}</summary>
     <div className="grid gap-2"><p>{COPY.advisory}</p><p>{COPY.privacy}</p><p>{COPY.policy}</p>
-      {observations.slice(0, 4).map((observation, index) => <article key={index} className="grid gap-1 rounded border border-border p-2">
+      {observations.slice(0, 4).map((observation, index) => <article key={index} className="grid gap-1 rounded bg-panel p-3">
         <p className="text-primary">{COPY.outcome[observation.outcome]}</p>
         <p>{COPY.reviewBasis[observation.reviewBasis]} · {COPY.reason[observation.reason]}</p>
         <p>{COPY.artifact[observation.conditions.artifactKind]} · {COPY.target[observation.conditions.targetMode]} · {COPY.references(observation.conditions.referenceCount)} · {observation.conditions.protectedArea ? COPY.protected : COPY.unprotected}</p>
