@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Palette, Trash2 } from 'lucide-react';
 import {
   brandKitFileName,
@@ -15,6 +15,7 @@ import {
   type BrandKitWriteResult,
 } from '@/lib/library/brandKitStore';
 import { saveTextFile } from '@/lib/export/encode';
+import { useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog, Dialog, Select } from '@/ui/primitives';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
@@ -110,6 +111,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const [deleting, setDeleting] = useState<BrandKitV1 | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const looksRequest = useRef<AbortController | null>(null);
+  const readLooksRef = useRef(readLooks);
+  const formOpenRef = useRef(false);
   const live = useRef(true);
   // Bumped whenever the form opens or closes: a save that lands after that belongs to a form no longer shown.
   const formToken = useRef(0);
@@ -130,19 +133,56 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   }).current;
   const unreadableId = useId();
 
+  const formOpen = form !== null;
+  useLayoutEffect(() => {
+    readLooksRef.current = readLooks;
+    formOpenRef.current = formOpen;
+  });
+
+  const loadLooks = useCallback(() => {
+    looksRequest.current?.abort();
+    const controller = new AbortController();
+    looksRequest.current = controller;
+    setLooks(null);
+    setLooksFailed(false);
+    const read = readLooksRef.current ?? (async (signal: AbortSignal) => {
+      const library = useLibraryStore.getState();
+      const projects = library.hydrated ? library.projects : undefined;
+      return (await loadLookShare()).readOtherProjectMethods('', projects, signal);
+    });
+    void read(controller.signal).then(items => {
+      if (live.current && !controller.signal.aborted) {
+        if (looksRequest.current === controller) looksRequest.current = null;
+        setLooks(items);
+      }
+    }).catch(() => {
+      if (live.current && !controller.signal.aborted) {
+        if (looksRequest.current === controller) looksRequest.current = null;
+        setLooksFailed(true);
+      }
+    });
+  }, []);
+
   useEffect(() => {
     live.current = true;
-    return () => { live.current = false; looksRequest.current?.abort(); };
+    return () => { live.current = false; looksRequest.current?.abort(); looksRequest.current = null; };
   }, []);
   useEffect(() => {
     if (open) setState(readBrandKits(store));
   }, [open, store]);
-  // A status line belongs to the visit that made it: reopening starts clean.
+  // A status line and cached look list belong to the visit that made them: closing resets both.
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      looksRequest.current?.abort();
+      looksRequest.current = null;
+      setLooks(null);
+      setLooksFailed(false);
+      return;
+    }
     setMessage(null);
     setError(null);
-  }, [open]);
+    if (formOpenRef.current) loadLooks();
+  }, [open, loadLooks]);
 
   const refresh = () => setState(readBrandKits(store));
   const kits = state.status === 'ok' ? state.kits : [];
@@ -150,7 +190,6 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   // Refused, not disabled: the buttons stay in the tab order and read out why from the alert above.
   const refused = writable ? {} : { 'aria-disabled': true, 'aria-describedby': unreadableId };
 
-  const formOpen = form !== null;
   useEffect(() => {
     if (!focusLooksOnLoad.current || (looks === null && !looksFailed)) return;
     focusLooksOnLoad.current = false;
@@ -177,27 +216,13 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     setError(null);
   };
 
-  const loadLooks = () => {
-    looksRequest.current?.abort();
-    const controller = new AbortController();
-    looksRequest.current = controller;
-    setLooks(null);
-    setLooksFailed(false);
-    const read = readLooks ?? (async (signal: AbortSignal) => (await loadLookShare()).readOtherProjectMethods('', undefined, signal));
-    void read(controller.signal).then(items => {
-      if (live.current && !controller.signal.aborted) setLooks(items);
-    }).catch(() => {
-      if (live.current && !controller.signal.aborted) setLooksFailed(true);
-    });
-  };
-
   const startForm = (editing: BrandKitV1 | null) => {
     if (!writable) return;
     setError(null);
     setMessage(null);
     formToken.current += 1;
     setForm({ editing, name: editing?.name ?? '', lookKey: editing ? KEEP_CURRENT : '', swatches: editing?.swatches.join(', ') ?? '' });
-    loadLooks();
+    if (looks === null && !looksRequest.current) loadLooks();
   };
 
   const submit = async () => {
