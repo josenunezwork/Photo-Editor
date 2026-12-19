@@ -5,6 +5,7 @@ import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMe
 import { DEFAULT_AUTOMATION_JOBS_POLICY, type AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { AutomationExecutionUnavailableError } from '@/lib/automation/recipe/executionGate';
 import type { LibraryDocumentSource, LibraryProject } from '@/lib/library/types';
+import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectMethodReviewPaused, projectMethodReviewStopped } from '@/ui/projects/projectMethodReviewModel';
@@ -48,6 +49,7 @@ const linked = (value: ReturnType<typeof handle>): LibraryDocumentSource =>
 beforeEach(() => { control.mockResolvedValue({ status: 'updated' }); });
 afterEach(() => {
   cleanup();
+  installPlatformHost(webPlatformHost);
   vi.restoreAllMocks();
   control.mockReset();
   useAutomationJobsStore.setState({ jobs: [] });
@@ -295,5 +297,40 @@ describe('unreadable remaining photos', () => {
     expect(control).not.toHaveBeenCalled();
     expect(result.current.refusal).toBe(COPY.lostAccess);
     expect(result.current.grantAccess).not.toBeNull();
+  });
+
+  it('resumes a paused Look run on desktop folder-linked photos and detects mid-check source changes', async () => {
+    const read = vi.fn(async () => ({ ok: true as const, value: new Uint8Array([1, 2, 3]) }));
+    installPlatformHost({
+      ...webPlatformHost,
+      folders: {
+        read,
+        grants: async () => ({ ok: true as const, value: [{ id: 'grant-1', name: 'Shoot' }] }),
+      } as unknown as PlatformFoldersSection,
+    });
+    const folderA: LibraryDocumentSource = { kind: 'folder', grantId: 'grant-1', path: 'day1/a.jpg' };
+    const folderB: LibraryDocumentSource = { kind: 'folder', grantId: 'grant-1', path: 'day1/b.jpg' };
+    const { result, resume } = setup([folderA, folderB]);
+
+    await resume();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(control).toHaveBeenCalledExactlyOnceWith('job', 'resume');
+    expect(result.current.refusal).toBeNull();
+    expect(result.current.notice).toBeNull();
+  });
+
+  it('refuses Resume cleanly without a handle prompt when all desktop folder-linked photos lost access', async () => {
+    installPlatformHost({
+      ...webPlatformHost,
+      folders: {
+        read: vi.fn(async () => ({ ok: false as const, code: 'gone' as const })),
+        grants: async () => ({ ok: true as const, value: [] }),
+      } as unknown as PlatformFoldersSection,
+    });
+    const { result, resume } = setup([{ kind: 'folder', grantId: 'grant-1', path: 'day1/a.jpg' }]);
+    await resume();
+    expect(control).not.toHaveBeenCalled();
+    expect(result.current.grantAccess).toBeNull();
+    expect(result.current.refusal).toBe(COPY.noneReadable([{ title: 'Photo 0', state: 'no-access' }]));
   });
 });

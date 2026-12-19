@@ -105,6 +105,13 @@ describe('CullPreviewCache', () => {
     expect(cache.get('snapshot:shown')).toBeNull();
     expect(cache.get('snapshot:closing')).toBeNull();
   });
+
+  it('keys desktop folder-linked sources by grantId and path', () => {
+    const cache = new CullPreviewCache();
+    expect(cache.keyFor({ source: { kind: 'folder', grantId: 'g1', path: 'a/b.jpg' } })).toBe('folder:g1:a/b.jpg');
+    expect(cache.keyFor({ source: { kind: 'folder', grantId: 'g1', path: 'a/c.jpg' } })).toBe('folder:g1:a/c.jpg');
+    expect(cache.keyFor({ source: { kind: 'placeholder', reason: 'remote-handle' } })).toBeNull();
+  });
 });
 
 it('cancels work outside the navigation window and does not retain a stale completion', async () => {

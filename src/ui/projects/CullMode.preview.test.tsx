@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PixelBuffer } from '@/lib/export/encode';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import { useLibraryStore } from '@/state/libraryStore';
 
 const loadComposite = vi.hoisted(() => vi.fn());
@@ -90,6 +91,7 @@ const initialLibrary = useLibraryStore.getState();
 
 afterEach(() => {
   cleanup();
+  installPlatformHost(webPlatformHost);
   vi.restoreAllMocks();
   loadComposite.mockReset();
   ensureReadPermission.mockReset();
@@ -484,5 +486,41 @@ describe('automatic linked-photo previews', () => {
     expect(legend?.closest('header')).toBeNull();
     expect(legend?.textContent).toContain('Compare side by side');
     expect(legend?.textContent).toContain('Lock zoom while browsing');
+  });
+
+  it('decodes fitted and 100% zoom previews for desktop folder-linked photos in Cull', async () => {
+    const read = vi.fn(async () => ({ ok: true as const, value: new Uint8Array([1, 2, 3, 4]) }));
+    installPlatformHost({
+      ...webPlatformHost,
+      folders: {
+        read,
+        grants: async () => ({ ok: true as const, value: [{ id: 'grant-1', name: 'Shoot' }] }),
+      } as unknown as PlatformFoldersSection,
+    });
+    const bitmapSizes = [
+      { width: 1600, height: 1200, close: vi.fn() },
+      { width: 3200, height: 2400, close: vi.fn() },
+    ];
+    let call = 0;
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => bitmapSizes[Math.min(call++, bitmapSizes.length - 1)]!));
+    const folderDoc: LibraryDocumentRef = {
+      id: 'folder-photo',
+      title: 'shelf.jpg',
+      width: 3200,
+      height: 2400,
+      layerCount: 1,
+      thumbnail: null,
+      source: { kind: 'folder', grantId: 'grant-1', path: 'shoot/shelf.jpg' },
+      addedAt: 1,
+    };
+    open([folderDoc]);
+
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-canvas]')).toBeTruthy());
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith({ grantId: 'grant-1', path: 'shoot/shelf.jpg' });
+
+    fireEvent.keyDown(window, { key: 'z' });
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="100"]')).toBeTruthy());
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
   });
 });

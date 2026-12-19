@@ -85,7 +85,9 @@ import { PROJECT_PRODUCT_LIST_MENU_COPY, useProjectProductListWorkflow } from '.
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
-import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
+import { isAnyLinkedSource, linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
+import { pickFolderSource } from '@/lib/platform/folderSource';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import {
   editsSinceAdded,
   formatMegapixels,
@@ -373,10 +375,10 @@ function recipeRefusalReason(documentCount: number, ingestBusy: boolean): string
 }
 
 // Reconstruct a document ref into a File. Snapshot refs rebuild their composite
-// from the durable tile database; handle refs re-request read permission then
-// read the original file losslessly.
+// from the durable tile database; linked refs (browser file handles and desktop
+// folder-grant files) read the original file losslessly through `readLinkedFile`.
 export async function resolveProjectDocumentFile(ref: LibraryDocumentRef): Promise<File | null> {
-  if (isLinkedSource(ref.source)) {
+  if (isAnyLinkedSource(ref.source)) {
     const read = await readLinkedFile(ref.source, { prompt: true });
     if (read.ok) return read.file;
     if (read.reason === 'missing' || read.reason === 'no-access') throw read.error;
@@ -1057,10 +1059,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (!actions) return { opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused };
       if (target.tileDocumentId) return actions.openLibrarySnapshotInTab(target.tileDocumentId, target.title, { preserveHubOnOpen: true });
       const ref = useLibraryStore.getState().projects.find(item => item.id === snapshotProjectId)?.documents.find(item => item.id === target.id);
-      if (ref?.source.kind !== 'handle') return { opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused };
+      if (!ref || !isAnyLinkedSource(ref.source)) return { opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused };
       const file = await resolveProjectDocumentFile(ref);
       if (!file) return { opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused };
-      const result = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, ref.source.handle);
+      const result = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, linkedFileHandle(ref.source));
       return result.opened ? { opened: true, fidelity: 'editable' } : { opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused };
     },
     linked: async (target, documentId) => {
@@ -1628,14 +1630,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             }
             return { opened: true };
           }
-          if (activeRef.source.kind !== 'handle') {
+          if (!isAnyLinkedSource(activeRef.source)) {
             return { opened: false, reason: PROJECT_DETAIL_COPY.openReplacedWhileOpening };
           }
           const file = await resolveProjectDocumentFile(activeRef);
           if (!file) {
             return { opened: false, reason: PROJECT_DETAIL_COPY.openPixelsUnavailable };
           }
-          const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, activeRef.source.handle);
+          const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, linkedFileHandle(activeRef.source));
           if (!opened.opened) {
             return { opened: false };
           }
@@ -2238,41 +2240,64 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }
   }, [actions, beginIngest, cardIngest, importResults, isCurrentIngest, project.id, releaseIngest, runIngest]);
 
-  // "Add folder…": Chromium-only (the button is disabled with an honest tooltip
-  // elsewhere). Enumerates the picked directory with the ingest-name predicate,
-  // capturing each file's re-grantable handle within the project scan cap.
+  // "Add folder…": desktop folder grants when the host provides `folders`, or Chromium's
+  // directory picker otherwise (the button is hidden where neither is available).
   const handleAddFolder = useCallback(async () => {
-    if (!supportsDirectoryPicker()) return;
+    const folders = getPlatformHost().folders;
+    if (!folders && !supportsDirectoryPicker()) return;
     const owner = beginIngest('folder');
     if (!owner) return;
     try {
-      const directory = await pickDirectory();
-      if (!directory || !isCurrentIngest(owner) || owner.controller.signal.aborted) return;
-      const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
-      if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
-      const { entries, skippedDirectoriesAtMaxDepth } = await scanOpenableFilesInDirectory(directory, isIngestableFileName, {
-        maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
-        maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
-        signal: owner.controller.signal,
-        onProgress: (found) => reportFolderScanProgress(owner, found),
-      });
-      if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
+      let skippedDirectoriesAtMaxDepth = 0;
+      let limitReached = false;
+      let sources: IngestSource[] = [];
+      if (folders) {
+        const picked = await pickFolderSource({ folders });
+        if (!picked?.record || !isCurrentIngest(owner) || owner.controller.signal.aborted) return;
+        const { grantId } = picked.record;
+        const [{ isIngestableFileName }, { listGrantPhotos }] = await Promise.all([
+          import('@/lib/library/bulkIngest'),
+          import('@/ui/hub/pickFolderAsProject'),
+        ]);
+        if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
+        const listed = await listGrantPhotos(folders, grantId, isIngestableFileName);
+        if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
+        skippedDirectoriesAtMaxDepth = listed.skippedDirectoriesAtMaxDepth;
+        limitReached = listed.listingCut;
+        sources = listed.photos.map((photo) => ({
+          file: new File([], photo.name, { lastModified: photo.modified }),
+          folder: { grantId, path: photo.path },
+        }));
+      } else {
+        const directory = await pickDirectory();
+        if (!directory || !isCurrentIngest(owner) || owner.controller.signal.aborted) return;
+        const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
+        if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
+        const { entries, skippedDirectoriesAtMaxDepth: skipped } = await scanOpenableFilesInDirectory(directory, isIngestableFileName, {
+          maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
+          maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
+          signal: owner.controller.signal,
+          onProgress: (found) => reportFolderScanProgress(owner, found),
+        });
+        if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
+        skippedDirectoriesAtMaxDepth = skipped;
+        limitReached = folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES);
+        sources = entries.map((entry) => ({ file: entry.file, handle: entry.handle }));
+      }
       if (skippedDirectoriesAtMaxDepth > 0) {
         projectImportFeedback(() => actions?.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
       }
-      if (entries.length === 0) {
-        const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
-          reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: false }) ?? false;
-        if (!published) projectImportFeedback(() => actions?.showToast('No supported images found in that folder.', 'info'));
-        return;
-      }
-      // The walk stops at the cap without enumerating what is past it, so the
-      // ingest summary cannot report those files even as skipped. Say so here.
-      if (folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES)) {
+      if (limitReached) {
         owner.scanLimitReached = true;
         projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
       }
-      await runIngest(owner, entries.map((entry) => ({ file: entry.file, handle: entry.handle })));
+      if (sources.length === 0) {
+        const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
+          reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: owner.scanLimitReached }) ?? false;
+        if (!published && !limitReached) projectImportFeedback(() => actions?.showToast('No supported images found in that folder.', 'info'));
+        return;
+      }
+      await runIngest(owner, sources);
     } catch {
       if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
         const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
@@ -2415,7 +2440,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const BriefChevron = briefOpen ? ChevronDown : ChevronRight;
   const NotesChevron = notesOpen ? ChevronDown : ChevronRight;
   const filterActive = photoQuery.active;
-  const canPickFolder = supportsDirectoryPicker();
+  const canPickFolder = supportsDirectoryPicker() || getPlatformHost().folders !== null;
   const ingestBusy = ingestPhase !== null;
   const { waiting, secondaryWaiting, dismissNewPhotos } = useProjectWaiting(project, waitingInputs, !ingestBusy);
   const cullWaiting = useMemo(() => projectCullWaiting(projectCardDocumentSummary(project.documents), project.documents.length), [project.documents]);

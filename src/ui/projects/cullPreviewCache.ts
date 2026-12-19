@@ -42,6 +42,9 @@ export class CullPreviewCache {
     if (document.source.kind === 'snapshot') {
       return `snapshot:${document.source.tileDocumentId}`;
     }
+    if (document.source.kind === 'folder') {
+      return `folder:${document.source.grantId}:${document.source.path}`;
+    }
     if (document.source.kind !== 'handle') {
       return null;
     }

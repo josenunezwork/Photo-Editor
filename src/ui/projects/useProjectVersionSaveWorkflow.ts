@@ -5,6 +5,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Document } from '@/model/Document';
 import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, type VersionSaveEvictionOptionsV1 } from '@/lib/library/libraryDb';
 import { findVersionToEvictOnSave } from '@/lib/library/libraryVersionActions';
+import { isAnyLinkedSource } from '@/lib/library/linkedSource';
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { assessProjectSnapshotCapacity, discardFreshProjectDocumentSnapshotV1 } from '@/lib/library/projectDocuments';
 import { formatProjectBytes } from '@/lib/library/projectStats';
@@ -147,7 +148,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     if (!document || !captureSnapshot) return;
     publish(attempt, { ...attempt.view, fidelity, phase: 'capturing', message: COPY.capturing, evictingVersion: undefined });
     const linkedRef = useLibraryStore.getState().projects.find(project => project.id === attempt.view.projectId)?.documents.find(ref => ref.id === attempt.view.refId);
-    if (linkedRef?.source.kind === 'handle' && ports.current.actions) {
+    if (linkedRef && isAnyLinkedSource(linkedRef.source) && ports.current.actions) {
       const ref = await saveProjectEdit(attempt.view.projectId, linkedRef, document, ports.current.actions, fidelity,
         { expectedHead: attempt.expectedHead, assertMaySave: attempt.current });
       publish(attempt, { ...attempt.view, phase: 'saved', message: COPY.saved(ref.versions?.length ?? 0) });
