@@ -224,12 +224,15 @@ describe('User manual and command docs parity', () => {
     }
   });
 
-  // Real product defects discovered during the docs audit (reported; not fixed in this docs-only lane).
-  it.fails('defect: scripts/method.ts:31 lists --keep-captions under Create options even though create rejects it', () => {
+  it('lists only flags accepted by create under Create options and documents --keep-captions under Run options in scripts/method.ts help', () => {
     const source = readFileSync(resolve(REPO_ROOT, 'scripts', 'method.ts'), 'utf8');
     const createOptionsSection = source.slice(
       source.indexOf("'Create options'"),
       source.indexOf("'Run options'"),
+    );
+    const runOptionsSection = source.slice(
+      source.indexOf("'Run options'"),
+      source.indexOf('  -h, --help'),
     );
     const helpFlags = [...createOptionsSection.matchAll(/(--[a-z][a-z0-9-]*)/g)].map((m) => m[1]!);
     const createBlock = source.slice(
@@ -238,7 +241,10 @@ describe('User manual and command docs parity', () => {
     );
     const rejectedByCreate = helpFlags.filter((flag) => !createBlock.includes(`'${flag}'`));
     expect(rejectedByCreate).toEqual([]);
+    expect(runOptionsSection).toContain('--keep-captions');
   });
+
+  // Real product defect discovered during the docs audit (fixed in the next commit).
 
   it.fails('defect: src/lib/shell/shortcutHelp.ts omits Alt+click temporary Eyedropper and Cmd/Ctrl+click pixel thumbnail alpha selection', () => {
     const canvasSection = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Canvas and Pointer');
