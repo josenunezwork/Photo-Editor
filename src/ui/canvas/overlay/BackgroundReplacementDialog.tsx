@@ -149,8 +149,8 @@ export function BackgroundReplacementDialog({ existingMask, keep, close }: Props
             </svg>
           </div>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-[13px] font-medium text-primary">{previewTitle}</span>
-            <span className="truncate text-[11px] leading-4 tabular-nums text-secondary">{previewDetail}</span>
+            <span className="text-[13px] font-medium text-primary">{previewTitle}</span>
+            <span className="text-[11px] leading-4 tabular-nums text-secondary">{previewDetail}</span>
           </div>
         </div>
 
@@ -195,7 +195,7 @@ export function BackgroundReplacementDialog({ existingMask, keep, close }: Props
                     data-backdrop-choice-swatch={choice.swatch ?? 'transparent'}
                     style={choice.swatch ? { backgroundColor: choice.swatch } : TRANSPARENT_SWATCH_STYLE}
                   />
-                  <span className="max-w-full truncate text-[13px] font-medium text-primary">{choice.label}</span>
+                  <span className="max-w-full text-[13px] font-medium text-primary">{choice.label}</span>
                   <span className={'max-w-full text-[11px] leading-4 ' + (selected ? 'text-primary' : 'text-muted')}>{choice.hint}</span>
                   {selected ? (
                     <span

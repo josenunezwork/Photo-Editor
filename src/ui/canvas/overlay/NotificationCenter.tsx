@@ -317,13 +317,13 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
               <header className={DIALOG_HEADER_RICH_CLASS + ' [@media(pointer:coarse)]:flex-wrap'}>
                 <DialogIconTile icon={Bell} tone="tool" />
                 <div className="flex min-w-0 flex-1 flex-col [@media(pointer:coarse)]:min-w-28">
-                  <span className="min-w-0 truncate text-[13px] font-semibold leading-5 text-primary">Recent notifications</span>
+                  <span className="min-w-0 text-[13px] font-semibold leading-5 text-primary">Recent notifications</span>
                   <span className={DIALOG_SUBTITLE_CLASS}>{countNoun(history.length, 'notification')}{errorCount > 0 ? ' · ' + countNoun(errorCount, 'error') : ''}</span>
                 </div>
                 <div className="flex shrink-0 items-center gap-1 [@media(pointer:coarse)]:ml-auto">
                   <HeaderTip armed={tipsArmed} content="Export diagnostic details for a bug report">
                     <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label="Export diagnostics" onClick={() => void exportDiagnosticDetails()} size="sm">
-                      <Download aria-hidden="true" className="h-3 w-3" />
+                      <Download aria-hidden="true" className="h-4 w-4" />
                     </IconButton>
                   </HeaderTip>
                   <HeaderTip armed={tipsArmed} content="Clear notification history">
@@ -335,11 +335,11 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                       onClearHistory();
                       workspace?.focus();
                     }} size="sm">
-                      <Trash2 aria-hidden="true" className="h-3 w-3" />
+                      <Trash2 aria-hidden="true" className="h-4 w-4" />
                     </IconButton>
                   </HeaderTip>
                   <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label="Close recent notifications" onClick={() => closePanel()} size="sm">
-                    <X aria-hidden="true" className="h-3 w-3" />
+                    <X aria-hidden="true" className="h-4 w-4" />
                   </IconButton>
                 </div>
               </header>
@@ -367,7 +367,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                           </DialogDetails>
                         </div>
                       ) : null}
-                      <div className="mt-0.5 text-[11px] text-secondary">{notificationAgeLabel(notification.createdAt)}</div>
+                      <div className="mt-0.5 text-[11px] tabular-nums text-secondary">{notificationAgeLabel(notification.createdAt)}</div>
                     </div>
                     {notification.action && ((notification.ending.kind !== 'condition' && !notification.undoCommand) || active.some((item) => item.id === notification.id))
                       && (notification.subject.kind === 'application' || notification.subject.documentId === activeDocumentId) ? (
@@ -413,7 +413,7 @@ function NotificationToast({ notification, onDismiss }: { notification: EditorNo
     <div className={TOAST_CARD_CLASS + ' ' + TOAST_TONE_CLASS[notification.tone]}>
       {toneIcon(notification.tone)}
       <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{notification.message}</span>
-      {notification.count !== undefined && notification.count > 1 ? <span className="shrink-0 text-[11px]"><span aria-hidden="true">×{notification.count}</span><span className="sr-only">{NOTIFICATION_CENTER_COPY.repeated(notification.count)}</span></span> : null}
+      {notification.count !== undefined && notification.count > 1 ? <span className="numeric shrink-0 text-[11px]"><span aria-hidden="true">×{notification.count}</span><span className="sr-only">{NOTIFICATION_CENTER_COPY.repeated(notification.count)}</span></span> : null}
       {notification.action ? (
         <button
           className="btn btn-quiet focus-ring mo-press pointer-events-auto min-h-8 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
@@ -433,7 +433,7 @@ function NotificationToast({ notification, onDismiss }: { notification: EditorNo
           onClick={() => onDismiss(notification.id)}
           size="sm"
         >
-          <X aria-hidden="true" className="h-3 w-3" />
+          <X aria-hidden="true" className="h-3.5 w-3.5" />
         </IconButton>
       </Tooltip>
     </div>
