@@ -42,15 +42,16 @@ describe('panel-hosted dialog actions', () => {
   it('gives the Save Look dialog the shared action classes', () => {
     // Cancel/Done and Refresh are quiet; Save and the saved-state Show are the (never simultaneous) filled primary.
     expect(occurrences(PROPERTIES_PANEL_SOURCE, 'className={DIALOG_CANCEL_BUTTON_CLASS}')).toBe(2);
-    expect(submitClassOccurrences(PROPERTIES_PANEL_SOURCE)).toBe(1);
-    expect(occurrences(PROPERTIES_PANEL_SOURCE, 'className={DIALOG_SUBMIT_BUTTON_CLASS}')).toBe(1);
+    // The disabled suffix moved into `.btn`, so both filled actions use the bare constant.
+    expect(submitClassOccurrences(PROPERTIES_PANEL_SOURCE)).toBe(0);
+    expect(occurrences(PROPERTIES_PANEL_SOURCE, 'className={DIALOG_SUBMIT_BUTTON_CLASS}')).toBe(2);
     expect(PROPERTIES_PANEL_SOURCE.match(HAND_ROLLED_ACTION)).toBeNull();
   });
 
   it('gives both type and layer style preset dialogs the shared action classes', () => {
     expect(occurrences(STYLE_PRESET_WORKSPACE_SOURCE, 'className={DIALOG_CANCEL_BUTTON_CLASS}')).toBe(2);
-    expect(submitClassOccurrences(STYLE_PRESET_WORKSPACE_SOURCE)).toBe(1);
-    expect(occurrences(STYLE_PRESET_WORKSPACE_SOURCE, 'className={DIALOG_SUBMIT_BUTTON_CLASS}')).toBe(1);
+    expect(submitClassOccurrences(STYLE_PRESET_WORKSPACE_SOURCE)).toBe(0);
+    expect(occurrences(STYLE_PRESET_WORKSPACE_SOURCE, 'className={DIALOG_SUBMIT_BUTTON_CLASS}')).toBe(2);
     expect(STYLE_PRESET_WORKSPACE_SOURCE.match(HAND_ROLLED_ACTION)).toBeNull();
   });
 
