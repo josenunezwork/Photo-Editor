@@ -1,0 +1,6 @@
+{
+  "lane": "mb-b-x1-paintgpu",
+  "files": ["src/model/Selection.ts"],
+  "kind": "equivalent",
+  "reason": "Exported read-only selectionBoundsInWindow wrapper over existing boundsInWindow for Quick Mask bounds recomputation; no existing Selection algorithm or saved-Look output changes."
+}

@@ -278,9 +278,10 @@ describe('GpuPaintEvaluator convolve mode (uMode == 5)', () => {
 
 describe('GpuPaintEvaluator.applyCloneDabs selection clipping', () => {
   const selection = {
+    id: 'sel-clone-test',
     width: 512,
     height: 512,
-    mask: new Float32Array(512 * 512),
+    data: new Float32Array(512 * 512),
     feather: 0,
     bounds: { x: 100, y: 100, w: 120, h: 120 },
   };

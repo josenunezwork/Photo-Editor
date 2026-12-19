@@ -179,7 +179,7 @@ function createCloneBackend(original: Uint8Array, options: { regionSeam?: boolea
     captureCompositeSample: vi.fn(() => null),
     getPerfStats: vi.fn(() => null),
     runBenchmark: vi.fn(() => null),
-  } satisfies LayerResourceBridge;
+  } as LayerResourceBridge;
 
   let snapshotCounter = 0;
   let disposed = false;
@@ -593,7 +593,7 @@ describe('applyCloneFrame inside a selection', () => {
     }
     const selection = createSelectionFromNormalizedMask(WIDTH, HEIGHT, mask, 0, { x: 120, y: 100, w: 180, h: 160 });
     const backend = createCloneBackend(original);
-    const applyGpuCloneDabs = vi.fn(() => true);
+    const applyGpuCloneDabs = vi.fn<NonNullable<LayerResourceBridge['applyGpuCloneDabs']>>(() => true);
     backend.bridge.applyGpuCloneDabs = applyGpuCloneDabs;
     openClonePhoto(backend, { selection, sourcePoint: { x: 60, y: 60 }, brushOpacity: 100, brushSize: 32 });
 
@@ -622,7 +622,7 @@ describe('applyCloneFrame inside a selection', () => {
     }
     const selection = createSelectionFromNormalizedMask(WIDTH, HEIGHT, mask, 0, { x: 180, y: 140, w: 80, h: 80 });
     const backend = createCloneBackend(original);
-    const applyGpuCloneDabs = vi.fn(() => true);
+    const applyGpuCloneDabs = vi.fn<NonNullable<LayerResourceBridge['applyGpuCloneDabs']>>(() => true);
     backend.bridge.applyGpuCloneDabs = applyGpuCloneDabs;
     openClonePhoto(backend, {
       selection,

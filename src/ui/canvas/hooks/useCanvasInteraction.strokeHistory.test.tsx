@@ -271,7 +271,7 @@ describe('Healing Brush Sample: Merged on a transparent retouch layer', () => {
         writeSubRect(retouch, rect, data);
         return true;
       }),
-      captureDrawableTiles: vi.fn((_layerId, _kind, _srcId, rects) => rects.map((r) => ({
+      captureDrawableTiles: vi.fn<NonNullable<LayerResourceBridge['captureDrawableTiles']>>((_layerId, _kind, _srcId, rects) => rects.map((r) => ({
         version: 1 as const,
         storage: 'rgba8' as const,
         role: 'resource-color' as const,
