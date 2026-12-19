@@ -54,7 +54,7 @@ it('keeps one fixed frame, and trades the repeated description for a step trail 
   expect(compact).toContain('min-h-[min(320px,calc(100vh-24px))]');
   expect(compact).toContain('[&>div:nth-child(2)]:flex-auto');
   expect(compact).not.toContain('[&>div:nth-child(2)]:flex-1');
-  expect(compact).not.toContain('h-[min(820px,calc(100vh-24px))]');
+  expect(compact.split(' ')).not.toContain('h-[min(820px,calc(100vh-24px))]');
   expect(compact).not.toContain('w-[min(1120px,calc(100vw-32px))]');
   await screen.findByRole('button', { name: COPY.newMethod });
   expect(screen.getByText(COPY.description)).toBeTruthy();
