@@ -184,6 +184,46 @@ describe('ColorSwatch (app picker, the default)', () => {
     fireEvent.keyDown(opacity, { key: 'End' });
     expect(onChange).toHaveBeenLastCalledWith('#ff0000ff');
   });
+
+  it('keeps the popover open across outside focus/pointer loss while EyeDropper is active', async () => {
+    let settlePick = null as ((result: { sRGBHex: string }) => void) | null;
+    const open = vi.fn(() => new Promise<{ sRGBHex: string }>((resolve) => { settlePick = resolve; }));
+    (window as unknown as { EyeDropper: unknown }).EyeDropper = class { open = open; };
+    try {
+      render(
+        <div>
+          <button type="button">Outside target</button>
+          <Controlled initial="#336699" />
+        </div>,
+      );
+      const swatch = screen.getByRole('button', { name: 'Shadow colour' });
+      const outside = screen.getByRole('button', { name: 'Outside target' });
+      fireEvent.click(swatch);
+      fireEvent.click(screen.getByRole('button', { name: 'Pick colour from screen' }));
+      expect(open).toHaveBeenCalledTimes(1);
+
+      // Simulate focus moving outside and an outside pointer-down while OS picking is active.
+      act(() => {
+        outside.focus();
+        fireEvent.pointerDown(outside);
+      });
+      expect(screen.getByRole('dialog', { name: 'Shadow colour picker' })).toBeTruthy();
+
+      await act(async () => {
+        settlePick?.({ sRGBHex: '#22aa66' });
+        await Promise.resolve();
+      });
+      expect(screen.getByRole('dialog', { name: 'Shadow colour picker' })).toBeTruthy();
+      expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' }).value).toBe('#22aa66');
+
+      // Closing afterward commits the picked colour to Recent.
+      fireEvent.click(swatch);
+      expect(screen.queryByRole('dialog', { name: 'Shadow colour picker' })).toBeNull();
+      expect(recentPickerColors()).toEqual(['#22aa66']);
+    } finally {
+      delete (window as unknown as { EyeDropper?: unknown }).EyeDropper;
+    }
+  });
 });
 
 describe('ColorSwatch picker="native" (fallback)', () => {

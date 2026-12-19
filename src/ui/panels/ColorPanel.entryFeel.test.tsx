@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
-import { TooltipProvider } from '@/ui/primitives';
+import { ColorSwatch, TooltipProvider } from '@/ui/primitives';
 
 import { ColorPanel } from './ColorPanel';
 import { colorEntryClampNotice } from './color/colorEntryModel';
@@ -118,5 +119,54 @@ describe('ColorPanel entry feel', () => {
     const moved = useEditorStore.getState().foregroundColor;
     expect(moved).not.toBe('#ff0000');
     expect(useEditorStore.getState().recentColors).toEqual([moved, '#010203']);
+  });
+
+  it('shares Recent colours between editorStore and ColorSwatch popovers in both directions', () => {
+    useEditorStore.getState().setForegroundColor('#f4f1ea', true);
+    function StandaloneSwatch() {
+      const [value, setValue] = useState('#336699');
+      return <ColorSwatch label="Backdrop colour" onChange={setValue} value={value} />;
+    }
+    render(<TooltipProvider><StandaloneSwatch /></TooltipProvider>);
+    const swatch = screen.getByRole('button', { name: 'Backdrop colour' });
+    fireEvent.click(swatch);
+
+    // Colour set via Eyedropper / setForegroundColor appears immediately in the popover's Recent row.
+    expect(screen.getByRole('button', { name: 'Use #f4f1ea' })).toBeTruthy();
+
+    // Committing a colour in the popover publishes it back to editorStore.recentColors.
+    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+    fireEvent.change(hex, { target: { value: '#12ab34' } });
+    fireEvent.keyDown(hex, { key: 'Enter' });
+    fireEvent.click(swatch);
+    expect(useEditorStore.getState().recentColors.slice(0, 2)).toEqual(['#12ab34', '#f4f1ea']);
+  });
+
+  it('does not flood Recent while dragging inside the ColorPanel RailSwatch popover and commits once on close', () => {
+    useEditorStore.setState({ foregroundColor: '#ff0000', recentColors: ['#010203', '#040506'] });
+    renderPanel();
+    const foregroundSwatch = document.querySelector<HTMLElement>('button[data-color-swatch][aria-label^="Foreground color"]')!;
+    fireEvent.click(foregroundSwatch);
+
+    const hue = screen.getByRole('slider', { name: 'Hue' });
+    let recentUpdates = 0;
+    const unsubscribe = useEditorStore.subscribe((next, prev) => {
+      if (next.recentColors !== prev.recentColors) recentUpdates += 1;
+    });
+    try {
+      for (let i = 0; i < 6; i += 1) {
+        fireEvent.keyDown(hue, { key: 'ArrowRight', shiftKey: true });
+      }
+      const previewed = useEditorStore.getState().foregroundColor;
+      expect(previewed).not.toBe('#ff0000');
+      expect(recentUpdates).toBe(0);
+      expect(useEditorStore.getState().recentColors).toEqual(['#010203', '#040506']);
+
+      fireEvent.click(foregroundSwatch);
+      expect(recentUpdates).toBe(1);
+      expect(useEditorStore.getState().recentColors).toEqual([previewed, '#010203', '#040506']);
+    } finally {
+      unsubscribe();
+    }
   });
 });

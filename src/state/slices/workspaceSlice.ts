@@ -2,7 +2,7 @@ import { effectComparisonSummary, normalizeEffectComparisonSplit } from '@/lib/e
 import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { applyAppearance, loadAppearance, normalizeAccent, resolveThemeMode, saveAppearance, type AppearanceState, type ThemeMode } from '@/lib/platform/appearance';
 import { applyExperienceMode, loadExperienceMode, saveExperienceMode, toggleExperienceMode as nextExperienceMode, type ExperienceMode } from '@/lib/shell/experienceMode';
-import { MAX_RECENT_COLORS } from '@/lib/recent/recentColors';
+import { MAX_RECENT_COLORS, registerRecentColorBridge } from '@/lib/recent/recentColors';
 import { loadSavedColors, persistSavedColors, savedColorsWith, savedColorsWithMany, savedColorsWithout, sortSavedColorsByHue } from '@/lib/shell/savedColors';
 import { DEFAULT_ACTIVE_ESSENTIAL_PANEL, DEFAULT_PANEL_DOCK_LAYOUT, PANEL_DOCK_DEFAULT_WIDTH, clampPanelDockWidth, isEssentialPanelDockPanelId, loadPanelDockLayoutPrefs, loadPanelDockWidth, persistPanelDockLayoutPrefs, persistPanelDockWidth, resetPanelDockAuxiliaryPrefs, visiblePanelDockPanelIds, type EssentialPanelDockPanelId, type InspectorDisclosureId, type PanelDockPanelId } from '@/lib/shell/panelDock';
 import { DEFAULT_GRADIENT_STOPS } from '@/tools/paint/gradient';
@@ -283,7 +283,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     return savedPaletteReceipt(before, next);
   }
 
-  return {
+  const slice: WorkspaceSlice = {
     cloneSource: null,
     setCloneSource: (cloneSource) => set({ cloneSource }),
     ...loadColorPreferences(),
@@ -358,4 +358,13 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     setEffectSoloTarget: (target) => { assertWorkspaceMutationAllowed(); set((state) => { if (!target) return state.effectSoloTarget === null ? {} : { effectSoloTarget: null }; if (state.effectSoloTarget?.documentId === target.documentId && state.effectSoloTarget.layerId === target.layerId && state.effectSoloTarget.nodeId === target.nodeId) return {}; return state.document && state.selectedEffectId === target.nodeId && effectSoloTargetAvailable(state.document, target) ? { effectSoloTarget: target } : {}; }); },
     resetWorkspace: () => { assertWorkspaceMutationAllowed(); set((state) => { const collapsedPanels = state.experienceMode === 'pro' ? { ...state.collapsedPanels } : state.collapsedPanels; const activeEssentialPanel = state.experienceMode === 'essentials' ? DEFAULT_ACTIVE_ESSENTIAL_PANEL : state.activeEssentialPanel; if (state.experienceMode === 'pro') for (const panel of visiblePanelDockPanelIds(state.experienceMode)) collapsedPanels[panel] = DEFAULT_COLLAPSED_PANELS[panel]; persistPanelDockWidth(PANEL_DOCK_DEFAULT_WIDTH); persistPanelLayout(activeEssentialPanel, collapsedPanels, true); persistCanvasViewPreferences({ showRulers: true, showPixelGrid: false }); resetPanelDockAuxiliaryPrefs(); return { activeEssentialPanel, collapsedPanels, panelWidth: PANEL_DOCK_DEFAULT_WIDTH, showRulers: true, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: false, showPanels: true, showPerfHud: false, zenMode: false, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null }; }); },
   };
+  registerRecentColorBridge({
+    read: () => ports.get().recentColors ?? [],
+    publish: (hex) => {
+      const state = ports.get();
+      if (maskPaintActive(state) || state.recentColors?.[0] === hex) return;
+      slice.publishRecentColor(hex);
+    },
+  });
+  return slice;
 }

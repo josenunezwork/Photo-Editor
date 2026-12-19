@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ColorPickerPanel, hexToHsva, hsvaToHex, normalizeHex, recentPickerColors, rememberPickerColor, resetRecentPickerColors } from './ColorPickerPopover';
+import { ColorPickerPanel, hexToHsva, hsvaToHex, normalizeHex, recentPickerColors, registerPickerRecentColorBridge, rememberPickerColor, resetRecentPickerColors } from './ColorPickerPopover';
 
 afterEach(cleanup);
 
@@ -43,6 +43,32 @@ describe('recent colours', () => {
     rememberPickerColor('nope');
     expect(recentPickerColors()).toHaveLength(8);
     resetRecentPickerColors();
+  });
+
+  it('delegates opaque picks to a registered bridge while keeping alpha picks alongside them', () => {
+    resetRecentPickerColors();
+    let storeRecent = ['#f4f1ea', '#223344'];
+    const publish = vi.fn((hex: string) => {
+      storeRecent = [hex, ...storeRecent.filter((c) => c !== hex)];
+    });
+    registerPickerRecentColorBridge({ read: () => storeRecent, publish });
+    try {
+      expect(recentPickerColors()).toEqual(['#f4f1ea', '#223344']);
+      rememberPickerColor('#12ab34');
+      expect(publish).toHaveBeenCalledWith('#12ab34');
+      expect(recentPickerColors()).toEqual(['#12ab34', '#f4f1ea', '#223344']);
+
+      rememberPickerColor('#ff000080');
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(recentPickerColors()).toEqual(['#12ab34', '#f4f1ea', '#223344', '#ff000080']);
+
+      render(<ColorPickerPanel onChange={() => {}} value="#000000" />);
+      expect(screen.getByRole('button', { name: 'Use #12ab34' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Use #f4f1ea' })).toBeTruthy();
+    } finally {
+      registerPickerRecentColorBridge(null);
+      resetRecentPickerColors();
+    }
   });
 });
 
@@ -137,7 +163,8 @@ describe('ColorPickerPanel paste, eyedropper and handle', () => {
     (window as unknown as { EyeDropper: unknown }).EyeDropper = class { open = open; };
     try {
       const onChange = vi.fn();
-      render(<ColorPickerPanel onChange={onChange} value="#000000" />);
+      const onEyedroppingChange = vi.fn();
+      render(<ColorPickerPanel onChange={onChange} onEyedroppingChange={onEyedroppingChange} value="#000000" />);
       const eyedropper = screen.getByRole('button', { name: 'Pick colour from screen' });
       expect(eyedropper.getAttribute('data-state')).toBe('closed');
       fireEvent.focus(eyedropper);
@@ -145,6 +172,7 @@ describe('ColorPickerPanel paste, eyedropper and handle', () => {
       fireEvent.click(eyedropper);
       await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('#12ab34'));
       expect(open).toHaveBeenCalledTimes(1);
+      expect(onEyedroppingChange.mock.calls).toEqual([[true], [false]]);
     } finally {
       delete (window as unknown as { EyeDropper?: unknown }).EyeDropper;
     }

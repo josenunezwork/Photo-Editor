@@ -601,7 +601,8 @@ function ColorPanelBody() {
             color={backgroundColor}
             frameClass="absolute bottom-2 right-2 h-8 w-8"
             idleBorder="border-strong"
-            onChange={(color) => { colorEntryController.replaceColor('background', color); }}
+            onChange={(color) => { colorEntryController.previewColor('background', color); }}
+            onClose={(color) => { colorEntryController.commitPreviewColor('background', color); }}
             onSelect={() => selectColorTarget('background')}
             target="background"
           />
@@ -610,7 +611,8 @@ function ColorPanelBody() {
             color={foregroundColor}
             frameClass="absolute left-2 top-2 h-10 w-10"
             idleBorder="border-primary"
-            onChange={(color) => { colorEntryController.replaceColor('foreground', color); }}
+            onChange={(color) => { colorEntryController.previewColor('foreground', color); }}
+            onClose={(color) => { colorEntryController.commitPreviewColor('foreground', color); }}
             onSelect={() => selectColorTarget('foreground')}
             target="foreground"
           />
@@ -828,12 +830,13 @@ export const ColorPanel = memo(ColorPanelBody);
 // ── 3. Saved Picks ────────────────────────────────────────────────────────────
 
 /** A filled colour swatch that opens the picker; its tooltip stays shut while the picker is open. */
-function RailSwatch({ active, color, frameClass, idleBorder, onChange, onSelect, target }: {
+function RailSwatch({ active, color, frameClass, idleBorder, onChange, onClose, onSelect, target }: {
   active: boolean;
   color: string;
   frameClass: string;
   idleBorder: string;
   onChange: (color: string) => void;
+  onClose: (color: string) => void;
   onSelect: () => void;
   target: 'foreground' | 'background';
 }) {
@@ -845,7 +848,7 @@ function RailSwatch({ active, color, frameClass, idleBorder, onChange, onSelect,
         className={clsx(frameClass, 'overflow-hidden rounded border', active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : idleBorder)}
         onClick={onSelect}
       >
-        <PickerSwatch fill hideLabel label={toolbarColorAriaLabel(target, color)} onChange={onChange} onOpenChange={(open) => { setPickerOpen(open); if (open) setTipOpen(false); }} value={color} />
+        <PickerSwatch fill hideLabel label={toolbarColorAriaLabel(target, color)} onChange={onChange} onClose={onClose} onOpenChange={(open) => { setPickerOpen(open); if (open) setTipOpen(false); }} value={color} />
       </span>
     </Tooltip>
   );
