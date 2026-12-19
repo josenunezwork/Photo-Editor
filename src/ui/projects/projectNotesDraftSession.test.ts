@@ -188,4 +188,20 @@ describe('project notes tab-session draft', () => {
     window.dispatchEvent(new Event('pagehide'));
     expect(save).toHaveBeenCalledTimes(2);
   });
+
+  it('stops asking to confirm leaving once the project a failed draft belongs to is gone', async () => {
+    seedProject('stored');
+    const save = vi.fn(async () => { throw new Error('Storage unavailable.'); });
+    editProjectNotesDraft(projectId, 'orphaned', save, vi.fn());
+    flushProjectNotesDraft(projectId);
+    await vi.waitFor(() => expect(getProjectNotesDraft(projectId)?.status).toBe('failed'));
+    const fire = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(fire()).toBe(true);
+    useLibraryStore.setState({ projects: [] });
+    expect(fire()).toBe(false);
+  });
 });

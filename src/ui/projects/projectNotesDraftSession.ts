@@ -33,10 +33,20 @@ function onPageHide(): void {
   }
 }
 
+// A draft for a project that no longer exists can never be saved or retried, so it must not hold the prompt.
+function hasUnsavedDraftForExistingProject(): boolean {
+  if (entries.size === 0) return false;
+  const projects = useLibraryStore.getState().projects;
+  for (const projectId of entries.keys()) {
+    if (projects.some((project) => project.id === projectId)) return true;
+  }
+  return false;
+}
+
 function syncUnloadLifecycle(): void {
   if (entries.size > 0) {
     if (unregisterUnloadGuard === null) {
-      unregisterUnloadGuard = registerUnloadGuard(() => entries.size > 0);
+      unregisterUnloadGuard = registerUnloadGuard(hasUnsavedDraftForExistingProject);
       if (typeof window !== 'undefined') {
         window.addEventListener('pagehide', onPageHide);
       }
