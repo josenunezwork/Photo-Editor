@@ -17,9 +17,12 @@ trademark, or a corner, brand, company or maker's mark) over a product, and the 
 next step is one paid regional `remove` edit (`dispatchProductCoverEdit` in `layerProgramFlow.ts`). It has two entries:
 
 - the product-cover guard refuses the local removal (before the strokes retry); or
-- the leftover entry: the local draft leaves the lettering visible by measure (the pass-1 removal witness flags it, or
-  more than 2% of the overlay's stroke core still shows: `measureLetteringLeft`), at least half of the grounded lettering
-  lies on the product, no pass-1 paid route took the layer, and no checked local alternative removes it. It runs before
+- the leftover entry: the local draft (the layer's removal alone, without later layers' writes) leaves the lettering
+  visible by measure: more than 2% of the layer's own stroke core (the overlay strokes within a few stroke widths of
+  its grounded lettering, so a product mark of the same colour elsewhere in the box does not count) still shows
+  (`measureLetteringLeft`). A flagged pass-1 removal witness counts only when no strokes can be measured. At least half
+  of the grounded lettering lies on the product, no pass-1 paid route took the layer, no checked local alternative
+  removes it, and main's clean-plate pass did not area-cap, veto or decline the layer (a "no paid call needed" stands). It runs before
   the critic and the planner's repair turns: live, a large caption came back "0 of 2 done" with nothing spent, because
   the paid call waited on a critic finding and a repair turn that kept trying local drafts.
 
@@ -37,15 +40,27 @@ lettering the device removes cleanly never reaches either entry.
   what this route is for, and the route's own refusals below replace it. Every other unconfirmed layer must be
   paid-eligible or a removal layer, as main's witness route already takes them; their targets stay out of the write
   area. The pending edit is checked again on the next pass by the same test.
-- The write area and crop sent are the bounding box of the lettering area, padded by 2% of the photo's longer side and
-  clipped to the photo, cut by the existing paid write scope and by what the usual zone protects (edge-protected
-  detail, the layer's protect matte, other layers' targets) and people. It is not the usual removal zone, whose halo
-  and relight band would take in the whole product. A second try (when the host admits another call) asks for twice
-  the padding, as the usual second try asks for a wider halo.
+- The crop sent and the area the answer may write are the bounding box of the lettering area, padded by 2% of the
+  photo's longer side and clipped to the photo, cut by the existing paid write scope and by what the usual zone
+  protects (edge-protected detail, the layer's protect matte, other layers' targets) and people. It is not the usual
+  removal zone, whose halo and relight band would take in the whole product. A second try (when the host admits
+  another call) asks for twice the padding, as the usual second try asks for a wider halo.
+- The mask sent marks the lettering's own strokes as well as the paid mark scope: the letters the overlay strokes
+  missed but that keep the ink's colour cast (a translucent caption over a dark opening), so the service does not keep
+  their outline. It stays inside the same crop and box; live it was 12–14% more pixels than the mark scope alone.
+- Within the box the answer is written only where it changed the photo beyond resampling noise
+  (`boxAnswerWriteArea`: no photo pixel within one pixel is within 8 levels; a one-pixel opening drops thin redraws of
+  edges; grown by a 3-pixel feather). Elsewhere the photo's own pixels stay, so the box never shows a seam or a
+  redrawn product edge.
 - The result is judged by the existing paid comparison against the local draft (from the guard entry, the photo as it
-  was, since no local removal ran), and must also pass, on its own: the product-cover guard on what it changed; the lettering gone (at most 2% of the stroke core still
+  was, since no local removal ran), on the layer's own write over the photo (another layer's accepted change, such as a
+  corner logo removed outside the box, is not the answer's change) and with the written area as the matte. It must also
+  pass, on its own: the product-cover guard on what it changed; the lettering gone (at most 2% of the stroke core still
   near the ink rather than the surface, so a pale ghost fails); the photo's strong edges outside the lettering kept, per
-  tile, a tile with too few strong edges judged with its neighbours (a logo or number partly in the box); and the removal witness on the edit area. A rejected result is dropped
+  tile, a tile with too few strong edges judged with its neighbours (a logo or number partly in the box), an edge
+  counted lost only when the answer erased it (below the strong-edge level), not when resampling softened it, and the
+  letters' drop shadow (the letters shifted to where the answer lifted them most) not counted as product detail; and
+  the removal witness on the edit area. A rejected result is dropped
   like any rejected paid draft; the strokes retry does not run after it, and the repair ladder decides as it does when
   that retry is spent.
 - An edit that is dispatched but whose request never goes out (a sibling layer's refusal, a lost target, no allowance
