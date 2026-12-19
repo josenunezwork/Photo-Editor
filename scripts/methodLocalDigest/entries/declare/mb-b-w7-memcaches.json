@@ -1,0 +1,9 @@
+{
+  "lane": "mb-b-w7-memcaches",
+  "files": [
+    "src/lib/image/fastHeaderProbe.ts",
+    "src/lib/image/open.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Adds releaseWarmedImageOpen for unconsumed Hub sample warmups and bounded Classic TIFF / BigTIFF IFD dimension probing with single-buffer TIFF fallback; PNG/JPEG/WebP fast probes are unchanged and TIFF display dimensions match readTiffDimensions byte-for-byte, so no saved Look can produce different output or holds."
+}
