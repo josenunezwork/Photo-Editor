@@ -85,9 +85,9 @@ export function AskProjectArrival({ projectId, arrival, onLeave }: {
     className="flex min-h-7 min-w-0 items-center gap-2 text-[11px] leading-4">
     <button type="button" data-ask-project-arrival-back="true" className={`${ASK_CONTROL_CLASS} gap-1.5 pl-2`}
       onClick={() => returnToProjectReview(projectId, jobId, onLeave)}>
-      <AskReturnArrow size={16} />{COPY.backToReview}
+      <AskReturnArrow size={14} />{COPY.backToReview}
     </button>
-    <p className="relative min-w-0 truncate rounded px-1 text-secondary" data-ask-project-arrival-reason="true">
+    <p className="relative min-w-0 flex-1 break-words rounded px-1 text-secondary" data-ask-project-arrival-reason="true">
       <span ref={wash} aria-hidden="true" className="pointer-events-none absolute inset-0 rounded bg-[color-mix(in_srgb,var(--ask)_12%,transparent)] opacity-0" />
       <span className="relative">{COPY.heldInReview(reason)}</span>
     </p>

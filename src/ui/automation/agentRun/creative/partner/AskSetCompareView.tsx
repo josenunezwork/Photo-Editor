@@ -84,7 +84,7 @@ export default function AskSetCompareView({ tiles, disabled, onInspect, measure 
             >
               <div className="relative aspect-square overflow-hidden rounded bg-panel-raised">
                 {tile.afterUrl ? <img src={tile.afterUrl} alt="" decoding="async" className="h-full w-full object-contain" /> : null}
-                <span className="pointer-events-none absolute left-1 top-1 rounded bg-panel px-1.5 py-0.5 text-[11px] font-semibold text-primary shadow-sm">
+                <span className="pointer-events-none absolute left-1 top-1 rounded bg-panel px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-primary shadow-sm">
                   #{tile.ordinal}
                 </span>
                 {badges.length > 0 ? (

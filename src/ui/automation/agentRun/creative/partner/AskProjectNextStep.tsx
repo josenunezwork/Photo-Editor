@@ -117,7 +117,7 @@ interface AskProjectNextStepProps {
 }
 
 const OFFER_CLASS = `${ASK_CONTROL_CLASS} text-left`;
-const QUIET_CLASS = 'btn btn-ghost focus-ring inline-flex min-h-7 items-center gap-1 rounded px-1 text-[11px] font-medium leading-4 text-secondary transition-colors duration-150 mo-press ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11';
+const QUIET_CLASS = 'btn btn-ghost focus-ring inline-flex min-h-7 items-center gap-1 rounded px-1.5 text-[11px] font-medium leading-4 text-secondary transition-colors duration-150 mo-press ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
 
 /**
  * The line under a kept project photo: the offer to try the same fix on the other photos of its run held for the same

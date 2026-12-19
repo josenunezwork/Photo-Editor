@@ -244,7 +244,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
     : scope === 'tabs' ? COPY.summary(applied, skipped.length) : COPY.savedSummary(saved, applied, skipped.length);
   return <Dialog open title={COPY.title} description={COPY.description} returnFocusFallback={askComposerForFocus} onOpenChange={open => { if (!open && !busyRef.current) onClose(); }} dismissable={!running && !adding && !preparing}
     surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" footer={<>
-      <p role="status" className="mr-auto text-[12px] text-secondary">{running ? stopping ? COPY.stoppingAfter(stopping.name) : COPY.progress(processing?.index ?? 0, previewCount, processing?.name)
+      <p role="status" className="mr-auto text-[12px] tabular-nums text-secondary">{running ? stopping ? COPY.stoppingAfter(stopping.name) : COPY.progress(processing?.index ?? 0, previewCount, processing?.name)
         : outcomes ? summary : !ready ? COPY.preparing : COPY.reviewCount(previewCount, targets.length)}</p>
       {/* One footer slot without keys: Keep N, Stop and Done reuse one button element, so focus stays put as it swaps.
           The rest of the press that swapped it (the second click of a double click, a held Enter) must not act on the new label. */}
@@ -301,7 +301,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
           {target.preview ? null : <span id={`${leftOutId}-${index}`} className="text-secondary">{ASK_SET_LEFT_OUT}</span>}
         </div>)}
       </div>
-      {!targets.length ? <p className="text-[12px] text-secondary">{COPY.empty}</p> : null}
+      {!targets.length ? <p className="p-6 text-center text-[12px] text-secondary">{COPY.empty}</p> : null}
       <input hidden ref={picker} type="file" accept="image/*" multiple onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; void add(files); }} />
       <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={!!outcomes} aria-disabled={running || adding || preparing || undefined}
         onClick={() => { if (!running && !adding && !preparing) picker.current?.click(); }}>{COPY.add}</button>

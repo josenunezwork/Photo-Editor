@@ -402,9 +402,9 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
                 setMorePartsOpen(false);
                 morePartsToggleRef.current?.focus();
               }}
-              className={`absolute left-0 z-[12] min-w-36 max-w-64 rounded border border-border floating-material p-1.5 shadow-xl shadow-black/30 ${stackSide === 'below' ? 'top-full mt-1.5' : 'bottom-full mb-1.5'}`}>
+              className={`absolute left-0 z-[12] min-w-36 max-w-64 rounded border border-border floating-material p-1 shadow-xl shadow-black/30 ${stackSide === 'below' ? 'top-full mt-1.5' : 'bottom-full mb-1.5'}`}>
               <ul className="grid gap-0.5 text-[12px] leading-4 text-primary">
-                {collapsedMiddle.map(part => <li key={part.key} data-ask-result-hidden-part={part.key} className="truncate px-1.5 py-0.5">{part.name}</li>)}
+                {collapsedMiddle.map(part => <li key={part.key} data-ask-result-hidden-part={part.key} className="truncate px-2 py-1">{part.name}</li>)}
               </ul>
             </div> : null}
           </div>

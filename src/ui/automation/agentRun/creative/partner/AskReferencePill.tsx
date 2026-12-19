@@ -112,7 +112,7 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
         <span className="flex min-w-0 flex-col text-[11px] leading-4">
           <span aria-hidden={ready || undefined} title={name} className="block max-w-[132px] truncate text-secondary">{name}</span>
           {showSize ? <span className="numeric text-muted">{dimensionText(width, height, '')}</span> : null}
-          {routeLine !== null ? <span data-ask-reference-route={route ?? undefined} className="block max-w-[132px] truncate text-muted">{routeLine}</span> : null}
+          {routeLine !== null ? <span data-ask-reference-route={route ?? undefined} className="block break-words text-muted">{routeLine}</span> : null}
         </span>
         <AskTip content={ASK_REFERENCE_ATTACHMENT_COPY.remove(name)}><button type="button" data-ask-reference-remove="true" aria-label={ASK_REFERENCE_ATTACHMENT_COPY.remove(name)}
           disabled={disabled} onClick={onRemove}
@@ -138,5 +138,5 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
 
 /** The one line that says why a handed-over file was not attached (unreadable or too large). */
 export function AskReferenceRefusal({ line }: Readonly<{ line: string }>) {
-  return <p data-ask-reference-unreadable="true" role="status" className="mo-reveal min-w-0 truncate [--mo-rise:0px] px-3 pt-2 text-[12px] leading-4 text-secondary">{line}</p>;
+  return <p data-ask-reference-unreadable="true" role="status" className="mo-reveal min-w-0 break-words [--mo-rise:0px] px-3 pt-2 text-[12px] leading-4 text-secondary">{line}</p>;
 }

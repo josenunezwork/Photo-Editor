@@ -14,7 +14,7 @@ export function AskEngineDoorPopover({ open, anchor, onClose, children }: Readon
     <Popover.Anchor virtualRef={anchor as RefObject<HTMLElement>} />
     <Popover.Portal>
       <Popover.Content data-automation-workspace-host="true" data-ask-engine-door="true" aria-label={ENGINE_DOOR_COPY.title} align="end" sideOffset={6} collisionPadding={12}
-        className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-floating border border-border bg-panel-raised p-2 shadow-lg">
+        className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-floating border border-border bg-elevated p-2 shadow-xl shadow-black/30">
         <EngineDoorCommandOnAsk.Provider value={true}>{children}</EngineDoorCommandOnAsk.Provider>
       </Popover.Content>
     </Popover.Portal>
