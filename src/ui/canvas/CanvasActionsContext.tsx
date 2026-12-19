@@ -39,7 +39,9 @@ import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import type { LayerPhotographicMergeActions } from '@/lib/layer/layerPhotographicMergeContract';
 import type { Document } from '@/model/Document';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
+import type { TextContent } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
+import type { TextDraftLayout } from '@/lib/text/textDraft';
 import type { PixelBuffer } from '@/lib/export/encode';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SnapshotFidelity } from '@/lib/library/types';
@@ -280,6 +282,10 @@ export interface CanvasActions extends AutomationCanvasActions {
   startCropPreview?: (source: 'canvas' | 'selection', opener?: HTMLElement, reset?: boolean, drawHorizon?: boolean) => boolean;
   editActiveTextOnCanvas?: (documentId: string, layerId: string) => boolean;
   hasInlineTextDraft?: (documentId: string) => boolean;
+  /** Live style of an open inline text draft; human-only, absent from AutomationCanvasActions. */
+  inlineTextStyle?: TextContent | null;
+  /** Updates the open inline text draft style without committing or closing the box. */
+  updateInlineTextStyle?: (patch: TextDraftLayout) => void;
   openFilePicker: () => Promise<void>;
   /** Opens the existing human document setup dialog; creates nothing by itself. */
   openNewDocumentSetup?: () => void;
@@ -687,13 +693,27 @@ interface CanvasActionsRegistry {
   publishActionsView: () => void;
   subscribeActionsView: (listener: () => void) => () => void;
   readActionsViewRevision: () => number;
+  /** Announces live style changes of an open inline text draft to bar readers without waking other context consumers. */
+  publishInlineTextStyle: (style: TextContent | null) => void;
+  subscribeInlineTextStyle: (listener: () => void) => () => void;
+  readInlineTextStyle: () => TextContent | null;
 }
 
-type CanvasActionsViewChannel = Pick<CanvasActionsRegistry, 'publishActionsView' | 'subscribeActionsView' | 'readActionsViewRevision'>;
+type CanvasActionsViewChannel = Pick<
+  CanvasActionsRegistry,
+  | 'publishActionsView'
+  | 'subscribeActionsView'
+  | 'readActionsViewRevision'
+  | 'publishInlineTextStyle'
+  | 'subscribeInlineTextStyle'
+  | 'readInlineTextStyle'
+>;
 
 function createCanvasActionsViewChannel(): CanvasActionsViewChannel {
   let revision = 0;
   const listeners = new Set<() => void>();
+  let inlineTextStyle: TextContent | null = null;
+  const inlineTextStyleListeners = new Set<() => void>();
   return {
     publishActionsView: () => {
       revision += 1;
@@ -704,6 +724,16 @@ function createCanvasActionsViewChannel(): CanvasActionsViewChannel {
       return () => { listeners.delete(listener); };
     },
     readActionsViewRevision: () => revision,
+    publishInlineTextStyle: (style) => {
+      if (Object.is(inlineTextStyle, style)) return;
+      inlineTextStyle = style;
+      for (const listener of [...inlineTextStyleListeners]) listener();
+    },
+    subscribeInlineTextStyle: (listener) => {
+      inlineTextStyleListeners.add(listener);
+      return () => { inlineTextStyleListeners.delete(listener); };
+    },
+    readInlineTextStyle: () => inlineTextStyle,
   };
 }
 
@@ -735,6 +765,7 @@ export function useCanvasActions(): CanvasActions | null {
 
 const NO_VIEW_SUBSCRIPTION = () => () => {};
 const NO_VIEW_REVISION = () => 0;
+const NO_INLINE_TEXT_STYLE = (): TextContent | null => null;
 
 /**
  * The actions, for a component that RENDERS one of the live tab or renderer
@@ -751,6 +782,16 @@ export function useCanvasActionsView(): CanvasActions | null {
     registry?.readActionsViewRevision ?? NO_VIEW_REVISION,
   );
   return registry?.actions ?? null;
+}
+
+/** Live style of an open inline text draft; re-renders only its readers while a draft is edited. */
+export function useInlineTextStyle(): TextContent | null {
+  const registry = useContext(CanvasActionsContext);
+  return useSyncExternalStore(
+    registry?.subscribeInlineTextStyle ?? NO_VIEW_SUBSCRIPTION,
+    registry?.readInlineTextStyle ?? NO_INLINE_TEXT_STYLE,
+    NO_INLINE_TEXT_STYLE,
+  );
 }
 
 /*

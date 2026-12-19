@@ -59,3 +59,44 @@ it('updates a live draft immediately when the Text tool font size changes', () =
   expect(context.editRef.current?.currentText.fontSize).toBe(32);
   expect(useEditorStore.getState().document).toBe(before);
 });
+
+it('applies Bold, Italic, Align, and Font to a live inline draft at once without writing History until Commit', () => {
+  const context = harness();
+  context.result.current.beginPlacement({ x: 0, y: 0, w: 160, h: 60 }, true);
+  const before = useEditorStore.getState();
+
+  useEditorStore.getState().updateToolOptions({ textBold: false });
+  useEditorStore.getState().updateToolOptions({ textItalic: true });
+  useEditorStore.getState().updateToolOptions({ textAlign: 'center' });
+  useEditorStore.getState().updateToolOptions({ textFontFamily: 'Georgia, "Times New Roman", serif' });
+
+  expect(context.editRef.current?.currentText).toMatchObject({
+    align: 'center',
+    bold: false,
+    fontFamily: 'Georgia, "Times New Roman", serif',
+    fontWeight: 400,
+    italic: true,
+  });
+  expect(useEditorStore.getState().document).toBe(before.document);
+  expect(useEditorStore.getState().history).toBe(before.history);
+
+  // Calling changeLayout followed by the matching updateToolOptions (as ToolOptionsBar does) pushes only one draft frame.
+  const pastBefore = context.sessionRef.current!.past.length;
+  context.result.current.changeLayout({ align: 'right' });
+  useEditorStore.getState().updateToolOptions({ textAlign: 'right' });
+  expect(context.sessionRef.current!.past.length).toBe(pastBefore + 1);
+  expect(context.editRef.current?.currentText.align).toBe('right');
+
+  expect(commitInlineTextPlacement(context.editRef.current!, {
+    ...context.sessionRef.current!.current.currentText,
+    content: 'Headline',
+  })).toBe('committed');
+  expect(useEditorStore.getState().document?.layers.find(layer => layer.text)?.text).toMatchObject({
+    align: 'right',
+    bold: false,
+    content: 'Headline',
+    fontFamily: 'Georgia, "Times New Roman", serif',
+    fontWeight: 400,
+    italic: true,
+  });
+});

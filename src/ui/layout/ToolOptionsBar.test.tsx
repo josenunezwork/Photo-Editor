@@ -14,16 +14,28 @@ import { TOOL_SHORTCUTS, clampBrushSize } from '@/lib/shell/keymap';
 import * as brushTipLibrary from '@/lib/shell/brushTipLibrary';
 import { QUICK_MASK_REFUSED_TOOL_IDS } from '@/lib/shell/toolHints';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, compactToolNumberMeta } from '@/lib/shell/toolStatus';
-import { activeLayerOf } from '@/model/Layer';
+import { activeLayerOf, type TextContent } from '@/model/Layer';
 import { TOOL_IDS, TOOL_LABELS, type ToolId } from '@/model/toolRegistry';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
+import type { TextDraftLayout } from '@/lib/text/textDraft';
 import { createBlankDocument, updateLayer } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { getStarterBrushTips } from '@/tools/paint/brushTip';
-import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { CanvasActionsProvider, useCanvasActionsRegistry } from '@/ui/canvas/CanvasActionsContext';
+import { InlineTextInput } from '@/ui/canvas/overlay/InlineTextInput';
+import { useInlineTextBox } from '@/ui/canvas/hooks/useInlineTextBox';
+import type { InlineTextEditState } from '@/ui/canvas/hooks/interactionTypes';
+import type { TextDraftSession } from '@/lib/text/textDraft';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-const canvasActionsMock = vi.hoisted(() => ({ isCanvasEditActive: vi.fn(() => false), showToast: vi.fn(), startCropPreview: undefined as undefined | (() => boolean) }));
+const canvasActionsMock = vi.hoisted(() => ({
+  inlineTextStyle: null as TextContent | null,
+  isCanvasEditActive: vi.fn(() => false),
+  showToast: vi.fn(),
+  startCropPreview: undefined as undefined | (() => boolean),
+  updateInlineTextStyle: undefined as undefined | ((patch: TextDraftLayout) => void),
+}));
 
 vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/ui/canvas/CanvasActionsContext')>()),
@@ -57,6 +69,9 @@ Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
   configurable: true,
   value: vi.fn(),
 });
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.setPointerCapture ??= () => undefined;
+Element.prototype.releasePointerCapture ??= () => undefined;
 
 const baseline = useEditorStore.getState();
 const baselineToolOptions: ToolOptionsState = {
@@ -350,6 +365,8 @@ afterEach(() => {
     viewport: { ...baselineViewport },
   });
   vi.clearAllMocks();
+  canvasActionsMock.inlineTextStyle = null;
+  canvasActionsMock.updateInlineTextStyle = undefined;
   ResizeObserverMock.callbacks.clear();
 });
 
@@ -789,7 +806,31 @@ describe('ToolOptionsBar Quick Mask truth', () => {
 
     expect(screen.getByLabelText('Move auto-select')).not.toBeNull();
     expect(screen.queryByText(/^Quick Mask ·/)).toBeNull();
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.exitQuickMask })).toBeNull();
     expect(useEditorStore.getState().quickMaskActive).toBe(true);
+  });
+
+  it('exits Quick Mask mode from the Exit Quick Mask button on both paint and paused pills without writing History', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('brush');
+    const historyDepth = useEditorStore.getState().history.undoStack.length;
+
+    act(() => useEditorStore.setState({ quickMaskActive: true }));
+    const paintExit = screen.getByRole('button', { name: toolOptionsBarCopy.exitQuickMask });
+    await user.click(paintExit);
+
+    expect(useEditorStore.getState().quickMaskActive).toBe(false);
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.exitQuickMask })).toBeNull();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyDepth);
+
+    setTool('clone');
+    act(() => useEditorStore.setState({ quickMaskActive: true }));
+    const pausedExit = screen.getByRole('button', { name: toolOptionsBarCopy.exitQuickMask });
+    await user.click(pausedExit);
+
+    expect(useEditorStore.getState().quickMaskActive).toBe(false);
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.exitQuickMask })).toBeNull();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyDepth);
   });
 });
 
@@ -1545,6 +1586,117 @@ describe('preset and specialist controls', () => {
     setOptions({ textContent: 'Store-authored copy', textLineHeight: 1.35 });
     expect(content.value).toBe('Store-authored copy');
     expect(lineHeight.value).toBe('1.35');
+  });
+
+  it('applies Bold, Italic, Align, and Font directly to an active inline text draft without closing or committing when using the Font dropdown', async () => {
+    const user = userEvent.setup();
+    const document = createBlankDocument(240, 160, 'Inline text options test');
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.getState().setActiveTool('text');
+    // Set tool defaults different from the inline draft to prove the bar reflects and edits the live draft.
+    useEditorStore.getState().updateToolOptions({
+      textAlign: 'left',
+      textBold: true,
+      textFontFamily: 'Inter, system-ui, sans-serif',
+      textItalic: false,
+    });
+    useEditorStore.setState({ canvasSize: { width: 1200, height: 800, dpr: 1 }, hubOpen: false });
+
+    const onCommit = vi.fn();
+    const onCancel = vi.fn();
+    const liveEditRef = { current: null as InlineTextEditState | null };
+
+    function InlineHarness() {
+      const { publishInlineTextStyle } = useCanvasActionsRegistry();
+      const inputRef = useRef<HTMLTextAreaElement | null>(null);
+      const editRef = useRef<InlineTextEditState | null>(null);
+      const sessionRef = useRef<TextDraftSession | null>(null);
+      const [edit, setEditState] = useState<InlineTextEditState | null>(null);
+      const setEdit = (next: InlineTextEditState) => {
+        editRef.current = next;
+        liveEditRef.current = next;
+        setEditState(next);
+      };
+      const inlineTextBox = useInlineTextBox({ editRef, sessionRef, setEdit });
+      canvasActionsMock.updateInlineTextStyle = inlineTextBox.changeLayout;
+
+      useEffect(() => {
+        inlineTextBox.beginPlacement({ x: 12, y: 16, w: 140, h: 60 }, true);
+        inlineTextBox.changeLayout({
+          align: 'center',
+          bold: false,
+          fontFamily: 'Georgia, "Times New Roman", serif',
+          italic: true,
+        });
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- Mount one live draft for the test.
+      }, []);
+
+      useLayoutEffect(() => {
+        publishInlineTextStyle(edit?.currentText ?? null);
+      }, [edit, publishInlineTextStyle]);
+
+      return (
+        <>
+          <ToolOptionsBar />
+          {edit ? (
+            <div data-inline-text-editor="true">
+              <InlineTextInput
+                ariaLabel="Edit text"
+                inputRef={inputRef}
+                onCancel={onCancel}
+                onCommit={onCommit}
+                onInputMutation={() => ({ ok: true as const })}
+                origin={{ x: 12, y: 16 }}
+                value={edit.draft}
+              >
+                <span data-testid="live-style">
+                  {`${edit.currentText.fontFamily}|${String(edit.currentText.bold)}|${String(edit.currentText.fontWeight)}|${String(edit.currentText.italic)}|${edit.currentText.align}`}
+                </span>
+              </InlineTextInput>
+            </div>
+          ) : null}
+        </>
+      );
+    }
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider>
+          <InlineHarness />
+        </TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    // Bar reflects the live inline draft rather than stale toolOptions defaults.
+    expect(screen.getByRole('button', { name: 'Turn bold text on' }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Turn italic text off' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'Center text' }).getAttribute('aria-checked')).toBe('true');
+
+    // Bold, Italic, and Align update the inline draft immediately.
+    await clickEnabled(user, 'Turn bold text on');
+    await clickEnabled(user, 'Turn italic text off');
+    await clickEnabled(user, 'Align text left');
+
+    expect(liveEditRef.current?.currentText).toMatchObject({
+      align: 'left',
+      bold: true,
+      fontWeight: 700,
+      italic: false,
+    });
+
+    // Opening and choosing from the Font dropdown updates the inline draft (even when choosing
+    // the font already stored in toolOptions) without committing or closing the inline edit.
+    const fontTrigger = screen.getByRole('combobox', { name: 'Text font' });
+    await user.click(fontTrigger);
+    await user.click(await screen.findByRole('option', { name: 'Sans (Inter)' }));
+
+    expect(liveEditRef.current?.currentText.fontFamily).toBe('Inter, system-ui, sans-serif');
+    expect(screen.getByTestId('live-style').textContent).toBe('Inter, system-ui, sans-serif|true|700|false|left');
+    expect(screen.getByRole('textbox', { name: 'Edit text' })).not.toBeNull();
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it('routes picker targeting and last-sample actions to the intended swatches and palette', async () => {

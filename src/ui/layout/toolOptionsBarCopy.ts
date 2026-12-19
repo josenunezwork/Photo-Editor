@@ -89,6 +89,7 @@ export const toolOptionsBarCopy = {
   } satisfies Record<ToolOptionsGroupId, string>,
   quickMaskPaintState: 'Quick Mask · Selection mask',
   quickMaskPausedState: 'Quick Mask · Paused · ' + SHORTCUTS.quickMask,
+  exitQuickMask: 'Exit Quick Mask',
   cropAspectRatio: 'Crop aspect ratio',
   cropStartCanvas: 'Start from Canvas',
   cropStartSelection: 'Start from Selection',
