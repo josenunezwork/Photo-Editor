@@ -977,7 +977,7 @@ describe('automation:run', () => {
     expect(code).toBe(held ? 2 : 0);
   }, 180_000);
 
-  it('prints usage to stdout on --help and -h and routes invalid flags to stderr', async () => {
+  it('prints usage to stdout on --help and -h and keeps invalid-flag errors on stdout as before', async () => {
     for (const flag of ['--help', '-h']) {
       const out: string[] = [];
       const err: string[] = [];
@@ -991,8 +991,8 @@ describe('automation:run', () => {
     const badErr: string[] = [];
     const badCode = await runRecordedAutomation(['--bogus'], line => badOut.push(line), line => badErr.push(line));
     expect(badCode).toBe(1);
-    expect(badOut).toEqual([]);
-    expect(badErr.join('\n')).toContain('Unknown option --bogus');
+    expect(badErr).toEqual([]);
+    expect(badOut.join('\n')).toContain('Unknown option --bogus');
   });
 
   it('accepts bare -- and emits per-photo progress to stderr while keeping byte-identical outputs', async () => {

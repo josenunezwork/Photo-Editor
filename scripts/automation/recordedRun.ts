@@ -73,7 +73,7 @@ const RECORDED_RUN_HELP = [
   RECORDED_RUN_USAGE,
   '',
   'Repeats a saved recorded automation on a folder of photos locally (no uploads or model calls).',
-  'Progress and errors go to stderr; the summary line goes to stdout.',
+  'Per-photo progress goes to stderr; the summary line and any error go to stdout.',
   'Exit codes: 0 all photos released, 2 at least one photo held (see report.json), 1 unusable file, folder or option.',
 ].join('\n');
 
@@ -313,7 +313,7 @@ export function recordedRunReport(name: string, rows: readonly RecordedRunRow[])
 export async function runRecordedAutomation(
   argv: readonly string[],
   log: (line: string) => void,
-  err: (line: string) => void = log,
+  progress: (line: string) => void = () => undefined,
 ): Promise<0 | 1 | 2> {
   if (argv.some(arg => arg === '--help' || arg === '-h')) {
     log(RECORDED_RUN_HELP);
@@ -350,7 +350,7 @@ export async function runRecordedAutomation(
     const rows: RecordedRunRow[] = [];
     const emitRowProgress = (row: RecordedRunRow) => {
       const reason = row.reason ? ` (${row.reason})` : '';
-      err(`[${rows.length.toString()}/${sources.length.toString()}] ${row.status} ${JSON.stringify(row.input)}${reason}`);
+      progress(`[${rows.length.toString()}/${sources.length.toString()}] ${row.status} ${JSON.stringify(row.input)}${reason}`);
     };
     if (needsApp || !compiled.roleProgram) {
       for (const source of sources) {
@@ -439,7 +439,7 @@ export async function runRecordedAutomation(
             stagedPaths.add(stagedPath);
           }
           entries.push({ kind: 'rendered', source: { name: source.name, digest: source.digest }, output: outputs[index]!, evidence, stagedPath });
-          err(`Rendered [${(index + 1).toString()}/${sources.length.toString()}] ${JSON.stringify(source.name)}`);
+          progress(`Rendered [${(index + 1).toString()}/${sources.length.toString()}] ${JSON.stringify(source.name)}`);
         }
 
         const evidences = entries.flatMap(entry => entry.kind === 'rendered' ? [entry.evidence] : []);
@@ -488,7 +488,7 @@ export async function runRecordedAutomation(
     log('Released ' + (rows.length - held).toString() + ' of ' + rows.length.toString() + ' photos' + (held ? '; held ' + held.toString() + ' (see report.json).' : '.'));
     return held ? 2 : 0;
   } catch (error) {
-    err(error instanceof Usage || (error instanceof Error && /held-out/u.test(error.message)) ? (error as Error).message : 'The automation could not be run: ' + (error instanceof Error ? error.message : 'unknown problem') + '.');
+    log(error instanceof Usage || (error instanceof Error && /held-out/u.test(error.message)) ? (error as Error).message : 'The automation could not be run: ' + (error instanceof Error ? error.message : 'unknown problem') + '.');
     return 1;
   }
 }

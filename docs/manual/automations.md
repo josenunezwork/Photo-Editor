@@ -12,7 +12,7 @@ npm --silent run automation:run -- --automation /shop/bright.automation.json \
 ```
 
 Pass `--help` or `-h` to print usage and exit codes (exits 0). Per-photo progress
-and error messages are written to stderr; the final summary line goes to stdout.
+is written to stderr; the final summary line and any error go to stdout.
 
 Use **Save to File…** in the app to get the automation file. The app prepares
 the file when you save it; a file that was never opened and saved in the app
