@@ -109,7 +109,7 @@ export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now
     {/* pl-5 puts the first dot under the first letter: the 14px mark plus the row's 6px gap. */}
     <div className="flex min-w-0 items-center pl-5">
       {canOpen ? <button type="button" data-ask-live-dots="true" aria-expanded={open} aria-controls={bodyId} aria-label={`${stepWords}. ${open ? COPY.hideSteps : COPY.showSteps}`} title={open ? COPY.hideSteps : COPY.showSteps} onClick={toggle}
-        className="focus-ring ask-focus-ring -mx-1.5 -my-1 inline-flex min-h-5 items-center rounded px-1.5 py-1 mo-press hover:bg-hover [@media(pointer:coarse)]:min-h-11">{dots}</button>
+        className="btn btn-ghost focus-ring ask-focus-ring -mx-1.5 -my-1 inline-flex min-h-5 items-center rounded px-1.5 py-1 font-medium mo-press hover:bg-button-fill [@media(pointer:coarse)]:min-h-11">{dots}</button>
         : <span role="img" data-ask-live-dots="true" aria-label={stepWords} className="inline-flex min-h-3 items-center">{dots}</span>}
     </div>
     {line.keepWorking ? <p data-ask-live-keep-working="true" className="pl-5 text-[12px] leading-4 text-secondary animate-fade-in motion-reduce:animate-none">{line.keepWorking}</p> : null}
