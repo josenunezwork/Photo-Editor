@@ -2487,7 +2487,7 @@ export class Compositor {
 
     this.channelView = view;
     // The Before/After comparison snapshots the FIRST present, so a live capture would keep showing
-    // the previous channel filter. `effectComparisonCaptureKey` carries no channel term, so the
+    // the previous channel filter. `effectComparisonBeforeCaptureKey` carries no channel term, so the
     // capture has to be dropped explicitly — the same thing `setBackdrop` does for the same reason.
     this.invalidateComparisonCapture();
   }
