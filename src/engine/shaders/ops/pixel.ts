@@ -118,6 +118,9 @@ export const pixelizeResolveFragmentShader = [
 //      quadrant mean + total std-dev via `Var = E_y[Var_x] + Var_y(E_x)`.
 //   3. `oilPaintResolveFragmentShader` selects the lowest-variance quadrant in 4 taps, with an
 //      exact direct fallback on the `r`-pixel left/top border strip.
+// Cut-outs: where a span's alpha is not uniform, alpha-0 taps are skipped and the rest weigh by
+// alpha, so hidden RGB never wins as a "flat" quadrant; alpha-0 pixels pass through untouched.
+// Uniform-alpha spans (every opaque photo) keep the original arithmetic bit for bit.
 export const oilPaintHorizFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -128,11 +131,40 @@ uniform int uRadius;
 out vec4 outColor;
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 void main() {
+  vec4 taps[7];
   vec3 samples[7];
   vec3 sumRgb = vec3(0.0);
   int count = clamp(uRadius, 1, 6) + 1;
+  bool uniformAlpha = true;
   for (int dx = 0; dx < count; dx++) {
-    vec3 c = texture(uSource, vUv + vec2(float(dx) * uTexel.x, 0.0)).rgb;
+    taps[dx] = texture(uSource, vUv + vec2(float(dx) * uTexel.x, 0.0));
+    if (taps[dx].a != taps[0].a) uniformAlpha = false;
+  }
+  if (!uniformAlpha || taps[0].a <= 0.000001) {
+    // Mixed coverage: alpha-0 taps carry hidden RGB and are skipped; the rest weigh by alpha.
+    float sumA = 0.0;
+    for (int dx = 0; dx < count; dx++) {
+      float w = taps[dx].a > 0.000001 ? taps[dx].a : 0.0;
+      sumRgb += taps[dx].rgb * w;
+      sumA += w;
+    }
+    if (sumA <= 0.000001) {
+      outColor = vec4(0.0, 0.0, 0.0, 10000.0);
+      return;
+    }
+    vec3 wMean = sumRgb / sumA;
+    float wMeanLum = lum(wMean);
+    float wVar = 0.0;
+    for (int dx = 0; dx < count; dx++) {
+      float w = taps[dx].a > 0.000001 ? taps[dx].a : 0.0;
+      float dl = lum(taps[dx].rgb) - wMeanLum;
+      wVar += w * dl * dl;
+    }
+    outColor = vec4(wMean, sqrt(wVar / sumA));
+    return;
+  }
+  for (int dx = 0; dx < count; dx++) {
+    vec3 c = taps[dx].rgb;
     samples[dx] = c;
     sumRgb += c;
   }
@@ -156,14 +188,44 @@ uniform vec2 uTexel;
 uniform int uRadius;
 out vec4 outColor;
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+// The horizontal pass writes std 10000 for an all-transparent span; RGBA8 storage clamps that to
+// 1.0, which a real row (mean exactly 0, so every tap black) can never reach.
+bool emptyRow(vec4 row) { return row.a >= 1000.0 || (row.a >= 1.0 && row.rgb == vec3(0.0)); }
 void main() {
   vec4 rows[7];
   vec3 sumRgb = vec3(0.0);
   float sumVarX = 0.0;
   int count = clamp(uRadius, 1, 6) + 1;
+  int valid = 0;
   for (int dy = 0; dy < count; dy++) {
-    vec4 rSample = texture(uHoriz, vUv + vec2(0.0, float(dy) * uTexel.y));
-    rows[dy] = rSample;
+    rows[dy] = texture(uHoriz, vUv + vec2(0.0, float(dy) * uTexel.y));
+    if (!emptyRow(rows[dy])) valid++;
+  }
+  if (valid < count) {
+    // Some rows saw only alpha-0 pixels: combine the visible rows alone.
+    if (valid == 0) {
+      outColor = vec4(0.0, 0.0, 0.0, 10000.0);
+      return;
+    }
+    for (int dy = 0; dy < count; dy++) {
+      if (emptyRow(rows[dy])) continue;
+      sumRgb += rows[dy].rgb;
+      sumVarX += rows[dy].a * rows[dy].a;
+    }
+    float invValid = 1.0 / float(valid);
+    vec3 vMean = sumRgb * invValid;
+    float vMeanLum = lum(vMean);
+    float vBetween = 0.0;
+    for (int dy = 0; dy < count; dy++) {
+      if (emptyRow(rows[dy])) continue;
+      float dl = lum(rows[dy].rgb) - vMeanLum;
+      vBetween += dl * dl;
+    }
+    outColor = vec4(vMean, sqrt((sumVarX + vBetween) * invValid));
+    return;
+  }
+  for (int dy = 0; dy < count; dy++) {
+    vec4 rSample = rows[dy];
     sumRgb += rSample.rgb;
     sumVarX += rSample.a * rSample.a;
   }
@@ -190,22 +252,54 @@ out vec4 outColor;
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 void main() {
   vec4 src = texture(uSource, vUv);
+  // Fully transparent pixels keep their hidden RGB untouched.
+  if (src.a <= 0.000001) {
+    outColor = src;
+    return;
+  }
   int r = clamp(uRadius, 1, 6);
   ivec2 px = ivec2(gl_FragCoord.xy);
   if (px.x < r || px.y < r) {
     vec3 m0 = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0), m3 = vec3(0.0);
     float s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
+    vec4 wm[4] = vec4[4](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+    vec4 ws = vec4(0.0);
+    bool uniformAlpha = true;
     for (int dy = 0; dy <= r; dy++) {
       for (int dx = 0; dx <= r; dx++) {
-        vec3 c0 = texture(uSource, vUv + vec2(float(-dx), float(-dy)) * uTexel).rgb;
-        vec3 c1 = texture(uSource, vUv + vec2(float(dx), float(-dy)) * uTexel).rgb;
-        vec3 c2 = texture(uSource, vUv + vec2(float(-dx), float(dy)) * uTexel).rgb;
-        vec3 c3 = texture(uSource, vUv + vec2(float(dx), float(dy)) * uTexel).rgb;
+        vec4 t[4];
+        t[0] = texture(uSource, vUv + vec2(float(-dx), float(-dy)) * uTexel);
+        t[1] = texture(uSource, vUv + vec2(float(dx), float(-dy)) * uTexel);
+        t[2] = texture(uSource, vUv + vec2(float(-dx), float(dy)) * uTexel);
+        t[3] = texture(uSource, vUv + vec2(float(dx), float(dy)) * uTexel);
+        for (int k = 0; k < 4; k++) {
+          if (t[k].a != src.a) uniformAlpha = false;
+          float w = t[k].a > 0.000001 ? t[k].a : 0.0;
+          wm[k] += vec4(t[k].rgb * w, w);
+          ws[k] += w * lum(t[k].rgb) * lum(t[k].rgb);
+        }
+        vec3 c0 = t[0].rgb;
+        vec3 c1 = t[1].rgb;
+        vec3 c2 = t[2].rgb;
+        vec3 c3 = t[3].rgb;
         m0 += c0; s0 += lum(c0) * lum(c0);
         m1 += c1; s1 += lum(c1) * lum(c1);
         m2 += c2; s2 += lum(c2) * lum(c2);
         m3 += c3; s3 += lum(c3) * lum(c3);
       }
+    }
+    if (!uniformAlpha) {
+      // Mixed coverage: alpha-weighted quadrant stats; alpha-0 taps contribute nothing.
+      vec3 wBest = src.rgb;
+      float wBestVar = 10000.0;
+      for (int k = 0; k < 4; k++) {
+        if (wm[k].a <= 0.000001) continue;
+        vec3 wMean = wm[k].rgb / wm[k].a;
+        float wVar = max(0.0, ws[k] / wm[k].a - lum(wMean) * lum(wMean));
+        if (wVar < wBestVar) { wBestVar = wVar; wBest = wMean; }
+      }
+      outColor = vec4(wBest, src.a);
+      return;
     }
     float n = float((r + 1) * (r + 1));
     vec3 best = m0 / n;
