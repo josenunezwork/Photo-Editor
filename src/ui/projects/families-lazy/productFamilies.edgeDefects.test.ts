@@ -128,7 +128,7 @@ describe('product family grouping real defects', () => {
     },
   );
 
-  it.fails(
+  it(
     'DEFECT (productFamilies.ts:499-503): pairing a loose photo with a photo pulled out via Not This Product must create a new 2-photo group instead of merging both back into the old auto family',
     () => {
       // Three mailbox photos auto-group; user pulled c out with "Not This Product" (productFamily: loose).
