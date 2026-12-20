@@ -296,7 +296,7 @@ describe('MenuBar command count, focus return, and menu state on Hub transition'
     },
   );
 
-  it.fails(
+  it(
     'does not leave a stale pendingDialogOpener behind after Edit -> Command Palette… that hijacks focus return of the next unrelated dialog (MenuBar.tsx:2942,4144; useDialogFocusRestore.ts:25-75)',
     async () => {
       // Defect: MenuBar.tsx:4144 wraps every `opensDialog: true` menu item with
@@ -349,6 +349,52 @@ describe('MenuBar command count, focus return, and menu state on Hub transition'
       expect(otherDialog).toBeTruthy();
 
       // 3. Close the unrelated dialog: focus must return to workspaceButton, NOT the stale Edit menu trigger!
+      act(() => setOtherDialogOpen?.(false));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Unrelated Dialog' })).toBeNull());
+      await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+
+      expect(document.activeElement).toBe(workspaceButton);
+    },
+  );
+
+  it(
+    'does not leave a stale pendingDialogOpener behind after native file-picker items like File -> Open…',
+    async () => {
+      const doc = makeTwoLayerDoc();
+      useEditorStore.getState().setDocument(doc);
+
+      let setOtherDialogOpen = null as ((open: boolean) => void) | null;
+      function UnrelatedDialogHost() {
+        const [open, setOpen] = useState(false);
+        setOtherDialogOpen = setOpen;
+        return (
+          <Dialog onOpenChange={setOpen} open={open} title="Unrelated Dialog">
+            <button type="button">Inside unrelated dialog</button>
+          </Dialog>
+        );
+      }
+
+      renderRealMenuBar(
+        <>
+          <button type="button">Workspace Action Button</button>
+          <UnrelatedDialogHost />
+        </>,
+      );
+
+      const user = userEvent.setup();
+      const fileTrigger = screen.getByRole('menuitem', { name: 'File' });
+      const workspaceButton = screen.getByRole('button', { name: 'Workspace Action Button' });
+
+      await user.click(fileTrigger);
+      const openItem = await screen.findByRole('menuitem', { name: /^Open…/ });
+      await user.click(openItem);
+
+      act(() => workspaceButton.focus());
+      expect(document.activeElement).toBe(workspaceButton);
+
+      act(() => setOtherDialogOpen?.(true));
+      await screen.findByRole('dialog', { name: 'Unrelated Dialog' });
+
       act(() => setOtherDialogOpen?.(false));
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Unrelated Dialog' })).toBeNull());
       await waitFor(() => expect(document.activeElement).not.toBe(document.body));
