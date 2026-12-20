@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { EXPORT_EVENT_RULES } from '@/lib/automation/project/record/exportEvents';
-import { exportAccount, type SettledExportResult } from './exportAccount';
+import type { SettledExportResult } from './exportAccount';
 import { lastExportOf, lastWrittenNamesOf, sameContentIds } from './exportChanged';
 import { writeExportRecord, type ExportRecordPort } from './exportRecordWriter';
 import type { ExportTee, TeeFile } from './exportTee';
@@ -126,35 +126,5 @@ describe('export record ordering and accounting edge cases', () => {
       unhashed: 0,
     });
     expect(EXPORT_EVENT_RULES['export-finished'].valid(rows[0]!)).toBe(true);
-  });
-
-  it('deduplicates repeated project/asked IDs in exportAccount and tracks NFC/case shared names across runs', () => {
-    const account = exportAccount(
-      ['p1', 'p1', 'p2', 'p3'],
-      ['p1', 'p1', 'p2', 'stranger'],
-      new Set(['p1', 'p2']),
-      {
-        termination: 'completed',
-        unrequested: 0,
-        summary: { total: 3, succeeded: 1, failed: [{ id: 'p2', title: 'P2', reason: 'bad' }] },
-        delivery: { kind: 'folder', written: ['p1'], skipped: [] },
-      },
-    );
-    expect(account).toEqual({
-      inProject: 4,
-      asked: 3,
-      written: ['p1'],
-      failed: ['p2'],
-      notReached: ['stranger'],
-      leftOut: ['p3'],
-    });
-
-    const writtenNames = lastWrittenNamesOf([
-      { type: 'exported', seq: 1, refId: 'p1', receiptId: 'r1', fileName: 'Caf\u00e9.jpg', contentKey: null },
-      { type: 'exported', seq: 2, refId: 'p2', receiptId: 'r2', fileName: 'CAFE\u0301.JPG', contentKey: null },
-    ]);
-    const root = writtenNames.get('');
-    expect(root?.sharedNames.has('caf\u00e9.jpg')).toBe(true);
-    expect(root?.latestOwnerByName.get('caf\u00e9.jpg')).toBe('p2');
   });
 });

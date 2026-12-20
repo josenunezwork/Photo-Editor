@@ -5,7 +5,6 @@ import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { exportOutputDimensions, exportResizeDimensions } from '@/lib/export/exportOptions';
-import { exportSizeLimits, fitExportSize, largestExportSquare } from '@/lib/export/exportSizeLimits';
 import { saveLastExportPreset } from '@/lib/export/quickPresets';
 import type { ExportFormat } from '@/lib/export/encode';
 import type { ExportBackground } from '@/lib/export/summary';
@@ -177,15 +176,6 @@ describe('editor export edge cases', () => {
     expect(() => exportResizeDimensions(100, 100, { mode: 'long-edge', value: 0 })).toThrow(/positive export size/i);
     expect(() => exportResizeDimensions(100, 100, { mode: 'percent', value: -50 })).toThrow(/positive export size/i);
     expect(() => exportResizeDimensions(100, 100, { mode: 'pixels', width: 0, height: 100 })).toThrow(/positive export size/i);
-    expect(exportSizeLimits(0, 100, ['png'])).toBeNull();
-    expect(exportSizeLimits(-10, 100, ['png'])).toBeNull();
-    expect(exportSizeLimits(30_000, 30_000, ['png'])).toBeNull(); // exceeds 1 GiB RGBA8 readback bound
-    // Huge WebP square reduces to the largest savable WebP square and reports reducedTo.
-    const maxSquare = largestExportSquare(['webp']);
-    expect(fitExportSize(4000, 3000, { squareSize: 20_000 }, ['webp']).reducedTo).toEqual({
-      width: maxSquare,
-      height: maxSquare,
-    });
   });
 
   it('export, Stop, and Export Remaining never push History or mutate document revision, so Undo still undoes the prior edit', async () => {

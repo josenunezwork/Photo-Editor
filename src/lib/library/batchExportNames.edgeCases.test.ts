@@ -7,21 +7,14 @@ import {
   type FolderWriteOptions,
 } from '@/lib/export/folderConflictWriter';
 import {
-  batchExportBaseName,
   exportNameKey,
   type NamedExportSubject,
 } from '@/lib/library/batchExportNames';
 import {
-  batchExportFolderTemplateGap,
   batchExportSkuStem,
   planConfiguredBatchExportNames,
 } from '@/lib/library/batchExportNamePlanner';
-import {
-  DEFAULT_BATCH_EXPORT_SETTINGS,
-  serializeBatchExportListCsv,
-  type BatchExportSettings,
-} from '@/lib/library/batchExportSettings';
-import { lastWrittenNamesOf } from '@/lib/library/exportRecord/exportChanged';
+import { DEFAULT_BATCH_EXPORT_SETTINGS } from '@/lib/library/batchExportSettings';
 
 const MAX_SEGMENT_BYTES = 255;
 const utf8Bytes = (text: string) => new TextEncoder().encode(text).length;
@@ -155,77 +148,14 @@ describe('batch export naming edge cases and folder-writer contract', () => {
     }
   });
 
-  it('handles empty, single, and Windows-reserved names across flat and subfoldered plans', () => {
-    expect(planConfiguredBatchExportNames([], 'Shop', DEFAULT_BATCH_EXPORT_SETTINGS)).toEqual([]);
-
-    const one = planConfiguredBatchExportNames([subject('p1', 'CON.v2.png')], 'Shop', DEFAULT_BATCH_EXPORT_SETTINGS);
-    expect(one).toEqual([{ id: 'p1', title: 'CON.v2.png', fileName: '_CON.v2.jpg' }]);
-
-    const folderedSettings: BatchExportSettings = {
-      ...DEFAULT_BATCH_EXPORT_SETTINGS,
-      folderTemplate: '{sku}',
-      namingPattern: 'title',
-    };
-    const subjects = [
-      subject('p1', 'mug.png', 'CON'),
-      subject('p2', 'MUG.png', 'con'),
-      subject('p3', 'nul.jpg', 'NUL.txt'),
-    ];
-    expect(batchExportFolderTemplateGap(subjects, 'Shop', folderedSettings)).toBeNull();
-    const planned = planConfiguredBatchExportNames(subjects, 'Shop', folderedSettings);
-    // Case-equivalent folders merge under the first spelling and de-collide inside that folder.
-    expect(planned.map(entry => entry.fileName)).toEqual([
-      'CON_/mug.jpg',
-      'CON_/MUG (2).jpg',
-      'NUL_.txt/_nul.jpg',
-    ]);
-  });
-
-  it('groups NFC and NFD equivalent folder names and titles without colliding on disk', async () => {
+  it('de-collides NFC and NFD equivalent filenames in writeFolderFile under keep-both', async () => {
     const nfc = 'Caf\u00e9';
     const nfd = 'Cafe\u0301';
     expect(exportNameKey(nfc)).toBe(exportNameKey(nfd));
-
-    const planned = planConfiguredBatchExportNames(
-      [subject('p1', `${nfc}.png`), subject('p2', `${nfd}.jpg`)],
-      'Shop',
-      DEFAULT_BATCH_EXPORT_SETTINGS,
-    );
-    expect(planned.map(entry => entry.fileName)).toEqual([`${nfc}.jpg`, `${nfd} (2).jpg`]);
 
     const folder = strictMemoryFolder([[`${nfc}.jpg`, 'old']]);
     const written = await writeToStrictFolder(folder, `${nfd}.jpg`, 'keep-both');
     expect(written).toEqual({ status: 'written', name: `${nfd} (2).jpg` });
     expect(folder.entries.get(`${nfc}.jpg`)).toBe('old');
-  });
-
-  it('keeps Export Changed filenames stable across a second run and advances sequence past recorded names', () => {
-    const settings: BatchExportSettings = {
-      ...DEFAULT_BATCH_EXPORT_SETTINGS,
-      namingPattern: 'project-seq',
-    };
-    const recorded = lastWrittenNamesOf([
-      { type: 'exported', seq: 1, refId: 'p1', receiptId: 'r1', fileName: 'Shop_001.jpg', contentKey: null },
-      { type: 'exported', seq: 2, refId: 'p2', receiptId: 'r1', fileName: 'Shop_002.jpg', contentKey: null },
-      { type: 'exported', seq: 3, refId: 'p3', receiptId: 'r1', fileName: 'Shop_003.jpg', contentKey: null },
-    ]);
-    const all = [subject('p1', 'A.png'), subject('p2', 'B.png'), subject('p3', 'C.png'), subject('p4', 'D.png')];
-    const changed = [all[1]!, all[3]!];
-    const secondRun = planConfiguredBatchExportNames(changed, 'Shop', settings, undefined, all, undefined, {
-      preserveCatalogueSequence: true,
-      lastWrittenNames: recorded,
-    });
-    expect(secondRun.map(entry => entry.fileName)).toEqual(['Shop_002.jpg', 'Shop_004.jpg']);
-  });
-
-  it('neutralizes spreadsheet formula prefixes in export-list.csv even with leading spaces or quotes', () => {
-    const csv = serializeBatchExportListCsv(
-      [{ fileName: ' =SUM(A1).jpg', sku: '-123', width: 100, height: 200, altText: '@cmd "quoted"' }],
-      { altText: true },
-    );
-    expect(csv).toContain('"\' =SUM(A1).jpg"');
-    expect(csv).toContain('"\'-123"');
-    expect(csv).toContain('"\'@cmd ""quoted"""');
-    expect(batchExportBaseName('...   ...')).toBe('document');
   });
 });

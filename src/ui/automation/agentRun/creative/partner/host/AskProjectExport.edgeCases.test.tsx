@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { askProjectExportRequest } from '@/lib/command/askProjectExport';
+import { exportOutputDimensions } from '@/lib/export/exportOptions';
 import { QUICK_EXPORT_PRESETS } from '@/lib/export/quickPresets';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -96,7 +97,7 @@ describe('AskProjectExport edge cases', () => {
 
     expect(encodeMocks.encodePixelsToBlob).toHaveBeenCalledTimes(1);
     const encodeOptions = encodeMocks.encodePixelsToBlob.mock.calls[0]![1];
-    // Must not request an upscaling resize to 2048 px on a 600x400 photo.
-    expect(encodeOptions.resize).toBeUndefined();
+    // Output dimensions for a 600x400 photo on a 2048 px long-edge cap must stay at native 600x400.
+    expect(exportOutputDimensions(600, 400, encodeOptions)).toEqual({ width: 600, height: 400 });
   });
 });
