@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
@@ -14,6 +14,7 @@ import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/p
 import { TooltipProvider } from '@/ui/primitives';
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { AskSetSheet, ASK_SET_LEFT_OUT } from './AskSetSheet';
+import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import { openAskSetProjectPhoto } from './askSetProject';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
 import { applyAskSet, type KeptAskLook } from './askSetLook';
@@ -101,8 +102,9 @@ it('ticks, counts, runs and measures progress over only the photos with a previe
   expect(failed.checked).toBe(false);
   expect(failed.disabled).toBe(true);
   const describedBy = failed.getAttribute('aria-describedby') ?? '';
-  expect(describedBy.split(' ').map(id => window.document.getElementById(id)?.textContent).join(' ')).toContain(ASK_SET_LEFT_OUT);
-  expect(ASK_SET_LEFT_OUT).toBe('Preview failed, so this photo is left out.');
+  expect(describedBy.split(' ').map(id => window.document.getElementById(id)?.textContent).join(' ')).toContain(COPY.previewFailed);
+  expect(window.document.body.textContent).not.toContain(ASK_SET_LEFT_OUT);
+  expect(failed.closest('.grid')?.querySelectorAll(':scope > span.text-secondary')).toHaveLength(1);
   await user.click(keep);
   await waitFor(() => expect(screen.getByText(COPY.progress(1, 2, 'One'))).toBeTruthy());
   expect(vi.mocked(applyAskSet).mock.calls[0]![1].map(target => target.id)).toEqual(['One', 'Two']);
@@ -157,4 +159,117 @@ it('never closes a tab the user had open or a preview whose document changed', a
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(harness.closeDocumentTab).not.toHaveBeenCalled();
   expect(harness.tabIds()).toEqual(['source', 'One', 'Two']);
+});
+
+it('shows X of Y in the footer while preparing previews', async () => {
+  rememberProjectPhotoSelection(project.id, ['One', 'Two', 'Three']);
+  const gates = new Map<string, () => void>();
+  const gatedPreview = vi.fn((doc: Document) => new Promise<Awaited<ReturnType<typeof preview>>>(resolve => {
+    gates.set(doc.name, () => resolve({ before: doc, after: { ...doc }, url: 'data:image/png;base64,', plainUrl: '', operations: look.operations }));
+  }));
+  vi.mocked(openAskSetProjectPhoto).mockImplementation(async (_project, id) => ({ id, name: id, document: createBlankDocument(8, 8, id), projectRefId: id }));
+  render(<TooltipProvider><AskSetSheet look={look} actions={{ ...actions, previewAskSetLook: gatedPreview } as unknown as CanvasActions} onClose={vi.fn()} /></TooltipProvider>);
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Preparing previews: 0 of 3…'));
+  await waitFor(() => expect(gates.has('One')).toBe(true));
+  await act(async () => { gates.get('One')?.(); });
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Preparing previews: 1 of 3…'));
+  await waitFor(() => expect(gates.has('Two')).toBe(true));
+  await act(async () => { gates.get('Two')?.(); });
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Preparing previews: 2 of 3…'));
+  await waitFor(() => expect(gates.has('Three')).toBe(true));
+  await act(async () => { gates.get('Three')?.(); });
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe(COPY.reviewCount(3, 3)));
+});
+
+it('aborts preparation and closes cleanly on Escape during Preparing previews', async () => {
+  const user = userEvent.setup();
+  rememberProjectPhotoSelection(project.id, ['One', 'Two', 'Three']);
+  const harness = tabHarness(['source']);
+  let releaseFirst = null as (() => void) | null;
+  const gatedPreview = vi.fn((doc: Document) => new Promise<Awaited<ReturnType<typeof preview>>>(resolve => {
+    releaseFirst = () => resolve({ before: doc, after: { ...doc }, url: 'data:image/png;base64,', plainUrl: '', operations: look.operations });
+  }));
+  const onClose = vi.fn();
+  const view = render(<TooltipProvider><AskSetSheet look={look} actions={{ ...actions, previewAskSetLook: gatedPreview, closeDocumentTab: harness.closeDocumentTab } as unknown as CanvasActions} onClose={onClose} /></TooltipProvider>);
+  await waitFor(() => expect(releaseFirst).not.toBeNull());
+  expect(screen.getByRole('status').textContent).toBe('Preparing previews: 0 of 3…');
+  expect(harness.tabIds()).toEqual(['source', 'One']);
+  await user.keyboard('{Escape}');
+  expect(onClose).toHaveBeenCalledTimes(1);
+  view.unmount();
+  await act(async () => { releaseFirst?.(); });
+  await waitFor(() => expect(harness.tabIds()).toEqual(['source']));
+  expect(vi.mocked(openAskSetProjectPhoto).mock.calls.map(call => call[1])).toEqual(['One']);
+});
+
+it('aborts preparation when the dialog Close button is clicked during Preparing previews', async () => {
+  const user = userEvent.setup();
+  rememberProjectPhotoSelection(project.id, ['One', 'Two']);
+  let releaseFirst = null as (() => void) | null;
+  const gatedPreview = vi.fn((doc: Document) => new Promise<Awaited<ReturnType<typeof preview>>>(resolve => {
+    releaseFirst = () => resolve({ before: doc, after: { ...doc }, url: 'data:image/png;base64,', plainUrl: '', operations: look.operations });
+  }));
+  const onClose = vi.fn();
+  render(<TooltipProvider><AskSetSheet look={look} actions={{ ...actions, previewAskSetLook: gatedPreview } as unknown as CanvasActions} onClose={onClose} /></TooltipProvider>);
+  await waitFor(() => expect(releaseFirst).not.toBeNull());
+  await user.click(screen.getByRole('button', { name: `Close ${COPY.title} dialog` }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  await act(async () => { releaseFirst?.(); });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(vi.mocked(openAskSetProjectPhoto).mock.calls.map(call => call[1])).toEqual(['One']);
+});
+
+it('keeps Escape blocked while Keep is running', async () => {
+  const user = userEvent.setup();
+  let finish = null as (() => void) | null;
+  vi.mocked(applyAskSet).mockImplementation(async (_look, targets) => {
+    await new Promise<void>(resolve => { finish = resolve; });
+    return targets.map(target => ({ id: target.id, name: target.name, applied: true, reason: null, milliseconds: 1 }));
+  });
+  const onClose = vi.fn();
+  render(<TooltipProvider><AskSetSheet look={look} actions={actions} onClose={onClose} /></TooltipProvider>);
+  const keep = await screen.findByRole('button', { name: COPY.keepCount(2) });
+  await waitFor(() => expect(keep.hasAttribute('disabled')).toBe(false));
+  await user.click(keep);
+  await screen.findByRole('button', { name: COPY.stop });
+  await user.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
+  await act(async () => { finish?.(); });
+  await screen.findByRole('button', { name: COPY.close });
+});
+
+it.each([
+  ['label colour protection', 'Keep label colours unchanged', ASK_PROJECT_COPY.briefBlocked],
+  ['white background protection', 'Keep background pure white', ASK_PROJECT_COPY.whiteBlocked],
+])('shows one brief-block line and no preview-failed copy for %s', async (_label, rule, expected) => {
+  useLibraryStore.setState({
+    projects: [{ ...project, brief: { objective: rule, keep: [], avoid: [], successChecks: [], updatedAt: 1 } }],
+    hubProjectId: project.id,
+  });
+  render(<TooltipProvider><AskSetSheet look={look} actions={actions} onClose={vi.fn()} /></TooltipProvider>);
+  await screen.findByText(COPY.reviewCount(0, 2));
+  expect(screen.getByRole('button', { name: COPY.keepCount(0) }).hasAttribute('disabled')).toBe(true);
+  expect(preview).not.toHaveBeenCalled();
+  expect(screen.getAllByText(expected)).toHaveLength(2);
+  expect(window.document.body.textContent).not.toContain(ASK_SET_LEFT_OUT);
+  for (const name of ['One', 'Two']) {
+    const checkbox = screen.getByRole('checkbox', { name }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    expect(checkbox.disabled).toBe(true);
+    const describedBy = checkbox.getAttribute('aria-describedby') ?? '';
+    expect(describedBy.split(' ').map(id => window.document.getElementById(id)?.textContent).join(' ')).toBe(expected);
+    expect(checkbox.closest('.grid')?.querySelectorAll(':scope > span.text-secondary')).toHaveLength(1);
+  }
+});
+
+it('shows one line for load-failed targets without duplicating the left-out copy', async () => {
+  vi.mocked(openAskSetProjectPhoto).mockRejectedValue(new Error(COPY.loadFailed));
+  render(<TooltipProvider><AskSetSheet look={look} actions={actions} onClose={vi.fn()} /></TooltipProvider>);
+  await screen.findByText(COPY.reviewCount(0, 2));
+  expect(screen.getAllByText(COPY.loadFailed)).toHaveLength(2);
+  expect(window.document.body.textContent).not.toContain(ASK_SET_LEFT_OUT);
+  const checkbox = screen.getByRole('checkbox', { name: 'One' }) as HTMLInputElement;
+  const describedBy = checkbox.getAttribute('aria-describedby') ?? '';
+  expect(describedBy.split(' ').map(id => window.document.getElementById(id)?.textContent).join(' ')).toBe(COPY.loadFailed);
+  expect(checkbox.closest('.grid')?.querySelectorAll(':scope > span.text-secondary')).toHaveLength(1);
 });
