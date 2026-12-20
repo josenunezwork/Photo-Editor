@@ -159,7 +159,7 @@ describe('stale hubProjectId after cross-tab delete breaks New Project and Dupli
 describe('ProjectDuplicateDialog copy cover tile', () => {
   // Defect: src/ui/projects/ProjectDuplicateDialog.tsx:69 passes view.source.id instead of copyTarget.id to the
   // right-hand ProjectCoverTile, so the copy's cover disappears if the source project is removed.
-  it.fails('renders the created copy cover from copy.id rather than source.id when source is gone', () => {
+  it('renders the created copy cover from copy.id rather than source.id when source is gone', () => {
     const thumb = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
     const copyProject: LibraryProject = {
       id: 'copy-id',

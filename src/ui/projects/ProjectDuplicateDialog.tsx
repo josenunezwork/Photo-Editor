@@ -67,7 +67,7 @@ export function ProjectDuplicateDialog({ view, close, openCopy }: {
     <div aria-label={DUPLICATE_FACTS_COPY.covers} className="mt-1 flex items-center gap-3" data-project-duplicate-covers="" role="group">
       <ProjectCoverTile name={view.source.name} projectId={view.source.id} />
       <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
-      <ProjectCoverTile name={copyTarget?.name ?? DUPLICATE_FACTS_COPY.copyPlaceholder} projectId={copyTarget ? view.source.id : null} />
+      <ProjectCoverTile name={copyTarget?.name ?? DUPLICATE_FACTS_COPY.copyPlaceholder} projectId={copyTarget?.id ?? null} />
     </div>
     <div className="mt-4">
       <DialogChecklist facts={duplicateFacts()} label={DUPLICATE_FACTS_COPY.label} />
