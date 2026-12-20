@@ -374,7 +374,7 @@ async function executeReviewedMerge(
           publicationAttempted = true;
           const witness = commitCompletedDocumentResourceCommand(summary.historyLabel, source, after,
             () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, output.width, output.height, outputPixels),
-            () => compositorRef.current?.invalidate(), undefined, outputPixels.byteLength,
+            () => undoUploadedLayerResource(compositorRef.current, mergedLayer.id), undefined, outputPixels.byteLength,
             { selectedLayerIdsAfter: [mergedLayer.id] });
           const live = useEditorStore.getState(), command = commandPublishedForWitness(witness);
           const confirmed = reviewedWorkIsAvailable?.('execution') === true && reviewed.isCurrent() && !trace.foreign && trace.published === live.document && trace.history === live.history
@@ -736,7 +736,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           currentDocument,
           after,
           () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data),
-          () => compositorRef.current?.invalidate(),
+          () => undoUploadedLayerResource(compositorRef.current, mergedLayer.id),
           undefined,
           pixels.data.byteLength,
           { selectedLayerIdsAfter },
@@ -972,7 +972,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
               currentDocument,
               after,
               () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, output.width, output.height, outputPixels),
-              () => compositorRef.current?.invalidate(),
+              () => undoUploadedLayerResource(compositorRef.current, mergedLayer.id),
               undefined,
               outputPixels.byteLength,
               { selectedLayerIdsAfter: [mergedLayer.id] },
