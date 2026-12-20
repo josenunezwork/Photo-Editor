@@ -1117,9 +1117,6 @@ export function CullMode() {
     returnSelectionAfterFailureRef.current = null;
     returnCompletedAfterFailureRef.current = null;
 
-    writeQueueRef.current = writeQueueRef.current.filter(
-      (queued) => !(queued.kind === 'undo' && queued.sessionMark === failed.sessionMark),
-    );
     writeQueueRef.current.unshift(failed);
     syncOptimisticMarks();
 
@@ -1144,9 +1141,6 @@ export function CullMode() {
     returnSelectionAfterFailureRef.current = null;
     returnCompletedAfterFailureRef.current = null;
 
-    writeQueueRef.current = writeQueueRef.current.filter(
-      (queued) => !(queued.kind === 'undo' && queued.sessionMark === failed.sessionMark),
-    );
     syncOptimisticMarks();
     if (failed.advance && savedSelection) {
       const targetId = documentsRef.current[resolveCullSelection(savedSelection, documentsRef.current).focusedIndex]?.id;

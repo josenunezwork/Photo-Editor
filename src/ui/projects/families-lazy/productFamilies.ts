@@ -523,18 +523,13 @@ export function groupProductFamilies(
   return { families, loose, flaggedFamilies };
 }
 
-export function customFamilyForPair(
-  anchor: LibraryDocumentRef,
-  existingFamilyIds?: ReadonlySet<string>,
-): { id: string; label: string } {
+export function customFamilyForPair(anchor: LibraryDocumentRef): { id: string; label: string } {
   const stem = parseProductNameStem(anchor.title);
   const label = (stem.genericName ? anchor.title.replace(/\.[a-z0-9]{2,8}$/iu, '').trim() || 'Product' : stem.label)
     .slice(0, 120)
     .trim() || 'Product';
   // A photo explicitly removed from its auto family ("Not This Product") must start a fresh
   // manual family rather than reusing stem.seriesKey and merging back into the old group.
-  const useManualId = anchor.productFamily?.kind === 'loose'
-    || !stem.seriesKey
-    || Boolean(existingFamilyIds?.has(stem.seriesKey));
+  const useManualId = anchor.productFamily?.kind === 'loose' || !stem.seriesKey;
   return { id: boundedFamilyId(useManualId ? `manual:${anchor.id}` : stem.seriesKey!), label };
 }
