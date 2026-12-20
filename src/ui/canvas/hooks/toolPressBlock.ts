@@ -1,4 +1,4 @@
-import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
+import { layerHasLockedAncestry, layerHasVisibleAncestry, layerMoveCarriesLock } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { toolsInFamily, type ToolId } from '@/model/toolRegistry';
@@ -78,7 +78,7 @@ export function toolPressBlock(input: ToolPressBlockInput): ToolPressBlock | nul
   const layer = activeLayerOf(document);
   if (!layer) return null;
   if (!sourcePress && !layerHasVisibleAncestry(document, layer)) return block('hidden');
-  if (layer.locked) return sourcePress ? null : block('locked');
+  if (layerHasLockedAncestry(document, layer)) return sourcePress ? null : block('locked');
   const maskTarget = activeEditTarget?.layerId === layer.id && activeEditTarget.kind === 'mask' && layer.hasMask;
   if (maskTarget) {
     // A Clone or Healing press that sets the source, or a Healing press that marks Ask's spot, never paints the mask.
@@ -112,7 +112,10 @@ function layerToolBlock(
     if (layer.locked) return block('transform-locked');
     return layer.type === 'raster' ? null : block('transform-not-pixels');
   }
-  if (!layer.locked) return null;
+  // Transform's press reads `layer.locked` alone (CanvasView `activeRasterLayer`), so
+  // its branch above stays on it: a refusal the press does not make would lie.
+  // Move carries nothing when a locked layer would come along (`moveTargetOffsets`).
+  if (!layerMoveCarriesLock(document, layer)) return null;
   // A guide under the pointer still drags; the press position is unknown here.
   if (input.guidesShown && document.guides.length > 0) return null;
   const maskTarget = input.activeEditTarget?.layerId === layer.id && input.activeEditTarget.kind === 'mask';

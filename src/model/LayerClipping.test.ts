@@ -175,7 +175,23 @@ describe('insertionIndexAboveClippingRun', () => {
     for (const id of [base.id, clippedGroup.id, tail.id]) {
       expect(insertionIndexAboveClippingRun(layers, id, null)).toBe(4);
     }
-    expect(insertionIndexAboveClippingRun(layers, clippedGroup.id, clippedGroup.id)).toBe(2);
+    // A new layer made while the group is active goes to the top of that group, above `child`.
+    expect(insertionIndexAboveClippingRun(layers, clippedGroup.id, clippedGroup.id)).toBe(3);
+  });
+
+  it('puts a layer made while a group is active above every child of that group', () => {
+    const folder = group('folder');
+    const lower = raster('lower', folder.id);
+    const nested = group('nested', folder.id);
+    const nestedChild = raster('nested-child', nested.id);
+    const upper = raster('upper', folder.id);
+    const after = raster('after');
+    expect(insertionIndexAboveClippingRun([folder, lower, nested, nestedChild, upper, after], folder.id, folder.id)).toBe(5);
+    // Children stored after an unrelated root layer still sit below the new layer.
+    const scattered = [folder, lower, after, upper];
+    expect(insertionIndexAboveClippingRun(scattered, folder.id, folder.id)).toBe(4);
+    // An empty group takes the new layer right after itself.
+    expect(insertionIndexAboveClippingRun([folder, after], folder.id, folder.id)).toBe(1);
   });
 
   it('stays within the destination parent when its last run has a group subtree', () => {

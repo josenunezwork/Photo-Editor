@@ -91,7 +91,8 @@ function SelectionRefinementVisit({ workflow, token }: { workflow: SelectionRefi
   const headingRef = useRef<HTMLHeadingElement>(null);
   const { focus } = workflow;
   useLayoutEffect(() => {
-    const mainInput = panelRef.current?.querySelector<HTMLInputElement>('input[type="number"]') ?? null;
+    // Radius types as text so it can hold arithmetic; it is the first spinbutton field.
+    const mainInput = panelRef.current?.querySelector<HTMLInputElement>('input[role="spinbutton"], input[type="number"]') ?? null;
     const target = mainInput ?? headingRef.current;
     if (surface.kind === 'loading' || surface.kind === 'compact-loading') {
       focus(token, headingRef.current);

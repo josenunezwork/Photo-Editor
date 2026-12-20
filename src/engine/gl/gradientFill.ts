@@ -43,12 +43,13 @@ export interface GradientFillSelection {
 /**
  * The ramp is evaluated per fragment in float, so the layer receives the
  * colour itself rather than a linear-light 8-bit copy of it (which bands in
- * the shadows). The compose rules are `paintImageFragmentShader`'s. Dither is
+ * the shadows). The compose rules are `paintImageFragmentShader`'s, except that
+ * a layer mask takes the luma of the sRGB-encoded colour. Dither is
  * half an 8-bit step of the sRGB-encoded value, from an integer hash so every
  * GPU and the CPU mirror agree. The selection lines exist only in the clipped
  * variant: an unset sampler reads unit 0, which holds the destination.
  */
-const gradientFillFragmentShader = (clipped: boolean): string => [
+export const gradientFillFragmentShader = (clipped: boolean): string => [
   '#version 300 es',
   'precision highp float;',
   'precision highp int;',
@@ -143,7 +144,10 @@ const gradientFillFragmentShader = (clipped: boolean): string => [
   '  float opacity = clamp(uOpacity, 0.0, 1.0);',
   '  if (paint.a * opacity <= 0.0) { outColor = dst; return; }',
   '  if (uMode == 2) {',
-  '    float value = mix(dst.r, dot(paint.rgb, vec3(0.2126, 0.7152, 0.0722)), paint.a * opacity);',
+  // Mask coverage is the luma of the sRGB-encoded colour, as a brush or fill writes it,
+  // so a perceptual white-to-black ramp is a straight line in coverage.
+  '    float coverage = dot(linear_to_srgb(clamp(paint.rgb, 0.0, 1.0)), vec3(0.2126, 0.7152, 0.0722));',
+  '    float value = mix(dst.r, coverage, paint.a * opacity);',
   '    outColor = vec4(vec3(value), 1.0);',
   '  } else {',
   '    outColor = srcOver(dst, paint, opacity);',

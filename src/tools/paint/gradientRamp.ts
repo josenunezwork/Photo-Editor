@@ -1,6 +1,6 @@
 import type { GradientFillSpec } from '@/engine/gl/gradientFill';
 import { GRADIENT_FILL_MAX_STOPS, GRADIENT_FILL_SHAPE } from '@/engine/gl/gradientFillShape';
-import { hexToRgba, linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import { hexToRgba, linearToSrgbChannel, lumaSrgb, srgbToLinearChannel } from '@/lib/color/color';
 
 import { normalizeGradientStops, type GradientLine, type GradientOptions } from './gradient';
 
@@ -103,4 +103,18 @@ export function gradientFillPaintAt(spec: GradientFillSpec, x: number, y: number
     out[channel] = spec.dither ? srgbToLinearChannel(linearToSrgbChannel(linear) + noise) : linear;
   }
   out[3] = Math.min(1, Math.max(0, (colors[a + 3] ?? 0) + ((colors[b + 3] ?? 0) - (colors[a + 3] ?? 0)) * k));
+}
+
+/**
+ * CPU mirror of the coverage the gradient shader writes into a layer mask for a
+ * `gradientFillPaintAt` value, before opacity: the luma of the sRGB-encoded colour,
+ * as Brush and Fill write it, so `#808080` is 50 percent.
+ */
+export function gradientFillMaskValue(paint: ArrayLike<number>): number {
+  return lumaSrgb({
+    r: linearToSrgbChannel(paint[0] ?? 0),
+    g: linearToSrgbChannel(paint[1] ?? 0),
+    b: linearToSrgbChannel(paint[2] ?? 0),
+    a: 1,
+  });
 }

@@ -782,6 +782,47 @@ export function layerHasVisibleAncestry(document: Document, layer: Layer): boole
   return true;
 }
 
+/**
+ * True when `layer` is locked or sits inside a locked group, at any depth. A
+ * locked group protects every layer in it, the way a locked layer protects
+ * itself. A parent cycle counts as locked: refusing is the safe answer.
+ */
+export function layerHasLockedAncestry(document: Pick<Document, 'layers'>, layer: Pick<Layer, 'id' | 'locked' | 'parentId'>): boolean {
+  if (layer.locked) return true;
+  const visited = new Set<string>([layer.id]);
+  let parentId = layer.parentId;
+  while (parentId) {
+    if (visited.has(parentId)) return true;
+    visited.add(parentId);
+    const parent = findLayerById(document.layers, parentId);
+    if (!parent) return false;
+    if (parent.locked) return true;
+    parentId = parent.parentId;
+  }
+  return false;
+}
+
+/**
+ * True when moving `layer` would carry a locked layer: it is locked or inside a
+ * locked group, or it is a group holding a locked layer at any depth.
+ */
+export function layerMoveCarriesLock(document: Pick<Document, 'layers'>, layer: Pick<Layer, 'id' | 'locked' | 'parentId' | 'type'>): boolean {
+  if (layerHasLockedAncestry(document, layer)) return true;
+  if (layer.type !== 'group') return false;
+  return document.layers.some((other) => other.locked && layerIsInside(document, other, layer.id));
+}
+
+function layerIsInside(document: Pick<Document, 'layers'>, layer: Pick<Layer, 'id' | 'parentId'>, groupId: string): boolean {
+  const visited = new Set<string>([layer.id]);
+  let parentId = layer.parentId;
+  while (parentId && !visited.has(parentId)) {
+    if (parentId === groupId) return true;
+    visited.add(parentId);
+    parentId = findLayerById(document.layers, parentId)?.parentId ?? null;
+  }
+  return false;
+}
+
 export function nearestLayerGroup(document: Document, layer: Layer): Layer | null {
   const visited = new Set<string>([layer.id]);
   let parentId = layer.parentId;

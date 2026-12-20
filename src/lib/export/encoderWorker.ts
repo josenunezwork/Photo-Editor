@@ -144,20 +144,44 @@ export function warmExportSampleEncoder(): void {
   parkSampleWorker(sampleWorker ?? new Worker(new URL('./exportEncode.worker.ts', import.meta.url), { type: 'module' }));
 }
 
+/** Takes the idle preview worker, or starts one; give it back with `releasePreviewWorker`. */
+function claimPreviewWorker(): Worker {
+  clearSampleWorkerIdleTimer();
+  const worker = sampleWorker ?? new Worker(new URL('./exportEncode.worker.ts', import.meta.url), { type: 'module' });
+  sampleWorker = null;
+  syncSampleLifecycle();
+  return worker;
+}
+
+/** A finished encode parks its worker for the next preview; another idle worker wins (the dialog warmed one). */
+function releasePreviewWorker(worker: Worker): void {
+  if (sampleWorker) worker.terminate();
+  else parkSampleWorker(worker);
+}
+
+/**
+ * Encodes a preview from an encoded picture (the fallback when the canvas cannot read pixels) on the
+ * preview worker: a Quality drag reuses one worker; a canceled, failed or crashed encode terminates it.
+ */
 export function encodeBlobInWorker(blob: Blob, options: EncodeOptions, signal?: AbortSignal): Promise<Blob> {
   if (signal?.aborted) return Promise.reject(new Error('Preview canceled.'));
-  const previewWorker = new Worker(new URL('./exportEncode.worker.ts', import.meta.url), { type: 'module' });
+  const previewWorker = claimPreviewWorker();
+  previewRequestSeq += 1;
+  const id = previewRequestSeq;
   return new Promise((resolve, reject) => {
-    const stop = () => { previewWorker.terminate(); signal?.removeEventListener('abort', abort); };
+    const detach = () => { previewWorker.onmessage = null; previewWorker.onerror = null; signal?.removeEventListener('abort', abort); };
+    const stop = () => { detach(); previewWorker.terminate(); };
     const abort = () => { stop(); reject(new Error('Preview canceled.')); };
     signal?.addEventListener('abort', abort, { once: true });
     previewWorker.onmessage = ({ data }: MessageEvent<EncoderResponse>) => {
-      stop();
-      if ('error' in data) reject(new Error(data.error));
-      else resolve(data.blob);
+      if (data.id !== id) return;
+      if ('error' in data) { stop(); reject(new Error(data.error)); return; }
+      detach();
+      releasePreviewWorker(previewWorker);
+      resolve(data.blob);
     };
     previewWorker.onerror = () => { stop(); reject(new Error('The preview could not be prepared. Try another format.')); };
-    previewWorker.postMessage({ id: 1, blob, options } satisfies EncoderRequest);
+    try { previewWorker.postMessage({ id, blob, options } satisfies EncoderRequest); } catch (error) { stop(); reject(error); }
   });
 }
 
@@ -203,21 +227,13 @@ export function encodePreviewInWorker(
   options: EncodeOptions, signal: AbortSignal, onThumbnail?: (blob: Blob) => void, extras: PreviewEncodeExtras = {},
 ): Promise<{ blob: Blob; estimate?: number; resampled?: PixelBuffer }> {
   if (signal.aborted) return Promise.reject(new Error('Preview canceled.'));
-  clearSampleWorkerIdleTimer();
-  const active = sampleWorker ?? new Worker(new URL('./exportEncode.worker.ts', import.meta.url), { type: 'module' });
-  sampleWorker = null;
-  syncSampleLifecycle();
+  const active = claimPreviewWorker();
   previewRequestSeq += 1;
   const id = previewRequestSeq;
   return new Promise((resolve, reject) => {
     const detach = () => { active.onmessage = null; active.onerror = null; signal.removeEventListener('abort', abort); };
     const stop = () => { detach(); active.terminate(); };
-    const park = () => {
-      detach();
-      // Another worker became idle meanwhile (the dialog warmed one): keep that one.
-      if (sampleWorker) active.terminate();
-      else parkSampleWorker(active);
-    };
+    const park = () => { detach(); releasePreviewWorker(active); };
     const abort = () => { stop(); reject(new Error('Preview canceled.')); };
     signal.addEventListener('abort', abort, { once: true });
     let measured = false;

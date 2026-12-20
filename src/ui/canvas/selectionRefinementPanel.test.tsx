@@ -1,21 +1,30 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SelectionRefinementView, SelectionRefinementWorkflow } from '@/ui/canvas/hooks/useSelectionRefinementWorkflow';
 import type { RefinementKind } from '@/lib/selection/refinementMask';
 import { SELECTION_REFINEMENT_COPY as COPY } from './selectionRefinementCopy';
 import { SelectionRefinementPanel } from './selection-refinement-lazy/SelectionRefinementPanel';
+import { SelectionRefinementMount } from './SelectionRefinementMount';
 
 vi.mock('./selection-refinement-lazy/SelectionRefinementPreview', () => ({ SelectionRefinementPreview: () => null }));
 afterEach(cleanup);
 
-function renderPanel(kind: RefinementKind, radius: number, extra: Partial<SelectionRefinementView> = {}) {
-  const workflow = { change: vi.fn(), apply: vi.fn(), review: vi.fn(), save: vi.fn(), mode: vi.fn() } as unknown as SelectionRefinementWorkflow;
-  const view = {
+function panelView(kind: RefinementKind, radius: number, extra: Partial<SelectionRefinementView> = {}) {
+  return {
     id: 1, token: {}, decision: {}, kind, radii: { edge: 8, feather: 8, grow: 2, shrink: 2, border: 2, smooth: 2, [kind]: radius },
     source: null, preview: {}, previewBusy: false, applied: false, mode: 'overlay', name: 'Photo', width: 12, height: 10,
     bounds: { x: 1, y: 1, w: 7, h: 6 }, feather: 0, hasSelection: true, ready: true, message: null, ...extra,
   } as unknown as SelectionRefinementView;
+}
+
+function panelWorkflow(view?: SelectionRefinementView) {
+  return { view, change: vi.fn(), apply: vi.fn(), review: vi.fn(), save: vi.fn(), mode: vi.fn(), focus: vi.fn(), close: vi.fn() } as unknown as SelectionRefinementWorkflow;
+}
+
+function renderPanel(kind: RefinementKind, radius: number, extra: Partial<SelectionRefinementView> = {}) {
+  const view = panelView(kind, radius, extra);
+  const workflow = panelWorkflow(view);
   render(<SelectionRefinementPanel workflow={workflow} view={view} />);
   return workflow;
 }
@@ -73,5 +82,40 @@ describe('Refine Selection panel', () => {
       expect(node.className).toContain('aria-pressed:bg-elevated');
       expect(node.className).toContain('aria-pressed:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]');
     }
+  });
+  it('Enter in the radius field applies the staged refinement once, like the Apply button', () => {
+    const workflow = renderPanel('feather', 8);
+    const radius = screen.getByRole('spinbutton', { name: COPY.radius });
+    radius.focus();
+    fireEvent.keyDown(radius, { key: 'Enter' });
+    expect(workflow.apply).toHaveBeenCalledOnce();
+  });
+  it('Enter on the radius slider applies too', () => {
+    const workflow = renderPanel('feather', 8);
+    fireEvent.keyDown(screen.getByRole('slider', { name: COPY.radius }), { key: 'Enter' });
+    expect(workflow.apply).toHaveBeenCalledOnce();
+  });
+  it('Enter does not apply while Apply is off, mid-preview, or after an apply', () => {
+    for (const [kind, radius, extra] of [['grow', 0, {}], ['feather', 8, { previewBusy: true }], ['feather', 8, { applied: true }]] as const) {
+      const workflow = renderPanel(kind, radius, extra);
+      fireEvent.keyDown(screen.getByRole('spinbutton', { name: COPY.radius }), { key: 'Enter' });
+      expect(workflow.apply).not.toHaveBeenCalled();
+      expect(workflow.change).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+});
+
+describe('Refine Selection visit', () => {
+  it('opens with the Radius field focused and Escape there closes the visit', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    const view = panelView('feather', 8);
+    const workflow = panelWorkflow(view);
+    render(<div id="canvas-workspace"><SelectionRefinementMount workflow={workflow} /></div>);
+    const radius = await screen.findByRole('spinbutton', { name: COPY.radius });
+    await waitFor(() => expect(workflow.focus).toHaveBeenLastCalledWith(view.token, radius));
+    fireEvent.keyDown(radius, { key: 'Escape' });
+    expect(workflow.close).toHaveBeenCalledWith(view.token);
+    vi.unstubAllGlobals();
   });
 });

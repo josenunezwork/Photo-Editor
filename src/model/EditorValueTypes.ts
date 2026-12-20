@@ -102,6 +102,8 @@ export interface TextLayerOptions {
 
 export interface DuplicateLayerOptions {
   name?: string;
+  /** Layer via Copy: with a selection on one raster layer, copy only the selected pixels. */
+  fromSelection?: boolean;
 }
 
 export interface PickedColorReadout {

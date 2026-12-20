@@ -1473,8 +1473,10 @@ describe('preset and specialist controls', () => {
     expect(updated?.rotation).toBeCloseTo(Math.PI / 2);
 
     act(() => useEditorStore.getState().setLayerOffset(layer.id, { x: -12, y: 8 }));
-    expect(x.value).toBe('-12');
-    expect(y.value).toBe('8');
+    // The layer is now turned 90 degrees, so the fields show the visible box: the 128 × 96 layer
+    // stands 96 wide and 128 tall around the same centre.
+    expect(x.value).toBe('4');
+    expect(y.value).toBe('-8');
 
     act(() => useEditorStore.getState().setLayerLocked(layer.id, true));
     const disabledX = screen.getByRole('spinbutton', { name: new RegExp(`Unlock ${layer.name} to edit X position`) });

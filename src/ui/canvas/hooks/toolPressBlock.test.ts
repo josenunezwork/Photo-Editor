@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+import { renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
@@ -6,6 +8,7 @@ import { TOOL_IDS, type ToolId } from '@/model/toolRegistry';
 
 import { toolPressBlock, type ToolPressBlockInput } from './toolPressBlock';
 import { isProtectedLayerRasterMutationTool } from './useCanvasInteraction';
+import { useDrawableTarget } from './useDrawableTarget';
 
 function docWith(layer: Layer, extra: Layer[] = []) {
   return createDocument({ name: 'press', width: 32, height: 32, layers: [...extra, layer], activeLayerId: layer.id });
@@ -155,5 +158,45 @@ describe('toolPressBlock', () => {
   it('says nothing without a document or an active layer', () => {
     expect(toolPressBlock({ ...input(raster()), document: null })).toBeNull();
     expect(toolPressBlock({ ...input(raster()), document: createDocument({ name: 'e', width: 4, height: 4 }) })).toBeNull();
+  });
+});
+
+describe('a locked group protects every layer inside it', () => {
+  const lockedGroup = createGroupLayer({ id: 'g', name: 'G', width: 32, height: 32, locked: true });
+  const outer = createGroupLayer({ id: 'outer', name: 'Outer', width: 32, height: 32, locked: true });
+  const inner = createGroupLayer({ id: 'g', name: 'G', width: 32, height: 32, parentId: 'outer' });
+  const child = raster({ parentId: 'g' });
+
+  it('refuses paint, fill and erase on a child, as on a locked layer', () => {
+    for (const activeTool of ['brush', 'eraser', 'bucket', 'gradient', 'clone', 'heal', 'smudge', 'dodgeBurn'] as const) {
+      expect(toolPressBlock(input(child, { activeTool }, [lockedGroup]))?.kind, activeTool).toBe('locked');
+    }
+    // A group locked two levels up protects as well.
+    expect(toolPressBlock(input(child, {}, [outer, inner]))?.kind).toBe('locked');
+  });
+
+  it('still lets Alt+click set a Clone or Healing source on a child', () => {
+    for (const activeTool of ['clone', 'heal'] as const) {
+      expect(toolPressBlock(input(child, { activeTool, settingSource: true }, [lockedGroup])), activeTool).toBeNull();
+    }
+  });
+
+  it('shows the Move refusal on a child of a locked group and on a group holding a locked layer', () => {
+    expect(toolPressBlock(input(child, { activeTool: 'move', moveAutoSelect: 'off' }, [lockedGroup]))?.kind).toBe('move-locked');
+    const group = createGroupLayer({ id: 'g', name: 'G', width: 32, height: 32 });
+    const lockedChild = raster({ id: 'kid', parentId: 'g', locked: true });
+    const document = createDocument({ name: 'press', width: 32, height: 32, layers: [group, lockedChild], activeLayerId: 'g' });
+    expect(toolPressBlock({ ...input(group, { activeTool: 'move', moveAutoSelect: 'off' }), document })?.kind).toBe('move-locked');
+    // An unlocked group of unlocked layers moves.
+    const free = createDocument({ name: 'press', width: 32, height: 32, layers: [group, raster({ parentId: 'g' })], activeLayerId: 'g' });
+    expect(toolPressBlock({ ...input(group, { activeTool: 'move', moveAutoSelect: 'off' }), document: free })).toBeNull();
+  });
+
+  it('gives the brushes no drawable on a child of a locked group', () => {
+    const drawable = (document: ReturnType<typeof docWith>) =>
+      renderHook(() => useDrawableTarget({ document, activeEditTarget: null })).result.current();
+    expect(drawable(docWith(child, [lockedGroup]))).toBeNull();
+    expect(drawable(docWith(child, [outer, inner]))).toBeNull();
+    expect(drawable(docWith(child, [createGroupLayer({ id: 'g', name: 'G', width: 32, height: 32 })]))?.layer.id).toBe('paint');
   });
 });

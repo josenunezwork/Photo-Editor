@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { gradientFillFragmentShader } from '@/engine/gl/gradientFill';
+import { hexToRgba, lumaSrgb } from '@/lib/color/color';
+
 import { createGradientPixels, type GradientOptions } from './gradient';
-import { gradientFillDither, gradientFillPaintAt, gradientFillSpec } from './gradientRamp';
+import { gradientFillDither, gradientFillMaskValue, gradientFillPaintAt, gradientFillSpec } from './gradientRamp';
 
 const line = { start: { x: 9.3, y: 6.7 }, end: { x: 51.2, y: 33.4 } };
 const stops = [
@@ -66,5 +69,54 @@ describe('gradient shader mirror', () => {
     gradientFillPaintAt(gradientFillSpec(line, '#0b1d3a', '#f4e9d8', options({ dither: true }))!, 30, 20, dithered);
     expect(dithered).not.toEqual(plain);
     expect(dithered[3]).toBe(plain[3]);
+  });
+});
+
+describe('gradient on a layer mask', () => {
+  const horizontal = { start: { x: 0, y: 0 }, end: { x: 100, y: 0 } };
+  const maskAt = (spec: NonNullable<ReturnType<typeof gradientFillSpec>>, x: number) => {
+    const paint = [0, 0, 0, 0];
+    gradientFillPaintAt(spec, x, 0, paint);
+    return gradientFillMaskValue(paint);
+  };
+
+  it('writes 50 percent coverage at the midpoint of a white-to-black ramp', () => {
+    const spec = gradientFillSpec(horizontal, '#ffffff', '#000000', options({}))!;
+    // Pixel 49 samples ratio 0.495; the ramp is linear in coverage, so it is 1 - 0.495.
+    expect(maskAt(spec, 49)).toBeCloseTo(0.505, 3);
+    expect(maskAt(spec, 0)).toBeCloseTo(0.995, 3);
+    expect(maskAt(spec, 99)).toBeCloseTo(0.005, 3);
+  });
+
+  it('writes the same coverage as a brush in the stop colour', () => {
+    const spec = gradientFillSpec(horizontal, '#808080', '#808080', options({}))!;
+    expect(maskAt(spec, 30)).toBeCloseTo(lumaSrgb(hexToRgba('#808080')), 5);
+  });
+
+  it('is a straight line in coverage across the whole perceptual ramp, and brighter at the middle in linear blend', () => {
+    const spec = gradientFillSpec(horizontal, '#ffffff', '#000000', options({}))!;
+    let worst = 0;
+    for (let x = 0; x < 100; x += 1) worst = Math.max(worst, Math.abs(maskAt(spec, x) - (1 - (x + 0.5) / 100)));
+    expect(worst).toBeLessThan(1e-6);
+    const linear = gradientFillSpec(horizontal, '#ffffff', '#000000', options({ blendSpace: 'linear' }))!;
+    expect(maskAt(linear, 49)).toBeGreaterThan(0.7);
+  });
+
+  it('dithers mask coverage by the same half step as the encoded colour', () => {
+    const plain = gradientFillSpec(horizontal, '#ffffff', '#000000', options({}))!;
+    const dithered = gradientFillSpec(horizontal, '#ffffff', '#000000', options({ dither: true }))!;
+    let worst = 0;
+    for (let x = 1; x < 99; x += 1) {
+      const expected = maskAt(plain, x) + gradientFillDither(x, 0) / 255;
+      worst = Math.max(worst, Math.abs(maskAt(dithered, x) - expected) * 255);
+    }
+    expect(worst).toBeLessThan(1e-3);
+  });
+
+  it('has the shader encode the paint to sRGB before taking mask luma, and only on masks', () => {
+    const source = gradientFillFragmentShader(false);
+    const maskBranch = source.slice(source.indexOf('if (uMode == 2) {'), source.indexOf('} else {', source.indexOf('if (uMode == 2) {')));
+    expect(maskBranch).toMatch(/linear_to_srgb\(clamp\(paint\.rgb, 0\.0, 1\.0\)\)/);
+    expect(source.slice(source.indexOf('} else {', source.indexOf('if (uMode == 2) {')))).toContain('outColor = srcOver(dst, paint, opacity);');
   });
 });
