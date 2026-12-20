@@ -81,6 +81,7 @@ import {
   workerEntryFileName,
 } from './scripts/chunk-policy';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
+import { RETIRED_OFFLINE_CACHE_NAME } from './src/lib/hosted/retiredOfflineCaches';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
 import { resolveAgentRunBuildFlags } from './scripts/agent-run-build-flags';
 import { AG_PSD_SOURCE_ALIAS, PAKO_CODEC_ALIAS } from './scripts/psd-package-aliases';
@@ -162,9 +163,10 @@ export function terserWorkerCount(value: string | undefined): number {
   return parsed >= 1 && parsed <= 16 ? parsed : 2;
 }
 
-const hostedServiceWorkerKillSwitch = `/* GIMPSHOP_HOSTED_KILL_SWITCH
+export const hostedServiceWorkerKillSwitch = `/* GIMPSHOP_HOSTED_KILL_SWITCH
  * This production artifact replaces any historical offline worker. It owns no
- * fetches: activation clears GIMPshop caches, unregisters, and reloads clients
+ * fetches: activation clears the offline shell caches (never downloaded models),
+ * unregisters, and reloads clients
  * onto the network-only hosted admission boundary.
  */
 self.addEventListener('install', (event) => {
@@ -174,7 +176,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((key) => key.startsWith('gimpshop-')).map((key) => caches.delete(key)));
+    await Promise.all(keys.filter((key) => ${RETIRED_OFFLINE_CACHE_NAME.toString()}.test(key)).map((key) => caches.delete(key)));
     await self.registration.unregister();
     await self.clients.claim();
     const clients = await self.clients.matchAll({ includeUncontrolled: true, type: 'window' });
