@@ -83,7 +83,7 @@ describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and PropertiesPanel rea
     expect(curveSampleTone(semiWhite, 0, 0, 'alpha', defaultCurveMap(), true)).toBeCloseTo(128 / 255, 5);
   });
 
-  it.fails('Defect: buildCurveInputSignature and useCurveInput re-capture when an upstream effect opacity (Strength) changes', async () => {
+  it('Defect: buildCurveInputSignature and useCurveInput re-capture when an upstream effect opacity (Strength) changes', async () => {
     // src/ui/panels/properties/useCurveInput.ts:10-18 omits `opacity` in `serializeEnabledEffects`,
     // so fading an upstream Exposure/Brightness-Contrast effect from 100% down to 0% leaves
     // Levels/Curves histograms and photo-picker samples stale.
