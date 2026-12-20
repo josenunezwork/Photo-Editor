@@ -64,11 +64,10 @@ describe('file name handling — uncovered edge cases and defects', () => {
     expect(exportTargetFileName('photo', 'png', { scale: 1, suffix: '-web.jpg' }, 1)).toBe('photo-web.jpg.png');
   });
 
-  it.fails('exportFileNameDraft and canonicalExportFileName fall back to Untitled for extension-only names', () => {
-    // Defect: src/lib/export/encode.ts:161-166 strips the extension without falling back when the stem
-    // becomes empty, yielding hidden dotfiles ".jpg" and ".png".
+  it('exportFileNameDraft and canonicalExportFileName fall back to Untitled for extension-only names', () => {
     expect(exportFileNameDraft('.png', 'jpeg')).toBe('Untitled.jpg');
     expect(canonicalExportFileName('.png', 'png')).toBe('Untitled.png');
+    expect(canonicalExportFileName('  .PDF  ', 'pdf')).toBe('Untitled.pdf');
   });
 
   it.fails('writeFolderFile keep-both keeps de-collided names within the 255-byte filesystem limit', async () => {
