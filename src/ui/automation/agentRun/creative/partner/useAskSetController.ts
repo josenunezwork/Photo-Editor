@@ -302,6 +302,9 @@ export function useAskSetController(options: {
     setStorageNotice(null);
   }, [abortPrepRetries, clearPendingEngineReply, revokeAllUrls, engineAbortsRef, engineControllersRef, enginePollFenceRef, engineValidityEpochRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, internalMapRef, keptRecordsRef, pendingReferenceRef, prepContextRef, referenceProfileRef, reviewRevisionRef, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setInspection, setJudgementRef, setStorageNotice]);
 
+  /** Synchronous count of single-tile keep/undo calls between entry and release, closing the microtask gap before withEngineSourceGate runs. */
+  const pendingTileOpsRef = useRef(0);
+
   /**
    * One change at a time, for every action that changes the set (a typed message, Keep, Keep All, Run, a point fix,
    * Retry, skip/include, the checkbox, Undo): while a new set or scope is pending, the set is preparing, a typed
@@ -315,6 +318,7 @@ export function useAskSetController(options: {
     return preparingRef.current || followUpTurnRef.current !== null || keepAbortRef.current !== null
       || (engineRunActiveRef.current && !engineKeep)
       || prepRetryAbortsRef.current.size > 0 || engineRepliesRunningRef.current > 0
+      || pendingTileOpsRef.current > 0
       || tilesRef.current.some(tile => tile.busyAction !== null) ? 'change' : null;
   }, [engineRepliesRunningRef, engineRunActiveRef, followUpTurnRef, keepAbortRef, newSetPendingRef, prepRetryAbortsRef, preparingRef, tilesRef]);
   const refuseWhileBusy = useCallback((engineKeep = false): boolean => {
@@ -332,6 +336,7 @@ export function useAskSetController(options: {
       || followUpTurnRef.current !== null
       || prepRetryAbortsRef.current.size > 0
       || [...engineControllersRef.current].some(engineTaskWorking)
+      || pendingTileOpsRef.current > 0
       || tilesRef.current.some(tile => tile.busyAction !== null);
     const hadUnkeptEngineResults = tilesRef.current.some(tile => tile.engineDraft && tile.status === 'ready');
     const keptCount = tilesRef.current.filter(tile => tile.status === 'kept').length;
@@ -548,6 +553,7 @@ export function useAskSetController(options: {
     newSetPendingRef,
     keepAbortRef,
     keepingAll,
+    pendingTileOpsRef,
   });
 
   const {

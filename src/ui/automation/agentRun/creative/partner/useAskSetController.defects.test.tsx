@@ -322,8 +322,7 @@ describe('per-photo include and skip defects', () => {
 });
 
 describe('Keep, Keep All, Undo, and 100% inspection races / post-Undo state', () => {
-  // Defect: useAskSetKeepUndo.ts:747-755 keepTile awaits withEngineSourceGate before keepSingleTileInternal sets busyAction='keeping', creating a microtask window where keepAll() passes refuseWhileBusy() and races with keepTile.
-  it.fails('refuses keepAll when called synchronously in the same tick as keepTile (no microtask race gap)', async () => {
+  it('refuses keepAll when called synchronously in the same tick as keepTile (no microtask race gap)', async () => {
     useLibraryStore.setState({ projects: [], hubProjectId: null });
     const doc1 = createBlankDocument(20, 20, 'Photo 1');
     const doc2 = createBlankDocument(20, 20, 'Photo 2');
