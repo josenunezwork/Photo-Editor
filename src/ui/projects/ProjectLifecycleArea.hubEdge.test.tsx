@@ -137,7 +137,7 @@ describe('stale hubProjectId after cross-tab delete breaks New Project and Dupli
 
   // Defect: src/ui/projects/useProjectDuplicateWorkflow.ts:13 requires library.hubProjectId === null, silently
   // disabling Duplicate on every card when hubProjectId still names a project deleted in another tab.
-  it.fails('still allows Duplicating an active project when hubProjectId holds a project another tab deleted', async () => {
+  it('still allows Duplicating an active project when hubProjectId holds a project another tab deleted', async () => {
     const store = useLibraryStore.getState();
     const opened = await store.createProject('Opened in detail');
     const survivor = await store.createProject('Survivor');
