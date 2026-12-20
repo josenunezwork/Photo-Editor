@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   layerPositionDisabledReason,
+  layerStyleSliderRange,
   pixelLayerFitDisabledReason,
   propertiesPanelEmptyState,
   rasterizeVectorLayerDisabledReason,
@@ -164,5 +165,25 @@ describe('pixelLayerFitDisabledReason', () => {
 
     expect(pixelLayerFitDisabledReason(layer, 'canvas', false)).toBeNull();
     expect(pixelLayerFitDisabledReason(layer, 'selection', true)).toBeNull();
+  });
+});
+
+describe('layerStyleSliderRange', () => {
+  it('keeps the control range when the value is inside it', () => {
+    expect(layerStyleSliderRange(0, 100, 40)).toEqual({ min: 0, max: 100 });
+    expect(layerStyleSliderRange(0, 100, 100)).toEqual({ min: 0, max: 100 });
+  });
+
+  it('widens the range to the true value after Image Size scaled a style past it', () => {
+    // Distance 100 px doubled by Image Size: the slider and field must show 200, not 100.
+    expect(layerStyleSliderRange(0, 100, 200)).toEqual({ min: 0, max: 200 });
+    // A crop can shrink a 1 px minimum size below the slider floor.
+    expect(layerStyleSliderRange(1, 60, 0.5)).toEqual({ min: 0.5, max: 60 });
+  });
+
+  it('holds a widened range while the value is lowered back into the usual one', () => {
+    const widened = layerStyleSliderRange(0, 100, 200);
+    expect(layerStyleSliderRange(0, 100, 150, widened)).toEqual({ min: 0, max: 200 });
+    expect(layerStyleSliderRange(0, 100, 20, widened)).toEqual({ min: 0, max: 200 });
   });
 });

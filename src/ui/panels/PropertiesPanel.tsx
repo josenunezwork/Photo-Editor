@@ -117,6 +117,7 @@ import {
 } from '@/lib/shell/panelDock';
 import {
   layerPositionDisabledReason,
+  layerStyleSliderRange,
   pixelLayerFitDisabledReason,
   propertiesPanelEmptyState,
   type PropertiesPanelEmptyAction,
@@ -3228,10 +3229,11 @@ function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styleId, va
   // Every control below works in display units; only the write divides back to the stored value.
   const scale = spec.scale ?? 1;
   const toDisplay = (stored: number) => (scale === 1 ? stored : Number((stored * scale).toFixed(6)));
-  const min = toDisplay(spec.min ?? 0);
-  const max = toDisplay(spec.max ?? 100);
   const step = toDisplay(spec.step ?? 1);
   const value = toDisplay(storedValue);
+  // A scaled style can sit past the slider's usual end; the range widens to it and holds while this control lives.
+  const heldRange = useRef(undefined as { min: number; max: number } | undefined);
+  const { min, max } = heldRange.current = layerStyleSliderRange(toDisplay(spec.min ?? 0), toDisplay(spec.max ?? 100), value, heldRange.current);
   const defaultValue = storedDefault === undefined ? undefined : toDisplay(storedDefault);
   const onSet = useCallback((next: number, options?: LayerStyleParamGestureOptions) => {
     setStored(scale === 1 ? next : next / scale, options);

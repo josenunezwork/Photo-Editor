@@ -140,3 +140,21 @@ export function vectorPathToSelectionDisabledReason(layer: VectorLayerGateTarget
     ? null
     : 'Close the path first. Open paths and lines have no inside to select';
 }
+
+/**
+ * Range for a layer-style slider and its number field. Image Size and Crop scale a style's
+ * size and distance, so a stored value can sit outside the control's usual range; the range
+ * widens to include it, so the control shows the true value and lowering it does not first
+ * snap it to the old maximum. Pass the range the control showed last (`held`) so it stays put
+ * while the person drags the value back down, instead of shrinking under the pointer.
+ */
+export function layerStyleSliderRange(
+  min: number,
+  max: number,
+  value: number,
+  held?: { min: number; max: number },
+): { min: number; max: number } {
+  const low = Math.min(min, held?.min ?? min, Number.isFinite(value) ? value : min);
+  const high = Math.max(max, held?.max ?? max, Number.isFinite(value) ? value : max);
+  return { min: low, max: high };
+}
