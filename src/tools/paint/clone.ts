@@ -1,6 +1,6 @@
 import type { Point } from '@/model/types';
 import type { Size } from '@/model/types';
-import { documentToLayerPoint, layerToDocumentPoint } from '@/lib/layer/layerTransform';
+import { documentToLayerPoint, documentToSourcePoint, layerToDocumentPoint, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 
 export interface CloneSampleOffsetResult {
   offset: Point;
@@ -14,6 +14,10 @@ export interface ClonePreviewSourceOptions {
   targetOffset: Point;
   targetRotation?: number;
   targetSize?: Size;
+  /** The layer's pixel size when it is shown resized; clone offsets on a layer are in these pixels. */
+  targetSourceSize?: Size;
+  /** The offset a clone stroke in progress samples with; it decides the source whatever `aligned` says. */
+  activeStrokeOffset?: Point | null;
 }
 
 export function cloneSampleOffset(
@@ -50,20 +54,23 @@ export function cloneSampleOffset(
 export function clonePreviewSourcePoint(
   sourcePoint: Point,
   brushPoint: Point,
-  { aligned, alignedOffset, sampleMerged, targetOffset, targetRotation, targetSize }: ClonePreviewSourceOptions,
+  { aligned, alignedOffset, sampleMerged, targetOffset, targetRotation, targetSize, targetSourceSize, activeStrokeOffset }: ClonePreviewSourceOptions,
 ): Point {
   const targetGeometry = {
     offset: targetOffset,
     rotation: targetRotation ?? 0,
     size: targetSize ?? { w: 0, h: 0 },
   };
+  const sized = targetSourceSize ? { ...targetGeometry, sourceSize: targetSourceSize } : null;
+  const toBuffer = (point: Point) => sized ? documentToSourcePoint(sized, point) : documentToLayerPoint(targetGeometry, point);
+  const toDocument = (point: Point) => sized ? sourceToDocumentPoint(sized, point) : layerToDocumentPoint(targetGeometry, point);
   const sourceBufferPoint = sampleMerged
     ? sourcePoint
-    : documentToLayerPoint(targetGeometry, sourcePoint);
+    : toBuffer(sourcePoint);
   const brushBufferPoint = sampleMerged
     ? brushPoint
-    : documentToLayerPoint(targetGeometry, brushPoint);
-  const offset = cloneSampleOffset(sourceBufferPoint, brushBufferPoint, alignedOffset, aligned).offset;
+    : toBuffer(brushPoint);
+  const offset = activeStrokeOffset ?? cloneSampleOffset(sourceBufferPoint, brushBufferPoint, alignedOffset, aligned).offset;
   const previewBufferPoint = {
     x: brushBufferPoint.x + offset.x,
     y: brushBufferPoint.y + offset.y,
@@ -71,5 +78,5 @@ export function clonePreviewSourcePoint(
 
   return sampleMerged
     ? previewBufferPoint
-    : layerToDocumentPoint(targetGeometry, previewBufferPoint);
+    : toDocument(previewBufferPoint);
 }
