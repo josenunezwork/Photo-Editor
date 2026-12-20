@@ -23,6 +23,7 @@ import { planPushCommand, type HistoryState } from '@/state/history';
 import { setDocumentForLayerMutation } from '@/state/layerStateHelpers';
 
 import type { Compositor } from '@/engine/Compositor';
+import type { ReadbackPixels } from '@/engine/CompositorReadback';
 import { MAX_RGBA8_BUFFER_BYTES, formatBytes } from '@/lib/dimensions';
 import { MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, estimateMultiLayerMergeBytes, multiLayerMergeActionMeta, multiLayerMergeSummary, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
@@ -36,6 +37,14 @@ import { commandPublishedForDocument, commandPublishedForWitness, normalizeLayer
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type { MultiLayerMergeWorkerHost } from '@/ui/canvas/pixelOps/multiLayerMergeWorkerHost';
+
+const ASYNC_LAYER_MERGE_MIN_PIXELS = 4_000_000;
+
+function withExactMergeReadback<T>(compositor: Compositor, fn: () => T): T {
+  return typeof compositor.withExactSpatialOps === 'function'
+    ? compositor.withExactSpatialOps(fn)
+    : fn();
+}
 
 /** Everything the moved bodies read from `CanvasView`'s closure. */
 export interface LayerMergeActionsPorts {
@@ -405,12 +414,18 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
   injectedWorkerHostRef.current = multiLayerMergeWorkerHost;
   const closedRef = useRef(false);
   const mergeActiveRef = useRef(false);
+  const activeReadControllersRef = useRef<Set<AbortController>>(new Set());
 
   useEffect(() => {
     closedRef.current = false;
+    const controllers = activeReadControllersRef.current;
     return () => {
       closedRef.current = true;
       mergeActiveRef.current = false;
+      for (const controller of controllers) {
+        controller.abort();
+      }
+      controllers.clear();
       const owned = workerHostRef.current;
       workerHostRef.current = null;
       if (owned) {
@@ -420,6 +435,76 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       }
     };
   }, []);
+
+  const runLayerMergeReadback = useCallback((
+    busyLabel: string,
+    beforeDocument: EditorDocument,
+    beforeEpoch: number,
+    compositor: Compositor,
+    readTarget: EditorDocument,
+    commitWithPixels: (pixels: ReadbackPixels) => void,
+  ) => {
+    if (beforeDocument.width * beforeDocument.height <= ASYNC_LAYER_MERGE_MIN_PIXELS) {
+      compositor.invalidate();
+      const pixels = withExactMergeReadback(compositor, () =>
+        readPixelOnlyDocumentOutput('flatten', readTarget, (target) => compositor.readCompositePixelsSrgb(target)),
+      );
+      commitWithPixels(pixels);
+      return;
+    }
+
+    const isCurrent = (): boolean => {
+      const live = useEditorStore.getState();
+      return !closedRef.current
+        && compositorRef.current === compositor
+        && compositor.isContextLost?.() !== true
+        && live.documentReplacementEpoch === beforeEpoch
+        && live.document === beforeDocument
+        && live.document.id === beforeDocument.id
+        && live.document.revision === beforeDocument.revision;
+    };
+
+    void deferHeavyWork(busyLabel, async () => {
+      if (!isCurrent()) {
+        return;
+      }
+      const controller = new AbortController();
+      activeReadControllersRef.current.add(controller);
+      const unsubscribe = useEditorStore.subscribe(() => {
+        if (!isCurrent()) {
+          controller.abort();
+        }
+      });
+      try {
+        compositor.invalidate();
+        const pixels = typeof compositor.readCompositePixelsSrgbAsync === 'function'
+          ? await readPixelOnlyDocumentOutput('flatten', readTarget, (target) =>
+              compositor.readCompositePixelsSrgbAsync(target, controller.signal, { exactSpatialOps: true }),
+            )
+          : withExactMergeReadback(compositor, () =>
+              readPixelOnlyDocumentOutput('flatten', readTarget, (target) =>
+                compositor.readCompositePixelsSrgb(target),
+              ),
+            );
+        unsubscribe();
+        if (controller.signal.aborted || !isCurrent()) {
+          return;
+        }
+        if (!pixels) {
+          showToast(EDITOR_ERROR.merge, 'error');
+          return;
+        }
+        commitWithPixels(pixels);
+      } catch {
+        if (!closedRef.current) {
+          showToast(EDITOR_ERROR.merge, 'error');
+        }
+      } finally {
+        unsubscribe();
+        activeReadControllersRef.current.delete(controller);
+      }
+    });
+  }, [compositorRef, deferHeavyWork, showToast]);
 
   const cropToSelection = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
@@ -435,37 +520,46 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
 
   const flattenImage = useCallback(() => {
     const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
+    const currentState = useEditorStore.getState();
+    const currentDocument = currentState.document;
 
     if (!compositor || !currentDocument) {
       return;
     }
 
-    compositor.invalidate();
-    const pixels = readPixelOnlyDocumentOutput('flatten', currentDocument, (target) => compositor.readCompositePixelsSrgb(target));
-    const layer = createRasterLayer({
-      name: 'Background',
-      width: currentDocument.width,
-      height: currentDocument.height,
-    });
-    compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
-    const after = replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id);
-
-    const witness = commitCompletedDocumentResourceCommand(
-      'Flatten image',
+    runLayerMergeReadback(
+      'Flattening image',
       currentDocument,
-      after,
-      () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
-      () => compositorRef.current?.invalidate(),
-      undefined,
-      pixels.data.byteLength,
+      currentState.documentReplacementEpoch,
+      compositor,
+      currentDocument,
+      (pixels) => {
+        const layer = createRasterLayer({
+          name: 'Background',
+          width: currentDocument.width,
+          height: currentDocument.height,
+        });
+        compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
+        const after = replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id);
+
+        const witness = commitCompletedDocumentResourceCommand(
+          'Flatten image',
+          currentDocument,
+          after,
+          () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
+          () => compositorRef.current?.invalidate(),
+          undefined,
+          pixels.data.byteLength,
+        );
+        showDocumentEditSuccess(showToast, 'Image flattened', witness);
+      },
     );
-    showDocumentEditSuccess(showToast, 'Image flattened', witness);
-  }, [commitCompletedDocumentResourceCommand, compositorRef, showToast]);
+  }, [commitCompletedDocumentResourceCommand, compositorRef, runLayerMergeReadback, showToast]);
 
   const stampVisible = useCallback(() => {
     const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
+    const currentState = useEditorStore.getState();
+    const currentDocument = currentState.document;
 
     if (!compositor || !currentDocument) {
       return;
@@ -478,34 +572,37 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       return;
     }
 
-    compositor.invalidate();
-    const pixels = readPixelOnlyDocumentOutput(
-      'flatten',
+    runLayerMergeReadback(
+      'Stamping visible',
       currentDocument,
-      (target) => compositor.readCompositePixelsSrgb(target),
-    );
-    const layer = createRasterLayer({
-      name: summary.layerName,
-      width: currentDocument.width,
-      height: currentDocument.height,
-    });
-    compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
-
-    const afterLayers = [...currentDocument.layers];
-    afterLayers.splice(summary.insertIndex, 0, layer);
-    const after = replaceLayers(currentDocument, afterLayers, layer.id);
-
-    const witness = commitCompletedDocumentResourceCommand(
-      'Stamp visible',
+      currentState.documentReplacementEpoch,
+      compositor,
       currentDocument,
-      after,
-      () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
-      () => compositorRef.current?.invalidate(),
-      undefined,
-      pixels.data.byteLength,
+      (pixels) => {
+        const layer = createRasterLayer({
+          name: summary.layerName,
+          width: currentDocument.width,
+          height: currentDocument.height,
+        });
+        compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
+
+        const afterLayers = [...currentDocument.layers];
+        afterLayers.splice(summary.insertIndex, 0, layer);
+        const after = replaceLayers(currentDocument, afterLayers, layer.id);
+
+        const witness = commitCompletedDocumentResourceCommand(
+          'Stamp visible',
+          currentDocument,
+          after,
+          () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
+          () => compositorRef.current?.invalidate(),
+          undefined,
+          pixels.data.byteLength,
+        );
+        showDocumentEditSuccess(showToast, 'Stamped visible composite', witness);
+      },
     );
-    showDocumentEditSuccess(showToast, 'Stamped visible composite', witness);
-  }, [commitCompletedDocumentResourceCommand, compositorRef, showToast]);
+  }, [commitCompletedDocumentResourceCommand, compositorRef, runLayerMergeReadback, showToast]);
 
   const mergeDown = useCallback(() => {
     const compositor = compositorRef.current;
@@ -592,47 +689,52 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       selection: null,
       revision: currentDocument.revision + 1000003,
     };
-    const pixels = readPixelOnlyDocumentOutput(
-      'flatten',
-      previewDocument,
-      (target) => compositor.readCompositePixelsSrgb(target),
-    );
-    const mergedLayer = createRasterLayer({
-      name: lower.name + ' merged',
-      width: currentDocument.width,
-      height: currentDocument.height,
-      parentId: lower.parentId,
-      clipToBelow: lower.clipToBelow,
-      ...(inheritedLayer
-        ? {
-            blendMode: inheritedLayer.blendMode === 'pass-through' ? 'normal' : inheritedLayer.blendMode,
-            opacity: inheritedLayer.opacity,
-            blendIf: inheritedLayer.blendIf,
-          }
-        : {}),
-    });
-    compositor.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data);
-
-    const afterLayers = currentDocument.layers.filter((_, index) => index !== lowerIndex && index !== activeIndex);
-    afterLayers.splice(lowerIndex, 0, mergedLayer);
-    const after = replaceLayers(currentDocument, afterLayers, mergedLayer.id);
-    const selectedLayerIdsAfter = [
-      ...currentState.selectedLayerIds.filter((layerId) => layerId !== active.id && layerId !== lower.id),
-      mergedLayer.id,
-    ];
-
-    const witness = commitCompletedDocumentResourceCommand(
-      'Merge down',
+    runLayerMergeReadback(
+      'Merging layer down',
       currentDocument,
-      after,
-      () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data),
-      () => compositorRef.current?.invalidate(),
-      undefined,
-      pixels.data.byteLength,
-      { selectedLayerIdsAfter },
+      currentState.documentReplacementEpoch,
+      compositor,
+      previewDocument,
+      (pixels) => {
+        const mergedLayer = createRasterLayer({
+          name: lower.name + ' merged',
+          width: currentDocument.width,
+          height: currentDocument.height,
+          parentId: lower.parentId,
+          clipToBelow: lower.clipToBelow,
+          ...(inheritedLayer
+            ? {
+                blendMode: inheritedLayer.blendMode === 'pass-through' ? 'normal' : inheritedLayer.blendMode,
+                opacity: inheritedLayer.opacity,
+                blendIf: inheritedLayer.blendIf,
+              }
+            : {}),
+        });
+        compositor.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data);
+
+        const afterLayers = currentDocument.layers.filter((_, index) => index !== lowerIndex && index !== activeIndex);
+        afterLayers.splice(lowerIndex, 0, mergedLayer);
+        const after = replaceLayers(currentDocument, afterLayers, mergedLayer.id);
+        const liveSelected = useEditorStore.getState().selectedLayerIds;
+        const selectedLayerIdsAfter = [
+          ...liveSelected.filter((layerId) => layerId !== active.id && layerId !== lower.id),
+          mergedLayer.id,
+        ];
+
+        const witness = commitCompletedDocumentResourceCommand(
+          'Merge down',
+          currentDocument,
+          after,
+          () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data),
+          () => compositorRef.current?.invalidate(),
+          undefined,
+          pixels.data.byteLength,
+          { selectedLayerIdsAfter },
+        );
+        showDocumentEditSuccess(showToast, 'Merged layer down', witness);
+      },
     );
-    showDocumentEditSuccess(showToast, 'Merged layer down', witness);
-  }, [commitCompletedDocumentResourceCommand, compositorRef, showToast]);
+  }, [commitCompletedDocumentResourceCommand, compositorRef, runLayerMergeReadback, showToast]);
 
   /**
    * Exposure Fusion / Focus Stacking over the multi-select set (GIMP_ALGORITHMS.md §8).

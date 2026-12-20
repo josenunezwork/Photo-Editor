@@ -255,6 +255,8 @@ uniform float uZoom;
 uniform float uDevicePixelRatio;
 // How many texels of the document one screen pixel covers.
 uniform vec2 uFootprint;
+// 1 when uAccumulator holds a premultiplied linear-light pyramid level; 0 on the exact base texture.
+uniform int uAccumulatorPremul;
 uniform vec3 uBackdropSrgb;
 uniform sampler2D uInspectMask;
 uniform int uMaskView;
@@ -272,7 +274,13 @@ ${utilityGLSL}
 
 // Zoomed out, a screen pixel shows the average of everything beneath it; otherwise the texture's own filter applies.
 vec4 documentColor(vec2 uv) {
-  if (uFootprint.x <= 1.0 && uFootprint.y <= 1.0) return texture(uAccumulator, uv);
+  if (uFootprint.x <= 1.0 && uFootprint.y <= 1.0) {
+    vec4 sampled = texture(uAccumulator, uv);
+    if (uAccumulatorPremul == 1) {
+      return sampled.a > 0.0 ? vec4(sampled.rgb / sampled.a, sampled.a) : vec4(0.0);
+    }
+    return sampled;
+  }
   ivec2 last = textureSize(uAccumulator, 0) - 1;
   vec2 centre = uv * vec2(last + 1);
   // Barely zoomed out, a full-width average looks softer than the photo, so it starts narrower.
@@ -285,8 +293,13 @@ vec4 documentColor(vec2 uv) {
     float rows = min(centre.y + reach.y, float(y + 1)) - max(centre.y - reach.y, float(y));
     for (int x = from.x; x <= to.x; x++) {
       float weight = rows * (min(centre.x + reach.x, float(x + 1)) - max(centre.x - reach.x, float(x)));
-      vec4 texel = clamp(texelFetch(uAccumulator, ivec2(x, y), 0), 0.0, 1.0);
-      sum += vec4(texel.rgb * texel.a, texel.a) * weight;
+      vec4 texel = texelFetch(uAccumulator, ivec2(x, y), 0);
+      if (uAccumulatorPremul == 1) {
+        sum += texel * weight;
+      } else {
+        texel = clamp(texel, 0.0, 1.0);
+        sum += vec4(texel.rgb * texel.a, texel.a) * weight;
+      }
       total += weight;
     }
   }

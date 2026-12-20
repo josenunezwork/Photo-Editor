@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
+  CompositorReadback,
   DEEP_READBACK_BAND_SCRATCH_BYTES,
   deepReadbackBandRows,
   quantizeFloatRgbaToU16,
   quantizeUnitFloatToU16,
 } from './CompositorReadback';
+import type { Texture } from './gl/texture';
 
 /**
  * Pure halves of the deep-color readback (ADR 0017). The GPU half — float
@@ -85,5 +87,149 @@ describe('deepReadbackBandRows', () => {
   it('rejects non-positive or fractional widths', () => {
     expect(() => deepReadbackBandRows(0)).toThrow(/positive integer/);
     expect(() => deepReadbackBandRows(2.5)).toThrow(/positive integer/);
+  });
+});
+
+describe('CompositorReadback.readTextureSrgb16 banded FBO allocation', () => {
+  it('allocates a bandRows-tall RGBA16F FBO instead of full height and preserves exact top-to-bottom row ordering', () => {
+    // 4096 x 1200 -> bandRows = floor(32 MiB / (4096 * 16)) = 512 rows (3 bands: 512, 512, 176).
+    // FBO must be 4096 x 512 (16 MiB RGBA16F), never 4096 x 1200 (37.5 MiB).
+    const width = 4096;
+    const height = 1200;
+    const expectedBandRows = deepReadbackBandRows(width);
+    expect(expectedBandRows).toBe(512);
+
+    const GL = {
+      TEXTURE_2D: 0x0de1,
+      TEXTURE0: 0x84c0,
+      ACTIVE_TEXTURE: 0x84e0,
+      TEXTURE_BINDING_2D: 0x8069,
+      FRAMEBUFFER: 0x8d40,
+      FRAMEBUFFER_BINDING: 0x8ca6,
+      CURRENT_PROGRAM: 0x8b8d,
+      VIEWPORT: 0x0ba2,
+      SCISSOR_BOX: 0x0c10,
+      SCISSOR_TEST: 0x0c11,
+      COLOR_ATTACHMENT0: 0x8ce0,
+      FRAMEBUFFER_COMPLETE: 0x8cd5,
+      RGBA: 0x1908,
+      RGBA16F: 0x881a,
+      HALF_FLOAT: 0x140b,
+      FLOAT: 0x1406,
+      NEAREST: 0x2600,
+      CLAMP_TO_EDGE: 0x812f,
+      TEXTURE_MIN_FILTER: 0x2801,
+      TEXTURE_MAG_FILTER: 0x2800,
+      TEXTURE_WRAP_S: 0x2802,
+      TEXTURE_WRAP_T: 0x2803,
+      NO_ERROR: 0,
+    } as const;
+
+    const allocatedTargets: Array<{ w: number; h: number; internalFormat: number }> = [];
+    const renderCalls: Array<{ originY: number; bandHeight: number; resample: boolean }> = [];
+    const readPixelCalls: Array<{ y: number; h: number }> = [];
+    let activeBandOriginY = 0;
+
+    const gl = {
+      ...GL,
+      isContextLost: () => false,
+      isEnabled: () => false,
+      enable: vi.fn(),
+      disable: vi.fn(),
+      getError: () => GL.NO_ERROR,
+      getParameter: (param: number) => {
+        if (param === GL.VIEWPORT || param === GL.SCISSOR_BOX) return new Int32Array([0, 0, 1, 1]);
+        if (param === GL.ACTIVE_TEXTURE) return GL.TEXTURE0;
+        return null;
+      },
+      activeTexture: vi.fn(),
+      createTexture: vi.fn(() => ({})),
+      deleteTexture: vi.fn(),
+      bindTexture: vi.fn(),
+      texParameteri: vi.fn(),
+      texImage2D: vi.fn((
+        _target: number, _level: number, internalFormat: number,
+        w: number, h: number,
+      ) => {
+        allocatedTargets.push({ w, h, internalFormat });
+      }),
+      createFramebuffer: vi.fn(() => ({})),
+      deleteFramebuffer: vi.fn(),
+      bindFramebuffer: vi.fn(),
+      framebufferTexture2D: vi.fn(),
+      checkFramebufferStatus: () => GL.FRAMEBUFFER_COMPLETE,
+      viewport: vi.fn(),
+      scissor: vi.fn(),
+      useProgram: vi.fn(),
+      readPixels: (x: number, y: number, w: number, h: number, _format: number, type: number, out: Float32Array) => {
+        expect(x).toBe(0);
+        expect(y).toBe(0);
+        expect(type).toBe(GL.FLOAT);
+        readPixelCalls.push({ y, h });
+        // Simulate regionSampleFragmentShader output: row k in the band FBO holds top-down image row (activeBandOriginY + k).
+        for (let row = 0; row < h; row += 1) {
+          const imageY = activeBandOriginY + row;
+          const r = imageY / (height - 1);
+          const g = 1 - r;
+          const b = 0.5;
+          const a = 1;
+          const rowStart = row * w * 4;
+          out[rowStart] = r;
+          out[rowStart + 1] = g;
+          out[rowStart + 2] = b;
+          out[rowStart + 3] = a;
+        }
+      },
+    } as unknown as WebGL2RenderingContext;
+
+    const readback = Object.create(CompositorReadback.prototype) as CompositorReadback;
+    Object.assign(readback, {
+      gl,
+      regionSampleProgram: {},
+      renderRegionSample: (
+        _tex: Texture,
+        _x: number,
+        originY: number,
+        _regionW: number,
+        regionH: number,
+        _srcW: number,
+        _srcH: number,
+        _maskOnly: boolean,
+        _tx: number,
+        _ty: number,
+        _packed: boolean,
+        resample: boolean,
+      ) => {
+        activeBandOriginY = originY;
+        renderCalls.push({ originY, bandHeight: regionH, resample });
+      },
+    });
+
+    const sourceTex = { width, height } as unknown as Texture;
+    const result = readback.readTextureSrgb16(sourceTex, width, height);
+
+    // Exactly one band-sized RGBA16F FBO allocated (4096 x 512, never 4096 x 1200).
+    expect(allocatedTargets).toEqual([{ w: width, h: expectedBandRows, internalFormat: GL.RGBA16F }]);
+    expect(renderCalls).toEqual([
+      { originY: 0, bandHeight: 512, resample: false },
+      { originY: 512, bandHeight: 512, resample: false },
+      { originY: 1024, bandHeight: 176, resample: false },
+    ]);
+    expect(readPixelCalls).toEqual([
+      { y: 0, h: 512 },
+      { y: 0, h: 512 },
+      { y: 0, h: 176 },
+    ]);
+
+    // Verify top-to-bottom ordering across all three bands (row 0, band boundary 512, bottom row 1199).
+    for (const row of [0, 1, 511, 512, 1023, 1024, height - 1]) {
+      const idx = row * width * 4;
+      const expectedR = quantizeUnitFloatToU16(row / (height - 1));
+      const expectedG = quantizeUnitFloatToU16(1 - row / (height - 1));
+      expect(result.data[idx]).toBe(expectedR);
+      expect(result.data[idx + 1]).toBe(expectedG);
+      expect(result.data[idx + 2]).toBe(quantizeUnitFloatToU16(0.5));
+      expect(result.data[idx + 3]).toBe(65_535);
+    }
   });
 });

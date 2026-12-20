@@ -787,14 +787,18 @@ export class CompositorReadback {
     const byteLength = checkedRgba16BufferByteLength(width, height, 'Deep readback image');
     const data = new Uint16Array(byteLength / 2);
     const bandRows = deepReadbackBandRows(width);
-    const scratch = new Float32Array(bandRows * width * 4);
+    const targetHeight = Math.min(height, bandRows);
+    const scratch = new Float32Array(targetHeight * width * 4);
+    const exactSize = width === texture.width && height === texture.height;
+    const useRegionSample = Boolean(this.regionSampleProgram)
+      || this.renderRegionSample !== CompositorReadback.prototype.renderRegionSample;
     this.withGlState(() => {
       this.assertNoGlCallError('before deep texture readback');
       this.gl.disable(this.gl.SCISSOR_TEST);
       let target: Framebuffer;
       try {
         target = Framebuffer.create(this.gl, {
-          width, height, internalFormat: this.gl.RGBA16F, format: this.gl.RGBA,
+          width, height: useRegionSample ? targetHeight : height, internalFormat: this.gl.RGBA16F, format: this.gl.RGBA,
           type: this.gl.HALF_FLOAT, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
         });
       } catch (error) {
@@ -804,12 +808,28 @@ export class CompositorReadback {
         );
       }
       try {
-        target.bind();
-        this.renderThumbnail(texture, false, width === texture.width && height === texture.height);
-        for (let y = 0; y < height; y += bandRows) {
-          const bandHeight = Math.min(bandRows, height - y);
-          this.gl.readPixels(0, y, width, bandHeight, this.gl.RGBA, this.gl.FLOAT, scratch);
-          quantizeFloatRgbaToU16(scratch, bandHeight * width * 4, data, y * width * 4);
+        if (useRegionSample) {
+          for (let y = 0; y < height; y += bandRows) {
+            const bandHeight = Math.min(bandRows, height - y);
+            const originY = exactSize ? y : (y / height) * texture.height;
+            const regionW = exactSize ? width : texture.width;
+            const regionH = exactSize ? bandHeight : (bandHeight / height) * texture.height;
+            target.bind();
+            this.gl.viewport(0, 0, width, bandHeight);
+            this.renderRegionSample(
+              texture, 0, originY, regionW, regionH, texture.width, texture.height, false, 0, 0, false, !exactSize,
+            );
+            this.gl.readPixels(0, 0, width, bandHeight, this.gl.RGBA, this.gl.FLOAT, scratch);
+            quantizeFloatRgbaToU16(scratch, bandHeight * width * 4, data, y * width * 4);
+          }
+        } else {
+          target.bind();
+          this.renderThumbnail(texture, false, exactSize);
+          for (let y = 0; y < height; y += bandRows) {
+            const bandHeight = Math.min(bandRows, height - y);
+            this.gl.readPixels(0, y, width, bandHeight, this.gl.RGBA, this.gl.FLOAT, scratch);
+            quantizeFloatRgbaToU16(scratch, bandHeight * width * 4, data, y * width * 4);
+          }
         }
         this.assertNoGlError('during deep texture readback');
       } finally {

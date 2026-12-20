@@ -69,6 +69,11 @@ import { createGL, type GLCaps, type GLTextureFormats } from './gl/context';
 import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
 import { DraftDownsampler, draftShrinks, type DraftSourceRect } from './gl/draftDownsample';
+import {
+  DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD,
+  DISPLAY_PYRAMID_MIN_EDGE,
+  DisplayPyramid,
+} from './gl/displayPyramid';
 import { discardStaleGlErrors, glBatchClean, glCallClean } from './gl/glErrorPolicy';
 import { GRADIENT_FILL_MAX_STOPS, GradientFillPrograms, type GradientFillSpec } from './gl/gradientFill';
 import { beginDeferredProgramLinks, deferProgramLinks, Program } from './gl/program';
@@ -318,6 +323,7 @@ export class Compositor {
   private readonly replaceImageProgram: Program;
   private readonly resampleProgram: Program;
   private draftDownsampler: DraftDownsampler | null = null;
+  private displayPyramid: DisplayPyramid | null = null;
   private readonly ops: OpExecutor;
   private static readonly PREFIX_COMPOSITE_MAX_PIXELS = 24_000_000;
   private static readonly PREFIX_COMPOSITE_IDLE_RETIREMENT_MS = 15_000;
@@ -1737,13 +1743,14 @@ export class Compositor {
     this.invalidate();
   }
 
-  /** Destroys both accumulators, the optional prefix checkpoint, and their cache keys. */
+  /** Destroys both accumulators, the optional prefix checkpoint, display pyramid levels, and their cache keys. */
   private destroyCompositeTargets(): void {
     this.accumulatorA?.destroy();
     this.accumulatorB?.destroy();
     this.accumulatorA = null;
     this.accumulatorB = null;
     this.destroyPrefixComposite();
+    this.displayPyramid?.releaseLevels();
     this.cachedComposite = null;
     this.cachedRootScopeKey = null;
     this.cachedRootEntryKeys = null;
@@ -2439,6 +2446,13 @@ export class Compositor {
         if (plan.mode === 'region') {
           this.pendingDirty = null;
           this.compositeRegion(document, variant, plan.docRect);
+          this.displayPyramid?.noteDirtyRegion(
+            this.cachedComposite.texture,
+            plan.docRect,
+            document.width,
+            document.height,
+            this.contentGeneration,
+          );
           recordCompositeMode(this.perf, 'incremental');
           return this.cachedComposite;
         }
@@ -2446,6 +2460,7 @@ export class Compositor {
     }
 
     this.pendingDirty = null;
+    this.displayPyramid?.markFullDirty();
 
     if (!this.accumulatorA || !this.accumulatorB) {
       throw new Error('Composite targets were not initialized.');
@@ -2796,6 +2811,47 @@ export class Compositor {
     this.presentTexture(accumulator.texture, viewport, canvasSize, document);
   }
 
+  private resolveDisplayPyramidTexture(
+    texture: Texture,
+    document: Document,
+    footprintX: number,
+    footprintY: number,
+  ): Texture | null {
+    if (
+      this.disposed
+      || Math.max(footprintX, footprintY) <= DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD
+      || typeof texture.width !== 'number'
+      || typeof texture.height !== 'number'
+      || Math.max(texture.width, texture.height) <= DISPLAY_PYRAMID_MIN_EDGE
+      || !this.formats
+      || !this.quad
+      || typeof this.gl?.createFramebuffer !== 'function'
+      || this.gl.isContextLost?.()
+    ) {
+      return null;
+    }
+    this.displayPyramid ??= new DisplayPyramid(
+      this.gl,
+      this.quad,
+      this.formats.internalFormat,
+      this.formats.format,
+      this.formats.type,
+    );
+    return this.displayPyramid.resolve(
+      {
+        source: texture,
+        documentId: document.id,
+        revision: document.revision,
+        contentGeneration: this.contentGeneration ?? 0,
+        storageMutationGeneration: texture.storageMutationGeneration ?? 0,
+        width: texture.width,
+        height: texture.height,
+      },
+      footprintX,
+      footprintY,
+    );
+  }
+
   private presentTexture(texture: Texture, viewport: Viewport, canvasSize: CanvasSize, document: Document): void {
     const viewLayer = this.maskView?.documentId === document.id && this.maskView?.mode
       ? document.layers.find(layer => layer.id === this.maskView?.layerId && layer.hasMask) : null;
@@ -2816,26 +2872,33 @@ export class Compositor {
       : quickMaskActive
         ? 3
         : 0;
+    const screenPixels = viewport.zoom * canvasSize.dpr;
+    const rawFootprintX = texture.width / (document.width * screenPixels);
+    const rawFootprintY = texture.height / (document.height * screenPixels);
+    const pyramidTexture = this.resolveDisplayPyramidTexture(texture, document, rawFootprintX, rawFootprintY);
+    const sampledTexture = pyramidTexture ?? texture;
+    const sampledPremul = pyramidTexture !== null;
+
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
 
-    const scaledPreview = typeof texture.width === 'number'
-      && typeof texture.height === 'number'
-      && (texture.width !== document.width || texture.height !== document.height);
+    const scaledPreview = sampledPremul || (typeof sampledTexture.width === 'number'
+      && typeof sampledTexture.height === 'number'
+      && (sampledTexture.width !== document.width || sampledTexture.height !== document.height));
     try {
-      texture.setFilter(viewport.zoom >= 1 && !scaledPreview ? this.gl.NEAREST : this.gl.LINEAR);
+      sampledTexture.setFilter(viewport.zoom >= 1 && !scaledPreview ? this.gl.NEAREST : this.gl.LINEAR);
       this.presentProgram.use();
-      texture.bind(0);
+      sampledTexture.bind(0);
       this.presentProgram.setUniform('uAccumulator', { kind: 'sampler2D', value: 0 });
+      this.presentProgram.setUniform('uAccumulatorPremul', { kind: 'int', value: sampledPremul ? 1 : 0 });
       this.presentProgram.setUniform('uCanvasSize', [canvasSize.width, canvasSize.height]);
       this.presentProgram.setUniform('uDocumentSize', [document.width, document.height]);
       this.presentProgram.setUniform('uPan', [viewport.panX, viewport.panY]);
       this.presentProgram.setUniform('uZoom', viewport.zoom);
       this.presentProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
-      const screenPixels = viewport.zoom * canvasSize.dpr;
-      this.presentProgram.setUniform('uFootprint', [texture.width / (document.width * screenPixels), texture.height / (document.height * screenPixels)]);
+      this.presentProgram.setUniform('uFootprint', [sampledTexture.width / (document.width * screenPixels), sampledTexture.height / (document.height * screenPixels)]);
       this.presentProgram.setUniform('uBackdropSrgb', this.backdrop);
       this.presentProgram.setUniform('uMaskView', { kind: 'int', value: maskViewMode });
       if (maskInspectActive && inspectMask && inverse) {
@@ -2860,7 +2923,7 @@ export class Compositor {
       this.presentProgram.setUniform('uChannelMask', channels.mask);
       this.quad.drawFullscreen(this.presentProgram);
     } finally {
-      texture.setFilter(this.gl.NEAREST);
+      sampledTexture.setFilter(this.gl.NEAREST);
     }
   }
 
@@ -3127,6 +3190,7 @@ export class Compositor {
     this.penultimateComposite = null;
     this.penultimateEntryKeys = null;
     this.invalidatePrefixCompositeKey();
+    this.displayPyramid?.releaseLevels();
     this.invalidateComparisonCapture();
     this.pendingDirty = 'full';
   }
@@ -3181,6 +3245,8 @@ export class Compositor {
     this.resampleProgram.destroy();
     this.draftDownsampler?.destroy();
     this.draftDownsampler = null;
+    this.displayPyramid?.dispose();
+    this.displayPyramid = null;
     this.ops.dispose();
     this.quad.destroy();
   }
@@ -3435,6 +3501,12 @@ export class Compositor {
     const cachedMask = this.processedMasks?.get(layerId);
     if (cachedMask) { this.pool.release(cachedMask.result); this.processedMasks.delete(layerId); }
     this.previewTargetSizes?.delete(layerId);
+    if (this.displayPyramid && this.resources) {
+      const layerTex = this.resources.getTexture(layerId);
+      if (layerTex) {
+        this.displayPyramid.invalidateSource(layerTex);
+      }
+    }
     this.resources.dispose(layerId);
     this.sourceRevisions.delete(layerId);
     this.residentCheckpoint?.forget(layerId);
@@ -3987,6 +4059,7 @@ export class Compositor {
     const pixelBytes = this.formats.type === this.gl.UNSIGNED_BYTE ? 4 : 8;
     let accumulatorBytes = 0;
     for (const framebuffer of new Set([this.accumulatorA, this.accumulatorB, this.prefixComposite])) if (framebuffer) accumulatorBytes += framebuffer.texture.width * framebuffer.texture.height * pixelBytes;
+    const displayPyramidBytes = this.displayPyramid?.retainedBytes() ?? 0;
     const effectCacheBytes = this.ops.layerCacheRetainedBytes()
       + this.ops.prefixCacheRetainedBytes()
       + (this.ops.intermediateBlurRetainedBytes?.() ?? 0);
@@ -3998,8 +4071,8 @@ export class Compositor {
     // coverage buffer is drawable-sized, so omitting it under-reported the
     // renderer by tens of MiB for the whole life of a stroke.
     const stagingBytes = this.strokeStagingBytes();
-    return Object.freeze({ resources, pool, captures, accumulatorBytes, effectCacheBytes, styleCacheBytes, placedCopyBytes, draftCacheBytes, comparisonSnapshotBytes, stagingBytes,
-      estimatedMainTextureBytes: resources.estimatedTextureBytes + pool.estimatedTextureBytes + captures.retainedBytes + accumulatorBytes + effectCacheBytes + styleCacheBytes + placedCopyBytes + draftCacheBytes + comparisonSnapshotBytes + stagingBytes });
+    return Object.freeze({ resources, pool, captures, accumulatorBytes, displayPyramidBytes, effectCacheBytes, styleCacheBytes, placedCopyBytes, draftCacheBytes, comparisonSnapshotBytes, stagingBytes,
+      estimatedMainTextureBytes: resources.estimatedTextureBytes + pool.estimatedTextureBytes + captures.retainedBytes + accumulatorBytes + displayPyramidBytes + effectCacheBytes + styleCacheBytes + placedCopyBytes + draftCacheBytes + comparisonSnapshotBytes + stagingBytes });
   }
 
   /** Captures identity only; the opaque proof cannot read or mutate the texture. */
@@ -5929,14 +6002,31 @@ export class Compositor {
     }
   }
 
-  async readCompositePixelsSrgbAsync(document: Document, signal?: AbortSignal): Promise<ReadbackPixels | null> {
+  async readCompositePixelsSrgbAsync(
+    document: Document,
+    signal?: AbortSignal,
+    options?: { readonly exactSpatialOps?: boolean },
+  ): Promise<ReadbackPixels | null> {
     if (signal?.aborted || this.disposed || this.isContextLost()) {
       return null;
     }
 
-    return this.trackTransientGpuOp(() => {
-      const composite = this.composite(document);
-      return this.readback.readTextureSrgbAsync(composite.texture, document.width, document.height, false, signal);
+    return this.trackTransientGpuOp(async () => {
+      const direct = this.directSingleLayerSampleTexture(document);
+      const useDirect = direct !== null && direct.width === document.width && direct.height === document.height;
+      const texture = useDirect
+        ? direct
+        : options?.exactSpatialOps
+          ? this.withExactSpatialOps(() => this.composite(document)).texture
+          : this.composite(document).texture;
+      const pixels = await this.readback.readTextureSrgbAsync(texture, document.width, document.height, false, signal);
+      if (pixels && useDirect) {
+        // Normal compositing over clear removes hidden RGB at zero alpha; direct reads must match it.
+        for (let index = 0; index < pixels.data.length; index += 4) {
+          if (pixels.data[index + 3] === 0) pixels.data.fill(0, index, index + 3);
+        }
+      }
+      return pixels;
     });
   }
 
@@ -7811,6 +7901,12 @@ export class Compositor {
     this.recoveryRegionRuns?.delete(layerId);
     this.ops.markLayerStale(layerId);
     this.layerStyles?.invalidateLayer(layerId);
+    if (this.displayPyramid && this.resources) {
+      const layerTex = this.resources.getTexture(layerId);
+      if (layerTex) {
+        this.displayPyramid.invalidateSource(layerTex);
+      }
+    }
     if (this.isRenderedLayerId(layerId)) {
       this.invalidate();
     }
@@ -7833,6 +7929,12 @@ export class Compositor {
     this.ops.markLayerStale(layerId);
     this.layerStyles?.invalidateLayer(layerId);
     this.contentGeneration += 1;
+    if (kind === 'layer' && this.displayPyramid && this.resources) {
+      const layerTex = this.resources.getTexture(layerId);
+      if (layerTex) {
+        this.displayPyramid.noteDirtyRegion(layerTex, rect, layerTex.width, layerTex.height, this.contentGeneration);
+      }
+    }
 
     if (this.pendingDirty !== 'full') {
       this.pendingDirty = unionDirtyState(this.pendingDirty, { layerId, kind, rect });

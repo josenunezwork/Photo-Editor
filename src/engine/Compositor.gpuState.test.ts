@@ -326,4 +326,167 @@ describe('Compositor pooled allocation cleanup', () => {
     expect(stats.effectCacheBytes).toBe(3 * blurBytes);
     expect(stats.estimatedMainTextureBytes).toBe(3 * blurBytes);
   });
+
+  it('builds display pyramid lazily in presentTexture when footprint > 6, accounts it in creativeNativeAllocationStats, and releases on invalidate/destroyCompositeTargets', () => {
+    let nextTexId = 1;
+    let nextFboId = 1;
+    const deletedTextures: unknown[] = [];
+    const deletedFbos: unknown[] = [];
+    const gl = {
+      ...c,
+      TEXTURE0: 0x84c0,
+      ACTIVE_TEXTURE: 0x84e0,
+      TEXTURE_BINDING_2D: 0x8069,
+      FRAMEBUFFER: 0x8d40,
+      FRAMEBUFFER_BINDING: 0x8ca6,
+      COLOR_ATTACHMENT0: 0x8ce0,
+      FRAMEBUFFER_COMPLETE: 0x8cd5,
+      RGBA16F: 0x881a,
+      HALF_FLOAT: 0x140b,
+      NEAREST: 0x2600,
+      LINEAR: 0x2601,
+      CLAMP_TO_EDGE: 0x812f,
+      TEXTURE_MIN_FILTER: 0x2801,
+      TEXTURE_MAG_FILTER: 0x2800,
+      TEXTURE_WRAP_S: 0x2802,
+      TEXTURE_WRAP_T: 0x2803,
+      VERTEX_SHADER: 0x8b31,
+      FRAGMENT_SHADER: 0x8b30,
+      COMPILE_STATUS: 0x8b81,
+      LINK_STATUS: 0x8b82,
+      COLOR_BUFFER_BIT: 0x4000,
+      SCISSOR_TEST: 0x0c11,
+      BLEND: 0x0be2,
+      isContextLost: () => false,
+      getExtension: () => null,
+      isEnabled: () => false,
+      enable: vi.fn(),
+      disable: vi.fn(),
+      getParameter: () => null,
+      activeTexture: vi.fn(),
+      createTexture: vi.fn(() => ({ id: nextTexId++ })),
+      deleteTexture: vi.fn((t: unknown) => { deletedTextures.push(t); }),
+      bindTexture: vi.fn(),
+      texParameteri: vi.fn(),
+      texImage2D: vi.fn(),
+      createFramebuffer: vi.fn(() => ({ id: nextFboId++ })),
+      deleteFramebuffer: vi.fn((f: unknown) => { deletedFbos.push(f); }),
+      bindFramebuffer: vi.fn(),
+      framebufferTexture2D: vi.fn(),
+      checkFramebufferStatus: () => 0x8cd5,
+      viewport: vi.fn(),
+      clearColor: vi.fn(),
+      clear: vi.fn(),
+      createShader: vi.fn(() => ({})),
+      shaderSource: vi.fn(),
+      compileShader: vi.fn(),
+      getShaderParameter: () => true,
+      getShaderInfoLog: () => '',
+      deleteShader: vi.fn(),
+      createProgram: vi.fn(() => ({})),
+      attachShader: vi.fn(),
+      linkProgram: vi.fn(),
+      getProgramParameter: () => true,
+      getProgramInfoLog: () => '',
+      deleteProgram: vi.fn(),
+      useProgram: vi.fn(),
+      getUniformLocation: vi.fn(() => ({})),
+      uniform1i: vi.fn(),
+      uniform2f: vi.fn(),
+    };
+    const presentProgram = { use: vi.fn(), setUniform: vi.fn() };
+    const quad = { drawFullscreen: vi.fn() };
+    const sourceTex = {
+      width: 8688,
+      height: 5792,
+      storageMutationGeneration: 1,
+      bind: vi.fn(),
+      setFilter: vi.fn(),
+    } as unknown as Texture;
+    const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+      disposed: false,
+      gl,
+      formats: { internalFormat: 0x881a, format: c.RGBA, type: 0x140b },
+      backdrop: [0.1, 0.1, 0.1],
+      channelView: 'all',
+      maskView: null,
+      quickMaskView: false,
+      contentGeneration: 1,
+      placedGeneration: 0,
+      presentProgram,
+      quad,
+      homographyScratch: new Float32Array(9),
+      resources: {
+        allocationStats: () => ({ estimatedTextureBytes: 0 }),
+        getTexture: (id: string) => (id === 'direct-layer' ? sourceTex : null),
+      },
+      sourceRevisions: new Map<string, number>(),
+      cachedLayers: [{ id: 'other-doc-layer' }],
+      pool: { allocationStats: () => ({ estimatedTextureBytes: 0 }) },
+      ops: {
+        layerCacheRetainedBytes: () => 0,
+        prefixCacheRetainedBytes: () => 0,
+        intermediateBlurRetainedBytes: () => 0,
+        markLayerStale: vi.fn(),
+      },
+      invalidateComparisonCapture: vi.fn(),
+    }) as unknown as Compositor;
+    const doc = { id: 'big', width: 8688, height: 5792, revision: 1, layers: [], selection: null } as unknown as Parameters<Compositor['present']>[3];
+    const fb = { texture: sourceTex } as unknown as Parameters<Compositor['present']>[0];
+
+    // At 100% zoom (footprint = 1.0 <= 6.0): exact base path, uAccumulatorPremul = 0, zero pyramid VRAM.
+    compositor.present(fb, { zoom: 1, panX: 0, panY: 0 }, { width: 1440, height: 900, dpr: 1 }, doc);
+    expect(presentProgram.setUniform).toHaveBeenCalledWith('uAccumulatorPremul', { kind: 'int', value: 0 });
+    expect(presentProgram.setUniform).toHaveBeenCalledWith('uFootprint', [1, 1]);
+    expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(0);
+
+    // At Fit zoom (zoom = 0.14 -> footprint ~7.14): pyramid level 1 (4344x2896) bound with uAccumulatorPremul = 1 and footprint <= 4.0.
+    presentProgram.setUniform.mockClear();
+    compositor.present(fb, { zoom: 0.14, panX: 0, panY: 0 }, { width: 1440, height: 900, dpr: 1 }, doc);
+    expect(presentProgram.setUniform).toHaveBeenCalledWith('uAccumulatorPremul', { kind: 'int', value: 1 });
+    const footprintCall = presentProgram.setUniform.mock.calls.find(([name]) => name === 'uFootprint');
+    expect(footprintCall).toBeDefined();
+    const [fx, fy] = footprintCall![1] as [number, number];
+    expect(Math.max(fx, fy)).toBeLessThanOrEqual(4.0);
+    expect(Math.max(fx, fy)).toBeGreaterThan(2.0);
+    const expectedPyramidBytes = 4344 * 2896 * 8;
+    const statsAfterZoomOut = compositor.creativeNativeAllocationStats();
+    expect(statsAfterZoomOut.displayPyramidBytes).toBe(expectedPyramidBytes);
+    expect(statsAfterZoomOut.estimatedMainTextureBytes).toBe(expectedPyramidBytes);
+
+    // Panning at Fit zoom reuses the cached pyramid without allocating new FBOs.
+    const fbosBeforePan = gl.createFramebuffer.mock.calls.length;
+    compositor.present(fb, { zoom: 0.14, panX: 40, panY: -25 }, { width: 1440, height: 900, dpr: 1 }, doc);
+    expect(gl.createFramebuffer.mock.calls.length).toBe(fbosBeforePan);
+
+    // Ordinary zoom (zoom = 0.3 -> footprint ~3.33) keeps the exact base texture even with a cached pyramid.
+    presentProgram.setUniform.mockClear();
+    compositor.present(fb, { zoom: 0.3, panX: 0, panY: 0 }, { width: 1440, height: 900, dpr: 1 }, doc);
+    expect(presentProgram.setUniform).toHaveBeenCalledWith('uAccumulatorPremul', { kind: 'int', value: 0 });
+    const ordinaryFootprint = presentProgram.setUniform.mock.calls.find(([name]) => name === 'uFootprint')![1] as [number, number];
+    expect(ordinaryFootprint[0]).toBeCloseTo(1 / 0.3, 6);
+
+    // Composite invalidation releases pyramid targets cleanly.
+    compositor.invalidate();
+    expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(0);
+    expect(deletedFbos).toHaveLength(1);
+    expect(deletedTextures).toHaveLength(1);
+
+    // Rebuild and verify destroyCompositeTargets releases them as well.
+    compositor.present(fb, { zoom: 0.14, panX: 0, panY: 0 }, { width: 1440, height: 900, dpr: 1 }, doc);
+    expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(expectedPyramidBytes);
+    (compositor as unknown as { destroyCompositeTargets: () => void }).destroyCompositeTargets();
+    expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(0);
+    expect(deletedFbos).toHaveLength(2);
+    expect(deletedTextures).toHaveLength(2);
+
+    // Non-region GPU mutation on a directly-presented layer must still invalidate the cached pyramid
+    // even when cachedLayers belongs to a previous document.
+    compositor.present(fb, { zoom: 0.14, panX: 0, panY: 0 }, { width: 1440, height: 900, dpr: 1 }, doc);
+    expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(expectedPyramidBytes);
+    (compositor as unknown as { bumpLayerSourceRevision: (layerId: string) => void }).bumpLayerSourceRevision('direct-layer');
+    expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(0);
+    expect(deletedFbos).toHaveLength(3);
+    expect(deletedTextures).toHaveLength(3);
+  });
 });
