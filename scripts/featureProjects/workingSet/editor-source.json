@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0f49f2f218603ce122fc443f0592b613a90bea43",
-  "editorRevision": "0f49f2f218603ce122fc443f0592b613a90bea43",
+  "qualifiedBase": "6c9930fc46fb0509442933feb5fd28d1c85cd17e",
+  "editorRevision": "6c9930fc46fb0509442933feb5fd28d1c85cd17e",
   "files": [
     {
       "path": "index.html",
@@ -19746,8 +19746,8 @@
     },
     {
       "path": "src/ui/projects/browserModel.ts",
-      "sha256": "b731a047911588cbdc95a79025feb9d297e6a276bcdcd085d3495ae6e1b073c8",
-      "bytes": 16906
+      "sha256": "4aa14890ab374492e54fb005a1970c75c2e35f224fdfb2cf82bc9b8da4d26845",
+      "bytes": 17216
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueFindings.ts",
