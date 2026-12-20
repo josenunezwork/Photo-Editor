@@ -1096,6 +1096,24 @@ describe('LayersPanel selection and direct row actions', () => {
     })).toBeTruthy();
   });
 
+  it('keeps painting on the mask when the layer menu opens or runs a mask item, until the pixel thumbnail is clicked', async () => {
+    const { hero } = installStandardDocument();
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(within(row('Hero Glow')).getByRole('button', { name: /^Select layer mask for Hero Glow\./ }));
+    expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'mask', layerId: hero.id });
+
+    await openContextMenu('Hero Glow');
+    expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'mask', layerId: hero.id });
+    await openContextSubmenu('Masks');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Show Mask Alone' }));
+    expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'mask', layerId: hero.id });
+
+    await user.click(within(row('Hero Glow')).getByRole('button', { name: 'Select pixels for layer Hero Glow' }));
+    expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'layer', layerId: hero.id });
+  });
+
   it('Cmd/Ctrl+Click on an inactive mask thumbnail loads that mask without switching layers and reports empty/unavailable outcomes', async () => {
     const { base, hero } = installStandardDocument();
     const originalSelectMask = useEditorStore.getState().selectFromActiveLayerMask;
