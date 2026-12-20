@@ -68,7 +68,8 @@ function channelStretch(bins: Uint32Array, total: number, clip: number, neutrali
   if (neutralizeMid && total > 0) {
     const mean = meanNorm(bins, total);
     const norm = Math.min(0.95, Math.max(0.05, (mean - lowInput) / Math.max(1e-4, highInput - lowInput)));
-    gamma = Math.min(4, Math.max(0.25, Math.log(0.5) / Math.log(norm)));
+    // Levels outputs norm^(1/gamma); GIMP's gray-point pick solves that for 0.5: gamma = log(norm) / log(0.5).
+    gamma = Math.min(4, Math.max(0.25, Math.log(norm) / Math.log(0.5)));
   }
 
   return { lowInput, highInput, gamma, lowOutput: 0, highOutput: 1, clampInput: true, clampOutput: true };
