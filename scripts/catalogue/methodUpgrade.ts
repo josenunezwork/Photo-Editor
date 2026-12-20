@@ -1,0 +1,177 @@
+import { lstat, realpath, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
+import {
+  GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET,
+  GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
+} from '@/lib/automation/generalImage/methodJsonBudgets';
+import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
+import { installedLocalMethodCatalog } from '@/lib/automation/generalImage/methodLocalCompatibility';
+import {
+  digestGeneralImageMethodDefinition,
+  parseStoredGeneralImageMethodDefinition,
+} from '@/lib/automation/generalImage/methodProtocol';
+import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import {
+  HAND_BUILT_DEFAULTS,
+  HAND_BUILT_LOGOS_DEFAULT,
+  HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
+  handBuiltMethodVersion,
+  handBuiltSettingsOf,
+  handBuiltSizeIssue,
+  validHandBuiltBackground,
+} from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import { readRegularMethodFile } from './methodFileIO';
+
+const HELD_OUT_PATH = /hold[-_]?out|held[-_]?out/iu;
+const ROLE_METHOD_FILE_MAX_BYTES = 250_000;
+
+export interface UpgradeMethodFileOptions {
+  readonly input: string;
+  readonly out: string;
+}
+
+export interface UpgradeMethodFileResult {
+  readonly file: string;
+  readonly previousDigest: string;
+  readonly methodDigest: string;
+  readonly changed: boolean;
+}
+
+function refuseHeldOut(path: string): void {
+  if (HELD_OUT_PATH.test(path)) throw new Error('Method upgrade cannot use held-out paths.');
+}
+
+function rejectUnsupportedSchema(raw: unknown): void {
+  const schema = typeof raw === 'object' && raw !== null && 'schema' in raw ? raw.schema : undefined;
+  if (typeof schema !== 'string') return;
+  if (/^general-image-method-v[1-5]$/.test(schema)) {
+    throw new Error(
+      `This is an older look (${schema}). Older looks are read-only and cannot be upgraded: recreate it as a current look (general-image-method-v6) in the editor or with method create.`,
+    );
+  }
+  if (schema === 'recorded-automation-v1') {
+    throw new Error('This is a recorded automation file, not a look. Run it with npm run automation:run -- --automation FILE --in DIR --out DIR.');
+  }
+  if (schema === 'project-role-method-v1') {
+    throw new Error('Role methods cannot be upgraded with method upgrade. Save a new role method from the editor.');
+  }
+}
+
+/**
+ * Refreshes a saved `general-image-method-v6` Look against the installed local catalog and writes a new `.look.json`.
+ * Reference-tone Looks and non-hand-built Looks that cannot be validated against the current catalog are refused before
+ * any file is written.
+ */
+export async function upgradeMethodFile(options: UpgradeMethodFileOptions): Promise<UpgradeMethodFileResult> {
+  if (!options.out.endsWith('.look.json')) throw new Error('--out must end in .look.json.');
+  const inputResolved = resolve(options.input);
+  const outResolved = resolve(options.out);
+  for (const candidate of [options.input, options.out, inputResolved, outResolved]) refuseHeldOut(candidate);
+
+  const outParentReal = await realpath(dirname(outResolved));
+  refuseHeldOut(outParentReal);
+  const outCanonical = join(outParentReal, basename(outResolved));
+  refuseHeldOut(outCanonical);
+
+  const existingOut = await lstat(outResolved).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (existingOut) throw new Error('--out must be a new file; existing files are not overwritten.');
+
+  const inputBytes = await readRegularMethodFile(inputResolved, ROLE_METHOD_FILE_MAX_BYTES);
+  const inputCanonical = await realpath(inputResolved);
+  refuseHeldOut(inputCanonical);
+  if (inputCanonical === outCanonical) throw new Error('--in and --out must name different files.');
+
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(inputBytes);
+  } catch {
+    throw new Error('Method file is not valid UTF-8.');
+  }
+  if (!hasNoDuplicateJsonKeys(text, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET.maxDepth)) {
+    throw new Error('Method file contains invalid JSON or duplicate keys.');
+  }
+  const raw: unknown = JSON.parse(text);
+  rejectUnsupportedSchema(raw);
+  if (inputBytes.length > GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES) {
+    throw new Error('Method file exceeds the size limit.');
+  }
+
+  const definition = parseStoredGeneralImageMethodDefinition(raw);
+  if (!definition || definition.schema !== 'general-image-method-v6') {
+    throw new Error('Input is not a valid general-image-method-v6 look file.');
+  }
+  if (definition.artifact.targetProfile.tone.mode === 'reference') {
+    throw new Error(
+      'Looks with a reference tone cannot be upgraded automatically because the reference photo must be measured again. Recreate the look with method create --reference-photo FILE or open it in Make These Consistent.',
+    );
+  }
+
+  const previousDigest = await digestGeneralImageMethodDefinition(definition);
+  const catalog = await installedLocalMethodCatalog();
+  const { artifact } = definition;
+  const withIdentity = <T extends { revision: string; digest: string }>(
+    step: T,
+    identity: Pick<T, 'revision' | 'digest'> | undefined,
+  ) => (identity?.revision === step.revision ? { ...step, digest: identity.digest } : null);
+  const helpers = artifact.helpers.map(step => withIdentity(step, catalog.helpers.find(current => current.op === step.op)));
+  const checks = artifact.checks.map(step => withIdentity(step, catalog.checks.find(current => current.metric === step.metric)));
+
+  let upgraded = null as Awaited<ReturnType<typeof resolveLocalMethodInvocation>> | null;
+  if (artifact.capabilityRevision === catalog.revision && helpers.every(Boolean) && checks.every(Boolean)) {
+    upgraded = await resolveLocalMethodInvocation({
+      ...definition,
+      artifact: {
+        ...artifact,
+        helpers,
+        checks,
+        logos: artifact.logos ?? HAND_BUILT_LOGOS_DEFAULT,
+        maxEnlargement: artifact.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
+      },
+    }).catch(() => null);
+  }
+
+  if (!upgraded) {
+    const placeholder: GeneralImageMethodVersion = {
+      methodId: 'method-cli-upgrade',
+      version: 1,
+      contentDigest: previousDigest,
+      parentDigest: null,
+      definition,
+      provenance: { model: 'on-device', route: 'routine' },
+    };
+    const settings = handBuiltSettingsOf(placeholder);
+    const rebuildable = settings !== null
+      && !artifact.capabilities?.length
+      && !artifact.subjectPrompt
+      && !handBuiltSizeIssue(settings.size ?? HAND_BUILT_DEFAULTS.size)
+      && validHandBuiltBackground(settings.background);
+    if (rebuildable) {
+      const rebuilt = await handBuiltMethodVersion({
+        ...settings,
+        logos: settings.logos ?? HAND_BUILT_LOGOS_DEFAULT,
+        maxEnlargement: settings.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
+      }).catch(() => null);
+      if (rebuilt) {
+        upgraded = await resolveLocalMethodInvocation(rebuilt.definition).catch(() => null);
+      }
+    }
+  }
+
+  if (!upgraded) {
+    throw new Error(
+      'This look uses settings or capabilities that cannot be upgraded automatically. Open it in Make These Consistent to try it on samples again and save a new look file.',
+    );
+  }
+
+  await writeFile(options.out, JSON.stringify(upgraded.method, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+  return {
+    file: options.out,
+    previousDigest,
+    methodDigest: upgraded.methodDigest,
+    changed: previousDigest !== upgraded.methodDigest,
+  };
+}

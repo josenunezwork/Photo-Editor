@@ -11,6 +11,7 @@ import type { MethodRunOptions, MethodRunRow } from './catalogue/methodRun';
 
 const usage = [
   'npm --silent run method -- create --file FILE.look.json --name NAME --size WIDTHxHEIGHT [options]',
+  'npm --silent run method -- upgrade --in OLD.look.json --out NEW.look.json',
   'npm --silent run method -- margin-marks --in DIR --out FILE.json --contact-sheet FILE.html [--approve-ids ID,ID] [--brand-marks FILE]',
   'npm --silent run method -- run --method FILE --in DIR --out DIR [options]',
   'npm --silent run method -- package --in DIR (--out RUN_DIR | --runs FILE) --file CATALOGUE.zip --sku-map FILE [--require-target-size WIDTHxHEIGHT]',
@@ -236,6 +237,16 @@ async function main() {
     console.log(JSON.stringify({ type: 'created-look', ...created }));
     return;
   }
+  if (subcommand === 'upgrade') {
+    const flags = parseFlags(args, ['--in', '--out']);
+    const { upgradeMethodFile } = await import('./catalogue/methodUpgrade');
+    const result = await upgradeMethodFile({
+      input: requiredFlag(flags, '--in'),
+      out: requiredFlag(flags, '--out'),
+    });
+    console.log(JSON.stringify({ type: 'upgraded-look', ...result }));
+    return;
+  }
   if (subcommand === 'margin-marks') {
     const flags = parseFlags(args, ['--in', '--out', '--contact-sheet', '--approve-ids', '--brand-marks']);
     const { writeMethodMarginMarks } = await import('./catalogue/methodMarginMarks');
@@ -298,7 +309,7 @@ async function main() {
     return;
   }
 
-  if (subcommand !== 'run') throw usageError('Choose create, margin-marks, run, proof-sheet, package, review-project or audit-set.');
+  if (subcommand !== 'run') throw usageError('Choose create, upgrade, margin-marks, run, proof-sheet, package, review-project or audit-set.');
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks', '--baseline',
     '--proof-sheet', '--image-cost-micros', '--save-brand-marks', '--sources', '--witness-sources',
