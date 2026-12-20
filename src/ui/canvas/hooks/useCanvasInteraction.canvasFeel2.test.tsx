@@ -275,6 +275,24 @@ describe('Zoom tool', () => {
     expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(0.4, 9);
   });
 
+  it('an Alt-click on the workspace outside the photo zooms out there too', () => {
+    const { canvas } = openCanvas('zoom');
+    // x = -100 is left of the photo, on the empty workspace.
+    pointer(canvas, 'pointerdown', { x: -100, y: 100 }, { altKey: true });
+    const next = useEditorStore.getState().viewport;
+    expect(next.zoom).toBeCloseTo(0.4, 9);
+    expect((50 - next.panX) / next.zoom).toBeCloseTo(-100, 6);
+    expect(showZoomReadout).toHaveBeenCalledWith(next.zoom);
+  });
+
+  it('the readout shows the zoom the view really reached at the limit', () => {
+    const { canvas } = openCanvas('zoom');
+    act(() => { useEditorStore.getState().setViewport({ ...viewport, zoom: 0.02 }); });
+    pointer(canvas, 'pointerdown', { x: 100, y: 100 }, { altKey: true });
+    expect(useEditorStore.getState().viewport.zoom).toBe(0.02);
+    expect(showZoomReadout).toHaveBeenCalledWith(0.02);
+  });
+
   it('a plain drag frames the dragged area instead of click-zooming', () => {
     const { canvas } = openCanvas('zoom');
     act(() => { useEditorStore.getState().setCanvasSize({ width: 800, height: 600, dpr: 1 }); });

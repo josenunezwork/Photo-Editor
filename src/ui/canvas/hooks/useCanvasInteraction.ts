@@ -6871,7 +6871,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const outsideDocument = docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height;
     // The transform overlay can extend past the image. A hit there owns the
     // press, while empty workspace must never start the box-scale fallback.
-    if (outsideDocument && !transformHandle) {
+    // A Zoom click (Alt-click, tap) works on the workspace around the photo too.
+    if (outsideDocument && !transformHandle && activeTool !== 'zoom') {
       return;
     }
 
@@ -7242,9 +7243,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'zoom') {
-      const nextZoom = viewport.zoom * (event.altKey ? 1 / 1.25 : 1.25);
+      // Live zoom, not this render's: rapid clicks step from the latest view,
+      // and the readout names the zoom reached after the limits.
+      const nextZoom = useEditorStore.getState().viewport.zoom * (event.altKey ? 1 / 1.25 : 1.25);
       zoomAtPoint(point.x, point.y, nextZoom);
-      showZoomReadout(nextZoom);
+      showZoomReadout(useEditorStore.getState().viewport.zoom);
       event.preventDefault();
       return;
     }
