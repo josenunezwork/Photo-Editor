@@ -63,7 +63,7 @@ afterEach(() => {
 describe('ProjectLifecycleList stale cross-tab restore and unarchive', () => {
   // Defect: src/ui/projects/ProjectLifecycleArea.tsx:139-141 unconditionally calls setRestored({ name, view })
   // even when restoreDeletedProject observed status 'missing' and dropped the permanently deleted project.
-  it.fails('does not falsely announce a project was restored when another tab already permanently deleted it', async () => {
+  it('does not falsely announce a project was restored when another tab already permanently deleted it', async () => {
     const store = useLibraryStore.getState();
     const project = await store.createProject('Campaign');
     const sibling = await store.createProject('Other deleted');

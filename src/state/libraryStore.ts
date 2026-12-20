@@ -412,7 +412,8 @@ interface LibraryState {
   appendProjectCollection: (request: import('@/lib/library/organization-lazy/projectCollectionAppendActions').ProjectCollectionAppendRequest) => Promise<ProjectCollectionAppendOutcome>;
   /** Moves a project to Recently deleted without reclaiming any stored content. */
   deleteProject: (id: string, expectedIncarnation?: string) => Promise<void>;
-  restoreDeletedProject: (id: string) => Promise<void>;
+  /** Restores a soft-deleted project; returns the durable result (`| void` keeps older test doubles valid). */
+  restoreDeletedProject: (id: string) => Promise<ProjectMutationResult | void>;
   archiveProject: (id: string, archived: boolean) => Promise<void>;
   permanentlyDeleteProject: (id: string, expectedDeletedAt?: number) => Promise<void>;
   lastDeletedProjectId: string | null;
@@ -1120,6 +1121,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set(state => ({ projects: applyProjectMutation(state.projects, id, result, true),
       lastDeletedProjectId: state.lastDeletedProjectId === id ? null : state.lastDeletedProjectId,
       lastArchivedProjectId: state.lastArchivedProjectId === id ? null : state.lastArchivedProjectId }));
+    return result;
   },
 
   archiveProject: async (id, archived) => {
