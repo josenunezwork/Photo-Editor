@@ -117,3 +117,28 @@ describe('Selective Color on real WebGL2', () => {
     expectPixels(await render({ type: 'selective-color', params: {} }, pixels), pixels, 2e-4);
   }, 60_000);
 });
+
+describe('Gradient Map on real WebGL2', () => {
+  const hex = (value: string) => [1, 3, 5].map(i => parseInt(value.slice(i, i + 2), 16) / 255);
+  const ramp = (stops: Array<[number, string, number]>) => ({
+    gradient: { stops: stops.map(([offset, color, opacity], i) => ({ id: 's' + i.toString(), offset, color, opacity })) },
+  });
+
+  it('follows the ramp in float precision from end to end, with no 8-bit steps or half-texel shift', async () => {
+    const [from, to] = [hex('#102030'), hex('#e0c0a0')];
+    // Grey sources, so perceptual luma is the grey value itself.
+    const greys = [0, 0.0021, 0.004, 0.1234, 0.25, 0.5, 0.6789, 0.75, 0.9979, 1];
+    const pixels = [...greys.map(v => [v, v, v, 1]), [0.25, 0.25, 0.25, 0.25]];
+    const out = await render({ type: 'gradient-map', params: ramp([[0, '#102030', 1], [1, '#e0c0a0', 1]]) }, pixels);
+    // A two-stop perceptual ramp is linear in encoded sRGB, so the exact answer is a plain mix; alpha stays the source's.
+    expectPixels(out, pixels.map(([v, , , a]) => [...from.map((f, c) => f + (to[c]! - f) * v!), a!]), 1e-4);
+    expect(out.map(pixel => pixel[3])).toEqual(pixels.map(pixel => pixel[3]));
+  }, 60_000);
+
+  it('fades a hard edge to a transparent stop without a grey fringe', async () => {
+    const out = await render({ type: 'gradient-map', params: ramp([[0.5, '#ffffff', 1], [0.5, '#000000', 0]]) }, [[127.5 / 255, 127.5 / 255, 127.5 / 255, 1]]);
+    expect(out[0]![3]).toBeGreaterThan(0.3);
+    expect(out[0]![3]).toBeLessThan(0.7);
+    expectPixels([out[0]!.slice(0, 3)], [[1, 1, 1]], 1e-3);
+  }, 60_000);
+});

@@ -366,8 +366,19 @@ void main() {
   // GIMP's Gradient Map replaces the colour with the sampled ramp and carries
   // ramp transparency into the result. Do not silently reinterpret stop
   // opacity as a source-RGB blend; that is a different operation.
-  vec4 ramp = texture(uGradientRamp, vec2(luma, 0.5));
-  outColor = vec4(srgb_to_linear(clamp(ramp.rgb, 0.0, 1.0)), src.a * ramp.a);
+  // The ramp holds 256 float samples at luma i/255. Interpolating them here, not with hardware
+  // filtering, keeps full precision and puts luma 0 and 1 exactly on the end samples. Colour is
+  // weighted by alpha, so a fade into a transparent stop does not darken; where both samples are
+  // fully transparent the colour stays the plain mix it was.
+  float scaled = clamp(luma, 0.0, 1.0) * 255.0;
+  int i0 = int(floor(scaled));
+  int i1 = min(i0 + 1, 255);
+  float f = scaled - float(i0);
+  vec4 s0 = texelFetch(uGradientRamp, ivec2(i0, 0), 0);
+  vec4 s1 = texelFetch(uGradientRamp, ivec2(i1, 0), 0);
+  float rampAlpha = mix(s0.a, s1.a, f);
+  vec3 rampRgb = rampAlpha > 1e-6 ? mix(s0.rgb * s0.a, s1.rgb * s1.a, f) / rampAlpha : mix(s0.rgb, s1.rgb, f);
+  outColor = vec4(srgb_to_linear(clamp(rampRgb, 0.0, 1.0)), src.a * rampAlpha);
 }`;
 
 export const tritoneFragmentShader = `#version 300 es
