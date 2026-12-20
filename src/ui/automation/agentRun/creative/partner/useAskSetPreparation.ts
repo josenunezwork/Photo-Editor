@@ -835,8 +835,14 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         if (compiled.scope === 'tabs') chosenScope = 'tabs';
         else if (compiled.scope === 'selection' && project && selectedIds.size > 0) chosenScope = 'selection';
         else if (compiled.scope === 'project' && project) chosenScope = 'project';
-        // Opening Ask from the grid is a fresh subject choice. Scope changes inside that review can still persist.
-        else if (previousChoice?.projectId === (project?.id ?? null) && previousChoice.hubFocusRequest === hubFocusRequest) chosenScope = previousChoice.scope;
+        // Opening Ask from the grid is a fresh subject choice. Scope changes inside that review can still persist,
+        // provided the remembered scope still has targets (selection is non-empty, or tabs are open).
+        else if (
+          previousChoice?.projectId === (project?.id ?? null)
+          && previousChoice.hubFocusRequest === hubFocusRequest
+          && (previousChoice.scope !== 'selection' || (project !== null && selectedIds.size > 0))
+          && (previousChoice.scope !== 'tabs' || docTabs.length > 0)
+        ) chosenScope = previousChoice.scope;
         else if (project && selectedIds.size > 0 && !implicitSingleOpenSelection) chosenScope = 'selection';
         else if (project && project.documents.some(d => d.source.kind !== 'placeholder')) chosenScope = 'project';
         else chosenScope = 'tabs';

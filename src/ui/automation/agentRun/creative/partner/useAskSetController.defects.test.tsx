@@ -259,8 +259,7 @@ describe('closing with drafts: stale controller state left behind by close()', (
 });
 
 describe('set scope: remembered selection scope after clearing selection', () => {
-  // Defect: useAskSetPreparation.ts:837 reuses previousChoice.scope ('selection') without checking selectedIds.size > 0, opening an empty 0-tile set instead of falling back to 'project'.
-  it.fails('falls back to project scope instead of an empty 0-tile set when selection was cleared after a previous selection-scoped set', async () => {
+  it('falls back to project scope instead of an empty 0-tile set when selection was cleared after a previous selection-scoped set', async () => {
     const project = makeProject(3);
     useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
     rememberProjectPhotoSelection(project.id, ['photo-1']);
