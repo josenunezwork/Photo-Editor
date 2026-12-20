@@ -3568,6 +3568,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
 
   const textLayerCreations = new WeakMap<Command, { before: Document; after: Document; epoch: number }>();
+  // Only these commands may be cancelled by Escape as a whole new layer (not a duplicate or paste).
+  const adjustmentLayerCreations = new WeakSet<Command>();
 
   const runTextDocumentCommand = (
     label: string,
@@ -6581,7 +6583,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         && undone.document.layers.length === document.layers.length
         && undone.document.layers.every((entry, index) => entry === document.layers[index] || entry.id === layerId);
       const layerIndex = document.layers.indexOf(layer);
-      const removedJustAddedAdjustmentLayer = undone.history.redoStack.at(-1) === command && undone.document?.id === document.id
+      const removedJustAddedAdjustmentLayer = adjustmentLayerCreations.has(command)
+        && undone.history.redoStack.at(-1) === command && undone.document?.id === document.id
         && layer.type === 'adjustment' && layer.effects.length === 1 && undoneLayer === undefined
         && layerIndex >= 0 && undone.document.layers.length === document.layers.length - 1
         && undone.document.layers.every((entry, index) => entry === document.layers[index < layerIndex ? index : index + 1]);
@@ -7429,6 +7432,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         },
       };
       attachOperatorHistoryRecipeMintWitnessV1(command, before, after, operatorNodeRecipeMintV1(node, true));
+      adjustmentLayerCreations.add(command);
       executeCommand(command);
     },
     toggleEffect: (layerId, nodeId) => {
