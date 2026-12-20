@@ -161,6 +161,27 @@ describe('layerMaskReviewStore simple vs consequence paths', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
+  it.each(['apply', 'delete'] as const)('keeps the %s Undo notice for a feathered, unlinked mask and Undo restores its settings', (operation) => {
+    const { target } = setupDocument();
+    const store = useEditorStore.getState();
+    store.setDocument({
+      ...store.document!,
+      layers: store.document!.layers.map((layer) => (layer.id === target.id
+        ? { ...layer, maskLinked: false, maskProperties: { feather: 6, inverted: true } }
+        : layer)),
+    });
+    const showToast = vi.fn();
+
+    requestLayerMaskReview(operation, target.id, undefined, showToast);
+
+    const removed = useEditorStore.getState().document?.layers.find((l) => l.id === target.id);
+    expect(removed).toMatchObject({ hasMask: false, maskLinked: true, maskProperties: undefined });
+    expect(showToast).toHaveBeenCalledWith(operation === 'apply' ? COPY.applied : COPY.deleted, 'success',
+      expect.objectContaining({ label: COPY.undoAction }), undefined, expect.anything());
+    (showToast.mock.calls[0]?.[2] as NotificationAction).run();
+    expect(useEditorStore.getState().document?.layers.find((l) => l.id === target.id))
+      .toMatchObject({ hasMask: true, maskLinked: false, maskProperties: { feather: 6, inverted: true } });
+  });
   it('opens the review dialog when consequences exist and lists only those consequences', async () => {
     const { target, bridge } = setupDocument({ withEffect: true });
     const showToast = vi.fn();
