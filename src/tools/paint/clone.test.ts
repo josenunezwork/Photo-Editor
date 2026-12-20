@@ -49,4 +49,24 @@ describe('clonePreviewSourcePoint', () => {
       { aligned: true, alignedOffset: { x: 4, y: 6 }, sampleMerged: false, targetOffset: { x: 10, y: 20 } },
     )).toEqual({ x: 74, y: 81 });
   });
+
+  it('follows the point a stroke in progress samples from, even in Fixed mode', () => {
+    const during = (brushPoint: { x: number; y: number }) => clonePreviewSourcePoint(
+      { x: 150, y: 100 },
+      brushPoint,
+      { aligned: false, alignedOffset: null, sampleMerged: true, targetOffset: { x: 0, y: 0 }, activeStrokeOffset: { x: -100, y: 0 } },
+    );
+    expect(during({ x: 250, y: 100 })).toEqual({ x: 150, y: 100 });
+    expect(during({ x: 300, y: 140 })).toEqual({ x: 200, y: 140 });
+  });
+
+  it('reads a layer offset in the pixels of a resized layer', () => {
+    const layer = { sampleMerged: false, targetOffset: { x: 20, y: 30 }, targetSize: { w: 100, h: 100 }, targetSourceSize: { w: 400, h: 400 } };
+    expect(clonePreviewSourcePoint({ x: 0, y: 0 }, { x: 70, y: 80 }, { ...layer, aligned: true, alignedOffset: { x: -40, y: 0 } }))
+      .toEqual({ x: 60, y: 80 });
+    expect(clonePreviewSourcePoint({ x: 0, y: 0 }, { x: 70, y: 80 }, { ...layer, aligned: false, alignedOffset: null, activeStrokeOffset: { x: 0, y: -80 } }))
+      .toEqual({ x: 70, y: 60 });
+    expect(clonePreviewSourcePoint({ x: 45, y: 55 }, { x: 70, y: 80 }, { ...layer, aligned: false, alignedOffset: null }))
+      .toEqual({ x: 45, y: 55 });
+  });
 });

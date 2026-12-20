@@ -37,15 +37,12 @@ describe('selection fill region', () => {
     expect(p.changed).toEqual({ x: 80, y: 60, w: 40, h: 40 });
     const stateAt = (x: number, y: number) => p.state[(y - p.region.y) * p.region.w + x - p.region.x];
     expect([stateAt(82, 62), stateAt(100, 80), stateAt(79, 62)]).toEqual([FILL_HOLE, FILL_HOLE, FILL_KNOWN]);
-    const { output, rect } = applySelectionFill(p, source, flat(p));
+    const { output, rect } = applySelectionFill(p, flat(p));
     expect(rect).toEqual(p.changed);
-    expect([...output.subarray((80 * W + 100) * 4, (80 * W + 100) * 4 + 4)]).toEqual([255, 255, 255, 255]);
-    expect(output[(62 * W + 82) * 4]).toBe(Math.round(82 * 0.75 + 255 * 0.25));
-    let outside = 0;
-    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
-      if (!box(x, y, 80, 60, 120, 100)) for (let c = 0; c < 4; c += 1) if (output[(y * W + x) * 4 + c] !== source.data[(y * W + x) * 4 + c]) outside += 1;
-    }
-    expect(outside).toBe(0);
+    expect(output.length).toBe(40 * 40 * 4);
+    const at = (x: number, y: number) => ((y - 60) * 40 + x - 80) * 4;
+    expect([...output.subarray(at(100, 80), at(100, 80) + 4)]).toEqual([255, 255, 255, 255]);
+    expect(output[at(82, 62)]).toBe(Math.round(82 * 0.75 + 255 * 0.25));
   });
 
   it('keeps alpha and takes no part of the fill from, or into, clear pixels', () => {
@@ -54,8 +51,11 @@ describe('selection fill region', () => {
     const stateAt = (x: number, y: number) => p.state[(y - p.region.y) * p.region.w + x - p.region.x];
     expect([stateAt(55, 80), stateAt(70, 80), stateAt(120, 80)]).toEqual([FILL_IGNORED, FILL_HOLE, FILL_HOLE]);
     expect([stateAt(70, 50), stateAt(150, 80)]).toEqual([FILL_IGNORED, FILL_KNOWN]);
-    const { output } = applySelectionFill(p, source, flat(p));
-    for (let n = 3; n < output.length; n += 4) if (output[n] !== source.data[n]) throw new Error(`alpha changed at ${n}`);
+    const { output, rect } = applySelectionFill(p, flat(p));
+    for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
+      const n = (y * rect.w + x) * 4 + 3;
+      if (output[n] !== source.data[((rect.y + y) * W + rect.x + x) * 4 + 3]) throw new Error(`alpha changed at ${n}`);
+    }
   });
 
   it('copies from see-through pixels when the photo has no solid ones', () => {
@@ -66,6 +66,71 @@ describe('selection fill region', () => {
   it('takes a selection at the corner of the photo', () => {
     const p = prepared(prepareSelectionFill(layer, photo(), selection((x, y) => Number(box(x, y, 0, 0, 40, 40))), 'texture'));
     expect([p.region.x, p.region.y, p.changed]).toEqual([0, 0, { x: 0, y: 0, w: 40, h: 40 }]);
+  });
+
+  it('reads only the selection and its surround from a 24 megapixel layer, and writes only the selection', () => {
+    const big = createRasterLayer({ name: 'Large photo', width: 6000, height: 4000, offset: { x: -2000, y: -1000 } });
+    const reads: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const read = (rect: { x: number; y: number; w: number; h: number }): ReadbackPixels => {
+      reads.push(rect);
+      const data = new Uint8Array(rect.w * rect.h * 4);
+      for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) data.set([(rect.x + x) & 255, (rect.y + y) & 255, 100, 255], (y * rect.w + x) * 4);
+      return { data, width: rect.w, height: rect.h };
+    };
+    // A 100 x 100 selection in document space is layer pixels 2050..2149 x 1040..1139.
+    const p = prepared(prepareSelectionFill(big, read, selection((x, y) => Number(box(x, y, 50, 40, 150, 140))), 'texture'));
+    expect(p.changed).toEqual({ x: 2050, y: 1040, w: 100, h: 100 });
+    expect(reads).toEqual([{ x: 1970, y: 960, w: 260, h: 260 }]);
+    expect(reads[0]!.w * reads[0]!.h * 4).toBe(270_400);
+    expect(p.original.data.byteLength + p.pixels.byteLength).toBe(2 * 270_400);
+    expect(applySelectionFill(p, flat(p)).output.byteLength).toBe(40_000);
+  });
+
+  it('fills exactly as from the whole layer when only the region is read, on an offset layer with feathering and clear pixels', () => {
+    const moved = createRasterLayer({ name: 'Moved', width: W, height: H, offset: { x: 7, y: -5 } });
+    const source = photo((x) => (x < 70 ? 0 : x < 90 ? 120 : 255));
+    const feather = selection((x, y) => (box(x, y, 80, 50, 100, 70) ? 1 : box(x, y, 60, 40, 110, 80) ? 0.4 : 0));
+    const reads: number[] = [];
+    const reader = (rect: { x: number; y: number; w: number; h: number }): ReadbackPixels => {
+      const data = new Uint8Array(rect.w * rect.h * 4);
+      for (let y = 0; y < rect.h; y += 1) data.set(source.data.subarray(((rect.y + y) * W + rect.x) * 4, ((rect.y + y) * W + rect.x + rect.w) * 4), y * rect.w * 4);
+      reads.push(data.byteLength);
+      return { data, width: rect.w, height: rect.h };
+    };
+    const whole = prepared(prepareSelectionFill(moved, source, feather, 'texture'));
+    const part = prepared(prepareSelectionFill(moved, reader, feather, 'texture'));
+    expect(reads).toEqual([part.region.w * part.region.h * 4]);
+    expect(part.region.w * part.region.h).toBeLessThan(W * H);
+    expect([part.region, part.changed]).toEqual([whole.region, whole.changed]);
+    expect([...part.pixels]).toEqual([...whole.pixels]);
+    expect([...part.state]).toEqual([...whole.state]);
+    expect([...part.coverage]).toEqual([...whole.coverage]);
+    const filled = new Uint8ClampedArray(part.region.w * part.region.h * 4).map((_, n) => (n * 7) & 255);
+    // The worker takes `pixels` away; the blend must not need them.
+    structuredClone(part.pixels.buffer, { transfer: [part.pixels.buffer] });
+    const { output, rect } = applySelectionFill(part, filled);
+    expect(rect).toEqual(part.changed);
+    let differ = 0;
+    for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
+      const amount = part.coverage[y * rect.w + x]!;
+      const layerAt = ((rect.y + y) * W + rect.x + x) * 4;
+      const fillAt = ((rect.y - part.region.y + y) * part.region.w + rect.x - part.region.x + x) * 4;
+      for (let c = 0; c < 4; c += 1) {
+        const before = source.data[layerAt + c]!;
+        const want = c === 3 || amount === 0 ? before : Math.round(before * (1 - amount) + filled[fillAt + c]! * amount);
+        if (output[(y * rect.w + x) * 4 + c] !== want) differ += 1;
+      }
+    }
+    expect(differ).toBe(0);
+  });
+
+  it('reads the whole layer when the region cannot be read alone, and refuses a read of the wrong size', () => {
+    const chosen = selection((x, y) => Number(box(x, y, 80, 60, 120, 100)));
+    const full = prepared(prepareSelectionFill(layer, () => photo(), chosen, 'smooth'));
+    expect([...full.pixels]).toEqual([...prepared(prepareSelectionFill(layer, photo(), chosen, 'smooth')).pixels]);
+    for (const answer of [null, { data: new Uint8Array(16), width: 2, height: 2 }]) {
+      expect(prepareSelectionFill(layer, () => answer, chosen, 'smooth')).toEqual({ skip: { message: 'Could not read the active layer.', tone: 'error' } });
+    }
   });
 
   it.each([

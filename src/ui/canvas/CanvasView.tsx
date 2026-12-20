@@ -1096,6 +1096,8 @@ export interface OverlayLiveSignature {
   readonly cloneSource: unknown;
   /** `cloneAlignedOffsetRef.current`. */
   readonly cloneAlignedOffset: unknown;
+  /** `cloneRef.current.sampleOffset` — a clone stroke in progress moves the source marker with it. */
+  readonly cloneStrokeOffset: unknown;
   /** `quickMaskStrokeRef.current` — the session object is mutated IN PLACE. */
   readonly quickMaskSession: unknown;
   /** `quickMaskStrokeRef.current.revision`, or -1 with no session: the in-place mutation's witness. */
@@ -1186,6 +1188,7 @@ export function overlayRepaintIsRedundant(
     && painted.cursor === live.cursor
     && painted.cloneSource === live.cloneSource
     && painted.cloneAlignedOffset === live.cloneAlignedOffset
+    && painted.cloneStrokeOffset === live.cloneStrokeOffset
     && painted.quickMaskSession === live.quickMaskSession
     && painted.quickMaskRevision === live.quickMaskRevision
     && painted.selectionCarry === live.selectionCarry
@@ -4895,6 +4898,7 @@ export function CanvasView() {
         cursor: tracksCursor ? brushCursorRef.current : null,
         cloneSource: sourcePoint,
         cloneAlignedOffset: cloneAlignedOffsetRef.current,
+        cloneStrokeOffset: cloneRef.current?.sampleOffset ?? null,
         quickMaskSession,
         quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
         selectionCarry: selectionMoveRef.current?.delta ?? null,
@@ -5179,6 +5183,10 @@ export function CanvasView() {
           const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
 
           if (layer && destinationIsValid && metrics) {
+            // A stroke in progress samples with its own offset, Fixed or Aligned.
+            const stroke = cloneRef.current;
+            const strokeSamples = stroke?.mode === 'clone' && stroke.layerId === layer.id
+              && stroke.sampleSpace === (toolOptions.cloneSampleMerged ? 'document' : 'layer');
             const previewSource = clonePreviewSourcePoint(sourcePoint, brushPoint, {
               aligned: toolOptions.cloneAligned,
               alignedOffset: cloneAlignedOffsetRef.current,
@@ -5186,6 +5194,8 @@ export function CanvasView() {
               targetOffset: layer.offset,
               targetRotation: layer.rotation,
               targetSize: layer.size,
+              targetSourceSize: layer.sourceSize,
+              activeStrokeOffset: strokeSamples ? stroke.sampleOffset : null,
             });
             const sourceIsValid = toolOptions.cloneSampleMerged
               ? previewSource.x >= 0 && previewSource.y >= 0 && previewSource.x < document.width && previewSource.y < document.height
@@ -5194,13 +5204,16 @@ export function CanvasView() {
             if (sourceIsValid) {
               const preview = toScreen(previewSource);
               const diameter = Math.max(1, Math.round(metrics.outerRadius * 2 / viewport.zoom));
-              const swatchSize = cloneCursorPreviewResolution(diameter, metrics.outerRadius, canvasSize.dpr);
               const sampleCenter = toolOptions.cloneSampleMerged ? previewSource : documentToSourcePoint(layer, previewSource);
               const sampleSize = toolOptions.cloneSampleMerged ? { w: document.width, h: document.height } : layer.sourceSize;
-              const sampleRect = { x: Math.floor(sampleCenter.x - diameter / 2), y: Math.floor(sampleCenter.y - diameter / 2), w: diameter, h: diameter };
-              if (sampleRect.x >= 0 && sampleRect.y >= 0 && sampleRect.x + diameter <= sampleSize.w && sampleRect.y + diameter <= sampleSize.h) {
+              // On a resized layer the brush covers its diameter in the layer's own pixels.
+              const sampleW = toolOptions.cloneSampleMerged ? diameter : Math.max(1, Math.round(diameter * layer.sourceSize.w / Math.max(1, layer.size.w)));
+              const sampleH = toolOptions.cloneSampleMerged ? diameter : Math.max(1, Math.round(diameter * layer.sourceSize.h / Math.max(1, layer.size.h)));
+              const sampleRect = { x: Math.floor(sampleCenter.x - sampleW / 2), y: Math.floor(sampleCenter.y - sampleH / 2), w: sampleW, h: sampleH };
+              if (sampleRect.x >= 0 && sampleRect.y >= 0 && sampleRect.x + sampleW <= sampleSize.w && sampleRect.y + sampleH <= sampleSize.h) {
                 const contextKey = `${document.id}:${document.revision}:${layer.id}:${toolOptions.cloneSampleMerged}`;
-                const sampleKey = `${sampleRect.x}:${sampleRect.y}:${diameter}:${swatchSize}`;
+                const swatchSize = cloneCursorPreviewResolution(diameter, metrics.outerRadius, canvasSize.dpr);
+                const sampleKey = `${sampleRect.x}:${sampleRect.y}:${sampleW}:${sampleH}:${swatchSize}`;
                 const requestRect: RegionReadbackRect = {
                   x: sampleRect.x,
                   y: sampleRect.y,
@@ -5325,7 +5338,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSource, displayedOverlayPreview, document, guideDraft, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -7690,13 +7703,10 @@ export function CanvasView() {
         // frame the busy overlay needs to paint and let the ~250ms yield strand the snapshot: the
         // full-layer fallback below rewrites EVERY texel from it, so a stroke painted during the
         // yield would be silently discarded under a success toast and a clean history entry.
-        const sourcePixels = compositor.readLayerPixelsSrgb(liveLayer);
-        if (!sourcePixels) {
-          const reason = 'Could not read the active layer.';
-          showToast(reason, 'error');
-          noOpReason = reason;
-          return;
-        }
+        // Only the selection and its surround are read; a perspective layer cannot be read by
+        // region, so it is read whole and the fill crops it.
+        const layerSize = layerSourceSize(liveLayer);
+        const sourcePixels = (rect: RectShape) => compositor.readLayerRegionPixelsSrgb(liveLayer, rect) ?? compositor.readLayerPixelsSrgb(liveLayer);
         const prepared = engine.prepareSelectionFill(liveLayer, sourcePixels, selection, kind);
         if ('skip' in prepared) {
           showToast(prepared.skip.message, prepared.skip.tone);
@@ -7720,7 +7730,7 @@ export function CanvasView() {
           showToast(noOpReason, filled.kind === 'failed' ? 'error' : 'info');
           return;
         }
-        const result = engine.applySelectionFill(prepared, sourcePixels, filled.pixels);
+        const result = engine.applySelectionFill(prepared, filled.pixels);
 
         const backupId = createId('fill-backup');
         const isolation = options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined;
@@ -7732,21 +7742,33 @@ export function CanvasView() {
           layer.id,
           'layer',
           backupId,
-          sourcePixels.width,
-          sourcePixels.height,
+          layerSize.w,
+          layerSize.h,
           result.rect,
-          imagePixelsRegion(result.output, sourcePixels.width, result.rect),
+          result.output,
           1,
           true,
         ) === true;
 
         if (!regionUploaded) {
-          compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, result.output);
+          // Rare: no region upload, so the whole layer is read once more and rewritten.
+          const whole = compositor.readLayerPixelsSrgb(liveLayer);
+          if (!whole || whole.width !== layerSize.w || whole.height !== layerSize.h) {
+            resourceBridge.disposeBackup(backupId);
+            noOpReason = 'Could not read the active layer.';
+            showToast(noOpReason, 'error');
+            return;
+          }
+          const rowBytes = result.rect.w * 4;
+          for (let y = 0; y < result.rect.h; y += 1) {
+            whole.data.set(result.output.subarray(y * rowBytes, (y + 1) * rowBytes), ((result.rect.y + y) * layerSize.w + result.rect.x) * 4);
+          }
+          compositor.uploadPixelsToLayer(layer.id, layerSize.w, layerSize.h, whole.data);
         }
 
         dirtyRef.current = true;
         const plan = regionUploaded
-          ? planLayerTileHistory(layer.id, backupId, result.rect, sourcePixels.width, sourcePixels.height)
+          ? planLayerTileHistory(layer.id, backupId, result.rect, layerSize.w, layerSize.h)
           : ({ status: 'unavailable' } as const);
 
         let witness: DocumentCommitWitness | null;
@@ -7763,7 +7785,7 @@ export function CanvasView() {
             () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
             () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
             [finalId, backupId],
-            fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
+            fullLayerHistoryBytes(layerSize.w, layerSize.h),
             isolation,
           );
         }

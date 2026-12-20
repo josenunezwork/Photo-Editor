@@ -75,14 +75,15 @@ describe('the selection-fill heavy-work boundary in CanvasView', () => {
     // to ~250 ms old by the time `prepareSelectionFill` consumes it (`deferHeavyWork`'s timeout
     // fallback on a backgrounded tab). The second is the data-loss half.
     const body = runSelectionFillBody();
-    expect(body.match(/readLayerPixelsSrgb\(/g) ?? []).toHaveLength(1);
     expect(body.match(/const sourcePixels = /g) ?? []).toHaveLength(1);
 
     const defer = body.indexOf('await deferHeavyWork(');
     const fence = body.indexOf('if (live.document !== currentDocument');
-    const readback = body.indexOf('const sourcePixels = compositor.readLayerPixelsSrgb(liveLayer);');
+    const readback = body.indexOf('const sourcePixels = (rect: RectShape) => compositor.readLayerRegionPixelsSrgb(liveLayer, rect)');
     expect(fence, 'the identity fence must be inside the deferred callback').toBeGreaterThan(defer);
     expect(readback, 'the readback must follow the identity fence').toBeGreaterThan(fence);
+    // Every read of the layer, region or whole, comes after the fence.
+    for (const read of body.matchAll(/readLayer(?:Region)?PixelsSrgb\(/g)) expect(read.index).toBeGreaterThan(fence);
     // The fill consumes the layer the fence just proved live, so a retained pre-yield capture
     // cannot be smuggled back in by re-pointing the readback at it.
     expect(body).toContain('prepareSelectionFill(liveLayer, sourcePixels, selection, kind)');

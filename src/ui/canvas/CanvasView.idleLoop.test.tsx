@@ -517,6 +517,7 @@ describe('overlay idle fence — pointer moves', () => {
       cursor: overlayUsesLiveCursor(tool, interactionType) ? cursor : null,
       cloneSource: null,
       cloneAlignedOffset: null,
+      cloneStrokeOffset: null,
       quickMaskSession: null,
       quickMaskRevision: -1,
       selectionCarry: null,
