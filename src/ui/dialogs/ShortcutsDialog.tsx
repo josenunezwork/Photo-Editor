@@ -147,6 +147,20 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
     }
   }, [open]);
 
+  // F1 opened the sheet, so F1 closes it. The global keymap stands down while a
+  // modal is open, so without this the key reached the browser's Help.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'F1' || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey
+        || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      onOpenChange(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onOpenChange]);
+
   const clearShortcutSearch = () => {
     searchRef.current?.focus({ preventScroll: true });
     setShortcutSearch('');

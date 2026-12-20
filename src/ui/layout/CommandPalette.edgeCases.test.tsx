@@ -296,3 +296,45 @@ describe('command search with odd characters, Unicode punctuation, and size boun
     expect(rankPaletteCommands(oddCommands, '90°')[0]?.command.id).toBe('cmd.unicode');
   });
 });
+
+describe('CommandPalette keys that open it and page it', () => {
+  const renderPalette = (commands: PaletteCommand[], onOpenChange = vi.fn()) => {
+    render(
+      <TooltipProvider>
+        <CommandPalette
+          commands={commands}
+          contextualSuggestions={[]}
+          experienceMode="pro"
+          hasDocument
+          isFreshBlankCanvas={false}
+          onOpenChange={onOpenChange}
+          open
+        />
+      </TooltipProvider>,
+    );
+    return onOpenChange;
+  };
+
+  it('closes on Cmd/Ctrl+K from the search field or a button and keeps the key from the browser', () => {
+    const commands = [makeCommand({ id: 'filter.blur', group: 'Filter', title: 'Gaussian Blur' })];
+    for (const [modifier, focusButton] of [['metaKey', false], ['ctrlKey', false], ['metaKey', true]] as const) {
+      const onOpenChange = renderPalette(commands);
+      const input = screen.getByRole('combobox');
+      fireEvent.change(input, { target: { value: 'blur' } });
+      const target = focusButton ? screen.getByRole('button', { name: /clear/i }) : input;
+      const notCancelled = fireEvent.keyDown(target, { key: 'k', [modifier]: true });
+      expect(notCancelled).toBe(false);
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      cleanup();
+    }
+  });
+
+  it('leaves Cmd+Shift+K, Cmd+Alt+K and IME composition alone', () => {
+    const onOpenChange = renderPalette([makeCommand()]);
+    const input = screen.getByRole('combobox');
+    fireEvent.keyDown(input, { key: 'K', metaKey: true, shiftKey: true });
+    fireEvent.keyDown(input, { key: 'k', metaKey: true, altKey: true });
+    fireEvent.keyDown(input, { key: 'k', metaKey: true, isComposing: true });
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+});

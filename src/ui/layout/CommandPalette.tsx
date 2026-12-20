@@ -475,6 +475,15 @@ export function CommandPalette({
       return;
     }
 
+    // The key that opened the palette closes it. The global keymap stands down while
+    // a modal is open, so without this the chord reached the browser's address bar.
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      captureBeforeClose();
+      onOpenChange(false);
+      return;
+    }
+
     const target = event.target;
 
     if (target instanceof HTMLElement && target.closest('button')) {
