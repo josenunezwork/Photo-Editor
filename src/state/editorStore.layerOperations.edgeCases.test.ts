@@ -127,7 +127,7 @@ afterEach(() => {
 describe('layer model & store defects exposed by behaviour tests', () => {
   // Defect: src/model/Document.ts:206 — updateLayer sets changed = true even when updater(layer) === layer,
   // bumping document.revision and causing no-op mask calls to push phantom History entries and wipe Redo.
-  it.fails('updateLayer returns the same Document reference when the updater returns the layer unchanged', () => {
+  it('updateLayer returns the same Document reference when the updater returns the layer unchanged', () => {
     const a = createRasterLayer({ id: 'a', name: 'A', width: 10, height: 10 });
     const before = createDocument({ name: 'No-op update', width: 10, height: 10, layers: [a] });
 
@@ -140,7 +140,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
   // Defect: src/model/Document.ts:206 via src/state/slices/layerMaskSlice.ts:342-345 —
   // calling setLayerMaskProperties a second time with the same value (e.g., MaskCommandDialog OK
   // or MaskProperties bound-clamp) pushes a phantom History entry and clears the Redo stack.
-  it.fails('does not push phantom History or wipe Redo when setLayerMaskProperties is a no-op', () => {
+  it('does not push phantom History or wipe Redo when setLayerMaskProperties is a no-op', () => {
     const a = createRasterLayer({ id: 'a', name: 'A', width: 4, height: 4 });
     state().setResourceBridge(makeBridge());
     state().setDocument(createDocument({ name: 'Mask no-op', width: 4, height: 4, layers: [a], activeLayerId: a.id }));
@@ -161,7 +161,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
   // Defect: src/model/Document.ts:206 via src/state/slices/layerMaskSlice.ts:353-354 —
   // previewMaskPropertiesDraft with an unchanged value still allocates a new transient-revision document
   // because updateLayer sets changed = true even when applyMaskPropertiesToLayer returns the same layer.
-  it.fails('keeps the same Document reference when previewMaskPropertiesDraft previews an unchanged value', () => {
+  it('keeps the same Document reference when previewMaskPropertiesDraft previews an unchanged value', () => {
     const a = createRasterLayer({ id: 'a', name: 'A', width: 4, height: 4 });
     state().setResourceBridge(makeBridge());
     state().setDocument(createDocument({ name: 'Unchanged preview', width: 4, height: 4, layers: [a], activeLayerId: a.id }));
@@ -181,7 +181,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
   // Defect: src/lib/layer/layerUngroup.ts:5-11 + src/state/layerStateHelpers.ts:555-747 —
   // reorderLayer moves only the group record, leaving children at their old indices; ungrouping
   // then leaves children at those stale indices, teleporting them below layers the group was moved above.
-  it.fails('preserves visual Z-order when ungrouping a group after dragging it above a sibling', () => {
+  it('preserves visual Z-order when ungrouping a group after dragging it above a sibling', () => {
     const bg = createRasterLayer({ id: 'bg', name: 'Background', width: 10, height: 10 });
     const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
     const c1 = createRasterLayer({ id: 'c1', name: 'Child 1', width: 10, height: 10, parentId: group.id });
@@ -206,7 +206,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
   // Defect: src/lib/layer/layerUngroup.ts:5-11 + src/state/layerStateHelpers.ts:656-747 —
   // moveActiveLayer(-1) / moveActiveLayerToBoundary(-1) moves only the group entry in document.layers;
   // ungrouping teleports the group's children back above the layers the group was moved below.
-  it.fails('preserves visual Z-order when ungrouping a group after moving it down with moveActiveLayer', () => {
+  it('preserves visual Z-order when ungrouping a group after moving it down with moveActiveLayer', () => {
     const bottom = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 10, height: 10 });
     const middle = createRasterLayer({ id: 'middle', name: 'Middle', width: 10, height: 10 });
     const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
@@ -228,7 +228,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
 
   // Defect: src/lib/layer/layerUngroup.ts:5-11 — ungrouping a moved group that anchors a clipped
   // sibling silently re-anchors the clipped sibling to an unrelated layer instead of the group's child.
-  it.fails('keeps a layer clipped to a moved group anchored to the group child after ungrouping', () => {
+  it('keeps a layer clipped to a moved group anchored to the group child after ungrouping', () => {
     const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
     const child = createRasterLayer({ id: 'child', name: 'Child', width: 10, height: 10, parentId: group.id });
     const middle = createRasterLayer({ id: 'middle', name: 'Middle', width: 10, height: 10 });
@@ -276,7 +276,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
   // Defect: src/state/slices/layerMaskSlice.ts:240-251 — addLayerMask calls publishCommandDocument
   // without passing beforeSelectedLayerIds, so switching to another layer and pressing Undo leaks
   // the other layer into selectedLayerIds (creating an unintended multi-selection).
-  it.fails('restores exact selectedLayerIds when undoing addLayerMask after selecting another layer', () => {
+  it('restores exact selectedLayerIds when undoing addLayerMask after selecting another layer', () => {
     const a = createRasterLayer({ id: 'a', name: 'A', width: 4, height: 4 });
     const b = createRasterLayer({ id: 'b', name: 'B', width: 4, height: 4 });
     state().setResourceBridge(makeBridge());
@@ -295,7 +295,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
 
   // Defect: src/state/layerStateHelpers.ts:590-604 — dropping a layer 'above' a group it already sits
   // immediately above splices it between the group and its children and records a phantom History entry.
-  it.fails('treats dropping a layer above the group it already sits immediately above as a no-op', () => {
+  it('treats dropping a layer above the group it already sits immediately above as a no-op', () => {
     const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
     const child = createRasterLayer({ id: 'child', name: 'Child', width: 10, height: 10, parentId: group.id });
     const top = createRasterLayer({ id: 'top', name: 'Top', width: 10, height: 10 });
@@ -319,7 +319,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
 
   // Defect: src/state/slices/layerMaskSlice.ts:267,325 — deleteLayerMask and applyLayerMask leave stale
   // maskProperties (feather, density, inverted, unlinked offset) and maskLinked: false on maskless layers.
-  it.fails.each(['delete', 'apply'] as const)(
+  it.each(['delete', 'apply'] as const)(
     'clears maskProperties and resets maskLinked when %s removes a layer mask',
     (action) => {
       const a = createRasterLayer({ id: 'a', name: 'A', width: 10, height: 10 });
@@ -345,7 +345,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
 
   // Defect: src/state/slices/layerStackSlice.ts:265-285 — when a later backup copy throws during
   // multi-layer deleteActiveLayer, already-captured backup textures are never released via disposeBackup.
-  it.fails('disposes already-captured backup textures when deleteActiveLayer fails mid-backup', () => {
+  it('disposes already-captured backup textures when deleteActiveLayer fails mid-backup', () => {
     const a = createRasterLayer({ id: 'a', name: 'A', width: 10, height: 10 });
     const b = createRasterLayer({ id: 'b', name: 'B', width: 10, height: 10 });
     const liveBackups = new Set<string>();
@@ -373,7 +373,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
 
   // Defect: src/state/slices/layerMaskSlice.ts:268-277,329-338 — deleteLayerMask and applyLayerMask leak
   // captured GPU backup textures when a subsequent bridge call throws during command execution.
-  it.fails.each(['deleteMask', 'applyMask'] as const)(
+  it.each(['deleteMask', 'applyMask'] as const)(
     'disposes captured backup textures when %s throws after backup capture',
     (operation) => {
       const a = createRasterLayer({ id: 'a', name: 'A', width: 10, height: 10 });
@@ -413,7 +413,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
 
   // Defect: src/model/Document.ts:318-320 — normalizeSearchText strips everything outside [a-z0-9],
   // collapsing non-Latin queries like CJK or Cyrillic to "" so filterLayerTreeTopDown returns all layers unmatched.
-  it.fails('filters layers with non-ASCII Unicode names instead of collapsing the query to empty', () => {
+  it('filters layers with non-ASCII Unicode names instead of collapsing the query to empty', () => {
     const jp = createRasterLayer({ id: 'jp', name: '写真', width: 10, height: 10 });
     const cyrillic = createRasterLayer({ id: 'ru', name: 'Слой фона', width: 10, height: 10 });
     const ascii = createRasterLayer({ id: 'en', name: 'Background', width: 10, height: 10 });

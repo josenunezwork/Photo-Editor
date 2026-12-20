@@ -8,6 +8,7 @@ import { activeLayerOf, createId, findLayerById, layerSourceSize, type Layer } f
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { Command } from '@/state/history';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
+import { normalizeSelectedLayerIds } from '@/state/layerStateHelpers';
 
 /** A copied mask: document-space coverage plus the properties that travel with it. */
 export interface LayerMaskClipboard {
@@ -33,6 +34,7 @@ export interface LayerMaskSliceState {
   documentReplacementEpoch: number;
   resourceBridge: LayerResourceBridge | null;
   activeEditTarget: MaskEditTarget;
+  selectedLayerIds: string[];
   maskClipboard: LayerMaskClipboard | null;
 }
 
@@ -53,7 +55,7 @@ export interface LayerMaskSlice {
   copyLayerMask: (sourceId: string, targetId: string) => void;
 }
 
-type SetState = (partial: Partial<Pick<LayerMaskSliceState, 'activeEditTarget' | 'maskClipboard'>>) => void;
+type SetState = (partial: Partial<Pick<LayerMaskSliceState, 'activeEditTarget' | 'maskClipboard' | 'selectedLayerIds'>>) => void;
 
 export interface LayerMaskSlicePorts<State extends LayerMaskSliceState & Pick<LayerMaskSlice, 'pasteLayerMask'>> {
   set: SetState;
@@ -178,6 +180,8 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
         return;
       }
 
+      const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, get().selectedLayerIds);
+
       if ((fill === 'selection' || fill === 'selection-inverted') && !before.selection?.bounds) {
         return;
       }
@@ -242,12 +246,12 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
         do: () => {
           createMaskOnLiveBridge();
           publishCommandDocument(after);
-          set({ activeEditTarget: { kind: 'mask', layerId: layer.id } });
+          set({ activeEditTarget: { kind: 'mask', layerId: layer.id }, selectedLayerIds: beforeSelectedLayerIds });
         },
         undo: () => {
           removeMaskOnLiveBridge();
           publishCommandDocument(before);
-          set({ activeEditTarget: beforeTarget });
+          set({ activeEditTarget: beforeTarget, selectedLayerIds: beforeSelectedLayerIds });
         },
       });
     },
@@ -264,16 +268,36 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
 
       commitDocumentChange(
         'Delete layer mask',
-        (current) => updateLayer(current, layerId, (currentLayer) => ({ ...currentLayer, hasMask: false, maskEnabled: true })),
+        (current) => updateLayer(current, layerId, (currentLayer) => ({
+          ...currentLayer,
+          hasMask: false,
+          maskEnabled: true,
+          maskLinked: true,
+          maskProperties: undefined,
+        })),
         () => {
           const bridge = get().resourceBridge;
           if (!bridge) throw new Error('The canvas backing store is unavailable for mask history.');
-          if (!backupCaptured) {
-            bridge.copyMask(layerId, maskBackup);
-            backupCaptured = true;
-          }
+          const newlyCaptured: string[] = [];
 
-          bridge.deleteMask(layerId);
+          try {
+            if (!backupCaptured) {
+              newlyCaptured.push(maskBackup);
+              bridge.copyMask(layerId, maskBackup);
+            }
+
+            bridge.deleteMask(layerId);
+            backupCaptured = true;
+          } catch (error) {
+            for (const id of newlyCaptured) {
+              try {
+                bridge.disposeBackup(id);
+              } catch {
+                /* Preserve the mask deletion failure. */
+              }
+            }
+            throw error;
+          }
         },
         () => {
           const bridge = get().resourceBridge;
@@ -322,18 +346,39 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
             || layerMaskApplyDisabledReason(findLayerById(currentDocument.layers, layerId))) {
             return currentDocument;
           }
-          return updateLayer(currentDocument, layerId, (current) => ({ ...current, hasMask: false, maskEnabled: true }));
+          return updateLayer(currentDocument, layerId, (current) => ({
+            ...current,
+            hasMask: false,
+            maskEnabled: true,
+            maskLinked: true,
+            maskProperties: undefined,
+          }));
         },
         () => {
           const bridge = get().resourceBridge;
           if (!bridge) throw new Error('The canvas backing store is unavailable for mask history.');
-          if (!hasBackup) {
-            bridge.copyLayer(layerId, backupId);
-            bridge.copyMask(layerId, maskBackupId);
-            hasBackup = true;
-          }
+          const newlyCaptured: string[] = [];
 
-          bridge.applyMask(layerId);
+          try {
+            if (!hasBackup) {
+              newlyCaptured.push(backupId);
+              bridge.copyLayer(layerId, backupId);
+              newlyCaptured.push(maskBackupId);
+              bridge.copyMask(layerId, maskBackupId);
+            }
+
+            bridge.applyMask(layerId);
+            hasBackup = true;
+          } catch (error) {
+            for (const id of newlyCaptured) {
+              try {
+                bridge.disposeBackup(id);
+              } catch {
+                /* Preserve the mask apply failure. */
+              }
+            }
+            throw error;
+          }
         },
         () => { const live = get().resourceBridge; if (!live) throw new Error('The canvas backing store is unavailable for mask history.'); live.restoreLayer(backupId, layerId); live.restoreMask(maskBackupId, layerId); },
         [backupId, maskBackupId],

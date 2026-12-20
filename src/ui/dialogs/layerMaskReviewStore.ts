@@ -381,9 +381,10 @@ function maskPostimage(before: Document, after: Document, layerId: string): bool
     && before.layers.length === after.layers.length && before.layers.every((layer, index) => {
       const next = after.layers[index];
       if (layer.id !== layerId) return next === layer;
-      return next !== undefined && !next.hasMask && next.maskEnabled
-        && Object.keys(layer).length === Object.keys(next).length
-        && (Object.keys(layer) as (keyof Layer)[]).every((key) => key === 'hasMask' || key === 'maskEnabled' || layer[key] === next[key]);
+      // Removing a mask also resets maskLinked and drops maskProperties (layerMaskSlice), so those may differ too.
+      return next !== undefined && !next.hasMask && next.maskEnabled && next.maskLinked !== false && next.maskProperties === undefined
+        && ([...new Set([...Object.keys(layer), ...Object.keys(next)])] as (keyof Layer)[]).every((key) => key === 'hasMask'
+          || key === 'maskEnabled' || key === 'maskLinked' || key === 'maskProperties' || layer[key] === next[key]);
     });
 }
 export function confirmLayerMaskReview(visit: object): void {
