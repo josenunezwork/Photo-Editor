@@ -163,8 +163,10 @@ export function useHistoryBookmarkReturnReview(bookmarks: readonly HistoryBookma
   const sequenceRef = useRef(0);
   const [visit, setVisit] = useState<BookmarkReturnVisit | null>(null);
   const [Body, setBody] = useState<ComponentType<BookmarkReturnReviewProps> | null>(null);
+  // Admit by what the panel renders from (document id, epoch, History): a layer switch rewraps
+  // the document object without changing them and must not refuse a review.
   const rendered = useEditorStore.getState();
-  const renderedDocument = rendered.document ? new WeakRef(rendered.document) : null;
+  const renderedDocumentId = rendered.document?.id ?? null;
   const renderedHistory = new WeakRef(rendered.history);
   const renderedEpoch = rendered.documentReplacementEpoch;
 
@@ -233,7 +235,7 @@ export function useHistoryBookmarkReturnReview(bookmarks: readonly HistoryBookma
     const state = useEditorStore.getState();
     const panel = opener.closest<HTMLElement>('[data-history-document-id]');
     if (!mountedRef.current || !state.document || !panel || !returnReviewVisible(opener)
-      || state.document !== renderedDocument?.deref() || state.history !== renderedHistory.deref()
+      || state.document.id !== renderedDocumentId || state.history !== renderedHistory.deref()
       || state.documentReplacementEpoch !== renderedEpoch || !bookmarks.some(value => sameBookmark(value, bookmark))) return;
     release();
     const owner: Owner = {

@@ -121,9 +121,11 @@ export function useHistorySnapshotWorkflow() {
     return next;
   };
 
-  const begin = (history: HistoryState, document: WeakRef<Document> | null, replacementEpoch: number) => {
+  // The panel renders from document id, epoch and History only; a layer switch rewraps the
+  // document without changing any of them, so it must not refuse New bookmark.
+  const begin = (history: HistoryState, documentId: string | null, replacementEpoch: number) => {
     const state = useEditorStore.getState();
-    if (state.history !== history || !document || state.document !== document.deref()
+    if (state.history !== history || documentId === null || state.document?.id !== documentId
       || state.documentReplacementEpoch !== replacementEpoch) return null;
     return capture({}, currentHistoryIndex(history));
   };

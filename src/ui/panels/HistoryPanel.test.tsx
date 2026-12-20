@@ -41,6 +41,7 @@ import {
   HISTORY_SNAPSHOT_REFRESH_LABEL,
   HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE,
   HISTORY_SNAPSHOT_STATE_LABEL,
+  HISTORY_TIMELINE_RETURN_STALE,
   historyBookmarkDeleteLabel,
   historyBookmarkRenameLabel,
   historySnapshotRevealLabel,
@@ -52,7 +53,9 @@ import { createHistoryState } from '@/state/history';
 import { HISTORY_MEMORY_RELEASE_WARNING, historyMemoryUsageMeta } from '@/lib/history/historySummary';
 import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
 import { TooltipProvider } from '@/ui/primitives';
-import { createBlankDocument } from '@/model/Document';
+import { addLayer, createBlankDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { HISTORY_BOOKMARK_RETURN_REVIEW_COPY, historyBookmarkReturnReviewLabel } from './historyBookmarkReturnReviewCopy';
 import { useEditorStore } from '@/state/editorStore';
 import {
   CanvasActionsProvider,
@@ -1634,6 +1637,83 @@ describe('History reads short at dock width (P2-14)', () => {
     expect(document.activeElement?.getAttribute('role')).toBe('option');
     expect(document.activeElement?.getAttribute('data-history-index')).toBe('0');
     localStorage.clear();
+  });
+
+  it('keeps New bookmark, step jumps, Show step and Review return working after switching layers', async () => {
+    localStorage.clear();
+    const user = userEvent.setup();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
+    const base = createBlankDocument(8, 8, 'Layer switch');
+    const doc = addLayer(base, createRasterLayer({ name: 'Top', width: 8, height: 8 }));
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+    // A layer click rewraps the document without touching History.
+    const switchLayer = () => act(() => {
+      const state = useEditorStore.getState();
+      const before = state.document;
+      const other = before?.layers.find((layer) => layer.id !== before.activeLayerId);
+      if (!before || !other) throw new Error('two layers expected');
+      state.setActiveLayer(other.id);
+      const after = useEditorStore.getState();
+      expect(after.document).not.toBe(before);
+      expect(after.history).toBe(state.history);
+    });
+
+    // A focused step, a layer switch by shortcut, then Enter: nothing re-renders the panel in between.
+    const timeline = screen.getByRole('listbox', { name: 'History timeline' });
+    const baseline = within(timeline).getAllByRole('option').find((option) => option.getAttribute('data-history-index') === '-1');
+    if (!baseline) throw new Error('baseline row expected');
+    act(() => { baseline.focus(); });
+    switchLayer();
+    act(() => { fireEvent.keyDown(baseline, { key: 'Enter' }); });
+    expect(screen.queryByText(HISTORY_TIMELINE_RETURN_STALE)).toBeNull();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    act(() => { useEditorStore.getState().redo(); });
+
+    switchLayer();
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    expect(screen.getByRole('dialog', { name: HISTORY_BOOKMARK_CREATE_TITLE })).toBeTruthy();
+    const field = screen.getByLabelText('History bookmark name');
+    await user.clear(field);
+    await user.type(field, 'Sky tone');
+    await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
+    expect(localStorage.getItem('gimpshop.historyBookmarks.v1')).toContain('Sky tone');
+
+    switchLayer();
+    await user.click(screen.getByRole('button', { name: 'More actions for bookmark Sky tone' }));
+    await user.click(await screen.findByRole('menuitem', { name: historySnapshotRevealLabel('Sky tone') }));
+    expect(screen.queryByText(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE)).toBeNull();
+    expect(document.activeElement?.getAttribute('data-history-index')).toBe('0');
+
+    switchLayer();
+    await user.click(screen.getByRole('button', { name: 'More actions for bookmark Sky tone' }));
+    await user.click(await screen.findByRole('menuitem', { name: historyBookmarkReturnReviewLabel('Sky tone') }));
+    expect(screen.getByRole('region', { name: HISTORY_BOOKMARK_RETURN_REVIEW_COPY.title })).toBeTruthy();
+    await user.keyboard('{Escape}');
+
+    localStorage.clear();
+  });
+
+  it('still refuses a step jump when History changed since the panel rendered, layer switch or not', () => {
+    const doc = addLayer(createBlankDocument(8, 8, 'Layer switch refuse'), createRasterLayer({ name: 'Top', width: 8, height: 8 }));
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+    const timeline = screen.getByRole('listbox', { name: 'History timeline' });
+    const baseline = within(timeline).getAllByRole('option').find((option) => option.getAttribute('data-history-index') === '-1');
+    if (!baseline) throw new Error('baseline row expected');
+    act(() => { baseline.focus(); });
+    act(() => {
+      const state = useEditorStore.getState();
+      const other = state.document?.layers.find((layer) => layer.id !== state.document?.activeLayerId);
+      if (!other) throw new Error('two layers expected');
+      state.setActiveLayer(other.id);
+      // History moves before the panel re-renders; the click still targets the old timeline.
+      state.commitCompletedResourceCommand('Late stroke', () => undefined, () => undefined);
+      fireEvent.keyDown(baseline, { key: 'Enter' });
+    });
+    expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual(['Paint stroke', 'Late stroke']);
   });
 
   it('renders timeline and bookmarks without nested overflow-y-auto or fixed max-h caps', async () => {

@@ -402,11 +402,10 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
     setHistoryRecordingDocument(recordedSession?.documentId ?? null);
     return () => setHistoryRecordingDocument(null);
   }, [recordedSession]);
-  // Reveal requires the exact rendered document without subscribing to revision-only rewraps
-  // or retaining its pixel sources. See useHistorySnapshotWorkflow for the mutation review.
-  const renderedState = useEditorStore.getState();
-  const renderedDocument = renderedState.document ? new WeakRef(renderedState.document) : null;
-  const renderedReplacementEpoch = renderedState.documentReplacementEpoch;
+  // Actions admit by what the panel renders from: document id, replacement epoch and History.
+  // A layer switch rewraps the document object without changing any of them, so it must not
+  // refuse them. See useHistorySnapshotWorkflow for the mutation review.
+  const renderedReplacementEpoch = useEditorStore.getState().documentReplacementEpoch;
   const thumbnailCache = useEditorStore((state) => state.historyThumbnailCache);
   // Subscribe to cache completion/eviction without making encoded image bytes
   // part of React state; the cache itself belongs to the active document store.
@@ -866,7 +865,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
   const openCreateBookmarkDialog = () => {
     bookmarkReturnReview.close();
     if (recipeWorkflow.review) recipeWorkflow.close(recipeWorkflow.review.visit);
-    const review = snapshotWorkflow.begin(history, renderedDocument, renderedReplacementEpoch);
+    const review = snapshotWorkflow.begin(history, documentId, renderedReplacementEpoch);
     if (!review) return;
     setBookmarkDraftName(historyBookmarkDefaultName(activeBookmarks));
     setBookmarkDialog({ kind: 'create', visit: review.visit });
@@ -990,8 +989,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
     const panel = origin.closest<HTMLElement>('[data-history-document-id]');
     const liveState = useEditorStore.getState();
     if (
-      documentId === null || !renderedDocument || liveState.document !== renderedDocument.deref() ||
-      liveState.document?.id !== documentId || liveState.documentReplacementEpoch !== renderedReplacementEpoch ||
+      documentId === null || liveState.document?.id !== documentId || liveState.documentReplacementEpoch !== renderedReplacementEpoch ||
       liveState.history !== history || !origin.isConnected || origin.disabled ||
       origin.dataset.historySnapshotRevealId !== bookmark.id || !ownerDocument.hasFocus() ||
       ownerDocument.visibilityState === 'hidden' || !timeline?.isConnected || !panel?.isConnected ||
@@ -1050,7 +1048,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       !timeline.contains(row) || row.disabled || row.dataset.historyKey !== key ||
       row.dataset.historyIndex !== entry.index.toString() || row.getAttribute('role') !== 'option' ||
       !visible(timeline) || !visible(row) ||
-      afterFocus.document !== renderedDocument.deref() ||
+      afterFocus.document?.id !== documentId ||
       afterFocus.documentReplacementEpoch !== renderedReplacementEpoch || afterFocus.history !== history
     ) {
       setBookmarkNotice(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE);
