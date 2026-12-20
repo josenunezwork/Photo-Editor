@@ -144,13 +144,7 @@ async function makeStaleCapabilityLook() {
 }
 
 describe('prepareProjectLookReproof with stale capability runtimeDigest', () => {
-  // DEFECT: projectMethodReproof.ts:28-48, 77-80 refreshes `binding.runtimeDigest` to the
-  // installed runtime digest on `reproof.next`, but returns `entry.capabilityProofs` unchanged
-  // (still carrying the OLD `proof.runtimeDigest`). When the person proves `reproof.next` on samples
-  // and clicks Save (`useProjectLookAuthoring.ts:840-854` -> `saveProvenProjectMethod`),
-  // `verifyVersionCapabilityProofs` (`methodLibrary.ts:294, 323`) rejects the mismatch and returns `'stale'`,
-  // making it impossible to save the reproved Look.
-  it.fails('reproving a stale Look with a bound capability does not return an unsavable version', async () => {
+  it('reproving a stale Look with a bound capability does not return an unsavable version', async () => {
     const { oldSavedCap, staleVersion, staleProof } = await makeStaleCapabilityLook();
 
     const staleEntry = {

@@ -305,8 +305,9 @@ export async function saveProvenProjectMethod(projectId: string, current: Method
       current.version.methodId,
       options?.jobsDatabase ?? automationJobsDatabase,
     );
+    const stored = new Set(sameMethodExisting.map(v => v.contentDigest));
     // Fail closed: if the jobs ledger could not be read, protect every stored version so nothing referenced can be pruned.
-    protectedContentDigests = referenced ?? sameMethodExisting.map(v => v.contentDigest);
+    protectedContentDigests = referenced ? referenced.filter(digest => stored.has(digest)) : [...stored];
   }
   const view = await methodVersionView(
     current,

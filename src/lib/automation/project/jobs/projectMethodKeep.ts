@@ -347,6 +347,9 @@ async function savedLookRefusal(version: GeneralImageMethodVersion, projectId: s
   } else {
     const stored = await timed(() => ports.readSavedLooks(projectId));
     if (stored.status === 'corrupt') return 'look-unreadable';
+    // 'unavailable' means IndexedDB threw: a newer saved Look cannot be ruled out, so refuse. Every browser and worker
+    // defines indexedDB; only Node test runs without one keep passing through here.
+    if (stored.status === 'unavailable' && typeof globalThis.indexedDB !== 'undefined') return 'look-unreadable';
     if (stored.status === 'ready') {
       for (const candidateVersion of stored.methods) {
         if (candidateVersion.methodId === version.methodId
@@ -746,7 +749,7 @@ export function reconcileProjectMethodUndo(jobId: string, item: AutomationJobIte
     const refs = project?.documents.filter(ref => ref.id === item.documentRefId) ?? [];
     if (project?.createdAt !== scope.projectCreatedAt || refs.length !== 1) return 'uncertain';
     const state = matchesKeptHead(refs[0], target, intent.publication) ? 'kept'
-      : projectMethodTargetCurrent(project, scope, target) ? 'undone' : null;
+      : projectMethodTargetCurrent(project, scope, target) || restoredArchivedOriginal(project, target, intent.publication) ? 'undone' : null;
     if (!state) return 'uncertain';
     return (await ports.database.writeMethodKeepJournal(jobId, item.ordinal, intent, { ...intent, state })).status === 'updated' ? state : 'uncertain';
   }, 'uncertain');

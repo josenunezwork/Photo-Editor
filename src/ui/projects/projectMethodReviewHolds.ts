@@ -163,19 +163,40 @@ function updateHolds(project: ProjectIdentity, jobId: string, storage: HoldStora
 /** Review's Hold. Releasing one also clears a set-aside mark on that ordinal, so a release is never undone by the mark. */
 export function setHold(project: ProjectIdentity, jobId: string, ordinal: number, documentRefId: string, on: boolean, storage?: HoldStorage): boolean {
   if (!isOrdinal(ordinal) || !isId(documentRefId) || typeof on !== 'boolean') return false;
-  const saved = updateHolds(project, jobId, storage, holds => {
-    const existing = holds.get(ordinal);
-    if (!on) return existing === documentRefId && holds.delete(ordinal);
-    if (existing === documentRefId) return false;
-    holds.set(ordinal, documentRefId);
-    return true;
-  });
-  if (!saved || on) return saved;
+  if (on) {
+    return updateHolds(project, jobId, storage, holds => {
+      if (holds.get(ordinal) === documentRefId) return false;
+      holds.set(ordinal, documentRefId);
+      return true;
+    });
+  }
   try {
     const store = storage ?? window.localStorage;
+    const key = storageKey(project, jobId);
     const asides = readAsides(store, project);
     if (!asides) return false;
-    if (asides.get(jobId)?.delete(ordinal)) writeAsides(store, project, asides, jobId);
+    const beforeHolds = store.getItem(key);
+    let holdsMutated = false;
+    const saved = updateHolds(project, jobId, store, holds => {
+      if (holds.get(ordinal) !== documentRefId) return false;
+      holds.delete(ordinal);
+      holdsMutated = true;
+      return true;
+    });
+    if (!saved) return false;
+    if (asides.get(jobId)?.delete(ordinal)) {
+      try {
+        writeAsides(store, project, asides, jobId);
+      } catch {
+        if (holdsMutated && beforeHolds !== null) {
+          try {
+            store.setItem(key, beforeHolds);
+            for (const listener of [...listeners]) listener();
+          } catch { /* Best-effort rollback on storage failure. */ }
+        }
+        return false;
+      }
+    }
     return true;
   } catch {
     return false;

@@ -19,10 +19,7 @@ const HELD_A = 2 * 1024 ** 3;
 const HELD_B = 512 * 1024 ** 2;
 
 describe('useProjectMethodStorageRelease races and project switching', () => {
-  // DEFECT: projectMethodStorageRelease.ts:42-44 guards `onFree` with React state `if (pending) return;`
-  // instead of a ref. Calling `onFree` twice synchronously (e.g. a double-click before React re-renders)
-  // triggers two concurrent destructive `releaseStoppedRunCandidates` calls.
-  it.fails('prevents two rapid clicks on onFree from starting two concurrent releases', async () => {
+  it('prevents two rapid clicks on onFree from starting two concurrent releases', async () => {
     let resolveFree!: (value: { runs: number; results: number; bytes: number }) => void;
     const release = vi.fn(async (_projectId: string, options?: { readonly dryRun?: boolean }) => {
       if (options?.dryRun) return { runs: 1, results: 3, bytes: HELD_A };
@@ -49,10 +46,7 @@ describe('useProjectMethodStorageRelease races and project switching', () => {
     await waitFor(() => expect(result.current.offer?.pending).toBe(false));
   });
 
-  // DEFECT: projectMethodStorageRelease.ts:28-55 never clears `message` when `projectId` changes
-  // and its in-flight `onFree` completion checks only `mounted.current` (not `projectId`), so
-  // freeing stopped runs on Project A leaks Project A's freed-bytes message onto Project B.
-  it.fails('does not leak an in-flight onFree status message from project A onto project B after switching projects', async () => {
+  it('does not leak an in-flight onFree status message from project A onto project B after switching projects', async () => {
     let resolveFreeA!: (value: { runs: number; results: number; bytes: number }) => void;
     const release = vi.fn(async (projectId: string, options?: { readonly dryRun?: boolean }) => {
       if (options?.dryRun) {

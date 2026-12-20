@@ -159,20 +159,16 @@ async function runSingleFolderPhotoJob(sourceAtRun: LocalMethodSource) {
 }
 
 describe('Review resolution on desktop folder-linked photos (fresh read-time lastModified)', () => {
-  // DEFECT: projectMethodReviewResolve.ts:296 (`preparePointCutoutInReview`) compares witnesses with raw
-  // `methodJobJson(witness) !== methodJobJson(expected)` instead of `sameProjectMethodFolderWitness`.
-  // A desktop folder File's `lastModified` is the time it was read (`file:<now>:<size>`), so a second read
-  // of the identical unchanged file always has a different `revision` and `preparePointCutoutInReview` returns null.
-  it.fails('preparePointCutoutInReview opens and retries a desktop folder-linked photo when readSource stamps a fresh lastModified', async () => {
+  it('preparePointCutoutInReview opens and retries a desktop folder-linked photo when readSource stamps a fresh lastModified', async () => {
     const s = await methodJobTestSetup(undefined, 'folder');
     const source = s.sources[0]!;
     const pixelDigest = await sha256Bytes(source.rgba);
-    const runRead = { ...source, revision: `file:1000:${source.originalByteLength}` };
-    const reviewRead = { ...source, revision: `file:2000:${source.originalByteLength}` };
+    const byteLength = source.originalByteLength ?? source.rgba.byteLength;
+    const reviewRead = { ...source, revision: `file:2000:${byteLength}` };
 
-    // Run fails subject cutout so photo 0 lands in Need a check.
+    // Run fails subject cutout so photo 0 lands in Need a check with a point-cutout failure receipt.
     s.publication.readSource.mockResolvedValueOnce({
-      ...runRead,
+      ...source,
       evidence: {
         width: source.width,
         height: source.height,
@@ -184,8 +180,9 @@ describe('Review resolution on desktop folder-linked photos (fresh read-time las
 
     const item = (await s.database.listItems('method-job')).items[0]!;
     expect(item).toMatchObject({ status: 'skipped', needsCheck: true });
+    expect(item.methodFailureJson).toBeTruthy();
 
-    // Review reads the same unchanged folder file later, so File.lastModified is now 2000 instead of 1000.
+    // Review reads the same unchanged folder file later, so File.lastModified is now 2000 instead of the run's 1234.
     const review = await preparePointCutoutInReview({
       database: s.database,
       jobId: 'method-job',
@@ -202,10 +199,7 @@ describe('Review resolution on desktop folder-linked photos (fresh read-time las
     expect(await review!.retry({ x: 0.42, y: 0.54 }, new AbortController().signal)).toBe(true);
   });
 
-  // DEFECT: projectMethodReviewResolve.ts:572 (`resolveHeldReviewRows` / `resolveNeedCheckGroupInReview`)
-  // uses raw `methodJobJson(witness) !== methodJobJson(projectMethodSource(target))` instead of
-  // `sameProjectMethodFolderWitness`, rejecting every desktop folder-linked photo as `stillNeedsCheck`.
-  it.fails('resolveNeedCheckGroupInReview promotes a desktop folder-linked photo held for enlargement when readSource stamps a fresh lastModified', async () => {
+  it('resolveNeedCheckGroupInReview promotes a desktop folder-linked photo held for enlargement when readSource stamps a fresh lastModified', async () => {
     const smallAtRun = await makeFolderSmallEligibleSource('photo-0', 1000);
     const { database, project } = await runSingleFolderPhotoJob(smallAtRun);
 
@@ -225,10 +219,7 @@ describe('Review resolution on desktop folder-linked photos (fresh read-time las
     expect(outcome).toEqual({ promoted: 1, stillNeedsCheck: 0, total: 1 });
   });
 
-  // DEFECT: projectMethodReviewResolve.ts:160 (`scanMarginTextGroupMarks`) uses raw
-  // `methodJobJson(witness) !== methodJobJson(projectMethodSource(target))` instead of
-  // `sameProjectMethodFolderWitness`, skipping every desktop folder-linked photo during margin-text scan.
-  it.fails('scanMarginTextGroupMarks scans a desktop folder-linked photo when readSource stamps a fresh lastModified', async () => {
+  it('scanMarginTextGroupMarks scans a desktop folder-linked photo when readSource stamps a fresh lastModified', async () => {
     const marginAtRun = await makeFolderMarginTextSource('photo-0', 1000);
     const { database, project } = await runSingleFolderPhotoJob(marginAtRun);
 

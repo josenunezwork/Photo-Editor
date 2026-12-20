@@ -31,11 +31,7 @@ afterEach(() => {
 });
 
 describe('Keep stale-look check on unavailable saved-looks storage', () => {
-  // DEFECT: projectMethodKeep.ts:340-358 (`savedLookRefusal`, line 349) checks `stored.status === 'corrupt'`
-  // but ignores `stored.status === 'unavailable'` (which `readProjectMethods` returns whenever
-  // IndexedDB throws). Both `projectMethodRunLookRefusal` and `keepProjectMethodResults` fail OPEN
-  // and allow keeping a draft made with an outdated Look instead of refusing with `'look-unreadable'` / `'stale-look'`.
-  it.fails('projectMethodRunLookRefusal refuses with look-unreadable when readProjectMethods returns unavailable', async () => {
+  it('projectMethodRunLookRefusal refuses with look-unreadable when readProjectMethods returns unavailable', async () => {
     const { saveProvenProjectMethod } = await import('@/ui/projects/project-methods-lazy/projectMethodFlow');
     const s = await tenPhotoKeepProject(saveProvenProjectMethod);
     const v1 = await sampleTestVersion();
@@ -48,10 +44,7 @@ describe('Keep stale-look check on unavailable saved-looks storage', () => {
     expect(refusal).toBe('look-unreadable');
   });
 
-  // DEFECT: Same root cause in `savedLookRefusal` (projectMethodKeep.ts:349) exercised through
-  // `keepProjectMethodResults`: if reading saved looks from IndexedDB fails (returns `{ status: 'unavailable' }`),
-  // Keep publishes the outdated draft instead of refusing with `'stale-look'` (`'look-unreadable'`).
-  it.fails('keepProjectMethodResults refuses with stale-look when saved looks storage is unavailable', async () => {
+  it('keepProjectMethodResults refuses with stale-look when saved looks storage is unavailable', async () => {
     const { saveProvenProjectMethod } = await import('@/ui/projects/project-methods-lazy/projectMethodFlow');
     const s = await tenPhotoKeepProject(saveProvenProjectMethod);
     const v1 = await sampleTestVersion();
@@ -79,12 +72,7 @@ describe('Keep stale-look check on unavailable saved-looks storage', () => {
 });
 
 describe('reconcileProjectMethodUndo for linked photos restored onto archived original', () => {
-  // DEFECT: projectMethodKeep.ts:748-749 (`reconcileProjectMethodUndo`) only checks
-  // `matchesKeptHead` and `projectMethodTargetCurrent`, omitting `restoredArchivedOriginal`
-  // (unlike `undoOne` at projectMethodKeep.ts:708). When a linked photo's file disappeared or
-  // changed after Keep and Undo restored its archived original snapshot, an interrupted journal
-  // settlement (`undo-intent`) is stranded in `'uncertain'` forever instead of settling to `'undone'`.
-  it.fails('reconcileProjectMethodUndo settles undo-intent to undone when a linked photo restored its archived original snapshot', async () => {
+  it('reconcileProjectMethodUndo settles undo-intent to undone when a linked photo restored its archived original snapshot', async () => {
     const s = await methodJobTestSetup(undefined, 'folder');
     await s.coordinator.runNext();
     const sample = s.sources[0]!;

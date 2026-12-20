@@ -18,10 +18,7 @@ function memoryStorage() {
 const project = { id: 'proj-1', createdAt: 100 };
 
 describe('Review Holds and set-asides failure atomicity', () => {
-  // DEFECT: projectMethodReviewHolds.ts:164-182 (`setHold(..., false)`) commits the removal from
-  // `holds` BEFORE checking whether `asides` can be read/written. If `asides` is corrupt or throws,
-  // `setHold` returns `false`, yet `holds` has already been mutated and persisted.
-  it.fails('setHold(..., false) leaves holds unchanged when asides storage is unreadable and it returns false', () => {
+  it('setHold(..., false) leaves holds unchanged when asides storage is unreadable and it returns false', () => {
     const store = memoryStorage();
     expect(setAsideHold(project, 'job-1', 0, 'photo-0', true, store)).toBe(true);
 
@@ -31,6 +28,22 @@ describe('Review Holds and set-asides failure atomicity', () => {
 
     expect(setHold(project, 'job-1', 0, 'photo-0', false, store)).toBe(false);
     // Since setHold reported failure, the Hold must not have been silently deleted.
+    expect(loadHolds(project, 'job-1', store)).toEqual({ ok: true, holds: new Map([[0, 'photo-0']]) });
+  });
+
+  it('setHold(..., false) rolls back holds when writing asides throws', () => {
+    const backing = new Map<string, string>();
+    let failAsidesWrite = false;
+    const store = {
+      getItem: (key: string) => backing.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (failAsidesWrite && key.includes('.asides.')) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        backing.set(key, value);
+      },
+    };
+    expect(setAsideHold(project, 'job-1', 0, 'photo-0', true, store)).toBe(true);
+    failAsidesWrite = true;
+    expect(setHold(project, 'job-1', 0, 'photo-0', false, store)).toBe(false);
     expect(loadHolds(project, 'job-1', store)).toEqual({ ok: true, holds: new Map([[0, 'photo-0']]) });
   });
 

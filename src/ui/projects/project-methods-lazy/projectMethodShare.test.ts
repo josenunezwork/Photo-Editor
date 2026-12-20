@@ -963,10 +963,10 @@ it('serializeProjectLookFile preserves artifact.capabilities for both on-device 
   }
 }, 30_000);
 
-it('prepareProjectLookReproof refreshes stale capability runtimeDigests to the installed runtime digest', async () => {
-  const { buildMethodCapabilityBinding, verifyMethodCapabilityBindingDigests } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
+it('prepareProjectLookReproof returns next: null when a bound capability runtimeDigest is stale', async () => {
+  const { buildMethodCapabilityBinding } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
   const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
-  const { binding, versionWithCap, proof, CAPABILITY_RUNTIME_DIGEST } = await makeCapabilityLookFixture();
+  const { binding, versionWithCap, proof } = await makeCapabilityLookFixture();
 
   const { contentDigest: _oldDigest, sourceDigest: _oldSrc, ...bindingInput } = binding;
   const staleBinding = await buildMethodCapabilityBinding({
@@ -992,15 +992,8 @@ it('prepareProjectLookReproof refreshes stale capability runtimeDigests to the i
     },
     { version: staleVersion, proof: staleProof, stale: true },
   );
-  expect(retried?.next).not.toBeNull();
-  expect(retried?.next?.definition.schema).toBe('general-image-method-v6');
-  if (retried?.next?.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
-  const rebound = retried.next.definition.artifact.capabilities;
-  expect(rebound).toHaveLength(1);
-  expect(rebound![0]!.runtimeDigest).toBe(CAPABILITY_RUNTIME_DIGEST);
-  expect(rebound![0]!.capabilityId).toBe(binding.capabilityId);
-  expect(rebound![0]!.proofDigest).toBe(binding.proofDigest);
-  expect(await verifyMethodCapabilityBindingDigests(rebound![0]!)).toBe(true);
+  expect(retried).not.toBeNull();
+  expect(retried?.next).toBeNull();
 }, 30_000);
 
 it('carries capabilityProofs and capabilityVerificationBundles across prepareProjectLookReproof and cross-project reuse', async () => {
