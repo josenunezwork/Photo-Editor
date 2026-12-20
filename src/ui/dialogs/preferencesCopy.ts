@@ -9,6 +9,7 @@ export const PREFERENCES_COPY = Object.freeze({
   accent: 'Accent',
   accentNamed: (name: string) => `Accent ${name}`,
   customAccent: 'Custom accent color',
+  accentAdjusted: (hex: string) => `Adjusted to ${hex} for contrast.`,
   workspaceHeading: 'Editor',
   pixelGrid: 'Show pixel grid',
   pixelGridDescription: 'Visible at 800% zoom and higher.',

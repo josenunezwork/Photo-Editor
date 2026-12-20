@@ -17,8 +17,9 @@ export type ResolvedThemeMode = 'dark' | 'light';
  */
 export const GRAPHITE_ACCENT = 'graphite';
 export const DEFAULT_ACCENT = GRAPHITE_ACCENT;
-/** The blue default every build before Graphite ink saved with any appearance change; it loads as the new default. */
+/** The blue default every build before Graphite ink saved with any appearance change; unversioned saves load as the new default. */
 const RETIRED_DEFAULT_ACCENT = '#0a84ff';
+const APPEARANCE_STORAGE_VERSION = 2;
 
 export interface AccentPreset {
   id: string;
@@ -139,7 +140,7 @@ export function resolveThemeMode(mode: ThemeMode, systemPrefersDark?: boolean): 
   return prefersDark ? 'dark' : 'light';
 }
 
-export function normalizeAppearance(input: unknown): AppearanceState {
+function normalizeLiveAppearance(input: unknown): AppearanceState {
   if (!input || typeof input !== 'object') {
     return { ...DEFAULT_APPEARANCE };
   }
@@ -151,14 +152,29 @@ export function normalizeAppearance(input: unknown): AppearanceState {
   return { theme, accent };
 }
 
-/** `graphite` or a `#rrggbb` accent; null for anything else. The retired blue default maps to graphite. */
+export function normalizeAppearance(input: unknown): AppearanceState {
+  const state = normalizeLiveAppearance(input);
+  if (!input || typeof input !== 'object') {
+    return state;
+  }
+
+  // Only unversioned/v1 saves from before Graphite migrate `#0a84ff`; explicit picks save version 2+ and keep it.
+  const record = input as Record<string, unknown>;
+  const version = typeof record.version === 'number' && Number.isFinite(record.version) ? record.version : 0;
+  if (version < APPEARANCE_STORAGE_VERSION && state.accent === RETIRED_DEFAULT_ACCENT) {
+    return { ...state, accent: GRAPHITE_ACCENT };
+  }
+
+  return state;
+}
+
+/** `graphite` or a `#rrggbb` accent; null for anything else. */
 export function normalizeAccent(value: string): string | null {
   if (value.trim().toLowerCase() === GRAPHITE_ACCENT) {
     return GRAPHITE_ACCENT;
   }
 
-  const hex = normalizeHexColor(value);
-  return hex === RETIRED_DEFAULT_ACCENT ? GRAPHITE_ACCENT : hex;
+  return normalizeHexColor(value);
 }
 
 export interface AccentVars {
@@ -259,7 +275,12 @@ export function saveAppearance(state: AppearanceState): void {
       return;
     }
 
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizeAppearance(state)));
+    const normalized = normalizeLiveAppearance(state);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      version: APPEARANCE_STORAGE_VERSION,
+      theme: normalized.theme,
+      accent: normalized.accent,
+    }));
   } catch {
     /* storage may be full or disabled; appearance is a progressive enhancement */
   }
@@ -275,7 +296,8 @@ export function applyAppearance(state: AppearanceState): void {
     return;
   }
 
-  const normalized = normalizeAppearance(state);
+  // Live AppearanceState omits storage version; legacy `#0a84ff` migration happens in loadAppearance/normalizeAppearance.
+  const normalized = normalizeLiveAppearance(state);
   const resolvedTheme = resolveThemeMode(normalized.theme);
   const root = document.documentElement;
   root.dataset.theme = resolvedTheme;
