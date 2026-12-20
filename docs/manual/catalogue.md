@@ -277,9 +277,9 @@ to the route that ran those stages. Count safe logo removal at either stage as r
 scoring a kept logo, inspect its native size, corner, inset and unchanged ink under
 [ADR 0186](../adr/0186-catalogue-corner-vendor-logo-policy.md).
 
-## Inspect a finished release
+## Inspect and package a finished release
 
-Four local commands inspect a finished release:
+Five local commands inspect or package a finished release:
 
 ```sh
 # Build review.html and review.json inside a flat or --recursive release folder
@@ -293,7 +293,21 @@ npm run catalogue:compare -- --a "$BATCH_WORK/release-a" --b "$BATCH_WORK/releas
 
 # Audit margins, backdrop and route splits across released images
 npm run catalogue:drift -- --release "$BATCH_WORK/release"
+
+# Collect verified released outputs into one folder or ZIP (flat or --recursive release)
+npm run catalogue:package -- --release "$BATCH_WORK/release" --dir "$BATCH_WORK/packaged"
+npm run catalogue:package -- --release "$BATCH_WORK/release" --file "$BATCH_WORK/catalogue.zip" --sku-map "$BATCH_WORK/sku-map.json"
 ```
+
+`catalogue:package` reads `report.json` or `release-tree.json` from a completed release, verifies every packaged
+file's SHA-256 against the report, and copies released outputs into a new/empty `--dir` or new `--file` `.zip`
+without writing into the release or overwriting existing files. By default it keeps each photo's original relative
+path with the real output extension (`.jpg` from Prepare, `.png` from Method or paid outline) and skips `.gimpshop`
+editable projects; pass `--include-gimpshop` to copy them too, or `--sku-map FILE` (a JSON object from
+release-relative source paths to unique portable SKUs) to name outputs by SKU. No format conversion is performed.
+It prints the JSON receipt to stdout and a short summary to stderr; exit **0** means every photo released,
+**2** means released photos were packaged while held or skipped photos remain, and **1** refuses incomplete,
+empty, tampered or colliding packages without writing output.
 
 ## Prepare from existing listings
 
