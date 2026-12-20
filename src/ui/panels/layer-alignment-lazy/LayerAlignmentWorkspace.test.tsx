@@ -75,6 +75,7 @@ describe('Align Layers review', () => {
     open();
     const hidden = closedDetailsText();
     for (const line of [COPY.description, COPY.behavior, COPY.geometry, COPY.selectionBounds, COPY.complete, COPY.coordinates({ x: 10, y: 5 })]) expect(hidden).toContain(line);
+    expect(COPY.coordinates({ x: 13.137084989847608, y: 30 })).toBe('X 13.1 px, Y 30 px');
     expect(screen.getByText(COPY.bounds(0, 0, 100, 80))).toBeTruthy();
   });
 

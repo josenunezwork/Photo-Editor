@@ -1,8 +1,9 @@
 import { layerTransformSize } from '@/lib/layer/layerQuad';
+import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 
 import { createLayerPlacementSlice } from './layerPlacementSlice';
 
@@ -162,4 +163,75 @@ it.each([0, 1, 2, 3])('edits both coordinates of corner %i with one command per 
   expect(document.layers[0]!.quad?.corners[index]).toEqual(corners[index]);
   slice.setLayerCorner('active', index, corners[index]!);
   expect(commitDocumentChange).toHaveBeenCalledTimes(1);
+});
+
+it('aligns, centers, and anchors rotated and quad layers inside a group in one History step, stays idempotent, and leaves groups alone', () => {
+  const group = createGroupLayer({ id: 'grp', name: 'Group', width: 200, height: 150 });
+  const rotated = createRasterLayer({ id: 'rot', name: 'Rotated', parentId: group.id, width: 60, height: 40, offset: { x: 10, y: 15 }, rotation: Math.PI / 4 });
+  const quad = {
+    ...createRasterLayer({ id: 'quad', name: 'Quad', parentId: group.id, width: 50, height: 30, offset: { x: 0, y: 0 } }),
+    quad: { corners: [{ x: 40, y: 30 }, { x: 100, y: 25 }, { x: 95, y: 80 }, { x: 35, y: 75 }] as const },
+  };
+  let document: Document = createDocument({ name: 'Grouped align', width: 200, height: 150, layers: [group, rotated, quad], activeLayerId: rotated.id });
+  const history: Document[] = [];
+  const slice = createLayerPlacementSlice({
+    get: () => ({ document }),
+    commitDocumentChange: (_label, map) => {
+      const next = map(document);
+      if (next !== document) {
+        history.push(document);
+        document = next;
+      }
+    },
+  });
+
+  // Group layer itself is never moved.
+  slice.alignLayer(group.id, 'right');
+  slice.centerLayer(group.id);
+  slice.snapLayerToAnchor(group.id, 'bottom-right');
+  expect(history).toHaveLength(0);
+
+  // Rotated child aligns flush to right edge in one step, repeat is a no-op, undo restores exact prior document.
+  const beforeRotated = document;
+  slice.alignLayer(rotated.id, 'right');
+  const alignedRotated = document.layers.find((layer) => layer.id === rotated.id)!;
+  const alignedBounds = layerDocumentBounds(alignedRotated);
+  expect(alignedBounds.x + alignedBounds.w).toBeCloseTo(200, 9);
+  expect(alignedRotated.offset.y).toBe(15);
+  expect(history).toHaveLength(1);
+  slice.alignLayer(rotated.id, 'right');
+  expect(history).toHaveLength(1);
+  document = history.pop()!;
+  expect(document).toBe(beforeRotated);
+
+  // Quad child whose raw offset is already (0, 0) still aligns flush to left edge and anchors in one step each.
+  const beforeQuad = document;
+  slice.alignLayer(quad.id, 'left');
+  const alignedQuad = document.layers.find((layer) => layer.id === quad.id)!;
+  expect(layerDocumentBounds(alignedQuad).x).toBeCloseTo(0, 9);
+  expect(history).toHaveLength(1);
+  slice.alignLayer(quad.id, 'left');
+  expect(history).toHaveLength(1);
+  document = history.pop()!;
+  expect(document).toBe(beforeQuad);
+
+  slice.centerLayer(quad.id);
+  const centeredQuad = layerDocumentBounds(document.layers.find((layer) => layer.id === quad.id)!);
+  expect(centeredQuad.x + centeredQuad.w / 2).toBeCloseTo(100, 9);
+  expect(centeredQuad.y + centeredQuad.h / 2).toBeCloseTo(75, 9);
+  expect(history).toHaveLength(1);
+  slice.centerLayer(quad.id);
+  expect(history).toHaveLength(1);
+  document = history.pop()!;
+  expect(document).toBe(beforeQuad);
+
+  slice.snapLayerToAnchor(quad.id, 'bottom-right');
+  const anchoredQuad = layerDocumentBounds(document.layers.find((layer) => layer.id === quad.id)!);
+  expect(anchoredQuad.x + anchoredQuad.w).toBeCloseTo(200, 9);
+  expect(anchoredQuad.y + anchoredQuad.h).toBeCloseTo(150, 9);
+  expect(history).toHaveLength(1);
+  slice.snapLayerToAnchor(quad.id, 'bottom-right');
+  expect(history).toHaveLength(1);
+  document = history.pop()!;
+  expect(document).toBe(beforeQuad);
 });
