@@ -122,11 +122,7 @@ afterEach(() => {
 });
 
 describe('editor export edge cases', () => {
-  // Product defect: ExportDialog.tsx:418-426 (chooseFormat) saves only the active target's scale into
-  // formatDraftsRef and restores it with editExportQueue(current, { type: 'scale', scale: draft.scale })
-  // onto whichever queue row happens to be selected now. Switching JPEG (1x active) -> PNG -> select 2x -> JPEG
-  // overwrites the 2x row with 1x, creating a Duplicate scale error that disables Export.
-  it.fails('switching formats back and forth in a multi-size queue does not corrupt another row into a duplicate scale', async () => {
+  it('switching formats back and forth in a multi-size queue does not corrupt another row into a duplicate scale', async () => {
     const user = userEvent.setup();
     render(<DialogHost actions={createCanvasActions()} initialFormat="jpeg" onSubmit={vi.fn(async () => {})} />);
 

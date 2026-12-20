@@ -435,7 +435,9 @@ export function ExportDialog({
     if (!draft) return;
     onQualityChange(draft.quality);
     onBackgroundChange(draft.background);
-    setQueue((current) => editExportQueue(current, { type: 'scale', scale: draft.scale, repeatLongEdge: draft.repeatLongEdge }));
+    setQueue((current) => current.items.length === 1
+      ? editExportQueue(current, { type: 'scale', scale: draft.scale, repeatLongEdge: draft.repeatLongEdge })
+      : current);
     setMetadataPolicy(draft.metadataPolicy);
   };
 
