@@ -1,7 +1,8 @@
 import type { DrawableKind } from '@/engine/Compositor';
+import { documentSelectionToSource } from '@/lib/layer/layerTransform';
 import { replaceLayers, updateLayer, type Document } from '@/model/Document';
 import type { DuplicateLayerOptions, LayerDropPosition, NewGroupOptions, NewLayerOptions } from '@/model/EditorValueTypes';
-import { activeLayerOf, createGroupLayer, createId, createRasterLayer, findLayerById, layerSourceSize, type LayerColorLabel } from '@/model/Layer';
+import { activeLayerOf, createGroupLayer, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer, type LayerColorLabel } from '@/model/Layer';
 import { layerName, stringListsEqual } from '@/state/editorStateHelpers';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import {
@@ -20,6 +21,7 @@ import {
   parentForNewLayer,
   removeLayerForest,
   reorderLayerSet,
+  restoreLayerVisibilityInDocument,
   setDocumentForLayerMutation,
   updateLayerSet,
   type LayerMutationState,
@@ -99,6 +101,84 @@ export interface LayerStackSlicePorts<State extends LayerStackSliceState> {
 
 export function createLayerStackSlice<State extends LayerStackSliceState>(ports: LayerStackSlicePorts<State>): LayerStackSlice {
   const { get, settlePendingStroke, runDocumentCommand, commitLayerPropertyChange, admitDocumentGrowthOrWarn } = ports;
+  // The visibility every layer had before the last solo, kept in memory only. It is reused only
+  // while the stack still shows exactly what that solo produced; otherwise solo-off shows all.
+  let soloRestore = null as {
+    documentId: string;
+    layerId: string;
+    before: ReadonlyMap<string, boolean>;
+    soloed: ReadonlyMap<string, boolean>;
+  } | null;
+
+  /**
+   * Layer via Copy: a new raster layer above `source` holding only the selected pixels,
+   * feathered edges included. The source is read, never written. A selection that misses
+   * the layer changes nothing rather than copying the whole layer.
+   */
+  const copySelectionToNewLayer = (before: Document, source: Layer, name: string | undefined) => {
+    const sourceSelection = documentSelectionToSource(before.selection!, source);
+    const bounds = sourceSelection.bounds;
+    if (!bounds) return;
+
+    const sourceSize = layerSourceSize(source);
+    const rect = { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h };
+    // Coverage is top-down (row 0 is the top) like the selection; 255 erases, 0 keeps.
+    const coverage = new Uint8Array(rect.w * rect.h);
+    for (let y = 0; y < rect.h; y += 1) {
+      const row = (rect.y + y) * sourceSelection.width + rect.x;
+      for (let x = 0; x < rect.w; x += 1) {
+        const selected = Math.min(1, Math.max(0, sourceSelection.data[row + x] ?? 0));
+        coverage[y * rect.w + x] = Math.round((1 - selected) * 255);
+      }
+    }
+
+    const layer = createRasterLayer({
+      name: name?.trim() || layerName(before, 'Layer'),
+      width: source.size.w,
+      height: source.size.h,
+      sourceSize,
+      offset: { ...source.offset },
+      rotation: source.rotation,
+      opacity: source.opacity,
+      blendMode: source.blendMode,
+      parentId: source.parentId,
+    });
+    if (source.quad) layer.quad = structuredClone(source.quad);
+    const index = insertionIndexAboveActive(before, layer.parentId);
+
+    if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) {
+      return;
+    }
+
+    runDocumentCommand(
+      'Layer via copy',
+      (document) => insertLayer(document, layer, index),
+      () => {
+        const bridge = get().resourceBridge;
+        if (!bridge) return;
+
+        try {
+          bridge.createLayer(layer, [0, 0, 0, 0]);
+          // Outside `rect` the new layer stays transparent; inside it takes the source's
+          // pixels with alpha scaled by the selection.
+          const written = bridge.applySelectionCoverage?.(
+            layer.id, 'layer', source.id, sourceSize.w, sourceSize.h, rect, coverage, [0, 0, 0, 0], true,
+          );
+          if (!written) throw new Error('The selected pixels could not be copied to a new layer.');
+        } catch (error) {
+          bridge.disposeLayer(layer.id);
+          throw error;
+        }
+      },
+      () => get().resourceBridge?.disposeLayer(layer.id),
+      undefined,
+      undefined,
+      undefined,
+      () => [layer.id],
+      false,
+      { kind: 'layer', layerId: layer.id },
+    );
+  };
 
   return {
     addLayer: (options = {}) => {
@@ -172,6 +252,11 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       const active = activeLayerOf(before);
 
       if (!before || !active) {
+        return;
+      }
+
+      if (options.fromSelection && before.selection?.bounds && active.type === 'raster' && beforeState.selectedLayerIds.length <= 1) {
+        copySelectionToNewLayer(before, active, options.name);
         return;
       }
 
@@ -396,7 +481,30 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       );
     },
     isolateLayerVisibility: (layerId) => {
-      runDocumentCommand('Show only layer', (document) => isolateLayerVisibilityInDocument(document, layerId));
+      const before = get().document;
+      if (!before || !before.layers.some((layer) => layer.id === layerId)) return;
+
+      const isolated = isolateLayerVisibilityInDocument(before, layerId);
+      if (isolated !== before) {
+        soloRestore = {
+          documentId: before.id,
+          layerId,
+          before: new Map(before.layers.map((layer) => [layer.id, layer.visible])),
+          soloed: new Map(isolated.layers.map((layer) => [layer.id, layer.visible])),
+        };
+        runDocumentCommand('Show only layer', (document) => isolateLayerVisibilityInDocument(document, layerId));
+        return;
+      }
+
+      // Already soloed on this layer: the same click turns solo off.
+      const snapshot = soloRestore;
+      const saved = snapshot
+        && snapshot.documentId === before.id
+        && snapshot.layerId === layerId
+        && before.layers.every((layer) => (snapshot.soloed.get(layer.id) ?? layer.visible) === layer.visible)
+        ? snapshot.before
+        : null;
+      runDocumentCommand('Restore layer visibility', (document) => restoreLayerVisibilityInDocument(document, saved));
     },
     showAllLayers: () => {
       runDocumentCommand('Show all layers', (document) =>

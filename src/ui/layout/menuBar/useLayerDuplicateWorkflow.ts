@@ -16,6 +16,9 @@ import type { HistoryState } from '@/state/history';
 import type { LayerDuplicateOutcome, LayerDuplicateSettlementInspector } from '@/ui/dialogs/layerDuplicateReviewModel';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 
+/** The History label of a Layer via Copy (see `duplicateActiveLayer` with `fromSelection`). */
+const LAYER_VIA_COPY_LABEL = 'Layer via copy';
+
 export type LayerDuplicateLiveState = ReturnType<typeof useEditorStore.getState>;
 
 export interface LayerDuplicateAdmission {
@@ -286,7 +289,8 @@ export function useLayerDuplicateWorkflow() {
     if (!copy || !command || !before.document || !after.document || before.document === after.document
       || before.document.id !== after.document.id || before.documentReplacementEpoch !== after.documentReplacementEpoch
       || before.history.undoStack.includes(command) || before.history.redoStack.includes(command)
-      || !isLayerCountHistoryLabel(command.label, 'Duplicate') || commandPublishedForDocument(after.document) !== command
+      || !(isLayerCountHistoryLabel(command.label, 'Duplicate') || command.label === LAYER_VIA_COPY_LABEL)
+      || commandPublishedForDocument(after.document) !== command
       || !documentsSharePublishedLineage(before.document, after.document)
       || before.document.layers.some((layer) => layer.id === copy.id)) return;
     const document = after.document;
@@ -338,6 +342,18 @@ export function useLayerDuplicateWorkflow() {
     const blocked = fullResolutionBlockReason(document.id);
     if (blocked) {
       actions?.showToast(blocked, 'info');
+      return;
+    }
+    // Layer via Copy: a pixel selection on one raster layer copies just those pixels.
+    if (!options.options && document.selection?.bounds && layer.type === 'raster' && before.selectedLayerIds.length <= 1) {
+      const warningId = before.documentByteAdmissionWarning?.id ?? 0;
+      before.duplicateActiveLayer({ fromSelection: true }, false);
+      const after = useEditorStore.getState();
+      if (after.document === document && (after.documentByteAdmissionWarning?.id ?? 0) === warningId) {
+        actions?.showToast(LAYER_DUPLICATE_COPY.selectionMissesLayer, 'info');
+        return;
+      }
+      announceCopy(before, after);
       return;
     }
     const includeSelection = options.includeSelection ?? false;

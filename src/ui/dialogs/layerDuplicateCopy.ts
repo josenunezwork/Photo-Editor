@@ -11,6 +11,7 @@ export const LAYER_DUPLICATE_COPY = {
   name: 'Name',
   undo: 'Undo',
   created: (name: string) => `Created “${name}”.`,
+  selectionMissesLayer: 'The selection doesn’t cover this layer, so nothing was copied.',
   source: 'Source',
   inspect: 'Inspect Included Layers',
   duplicate: 'Duplicate',
