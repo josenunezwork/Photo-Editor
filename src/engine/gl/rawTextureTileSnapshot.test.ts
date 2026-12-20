@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { captureRawTextureTileAsync, captureRawTextureTiles, filterTileRectsByCoverage, pruneIdenticalRawTextureTilePairs, rawTextureTilesByteLength, rawTileGlY, releaseCachedTileAtlas, restoreRawTextureTiles, tileRectsForDirtyRect, warmHalfPacker } from './rawTextureTileSnapshot';
+import { createFakeReadbackGl } from '@/test/fakeReadbackGl';
+
+import { beginAsyncRawTextureTilePairCapture, captureRawTextureTileAsync, captureRawTextureTiles, filterTileRectsByCoverage, pruneIdenticalRawTextureTilePairs, rawTextureTilesByteLength, rawTileGlY, releaseCachedTileAtlas, restoreRawTextureTiles, tileRectsForDirtyRect, warmHalfPacker } from './rawTextureTileSnapshot';
 
 describe('raster tile history geometry', () => {
   it('covers an odd edge dirty rect with bounded 256px tiles', () => {
@@ -234,4 +236,40 @@ it('warms and releases the shared half-packer through rawTextureTileSnapshot exp
   expect(deleteVertexArray).toHaveBeenCalledOnce();
   expect(deleteTexture).toHaveBeenCalledOnce();
   expect(deleteFramebuffer).toHaveBeenCalledOnce();
+});
+
+describe('async RGBA8 tile pair readback', () => {
+  it('reads mask tiles of both textures through one fenced pack buffer in GL row order', () => {
+    const fake = createFakeReadbackGl();
+    const before = fake.texture(40, 30, (x, y) => [x, y, 0, 255]);
+    const after = fake.texture(40, 30, (x, y) => [x, y, 200, 255]);
+    const rects = [{ x: 3, y: 4, width: 5, height: 6 }, { x: 30, y: 20, width: 10, height: 10 }];
+    const capture = beginAsyncRawTextureTilePairCapture(fake.gl, before, after, 'resource-mask', rects);
+    expect(capture).not.toBeNull();
+    expect(fake.livePackBuffers()).toBe(1);
+    expect(fake.gl.getParameter(fake.gl.PIXEL_PACK_BUFFER_BINDING)).toBeNull();
+    expect(capture!.pollReady()).toBe(true);
+    const pair = capture!.finishSync();
+    expect(fake.livePackBuffers()).toBe(0);
+    for (const [tiles, blue] of [[pair.before, 0], [pair.after, 200]] as const) {
+      expect(tiles.map(({ x, y, width, height, glY, storage, role }) => ({ x, y, width, height, glY, storage, role }))).toEqual([
+        { x: 3, y: 4, width: 5, height: 6, glY: 30 - 4 - 6, storage: 'rgba8', role: 'resource-mask' },
+        { x: 30, y: 20, width: 10, height: 10, glY: 0, storage: 'rgba8', role: 'resource-mask' },
+      ]);
+      const first = tiles[0]!.data;
+      // Row 0 is the tile's lowest GL row, as in the synchronous atlas readback.
+      expect(Array.from(first.subarray(0, 4))).toEqual([3, 20, blue, 255]);
+      expect(Array.from(first.subarray((5 * 5 + 4) * 4, (5 * 5 + 5) * 4))).toEqual([7, 25, blue, 255]);
+    }
+  });
+
+  it('releases the pack buffer on cancel', () => {
+    const fake = createFakeReadbackGl();
+    const texture = fake.texture(8, 8, () => [1, 1, 1, 255]);
+    const capture = beginAsyncRawTextureTilePairCapture(fake.gl, texture, texture, 'resource-mask', [{ x: 0, y: 0, width: 8, height: 8 }]);
+    expect(fake.livePackBuffers()).toBe(1);
+    capture!.cancel();
+    expect(fake.livePackBuffers()).toBe(0);
+    expect(capture!.finishSync()).toEqual({ before: [], after: [] });
+  });
 });
