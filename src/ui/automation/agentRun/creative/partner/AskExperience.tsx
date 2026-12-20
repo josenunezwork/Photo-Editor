@@ -680,19 +680,20 @@ export function AskExperience(props: AskExperienceProps) {
   const setHubProjectId = useLibraryStore(state => state.hubProjectId);
   const setProjects = useLibraryStore(state => state.projects);
   const setSelectionRevision = useSyncExternalStore(subscribeProjectPhotoSelection, projectPhotoSelectionRevision, projectPhotoSelectionRevision);
-  const { setSelectedCount, setJobPhotos } = useMemo(() => {
+  const { setSelectedCount, setJobPhotos, setJobSize } = useMemo(() => {
     void setSelectionRevision;
-    if (hasOpenPhoto || !canAdmitProjectSet) return { setSelectedCount: 0, setJobPhotos: [] as readonly string[] };
+    if (hasOpenPhoto || !canAdmitProjectSet) return { setSelectedCount: 0, setJobPhotos: [] as readonly string[], setJobSize: 0 };
     const linkedProjectId = setOpenDocId ? getProjectDocumentLink(setOpenDocId)?.projectId ?? null : null;
     const projectId = setScopeId ?? linkedProjectId ?? setHubProjectId;
     const project = projectId ? setProjects.find(item => item.id === projectId) ?? null : null;
-    if (!project) return { setSelectedCount: 0, setJobPhotos: [] as readonly string[] };
+    if (!project) return { setSelectedCount: 0, setJobPhotos: [] as readonly string[], setJobSize: 0 };
     const usable = project.documents.filter(doc => doc.source.kind !== 'placeholder');
     const selected = new Set(projectPhotoSelection(project.id));
     const chosen = usable.filter(doc => selected.has(doc.id));
     const targets = chosen.length > 0 ? chosen : usable;
     return {
       setSelectedCount: chosen.length,
+      setJobSize: targets.length,
       setJobPhotos: targets.map(doc => doc.thumbnail).filter(hasLibraryThumbnail).slice(0, ASK_JOB_SET_STRIP_PHOTOS),
     };
   }, [canAdmitProjectSet, hasOpenPhoto, setHubProjectId, setOpenDocId, setProjects, setScopeId, setSelectionRevision]);
@@ -942,6 +943,7 @@ export function AskExperience(props: AskExperienceProps) {
       measuredEnhance: jobListMode === 'photo' ? photo?.measuredEnhance ?? null : null,
       recent: jobListRecent,
       looks: jobListMode === 'photo' ? starterThumbnails?.looks : undefined,
+      setSize: jobListMode === 'set' ? setJobSize : undefined,
     }) !== null;
   const viewSettled = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
   const replySettled = viewSettled && pickedAt.current === null;
@@ -1853,7 +1855,7 @@ export function AskExperience(props: AskExperienceProps) {
           area={jobListMode === 'photo' ? areaStarters : false} engine={jobEngine} jobs={jobListMode}
           measuredEnhance={jobListMode === 'photo' ? photo?.measuredEnhance ?? null : null}
           recent={jobListRecent} thumbnails={jobListMode === 'photo' ? starterThumbnails : null}
-          setPhotos={jobListMode === 'set' ? setJobPhotos : undefined} />
+          setPhotos={jobListMode === 'set' ? setJobPhotos : undefined} setSize={jobListMode === 'set' ? setJobSize : undefined} />
         {jobListOpen && props.imageRouteNote ? <p data-ask-image-route-note="true" className="px-2 pb-1 pt-1.5 text-[11px] leading-4 text-secondary">{props.imageRouteNote}</p> : null}
       </div> : null}
       <div data-ask-engine-receipt="true" className="px-3 empty:hidden" />

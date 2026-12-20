@@ -144,6 +144,16 @@ describe('AskJobList', () => {
     for (const row of document.querySelectorAll('button[data-ask-job-row]')) {
       expect([...row.querySelectorAll('[data-ask-job-thumb="set"] img')].map(image => image.getAttribute('src'))).toEqual(['blob:a', 'blob:b', 'blob:c']);
     }
+    expect(document.querySelector('[data-ask-job-thumb="set"] img')!.className).toContain('w-5');
+  });
+
+  it('with one photo draws it as a square and offers no Make these consistent', () => {
+    render(<AskJobList text="" open engine="off" jobs="set" setPhotos={['blob:a']} setSize={1} onPick={() => {}} onClose={() => {}} />);
+    expect(rowNames()).toEqual(['White background', 'Even out the lighting', 'Sharper']);
+    for (const image of document.querySelectorAll('[data-ask-job-thumb="set"] img')) {
+      expect(image.className).toContain('w-11');
+      expect(image.className).not.toContain('w-5');
+    }
   });
 });
 
