@@ -4,8 +4,22 @@ import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import { EXPORT_BYTE_LIMIT_COPY as COPY, exportByteLimitSummary } from './exportByteLimitCopy';
 import {
   EXPORT_BYTE_LIMIT_DRAFT_LENGTH, exportByteLimitPreviewGuidance,
-  type ExportByteLimitDraft,
+  type ExportByteLimitDraft, type ExportByteLimitUnit,
 } from './exportByteLimitModel';
+
+/**
+ * What ticking the limit fills into an empty field: the measured file size rounded UP to a round
+ * number, so the export the person is looking at still fits and Export stays enabled. With no
+ * measurement yet, 1 MB.
+ */
+export function exportByteLimitDefault(previewBytes: number | null): { value: string; unit: ExportByteLimitUnit } {
+  if (previewBytes === null || !Number.isFinite(previewBytes) || previewBytes <= 0) return { value: '1', unit: 'MB' };
+  const kilobytes = previewBytes / 1_000;
+  const step = kilobytes >= 100 ? 100 : kilobytes >= 10 ? 10 : 1;
+  const roundedKilobytes = Math.max(1, Math.ceil(kilobytes / step) * step);
+  if (roundedKilobytes < 1_000) return { value: String(roundedKilobytes), unit: 'kB' };
+  return { value: String(Math.ceil(previewBytes / 1_000_000)), unit: 'MB' };
+}
 
 export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, previewBytes, previewEstimated = false, disabled }: {
   draft: ExportByteLimitDraft;
@@ -24,7 +38,12 @@ export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, pr
       <Checkbox checked={draft.enabled} disabled={disabled} aria-description={COPY.presets} label={COPY.enable}
         onChange={(event) => {
           const enabled = event.currentTarget.checked;
-          onDraftChange((current) => ({ ...current, enabled, composing: false, editing: false }));
+          // An empty field would disable Export the moment the limit is ticked; a value already there (the last one used) stays.
+          onDraftChange((current) => ({
+            ...current,
+            ...(enabled && current.value.trim() === '' ? exportByteLimitDefault(previewBytes) : {}),
+            enabled, composing: false, editing: false,
+          }));
         }} />
     </span>
     {draft.enabled ? <>

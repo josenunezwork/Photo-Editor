@@ -72,6 +72,7 @@ import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import { QUICK_EXPORT_PRESETS, loadLastExportPreset, loadQuickExportPresets, saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { ExportDialog } from './ExportDialog';
+import { exportByteLimitDefault } from './ExportByteLimitPanel';
 import { EXPORT_FLOW_COPY, exportFillNote } from './exportFlowCopy';
 import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportQueueEditLabel, exportSelectedActionLabel, exportSelectedFileSummary, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
 import { EXPORT_BYTE_LIMIT_COPY, exportByteLimitEstimate, exportByteLimitPreview, exportByteLimitSummary } from './exportByteLimitCopy';
@@ -701,6 +702,49 @@ describe('ExportDialog', () => {
     }
   });
 
+  it('rounds the measured size up to a round limit the export already meets', () => {
+    expect(exportByteLimitDefault(null)).toEqual({ value: '1', unit: 'MB' });
+    expect(exportByteLimitDefault(687_123)).toEqual({ value: '700', unit: 'kB' });
+    expect(exportByteLimitDefault(700_000)).toEqual({ value: '700', unit: 'kB' });
+    expect(exportByteLimitDefault(42_100)).toEqual({ value: '50', unit: 'kB' });
+    expect(exportByteLimitDefault(3_400)).toEqual({ value: '4', unit: 'kB' });
+    expect(exportByteLimitDefault(12)).toEqual({ value: '1', unit: 'kB' });
+    expect(exportByteLimitDefault(999_500)).toEqual({ value: '1', unit: 'MB' });
+    expect(exportByteLimitDefault(2_300_000)).toEqual({ value: '3', unit: 'MB' });
+  });
+
+  it('fills a visible, editable maximum size when the limit is ticked, so Export stays enabled', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { onSubmit } = renderExportDialog();
+    const limitPanel = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
+    if (limitPanel.getAttribute('aria-expanded') === 'false') await user.click(limitPanel);
+    await user.click(screen.getByRole('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable }));
+
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value });
+    expect(field.value).toMatch(/^[1-9]\d*$/u);
+    expect(screen.queryByText(EXPORT_BYTE_LIMIT_COPY.invalid)).toBeNull();
+    const unit = (screen.getByRole('combobox', { name: EXPORT_BYTE_LIMIT_COPY.unit }) as HTMLSelectElement).value;
+    const maxBytes = Number(field.value) * (unit === 'MB' ? 1_000_000 : unit === 'kB' ? 1_000 : 1);
+
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    expect(onSubmit.mock.calls[0]?.[0].maxBytes).toBe(maxBytes);
+  });
+
+  it('keeps the last maximum size when the limit is unticked and ticked again', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderExportDialog();
+    const limitPanel = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
+    if (limitPanel.getAttribute('aria-expanded') === 'false') await user.click(limitPanel);
+    const limit = screen.getByRole('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable });
+    await user.click(limit);
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value });
+    await user.clear(field);
+    await user.type(field, '9');
+    await user.click(limit);
+    await user.click(limit);
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }).value).toBe('9');
+  });
+
   it('applies a Last used preset saved without a byte limit', async () => {
     const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
@@ -710,6 +754,7 @@ describe('ExportDialog', () => {
       await selectValue(user, EXPORT_FLOW_COPY.presets, 'jpeg');
       const limitEnabled = screen.getByRole<HTMLInputElement>('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable });
       await user.click(limitEnabled);
+      await user.clear(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }));
       await user.type(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }), '2');
       await selectValue(user, EXPORT_FLOW_COPY.presets, 'last-used');
       expect(limitEnabled.checked).toBe(false);
@@ -2648,6 +2693,7 @@ describe('Export for Web in Essentials', () => {
     await clickWhenEnabled(user, screen.getByRole('button', { name: '200%' }));
     await user.click(screen.getByRole('checkbox', { name: 'Also export WebP' }));
     await user.click(screen.getByRole('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable }));
+    await user.clear(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }));
     await user.type(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }), '2');
     await user.tab();
   }
