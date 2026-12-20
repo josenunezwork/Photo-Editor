@@ -75,6 +75,11 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
   const intrinsicWidth = Math.max(1, ...visibleLines.map((line) => line.caretStops[line.caretStops.length - 1]?.x ?? 0));
   const width = text.boxWidth ?? intrinsicWidth;
   const height = text.boxHeight ?? Math.max(fallbackHeight, ...visibleLines.map(line => line.top + line.height));
+  // Centre- and right-aligned point text (and negative first-line indents) paint
+  // left of the anchor, so the pointer target spans every visible line, not just
+  // [0, width]; a click on those glyphs would otherwise fall through and close the edit.
+  const hitLeft = Math.min(0, ...visibleLines.map(line => lineOffsetX(line, text)));
+  const hitWidth = Math.max(1, Math.max(width, ...visibleLines.map(line => lineOffsetX(line, text) + line.width)) - hitLeft);
   const previewPadding = Math.ceil(Math.max(1, ...visibleLines.flatMap(line => line.fragments.map(fragment => fragment.style.fontSize))));
   const previewLeft = Math.floor(Math.min(0, ...visibleLines.map(line => lineOffsetX(line, text)))) - previewPadding - (text.x - Math.floor(text.x));
   const previewTop = -previewPadding - (text.y - Math.floor(text.y));
@@ -107,7 +112,7 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
   useLayoutEffect(() => { readSelection(); }, [readSelection, value]);
   const caretStopAt = (event: PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    const sourcePoint = pointerToSource ? pointerToSource({ x: event.clientX, y: event.clientY }) : { x: (event.clientX - rect.left) / zoom, y: (event.clientY - rect.top) / zoom };
+    const sourcePoint = pointerToSource ? pointerToSource({ x: event.clientX, y: event.clientY }) : { x: (event.clientX - rect.left) / zoom + hitLeft, y: (event.clientY - rect.top) / zoom };
     if (!sourcePoint) return null;
     const { x, y } = sourcePoint;
     // Hit-test against the measured line boxes rather than dividing by a
@@ -238,8 +243,9 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
     onPointerDown={beginPointerSelection}
     onPointerMove={extendPointerSelection}
     onPointerUp={(event) => endPointerSelection(event, true)}
-    style={{ width: width * zoom, height: height * zoom, ...(text.boxWidth ? { outline: (1 / safeScreenScale).toString() + 'px ' + (overflowing ? 'dashed var(--warn-border, #e49528)' : 'solid var(--accent, #5a98ff)') } : {}) }}
+    style={{ left: hitLeft * zoom, width: hitWidth * zoom, height: height * zoom }}
   >
+    <div className="absolute" data-inline-text-box="true" style={{ left: -hitLeft * zoom, top: 0, width: width * zoom, height: height * zoom, ...(text.boxWidth ? { outline: (1 / safeScreenScale).toString() + 'px ' + (overflowing ? 'dashed var(--warn-border, #e49528)' : 'solid var(--accent, #5a98ff)') } : {}) }}>
     <div className="relative" style={{ width, height, transform: 'scale(' + zoom.toString() + ')', transformOrigin: '0 0' }}>
     <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ overflow: layout.clipped ? 'hidden' : 'visible' }} data-inline-text-layout-preview="true">
       <canvas ref={previewRef} data-inline-text-pixels="true" className="absolute" style={{ left: previewLeft, top: previewTop, width: previewWidth, height: previewHeight }} />
@@ -353,5 +359,6 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
       />
       <InlineTextBoxControls host={controlsHost} overflow={overflowing} fitHeight={fitHeight} onChange={onLayoutChange} />
     </> : null}
+    </div>
   </div>;
 }

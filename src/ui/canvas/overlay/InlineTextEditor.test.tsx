@@ -181,6 +181,31 @@ describe('InlineTextEditor deferred mount', () => {
     } finally { getContext.mockRestore(); }
   });
 
+  it.each([
+    { align: 'right' as const, left: -120, width: 240, clickSource: -36 },
+    { align: 'center' as const, left: -60, width: 180, clickSource: -6 },
+  ])('hits and maps clicks on $align-aligned point text glyphs left of the anchor', ({ align, left, width, clickSource }) => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const inputRef = createRef<HTMLTextAreaElement>();
+    try {
+      // 'Hello' at 20 px measures 12 px per glyph (60 px) under the fallback measurer; zoom 2.
+      render(<InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={inputRef}
+        onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
+        text={{ align, bold: false, color: '#fff', content: 'Hello', fontFamily: 'Arial', fontSize: 20,
+          italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value="Hello" zoom={2} />);
+      const editor = document.querySelector<HTMLElement>('[data-inline-text-editor="true"]')!;
+      // The pointer target covers every painted glyph, not only [0, width] from the anchor.
+      expect(editor.style.left).toBe(left + 'px');
+      expect(editor.style.width).toBe(width + 'px');
+      // The bounded-box frame stays pinned to the anchor.
+      expect(document.querySelector<HTMLElement>('[data-inline-text-box]')!.style.left).toBe(-left + 'px');
+      editor.getBoundingClientRect = () => ({ left, top: 0, right: left + width, bottom: 60, width, height: 60, x: left, y: 0, toJSON: () => ({}) });
+      // A press on the third glyph's leading edge (source x = clickSource) puts the caret at offset 2.
+      pointer(editor, 'pointerdown', clickSource * 2);
+      expect([inputRef.current!.selectionStart, inputRef.current!.selectionEnd]).toEqual([2, 2]);
+    } finally { getContext.mockRestore(); }
+  });
+
   it.each(['ArrowLeft', 'ArrowRight'])('collapses a multiline selection with %s before moving by characters', key => {
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const inputRef = createRef<HTMLTextAreaElement>();
