@@ -285,11 +285,7 @@ describe('document open, drop, paste, Undo, racing, and export filename integrat
     }
   });
 
-  it.fails('openPhotoshopInDocumentTab forwards onOpenFailure so a failed PSD in a multi-file drop joins the single batch error notice', async () => {
-    // Defect: src/ui/canvas/hooks/useDocumentIO.ts:2290-2305 omits `onFailure: options.onOpenFailure`
-    // in its `runAsNewDocumentTab` call (unlike openProjectInDocumentTab, openOpenRasterInDocumentTab,
-    // and openImageInDocumentTab), so a failed PSD in a multi-file drop fires an unbatched toast and
-    // is omitted from openFileList's batch failure summary.
+  it('openPhotoshopInDocumentTab forwards onOpenFailure so a failed PSD in a multi-file drop joins the single batch error notice', async () => {
     const doc = createBlankDocument(10, 10, 'Initial');
     useEditorStore.getState().setDocument(doc);
     useDocumentTabsStore.getState().publish([sessionTab('tab-1', useEditorStore.getState().captureDocumentSession())], 'tab-1');

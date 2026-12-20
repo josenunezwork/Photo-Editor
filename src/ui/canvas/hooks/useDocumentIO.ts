@@ -333,7 +333,7 @@ export interface DocumentIOPorts {
   readonly openProject: (file: File, options?: BatchOpenFileOptions, writableHandle?: FileSystemFileHandle) => Promise<boolean | void>;
   readonly openOpenRaster: (file: File, options?: BatchOpenFileOptions) => Promise<boolean | void>;
   /** `layeredTiff` is a TIFF's Photoshop layers already read by `readTiffPhotoshopLayersFromFile`. */
-  readonly openPhotoshop: (file: File, options?: OpenImageFileOptions, layeredTiff?: ParsedPhotoshopDocument) => Promise<boolean | void>;
+  readonly openPhotoshop: (file: File, options?: BatchOpenFileOptions, layeredTiff?: ParsedPhotoshopDocument) => Promise<boolean | void>;
   readonly showToast: ShowNotification;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly librarySnapshotIdentityMatches: (
@@ -2289,13 +2289,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     return opened;
   }, [openOpenRaster, runAsNewDocumentTab]);
 
-  const openPhotoshopInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}, layeredTiff?: ParsedPhotoshopDocument): Promise<boolean> => {
+  const openPhotoshopInDocumentTab = useCallback(async (file: File, options: BatchOpenFileOptions = {}, layeredTiff?: ParsedPhotoshopDocument): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
     const tabName = layeredTiff ? file.name.replace(/\.[^.]+$/, '') || 'Image' : file.name.replace(/(?:\.ps[db])+$/i, '') || 'Photoshop';
     const opened = await runAsNewDocumentTab(tabName, async (transitionToken) => {
       await openPhotoshop(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken, layeredTiff);
     }, {
       origin: { kind: 'opened-file', name: file.name },
+      onFailure: options.onOpenFailure,
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
       failureAction: (error) => error instanceof PhotoshopSupportUnavailableError
