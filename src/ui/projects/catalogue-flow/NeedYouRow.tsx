@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { AskMark } from '@/ui/primitives/AskMark';
@@ -7,6 +7,15 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ASK, GHOST, ICON_GHOST, RESERVE_LABEL, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
 import { ProjectHoldGlyph, ProjectLineGlyph } from '@/ui/projects/projectHoldGlyphs';
+import {
+  buildReviewWindowLayout,
+  computeReviewWindowRange,
+  REVIEW_CARD_GAP,
+  REVIEW_STOREFRONT_ESTIMATED_HEIGHT,
+  REVIEW_WINDOW_THRESHOLD,
+  shouldWindowReviewSection,
+  type ReviewWindowViewport,
+} from '@/ui/projects/project-methods-lazy/projectMethodReviewWindow';
 import { refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 import { NEED_YOU_COPY as COPY, type NeedYouReasonKind } from './needYouCopy';
 import {
@@ -47,10 +56,198 @@ export interface NeedYouRowProps<T extends NeedYouPhotoRef = LibraryDocumentRef>
 
 const SEAT_PX = 40;
 const SEAT_GAP_PX = 4;
+/** Fallback tile width and gap (`gap-3`) before an expanded line's first tile measures. */
+const DEFAULT_NEED_YOU_TILE_WIDTH = 200;
+const NEED_YOU_TILE_GAP_PX = REVIEW_CARD_GAP;
 const GROUP = 'border-t border-hairline first:border-t-0';
 const TILE_ROW = 'flex flex-wrap items-start gap-3';
 /** A line's 12 px glyph and its 6 px gap: what sits under a line starts under its words, not under its glyph. */
 const UNDER_WORDS = 'pl-[18px]';
+
+// Shared ResizeObserver across NeedYouRow's windowed tile list; released when the last watch unmounts.
+const needYouResizeWatches = new Map<Element, Set<(entry: ResizeObserverEntry) => void>>();
+let sharedNeedYouResizeObserver: ResizeObserver | null = null;
+
+function observeNeedYouResize(element: Element, onResize: (entry: ResizeObserverEntry) => void): () => void {
+  if (typeof ResizeObserver === 'undefined') return () => undefined;
+  sharedNeedYouResizeObserver ??= new ResizeObserver(entries => {
+    for (const entry of entries) {
+      const listeners = needYouResizeWatches.get(entry.target);
+      if (!listeners) continue;
+      for (const listener of [...listeners]) listener(entry);
+    }
+  });
+  let listeners = needYouResizeWatches.get(element);
+  if (!listeners) {
+    listeners = new Set();
+    needYouResizeWatches.set(element, listeners);
+    sharedNeedYouResizeObserver.observe(element);
+  }
+  listeners.add(onResize);
+  return () => {
+    const current = needYouResizeWatches.get(element);
+    if (!current) return;
+    current.delete(onResize);
+    if (current.size === 0) {
+      needYouResizeWatches.delete(element);
+      sharedNeedYouResizeObserver?.unobserve?.(element);
+      if (needYouResizeWatches.size === 0) {
+        sharedNeedYouResizeObserver?.disconnect();
+        sharedNeedYouResizeObserver = null;
+      }
+    }
+  };
+}
+
+function findNeedYouScrollHost(start: HTMLElement | null): HTMLElement | null {
+  let scrollHost: HTMLElement | null = start;
+  while (scrollHost?.parentElement && !/(auto|scroll)/u.test(getComputedStyle(scrollHost).overflowY)) {
+    scrollHost = scrollHost.parentElement;
+  }
+  return scrollHost;
+}
+
+function isNeedYouDocumentScrollHost(element: HTMLElement): boolean {
+  return element === document.documentElement || element === document.body;
+}
+
+type NeedYouWindowViewportState = 'unmeasured' | 'unwindowed' | ReviewWindowViewport;
+
+function NeedYouTileList<T extends NeedYouPhotoRef>({
+  id,
+  tilesKey,
+  refs,
+  renderTile,
+  tileRowClassName,
+}: {
+  readonly id: string;
+  readonly tilesKey: string;
+  readonly refs: readonly T[];
+  readonly renderTile: (ref: T) => ReactNode;
+  readonly tileRowClassName?: string;
+}) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [viewportState, setViewportState] = useState<NeedYouWindowViewportState>(() =>
+    refs.length > REVIEW_WINDOW_THRESHOLD ? 'unmeasured' : 'unwindowed',
+  );
+  const [tileMetrics, setTileMetrics] = useState<{ readonly width: number; readonly height: number } | null>(null);
+
+  const waitingInitialMeasure = refs.length > REVIEW_WINDOW_THRESHOLD && viewportState === 'unmeasured';
+  const viewport = typeof viewportState === 'object' ? viewportState : null;
+  const windowed = shouldWindowReviewSection(refs.length, viewport);
+  const ordinals = useMemo(() => Array.from({ length: refs.length }, (_, index) => index), [refs.length]);
+  const rowHeight = tileMetrics?.height ?? REVIEW_STOREFRONT_ESTIMATED_HEIGHT;
+  const layoutColumns = viewport?.columns ?? 0;
+  const layout = useMemo(
+    () => (windowed && layoutColumns > 0 ? buildReviewWindowLayout(ordinals, layoutColumns, rowHeight, NEED_YOU_TILE_GAP_PX) : null),
+    [windowed, layoutColumns, ordinals, rowHeight],
+  );
+  const range = useMemo(
+    () => (layout && viewport ? computeReviewWindowRange(layout, refs.length, viewport.top, viewport.height) : null),
+    [layout, viewport, refs.length],
+  );
+  const latest = useRef({ refsLength: refs.length, tileMetrics, viewportState, viewport, layout, range });
+  latest.current = { refsLength: refs.length, tileMetrics, viewportState, viewport, layout, range };
+
+  const readViewport = useCallback((): ReviewWindowViewport | null => {
+    const host = hostRef.current;
+    if (!host) return null;
+    const scrollHost = findNeedYouScrollHost(host);
+    if (!scrollHost) return null;
+    const width = host.clientWidth;
+    const height = isNeedYouDocumentScrollHost(scrollHost) ? window.innerHeight : scrollHost.clientHeight;
+    if (width <= 0 || height <= 0) return null;
+    const hostTop = isNeedYouDocumentScrollHost(scrollHost) ? 0 : scrollHost.getBoundingClientRect().top + scrollHost.clientTop;
+    const top = Math.round(hostTop - host.getBoundingClientRect().top);
+    const tileWidth = latest.current.tileMetrics?.width ?? DEFAULT_NEED_YOU_TILE_WIDTH;
+    const columns = Math.max(1, Math.floor((width + NEED_YOU_TILE_GAP_PX) / (tileWidth + NEED_YOU_TILE_GAP_PX)));
+    return { width, top, height, columns };
+  }, []);
+
+  const syncViewport = useCallback((): boolean => {
+    const next = readViewport();
+    const { viewportState: currentState, viewport: current, layout: currentLayout, range: currentRange, refsLength } = latest.current;
+    if (!next) {
+      if (currentState !== 'unwindowed') setViewportState('unwindowed');
+      return false;
+    }
+    if (current && currentLayout && currentRange && current.width === next.width && current.height === next.height && current.columns === next.columns) {
+      const nextRange = computeReviewWindowRange(currentLayout, refsLength, next.top, next.height);
+      if (nextRange.startRow === currentRange.startRow && nextRange.endRow === currentRange.endRow) return false;
+    }
+    setViewportState(next);
+    return true;
+  }, [readViewport]);
+
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const scrollHost = findNeedYouScrollHost(host);
+    if (!scrollHost) return;
+    syncViewport();
+    const scrollTarget: EventTarget = isNeedYouDocumentScrollHost(scrollHost) ? window : scrollHost;
+    const onScroll = () => { syncViewport(); };
+    scrollTarget.addEventListener('scroll', onScroll, { passive: true });
+    const unobserveHost = observeNeedYouResize(host, () => { syncViewport(); });
+    const unobserveScrollHost = scrollHost !== host && !isNeedYouDocumentScrollHost(scrollHost)
+      ? observeNeedYouResize(scrollHost, () => { syncViewport(); })
+      : () => undefined;
+    return () => {
+      scrollTarget.removeEventListener('scroll', onScroll);
+      unobserveHost();
+      unobserveScrollHost();
+    };
+  }, [syncViewport]);
+
+  useLayoutEffect(() => {
+    syncViewport();
+  }, [refs.length, tileMetrics, syncViewport]);
+
+  const startIndex = waitingInitialMeasure ? 0 : (range ? range.startIndex : 0);
+  const endIndex = waitingInitialMeasure ? 0 : (range ? range.endIndex : refs.length);
+  const mountedRefs = startIndex === 0 && endIndex === refs.length ? refs : refs.slice(startIndex, endIndex);
+
+  // Measure the first rendered tile once mounted so column count and row height match the grid's current tile size.
+  useLayoutEffect(() => {
+    if (!windowed) return;
+    const firstTile = hostRef.current?.querySelector<HTMLElement>('[data-need-you-tile]');
+    if (!firstTile) return;
+    const measure = () => {
+      const rect = firstTile.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const width = Math.round(rect.width);
+      const height = Math.round(rect.height);
+      setTileMetrics(current => (
+        current && Math.abs(current.width - width) < 1 && Math.abs(current.height - height) < 1
+          ? current
+          : { width, height }
+      ));
+    };
+    measure();
+    return observeNeedYouResize(firstTile, measure);
+  }, [endIndex, startIndex, windowed]);
+
+  const listStyle: CSSProperties | undefined = range && (range.paddingTop > 0 || range.paddingBottom > 0)
+    ? { paddingTop: range.paddingTop || undefined, paddingBottom: range.paddingBottom || undefined, overflowAnchor: 'none' }
+    : windowed ? { overflowAnchor: 'none' } : undefined;
+
+  return (
+    <div className="mo-reveal pb-3 pt-1">
+      <div
+        ref={hostRef}
+        id={id}
+        className={tileRowClassName ?? TILE_ROW}
+        data-need-you-tiles={tilesKey}
+        style={listStyle}
+      >
+        {/* The tiles rise in one after another; the stylesheet stops counting at five, so a long line does not keep the person waiting. */}
+        {mountedRefs.map((ref, localIndex) => (
+          <div key={ref.id} className="mo-reveal min-w-0" style={{ '--mo-i': localIndex } as CSSProperties} data-need-you-tile={ref.id}>{renderTile(ref)}</div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 /**
  * The page's thumbnail for a line's seat. It reads the stored thumbnail and nothing else: the grid's own thumbnail
@@ -131,14 +328,7 @@ function NeedYouLine<T extends NeedYouPhotoRef>({ id, reason, glyph, text, name,
     </div>
     {below === undefined || below === null || below === false ? null : <div className={UNDER_WORDS} data-need-you-below="true">{below}</div>}
     {open ? (
-      <div className="mo-reveal pb-3 pt-1">
-        <div id={tilesId} className={tileRowClassName ?? TILE_ROW} data-need-you-tiles={reason ?? 'set-aside'}>
-          {/* The tiles rise in one after another; the stylesheet stops counting at five, so a long line does not keep the person waiting. */}
-          {refs.map((ref, index) => (
-            <div key={ref.id} className="mo-reveal min-w-0" style={{ '--mo-i': index } as CSSProperties} data-need-you-tile={ref.id}>{renderTile(ref)}</div>
-          ))}
-        </div>
-      </div>
+      <NeedYouTileList id={tilesId} tilesKey={reason ?? 'set-aside'} refs={refs} renderTile={renderTile} tileRowClassName={tileRowClassName} />
     ) : null}
   </>;
 }

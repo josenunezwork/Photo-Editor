@@ -58,6 +58,14 @@ import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTea
 import { BUTTON, marginMarkPreviewStyle } from './projectMethodsStyles';
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
+import {
+  buildReviewWindowLayout,
+  computeReviewWindowRange,
+  REVIEW_WINDOW_THRESHOLD,
+  reviewRowScrollTarget,
+  shouldWindowReviewSection,
+  type ReviewWindowViewport,
+} from './projectMethodReviewWindow';
 import { useRovingResultSection } from './useRovingResultSection';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
@@ -113,7 +121,14 @@ const MENU_ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-cent
 /** Review pins its own header above this view; this view's step row pins directly under it. */
 const REVIEW_STICKY_HEADERS = '[data-project-method-run-banner], [data-project-method-review-navigation]';
 const DRAFT_PREVIEW_EDGE = 360;
+/** Bound on cached need-check draft previews so large hold groups never pin gigabytes of RGBA rasters. */
+export const MAX_DRAFT_PREVIEW_CACHE = 120;
 const MAX_MASK_PREVIEW_CACHE = 12;
+/** Matches `CARD_GRID` (`minmax(15rem, 1fr)` with `gap-x-2` / `gap-y-4`). */
+const NEED_CHECK_CARD_MIN_WIDTH = 240;
+const NEED_CHECK_CARD_GAP_X = 8;
+const NEED_CHECK_CARD_GAP_Y = 16;
+const NEED_CHECK_CARD_ESTIMATED_HEIGHT = 340;
 /** A group's action row: two named actions, then More. */
 const GROUP_ACTIONS_SHOWN = 2;
 
@@ -361,6 +376,391 @@ export function focusProjectMethodResultCard(card: HTMLElement): void {
   card.scrollIntoView?.({ block: 'nearest' });
 }
 
+// One shared ResizeObserver across all windowed check groups and mounted cards; released when the last watch unmounts
+// so tests stubbing ResizeObserver always observe a clean instance.
+const checkGroupResizeWatches = new Map<Element, Set<(entry: ResizeObserverEntry) => void>>();
+let sharedCheckGroupResizeObserver: ResizeObserver | null = null;
+
+function observeCheckGroupResize(
+  element: Element,
+  onResize: (entry: ResizeObserverEntry) => void,
+  options?: ResizeObserverOptions,
+): () => void {
+  if (typeof ResizeObserver === 'undefined') return () => undefined;
+  sharedCheckGroupResizeObserver ??= new ResizeObserver(entries => {
+    for (const entry of entries) {
+      const listeners = checkGroupResizeWatches.get(entry.target);
+      if (!listeners) continue;
+      for (const listener of [...listeners]) listener(entry);
+    }
+  });
+  let listeners = checkGroupResizeWatches.get(element);
+  if (!listeners) {
+    listeners = new Set();
+    checkGroupResizeWatches.set(element, listeners);
+    sharedCheckGroupResizeObserver.observe(element, options);
+  }
+  listeners.add(onResize);
+  return () => {
+    const current = checkGroupResizeWatches.get(element);
+    if (!current) return;
+    current.delete(onResize);
+    if (current.size === 0) {
+      checkGroupResizeWatches.delete(element);
+      sharedCheckGroupResizeObserver?.unobserve?.(element);
+      if (checkGroupResizeWatches.size === 0) {
+        sharedCheckGroupResizeObserver?.disconnect();
+        sharedCheckGroupResizeObserver = null;
+      }
+    }
+  };
+}
+
+function findCheckScrollHost(start: HTMLElement | null): HTMLElement | null {
+  let scrollHost: HTMLElement | null = start;
+  while (scrollHost?.parentElement && !/(auto|scroll)/u.test(getComputedStyle(scrollHost).overflowY)) {
+    scrollHost = scrollHost.parentElement;
+  }
+  return scrollHost;
+}
+
+function isCheckDocumentScrollHost(element: HTMLElement): boolean {
+  return element === document.documentElement || element === document.body;
+}
+
+function needCheckGridColumns(containerWidth: number, pairCards: boolean): number {
+  if (containerWidth <= 0) return 1;
+  const tracks = Math.max(
+    1,
+    Math.floor((containerWidth + NEED_CHECK_CARD_GAP_X) / (NEED_CHECK_CARD_MIN_WIDTH + NEED_CHECK_CARD_GAP_X)),
+  );
+  return pairCards && tracks >= 2 ? Math.max(1, Math.floor(tracks / 2)) : tracks;
+}
+
+/** Pure LRU insertion for the need-check draft preview cache, bounded to `maxSize` entries. */
+export interface DraftPreviewCacheState {
+  readonly entries: ReadonlyMap<number, RgbaPixels | null>;
+  /** Ordinals evicted while still mounted (only possible when > `maxSize` rows mount unwindowed). */
+  readonly evictedWhileMounted: ReadonlySet<number>;
+}
+
+export function insertDraftPreviewCacheEntry(
+  current: DraftPreviewCacheState,
+  ordinal: number,
+  pixels: RgbaPixels | null,
+  lastTouched: ReadonlyMap<number, number>,
+  mountedOrdinals: ReadonlySet<number>,
+  maxSize = MAX_DRAFT_PREVIEW_CACHE,
+): DraftPreviewCacheState {
+  if (current.entries.has(ordinal)) return current;
+  const entries = new Map(current.entries);
+  entries.set(ordinal, pixels);
+  let nextEvicted: Set<number> | null = null;
+  while (entries.size > maxSize) {
+    let victim: number | undefined;
+    let victimTouch = Number.POSITIVE_INFINITY;
+    // Evict least-recently-used unmounted drafts first so visible cards stay warm.
+    for (const key of entries.keys()) {
+      if (mountedOrdinals.has(key)) continue;
+      const touched = lastTouched.get(key) ?? 0;
+      if (touched < victimTouch) {
+        victim = key;
+        victimTouch = touched;
+      }
+    }
+    if (victim === undefined) {
+      for (const key of entries.keys()) {
+        const touched = lastTouched.get(key) ?? 0;
+        if (touched < victimTouch) {
+          victim = key;
+          victimTouch = touched;
+        }
+      }
+    }
+    if (victim === undefined) break;
+    entries.delete(victim);
+    if (mountedOrdinals.has(victim)) {
+      nextEvicted ??= new Set(current.evictedWhileMounted);
+      nextEvicted.add(victim);
+    }
+  }
+  return { entries, evictedWhileMounted: nextEvicted ?? current.evictedWhileMounted };
+}
+
+export function pruneDraftCacheEvictedWhileMounted(
+  current: DraftPreviewCacheState,
+  mountedOrdinals: ReadonlySet<number>,
+): DraftPreviewCacheState {
+  if (current.evictedWhileMounted.size === 0) return current;
+  let changed = false;
+  const nextEvicted = new Set<number>();
+  for (const ordinal of current.evictedWhileMounted) {
+    if (mountedOrdinals.has(ordinal)) nextEvicted.add(ordinal);
+    else changed = true;
+  }
+  return changed ? { entries: current.entries, evictedWhileMounted: nextEvicted } : current;
+}
+
+type CheckWindowViewportState = 'unmeasured' | 'unwindowed' | ReviewWindowViewport;
+
+function NeedCheckGroupCardList({
+  groupKey,
+  rows,
+  pairCards,
+  stickyClear,
+  hasMountedRovingActive,
+  firstOpenMountedGroup,
+  onMountedRangeChange,
+  registerReveal,
+  renderRow,
+}: {
+  readonly groupKey: string;
+  readonly rows: readonly ProjectMethodResultRow[];
+  readonly pairCards: boolean;
+  readonly stickyClear: number;
+  readonly hasMountedRovingActive: boolean;
+  readonly firstOpenMountedGroup: boolean;
+  readonly onMountedRangeChange: (groupKey: string, startIndex: number, endIndex: number) => void;
+  readonly registerReveal: (groupKey: string, reveal: ((ordinal: number) => boolean) | null) => void;
+  readonly renderRow: (
+    row: ProjectMethodResultRow,
+    rowIndex: number,
+    position: { readonly posInSet: number; readonly setSize: number } | undefined,
+    fallbackTabbable: boolean,
+  ) => ReactNode;
+}) {
+  const ulRef = useRef<HTMLUListElement>(null);
+  const [viewportState, setViewportState] = useState<CheckWindowViewportState>(() =>
+    rows.length > REVIEW_WINDOW_THRESHOLD ? 'unmeasured' : 'unwindowed',
+  );
+  const measuredHeights = useRef(new Map<number, number>());
+  const [heightRevision, setHeightRevision] = useState(0);
+  const focusedRefId = useRef<string | null>(null);
+  const prevPairCards = useRef(pairCards);
+  if (prevPairCards.current !== pairCards) {
+    prevPairCards.current = pairCards;
+    measuredHeights.current.clear();
+  }
+
+  const waitingInitialMeasure = rows.length > REVIEW_WINDOW_THRESHOLD && viewportState === 'unmeasured';
+  const viewport = typeof viewportState === 'object' ? viewportState : null;
+  const windowed = shouldWindowReviewSection(rows.length, viewport);
+  const ordinals = useMemo(() => rows.map(row => row.ordinal), [rows]);
+  const layout = useMemo(
+    () => (windowed && viewport
+      ? buildReviewWindowLayout(ordinals, viewport.columns, NEED_CHECK_CARD_ESTIMATED_HEIGHT, NEED_CHECK_CARD_GAP_Y, measuredHeights.current)
+      : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- heightRevision triggers layout recompute when card heights measure.
+    [windowed, viewport?.columns, ordinals, heightRevision],
+  );
+  const range = useMemo(
+    () => (layout && viewport ? computeReviewWindowRange(layout, rows.length, viewport.top, viewport.height) : null),
+    [layout, viewport, rows.length],
+  );
+  const latest = useRef({ rows, pairCards, viewportState, viewport, layout, range, stickyClear });
+  latest.current = { rows, pairCards, viewportState, viewport, layout, range, stickyClear };
+
+  const readViewport = useCallback((): ReviewWindowViewport | null => {
+    const ul = ulRef.current;
+    if (!ul) return null;
+    const scrollHost = findCheckScrollHost(ul);
+    if (!scrollHost) return null;
+    const width = ul.clientWidth;
+    const height = isCheckDocumentScrollHost(scrollHost) ? window.innerHeight : scrollHost.clientHeight;
+    if (width <= 0 || height <= 0) return null;
+    const hostTop = isCheckDocumentScrollHost(scrollHost) ? 0 : scrollHost.getBoundingClientRect().top + scrollHost.clientTop;
+    const top = Math.round(hostTop - ul.getBoundingClientRect().top);
+    const columns = needCheckGridColumns(width, latest.current.pairCards);
+    return { width, top, height, columns };
+  }, []);
+
+  const syncViewport = useCallback((): boolean => {
+    const next = readViewport();
+    const { viewportState: currentState, viewport: current, layout: currentLayout, range: currentRange, rows: currentRows } = latest.current;
+    if (!next) {
+      if (currentState !== 'unwindowed') setViewportState('unwindowed');
+      return false;
+    }
+    if (current && currentLayout && currentRange && current.width === next.width && current.height === next.height && current.columns === next.columns) {
+      const nextRange = computeReviewWindowRange(currentLayout, currentRows.length, next.top, next.height);
+      if (nextRange.startRow === currentRange.startRow && nextRange.endRow === currentRange.endRow) return false;
+    }
+    setViewportState(next);
+    return true;
+  }, [readViewport]);
+
+  useLayoutEffect(() => {
+    const ul = ulRef.current;
+    if (!ul) return;
+    const scrollHost = findCheckScrollHost(ul);
+    if (!scrollHost) return;
+    syncViewport();
+    const scrollTarget: EventTarget = isCheckDocumentScrollHost(scrollHost) ? window : scrollHost;
+    const onScroll = () => { syncViewport(); };
+    scrollTarget.addEventListener('scroll', onScroll, { passive: true });
+    const unobserveUl = observeCheckGroupResize(ul, () => { syncViewport(); });
+    const unobserveHost = scrollHost !== ul && !isCheckDocumentScrollHost(scrollHost)
+      ? observeCheckGroupResize(scrollHost, () => { syncViewport(); })
+      : () => undefined;
+    return () => {
+      scrollTarget.removeEventListener('scroll', onScroll);
+      unobserveUl();
+      unobserveHost();
+    };
+  }, [syncViewport]);
+
+  useLayoutEffect(() => {
+    syncViewport();
+  }, [pairCards, rows.length, syncViewport]);
+
+  const startIndex = waitingInitialMeasure ? 0 : (range ? range.startIndex : 0);
+  const endIndex = waitingInitialMeasure ? 0 : (range ? range.endIndex : rows.length);
+
+  const reportRange = rows.length > REVIEW_WINDOW_THRESHOLD && !waitingInitialMeasure;
+  useLayoutEffect(() => {
+    if (!reportRange) return;
+    onMountedRangeChange(groupKey, startIndex, endIndex);
+  }, [endIndex, groupKey, onMountedRangeChange, reportRange, startIndex]);
+
+  useEffect(() => () => {
+    onMountedRangeChange(groupKey, 0, 0);
+  }, [groupKey, onMountedRangeChange]);
+
+  const revealOrdinal = useCallback((ordinal: number): boolean => {
+    const { rows: currentRows, layout: currentLayout, stickyClear: insetTop } = latest.current;
+    const index = currentRows.findIndex(row => row.ordinal === ordinal);
+    if (index < 0) return false;
+    const ul = ulRef.current;
+    if (!ul || !currentLayout) return false;
+    const scrollHost = findCheckScrollHost(ul);
+    if (!scrollHost) return false;
+    const docHost = isCheckDocumentScrollHost(scrollHost);
+    const currentScrollTop = docHost ? window.scrollY : scrollHost.scrollTop;
+    const hostTop = docHost ? 0 : scrollHost.getBoundingClientRect().top + scrollHost.clientTop;
+    const viewportHeight = docHost ? window.innerHeight : scrollHost.clientHeight;
+    const listTop = Math.round(ul.getBoundingClientRect().top - hostTop + currentScrollTop);
+    const targetTop = reviewRowScrollTarget(currentLayout, index, listTop, viewportHeight, currentScrollTop, 'nearest', insetTop);
+    if (targetTop !== null) {
+      if (docHost) window.scrollTo({ top: targetTop });
+      else scrollHost.scrollTop = targetTop;
+    }
+    syncViewport();
+    return true;
+  }, [syncViewport]);
+
+  useEffect(() => {
+    registerReveal(groupKey, revealOrdinal);
+    return () => registerReveal(groupKey, null);
+  }, [groupKey, registerReveal, revealOrdinal]);
+
+  // Observe mounted cards when windowed so taller cards (notes, expanded details, pairs) keep scroll positions accurate.
+  useEffect(() => {
+    const ul = ulRef.current;
+    if (!windowed || !ul) return;
+    const cleanups: (() => void)[] = [];
+    for (const child of Array.from(ul.children)) {
+      if (!(child instanceof HTMLElement)) continue;
+      const ordinalAttr = child.dataset.projectMethodCheckOrdinal;
+      if (!ordinalAttr) continue;
+      const ordinal = Number(ordinalAttr);
+      if (!Number.isFinite(ordinal)) continue;
+      cleanups.push(observeCheckGroupResize(child, entry => {
+        const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+        if (!Number.isFinite(height) || height <= 0) return;
+        const previous = measuredHeights.current.get(ordinal);
+        if (previous !== undefined && Math.abs(previous - height) < 1) return;
+        const { rows: currentRows, layout: currentLayout, range: currentRange } = latest.current;
+        const index = currentRows.findIndex(row => row.ordinal === ordinal);
+        let delta = 0;
+        let aboveViewport = false;
+        if (currentLayout && currentRange && index >= 0) {
+          const row = Math.floor(index / currentLayout.columns);
+          if (row < currentRange.firstVisibleRow) {
+            aboveViewport = true;
+            const oldRowHeight = currentLayout.offsets[row + 1]! - currentLayout.offsets[row]! - currentLayout.gap;
+            measuredHeights.current.set(ordinal, height);
+            const rowStart = row * currentLayout.columns;
+            const rowEnd = Math.min(currentRows.length, rowStart + currentLayout.columns);
+            let maxRow = 0;
+            for (let i = rowStart; i < rowEnd; i += 1) {
+              const h = measuredHeights.current.get(currentRows[i]!.ordinal);
+              if (h !== undefined && h > maxRow) maxRow = h;
+            }
+            delta = (maxRow > 0 ? maxRow : NEED_CHECK_CARD_ESTIMATED_HEIGHT) - oldRowHeight;
+          } else {
+            measuredHeights.current.set(ordinal, height);
+          }
+        } else {
+          measuredHeights.current.set(ordinal, height);
+        }
+        if (aboveViewport && delta !== 0 && ulRef.current) {
+          const scrollHost = findCheckScrollHost(ulRef.current);
+          if (scrollHost) {
+            if (isCheckDocumentScrollHost(scrollHost)) window.scrollBy(0, delta);
+            else scrollHost.scrollTop += delta;
+          }
+        }
+        setHeightRevision(revision => revision + 1);
+      }, { box: 'border-box' }));
+    }
+    return () => {
+      for (const cleanup of cleanups) cleanup();
+    };
+  }, [endIndex, startIndex, windowed]);
+
+  const mountedRows = startIndex === 0 && endIndex === rows.length ? rows : rows.slice(startIndex, endIndex);
+  const visibleFallbackId = !hasMountedRovingActive && firstOpenMountedGroup && mountedRows.length > 0
+    ? (range
+      ? (rows[Math.min(rows.length - 1, range.firstVisibleRow * (layout?.columns ?? 1))]?.documentRefId ?? mountedRows[0]!.documentRefId)
+      : mountedRows[0]!.documentRefId)
+    : null;
+  const localVisibleFallbackId = range && mountedRows.length > 0
+    ? (rows[Math.min(rows.length - 1, range.firstVisibleRow * (layout?.columns ?? 1))]?.documentRefId ?? mountedRows[0]!.documentRefId)
+    : null;
+
+  // Hand focus to a visible card in this group if the focused card unmounted while scrolling.
+  useLayoutEffect(() => {
+    const lost = focusedRefId.current;
+    const ul = ulRef.current;
+    if (!lost || !ul || !localVisibleFallbackId) return;
+    const active = ul.ownerDocument.activeElement;
+    if (active && active !== ul.ownerDocument.body) return;
+    if (mountedRows.some(row => row.documentRefId === lost)) return;
+    Array.from(ul.querySelectorAll<HTMLElement>(':scope > [data-project-method-result]'))
+      .find(element => element.dataset.projectMethodResult === localVisibleFallbackId)?.focus({ preventScroll: true });
+  });
+
+  const listStyle: CSSProperties | undefined = range && (range.paddingTop > 0 || range.paddingBottom > 0)
+    ? { paddingTop: range.paddingTop || undefined, paddingBottom: range.paddingBottom || undefined, overflowAnchor: 'none' }
+    : windowed ? { overflowAnchor: 'none' } : undefined;
+
+  return (
+    <ul
+      className={CARD_GRID}
+      data-project-method-check-grid={groupKey}
+      onBlur={event => {
+        const left = event.target;
+        queueMicrotask(() => { if (left.isConnected && !ulRef.current?.contains(left.ownerDocument.activeElement)) focusedRefId.current = null; });
+      }}
+      onFocus={event => {
+        focusedRefId.current = event.target.closest<HTMLElement>('[data-project-method-result]')?.dataset.projectMethodResult ?? null;
+      }}
+      ref={ulRef}
+      style={listStyle}
+    >
+      {mountedRows.map((row, localIndex) => {
+        const rowIndex = startIndex + localIndex;
+        return renderRow(
+          row,
+          rowIndex,
+          windowed ? { posInSet: rowIndex + 1, setSize: rows.length } : undefined,
+          visibleFallbackId === row.documentRefId,
+        );
+      })}
+    </ul>
+  );
+}
+
 // ── 4. Group State and Decisions ─────────────────────────────────────────────────────────────────
 
 export function ProjectMethodNeedCheckGroups({
@@ -404,7 +804,31 @@ export function ProjectMethodNeedCheckGroups({
   const [viewGroupKey, setViewGroupKey] = useState<string | null>(null);
   const [pointCutoutOrdinal, setPointCutoutOrdinal] = useState<number | null>(null);
   const previousCheckIndex = useRef(-1);
-  const [drafts, setDrafts] = useState<ReadonlyMap<number, RgbaPixels | null>>(() => new Map());
+  const [draftCache, setDraftCache] = useState<DraftPreviewCacheState>(() => ({ entries: new Map(), evictedWhileMounted: new Set() }));
+  const drafts = draftCache.entries;
+  const draftLastTouchedRef = useRef(new Map<number, number>());
+  const draftTouchSeqRef = useRef(0);
+  const [groupOpenOverrides, setGroupOpenOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const [mountedRanges, setMountedRanges] = useState<ReadonlyMap<string, readonly [number, number]>>(() => new Map());
+  const handleMountedRangeChange = useCallback((key: string, startIndex: number, endIndex: number) => {
+    setMountedRanges(current => {
+      const existing = current.get(key);
+      if (startIndex === 0 && endIndex === 0) {
+        if (!existing) return current;
+        const next = new Map(current);
+        next.delete(key);
+        return next;
+      }
+      if (existing && existing[0] === startIndex && existing[1] === endIndex) return current;
+      return new Map(current).set(key, [startIndex, endIndex] as const);
+    });
+  }, []);
+  const pendingFocusRef = useRef<{ readonly groupKey: string; readonly ordinal: number } | null>(null);
+  const groupRevealRef = useRef(new Map<string, (ordinal: number) => boolean>());
+  const registerGroupReveal = useCallback((key: string, reveal: ((ordinal: number) => boolean) | null) => {
+    if (reveal) groupRevealRef.current.set(key, reveal);
+    else groupRevealRef.current.delete(key);
+  }, []);
   const [cardViewMode, setCardViewMode] = useState<ReadonlyMap<number, 'original' | 'draft' | 'mask'>>(() => new Map());
   const [maskPreviews, setMaskPreviews] = useState<ReadonlyMap<string, MaskPreviewEntry>>(() => new Map());
   const maskPreviewOrderRef = useRef<string[]>([]);
@@ -468,6 +892,39 @@ export function ProjectMethodNeedCheckGroups({
   };
   const groupOptions = useMemo(() => ({ lookDefinition, parameters, photoSizes }), [lookDefinition, parameters, photoSizes]);
   const groups = useMemo(() => groupNeedCheckRows(unresolvedChecks, groupOptions), [unresolvedChecks, groupOptions]);
+  const isGroupOpen = useCallback((group: ProjectMethodNeedCheckGroup, index: number): boolean => {
+    const override = groupOpenOverrides.get(group.groupKey);
+    if (override !== undefined) return override;
+    return index === 0 || group.rows.length <= REVIEW_WINDOW_THRESHOLD;
+  }, [groupOpenOverrides]);
+  const mountedRows = useMemo(() => {
+    const list: ProjectMethodResultRow[] = [];
+    for (let index = 0; index < groups.length; index += 1) {
+      const group = groups[index]!;
+      if (!isGroupOpen(group, index)) continue;
+      if (group.rows.length <= REVIEW_WINDOW_THRESHOLD) {
+        list.push(...group.rows);
+        continue;
+      }
+      const slice = mountedRanges.get(group.groupKey);
+      if (!slice) continue;
+      const [start, end] = slice;
+      for (let i = start; i < Math.min(end, group.rows.length); i += 1) {
+        list.push(group.rows[i]!);
+      }
+    }
+    return list;
+  }, [groups, isGroupOpen, mountedRanges]);
+  const mountedOrdinalsSet = useMemo(() => new Set(mountedRows.map(row => row.ordinal)), [mountedRows]);
+  const mountedOrdinalsRef = useRef(mountedOrdinalsSet);
+  mountedOrdinalsRef.current = mountedOrdinalsSet;
+  useEffect(() => {
+    for (const ordinal of mountedOrdinalsSet) {
+      draftTouchSeqRef.current += 1;
+      draftLastTouchedRef.current.set(ordinal, draftTouchSeqRef.current);
+    }
+    setDraftCache(current => pruneDraftCacheEvictedWhileMounted(current, mountedOrdinalsSet));
+  }, [mountedOrdinalsSet]);
   const [confirmation, setConfirmation] = useState<{
     snapshot: GroupDecisionSnapshot;
     opener: HTMLButtonElement;
@@ -586,13 +1043,54 @@ export function ProjectMethodNeedCheckGroups({
   const activeIndex = orderedChecks.findIndex(row => row.ordinal === activeOrdinal);
   // Need a check is one tab stop across all of its groups; J/K and Home/End move between its cards.
   const roving = useRovingResultSection(useMemo(() => orderedChecks.map(row => row.documentRefId), [orderedChecks]));
+  const hasMountedRovingActive = roving.active !== null && mountedRows.some(row => row.documentRefId === roving.active);
+  const firstOpenMountedGroupKey = useMemo(() => {
+    for (let index = 0; index < groups.length; index += 1) {
+      const group = groups[index]!;
+      if (!isGroupOpen(group, index)) continue;
+      if (group.rows.length <= REVIEW_WINDOW_THRESHOLD) {
+        if (group.rows.length > 0) return group.groupKey;
+        continue;
+      }
+      const slice = mountedRanges.get(group.groupKey);
+      if (slice && slice[1] > slice[0]) return group.groupKey;
+    }
+    return null;
+  }, [groups, isGroupOpen, mountedRanges]);
   const focusCheck = useCallback((index: number) => {
     const row = orderedChecks[index];
     if (!row) return;
     const card = document.getElementById(`${groupId}-photo-${row.ordinal}`);
-    if (!card) return;
-    focusProjectMethodResultCard(card);
-  }, [groupId, orderedChecks]);
+    if (card) {
+      pendingFocusRef.current = null;
+      focusProjectMethodResultCard(card);
+      return;
+    }
+    const groupIndex = groups.findIndex(entry => entry.rows.some(item => item.ordinal === row.ordinal));
+    if (groupIndex < 0) return;
+    const targetGroup = groups[groupIndex]!;
+    pendingFocusRef.current = { groupKey: targetGroup.groupKey, ordinal: row.ordinal };
+    if (!isGroupOpen(targetGroup, groupIndex)) {
+      setGroupOpenOverrides(current => new Map(current).set(targetGroup.groupKey, true));
+      return;
+    }
+    groupRevealRef.current.get(targetGroup.groupKey)?.(row.ordinal);
+  }, [groupId, groups, isGroupOpen, orderedChecks]);
+  useLayoutEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (!pending) return;
+    if (!orderedChecks.some(row => row.ordinal === pending.ordinal)) {
+      pendingFocusRef.current = null;
+      return;
+    }
+    const card = document.getElementById(`${groupId}-photo-${pending.ordinal}`);
+    if (card) {
+      pendingFocusRef.current = null;
+      focusProjectMethodResultCard(card);
+      return;
+    }
+    groupRevealRef.current.get(pending.groupKey)?.(pending.ordinal);
+  });
   useLayoutEffect(() => {
     if (activeIndex < 0 && activeOrdinal === pointCutoutOrdinal && pointCutoutOrdinal !== null
       && previousCheckIndex.current >= 0) {
@@ -812,25 +1310,35 @@ export function ProjectMethodNeedCheckGroups({
     })();
   };
 
+  const awaitingInitialWindow = groups.some((group, index) => (
+    isGroupOpen(group, index)
+    && group.rows.length > REVIEW_WINDOW_THRESHOLD
+    && !mountedRanges.has(group.groupKey)
+  ));
+  const nextDraftRow = awaitingInitialWindow ? null : (mountedRows.find(row => !drafts.has(row.ordinal)
+    && !draftCache.evictedWhileMounted.has(row.ordinal)
+    && (row.hasCandidate || Boolean(readCandidate) || Boolean(terminal && row.failure?.hasDraft && lookDefinition))) ?? null);
+  const nextDraftOrdinal = nextDraftRow?.ordinal ?? null;
+  const nextDraftDocId = nextDraftRow?.documentRefId ?? null;
+  const nextDraftHasCandidate = Boolean(nextDraftRow?.hasCandidate);
+  const nextDraftHasFailureDraft = Boolean(nextDraftRow?.failure?.hasDraft);
+
   useEffect(() => {
-    const next = unresolved.find(row => !drafts.has(row.ordinal) && (
-      row.hasCandidate || Boolean(readCandidate) || Boolean(terminal && row.failure?.hasDraft && lookDefinition)
-    ));
-    if (!next) return;
+    if (nextDraftOrdinal === null || nextDraftDocId === null) return;
     let active = true;
     void (async () => {
       let pixels: RgbaPixels | null = null;
-      if (next.hasCandidate || readCandidate) {
+      if (nextDraftHasCandidate || readCandidate) {
         const reader = readCandidate ?? ((id: string, ordinal: number) => automationJobsDatabase.readMethodCandidate(id, ordinal));
-        const stored = await reader(jobId, next.ordinal).catch(() => null);
+        const stored = await reader(jobId, nextDraftOrdinal).catch(() => null);
         if (stored?.candidate?.preview) {
           try { pixels = downscaleRgba(stored.candidate.preview, DRAFT_PREVIEW_EDGE); }
           catch { pixels = null; }
         }
       }
-      if (!pixels && active && terminal && next.failure?.hasDraft && lookDefinition) {
+      if (!pixels && active && terminal && nextDraftHasFailureDraft && lookDefinition) {
         try {
-          const source = await readDraftSource(project, next.documentRefId);
+          const source = await readDraftSource(project, nextDraftDocId);
           if (!active) return;
           let capabilityRunOptions: { readonly capabilitySessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle> } | undefined;
           if (activeCapabilities.length > 0 && capabilitySessionKey) {
@@ -848,19 +1356,35 @@ export function ProjectMethodNeedCheckGroups({
         }
       }
       if (active) {
-        setDrafts(current => current.has(next.ordinal) ? current : new Map(current).set(next.ordinal, pixels));
+        draftTouchSeqRef.current += 1;
+        draftLastTouchedRef.current.set(nextDraftOrdinal, draftTouchSeqRef.current);
+        setDraftCache(current => insertDraftPreviewCacheEntry(
+          current,
+          nextDraftOrdinal,
+          pixels,
+          draftLastTouchedRef.current,
+          mountedOrdinalsRef.current,
+          MAX_DRAFT_PREVIEW_CACHE,
+        ));
       }
     })();
     return () => { active = false; };
-  }, [activeCapabilities, boundCapabilities, capabilitySessionKey, drafts, ensureCapabilitySessions, jobId, lookDefinition, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, unresolved, terminal]);
+  }, [activeCapabilities, boundCapabilities, capabilitySessionKey, ensureCapabilitySessions, jobId, lookDefinition, nextDraftDocId, nextDraftHasCandidate, nextDraftHasFailureDraft, nextDraftOrdinal, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, terminal]);
 
   // ── 6. Cards and Layout ────────────────────────────────────────────────────────────────────────
 
-  const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup, marginMarksHeld: boolean, tickable: boolean,
-    shortTitle: string) => {
+  const renderCard = (
+    row: ProjectMethodResultRow,
+    group: ProjectMethodNeedCheckGroup,
+    marginMarksHeld: boolean,
+    tickable: boolean,
+    shortTitle: string,
+    position?: { readonly posInSet: number; readonly setSize: number },
+    fallbackTabbable = false,
+  ) => {
     const ref = refs.get(row.documentRefId);
     const title = ref?.title ?? row.documentRefId;
-    const tab = roving.tabIndex(row.documentRefId);
+    const tab = fallbackTabbable ? 0 : roving.tabIndex(row.documentRefId);
     const tickKey = groupDecisionRowKey(row);
     const ticked = tickable && !untickedRows.has(tickKey);
     // Shortened once to what a card shows, keeping what tells it from its group's other names; the full name stays
@@ -915,7 +1439,10 @@ export function ProjectMethodNeedCheckGroups({
 
     return (
       <li
+        aria-posinset={position?.posInSet}
+        aria-setsize={position?.setSize}
         className={`${pair ? PAIR_CARD : CARD} focus-ring scroll-mt-[var(--check-sticky-clear,6rem)]`}
+        data-project-method-check-ordinal={row.ordinal}
         data-project-method-result={row.documentRefId}
         data-project-method-result-state={row.state}
         id={`${groupId}-photo-${row.ordinal}`}
@@ -1154,7 +1681,15 @@ export function ProjectMethodNeedCheckGroups({
         const tickableKeys = new Set(offersDelivery ? deliveryRows.map(groupDecisionRowKey) : []);
         const tickedRows = deliveryRows.filter(entry => !untickedRows.has(groupDecisionRowKey(entry)));
         const tickHelpId = `${groupId}-${index}-ticks`;
-        const shortTitles = shortenCardNames(group.rows.map(row => refs.get(row.documentRefId)?.title ?? row.documentRefId), CARD_NAME_MAX);
+        const open = isGroupOpen(group, index);
+        const shortTitles = open
+          ? shortenCardNames(group.rows.map(row => refs.get(row.documentRefId)?.title ?? row.documentRefId), CARD_NAME_MAX)
+          : null;
+        const fetchedGroupDrafts = open ? group.rows.filter(row => drafts.has(row.ordinal)) : [];
+        const pairCards = open && (
+          fetchedGroupDrafts.some(row => Boolean(drafts.get(row.ordinal)))
+          || (fetchedGroupDrafts.length === 0 && group.rows.length > 0 && group.rows.every(row => Boolean(row.hasCandidate)))
+        );
         const v6Artifact = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact : null;
         const isMarginTextGroup = group.kind === 'margin-text' && terminal && Boolean(onLeaveOutMarginText) && marginTextGroupOrdinals.length > 0;
         const currentMarginScan = isMarginTextGroup && marginScan.key === marginScanKey ? marginScan : null;
@@ -1281,7 +1816,12 @@ export function ProjectMethodNeedCheckGroups({
             data-project-method-check-group-capability={heldCapability?.capabilityId}
             data-project-method-check-group-key={group.groupKey}
             key={group.groupKey}
-            open
+            onToggle={event => {
+              const nextOpen = event.currentTarget.open;
+              if (nextOpen === open) return;
+              setGroupOpenOverrides(current => new Map(current).set(group.groupKey, nextOpen));
+            }}
+            open={open}
           >
             <summary id={`${groupId}-${index}`}
               className={`focus-ring scroll-mt-[var(--check-sticky-clear,6rem)] -mx-1.5 flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded px-1.5 text-[13px] font-semibold text-primary select-none transition-colors duration-150 ease-pro hover:bg-control-fill-hover [&::-webkit-details-marker]:hidden`}
@@ -1291,7 +1831,7 @@ export function ProjectMethodNeedCheckGroups({
               <span aria-hidden="true" className="numeric font-normal text-secondary">{group.rows.length}</span>
               <span className="sr-only">{COPY.needCheckGroupHeading(group.title, group.rows.length)}</span>
             </summary>
-            <div className="grid gap-2 pt-1">
+            {open ? <div className="grid gap-2 pt-1">
               <p className="pl-5 text-[13px] text-secondary">{group.fix}</p>
               {group.kind === 'storage-full' ? <ProjectMethodStorageReportDetails refreshKey={storageReportRefreshKey} /> : null}
               {isMarginTextGroup ? (
@@ -1478,11 +2018,26 @@ export function ProjectMethodNeedCheckGroups({
                   {TEACH_COPY.turnOffStepVersionEffect}
                 </p>
               ) : null}
-              <ul className={CARD_GRID}>
-                {group.rows.map((row, rowIndex) => renderCard(row, group, heldMarginOrdinals?.has(row.ordinal) ?? false,
-                  tickableKeys.has(groupDecisionRowKey(row)), shortTitles[rowIndex]!))}
-              </ul>
-            </div>
+              <NeedCheckGroupCardList
+                firstOpenMountedGroup={firstOpenMountedGroupKey === group.groupKey}
+                groupKey={group.groupKey}
+                hasMountedRovingActive={hasMountedRovingActive}
+                onMountedRangeChange={handleMountedRangeChange}
+                pairCards={pairCards}
+                registerReveal={registerGroupReveal}
+                renderRow={(row, rowIndex, position, fallbackTabbable) => renderCard(
+                  row,
+                  group,
+                  heldMarginOrdinals?.has(row.ordinal) ?? false,
+                  tickableKeys.has(groupDecisionRowKey(row)),
+                  shortTitles?.[rowIndex] ?? refs.get(row.documentRefId)?.title ?? row.documentRefId,
+                  position,
+                  fallbackTabbable,
+                )}
+                rows={group.rows}
+                stickyClear={sticky?.clear ?? 96}
+              />
+            </div> : null}
           </details>
         );
       })}
