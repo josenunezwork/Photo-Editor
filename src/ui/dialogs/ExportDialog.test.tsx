@@ -3064,6 +3064,31 @@ describe('Export preview cost on a large photo', () => {
     expect(workersCreated).toBeLessThanOrEqual(1);
   });
 
+  it('still measures a large JPEG output whole when the canvas cannot read pixels, instead of reporting a failed preview', async () => {
+    saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'jpeg', quality: 0.82,
+      background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } });
+    encodeMocks.decodeBlobToImageData.mockResolvedValue({ width: 256, height: 256, data: new Uint8ClampedArray(256 * 256 * 4) });
+    renderExportDialog({ actions: createCanvasActions(), documentWidth: 6000, documentHeight: 4000 });
+    await waitFor(() => expect(document.querySelector('[data-export-encoded-bytes]')!.getAttribute('data-export-encoded-bytes')).not.toBe('unavailable'));
+    expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBeNull();
+    expect(requests.some((request) => !request.sample && !request.pixels)).toBe(true);
+  });
+
+  it('never shows a retired photo\'s estimated size on the refreshed photo while it loads', async () => {
+    const user = userEvent.setup({ delay: null });
+    saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'tiff', quality: 0.82,
+      background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } });
+    encodeMocks.decodeBlobToImageData.mockResolvedValue({ width: 256, height: 256, data: new Uint8ClampedArray(256 * 256 * 4) });
+    const actions = createCanvasActions();
+    actions.readExportPreviewPixels = vi.fn(() => new Promise<PixelBuffer | null>(() => undefined));
+    renderExportDialog({ actions, documentWidth: 6000, documentHeight: 4000 });
+    await waitFor(() => expect(document.querySelector('[data-export-encoded-bytes]')!.getAttribute('data-export-estimated-bytes')).toBe('800000'));
+    vi.mocked(actions.snapshotComposite).mockImplementation(() => new Promise(() => undefined));
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(400, 300, 'Campaign', 300)));
+    await user.click(screen.getByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh }));
+    expect(document.querySelector('[data-export-encoded-bytes] .numeric')!.textContent).toBe('—');
+  });
+
   it('estimates a large TIFF output from a region and pictures it small, without reading or encoding the whole photo', async () => {
     saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'tiff', quality: 0.82,
       background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } });

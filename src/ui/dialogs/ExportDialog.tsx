@@ -340,6 +340,9 @@ export function ExportDialog({
     const url = previewObjectUrlRef.current;
     previewObjectUrlRef.current = null;
     if (url && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url);
+    // The retired photo's estimate must not stand for the refreshed one while it loads.
+    setRegionEstimate(null);
+    settledPreviewSourceRef.current = null;
     setPreview(INITIAL_EXPORT_PREVIEW_STATE);
   }, []);
   const sourceReview = useExportSourceReview(open, visit, retirePreview);
@@ -924,8 +927,11 @@ export function ExportDialog({
     // Canvas pixels measure the file exactly, in any 8-bit format; only browser-displayable ones also show it.
     const readsPixels = Boolean(readExportPreviewPixels) && !deepColor && estimateEligibility.eligible && typeof Worker !== 'undefined';
     const canEncodePixels = readsPixels && isBrowserDisplayableExportFormat(exportFormat);
-    // A large TIFF or PDF output is estimated from a centre region, never encoded whole for a preview.
-    const regionEstimated = sampledDocument && !canEncodePixels && !deepColor && estimateEligibility.eligible && typeof Worker !== 'undefined';
+    // A large output the pixel path does not measure gets a centre-region estimate first.
+    const regionMeasured = sampledDocument && !canEncodePixels && !deepColor && estimateEligibility.eligible && typeof Worker !== 'undefined';
+    // A large TIFF or PDF output keeps that estimate and is never encoded whole for a preview; a displayable
+    // format without canvas pixels is still measured from the full snapshot, as before.
+    const regionEstimated = regionMeasured && !isBrowserDisplayableExportFormat(exportFormat);
     // Where the bytes come from elsewhere the snapshot is only the picture, so it never reads the full-size photo again.
     const captureMaxEdge = !estimateEligibility.eligible || (sampledDocument && (canEncodePixels || regionEstimated))
       ? EXPORT_PREVIEW_MAX_EDGE
@@ -1076,7 +1082,7 @@ export function ExportDialog({
           }
 
           let nextRegionEstimate = null as number | null;
-          if (regionEstimated) {
+          if (regionMeasured) {
             const expectedDocument = review.expectation.document.deref();
             if (!expectedDocument) return;
             const regionWidth = Math.min(256, expectedDocument.width);
@@ -1097,6 +1103,8 @@ export function ExportDialog({
                 width: expectedDocument.width, height: expectedDocument.height }, previewOptions, previewController.signal);
               if (canceled || requestId !== previewRequestRef.current || !sourceIsCurrent(review)) return;
               nextRegionEstimate = encodedRegion.estimate ?? null;
+              // Shown while the whole file is still being measured, as before.
+              setRegionEstimate(nextRegionEstimate);
             }
           }
           snapshot ??= await captureSnapshot();
@@ -1293,6 +1301,8 @@ export function ExportDialog({
     setExportScope(resolution.scope);
     setExportError(null);
     setExportErrorStorageFull(false);
+    // The other scope's estimated size is not this one's.
+    setRegionEstimate(null);
     setPreview((current) => ({
       ...current,
       byteSize: null,
