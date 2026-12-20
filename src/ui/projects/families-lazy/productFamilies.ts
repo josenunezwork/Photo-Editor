@@ -375,13 +375,16 @@ export function groupProductFamilies(
       for (const item of studio) assigned.add(item.photo.id);
     }
     if (nonStudio.length >= 2 || (nonStudio.length === 1 && studio.length === 0 && forcedTargetIds.has(key))) {
-      const sceneKey = studio.length >= 2 ? `${key}:scenes` : key;
+      // Check familyMap.has(key) rather than studio.length >= 2 so a 1-photo studio bucket
+      // created for a manual override is not overwritten by the scenes bucket.
+      const hasStudioFamily = familyMap.has(key);
+      const sceneKey = hasStudioFamily ? `${key}:scenes` : key;
       const baseLabel = key.startsWith('sku-series:')
         ? skuSeriesLabel(nonStudio.map(item => item.stem), nonStudio[0]!.stem.label)
         : key.startsWith('sku:') || key.startsWith('folder:')
           ? cliToneLabel(key)
           : nonStudio[0]!.stem.label;
-      const label = studio.length >= 2 ? `${baseLabel} (Scenes)` : baseLabel;
+      const label = hasStudioFamily ? `${baseLabel} (Scenes)` : baseLabel;
       familyMap.set(sceneKey, { id: sceneKey, label, category: nonStudio[0]!.stem.category, members: [...nonStudio], autoCount: nonStudio.length });
       for (const item of nonStudio) assigned.add(item.photo.id);
     }

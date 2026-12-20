@@ -67,7 +67,7 @@ afterEach(() => {
 });
 
 describe('product family grouping real defects', () => {
-  it.fails(
+  it(
     'DEFECT (productFamilies.ts:397-415): a studio photo must not vanish from both families and loose when a stem bucket has 1 studio photo, >=2 scene photos, and a manual override targeting that stem',
     () => {
       const studioShape = makeStudioShape();
