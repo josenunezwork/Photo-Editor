@@ -103,14 +103,13 @@ describe('file name handling — uncovered edge cases and defects', () => {
     }
   });
 
-  it.fails('planUniqueExportNames produces folder-valid names for titles with C1 control chars or >255 UTF-8 bytes', async () => {
-    // Defect: src/lib/library/batchExportNames.ts:16-39 does not strip C1 control characters (\u0080-\u009f)
-    // or cap UTF-8 byte length to 255 bytes, so writeFolderFile (folderConflictWriter.ts:43-55) refuses them
-    // with FolderConflictWriteError('invalid-name').
+  it('planUniqueExportNames produces folder-valid names for titles with C1 control chars or >255 UTF-8 bytes', async () => {
     const plan = planUniqueExportNames([
       { id: 'c1', title: 'Look \u0085 Name' },
       { id: 'long', title: 'é'.repeat(130) },
+      { id: 'long-dup', title: 'é'.repeat(130) },
     ], '.png');
+    expect(new Set(plan.map((entry) => folderNameKey(entry.fileName))).size).toBe(plan.length);
     for (const entry of plan) {
       expect(isValidFolderFileName(entry.fileName)).toBe(true);
       const folder = makeMemoryDirectory([]);

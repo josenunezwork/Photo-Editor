@@ -12,9 +12,42 @@ export function exportNameKey(name: string): string {
   return name.normalize('NFC').toLowerCase();
 }
 
+const MAX_EXPORT_NAME_BYTES = 255;
+const UTF8_ENCODER = new TextEncoder();
+
 /** Characters a file system cannot hold in a file name (POSIX/Windows reserved and control characters). */
-const UNSAFE_FILENAME_CHARS = /[\u0000-\u001f\u007f\\/:*?"<>|]+/g;
-const EDGE_UNSAFE_OR_DOT_SPACE = /^[\u0000-\u001f\u007f\\/:*?"<>|.\s]+|[\u0000-\u001f\u007f\\/:*?"<>|.\s]+$/g;
+const UNSAFE_FILENAME_CHARS = /[\u0000-\u001f\u007f-\u009f\\/:*?"<>|]+/g;
+const EDGE_UNSAFE_OR_DOT_SPACE = /^[\u0000-\u001f\u007f-\u009f\\/:*?"<>|.\s]+|[\u0000-\u001f\u007f-\u009f\\/:*?"<>|.\s]+$/g;
+
+function utf8ByteLength(value: string): number {
+  return UTF8_ENCODER.encode(value).length;
+}
+
+/** Trims `value` on Unicode code-point boundaries so its UTF-8 encoding fits within `maxBytes`. */
+function trimUtf8Bytes(value: string, maxBytes: number): string {
+  if (maxBytes <= 0) return '';
+  if (utf8ByteLength(value) <= maxBytes) return value;
+  let bytes = 0;
+  let end = 0;
+  for (const char of value) {
+    const charBytes = utf8ByteLength(char);
+    if (bytes + charBytes > maxBytes) break;
+    bytes += charBytes;
+    end += char.length;
+  }
+  return value.slice(0, end);
+}
+
+/** Keeps `${stem}${tag}${extension}` within the 255-byte filesystem limit. */
+function fitExportFileName(stem: string, tag: string, extension: string): string {
+  const maxStemBytes = MAX_EXPORT_NAME_BYTES - utf8ByteLength(tag) - utf8ByteLength(extension);
+  if (maxStemBytes >= 0) {
+    const trimmed = trimUtf8Bytes(stem, maxStemBytes);
+    const safeStem = trimmed.length > 0 || tag.length > 0 || extension.length > 0 ? trimmed : 'document';
+    return `${safeStem}${tag}${extension}`;
+  }
+  return `${trimUtf8Bytes(`${stem}${extension}`, MAX_EXPORT_NAME_BYTES - utf8ByteLength(tag))}${tag}`;
+}
 /** A trailing `.ext` with at least one letter; an all-digit suffix (`Look 1.5`) is a version and stays. */
 const TRAILING_EXTENSION = /\.(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,16}$/;
 const WINDOWS_RESERVED_STEM = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\s*\..*)?$/i;
@@ -87,7 +120,7 @@ export function reserveExportFileName(
   usedKeys: Set<string>,
   reservedKeys?: ReadonlySet<string>,
 ): string {
-  const requested = `${stem}${extension}`;
+  const requested = fitExportFileName(stem, '', extension);
   let candidate = requested;
   for (let suffix = 2; ; suffix += 1) {
     const key = exportNameKey(candidate);
@@ -95,7 +128,7 @@ export function reserveExportFileName(
       usedKeys.add(key);
       return candidate;
     }
-    candidate = `${stem} (${suffix.toString()})${extension}`;
+    candidate = fitExportFileName(stem, ` (${suffix.toString()})`, extension);
   }
 }
 
