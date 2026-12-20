@@ -158,6 +158,90 @@ describe('desktopEngineStart', () => {
     expect(paired).not.toHaveBeenCalled();
   });
 
+  it('closing the only door during start lets the start settle so Start works again', async () => {
+    const fake = fakeEngine({ status: 'stopped', start: 'starting' });
+    const { store, offered, unsubscribe } = setup(fake);
+    const firstPaired = vi.fn();
+    await store.start(click, firstPaired);
+    expect(store.get()).toMatchObject({ state: 'starting', pending: true });
+
+    // Close the last door while the engine is still starting: listener stays attached until settled.
+    unsubscribe();
+    fake.emit('failed');
+    await flush();
+    expect(store.get()).toMatchObject({ state: 'failed', pending: false });
+    expect(firstPaired).not.toHaveBeenCalled();
+
+    // Once settled with no subscribers, the change listener is detached until a door reopens.
+    fake.emit('running');
+    await flush();
+    expect(store.get().state).toBe('failed');
+
+    // Reopen the door and click Start again: it is not stuck in pending and pairs normally.
+    fake.engine.status.mockResolvedValueOnce({ ok: true, value: { state: 'failed' } });
+    const reopenUnsubscribe = store.subscribe(() => undefined);
+    await flush();
+    const secondPaired = vi.fn();
+    await store.start(click, secondPaired);
+    expect(fake.engine.start).toHaveBeenCalledTimes(2);
+    expect(store.get()).toMatchObject({ state: 'starting', pending: true });
+    fake.emit('running');
+    await flush();
+    expect(offered).toEqual([TOKEN]);
+    expect(secondPaired).toHaveBeenCalledTimes(1);
+    expect(store.get()).toMatchObject({ state: 'running', pending: false, pairingFailed: false });
+    reopenUnsubscribe();
+  });
+
+  it('closing the only door during start finishes pairing when running arrives, then detaches and allows a later Start', async () => {
+    const fake = fakeEngine({ status: 'stopped', start: 'starting' });
+    const { store, offered, unsubscribe } = setup(fake);
+    const firstPaired = vi.fn();
+    await store.start(click, firstPaired);
+    unsubscribe();
+
+    fake.emit('running');
+    await flush();
+    expect(offered).toEqual([TOKEN]);
+    expect(firstPaired).toHaveBeenCalledTimes(1);
+    expect(store.get()).toMatchObject({ state: 'running', pending: false, pairingFailed: false });
+
+    // Detached after settling with no subscribers.
+    fake.emit('stopped');
+    await flush();
+    expect(store.get().state).toBe('running');
+
+    // A later Start works without getting stuck in pending.
+    fake.engine.status.mockResolvedValueOnce({ ok: true, value: { state: 'stopped' } });
+    const reopenUnsubscribe = store.subscribe(() => undefined);
+    await flush();
+    const secondPaired = vi.fn();
+    await store.start(click, secondPaired);
+    expect(fake.engine.start).toHaveBeenCalledTimes(2);
+    fake.emit('running');
+    await flush();
+    expect(secondPaired).toHaveBeenCalledTimes(1);
+    reopenUnsubscribe();
+  });
+
+  it('reopening a door settles pending from status when a change event was missed', async () => {
+    const fake = fakeEngine({ status: 'stopped', start: 'starting' });
+    const { store, unsubscribe } = setup(fake);
+    await store.start(click, vi.fn());
+    unsubscribe();
+
+    // Status now reports stopped without an onChanged event having arrived; resubscribing settles pending.
+    fake.engine.status.mockResolvedValueOnce({ ok: true, value: { state: 'stopped' } });
+    const reopenUnsubscribe = store.subscribe(() => undefined);
+    await flush();
+    expect(store.get()).toMatchObject({ state: 'stopped', pending: false });
+    await store.start(click, vi.fn());
+    expect(fake.engine.start).toHaveBeenCalledTimes(2);
+    fake.emit('failed');
+    await flush();
+    reopenUnsubscribe();
+  });
+
   it('says so when the pairing is unavailable or refused by the offer store', async () => {
     for (const [pairing, accept] of [[null, true], [TOKEN, false]] as const) {
       const fake = fakeEngine({ start: 'running', pairing });
@@ -317,5 +401,27 @@ describe('desktopEngineStart restart', () => {
     const { store } = setup(fake);
     await store.restart(click, vi.fn());
     expect(store.get()).toMatchObject({ state: 'failed', pending: false, stopping: false, stopFailed: false, setup: null });
+  });
+
+  it('closing the only door during restart keeps listening until stopped, started and settled', async () => {
+    const fake = fakeEngine({ status: 'running', stop: 'draining', start: 'starting' });
+    const { store, offered, unsubscribe } = setup(fake);
+    await flush();
+    const paired = vi.fn();
+    const restarting = store.restart(click, paired);
+    await flush();
+    expect(store.get()).toMatchObject({ state: 'draining', stopping: true });
+
+    unsubscribe();
+    fake.emit('stopped');
+    await restarting;
+    expect(fake.engine.start).toHaveBeenCalledTimes(1);
+    expect(store.get()).toMatchObject({ state: 'starting', pending: true, stopping: false });
+
+    fake.emit('running');
+    await flush();
+    expect(offered).toEqual([TOKEN]);
+    expect(paired).toHaveBeenCalledTimes(1);
+    expect(store.get()).toMatchObject({ state: 'running', pending: false, stopping: false });
   });
 });
