@@ -936,9 +936,9 @@ export function ProjectBatchExportReviewDialog({
   // ── 6. Submit and Layout ───────────────────────────────────────────────────────────────────────
 
   const captureAuditContext = (): BatchExportAuditContext | undefined => {
-    const wantsAudit = severalPlan
-      ? severalPlan.runs.some(run => run.settings.includeExportAuditCsv === true)
-      : draft.includeExportAuditCsv === true;
+    // The draft's own box still counts (a downloads export under several presets uses the draft); a ticked preset adds to it.
+    const wantsAudit = draft.includeExportAuditCsv === true
+      || (severalPlan?.runs.some(run => run.settings.includeExportAuditCsv === true) ?? false);
     if (!wantsAudit) return undefined;
     const universe = scopeOptions?.find(option => option.id === 'all')?.documents ?? documents;
     return {
