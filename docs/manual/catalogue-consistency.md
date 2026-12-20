@@ -15,9 +15,24 @@ Create a fresh consistency report before fixing CMYK photos previously measured 
 ```sh
 npm run catalogue:consistency -- --input /catalogue/products --out /catalogue/review \
   --width 1200 --height 1200 --margin 0.075 --concurrency 4
+# Preview matched and skipped files without decoding or creating output:
+npm run catalogue:consistency -- --input /catalogue/products --out /catalogue/review \
+  --formats all --dry-run
 # Inspect review/report.json and review/contact-sheet.html, then:
 npm run catalogue:fix -- --report /catalogue/review/report.json --out /catalogue/candidates --concurrency 4
 ```
+
+By default `catalogue:consistency` scans PNG and JPEG files (ignoring dotfiles). Pass
+`--include-webp` to include WebP files alongside PNG and JPEG, or `--formats all` to include PNG,
+JPEG, WebP, HEIC/HEIF and DNG originals; the selected format mode is recorded in `report.json` so
+`catalogue:fix --report` reads the same files. Pass `--dry-run` to `catalogue:consistency` or
+`catalogue:fix --report` to check inputs, symlinks and paths and print matched and skipped file
+counts as JSON without decoding images or creating `--out`. `--hero` also decodes PNG, JPEG, WebP,
+HEIC/HEIF, DNG and profiled CMYK originals.
+
+`catalogue:tone` reads PNG and JPEG files (ignoring dotfiles) and checks input paths, `--assume-srgb`
+and unsupported photo extensions before starting Chromium. Pass `--dry-run` to list supported files,
+unsupported image formats and skipped entries as JSON without launching Chromium or creating `--out`.
 
 Each output directory must be new and outside the original input tree. Re-running into an
 existing destination fails without changing it; run again into a fresh directory. Fixed PNGs

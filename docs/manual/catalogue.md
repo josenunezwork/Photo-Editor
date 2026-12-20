@@ -283,6 +283,7 @@ Four local commands inspect a finished release:
 
 ```sh
 # Build review.html and review.json inside a flat or --recursive release folder
+# (decodes PNG, JPEG, WebP, HEIC/HEIF, DNG and profiled CMYK previews)
 npm run catalogue:review -- --release "$BATCH_WORK/release"
 
 # Count each held photo once by the last stage that held it (flat release)
