@@ -22,6 +22,43 @@ export function normalizedRect(a: LocalPoint, b: LocalPoint, shiftKey: boolean, 
 const LINE_AXIS_SNAP_SLOPE = Math.SQRT2 - 1;
 
 /**
+ * One pointer step of a Shape or Text-box placement drag. With Space held the
+ * box slides with the pointer at its current size (signed line rects keep their
+ * sign); without it the box sizes from `start`, so releasing Space resumes
+ * sizing from wherever the slide left the start corner.
+ */
+export function stepPlacementDrag(options: {
+  kind: VectorShapeKind | 'text';
+  start: LocalPoint;
+  current: LocalPoint;
+  rect: RectShape;
+  nextDocPoint: LocalPoint;
+  spacePressed: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}): { start: LocalPoint; current: LocalPoint; rect: RectShape } {
+  const { kind, start, current, rect, nextDocPoint, spacePressed, shiftKey, altKey } = options;
+
+  if (spacePressed) {
+    const dx = nextDocPoint.x - current.x;
+    const dy = nextDocPoint.y - current.y;
+    return {
+      start: { x: start.x + dx, y: start.y + dy },
+      current: nextDocPoint,
+      rect: { x: rect.x + dx, y: rect.y + dy, w: rect.w, h: rect.h },
+    };
+  }
+
+  return {
+    start,
+    current: nextDocPoint,
+    rect: kind === 'text'
+      ? normalizedRect(start, nextDocPoint, shiftKey, altKey)
+      : shapeDragRect(kind, start, nextDocPoint, shiftKey, altKey),
+  };
+}
+
+/**
  * The Shape tool's drag box, which is both the rubber band and the committed
  * shape (`shapePathFromRect` reads it for the preview and the store reads it
  * for the commit).

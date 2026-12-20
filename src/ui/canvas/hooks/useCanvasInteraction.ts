@@ -196,6 +196,7 @@ import {
   shapeDragHasExtent,
   shapeDragRect,
   snappedRotation,
+  stepPlacementDrag,
   transformCorners,
   type LocalPoint,
   type TransformCorners,
@@ -2468,7 +2469,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     spacePressedRef,
     setSpacePanning,
     ownsActiveCanvasDrag: () => marqueeGestureRef.current !== null
-      || (interactionRef.current?.type === 'marquee' && Boolean(interactionRef.current.drag)),
+      || (interactionRef.current?.type === 'marquee' && Boolean(interactionRef.current.drag))
+      || interactionRef.current?.type === 'shape' || interactionRef.current?.type === 'text-placement',
     openImage: async (file: File, mode: 'open' | 'place') => { await openImageInDocumentTab(file, mode); },
     showError: () => showToast(EDITOR_ERROR.paste, 'error'),
     showNoImage: () => showToast('Clipboard does not contain an image.', 'info'),
@@ -7962,12 +7964,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if ((interaction?.type === 'shape' || interaction?.type === 'text-placement') && interaction.pointerId === event.pointerId) {
+      // Space held slides the box being placed; releasing it resumes sizing.
       setInteraction({
         ...interaction,
-        current: docPoint,
-        rect: interaction.type === 'shape'
-          ? shapeDragRect(toolOptions.shapeKind, interaction.start, docPoint, event.shiftKey, event.altKey)
-          : normalizedRect(interaction.start, docPoint, event.shiftKey, event.altKey),
+        ...stepPlacementDrag({
+          kind: interaction.type === 'shape' ? toolOptions.shapeKind : 'text',
+          start: interaction.start,
+          current: interaction.current,
+          rect: interaction.rect,
+          nextDocPoint: docPoint,
+          spacePressed: spacePressedRef.current,
+          shiftKey: event.shiftKey,
+          altKey: event.altKey,
+        }),
       });
       event.preventDefault();
       return;
@@ -9117,7 +9126,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       ? 'cursor-grabbing'
       : interaction?.type === 'marquee' && activeSelectionCursorClass
         ? activeSelectionCursorClass
-        : activeTool === 'hand' || spacePanning
+        : (activeTool === 'hand' || spacePanning) && interaction?.type !== 'shape' && interaction?.type !== 'text-placement'
           ? 'cursor-grab'
           : selectionMoveShowsCursor
           ? 'cursor-crop-move'

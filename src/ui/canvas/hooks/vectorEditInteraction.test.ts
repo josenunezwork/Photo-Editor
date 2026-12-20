@@ -126,3 +126,13 @@ describe('Direct Selection Delete key and hover cursor (hx-vectoredit)', () => {
     expect(source).toMatch(/activeTool === 'directSelect' && !interaction && vectorEditHover \? 'cursor-move'/);
   });
 });
+
+describe('Space slides a shape or text-box placement drag (hx-vectoredit)', () => {
+  it('claims Space for the drag, steps it with the live Space state, and keeps the tool cursor', () => {
+    const owns = source.slice(source.indexOf('ownsActiveCanvasDrag: () =>'), source.indexOf('openImage: async'));
+    expect(owns).toMatch(/interactionRef\.current\?\.type === 'shape'/);
+    expect(owns).toMatch(/interactionRef\.current\?\.type === 'text-placement'/);
+    expect(source).toMatch(/stepPlacementDrag\(\{[\s\S]{0,400}spacePressed: spacePressedRef\.current/);
+    expect(source).toMatch(/: \(activeTool === 'hand' \|\| spacePanning\) && interaction\?\.type !== 'shape' && interaction\?\.type !== 'text-placement'/);
+  });
+});
