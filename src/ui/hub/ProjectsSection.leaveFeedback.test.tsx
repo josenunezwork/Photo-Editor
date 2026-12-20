@@ -322,11 +322,7 @@ describe('ProjectsSection leave and storage feedback', () => {
     expect(document.activeElement).toBe(importButton);
   });
 
-  it.fails('does not let a stale initial browserStoragePersisted(false) overwrite a grant received from askToKeepProjectsAfterSave', async () => {
-    // Defect at src/ui/hub/ProjectsSection.tsx:1058-1063:
-    // The mount effect reads browserStoragePersisted() and blindly calls setPersisted(value).
-    // If onProjectsKeptAfterSave fires (setPersisted(true)) before that read resolves with a stale false,
-    // the stale false overwrites persisted back to false and reverts the storage status to best-effort.
+  it('does not let a stale initial browserStoragePersisted(false) overwrite a grant received from askToKeepProjectsAfterSave', async () => {
     resetKeepProjectsAskForTests();
     useLibraryStore.setState({ projects: [] });
     const staleCheck = deferredBoolean();

@@ -160,10 +160,7 @@ describe('useLookVersionSlotBlocked and readReferencedProjectMethodDigests', () 
     await waitFor(() => expect(result.current).toBe(true));
   });
 
-  it.fails('returns null from readReferencedProjectMethodDigests when database.list() reports corruptCount > 0', async () => {
-    // Defect at src/lib/automation/project/jobs/projectMethodCoverage.ts:368:
-    // `const { jobs } = await database.list()` discards `corruptCount` instead of returning null,
-    // violating the fail-closed contract documented at projectMethodCoverage.ts:358.
+  it('returns null from readReferencedProjectMethodDigests when database.list() reports corruptCount > 0', async () => {
     const db = {
       list: async () => ({ jobs: [] as AutomationJobRecord[], corruptCount: 1 }),
       listItems: async () => ({ items: [] as AutomationJobItem[], corruptCount: 0 }),
