@@ -9,6 +9,9 @@ import {
   type LayerResourceBridge,
 } from '@/state/editorStore';
 
+import { beginAsyncRawTextureTilePairCapture } from '@/engine/gl/rawTextureTileSnapshot';
+import { createFakeReadbackGl } from '@/test/fakeReadbackGl';
+
 import { fullLayerHistoryBytes } from './regionTileHistory';
 import { applySelectionEdit } from './selectionEdit';
 
@@ -228,6 +231,53 @@ describe('selection edit history', () => {
     expect(gray(redoDesired!, 255)).toBe(true);
     expect(gray(redoCurrent!, 0)).toBe(true);
     expect(new Set(undoDesired.map((entry) => `${entry.x},${entry.y}`)).size).toBe(384);
+  });
+
+  it('reads a whole 24 MP RGBA8 mask through the real async capture instead of copying it again', () => {
+    const { capture, commit, dispose } = setup();
+    const layer = activeLayerOf(useEditorStore.getState().document!)!;
+    const maskBackup = vi.fn();
+    const checkedRestore = vi.fn();
+    const bridge = useEditorStore.getState().resourceBridge as unknown as Record<string, unknown>;
+    bridge.beginLazyMaskBackup = maskBackup;
+    bridge.restoreDrawableTilesChecked = checkedRestore;
+    const fake = createFakeReadbackGl();
+    const backupMask = fake.texture(6000, 4000, () => [0, 0, 0, 255]);
+    const liveMask = fake.texture(6000, 4000, () => [255, 255, 255, 255]);
+    let peakBuffers = 0;
+    capture.mockImplementation((layerId, kind, beforeId, afterId, rects, options) => {
+      expect([layerId, kind, afterId]).toEqual([layer.id, 'mask', layer.id]);
+      const started = beginAsyncRawTextureTilePairCapture(fake.gl, beforeId === layer.id ? liveMask : backupMask, liveMask, 'resource-mask', rects, options);
+      peakBuffers = Math.max(peakBuffers, fake.livePackBuffers());
+      return started;
+    });
+    applySelectionEdit({
+      target: { layer, kind: 'mask', width: 6000, height: 4000, offset: layer.offset },
+      coverage: { rect: { x: 0, y: 0, w: 6000, h: 4000 }, bytes: null },
+      label: 'Fill mask',
+      color: [1, 1, 1, 1],
+      erase: false,
+      onApplied: vi.fn(),
+    });
+    flushPendingRasterCommit();
+
+    expect(maskBackup).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledTimes(48);
+    expect(fake.readPixelsCalls()).toBe(2 * 384);
+    expect(peakBuffers).toBeLessThanOrEqual(24);
+    expect(fake.livePackBuffers()).toBe(0);
+    expect(commit).toHaveBeenCalledTimes(1);
+    const [, redo, undo, ids, memoryBytes, options] = commit.mock.calls[0]!;
+    expect(ids).toBeUndefined();
+    expect(memoryBytes).toBeLessThan(fullLayerHistoryBytes(6000, 4000) / 100);
+    expect(options?.spillController).toBeDefined();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    undo();
+    redo();
+    const [[, , undoDesired], [, , redoDesired]] = checkedRestore.mock.calls as Array<[string, string, Array<{ data: Uint8Array }>]>;
+    expect(undoDesired).toHaveLength(384);
+    expect(undoDesired.every((entry) => entry.data.every((byte, index) => byte === (index % 4 === 3 ? 255 : 0)))).toBe(true);
+    expect(redoDesired!.every((entry) => entry.data.every((byte) => byte === 255))).toBe(true);
   });
 
   it('stops submitting mask tile reads and cancels every open read when the document changes', () => {

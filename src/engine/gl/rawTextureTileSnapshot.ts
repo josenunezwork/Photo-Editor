@@ -1168,6 +1168,9 @@ export function beginAsyncRawTextureTilePairCapture(
     return null;
   }
   const baseStorage = rawTextureStorageForInternalFormat(gl, beforeTexture.internalFormat);
+  if (baseStorage === 'rgba8') {
+    return beginAsyncRgba8TilePairCapture(gl, beforeTexture, afterTexture, role, rects);
+  }
   if (baseStorage !== 'rgba16f-float32' || !options?.preferHalfFloat) {
     return null;
   }
@@ -1282,6 +1285,125 @@ export function beginAsyncRawTextureTilePairCapture(
         return unpackHalfPackedPairBuffer(pairBuffer, role, rects, placements, packedAtlasW, atlasHeight);
       } finally {
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPackBuf);
+        cleanup();
+      }
+    },
+    cancel: cleanup,
+  };
+}
+
+/**
+ * RGBA8 drawables (layer masks, 8-bit colour layers) need no packing pass:
+ * each tile of the before and after textures is read straight into one PBO,
+ * before tiles first, in GL row order like the synchronous atlas path.
+ */
+function beginAsyncRgba8TilePairCapture(
+  gl: WebGL2RenderingContext,
+  beforeTexture: SnapshotTexture,
+  afterTexture: SnapshotTexture,
+  role: RawTextureSnapshotRole,
+  rects: readonly { x: number; y: number; width: number; height: number }[],
+): AsyncRawTextureTilePairCapture | null {
+  const offsets: number[] = [];
+  let half = 0;
+  for (const rect of rects) {
+    if (
+      rect.x < 0
+      || rect.y < 0
+      || rect.width <= 0
+      || rect.height <= 0
+      || rect.x + rect.width > beforeTexture.width
+      || rect.y + rect.height > beforeTexture.height
+    ) {
+      return null;
+    }
+    offsets.push(half);
+    half += rect.width * rect.height * 4;
+  }
+  const totalBytes = half * 2;
+  if (totalBytes > MAX_COALESCED_TILE_READBACK_BYTES) return null;
+
+  const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+  const previousPack = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+  const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+  let framebuffer: WebGLFramebuffer | null = null;
+  let pbo: WebGLBuffer | null = null;
+  let sync: WebGLSync | null = null;
+  try {
+    framebuffer = gl.createFramebuffer();
+    pbo = gl.createBuffer();
+    if (!framebuffer || !pbo) throw new Error('Unable to allocate an async raster tile readback.');
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, totalBytes, gl.STREAM_READ);
+    gl.pixelStorei(gl.PACK_ALIGNMENT, 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    for (const [base, texture] of [[0, beforeTexture], [half, afterTexture]] as const) {
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        throw new Error('Raster tile source is not framebuffer complete.');
+      }
+      rects.forEach((rect, index) => {
+        gl.readPixels(
+          rect.x, rawTileGlY(beforeTexture.height, rect.y, rect.height), rect.width, rect.height,
+          gl.RGBA, gl.UNSIGNED_BYTE, base + offsets[index]!,
+        );
+      });
+    }
+    sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) throw new Error('Unable to fence an async raster tile readback.');
+    gl.flush();
+  } catch {
+    if (sync) gl.deleteSync(sync);
+    if (pbo) gl.deleteBuffer(pbo);
+    return null;
+  } finally {
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousPackBuffer);
+    gl.pixelStorei(gl.PACK_ALIGNMENT, previousPack);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
+    if (framebuffer) gl.deleteFramebuffer(framebuffer);
+  }
+
+  const capturedPbo = pbo;
+  const capturedSync = sync;
+  let settled = false;
+  const cleanup = () => {
+    if (settled) return;
+    settled = true;
+    try {
+      gl.deleteSync(capturedSync);
+      gl.deleteBuffer(capturedPbo);
+    } catch {
+      // Ignore cleanup errors on lost contexts.
+    }
+  };
+  const tiles = (data: Uint8Array, base: number): RawTextureTileSnapshot[] => rects.map((rect, index) => ({
+    role,
+    storage: 'rgba8',
+    x: rect.x,
+    y: rect.y,
+    width: rect.width,
+    height: rect.height,
+    glY: rawTileGlY(beforeTexture.height, rect.y, rect.height),
+    data: data.slice(base + offsets[index]!, base + offsets[index]! + rect.width * rect.height * 4),
+  }));
+
+  return {
+    pollReady: () => {
+      if (settled || gl.isContextLost()) return true;
+      const status = gl.clientWaitSync(capturedSync, 0, 0);
+      return status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED || status === gl.WAIT_FAILED;
+    },
+    finishSync: () => {
+      if (settled) return { before: [], after: [] };
+      const previous = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+      try {
+        if (!gl.isContextLost()) gl.clientWaitSync(capturedSync, gl.SYNC_FLUSH_COMMANDS_BIT, 0);
+        const data = new Uint8Array(totalBytes);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, capturedPbo);
+        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, data);
+        return { before: tiles(data, 0), after: tiles(data, half) };
+      } finally {
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previous);
         cleanup();
       }
     },
