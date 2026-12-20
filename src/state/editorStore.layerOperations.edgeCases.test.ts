@@ -373,7 +373,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
 
   // Defect: src/state/slices/layerMaskSlice.ts:268-277,329-338 — deleteLayerMask and applyLayerMask leak
   // captured GPU backup textures when a subsequent bridge call throws during command execution.
-  it.fails.each(['deleteMask', 'applyMask'] as const)(
+  it.each(['deleteMask', 'applyMask'] as const)(
     'disposes captured backup textures when %s throws after backup capture',
     (operation) => {
       const a = createRasterLayer({ id: 'a', name: 'A', width: 10, height: 10 });

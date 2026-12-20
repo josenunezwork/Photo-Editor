@@ -278,12 +278,26 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
         () => {
           const bridge = get().resourceBridge;
           if (!bridge) throw new Error('The canvas backing store is unavailable for mask history.');
-          if (!backupCaptured) {
-            bridge.copyMask(layerId, maskBackup);
-            backupCaptured = true;
-          }
+          const newlyCaptured: string[] = [];
 
-          bridge.deleteMask(layerId);
+          try {
+            if (!backupCaptured) {
+              newlyCaptured.push(maskBackup);
+              bridge.copyMask(layerId, maskBackup);
+            }
+
+            bridge.deleteMask(layerId);
+            backupCaptured = true;
+          } catch (error) {
+            for (const id of newlyCaptured) {
+              try {
+                bridge.disposeBackup(id);
+              } catch {
+                /* Preserve the mask deletion failure. */
+              }
+            }
+            throw error;
+          }
         },
         () => {
           const bridge = get().resourceBridge;
@@ -343,13 +357,28 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
         () => {
           const bridge = get().resourceBridge;
           if (!bridge) throw new Error('The canvas backing store is unavailable for mask history.');
-          if (!hasBackup) {
-            bridge.copyLayer(layerId, backupId);
-            bridge.copyMask(layerId, maskBackupId);
-            hasBackup = true;
-          }
+          const newlyCaptured: string[] = [];
 
-          bridge.applyMask(layerId);
+          try {
+            if (!hasBackup) {
+              newlyCaptured.push(backupId);
+              bridge.copyLayer(layerId, backupId);
+              newlyCaptured.push(maskBackupId);
+              bridge.copyMask(layerId, maskBackupId);
+            }
+
+            bridge.applyMask(layerId);
+            hasBackup = true;
+          } catch (error) {
+            for (const id of newlyCaptured) {
+              try {
+                bridge.disposeBackup(id);
+              } catch {
+                /* Preserve the mask apply failure. */
+              }
+            }
+            throw error;
+          }
         },
         () => { const live = get().resourceBridge; if (!live) throw new Error('The canvas backing store is unavailable for mask history.'); live.restoreLayer(backupId, layerId); live.restoreMask(maskBackupId, layerId); },
         [backupId, maskBackupId],
