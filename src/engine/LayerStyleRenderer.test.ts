@@ -88,7 +88,8 @@ describe('Gradient Overlay spans the visible pixels', () => {
           first: at(x0, y0), last: at(x1, y1),
         });
         const hash = async (data: ArrayBufferView) => {
-          const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+          const bytes = new Uint8Array(data.byteLength);
+          bytes.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
           const digest = await crypto.subtle.digest('SHA-256', bytes);
           return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
         };
