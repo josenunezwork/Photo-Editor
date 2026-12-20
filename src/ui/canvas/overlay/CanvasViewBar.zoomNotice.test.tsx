@@ -111,4 +111,28 @@ describe('canvas view bar zoom notice', () => {
     expect(useEditorStore.getState().viewport.zoom).toBe(2.5);
     expect(screen.queryByRole('status')).toBeNull();
   });
+
+  it('treats typing the zoom you already have as a quiet no-op, not a refusal', () => {
+    const input = renderBar();
+    typeAndEnter(input, '100%');
+    expect(useEditorStore.getState().viewport.zoom).toBe(1);
+    expect(screen.queryByRole('status')).toBeNull();
+
+    typeAndEnter(input, '10000');
+    typeAndEnter(input, '10000');
+    expect(useEditorStore.getState().viewport.zoom).toBe(64);
+    expect(screen.getByRole('status').textContent).toBe('Zoom is 2–6400%; set to 6400%.');
+  });
+
+  it('still reports a refusal when the workspace refuses the zoom', () => {
+    const input = renderBar();
+    const zoomAtPoint = useEditorStore.getState().zoomAtPoint;
+    useEditorStore.setState({ zoomAtPoint: () => { throw new Error('workspace locked'); } });
+    try {
+      typeAndEnter(input, '100%');
+      expect(screen.getByRole('status').textContent).toBe('Could not confirm zoom. Enter a new value.');
+    } finally {
+      useEditorStore.setState({ zoomAtPoint });
+    }
+  });
 });

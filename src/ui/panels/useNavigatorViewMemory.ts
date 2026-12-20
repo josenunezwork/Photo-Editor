@@ -207,10 +207,12 @@ export function useNavigatorViewMemory() {
       interrupted: false,
     };
     returnRef.current = attempt;
+    let threw = false;
     try {
       state.setViewport(expectedViewport);
     } catch {
       // Publication can precede a subscriber exception; settlement reads native state.
+      threw = true;
     }
     checkVisit();
     const after = useEditorStore.getState();
@@ -220,9 +222,12 @@ export function useNavigatorViewMemory() {
       retire();
       return;
     }
-    // A fence refusal preserves viewport identity even if it already matches.
-    const published = after.viewport !== attempt.beforeViewport
-      && (attempt.publicationViewport === null || after.viewport === attempt.publicationViewport);
+    // A fence refusal preserves viewport identity even if it already matches, so an
+    // unchanged identity counts only when the call did not throw and the view already matched.
+    const published = (after.viewport !== attempt.beforeViewport
+      && (attempt.publicationViewport === null || after.viewport === attempt.publicationViewport))
+      || (!threw && after.viewport === attempt.beforeViewport && attempt.publicationViewport === null
+        && sameNavigatorCamera(attempt.beforeViewport, expectedViewport));
     const confirmed = published && !attempt.interrupted
       && after.canvasSize.width === attempt.canvasWidth && after.canvasSize.height === attempt.canvasHeight
       && !after.pendingInitialFit && !after.viewportFollowsCanvas

@@ -562,6 +562,41 @@ describe('NavigatorPanel', () => {
     expect(screen.queryByRole('button', { name: 'Remember View' })).toBeNull();
   });
 
+  it('returns cleanly to a remembered view the canvas already shows', () => {
+    installDocument();
+    render(<NavigatorPanel />);
+    act(() => {
+      const { collapsedPanels } = useEditorStore.getState();
+      useEditorStore.setState({
+        collapsedPanels: { ...collapsedPanels, navigator: false }, experienceMode: 'pro', hubOpen: false,
+      } as never);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Remember View' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Return to View' }));
+    expect(screen.queryByText(/Return could not be confirmed/)).toBeNull();
+    expect(screen.getByText('Returned to the remembered view.')).not.toBeNull();
+  });
+
+  it('still says a return was not confirmed when the workspace refuses it', () => {
+    installDocument();
+    render(<NavigatorPanel />);
+    act(() => {
+      const { collapsedPanels } = useEditorStore.getState();
+      useEditorStore.setState({
+        collapsedPanels: { ...collapsedPanels, navigator: false }, experienceMode: 'pro', hubOpen: false,
+      } as never);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Remember View' }));
+    const setViewport = useEditorStore.getState().setViewport;
+    useEditorStore.setState({ setViewport: () => { throw new Error('workspace locked'); } });
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Return to View' }));
+      expect(screen.getByText(/Return could not be confirmed/)).not.toBeNull();
+    } finally {
+      useEditorStore.setState({ setViewport });
+    }
+  });
+
   it('has no copy-summary button, and keeps the slider, step buttons, Fit and 100%', () => {
     installDocument();
     render(<NavigatorPanel />);

@@ -41,10 +41,12 @@ function applyCenterZoom(
   const panY = centerY - ((centerY - viewport.panY) / viewport.zoom) * nextZoom;
   if (!Number.isFinite(panX) || !Number.isFinite(panY)) return { status: 'refused' };
 
+  let threw = false;
   try {
     zoomAtPoint(centerX, centerY, nextZoom);
   } catch {
     // Store notification may throw after publication; inspect without compensation.
+    threw = true;
   }
   const after = readState();
   const sameOwner = after.document === document
@@ -53,6 +55,12 @@ function applyCenterZoom(
   if (sameOwner && after.viewport !== viewport && after.viewport.zoom === nextZoom
     && after.viewport.panX === panX && after.viewport.panY === panY) {
     return { status: 'confirmed', zoom: nextZoom, viewport: after.viewport };
+  }
+  // Asking for the camera already shown publishes nothing (the store keeps the same object);
+  // that is a quiet success unless the call itself threw (the workspace refused it).
+  if (sameOwner && !threw && after.viewport === viewport && viewport.zoom === nextZoom
+    && viewport.panX === panX && viewport.panY === panY) {
+    return { status: 'confirmed', zoom: nextZoom, viewport };
   }
   return { status: sameOwner && after.viewport === viewport ? 'refused' : 'unconfirmed' };
 }
