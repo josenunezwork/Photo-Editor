@@ -1,0 +1,327 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useRef } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { createBlankDocument } from '@/model/Document';
+import { activeLayerOf } from '@/model/Layer';
+import { rasterizeRectangle, selectionValueAt } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
+import { createHistoryState } from '@/state/history';
+import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import { Toolbar } from '@/ui/layout/Toolbar';
+import { TooltipProvider } from '@/ui/primitives';
+
+import {
+  useCanvasInteraction,
+  useCanvasInteractionState,
+  type CanvasInteractionPorts,
+} from './useCanvasInteraction';
+
+const VIEWPORT = { zoom: 1, panX: 0, panY: 0 };
+
+function CanvasHarness() {
+  const state = useCanvasInteractionState();
+  const editor = useEditorStore();
+  const containerRef = useRef<HTMLElement | null>(null);
+  const ports: CanvasInteractionPorts = {
+    state,
+    containerRef,
+    compositorRef: useRef(null),
+    dirtyRef: useRef(false),
+    tabOperationBusyRef: useRef(false),
+    document: editor.document,
+    viewport: editor.viewport,
+    activeTool: editor.activeTool,
+    activeEditTarget: editor.activeEditTarget,
+    toolOptions: editor.toolOptions,
+    foregroundColor: editor.foregroundColor,
+    backgroundColor: editor.backgroundColor,
+    showRulers: false,
+    showGuides: false,
+    snapToGuides: false,
+    openImageInDocumentTab: async () => undefined,
+    showToast: vi.fn(),
+    setCursor: editor.setCursor,
+    beginInlineTextEdit: () => false,
+    commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
+    inlineTextEdit: null,
+    showZoomReadout: vi.fn(),
+    setViewport: editor.setViewport,
+    zoomAtPoint: editor.zoomAtPoint,
+    addGuide: editor.addGuide,
+    moveGuide: editor.moveGuide,
+    deleteGuide: editor.deleteGuide,
+    applySelection: editor.applySelection,
+    previewDocument: editor.previewDocument,
+    commitDocumentChange: editor.commitDocumentChange,
+    executeManualDocumentGeometry: vi.fn(),
+    commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
+    setForegroundColor: editor.setForegroundColor,
+    setBackgroundColor: editor.setBackgroundColor,
+    recordPickedColor: editor.recordPickedColor,
+    activeRasterLayer: activeLayerOf,
+  };
+  const handlers = useCanvasInteraction(ports);
+  return (
+    <section
+      aria-label="Canvas"
+      data-carried={state.selectionMoveRef.current ? 'yes' : 'no'}
+      data-space-panning={state.spacePanning ? 'yes' : 'no'}
+      id="canvas-workspace"
+      onClick={handlers.onCanvasClick}
+      onDoubleClick={handlers.onCanvasDoubleClick}
+      onPointerDown={handlers.onPointerDown}
+      onPointerMove={handlers.onPointerMove}
+      onPointerUp={(event) => handlers.endPointer(event)}
+      onPointerCancel={(event) => handlers.endPointer(event)}
+      ref={containerRef}
+      tabIndex={-1}
+    />
+  );
+}
+
+function mountEditor(tool: 'marquee' | 'lasso') {
+  const doc = createBlankDocument(200, 150, 'Canvas Test');
+  useEditorStore.setState({
+    document: null,
+    history: createHistoryState(),
+    hubOpen: false,
+    quickMaskActive: false,
+    viewport: VIEWPORT,
+  });
+  useEditorStore.getState().setDocument(doc);
+  useEditorStore.getState().setActiveTool(tool);
+  useEditorStore.getState().updateToolOptions({
+    selectionMode: 'replace',
+    marqueeShape: 'rectangle',
+    marqueeStyle: 'normal',
+    marqueeAspectRatio: 'free',
+    lassoMode: 'freehand',
+    featherRadius: 0,
+  });
+
+  render(
+    <TooltipProvider>
+      <Toolbar />
+      <CanvasHarness />
+    </TooltipProvider>,
+  );
+
+  const canvas = screen.getByRole('region', { name: 'Canvas' });
+  screen.getByRole('toolbar', { name: 'Editor tools' }).scrollTo = vi.fn();
+  let captured = false;
+  canvas.setPointerCapture = vi.fn(() => { captured = true; });
+  canvas.hasPointerCapture = () => captured;
+  canvas.releasePointerCapture = vi.fn(() => { captured = false; });
+  canvas.getClientRects = () => [{ width: 200, height: 150 }] as unknown as DOMRectList;
+  return { canvas };
+}
+
+function pointerEvent(
+  canvas: HTMLElement,
+  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+  point: LocalPoint,
+  modifiers: Pick<MouseEventInit, 'shiftKey' | 'altKey'> = {},
+) {
+  act(() => {
+    fireEvent(
+      canvas,
+      Object.assign(
+        new MouseEvent(type, {
+          ...modifiers,
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
+          clientX: point.x,
+          clientY: point.y,
+        }),
+        { pointerId: 1, pointerType: 'mouse' },
+      ),
+    );
+  });
+}
+
+function clickCanvas(canvas: HTMLElement, point: LocalPoint, detail = 1) {
+  pointerEvent(canvas, 'pointerdown', point);
+  pointerEvent(canvas, 'pointerup', point);
+  act(() => {
+    fireEvent.click(canvas, { detail, clientX: point.x, clientY: point.y });
+  });
+}
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.getState().setDocument(null);
+  useEditorStore.getState().clearHistory();
+});
+
+describe('Canvas selection interaction defects', () => {
+  it.fails(
+    'pointercancel during a marquee drag should clear marqueeGestureRef so Space on focused toolbar buttons is not hijacked forever',
+    () => {
+      const { canvas } = mountEditor('marquee');
+      const marqueeBtn = screen.getByRole('button', { name: /Marquee tool/i });
+      marqueeBtn.focus();
+      expect(document.activeElement).toBe(marqueeBtn);
+
+      // Start dragging a marquee, then lose the pointer via pointercancel (e.g., OS gesture / focus steal).
+      pointerEvent(canvas, 'pointerdown', { x: 20, y: 20 });
+      pointerEvent(canvas, 'pointermove', { x: 80, y: 70 });
+      pointerEvent(canvas, 'pointercancel', { x: 80, y: 70 });
+
+      expect(useEditorStore.getState().document!.selection).toBeNull();
+
+      // Now pressing Space while focused on a toolbar button must reach the button (not be intercepted as canvas pan).
+      const spaceDown = new KeyboardEvent('keydown', {
+        key: ' ',
+        code: 'Space',
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        marqueeBtn.dispatchEvent(spaceDown);
+      });
+      expect(spaceDown.defaultPrevented).toBe(false);
+      expect(canvas.dataset.spacePanning).toBe('no');
+    },
+  );
+
+  it.fails(
+    'freehand lasso with collinear zero-area path inside the canvas should not push a History entry or install a bounds-less selection husk',
+    () => {
+      const { canvas } = mountEditor('lasso');
+      const beforeUndoCount = useEditorStore.getState().history.undoStack.length;
+
+      // Drag a straight horizontal line inside the canvas (>= 3 points, travel >= 3 px, zero enclosed area).
+      pointerEvent(canvas, 'pointerdown', { x: 20, y: 40 });
+      pointerEvent(canvas, 'pointermove', { x: 60, y: 40 });
+      pointerEvent(canvas, 'pointermove', { x: 100, y: 40 });
+      pointerEvent(canvas, 'pointerup', { x: 100, y: 40 });
+
+      expect(useEditorStore.getState().document!.selection).toBeNull();
+      expect(useEditorStore.getState().history.undoStack.length).toBe(beforeUndoCount);
+    },
+  );
+
+  it.fails(
+    'polygon lasso committed with collinear zero-area vertices inside the canvas should not push a History entry or install a bounds-less selection husk',
+    () => {
+      const { canvas } = mountEditor('lasso');
+      act(() => {
+        useEditorStore.getState().updateToolOptions({ lassoMode: 'polygon' });
+      });
+      const beforeUndoCount = useEditorStore.getState().history.undoStack.length;
+
+      clickCanvas(canvas, { x: 20, y: 40 });
+      clickCanvas(canvas, { x: 60, y: 40 });
+      clickCanvas(canvas, { x: 100, y: 40 });
+      act(() => {
+        fireEvent.keyDown(window, { key: 'Enter' });
+      });
+
+      expect(useEditorStore.getState().document!.selection).toBeNull();
+      expect(useEditorStore.getState().history.undoStack.length).toBe(beforeUndoCount);
+    },
+  );
+});
+
+describe('Marquee, move selection outline, and polygon lasso cancel/second-run/Undo behavior', () => {
+  it('moves an existing selection outline with one Undo step and cancels cleanly on Escape followed by a second drag', () => {
+    const { canvas } = mountEditor('marquee');
+    act(() => {
+      useEditorStore.getState().setSelectionDirect(
+        rasterizeRectangle({ x: 20, y: 20, w: 40, h: 30 }, { width: 200, height: 150, antialias: false }),
+        'Marquee select',
+      );
+    });
+
+    // Drag inside the selection and cancel mid-drag with Escape -> no History entry, bounds unchanged.
+    pointerEvent(canvas, 'pointerdown', { x: 35, y: 35 });
+    pointerEvent(canvas, 'pointermove', { x: 80, y: 65 });
+    act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    pointerEvent(canvas, 'pointerup', { x: 80, y: 65 });
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 20, y: 20, w: 40, h: 30 });
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Marquee select']);
+
+    // Second drag commits cleanly as one 'Move selection' step, and Undo/Redo round-trips.
+    pointerEvent(canvas, 'pointerdown', { x: 35, y: 35 });
+    pointerEvent(canvas, 'pointermove', { x: 55, y: 50 });
+    pointerEvent(canvas, 'pointerup', { x: 55, y: 50 });
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 40, y: 35, w: 40, h: 30 });
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Move selection');
+
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 20, y: 20, w: 40, h: 30 });
+
+    act(() => useEditorStore.getState().redo());
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 40, y: 35, w: 40, h: 30 });
+  });
+
+  it('supports Shift (add), Alt (subtract), and Shift+Alt (intersect) marquee gestures with Undo after each', () => {
+    const { canvas } = mountEditor('marquee');
+
+    // Initial marquee [10..50) x [10..50).
+    pointerEvent(canvas, 'pointerdown', { x: 10, y: 10 });
+    pointerEvent(canvas, 'pointermove', { x: 50, y: 50 });
+    pointerEvent(canvas, 'pointerup', { x: 50, y: 50 });
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 10, y: 10, w: 40, h: 40 });
+
+    // Shift-add [40..80) x [10..50) -> [10..80) x [10..50).
+    pointerEvent(canvas, 'pointerdown', { x: 40, y: 10 }, { shiftKey: true });
+    pointerEvent(canvas, 'pointermove', { x: 80, y: 50 }, { shiftKey: true });
+    pointerEvent(canvas, 'pointerup', { x: 80, y: 50 }, { shiftKey: true });
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 10, y: 10, w: 70, h: 40 });
+
+    // Alt-subtract [60..90) x [10..50) -> [10..60) x [10..50).
+    pointerEvent(canvas, 'pointerdown', { x: 60, y: 10 }, { altKey: true });
+    pointerEvent(canvas, 'pointermove', { x: 90, y: 50 }, { altKey: true });
+    pointerEvent(canvas, 'pointerup', { x: 90, y: 50 }, { altKey: true });
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 10, y: 10, w: 50, h: 40 });
+
+    // Shift+Alt intersect [25..75) x [20..40) -> [25..60) x [20..40).
+    pointerEvent(canvas, 'pointerdown', { x: 25, y: 20 }, { shiftKey: true, altKey: true });
+    pointerEvent(canvas, 'pointermove', { x: 75, y: 40 }, { shiftKey: true, altKey: true });
+    pointerEvent(canvas, 'pointerup', { x: 75, y: 40 }, { shiftKey: true, altKey: true });
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 25, y: 20, w: 35, h: 20 });
+
+    // Undo each step back to null.
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 10, y: 10, w: 50, h: 40 });
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 10, y: 10, w: 70, h: 40 });
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 10, y: 10, w: 40, h: 40 });
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document!.selection).toBeNull();
+  });
+
+  it('drops fixed-size marquee clamped inside canvas bounds and cancels marquee cleanly on Escape before a second draw', () => {
+    const { canvas } = mountEditor('marquee');
+
+    // Escape during normal marquee drag leaves nothing behind.
+    pointerEvent(canvas, 'pointerdown', { x: 10, y: 10 });
+    pointerEvent(canvas, 'pointermove', { x: 60, y: 60 });
+    act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    pointerEvent(canvas, 'pointerup', { x: 60, y: 60 });
+    expect(useEditorStore.getState().document!.selection).toBeNull();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    // Fixed-size marquee clicked near bottom-right corner clamps cleanly inside 200x150.
+    act(() => {
+      useEditorStore.getState().updateToolOptions({
+        marqueeStyle: 'fixed-size',
+        marqueeFixedWidth: 50,
+        marqueeFixedHeight: 40,
+      });
+    });
+    pointerEvent(canvas, 'pointerdown', { x: 185, y: 140 });
+    pointerEvent(canvas, 'pointerup', { x: 185, y: 140 });
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 150, y: 110, w: 50, h: 40 });
+    expect(selectionValueAt(useEditorStore.getState().document!.selection, 199, 149)).toBe(1);
+
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document!.selection).toBeNull();
+  });
+});
