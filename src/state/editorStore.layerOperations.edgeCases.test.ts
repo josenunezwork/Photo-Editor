@@ -413,7 +413,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
 
   // Defect: src/model/Document.ts:318-320 — normalizeSearchText strips everything outside [a-z0-9],
   // collapsing non-Latin queries like CJK or Cyrillic to "" so filterLayerTreeTopDown returns all layers unmatched.
-  it.fails('filters layers with non-ASCII Unicode names instead of collapsing the query to empty', () => {
+  it('filters layers with non-ASCII Unicode names instead of collapsing the query to empty', () => {
     const jp = createRasterLayer({ id: 'jp', name: '写真', width: 10, height: 10 });
     const cyrillic = createRasterLayer({ id: 'ru', name: 'Слой фона', width: 10, height: 10 });
     const ascii = createRasterLayer({ id: 'en', name: 'Background', width: 10, height: 10 });
