@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1fd63d2985ef0ef8fd41d05ad471df294538e698",
-  "editorRevision": "1fd63d2985ef0ef8fd41d05ad471df294538e698",
+  "qualifiedBase": "6ce16dc32c20a5764c43dbacdc4795fef260c4a9",
+  "editorRevision": "6ce16dc32c20a5764c43dbacdc4795fef260c4a9",
   "files": [
     {
       "path": "index.html",
@@ -15831,8 +15831,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextEditor.tsx",
-      "sha256": "86898927f3d2cdeb6c864d8e6ba4f796a89d0cc118f1b0c452cb01f891c8b8a1",
-      "bytes": 26753
+      "sha256": "347a2ada87f6936cdec369dce063c7a7f70bb8ee555ba4733962a7efcefd253e",
+      "bytes": 30562
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextEditorPlane.tsx",
