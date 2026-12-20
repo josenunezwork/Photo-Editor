@@ -10,8 +10,14 @@ export type EncoderRequest = {
   previewMaxEdge?: number;
   sample?: import('./previewEstimate').ExportPreviewSample;
   deep?: { pixels: PixelBuffer16; options: DeepEncodeOptions };
+  /** Preview only: resample with `exportResamplePlan` and send the resampled pixels back with the file. */
+  keepResampled?: boolean;
 };
-export type EncoderResponse = { id: number; blob: Blob; estimate?: number; thumbnail?: boolean; thumbnailPending?: boolean } | { id: number; error: string };
+export type EncoderResponse = {
+  id: number; blob: Blob; estimate?: number; thumbnail?: boolean; thumbnailPending?: boolean;
+  /** The resampled pixels the file was encoded from, when the request asked to keep them and they differ from the input. */
+  resampled?: PixelBuffer;
+} | { id: number; error: string };
 
 let pool: ExportEncodePool | null = null;
 
@@ -118,23 +124,24 @@ export function disposeWarmExportSampleEncoder(): void {
   worker.terminate();
 }
 
-/** Starts the first preview's worker while the dialog opens; `encodePreviewInWorker` takes it over. */
-export function warmExportSampleEncoder(): void {
-  if (sampleWorker) {
-    clearSampleWorkerIdleTimer();
-  } else {
-    const created = new Worker(new URL('./exportEncode.worker.ts', import.meta.url), { type: 'module' });
-    sampleWorker = created;
-    created.onerror = () => {
-      if (sampleWorker === created) disposeWarmExportSampleEncoder();
-    };
-    syncSampleLifecycle();
-  }
-  const target = sampleWorker;
+/** Makes `worker` the idle preview worker; it retires after EXPORT_SAMPLE_WORKER_IDLE_MS unless a preview claims it. */
+function parkSampleWorker(worker: Worker): void {
+  clearSampleWorkerIdleTimer();
+  sampleWorker = worker;
+  worker.onmessage = null;
+  worker.onerror = () => {
+    if (sampleWorker === worker) disposeWarmExportSampleEncoder();
+  };
+  syncSampleLifecycle();
   sampleWorkerIdleTimer = setTimeout(() => {
     sampleWorkerIdleTimer = null;
-    if (sampleWorker === target) disposeWarmExportSampleEncoder();
+    if (sampleWorker === worker) disposeWarmExportSampleEncoder();
   }, EXPORT_SAMPLE_WORKER_IDLE_MS);
+}
+
+/** Starts the first preview's worker while the dialog opens; `encodePreviewInWorker` takes it over. */
+export function warmExportSampleEncoder(): void {
+  parkSampleWorker(sampleWorker ?? new Worker(new URL('./exportEncode.worker.ts', import.meta.url), { type: 'module' }));
 }
 
 export function encodeBlobInWorker(blob: Blob, options: EncodeOptions, signal?: AbortSignal): Promise<Blob> {
@@ -175,29 +182,56 @@ function send(request: Omit<EncoderRequest, 'id'>, transfer: Transferable[] = []
   return exportEncodePool().run({ request, transfer, bytes: requestBytes(request), ...megapixelsOf(request), crashMessage: PREPARE_FAILED });
 }
 
-/** Each preview owns its encoder so cancellation stops CPU work as well as publication. */
+let previewRequestSeq = 0;
+
+export type PreviewEncodeExtras = {
+  /** Ask the worker to send back the pixels it resampled (see `exportResamplePlan`). */
+  keepResampled?: boolean;
+  /** The source's long edge, when `input` is already resampled: the overview size follows the source as before. */
+  sourceLongEdge?: number;
+};
+
+/**
+ * One preview encode at a time per worker. A finished encode parks its worker as the idle preview worker
+ * for the next one (a Quality drag reuses it); a canceled or failed one terminates it, so cancellation
+ * stops CPU work as well as publication.
+ */
 export function encodePreviewInWorker(
   input: import('./previewEstimate').ExportPreviewSample | PixelBuffer,
-  options: EncodeOptions, signal: AbortSignal, onThumbnail?: (blob: Blob) => void,
-): Promise<{ blob: Blob; estimate?: number }> {
+  options: EncodeOptions, signal: AbortSignal, onThumbnail?: (blob: Blob) => void, extras: PreviewEncodeExtras = {},
+): Promise<{ blob: Blob; estimate?: number; resampled?: PixelBuffer }> {
   if (signal.aborted) return Promise.reject(new Error('Preview canceled.'));
   clearSampleWorkerIdleTimer();
   const active = sampleWorker ?? new Worker(new URL('./exportEncode.worker.ts', import.meta.url), { type: 'module' });
   sampleWorker = null;
   syncSampleLifecycle();
+  previewRequestSeq += 1;
+  const id = previewRequestSeq;
   return new Promise((resolve, reject) => {
-    const stop = () => { active.onmessage = null; active.onerror = null; active.terminate(); signal.removeEventListener('abort', abort); };
+    const detach = () => { active.onmessage = null; active.onerror = null; signal.removeEventListener('abort', abort); };
+    const stop = () => { detach(); active.terminate(); };
+    const park = () => {
+      detach();
+      // Another worker became idle meanwhile (the dialog warmed one): keep that one.
+      if (sampleWorker) active.terminate();
+      else parkSampleWorker(active);
+    };
     const abort = () => { stop(); reject(new Error('Preview canceled.')); };
     signal.addEventListener('abort', abort, { once: true });
     active.onmessage = ({ data }: MessageEvent<EncoderResponse>) => {
+      if (data.id !== id) return;
       if ('error' in data) { stop(); reject(new Error(data.error)); }
-      else if (data.thumbnail) { onThumbnail?.(data.blob); stop(); }
-      else { if (!data.thumbnailPending) stop(); resolve(data); }
+      else if (data.thumbnail) { onThumbnail?.(data.blob); park(); }
+      else { if (!data.thumbnailPending) park(); resolve(data); }
     };
     active.onerror = () => { stop(); reject(new Error('The preview could not be prepared.')); };
-    const longEdge = Math.max(input.width, input.height);
-    try { active.postMessage({ id: 1, options, ...('visible' in input ? { sample: input } : { pixels: input, ...(onThumbnail ? { previewMaxEdge: longEdge <= 2048 ? longEdge : 960 } : {}) }) } satisfies EncoderRequest); }
-    catch (error) { stop(); reject(error); }
+    const longEdge = extras.sourceLongEdge ?? Math.max(input.width, input.height);
+    try {
+      active.postMessage({ id, options, ...('visible' in input ? { sample: input } : {
+        pixels: input, ...(extras.keepResampled ? { keepResampled: true } : {}),
+        ...(onThumbnail ? { previewMaxEdge: longEdge <= 2048 ? longEdge : 960 } : {}),
+      }) } satisfies EncoderRequest);
+    } catch (error) { stop(); reject(error); }
   });
 }
 
