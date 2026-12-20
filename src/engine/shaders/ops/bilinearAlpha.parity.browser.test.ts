@@ -278,3 +278,147 @@ describe('Bilinear resampling interpolates premultiplied, not straight, alpha', 
     }
   }
 });
+
+/**
+ * Chromatic Aberration on a cut-out. Its red and blue taps are shifted by whole pixels, so on an
+ * opaque edge pixel one tap lands entirely in the transparent field and, before the fix, copied
+ * that field's hidden RGB into the visible channel (blue fringe, or red dropped to black).
+ * The shifted channel now blends toward the pixel's own value by the tap's alpha, and alpha-0
+ * pixels pass through. The pre-fix `main` is rendered as the counterexample and opaque oracle.
+ */
+const preFixChromaticMain = `void main() {
+  vec2 dir = (uMode == 1) ? vec2(cos(radians(uAngle)), sin(radians(uAngle))) : (vUv - 0.5) * 2.0;
+  vec2 off = dir * (uAmount / uResolution);
+  vec4 base = sampleBilinear(uSource, vUv, uTexel);
+  float r = sampleBilinear(uSource, vUv + off, uTexel).r;
+  float b = sampleBilinear(uSource, vUv - off, uTexel).b;
+  outColor = vec4(r, base.g, b, base.a);
+}`;
+
+async function runChromaticCutout(page: Page, fallback: boolean, opaque: boolean) {
+  return page.evaluate(async input => {
+    const assert = (condition: boolean, reason: string) => { if (!condition) throw new Error(reason); };
+    const [{ Program }, { Texture }, { FboPool }, { FullscreenQuad }, common, distort] = await Promise.all([
+      (0, eval)('import("/src/engine/gl/program.ts")') as Promise<typeof import('@/engine/gl/program')>,
+      (0, eval)('import("/src/engine/gl/texture.ts")') as Promise<typeof import('@/engine/gl/texture')>,
+      (0, eval)('import("/src/engine/gl/fboPool.ts")') as Promise<typeof import('@/engine/gl/fboPool')>,
+      (0, eval)('import("/src/engine/gl/quad.ts")') as Promise<typeof import('@/engine/gl/quad')>,
+      (0, eval)('import("/src/engine/shaders/common.ts")') as Promise<typeof import('@/engine/shaders/common')>,
+      (0, eval)('import("/src/engine/shaders/ops/distort.ts")') as Promise<typeof import('./distort')>,
+    ]);
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, antialias: false, depth: false, stencil: false });
+    if (!gl || (!input.fallback && !gl.getExtension('EXT_color_buffer_float'))) throw new Error('Required WebGL2 storage unavailable');
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DITHER);
+    const formats = { internalFormat: input.fallback ? gl.RGBA8 : gl.RGBA16F, format: gl.RGBA,
+      type: input.fallback ? gl.UNSIGNED_BYTE : gl.HALF_FLOAT };
+    const pool = new FboPool(gl, formats);
+    const quad = new FullscreenQuad(gl);
+    const compiled: InstanceType<typeof Program>[] = [];
+    const size = 32;
+    const sourcePixels = Array.from({ length: size * size * 4 }, (_, index) => {
+      const p = Math.floor(index / 4);
+      const x = p % size;
+      const y = Math.floor(p / size);
+      const c = index % 4;
+      if (input.opaque) return [((x * 7) % 16) / 15, ((y * 5) % 16) / 15, ((x + y) % 8) / 7, 1][c];
+      return x >= 11 && x <= 20 && y >= 11 && y <= 20 ? [1, 0, 0, 1][c] : [0, 0, 1, 0][c];
+    });
+    const source = new Texture(gl, { width: size, height: size, internalFormat: formats.internalFormat, format: gl.RGBA, type: formats.type });
+    source.uploadPixels(
+      input.fallback ? Uint8Array.from(sourcePixels, v => Math.round(v * 255)) : Float32Array.from(sourcePixels),
+      gl.RGBA, input.fallback ? gl.UNSIGNED_BYTE : gl.FLOAT);
+    const shipped = distort.chromaticAberrationFragmentShader;
+    const mainAt = shipped.indexOf('void main()');
+    assert(mainAt > 0, 'chromatic aberration main() not found');
+    const preFix = shipped.slice(0, mainAt) + input.preFixMain;
+    const render = (fragment: string, uniforms: Record<string, import('@/engine/gl/program').UniformValue>) => {
+      const target = pool.acquire(size, size);
+      try {
+        const program = new Program(gl, common.fullscreenVertexShader, fragment);
+        compiled.push(program);
+        target.bind();
+        program.use();
+        source.bind(0);
+        const all = { uSource: { kind: 'sampler2D' as const, value: 0 }, uResolution: [size, size] as [number, number],
+          uTexel: [1 / size, 1 / size] as [number, number], ...uniforms };
+        Object.entries(all).forEach(([name, value]) => program.setUniform(name, value));
+        quad.drawFullscreen(program);
+        const pixels = input.fallback ? new Uint8Array(size * size * 4) : new Float32Array(size * size * 4);
+        gl.readPixels(0, 0, size, size, gl.RGBA, input.fallback ? gl.UNSIGNED_BYTE : gl.FLOAT, pixels);
+        assert(gl.getError() === gl.NO_ERROR, 'Native shader GL error');
+        return Array.from(pixels, value => input.fallback ? value / 255 : value);
+      } finally { pool.release(target); }
+    };
+    try {
+      let identical = 0;
+      let opaqueEdge = 0;
+      let preFixLeaks = 0;
+      let passedThrough = 0;
+      // A whole-pixel horizontal shift (4 px) and a fractional radial one.
+      const cases: Array<Record<string, import('@/engine/gl/program').UniformValue>> = [
+        { uAmount: 4, uMode: { kind: 'int', value: 1 }, uAngle: 0 },
+        { uAmount: 3.3, uMode: { kind: 'int', value: 0 }, uAngle: 0 },
+      ];
+      for (const uniforms of cases) {
+        const fixed = render(shipped, uniforms);
+        const before = render(preFix, uniforms);
+        if (input.opaque) {
+          for (let i = 0; i < fixed.length; i++) {
+            assert(fixed[i] === before[i], `opaque input changed at channel ${i}: ${fixed[i]} != ${before[i]}`);
+            identical++;
+          }
+          continue;
+        }
+        for (let p = 0; p < size * size; p++) {
+          const i = p * 4;
+          if (sourcePixels[i + 3] === 0) {
+            for (let c = 0; c < 4; c++) assert(fixed[i + c] === sourcePixels[i + c], `transparent pixel ${p} channel ${c} changed: ${fixed[i + c]}`);
+            passedThrough++;
+            continue;
+          }
+          // Every visible source pixel is pure red, so no shift can legitimately add blue or drop red.
+          assert(fixed[i] === 1 && fixed[i + 2] === 0 && fixed[i + 3] === 1,
+            `pixel ${p}: hidden RGB leaked into the cut-out (${fixed.slice(i, i + 4).join(', ')})`);
+          opaqueEdge++;
+          if (before[i]! < 0.5 || before[i + 2]! > 0.5) preFixLeaks++;
+        }
+      }
+      return { identical, opaqueEdge, preFixLeaks, passedThrough };
+    } finally {
+      compiled.forEach(program => program.destroy());
+      pool.dispose();
+      quad.destroy();
+      source.destroy();
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+  }, { fallback, opaque, preFixMain: preFixChromaticMain });
+}
+
+describe('Chromatic Aberration ignores hidden RGB under alpha = 0', () => {
+  let host: Awaited<ReturnType<typeof startModuleBrowser>>;
+  beforeAll(async () => {
+    host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  }, 60_000);
+  afterAll(async () => { await host?.close(); });
+  for (const fallback of [false, true]) {
+    for (const opaque of [false, true]) {
+      it(`${opaque ? 'opaque identity' : 'cut-out'} in ${fallback ? 'RGBA8' : 'RGBA16F'}`, async () => {
+        const page = await host.browser.newPage();
+        try {
+          await page.goto(host.url);
+          const result = await runChromaticCutout(page, fallback, opaque);
+          if (opaque) {
+            expect(result.identical).toBe(2 * 32 * 32 * 4);
+          } else {
+            expect(result.opaqueEdge).toBe(2 * 100);
+            expect(result.passedThrough).toBe(2 * (32 * 32 - 100));
+            // The pre-fix shader must leak here, or the guard proves nothing.
+            expect(result.preFixLeaks).toBeGreaterThanOrEqual(40);
+          }
+        } finally { await page.close(); }
+      }, 120_000);
+    }
+  }
+});
