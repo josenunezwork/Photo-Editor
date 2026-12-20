@@ -484,7 +484,7 @@ describe('project grid windowing with 2,000 photos', () => {
     } });
     renderLargeProject();
 
-    scrollPaneTo(GRID_OFFSET + STRIDE * 332);
+    scrollPaneTo(GRID_OFFSET + STRIDE * 166);
     expect(target('ref-999')).not.toBeNull();
     act(() => target('ref-999')!.focus());
     fireEvent.keyDown(document.activeElement!, { key: 'F2' });
@@ -508,14 +508,14 @@ describe('project grid windowing with 2,000 photos', () => {
     expect(document.querySelector('[data-project-doc-title="ref-999"]')?.textContent).toBe('Product 999');
   });
 
-  it('shows an active filter count pill on the collapsed Filters button for non-title filters (including More Filters)', () => {
+  it('shows an active filter count pill on the collapsed Filters button only for filters hidden inside the drawer (including More Filters)', () => {
     writeProjectGridView('catalogue', {
       expanded: false,
       query: {
         title: 'Product',
         flag: 'pick',
         rating: 4,
-        camera: 'any',
+        camera: 'unknown',
         capture: 'any',
         size: 'any',
         shape: 'any',
@@ -531,7 +531,8 @@ describe('project grid windowing with 2,000 photos', () => {
     });
     renderLargeProject(photos(12));
     const pill = document.querySelector('[data-project-photo-disclosure] [data-project-photo-filter-count]');
-    expect(pill?.textContent).toBe('3');
+    // Excludes title and always-visible quick chips (flag: 'pick', rating: 4); counts lookState: 'held' and More Filters camera: 'unknown'.
+    expect(pill?.textContent).toBe('2');
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-project-photo-disclosure]')!);
     expect(document.querySelector('[data-project-photo-filter-count]')).toBeNull();
   });

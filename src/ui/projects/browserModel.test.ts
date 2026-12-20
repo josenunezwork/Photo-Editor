@@ -425,6 +425,24 @@ describe('sortDocuments', () => {
     expect(sortDocuments(docs, 'title').map((doc) => doc.id)).toEqual(['b', 'a', 'c2', 'c1']);
   });
 
+  it('orders numbered titles naturally (Photo 2 before Photo 10, SKU-9 before SKU-10) with addedAt tie-breaks', () => {
+    const photos = [
+      makeDoc({ id: 'p100', title: 'Photo 100', addedAt: 1 }),
+      makeDoc({ id: 'p2', title: 'Photo 2', addedAt: 2 }),
+      makeDoc({ id: 'p10', title: 'Photo 10', addedAt: 3 }),
+      makeDoc({ id: 'p1', title: 'Photo 1', addedAt: 4 }),
+    ];
+    expect(sortDocuments(photos, 'title').map((doc) => doc.id)).toEqual(['p1', 'p2', 'p10', 'p100']);
+
+    const skus = [
+      makeDoc({ id: 's10', title: 'SKU-10', addedAt: 5 }),
+      makeDoc({ id: 's9-old', title: 'sku-9', addedAt: 10 }),
+      makeDoc({ id: 's9-new', title: 'SKU-9', addedAt: 25 }),
+      makeDoc({ id: 's2', title: 'SKU-2', addedAt: 1 }),
+    ];
+    expect(sortDocuments(skus, 'title').map((doc) => doc.id)).toEqual(['s2', 's9-new', 's9-old', 's10']);
+  });
+
   it('orders oldest-capture-first with undated documents last for the capture order', () => {
     const docs = [
       makeDoc({ id: 'undated', addedAt: 100 }),

@@ -45,14 +45,25 @@ const FIELD_CLASS = 'control-field focus-ring h-7 min-w-0 w-full rounded bg-cont
 /** The search field in the grid toolbar: the same quiet filled well as SearchInput, lined up with Back and the photos. */
 const SEARCH_CLASS = 'control-field focus-ring h-7 w-full min-w-0 rounded bg-control-fill pl-8 pr-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
 
-/** Number of active non-title filters (including those inside More Filters) for the collapsed Filters badge. */
+function hasActiveMoreFilters(query: ProjectPhotoQuery): boolean {
+  return query.flag === 'unflagged'
+    || (typeof query.rating === 'number' && query.rating !== 4)
+    || query.camera !== 'any'
+    || query.capture !== 'any'
+    || query.from !== '' || query.fromInvalid || query.to !== '' || query.toInvalid
+    || query.source !== 'any'
+    || query.structure !== 'any'
+    || query.versions !== 'any';
+}
+
+/** Number of active filters hidden inside the collapsed Filters drawer (excludes always-visible quick chips). */
 export function activeNonTitleFilterCount(query: ProjectPhotoQuery): number {
   let count = 0;
-  if (query.size !== 'any') count += 1;
+  if (query.size !== 'any' && query.size !== 'under-1000') count += 1;
   if (query.shape !== 'any') count += 1;
-  if (query.lookState !== 'any') count += 1;
-  if (query.flag !== 'any') count += 1;
-  if (query.rating !== 'any') count += 1;
+  if (query.lookState !== 'any' && query.lookState !== 'needs-check') count += 1;
+  if (query.flag === 'unflagged') count += 1;
+  if (typeof query.rating === 'number' && query.rating !== 4) count += 1;
   if (query.camera !== 'any') count += 1;
   if (query.capture !== 'any') count += 1;
   if (query.from !== '' || query.fromInvalid || query.to !== '' || query.toInvalid) count += 1;
@@ -87,12 +98,24 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
   const disclosureId = useId();
   const disclosureRef = useRef<HTMLButtonElement>(null);
   const advancedId = useId();
-  const [advanced, setAdvanced] = useState(false);
+  const [advanced, setAdvanced] = useState(() => expanded && hasActiveMoreFilters(query));
+  const [prevExpanded, setPrevExpanded] = useState(expanded);
+  if (expanded !== prevExpanded) {
+    setPrevExpanded(expanded);
+    if (expanded && hasActiveMoreFilters(query)) setAdvanced(true);
+  }
   const dateHelpId = useId();
   const dateErrorId = useId();
   const summary = projectPhotoFilterSummary(query);
   const count = projectPhotoShownCount(shown, total);
   const activeFilterCount = activeNonTitleFilterCount(query);
+  const lookStateOptions = query.lookState === 'left-alone'
+    ? [...LOOK_STATE_OPTIONS, { value: 'left-alone', label: COPY.leftAloneLook }]
+    : query.lookState === 'usual-choice'
+      ? [...LOOK_STATE_OPTIONS, { value: 'usual-choice', label: COPY.usualChoiceLook }]
+      : query.lookState === 'changed-since-export'
+        ? [...LOOK_STATE_OPTIONS, { value: 'changed-since-export', label: COPY.changedSinceExport }]
+        : LOOK_STATE_OPTIONS;
   const showSourceFields = sourceInventory.linkedFiles + sourceInventory.cloudPlaceholders + sourceInventory.otherDeviceFiles > 0
     || query.source !== 'any' || query.structure !== 'any' || query.versions !== 'any';
   useEffect(() => {
@@ -164,7 +187,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
             <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.shape} options={SHAPE_OPTIONS}
               onChange={value => onChange({ shape: value as ProjectPhotoShape })} value={query.shape} /></div>
           <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.lookState}:</span>
-            <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.lookState} options={LOOK_STATE_OPTIONS}
+            <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.lookState} options={lookStateOptions}
               onChange={value => onChange({ lookState: value as ProjectPhotoLookStateFilter })} value={query.lookState} /></div>
         </div>
         <div hidden={!advanced} id={advancedId}>
