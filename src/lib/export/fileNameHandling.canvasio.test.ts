@@ -70,10 +70,7 @@ describe('file name handling — uncovered edge cases and defects', () => {
     expect(canonicalExportFileName('  .PDF  ', 'pdf')).toBe('Untitled.pdf');
   });
 
-  it.fails('writeFolderFile keep-both keeps de-collided names within the 255-byte filesystem limit', async () => {
-    // Defect: src/lib/export/folderConflictWriter.ts:154-166 validates plannedName <= 255 bytes, then
-    // appends ` (2)` when occupied without trimming the stem or re-checking isValidFolderFileName,
-    // generating a 259-byte name that filesystems reject.
+  it('writeFolderFile keep-both keeps de-collided names within the 255-byte filesystem limit', async () => {
     const existing = `${'b'.repeat(251)}.jpg`;
     expect(isValidFolderFileName(existing)).toBe(true);
     const folder = makeMemoryDirectory([[existing, 'old']]);
@@ -87,6 +84,22 @@ describe('file name handling — uncovered edge cases and defects', () => {
     expect(result.status).toBe('written');
     if (result.status === 'written') {
       expect(isValidFolderFileName(result.name)).toBe(true);
+    }
+
+    // Multi-byte / surrogate-pair stems trim cleanly on code-point boundaries.
+    const emojiExisting = `${'🎨'.repeat(62)}abc.jpg`;
+    expect(isValidFolderFileName(emojiExisting)).toBe(true);
+    const emojiFolder = makeMemoryDirectory([[emojiExisting, 'old']]);
+    const emojiResult = await writeFolderFile(emojiFolder.directory, new File(['new'], emojiExisting), emojiExisting, {
+      policy: 'keep-both',
+      current: () => true,
+      names: new Set([folderNameKey(emojiExisting)]),
+      plannedNames: new Set([folderNameKey(emojiExisting)]),
+    });
+    expect(emojiResult.status).toBe('written');
+    if (emojiResult.status === 'written') {
+      expect(isValidFolderFileName(emojiResult.name)).toBe(true);
+      expect(emojiResult.name).toBe(`${'🎨'.repeat(61)} (2).jpg`);
     }
   });
 
