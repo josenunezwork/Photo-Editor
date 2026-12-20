@@ -8641,7 +8641,7 @@ export function CanvasView() {
 
           let commitWitness: DocumentCommitWitness;
           try {
-            commitWitness = regionPlan?.history === 'tiles' && regionOriginal && regionExpected ? commitBoundedRegionPixelOpTransaction({
+            if (regionPlan?.history === 'tiles' && regionOriginal && regionExpected) commitWitness = commitBoundedRegionPixelOpTransaction({
               expectedDocumentId: currentDocument.id,
               expectedRevision: currentDocument.revision + 1,
               original: regionOriginal,
@@ -8652,7 +8652,8 @@ export function CanvasView() {
               readbackRegion: readRegion,
               restoreTilesChecked: (desired, current) => resourceBridge.restoreDrawableTilesChecked!(layer.id, 'layer', desired, current),
               commit: (diff) => commitLayerTileCommand(label, layer.id, diff, isolation),
-            }) : commitWholeLayerPixelOpTransaction({
+            });
+            else commitWitness = commitWholeLayerPixelOpTransaction({
               backupId,
               finalId,
               layerId: layer.id,
