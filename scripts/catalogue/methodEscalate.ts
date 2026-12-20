@@ -34,7 +34,7 @@ export async function escalateMethodRun(options: MethodEscalationOptions): Promi
   const plan = planMethodEscalation(exceptions.filter(exception => exception.recommendedNextStep === 'engine-overlay-text'),
     options.perPhotoCapMicros);
   if (!plan) return { plan, groups, queue: null };
-  const followUpHint = 'Save shared corner marks on the full set with --save-brand-marks first, then reuse them with --brand-marks FILE when running a cleaned photo with --sources.';
+  const followUpHint = 'When running a cleaned photo with --sources, pass --witness-sources with the full set so shared corner marks and captions are still learned, or save marks once with --save-brand-marks and reuse them with --brand-marks FILE.';
   if (!options.yes) return { plan, groups, queue: null, followUpHint };
   const { methodDigest, rows } = options.receipt;
   const input = resolve(options.input);
