@@ -53,7 +53,7 @@ describe('inline text edit defects', () => {
   // point text content is cleared to ''. inlineTextDraftBounds treats that non-null zero box as
   // real ink bounds and returns { x: 0, y: 0, w: 0, h: 0 } instead of fallback, teleporting the
   // floating Commit/Cancel bar to (0, 0).
-  it.fails('inlineTextDraftBounds preserves fallback position when point text content is cleared to empty', () => {
+  it('inlineTextDraftBounds preserves fallback position when point text content is cleared to empty', () => {
     installRealEmptyInkCanvasStub();
     const emptyPointText: TextContent = {
       ...createTextContent(600, 400),
@@ -64,6 +64,9 @@ describe('inline text edit defects', () => {
     const fallback = { x: 240, y: 180, w: 160, h: 48 };
 
     expect(inlineTextDraftBounds(emptyPointText, fallback)).toEqual(fallback);
+    // Bounded empty text still preserves its explicit box geometry instead of falling back to point fallback.
+    expect(inlineTextDraftBounds({ ...emptyPointText, boxWidth: 300, boxHeight: 120 }, fallback))
+      .toEqual({ x: 240, y: 180, w: 300, h: 120 });
   });
 });
 
