@@ -988,7 +988,8 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   dismissDocumentByteAdmissionWarning: () => void;
   flipLayer: (layerId: string | undefined, axis: LayerFlipAxis) => void;
   cropLayerToBounds: (layerId?: string, target?: LayerFitTarget) => void;
-  setLayerOpacity: (layerId: string, opacity: number) => void;
+  /** `options` lets a quick run of opacity keys merge into one History entry (see `setLayerBlendIf`). */
+  setLayerOpacity: (layerId: string, opacity: number, options?: Pick<DocumentMutationOptions, 'coalesceKey'>) => void;
   beginLayerOpacityChange: (layerId: string) => LayerOpacityBeginResult;
   previewLayerOpacity: (token: LayerOpacityToken, opacity: number) => LayerOpacityResult;
   commitLayerOpacityChange: (token: LayerOpacityToken) => LayerOpacityResult;
@@ -3690,18 +3691,24 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     after: Document,
     mint: OperatorHistoryRecipeMintV1 | null,
     icon?: Command['icon'],
+    options?: Pick<DocumentMutationOptions, 'coalesceKey'>,
   ): void => {
     if (after === before) return;
+    // A keyed run merges into its first entry, which keeps undoing to the document before the run.
+    const resolved = resolveGestureUndoOptions<Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>>(options);
+    const undoDocument = resolved?.undoDocument ?? before;
     const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, get().selectedLayerIds);
     const afterSelectedLayerIds = normalizeSelectedLayerIds(after, beforeSelectedLayerIds);
+    const undoSelectedLayerIds = undoDocument === before ? beforeSelectedLayerIds : normalizeSelectedLayerIds(undoDocument, beforeSelectedLayerIds);
     const command: Command = {
       label,
       ...(icon ? { icon } : {}),
       do: () => setDocumentFromCommand(after, undefined, afterSelectedLayerIds),
-      undo: () => setDocumentFromCommand(before, undefined, beforeSelectedLayerIds),
+      undo: () => setDocumentFromCommand(undoDocument, undefined, undoSelectedLayerIds),
     };
     attachOperatorHistoryRecipeMintWitnessV1(command, before, after, mint);
-    executeCommand(command);
+    if (resolved?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
+    executeCommand(command, resolved);
   };
 
   /**
@@ -6038,7 +6045,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         structuralSnapshot: true,
       });
     },
-    setLayerOpacity: (layerId, opacity) => {
+    setLayerOpacity: (layerId, opacity, options) => {
       flushPendingRasterCommit();
       retireActiveMaskPropertiesDraftToBefore();
       const nextOpacity = Math.min(1, Math.max(0, opacity));
@@ -6060,6 +6067,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         layerIds.length === 1
           ? operatorLayerPropertyRecipeMintV1({ type: 'minted-layer-property', opacityBps: Math.round(nextOpacity * 10_000) })
           : null,
+        undefined,
+        options,
       );
     },
     beginLayerOpacityChange: (layerId) => {

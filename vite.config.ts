@@ -774,6 +774,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/toneAdjustmentEntry.ts' },
   // Quota feedback uses documentStats and errorLog. A shared shell chunk would import back into editor-core.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/platform/storageFullCopy.ts' },
+  // Keymap's Shift+Plus/Minus reads the blend list; in a shared shell chunk it would import engine/blendModes back from editor-core.
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/blendModeOptions.ts' },
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
   // Layered Export opens only from File > Export Layered, after a click, behind the same
   // retryable seat as Export; its copy stays precached because useDocumentIO reads it.

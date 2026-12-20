@@ -272,6 +272,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Merge down', shortcut: SHORTCUTS.mergeDown },
       { action: 'Delete focused layer', shortcut: 'Delete / Backspace' },
       { action: 'Set layer or active paint tool opacity', shortcut: SHORTCUTS.opacity },
+      { action: 'Next or previous layer blend mode', shortcut: 'Shift++ / Shift+-' },
     ],
   },
   {

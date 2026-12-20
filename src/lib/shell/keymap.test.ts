@@ -4,8 +4,12 @@ import {
   SHORTCUTS,
   TOOL_SHORTCUTS,
   adjacentLayerId,
+  OPACITY_DIGIT_CHORD_MS,
   applyOpacityKey,
   ariaKeyShortcut,
+  blendModeKeyDirection,
+  cycleBlendModeKey,
+  type OpacityDigitChord,
   brushHardnessKeyPatch,
   brushKeyAdjustment,
   brushKeyPatch,
@@ -35,6 +39,8 @@ import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN, too
 // Not restated here: a hand-copied ToolId list is exactly the kind of second registry
 // IMP53 removed, and it would go stale the next time a tool is added.
 import { TOOL_IDS, toolDefinition, toolHasFamily } from '@/model/toolRegistry';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 
 
 describe('SHORTCUTS', () => {
@@ -1227,6 +1233,163 @@ describe('applyOpacityKey', () => {
 
     expect(applyOpacityKey({ activeTool: 'smudge', document: makeDoc('layer-1'), setLayerOpacity, updateToolOptions }, 0)).toBe(true);
     expect(setLayerOpacity).toHaveBeenCalledWith('layer-1', 1);
+  });
+});
+
+describe('two-digit layer opacity keys', () => {
+  const press = (chord: { current: OpacityDigitChord | null; repeat?: boolean; nowMs?: number }, digit: number, nowMs: number, repeat = false) => {
+    chord.nowMs = nowMs;
+    chord.repeat = repeat;
+    return applyOpacityKey(useEditorStore.getState(), digit, () => true, chord);
+  };
+  const setUp = () => {
+    const document = createBlankDocument(8, 8, 'Opacity digits');
+    useEditorStore.getState().setDocument(document, { dirty: false });
+    useEditorStore.getState().setActiveTool('move');
+    return { layerId: document.layers[0]!.id, chord: { current: null as OpacityDigitChord | null } };
+  };
+  const opacity = () => useEditorStore.getState().document!.layers[0]!.opacity;
+  const rows = () => useEditorStore.getState().history.undoStack.length;
+
+  it('3 then 5 typed quickly is 35% in one History entry that undoes to the opacity before', () => {
+    const { chord } = setUp();
+    press(chord, 3, 1000);
+    expect(opacity()).toBeCloseTo(0.3);
+    press(chord, 5, 1200);
+    expect(opacity()).toBeCloseTo(0.35);
+    expect(rows()).toBe(1);
+    useEditorStore.getState().undo();
+    expect(opacity()).toBe(1);
+  });
+
+  it('0 then 0 is 0%, and 0 then 5 is 5%', () => {
+    const { chord } = setUp();
+    press(chord, 0, 1000);
+    press(chord, 0, 1100);
+    expect(opacity()).toBe(0);
+    expect(rows()).toBe(1);
+    press(chord, 0, 5000);
+    press(chord, 5, 5100);
+    expect(opacity()).toBeCloseTo(0.05);
+    expect(rows()).toBe(2);
+  });
+
+  it('a single digit still gives its tens value, and a slow second digit starts over', () => {
+    const { chord } = setUp();
+    press(chord, 4, 1000);
+    expect(opacity()).toBeCloseTo(0.4);
+    press(chord, 5, 1000 + OPACITY_DIGIT_CHORD_MS + 1);
+    expect(opacity()).toBeCloseTo(0.5);
+    expect(rows()).toBe(2);
+  });
+
+  it('a held key does not combine with itself, and a third digit starts a new chord', () => {
+    const { chord } = setUp();
+    press(chord, 4, 1000);
+    press(chord, 4, 1030, true);
+    expect(opacity()).toBeCloseTo(0.4);
+    press(chord, 5, 1100);
+    expect(opacity()).toBeCloseTo(0.45);
+    press(chord, 7, 1200);
+    expect(opacity()).toBeCloseTo(0.7);
+    expect(rows()).toBe(2);
+  });
+
+  it('brush tools keep the single-digit mapping and no chord starts', () => {
+    const { chord } = setUp();
+    useEditorStore.getState().setActiveTool('brush');
+    press(chord, 3, 1000);
+    press(chord, 5, 1100);
+    expect(useEditorStore.getState().toolOptions.brushOpacity).toBe(50);
+    expect(opacity()).toBe(1);
+    expect(rows()).toBe(0);
+  });
+});
+
+describe('blend mode keys', () => {
+  const event = (key: string, code: string, mods: Partial<Record<'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey', boolean>> = {}) => ({
+    key, code, altKey: false, ctrlKey: false, metaKey: false, shiftKey: true, ...mods,
+  });
+
+  it('reads Shift+Plus and Shift+Minus by character or physical key, and nothing else', () => {
+    expect(blendModeKeyDirection(event('+', 'Equal'))).toBe(1);
+    expect(blendModeKeyDirection(event('_', 'Minus'))).toBe(-1);
+    expect(blendModeKeyDirection(event('+', 'NumpadAdd'))).toBe(1);
+    expect(blendModeKeyDirection(event('=', 'Equal', { shiftKey: false }))).toBeNull();
+    expect(blendModeKeyDirection(event('-', 'Minus', { shiftKey: false }))).toBeNull();
+    expect(blendModeKeyDirection(event('+', 'Equal', { metaKey: true }))).toBeNull();
+    expect(blendModeKeyDirection(event('+', 'Equal', { ctrlKey: true }))).toBeNull();
+    expect(blendModeKeyDirection(event('+', 'Equal', { altKey: true }))).toBeNull();
+  });
+
+  const storeWith = (type: string, blendMode = 'normal') => {
+    const setLayerBlendMode = vi.fn();
+    const document = {
+      id: 'doc-1',
+      activeLayerId: 'layer-1',
+      layers: [{ id: 'layer-1', name: 'Layer 1', type, opacity: 1, visible: true, blendMode, effects: [], offset: { x: 0, y: 0 }, sourceSize: { w: 10, h: 10 }, locked: false, hasMask: false }],
+    } as unknown as Parameters<typeof cycleBlendModeKey>[0]['document'];
+    return { document, selectedLayerIds: ['layer-1'], setLayerBlendMode };
+  };
+
+  it('steps a raster layer forward from Normal and wraps backward to the last mode, never Pass Through', () => {
+    const forward = storeWith('raster');
+    expect(cycleBlendModeKey(forward, 1)).toBe(true);
+    expect(forward.setLayerBlendMode).toHaveBeenCalledWith('layer-1', 'dissolve');
+    const back = storeWith('raster');
+    expect(cycleBlendModeKey(back, -1)).toBe(true);
+    const last = back.setLayerBlendMode.mock.calls[0]![1];
+    expect(last).not.toBe('normal');
+    expect(last).not.toBe('pass-through');
+    const around = storeWith('raster', last);
+    cycleBlendModeKey(around, 1);
+    expect(around.setLayerBlendMode).toHaveBeenCalledWith('layer-1', 'normal');
+  });
+
+  it('includes Pass Through for a group and refuses an adjustment layer', () => {
+    const seen = new Set<string>();
+    let mode = 'normal';
+    for (let step = 0; step < 200; step += 1) {
+      const group = storeWith('group', mode);
+      cycleBlendModeKey(group, 1);
+      mode = group.setLayerBlendMode.mock.calls[0]![1];
+      seen.add(mode);
+    }
+    expect(seen.has('pass-through')).toBe(true);
+    const adjustment = storeWith('adjustment');
+    expect(cycleBlendModeKey(adjustment, 1)).toBe(false);
+    expect(adjustment.setLayerBlendMode).not.toHaveBeenCalled();
+  });
+
+  it('leaves Pass Through out when a group is active but a raster layer is selected with it', () => {
+    const setLayerBlendMode = vi.fn();
+    const layer = (id: string, type: string, blendMode: string) => ({ id, name: id, type, opacity: 1, visible: true, blendMode, effects: [], offset: { x: 0, y: 0 }, sourceSize: { w: 10, h: 10 }, locked: false, hasMask: false });
+    const document = { id: 'doc-1', activeLayerId: 'group-1', layers: [layer('layer-1', 'raster', 'normal'), layer('group-1', 'group', 'pass-through')] } as unknown as Parameters<typeof cycleBlendModeKey>[0]['document'];
+    let mode = 'normal';
+    for (let step = 0; step < 200; step += 1) {
+      const doc = { ...document!, layers: document!.layers.map((entry) => (entry.id === 'group-1' ? { ...entry, blendMode: mode } : entry)) } as typeof document;
+      setLayerBlendMode.mockClear();
+      expect(cycleBlendModeKey({ document: doc, selectedLayerIds: ['layer-1', 'group-1'], setLayerBlendMode }, 1)).toBe(true);
+      mode = setLayerBlendMode.mock.calls[0]![1];
+      expect(mode).not.toBe('pass-through');
+    }
+  });
+
+  it('is one History entry per step on a real layer', () => {
+    const document = createBlankDocument(8, 8, 'Blend keys');
+    useEditorStore.getState().setDocument(document, { dirty: false });
+    expect(cycleBlendModeKey(useEditorStore.getState(), 1)).toBe(true);
+    expect(cycleBlendModeKey(useEditorStore.getState(), 1)).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+    expect(useEditorStore.getState().document!.layers[0]!.blendMode).not.toBe('normal');
+    useEditorStore.getState().undo();
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.layers[0]!.blendMode).toBe('normal');
+  });
+
+  it('is listed in the shortcuts help', () => {
+    const rows = KEYBOARD_SHORTCUT_SECTIONS.flatMap((section) => section.rows);
+    expect(rows.some((row) => row.shortcut === 'Shift++ / Shift+-' && /blend mode/i.test(row.action))).toBe(true);
   });
 });
 
