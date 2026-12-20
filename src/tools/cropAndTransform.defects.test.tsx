@@ -203,7 +203,7 @@ describe('Crop and Free Transform interactive behaviour, races, cancel, and defe
     expect(activeLayerOf(useEditorStore.getState().document)?.offset).toEqual({ x: 10, y: 5 });
   });
 
-  it.fails(
+  it(
     'DEFECT: resizeRectFromHandle breaks locked aspect ratio when a corner or edge handle drags past a document edge (rect.ts:127-199)',
     () => {
       // Square 1:1 crop dragged past right/bottom edge of 100x90 document loses 1:1 aspect ratio (becomes 80x70).

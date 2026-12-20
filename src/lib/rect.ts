@@ -141,14 +141,72 @@ export function resizeRectFromHandle(
       x: handle.includes('w') ? rect.x + rect.w : rect.x,
       y: handle.includes('n') ? rect.y + rect.h : rect.y,
     };
-    const moving = {
+    const rawMoving = {
       x: (handle.includes('e') ? rect.x + rect.w : rect.x) + dx,
       y: (handle.includes('s') ? rect.y + rect.h : rect.y) + dy,
     };
-    next = constrainedRectFromPoints(anchor, moving, { aspectRatio: ratio });
+
+    if (bounds) {
+      // Cap the moving point and resulting size against the available space from the anchor
+      // before placing the rect, so clamping to bounds never breaks the locked aspect ratio.
+      const clampedAnchor = {
+        x: clampNumber(anchor.x, 0, bounds.width),
+        y: clampNumber(anchor.y, 0, bounds.height),
+      };
+      const moving = {
+        x: clampNumber(rawMoving.x, 0, bounds.width),
+        y: clampNumber(rawMoving.y, 0, bounds.height),
+      };
+      const mdx = moving.x - clampedAnchor.x;
+      const mdy = moving.y - clampedAnchor.y;
+      const signX = mdx === 0 ? (handle.includes('w') ? -1 : 1) : Math.sign(mdx);
+      const signY = mdy === 0 ? (handle.includes('n') ? -1 : 1) : Math.sign(mdy);
+      const absDx = Math.abs(mdx);
+      const absDy = Math.abs(mdy);
+      const desiredWidth = absDx === 0 && absDy === 0
+        ? 0
+        : absDy === 0 || absDx / absDy > ratio
+          ? absDx
+          : absDy * ratio;
+      const maxW = Math.max(0, signX < 0 ? clampedAnchor.x : bounds.width - clampedAnchor.x);
+      const maxH = Math.max(0, signY < 0 ? clampedAnchor.y : bounds.height - clampedAnchor.y);
+      const maxFitWidth = Math.min(maxW, maxH * ratio);
+      const maxDocWidth = Math.min(bounds.width, bounds.height * ratio);
+      const minWidth = Math.min(Math.max(minSize, minSize * ratio), maxDocWidth);
+      const width = Math.max(minWidth, Math.min(desiredWidth, maxFitWidth));
+      const height = width / ratio;
+
+      return {
+        x: clampNumber(signX < 0 ? clampedAnchor.x - width : clampedAnchor.x, 0, Math.max(0, bounds.width - width)),
+        y: clampNumber(signY < 0 ? clampedAnchor.y - height : clampedAnchor.y, 0, Math.max(0, bounds.height - height)),
+        w: width,
+        h: height,
+      };
+    }
+
+    next = constrainedRectFromPoints(anchor, rawMoving, { aspectRatio: ratio });
   } else if (ratio && (handle === 'e' || handle === 'w')) {
     const centerY = rect.y + rect.h * 0.5;
-    const width = Math.max(minSize, handle === 'e' ? rect.w + dx : rect.w - dx);
+    const requestedWidth = handle === 'e' ? rect.w + dx : rect.w - dx;
+
+    if (bounds) {
+      const anchorX = clampNumber(handle === 'e' ? rect.x : rect.x + rect.w, 0, bounds.width);
+      const maxW = Math.max(0, handle === 'e' ? bounds.width - anchorX : anchorX);
+      const maxFitWidth = Math.min(maxW, bounds.height * ratio);
+      const maxDocWidth = Math.min(bounds.width, bounds.height * ratio);
+      const minWidth = Math.min(Math.max(minSize, minSize * ratio), maxDocWidth);
+      const width = Math.max(minWidth, Math.min(requestedWidth, maxFitWidth));
+      const height = width / ratio;
+
+      return {
+        x: clampNumber(handle === 'e' ? anchorX : anchorX - width, 0, Math.max(0, bounds.width - width)),
+        y: clampNumber(centerY - height * 0.5, 0, Math.max(0, bounds.height - height)),
+        w: width,
+        h: height,
+      };
+    }
+
+    const width = Math.max(minSize, requestedWidth);
     const height = Math.max(minSize, width / ratio);
     next = {
       x: handle === 'e' ? rect.x : rect.x + rect.w - width,
@@ -158,7 +216,26 @@ export function resizeRectFromHandle(
     };
   } else if (ratio) {
     const centerX = rect.x + rect.w * 0.5;
-    const height = Math.max(minSize, handle === 's' ? rect.h + dy : rect.h - dy);
+    const requestedHeight = handle === 's' ? rect.h + dy : rect.h - dy;
+
+    if (bounds) {
+      const anchorY = clampNumber(handle === 's' ? rect.y : rect.y + rect.h, 0, bounds.height);
+      const maxH = Math.max(0, handle === 's' ? bounds.height - anchorY : anchorY);
+      const maxFitHeight = Math.min(maxH, bounds.width / ratio);
+      const maxDocHeight = Math.min(bounds.height, bounds.width / ratio);
+      const minHeight = Math.min(Math.max(minSize, minSize / ratio), maxDocHeight);
+      const height = Math.max(minHeight, Math.min(requestedHeight, maxFitHeight));
+      const width = height * ratio;
+
+      return {
+        x: clampNumber(centerX - width * 0.5, 0, Math.max(0, bounds.width - width)),
+        y: clampNumber(handle === 's' ? anchorY : anchorY - height, 0, Math.max(0, bounds.height - height)),
+        w: width,
+        h: height,
+      };
+    }
+
+    const height = Math.max(minSize, requestedHeight);
     const width = Math.max(minSize, height * ratio);
     next = {
       x: centerX - width * 0.5,
