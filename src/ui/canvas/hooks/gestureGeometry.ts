@@ -14,11 +14,12 @@ import { translateLayerQuad } from '@/lib/layer/layerQuad';
 import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
+  layerDocumentBounds,
   layerHasVisibleAncestry,
   nearestLayerGroup,
   sourceSelectionToDocument,
 } from '@/lib/layer/layerTransform';
-import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX } from '@/lib/shell/guides';
+import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX, type GuideRect } from '@/lib/shell/guides';
 import { textToSelection } from '@/lib/text/textSelection';
 import { getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import type { AspectRatioPreset } from '@/model/EditorValueTypes';
@@ -174,6 +175,24 @@ export function moveHistoryLabel(
   const own = target.type === 'group' ? getLayerAndDescendantIds(document, target.id) : new Set([target.id]);
   if (Object.keys(offsets).some((id) => !own.has(id))) return verb + ' layers';
   return target.type === 'group' ? verb + ' group' : verb + ' layer';
+}
+/**
+ * The box a Move drag snaps to guides: the union of the visible pixel layers it
+ * carries, each by the box the person sees (a quad's corners, a rotated
+ * layer's turned box). Groups add their layers, not their own frame. Null when
+ * the drag carries no pixel layer.
+ */
+export function moveTargetVisibleBounds(document: EditorDocument, offsets: Record<string, LocalPoint>): GuideRect | null {
+  const moved = document.layers.filter((layer) => layer.type === 'raster' && offsets[layer.id]);
+  const shown = moved.filter((layer) => layer.visible);
+  let union = null as { x0: number; y0: number; x1: number; y1: number } | null;
+  for (const layer of shown.length > 0 ? shown : moved) {
+    const box = layerDocumentBounds(layer);
+    union = union
+      ? { x0: Math.min(union.x0, box.x), y0: Math.min(union.y0, box.y), x1: Math.max(union.x1, box.x + box.w), y1: Math.max(union.y1, box.y + box.h) }
+      : { x0: box.x, y0: box.y, x1: box.x + box.w, y1: box.y + box.h };
+  }
+  return union ? { x: union.x0, y: union.y0, w: union.x1 - union.x0, h: union.y1 - union.y0 } : null;
 }
 export function updateMovedLayerOffsets(
   document: EditorDocument,

@@ -220,6 +220,23 @@ function nearestLayerGuideSnap(
   return best;
 }
 
+/**
+ * Snaps a box the person sees (a group's union, a free-transformed layer's
+ * quad bounds) to the guides: the shift that puts its nearest edge or centre
+ * on a guide, per axis, or 0 when no guide is within the threshold.
+ */
+export function snapRectToGuides(
+  rect: GuideRect,
+  guides: readonly Guide[],
+  zoom: number,
+  thresholdPx = DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
+): { dx: number; dy: number } {
+  return {
+    dx: nearestLayerGuideSnap(rect, 'vertical', guides, zoom, thresholdPx)?.delta ?? 0,
+    dy: nearestLayerGuideSnap(rect, 'horizontal', guides, zoom, thresholdPx)?.delta ?? 0,
+  };
+}
+
 export function snapLayerOffsetToGuides(
   offset: Point,
   size: Size,

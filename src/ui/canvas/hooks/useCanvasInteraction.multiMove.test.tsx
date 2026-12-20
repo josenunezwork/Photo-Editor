@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document as EditorDocument } from '@/model/Document';
-import { activeLayerOf, createRasterLayer, type Layer } from '@/model/Layer';
+import { activeLayerOf, createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
@@ -54,11 +54,11 @@ function Canvas({ guides }: { guides: boolean }) {
   );
 }
 
-function open(layers: Layer[], selected: string[], active: string, options: { guides?: EditorDocument['guides'] } = {}) {
+function open(layers: Layer[], selected: string[], active: string, options: { guides?: EditorDocument['guides']; autoSelect?: 'layer' | 'group' } = {}) {
   const document = createDocument({ name: 'multi', width: 300, height: 300, layers });
   useEditorStore.getState().setDocument({ ...document, guides: options.guides ?? [] });
   useEditorStore.getState().setLayerSelection(selected, active);
-  useEditorStore.getState().updateToolOptions({ moveAutoSelect: 'layer' });
+  useEditorStore.getState().updateToolOptions({ moveAutoSelect: options.autoSelect ?? 'layer' });
   useEditorStore.setState({ activeTool: 'move', viewport, hubOpen: false });
   render(<Canvas guides={Boolean(options.guides)} />);
   const canvas = screen.getByRole('region', { name: 'Canvas' });
@@ -144,6 +144,42 @@ describe('Move tool with several layers selected', () => {
     expect(offsetOf('a')).toEqual({ x: 10, y: 10 });
     expect(offsetOf('c')).toEqual({ x: 205, y: 200 });
     expect(undoLabels()).toEqual(['Move layer']);
+  });
+});
+
+describe('Move tool guide snapping by the visible box', () => {
+  const vertical = (position: number) => [{ id: 'g', orientation: 'vertical' as const, position }];
+
+  it('snaps a dragged group by the union box of its layers', () => {
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 300, height: 300 });
+    const { canvas } = open(
+      [group, raster('a', 10, 10, { parentId: 'group' }), raster('b', 100, 100, { parentId: 'group' })],
+      ['group'], 'group', { guides: vertical(150), autoSelect: 'group' },
+    );
+
+    // Union box is x 10..140; dragging 8 px right puts its right edge at 148, 2 px from the guide.
+    drag(canvas, { x: 20, y: 20 }, { x: 28, y: 20 });
+
+    expect(offsetOf('a')).toEqual({ x: 20, y: 10 });
+    expect(offsetOf('b')).toEqual({ x: 110, y: 100 });
+  });
+
+  it('snaps a free-transformed layer by its quad, not its stale offset box', () => {
+    const quad = { corners: [{ x: 50, y: 50 }, { x: 150, y: 50 }, { x: 150, y: 150 }, { x: 50, y: 150 }] as const };
+    const { canvas } = open([raster('a', 0, 0, { quad })], ['a'], 'a', { guides: vertical(205) });
+
+    // Visible right edge 150 + 53 = 203, 2 px from the guide; the stale box (0..40) is far from it.
+    drag(canvas, { x: 100, y: 100 }, { x: 153, y: 100 });
+
+    expect(offsetOf('a')).toEqual({ x: 55, y: 0 });
+  });
+
+  it('still snaps a plain layer by its own box', () => {
+    const { canvas } = open([raster('a', 0, 0)], ['a'], 'a', { guides: vertical(50) });
+
+    drag(canvas, { x: 20, y: 20 }, { x: 28, y: 20 });
+
+    expect(offsetOf('a')).toEqual({ x: 10, y: 0 });
   });
 });
 

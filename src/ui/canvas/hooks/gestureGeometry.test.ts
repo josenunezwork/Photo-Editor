@@ -14,7 +14,7 @@ import { createDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 
-import { layersAtDocumentPoint, moveHistoryLabel, moveSelectionLocked, moveTargetOffsets, nearestGuideAtPoint, normalizeWheelDeltaPx, snapAngleEndpoint, wheelLooksLikeMouseNotch } from './gestureGeometry';
+import { layersAtDocumentPoint, moveHistoryLabel, moveSelectionLocked, moveTargetOffsets, moveTargetVisibleBounds, nearestGuideAtPoint, normalizeWheelDeltaPx, snapAngleEndpoint, wheelLooksLikeMouseNotch } from './gestureGeometry';
 
 function guide(id: string, orientation: Guide['orientation'], position: number): Guide {
   return { id, orientation, position };
@@ -186,6 +186,34 @@ describe('moveTargetOffsets with several layers selected', () => {
   it('reports a locked layer anywhere in the selection', () => {
     expect(moveSelectionLocked(document, ['one', 'two'])).toBe(true);
     expect(moveSelectionLocked(document, ['one', 'three'])).toBe(false);
+  });
+});
+
+describe('moveTargetVisibleBounds', () => {
+  it('is the union of a group’s pixel layers, not the group’s own frame', () => {
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 300, height: 300 });
+    const a = createRasterLayer({ id: 'a', name: 'A', width: 40, height: 40, offset: { x: 10, y: 20 }, parentId: 'group' });
+    const b = createRasterLayer({ id: 'b', name: 'B', width: 40, height: 40, offset: { x: 100, y: 100 }, parentId: 'group' });
+    const document = createDocument({ name: 'move', width: 300, height: 300, layers: [group, a, b] });
+
+    expect(moveTargetVisibleBounds(document, moveTargetOffsets(document, group))).toEqual({ x: 10, y: 20, w: 130, h: 120 });
+  });
+
+  it('uses a free-transformed layer’s quad corners, not its stale offset box', () => {
+    const layer = {
+      ...createRasterLayer({ id: 'q', name: 'Q', width: 40, height: 40 }),
+      quad: { corners: [{ x: 202, y: 10 }, { x: 302, y: 10 }, { x: 302, y: 60 }, { x: 202, y: 60 }] as const },
+    };
+    const document = createDocument({ name: 'move', width: 400, height: 100, layers: [layer] });
+
+    expect(moveTargetVisibleBounds(document, moveTargetOffsets(document, layer))).toEqual({ x: 202, y: 10, w: 100, h: 50 });
+  });
+
+  it('is null when the drag carries no pixel layer', () => {
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 30, height: 30 });
+    const document = createDocument({ name: 'move', width: 30, height: 30, layers: [group] });
+
+    expect(moveTargetVisibleBounds(document, moveTargetOffsets(document, group))).toBeNull();
   });
 });
 

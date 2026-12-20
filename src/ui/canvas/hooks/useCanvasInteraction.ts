@@ -49,7 +49,7 @@ import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry'
 import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   guidePositionInBounds,
-  snapLayerOffsetToGuides,
+  snapRectToGuides,
 } from '@/lib/shell/guides';
 import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { isRenderableQuad } from '@/lib/homography';
@@ -262,6 +262,7 @@ import {
   moveSelectionIds,
   moveSelectionLocked,
   moveTargetOffsets,
+  moveTargetVisibleBounds,
   nearestGuideAtPoint,
   textLayerAtDocumentPoint,
   updateMovedLayerOffsets,
@@ -7754,21 +7755,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         x: lockHorizontalPosition ? move.offset.x : Math.round(move.offset.x + dx),
         y: lockVerticalPosition ? move.offset.y : Math.round(move.offset.y + dy),
       };
-      const movingLayer = findLayerById(move.before.layers, move.layerId) ?? null;
       let nextOffset = rawOffset;
+      // Snap the box the person sees: a group's layers together, a
+      // free-transformed layer by its quad, a rotated layer by its turned box.
+      const startBounds = showGuides && snapToGuides && !event.altKey ? moveTargetVisibleBounds(move.before, move.offsets) : null;
 
-      if (movingLayer?.type === 'raster' && showGuides && snapToGuides && !event.altKey) {
-        const snapped = snapLayerOffsetToGuides(
-          rawOffset,
-          movingLayer.size,
+      if (startBounds) {
+        const snapped = snapRectToGuides(
+          { ...startBounds, x: startBounds.x + rawOffset.x - move.offset.x, y: startBounds.y + rawOffset.y - move.offset.y },
           move.before.guides,
           viewport.zoom,
           DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
-          movingLayer.rotation,
-        ).offset;
+        );
         nextOffset = {
-          x: lockHorizontalPosition ? rawOffset.x : snapped.x,
-          y: lockVerticalPosition ? rawOffset.y : snapped.y,
+          x: lockHorizontalPosition ? rawOffset.x : rawOffset.x + snapped.dx,
+          y: lockVerticalPosition ? rawOffset.y : rawOffset.y + snapped.dy,
         };
       }
 
