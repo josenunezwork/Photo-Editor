@@ -276,7 +276,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
   // Defect: src/state/slices/layerMaskSlice.ts:240-251 — addLayerMask calls publishCommandDocument
   // without passing beforeSelectedLayerIds, so switching to another layer and pressing Undo leaks
   // the other layer into selectedLayerIds (creating an unintended multi-selection).
-  it.fails('restores exact selectedLayerIds when undoing addLayerMask after selecting another layer', () => {
+  it('restores exact selectedLayerIds when undoing addLayerMask after selecting another layer', () => {
     const a = createRasterLayer({ id: 'a', name: 'A', width: 4, height: 4 });
     const b = createRasterLayer({ id: 'b', name: 'B', width: 4, height: 4 });
     state().setResourceBridge(makeBridge());

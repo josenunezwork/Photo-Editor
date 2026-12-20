@@ -8,6 +8,7 @@ import { activeLayerOf, createId, findLayerById, layerSourceSize, type Layer } f
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { Command } from '@/state/history';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
+import { normalizeSelectedLayerIds } from '@/state/layerStateHelpers';
 
 /** A copied mask: document-space coverage plus the properties that travel with it. */
 export interface LayerMaskClipboard {
@@ -33,6 +34,7 @@ export interface LayerMaskSliceState {
   documentReplacementEpoch: number;
   resourceBridge: LayerResourceBridge | null;
   activeEditTarget: MaskEditTarget;
+  selectedLayerIds: string[];
   maskClipboard: LayerMaskClipboard | null;
 }
 
@@ -53,7 +55,7 @@ export interface LayerMaskSlice {
   copyLayerMask: (sourceId: string, targetId: string) => void;
 }
 
-type SetState = (partial: Partial<Pick<LayerMaskSliceState, 'activeEditTarget' | 'maskClipboard'>>) => void;
+type SetState = (partial: Partial<Pick<LayerMaskSliceState, 'activeEditTarget' | 'maskClipboard' | 'selectedLayerIds'>>) => void;
 
 export interface LayerMaskSlicePorts<State extends LayerMaskSliceState & Pick<LayerMaskSlice, 'pasteLayerMask'>> {
   set: SetState;
@@ -178,6 +180,8 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
         return;
       }
 
+      const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, get().selectedLayerIds);
+
       if ((fill === 'selection' || fill === 'selection-inverted') && !before.selection?.bounds) {
         return;
       }
@@ -242,12 +246,12 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
         do: () => {
           createMaskOnLiveBridge();
           publishCommandDocument(after);
-          set({ activeEditTarget: { kind: 'mask', layerId: layer.id } });
+          set({ activeEditTarget: { kind: 'mask', layerId: layer.id }, selectedLayerIds: beforeSelectedLayerIds });
         },
         undo: () => {
           removeMaskOnLiveBridge();
           publishCommandDocument(before);
-          set({ activeEditTarget: beforeTarget });
+          set({ activeEditTarget: beforeTarget, selectedLayerIds: beforeSelectedLayerIds });
         },
       });
     },
