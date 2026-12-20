@@ -225,7 +225,7 @@ describe('document geometry edge cases: empty, 1x1, odd names, zero/huge sizes, 
     }
   });
 
-  it.fails(
+  it(
     'DEFECT: resize-canvas zeroes a moved adjustment layer mask offset instead of preserving it like group layers (documentGeometry.ts:310)',
     () => {
       const group = {
