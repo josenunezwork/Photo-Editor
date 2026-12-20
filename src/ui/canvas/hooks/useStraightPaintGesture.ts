@@ -74,7 +74,7 @@ function ownerMatches(owner: Owner, state: EditorState, target: HTMLElement | nu
   return !!state.document && state.documentReplacementEpoch === owner.epoch
     && state.resourceBridge === owner.bridge.deref()
     && state.activeTool === owner.tool && basicPaint(state.activeTool)
-    && layer?.id === owner.layerId && layer.type === 'raster' && !layer.locked && kind === owner.targetKind
+    && layer?.id === owner.layerId && (kind === 'mask' || layer.type === 'raster') && !layer.locked && kind === owner.targetKind
     && channels(state) === owner.channels && !state.quickMaskActive && !state.hubOpen
     && !state.effectDraft && !state.opacityDraft && !state.automationDocumentIsolationActive
     && !state.compareEffectsEnabled && !state.compareEffectsPeek && !state.effectSoloTarget

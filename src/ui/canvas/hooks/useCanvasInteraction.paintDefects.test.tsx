@@ -1087,7 +1087,7 @@ describe('real defects exposed by behaviour tests', () => {
   // `ownerMatches` requires `layer.type === 'raster'` unconditionally even when `kind === 'mask'`,
   // so Shift-click straight-line Brush/Pencil/Eraser painting fails on Adjustment and Group masks
   // even though ordinary strokes on those masks work.
-  it.fails('connects Shift-click straight-line brush strokes on an adjustment layer mask', () => {
+  it('connects Shift-click straight-line brush strokes on an adjustment layer mask', () => {
     const env = createMemoryPaintEnvironment(64, 64);
     const adj: Layer = {
       ...createAdjustmentLayer({ id: 'adj-1', name: 'Exposure', width: 64, height: 64, effects: [] }),
