@@ -22,7 +22,10 @@ function isCreationSurface(destination: Destination): boolean {
   return library.cullRequest === null && library.projectAutomationProjectId === null
     && (destination === 'hub'
       ? hubOpen && library.hubSection === 'projects'
-        && !library.projects.some(project => project.id === library.hubProjectId)
+        && !library.projects.some(
+          project => project.id === library.hubProjectId
+            && project.archivedAt === undefined && project.deletedAt === undefined,
+        )
       : !hubOpen);
 }
 

@@ -118,7 +118,7 @@ describe('ProjectLifecycleList stale cross-tab restore and unarchive', () => {
 describe('stale hubProjectId after cross-tab delete breaks New Project and Duplicate on the active grid', () => {
   // Defect: src/ui/projects/useProjectCreationWorkflow.ts:24-25 checks library.projects.some(p => p.id === hubProjectId)
   // without excluding deleted/archived projects, silently disabling New Project when hubProjectId is stale.
-  it.fails('still allows starting New Project when hubProjectId holds a project another tab moved to Recently deleted', async () => {
+  it('still allows starting New Project when hubProjectId holds a project another tab moved to Recently deleted', async () => {
     const store = useLibraryStore.getState();
     const opened = await store.createProject('Opened in detail');
     await store.createProject('Other active');
