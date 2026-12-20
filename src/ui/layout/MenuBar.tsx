@@ -165,6 +165,7 @@ import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisa
 import { LAYER_TRANSFORM_COPY, MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
+import { layerStyleTargetRefusal } from '@/state/slices/layerStyleSlice';
 import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -1242,7 +1243,9 @@ export function MenuBar() {
   const canCutPixels = activeLayer?.type === 'raster' && !activeLayer.locked;
   const canAddEffect = activeLayer !== null && activeLayer.type !== 'group';
   const canApplyLookPreset = canAddEffect;
-  const canApplyLayerStylePreset = activeLayer !== null && activeLayer.type !== 'group';
+  // Same sentence the store refuses with: only pixel and text layers can show layer styles.
+  const layerStylePresetRefusal = activeLayer ? layerStyleTargetRefusal(activeLayer) : null;
+  const canApplyLayerStylePreset = activeLayer !== null && layerStylePresetRefusal === null;
   const canApplyTextStylePreset = Boolean(activeLayer?.text) && activeLayer?.locked !== true;
   const mergeDownMeta = useMemo(() => layerMergeDownActionMeta(document, activeLayer), [activeLayer, document]);
   const canMergeDown = !mergeDownMeta.disabled;
@@ -4476,6 +4479,7 @@ export function MenuBar() {
 
       paletteCommands.push({
         ...meta,
+        disabledReason: layerStylePresetRefusal ?? meta.disabledReason,
         run: () => runEdit(() => applyLayerStylePreset(preset.id)),
       });
     }
@@ -4491,7 +4495,7 @@ export function MenuBar() {
 
     return paletteCommands;
   }, [
-    applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
+    applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset, layerStylePresetRefusal,
     canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
     hasActiveLayer, menusWithDisabledReasons, openHistogram, openLooks, setActiveTool, updateToolOptions, actions, hasDocument,
   ]);
