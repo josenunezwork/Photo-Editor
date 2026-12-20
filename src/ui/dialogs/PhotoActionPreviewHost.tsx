@@ -103,6 +103,10 @@ export function PhotoActionPreviewHost({
   const comparingOriginalRef = useRef(false);
   const refineTimerRef = useRef<number | null>(null);
   const queuedJobRef = useRef<QueuedPreviewJob | null>(null);
+  // A refine whose timer fired while a draft of the same settings was still waiting; it runs after that draft.
+  const deferredRefineRef = useRef<QueuedPreviewJob | null>(null);
+  const inFlightTierRef = useRef<PreviewTier | null>(null);
+  const latestValuesRef = useRef(values);
 
   const [hasSample, setHasSample] = useState(false);
   const [comparingOriginal, setComparingOriginal] = useState(false);
@@ -194,6 +198,7 @@ export function PhotoActionPreviewHost({
         source.data.byteOffset + source.data.byteLength,
       ));
       let outcome;
+      inFlightTierRef.current = nextJob.tier;
       try {
         outcome = await host.run({
           coverage,
@@ -205,16 +210,21 @@ export function PhotoActionPreviewHost({
           pixels: copy,
         });
       } catch {
+        inFlightTierRef.current = null;
         pumpingRef.current = false;
         if (!disposedRef.current) {
           setPreviewError(PREVIEW_UNAVAILABLE_NOTICE);
         }
         return;
       }
+      inFlightTierRef.current = null;
       pumpingRef.current = false;
       if (disposedRef.current) return;
 
-      if (outcome.kind === 'ok') {
+      // A slow refine of settings the person has since moved past never reaches the preview: the draft of the
+      // newer settings is next, and the preview only moves forward.
+      const supersededRefine = nextJob.tier === 'refined' && nextJob.values !== latestValuesRef.current;
+      if (outcome.kind === 'ok' && !supersededRefine) {
         readyRef.current = true;
         filteredFrameRef.current = {
           width: outcome.width,
@@ -235,6 +245,10 @@ export function PhotoActionPreviewHost({
         setPreviewError(reason || PREVIEW_UNAVAILABLE_NOTICE);
       }
 
+      if (!queuedJobRef.current && deferredRefineRef.current) {
+        queuedJobRef.current = deferredRefineRef.current;
+        deferredRefineRef.current = null;
+      }
       if (queuedJobRef.current) {
         pumpQueueRef.current();
       }
@@ -310,13 +324,26 @@ export function PhotoActionPreviewHost({
       refineTimerRef.current = null;
     }
 
+    latestValuesRef.current = values;
+    deferredRefineRef.current = null;
     queuedJobRef.current = { method, tier: 'draft', values };
+    // A slow refine of older settings would hold this draft back; stop it. Drafts are never cancelled, because
+    // cancel() replaces the worker and drafts run on every slider tick.
+    if (pumpingRef.current && inFlightTierRef.current === 'refined') {
+      hostRef.current?.cancel('Superseded by newer preview settings.');
+    }
     pumpQueueRef.current();
 
     const timer = window.setTimeout(() => {
       refineTimerRef.current = null;
       if (disposedRef.current || !buffersRef.current) return;
-      queuedJobRef.current = { method, tier: 'refined', values };
+      const refine: QueuedPreviewJob = { method, tier: 'refined', values };
+      // Never replace a draft that has not run yet: it waits for the running job, and the refine follows it.
+      if (queuedJobRef.current?.tier === 'draft') {
+        deferredRefineRef.current = refine;
+        return;
+      }
+      queuedJobRef.current = refine;
       pumpQueueRef.current();
     }, REFINE_DEBOUNCE_MS);
     refineTimerRef.current = timer;
@@ -338,6 +365,7 @@ export function PhotoActionPreviewHost({
         refineTimerRef.current = null;
       }
       queuedJobRef.current = null;
+      deferredRefineRef.current = null;
       hostRef.current?.dispose();
       hostRef.current = null;
     };

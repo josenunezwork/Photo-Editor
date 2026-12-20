@@ -505,6 +505,9 @@ export function ColorRangeDialog({
       <form
         className="space-y-3.5"
         id={formId}
+        // The fields clamp on commit themselves; the browser's step check would refuse a fractional Threshold or
+        // Feather (typed or Alt fine-stepped) and silently block Select Colors.
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           // The action stays focusable while unavailable, so refuse here too.

@@ -22,6 +22,7 @@ function renderDialog({
   previewBounds = { x: 0, y: 0, w: 40, h: 30 } as SelectionBounds | null,
   previewReady = false,
   previewSelection = null as Selection | null,
+  settings = SETTINGS,
   showOverlay,
 }: {
   documentName?: string | null;
@@ -32,6 +33,7 @@ function renderDialog({
   previewBounds?: SelectionBounds | null;
   previewReady?: boolean;
   previewSelection?: Selection | null;
+  settings?: ColorRangeSettings;
   showOverlay?: boolean;
 } = {}) {
   render(
@@ -48,7 +50,7 @@ function renderDialog({
         previewBounds={previewBounds}
         previewReady={previewReady}
         previewSelection={previewSelection}
-        settings={SETTINGS}
+        settings={settings}
         showOverlay={showOverlay}
       />
     </TooltipProvider>,
@@ -177,6 +179,15 @@ it('does not run Select Colors from the unavailable action or a submitted form',
   fireEvent.click(action);
   fireEvent.submit(action.form!);
   expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it('runs Select Colors for a fractional Threshold the field steps past by whole numbers', () => {
+  const onSubmit = vi.fn();
+  renderDialog({ onSubmit, settings: { ...SETTINGS, threshold: 32.1 } });
+  const field = screen.getByRole('spinbutton', { name: 'Threshold' }) as HTMLInputElement;
+  expect(field.validity.stepMismatch).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Select Colors' }));
+  expect(onSubmit).toHaveBeenCalledTimes(1);
 });
 
 describe('Feel: value bubbles, combine segments, overlay well', () => {
