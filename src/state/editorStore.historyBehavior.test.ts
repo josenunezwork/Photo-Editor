@@ -183,7 +183,7 @@ describe('History panel jumps under memory/depth trimming', () => {
   // undoStack.length stays below targetUndoLength even after the requested entry
   // is reached, so jumpToHistory overshoots past the chosen entry and replays
   // every remaining command in redoStack.
-  it.fails('stops at the requested Redo entry when redo() trims undoStack under the memory ceiling', () => {
+  it('stops at the requested Redo entry when redo() trims undoStack under the memory ceiling', () => {
     store().setDocument(createBlankDocument(4, 4, 'Jump overshoot'));
     const replayed: string[] = [];
     const makeStep = (label: string): Command => ({

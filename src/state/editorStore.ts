@@ -5733,15 +5733,17 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         }
       }
 
-      while (get().history.undoStack.length < targetUndoLength) {
+      // Count remaining redo steps upfront so memory-ceiling eviction inside redo()
+      // (which shrinks undoStack.length) never causes the loop to overshoot past the target.
+      let remainingRedo = Math.max(0, targetUndoLength - get().history.undoStack.length);
+      while (remainingRedo > 0) {
         const currentRedo = get().history.redoStack;
         const nextToRedo = currentRedo[currentRedo.length - 1];
         if (nextToRedo?.spill?.needsHydration()) {
-          const stepsNeeded = targetUndoLength - get().history.undoStack.length;
           const needed = currentRedo
-            .slice(Math.max(0, currentRedo.length - stepsNeeded))
+            .slice(Math.max(0, currentRedo.length - remainingRedo))
             .filter((entry) => entry.spill?.needsHydration());
-          waitForSpilledHistorySteps({ jumpTo: entryIndex }, needed);
+          waitForSpilledHistorySteps({ jumpTo: get().history.undoStack.length + remainingRedo - 1 }, needed);
           return;
         }
         const before = get().history;
@@ -5749,6 +5751,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         if (get().history === before) {
           break;
         }
+        remainingRedo -= 1;
       }
       } finally {
         historyJumpDepth -= 1;
