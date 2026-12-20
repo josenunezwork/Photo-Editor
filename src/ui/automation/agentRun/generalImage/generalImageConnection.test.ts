@@ -10,7 +10,7 @@ vi.mock('./generalImageConnectionProbe', async () => {
   } };
 });
 vi.mock('@/lib/automation/generalImage/statusDiscovery', () => ({ readGeneralImageWorkerStatus: async (session: { close: () => void }, signal: AbortSignal) => { try { return await status(signal); } finally { session.close(); } } }));
-afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); sessionStorage.clear(); localStorage.clear(); status.mockClear(); probedAddresses.length = 0; });
+afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); sessionStorage.clear(); localStorage.clear(); window.history.replaceState(null, '', '/'); status.mockClear(); probedAddresses.length = 0; });
 it('discovers without obtaining a credential and exchanges it only through Connect, without sending a task', async () => {
   const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/discover')
     ? { version: 'engine-connect-v1', challenge: 'b'.repeat(64) } : { version: 'engine-connect-v1', token: 'c'.repeat(64) })));
@@ -200,6 +200,41 @@ it('probes exactly once when Ask opens on a browser that has connected before', 
   expect(fetcher).toHaveBeenCalledOnce();
   expect(fetcher.mock.calls[0]).toEqual([expect.stringContaining('/v1/discover'), expect.objectContaining({ method: 'GET' })]);
   expect(connection.get().phase).toBe('absent');
+});
+
+it('probes once when Ask opens with a #engine= offer on a never-connected browser', async () => {
+  const token = '33'.repeat(32);
+  sessionStorage.setItem('gimpshop.generalImage.engineOffer', token);
+  const fetcher = vi.fn(async () => { throw Error('offline'); });
+  vi.stubGlobal('fetch', fetcher);
+  const { ENGINE_SEEN_STORAGE_KEY, engineSeen, generalImageConnection: connection, probeEngineOnAskOpen } = await import('./generalImageConnection');
+  expect(engineSeen()).toBe(false);
+  expect(connection.get()).toMatchObject({ phase: 'checking', seen: false });
+  await probeEngineOnAskOpen();
+  await probeEngineOnAskOpen();
+  expect(probedAddresses).toEqual(['http://127.0.0.1:48732#' + token]);
+  expect(status).toHaveBeenCalledOnce();
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(connection.get()).toMatchObject({ phase: 'connected', seen: true });
+  expect(localStorage.getItem(ENGINE_SEEN_STORAGE_KEY)).toBe('1');
+});
+
+it('clears an expired #engine= offer on Ask open without acquiring a credential or setting seen', async () => {
+  const token = '44'.repeat(32);
+  window.history.replaceState(null, '', '/#engine=' + token);
+  status.mockRejectedValueOnce(Error('expired'));
+  const fetcher = vi.fn(async () => Response.json({ version: 'engine-connect-v1', challenge: 'b'.repeat(64) }));
+  vi.stubGlobal('fetch', fetcher);
+  const { engineSeen, generalImageConnection: connection, probeEngineOnAskOpen } = await import('./generalImageConnection');
+  const { generalImageSessionSetup: setup } = await import('./generalImageSessionSetup');
+  await probeEngineOnAskOpen();
+  await probeEngineOnAskOpen();
+  expect(probedAddresses).toEqual(['http://127.0.0.1:48732#' + token]);
+  expect(fetcher).toHaveBeenCalledOnce();
+  expect(fetcher.mock.calls[0]).toEqual([expect.stringContaining('/v1/discover'), expect.objectContaining({ method: 'GET' })]);
+  expect(connection.get()).toMatchObject({ phase: 'found', seen: false });
+  expect(engineSeen()).toBe(false);
+  expect(setup.getOffer()).toBeNull();
 });
 
 it('remembers the first connection on this browser, and nothing short of connected sets it', async () => {

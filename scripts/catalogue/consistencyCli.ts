@@ -1,17 +1,26 @@
 import { batchWrite } from './batchJournal';
 import { classCascadeSpendCap } from './classCascadePaid';
 import { heroSpecWarnings, mergeHeroSpec, readHeroSpec } from './heroSpec';
-import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
+import {
+  dryRunFixCatalogue,
+  dryRunReportCatalogue,
+  fixCatalogue,
+  reportCatalogue,
+  worker,
+  type ConsistencyInputFormats,
+} from './consistencyIO';
 
-export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--hero FILE] [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE] [--concurrency N]
-npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR [--concurrency N]
+export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--hero FILE] [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE] [--include-webp | --formats png-jpeg|webp|all] [--concurrency N] [--dry-run]
+npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR [--concurrency N] [--dry-run]
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay --text-census FILE --text-artwork LABELS --cohort-mask-engine IMAGE --class-cascade [--spend-cap USD | --no-paid] [--paid-batch [--batch-wait-minutes N]] [--clean-plate-envelope]
 npm run catalogue:fix -- --input DIR --out EXISTING_CASCADE_DIR --collect-batch JOB_NAME|all-pending
 npm run catalogue:fix -- --generated-clean-plate=preflight|pilot|continue --input MAILBOXES --batch MASK_BANK --local-replay LOCAL_PAIRS --out REVIEW_DIR
 npm run catalogue:fix -- --generated-clean-plate=keep --out REVIEW_DIR --case CASE_ID
 With --hero, explicit width, height and margin win. The report includes a reusable PresentationSpec.
-Groups use product subfolders or filenames such as SKU_1.jpg and SKU_2.jpg; PNG/JPEG, no symlinks.
+Groups use product subfolders or filenames such as SKU_1.jpg and SKU_2.jpg; PNG/JPEG by default, no symlinks.
+Pass --include-webp to include WebP originals, or --formats all for PNG, JPEG, WebP, HEIC/HEIF, and DNG.
+Pass --dry-run on report or --report fix to list matched and skipped files without decoding or creating output.
 Comparable views use a JSON array of { "path": "SKU_1.jpg", "view": "front", "finish": "matte" } rows with paths relative to DIR.
 Report: measured JSON, HTML contact sheet, per-image time and peak RSS.
 Fix: bounded local corrections, new PNG files, exact manifest, before/after sheet.
@@ -57,6 +66,9 @@ async function main() {
   }
   const options = new Map<string, string>();
   let resume = false;
+  let dryRun = false;
+  let includeWebp = false;
+  let formats: ConsistencyInputFormats | undefined;
   let onError: 'report-and-continue' | 'fail' | undefined;
   let wholeSet = false;
   let removeSharedOverlay = false;
@@ -69,6 +81,11 @@ async function main() {
   let paidBatch = false;
   let cleanPlateEnvelope = false;
   let toneAnchors: 'off' | 'hardware' | undefined;
+  const setFormats = (raw: string | undefined) => {
+    if (formats !== undefined) throw new Error('Repeated --formats');
+    if (raw !== 'png-jpeg' && raw !== 'webp' && raw !== 'all') throw new Error('--formats must be png-jpeg, webp, or all');
+    formats = raw;
+  };
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i]!;
     if (key === '--on-error') {
@@ -78,6 +95,10 @@ async function main() {
       continue;
     }
     if (key === '--resume' && !resume) { resume = true; continue; }
+    if (key === '--dry-run' && !dryRun) { dryRun = true; continue; }
+    if (key === '--include-webp' && !includeWebp) { includeWebp = true; continue; }
+    if (key === '--formats') { setFormats(argv[++i]); continue; }
+    if (key.startsWith('--formats=')) { setFormats(key.slice('--formats='.length)); continue; }
     if (key === '--remove-shared-overlay' && !removeSharedOverlay) { removeSharedOverlay = true; continue; }
     if (key === '--rail-extrusion' && !railExtrusion) { railExtrusion = true; continue; }
     if (key === '--ghost-suppression' && !ghostSuppression) { ghostSuppression = true; continue; }
@@ -98,11 +119,19 @@ async function main() {
     if (!['--input', '--report', '--out', '--width', '--height', '--margin', '--hero', '--comparable-views', '--text-census', '--text-artwork', '--cohort-mask-engine', '--spend-cap', '--concurrency', '--collect-batch', '--batch-wait-minutes'].includes(key) || options.has(key) || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
     options.set(key, value);
   }
+  if (includeWebp && formats !== undefined) throw new Error('Cannot combine --include-webp with --formats');
+  const inputFormats: ConsistencyInputFormats = formats ?? (includeWebp ? 'webp' : 'png-jpeg');
   if (wholeSet && toneAnchors === 'hardware') throw new Error('Hardware anchors cannot be combined with whole-set tone');
   if (wholeSet && options.has('--comparable-views')) throw new Error('Comparable views cannot be combined with whole-set tone');
   const out = options.get('--out');
   if (!out) throw new Error('--out required');
   const collectBatch = options.get('--collect-batch');
+  if (dryRun && (collectBatch !== undefined || options.has('--cohort-mask-engine') || options.has('--text-census') || options.has('--text-artwork') || removeSharedOverlay)) {
+    throw new Error('--dry-run is supported only for consistency report and --report fix');
+  }
+  if ((includeWebp || formats !== undefined) && (options.has('--report') || collectBatch !== undefined || options.has('--cohort-mask-engine') || options.has('--text-census') || options.has('--text-artwork') || removeSharedOverlay)) {
+    throw new Error('--include-webp and --formats apply only to consistency report');
+  }
   if (collectBatch !== undefined) {
     const input = options.get('--input');
     if (!input || options.size !== 3 || classCascade || paid || noPaid || paidBatch) throw new Error('--collect-batch takes only --input, --out and its value');
@@ -172,6 +201,12 @@ async function main() {
   }
   if (options.has('--report')) {
     if (options.size !== (options.has('--concurrency') ? 3 : 2) || wholeSet || toneAnchors) throw new Error('Fix accepts --report, --out and optional --concurrency; target policy comes from report');
+    if (dryRun) {
+      concurrencyFrom(options);
+      const plan = await dryRunFixCatalogue(options.get('--report')!, out);
+      process.stdout.write(JSON.stringify(plan) + '\n');
+      return;
+    }
     const result = await fixCatalogue(options.get('--report')!, out, resume, concurrencyFrom(options));
     process.stdout.write(JSON.stringify(result) + '\n');
     if (onError !== 'report-and-continue' && (result.skipped || result.needsReview || result.needsCleanSource)) process.exitCode = 2;
@@ -189,11 +224,21 @@ async function main() {
       sizes: [{ ...size, width: policy.width, height: policy.height }],
       framing: { margin: policy.margin },
     }) : null;
+    const presentation = hero && spec ? {
+      source: hero.source, spec,
+      evidence: { sourceSha256: hero.sourceSha256, facts: hero.facts, derivedSpec: hero.spec, warnings: heroSpecWarnings(spec, hero.facts) },
+    } : undefined;
+    if (dryRun) {
+      concurrencyFrom(options);
+      const plan = await dryRunReportCatalogue(
+        options.get('--input')!, out, policy, wholeSet ? 'whole-set' : 'product-groups',
+        toneAnchors === 'hardware', options.get('--comparable-views'), presentation, inputFormats,
+      );
+      process.stdout.write(JSON.stringify(plan) + '\n');
+      return;
+    }
     const result = await reportCatalogue(options.get('--input')!, out, policy, wholeSet ? 'whole-set' : 'product-groups',
-      toneAnchors === 'hardware', resume, options.get('--comparable-views'), hero && spec ? {
-        source: hero.source, spec,
-        evidence: { sourceSha256: hero.sourceSha256, facts: hero.facts, derivedSpec: hero.spec, warnings: heroSpecWarnings(spec, hero.facts) },
-      } : undefined, concurrencyFrom(options));
+      toneAnchors === 'hardware', resume, options.get('--comparable-views'), presentation, concurrencyFrom(options), inputFormats);
     process.stdout.write(JSON.stringify(result) + '\n');
     if (onError !== 'report-and-continue' && (result.errors || result.unverifiedViews)) process.exitCode = 2;
   }

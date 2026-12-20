@@ -1,8 +1,12 @@
 // Entry logic for scripts/marketplace-batch.ts, importable by tests (exit codes 0 / 2).
-import { parseBatchArgs, USAGE, UsageError } from './args';
+import { isHelpRequest, parseBatchArgs, USAGE, UsageError } from './args';
 import { runMarketplaceBatch } from './pipeline';
 
 export async function main(argv: readonly string[]): Promise<number> {
+  if (isHelpRequest(argv)) {
+    process.stdout.write(USAGE + '\n');
+    return 0;
+  }
   let args;
   try {
     args = parseBatchArgs(argv);
@@ -11,9 +15,24 @@ export async function main(argv: readonly string[]): Promise<number> {
     throw error;
   }
   try {
-    const result = await runMarketplaceBatch(args, { log: line => process.stdout.write(line + '\n') });
-    process.stdout.write('marketplace:batch wrote ' + result.reportPath + ' (' + result.summaryLine + ')\n');
-    return args.onError === 'fail' && (result.report.summary.errors || result.report.summary.failed) ? 2 : 0;
+    const log = args.json
+      ? (line: string) => { process.stderr.write(line + '\n'); }
+      : (line: string) => { process.stdout.write(line + '\n'); };
+    const result = await runMarketplaceBatch(args, { log });
+    const exitCode = args.onError === 'fail' && (result.report.summary.errors || result.report.summary.failed) ? 2 : 0;
+    if (args.json) {
+      process.stdout.write(JSON.stringify({
+        schema: result.report.schema,
+        reportPath: result.reportPath,
+        summary: result.report.summary,
+        summaryLine: result.summaryLine,
+        contactSheets: result.contactSheets,
+        exitCode,
+      }) + '\n');
+    } else {
+      process.stdout.write('marketplace:batch wrote ' + result.reportPath + ' (' + result.summaryLine + ')\n');
+    }
+    return exitCode;
   } catch (error) {
     process.stderr.write('marketplace:batch failed: ' + (error instanceof Error ? error.message : String(error)) + '\n');
     return 2;

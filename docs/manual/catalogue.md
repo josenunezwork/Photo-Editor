@@ -30,7 +30,13 @@ npm run catalogue:release -- --in /absolute/path/to/product-photos --out /privat
 Flags: `--concurrency N` (Prepare photos at a time, 1 to 8) and `--jobs N` (Method workers, 1 to 32; the person check
 uses up to 4 of them where memory allows)
 default to this machine's cores and memory, capped at 8; they are not part of the saved run, so a
-resume may use different numbers. `--dry-run` checks the originals, Look and output folder, prints the
+resume may use different numbers. `--baseline FRACTION` (greater than 0, at most 1) aligns product
+ground lines at that fraction of output height in both Prepare and Method and is bound to the saved
+run on resume. `--brand-marks FILE` passes a saved brand-mark file (made by
+`--save-brand-marks` on a flat folder of at least three distinct products) to Method so small or
+per-SKU `--recursive` folders can still remove shared corner logos; it is bound to the saved run on
+resume. `--save-brand-marks FILE` writes marks learned by Method from a flat folder to a new file
+(never overwritten, and cannot be combined with `--brand-marks` or `--recursive`). `--dry-run` checks the originals, Look and output folder, prints the
 plan (photo count, source bytes, worker numbers) as JSON, and writes nothing to `--out`. `--help` anywhere
 on the command line prints usage and exits 0.
 
@@ -55,7 +61,7 @@ a folder whose headers can be read shows the same size in both. When no header i
 by design: this fallback keeps 2000 px, while `audit-set` derives its size from the photos it decodes. The quickstart below is a separate, hand-written
 2000 px example. Method writes PNGs and editable projects. A supplied Look's size,
 background, default margin and shadow also configure Prepare; its other settings apply to Method.
-The Look must use `logos: remove`. Neither stage calls a provider.
+The Look must use `logos: remove` (to run a replace-logo Look, use `npm run method -- run --method LOOK --in DIR --out DIR` instead). Neither stage calls a provider.
 
 A photo too small for the frame (its product would need more than the Look's enlargement limit, 1.5x for the
 fallback Look) is released on a smaller frame of the same shape, no larger than the original, instead of being
@@ -101,13 +107,16 @@ below remain available for listing metadata, custom Prepare specs, and manual st
 ## Batch quickstart for a local folder
 
 Run from this checkout with its npm dependencies installed. `automation:agent-preflight` checks
-the agent tools (Codex, agy, Node); the catalogue's own stage requirements (Chromium with WebGL2,
+the agent tools (Codex, agy, Node); pass `-- --pipelines` to also inspect local batch runtime
+capabilities (isolated `python3 -I` with NumPy/SciPy, Playwright Chromium binary, configured
+`engine.json` local model paths, and the local IS-Net weights cache) without launching a browser
+or making network calls. The catalogue's own stage requirements (Chromium with WebGL2,
 NumPy/SciPy) are checked at the start of every Prepare run and saved as `preflight.json`. Set `PHOTO_INPUT` to a flat folder
 of product PNG/JPEG originals. The private work directory must be outside that folder; outputs
 and input JSON live there, while originals stay unchanged. No credentials or provider are needed.
 
 ```sh
-npm run automation:agent-preflight
+npm run automation:agent-preflight -- --pipelines
 export PHOTO_INPUT="/absolute/path/to/product-photos"
 export BATCH_WORK="$(mktemp -d /private/tmp/catalogue-XXXXXX)"
 node --input-type=module <<'JS'
@@ -218,14 +227,19 @@ to learn shared marks.
 `audit-set` reads a flat folder of PNG, JPEG, WebP or HEIC originals (`--recursive`: subfolders too, as
 one set, photos named by relative path), derives the Look target a run would use,
 and lists the photos that drift from the set. It is local, makes no provider request and writes
-nothing unless `--out` is given.
+nothing unless `--out` or `--write-look` is given.
 
 ```sh
 npm run catalogue:prepare -- audit-set --in /absolute/path/to/product-photos --out /private/work/audit
+# Optionally also write a runnable .look.json from the derived target:
+npm --silent run method -- audit-set --in /absolute/path/to/product-photos --write-look /private/work/derived.look.json
 ```
 
 The same command also runs as `npm --silent run method -- audit-set ...`. `audit-set --help` prints
-its usage and exits 0.
+its usage and exits 0. `--write-look FILE.look.json` writes a new on-device Look built from the derived
+target (size, margin, background, shadow, maximum enlargement, and `whenTooSmall`) when at least three
+photos are measured, refuses to overwrite an existing file, and records `look: { file, methodDigest }`
+in the JSON output; any derived `baselineFraction` stays in the audit JSON for runtime `--baseline`.
 
 `--limit N` (3 to 500, default 48) caps how many photos are decoded and measured, spread evenly across
 the folder; every header is still read for size drift. The table goes to stderr, the JSON to stdout, and
@@ -277,23 +291,45 @@ to the route that ran those stages. Count safe logo removal at either stage as r
 scoring a kept logo, inspect its native size, corner, inset and unchanged ink under
 [ADR 0186](../adr/0186-catalogue-corner-vendor-logo-policy.md).
 
-## Inspect a finished release
+## Inspect and package a finished release
 
-Four local commands inspect a finished release:
+Five local commands inspect or package a finished release:
 
 ```sh
 # Build review.html and review.json inside a flat or --recursive release folder
+# (decodes PNG, JPEG, WebP, HEIC/HEIF, DNG and profiled CMYK previews)
 npm run catalogue:review -- --release "$BATCH_WORK/release"
 
-# Count each held photo once by the last stage that held it (flat release)
+# Count each held photo once by the last stage that held it (flat or --recursive release)
 npm run catalogue:holds -- --report "$BATCH_WORK/release"
 
 # Compare two flat releases by original source byte hash
 npm run catalogue:compare -- --a "$BATCH_WORK/release-a" --b "$BATCH_WORK/release-b"
 
-# Audit margins, backdrop and route splits across released images
+# Audit margins, backdrop and route splits across released images (add --fail-on-drift for exit 2 on drift)
 npm run catalogue:drift -- --release "$BATCH_WORK/release"
+
+# Collect verified released outputs into one folder or ZIP (flat or --recursive release)
+npm run catalogue:package -- --release "$BATCH_WORK/release" --dir "$BATCH_WORK/packaged"
+npm run catalogue:package -- --release "$BATCH_WORK/release" --file "$BATCH_WORK/catalogue.zip" --sku-map "$BATCH_WORK/sku-map.json"
 ```
+
+`catalogue:holds` accepts a flat `report.json`, a recursive `release-tree.json`, or a release
+folder (aggregating across `folders[].report` with folder-prefixed photo paths when
+`release-tree.json` is present). `catalogue:drift` exits `0` after printing the JSON receipt and
+summary table unless `--fail-on-drift` is passed, in which case it exits `2` when any per-row
+flag, route split, backdrop drift against the Look, unreadable image output, or changed sidecar
+is found (and `1` on usage or read errors).
+
+`catalogue:package` reads `report.json` or `release-tree.json` from a completed release, verifies every packaged
+file's SHA-256 against the report, and copies released outputs into a new/empty `--dir` or new `--file` `.zip`
+without writing into the release or overwriting existing files. By default it keeps each photo's original relative
+path with the real output extension (`.jpg` from Prepare, `.png` from Method or paid outline) and skips `.gimpshop`
+editable projects; pass `--include-gimpshop` to copy them too, or `--sku-map FILE` (a JSON object from
+release-relative source paths to unique portable SKUs) to name outputs by SKU. No format conversion is performed.
+It prints the JSON receipt to stdout and a short summary to stderr; exit **0** means every photo released,
+**2** means released photos were packaged while held or skipped photos remain, and **1** refuses incomplete,
+empty, tampered or colliding packages without writing output.
 
 ## Prepare from existing listings
 
@@ -447,7 +483,11 @@ does not upscale its already prepared master.
 ## Stages and outputs
 
 The marketplace CPU path calls the production implementations behind `marketplace:batch`,
-`graphics:prepare`, `graphics:pack`, and `studio:assets mark`. It passes only report-designated
+`graphics:prepare`, `graphics:pack`, and `studio:assets mark`. When invoking
+`npm run marketplace:batch` directly from a coding agent, pass `-h` to print usage to stdout
+(exit 0), or `--json` to send progress lines to stderr and emit one JSON summary object on
+stdout when the run completes (usage and runtime errors still print to stderr and exit 2).
+`--help` stays a usage error (exit 2). Without these flags, output and exit codes are unchanged. It passes only report-designated
 outputs to the next stage. The editor path applies the supplied mark to the framed pixels in
 memory and keeps a hash-checked crop of the unmarked frame for the branding close-up in triage.
 Every row gets an isolated immutable attempt folder with snapshots of the source and supplied mark.

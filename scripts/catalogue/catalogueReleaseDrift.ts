@@ -36,6 +36,8 @@ export interface ReleaseDriftOptions {
   readonly release: string;
   /** Receipt folder for `release-drift.json`; nothing is written when absent. */
   readonly out?: string;
+  /** When true, the CLI exits 2 if the audit finds any drift, unreadable output, or changed sidecar. */
+  readonly failOnDrift?: boolean;
 }
 
 type SplitMetric = 'margin-left' | 'margin-top' | 'margin-right' | 'margin-bottom' | 'groundline-y' | 'backdrop-de00';
@@ -325,15 +327,34 @@ export function formatReleaseDriftTable(result: CatalogueReleaseDrift): string {
   return lines.join('\n');
 }
 
-export const RELEASE_DRIFT_USAGE = 'npm run catalogue:drift -- --release DIR [--out DIR]\n'
+/**
+ * True when the audit found any per-row flag, cross-route split, backdrop drift against the Look, unreadable image
+ * output, or changed sidecar. Informational notes do not count as drift.
+ */
+export function hasReleaseDrift(result: CatalogueReleaseDrift): boolean {
+  return result.rows.some(row => row.flags.length > 0)
+    || (result.routeSplit?.splits.length ?? 0) > 0
+    || result.look?.backdrop?.drift === true
+    || result.unreadable.length > 0
+    || result.sidecarsChanged.length > 0;
+}
+
+export const RELEASE_DRIFT_USAGE = 'npm run catalogue:drift -- --release DIR [--out DIR] [--fail-on-drift]\n'
   + 'Local and read-only unless --out is given: measures every image a catalogue release delivered as one set, per row and per route\n'
-  + '(prepare, method, outline), and against the release Look. JSON to stdout, a short table to stderr; --out writes release-drift.json.';
+  + '(prepare, method, outline), and against the release Look. JSON to stdout, a short table to stderr; --out writes release-drift.json.\n'
+  + 'With --fail-on-drift, exits 2 when any row flag, route split, backdrop drift, unreadable output, or changed sidecar is found.';
 
 export function parseReleaseDriftArgs(args: readonly string[]): ReleaseDriftOptions {
   const values = new Map<string, string>();
+  let failOnDrift = false;
   for (let i = 0; i < args.length; i++) {
     const key = args[i]!;
     if (key === '--') continue;
+    if (key === '--fail-on-drift') {
+      if (failOnDrift) throw new Error('--fail-on-drift given twice.');
+      failOnDrift = true;
+      continue;
+    }
     if (key !== '--release' && key !== '--out') throw new Error(`Unknown option ${key}. Usage: ${RELEASE_DRIFT_USAGE}`);
     const value = args[++i];
     if (value === undefined || value.startsWith('--')) throw new Error(`${key} needs a value.`);
@@ -342,15 +363,21 @@ export function parseReleaseDriftArgs(args: readonly string[]): ReleaseDriftOpti
   }
   const release = values.get('--release');
   if (!release) throw new Error(`--release is required. Usage: ${RELEASE_DRIFT_USAGE}`);
-  return { release, ...(values.has('--out') ? { out: values.get('--out')! } : {}) };
+  return {
+    release,
+    ...(values.has('--out') ? { out: values.get('--out')! } : {}),
+    ...(failOnDrift ? { failOnDrift: true } : {}),
+  };
 }
 
 export async function runReleaseDriftCommand(
   args: readonly string[],
   io: { readonly out: (line: string) => void; readonly err: (line: string) => void } = { out: console.log, err: console.error },
-): Promise<void> {
-  if (args.some(arg => arg === '--help' || arg === '-h')) { io.out(RELEASE_DRIFT_USAGE); return; }
-  const result = await auditReleaseDrift(parseReleaseDriftArgs(args));
+): Promise<number> {
+  if (args.some(arg => arg === '--help' || arg === '-h')) { io.out(RELEASE_DRIFT_USAGE); return 0; }
+  const options = parseReleaseDriftArgs(args);
+  const result = await auditReleaseDrift(options);
   io.err(formatReleaseDriftTable(result));
   io.out(JSON.stringify(result, null, 2));
+  return options.failOnDrift && hasReleaseDrift(result) ? 2 : 0;
 }

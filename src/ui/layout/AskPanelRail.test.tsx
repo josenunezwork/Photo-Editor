@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AskPanelRail } from './AskPanelRail';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
@@ -37,6 +37,29 @@ describe('AskPanelRail Ask launch', () => {
     render(<><textarea data-ask-composer="true" aria-label="Ask box" /><AskPanelRail /></>);
     fireEvent.click(screen.getByRole('button', { name: 'Back to Ask' }));
     expect(document.activeElement).toBe(screen.getByLabelText('Ask box'));
+  });
+
+  it('prefers a live #general-image-direction field over the Ask box, falling back when disabled or hidden', () => {
+    render(<><input id="general-image-direction" aria-label="Engine direction" /><textarea data-ask-composer="true" aria-label="Ask box" /><AskPanelRail /></>);
+    const direction = screen.getByLabelText('Engine direction') as HTMLInputElement;
+    const composer = screen.getByLabelText('Ask box');
+    const back = screen.getByRole('button', { name: 'Back to Ask' });
+    // jsdom draws nothing, so an undrawn field falls back to the Ask box until it has a box on screen.
+    fireEvent.click(back);
+    expect(document.activeElement).toBe(composer);
+    const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue({ length: 1 } as unknown as DOMRectList);
+    fireEvent.click(back);
+    expect(document.activeElement).toBe(direction);
+
+    direction.disabled = true;
+    fireEvent.click(back);
+    expect(document.activeElement).toBe(composer);
+
+    direction.disabled = false;
+    direction.hidden = true;
+    fireEvent.click(back);
+    expect(document.activeElement).toBe(composer);
+    rects.mockRestore();
   });
 });
 

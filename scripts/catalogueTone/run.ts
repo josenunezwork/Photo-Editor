@@ -18,6 +18,17 @@ import { catalogueToneDocument } from './toneDocument';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const limitBytes = 128 * 1024 * 1024, limitPixels = 64_000_000;
+const SUPPORTED_TONE_EXTENSIONS = ['.png', '.jpg', '.jpeg'] as const;
+/** The names a run reads (and fails on when not PNG or JPEG): unchanged, so a run's count and exit code stay the same. */
+const PHOTO_TONE_EXTENSIONS = [
+  '.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.bmp', '.tif', '.tiff', '.heic', '.heif', '.jxl',
+] as const;
+/** Photo extensions a run never lists (so they never fail it); a dry run names them so they are not mistaken for other files. */
+const UNREAD_PHOTO = /\.(jpe|hif|dng|raw|cr2|cr3|nef|arw|orf|rw2|raf|psd)$/iu;
+const isSupportedToneExtension = (ext: string) =>
+  (SUPPORTED_TONE_EXTENSIONS as readonly string[]).includes(ext);
+const isPhotoToneExtension = (ext: string) =>
+  (PHOTO_TONE_EXTENSIONS as readonly string[]).includes(ext);
 function preflight(bytes: Uint8Array): void {
   let width = 0, height = 0;
   if (bytes.length >= 24 && bytes[0] === 137 && bytes[1] === 80) {
@@ -71,7 +82,28 @@ async function readOriginal(path: string, afterAnalysis = false) {
   return readFile(path);
 }
 
-export async function runCatalogueTone(options: Options, renderer: ToneRenderer) {
+export interface CatalogueToneUnsupported {
+  readonly file: string;
+  readonly extension: string;
+  readonly reason: 'unsupported-format';
+}
+
+export interface CatalogueToneSkipped {
+  readonly file: string;
+  readonly reason: 'subfolder-not-read' | 'photo-not-read' | 'not-an-image';
+}
+
+export interface CatalogueTonePreflight {
+  readonly input: string;
+  readonly destination: string;
+  readonly names: string[];
+  readonly files: string[];
+  readonly unsupported: CatalogueToneUnsupported[];
+  readonly skipped: CatalogueToneSkipped[];
+  readonly viewFile: Awaited<ReturnType<typeof readComparableViews>> | null;
+}
+
+export async function preflightCatalogueTone(options: Options): Promise<CatalogueTonePreflight> {
   if (!options.assumeSrgb) throw new Error('Pass --assume-srgb to acknowledge that embedded colour profiles are not converted');
   if (options.comparableViewsPath && !options.cohere) throw new Error('--comparable-views requires --cohere');
   refuseComparableViewPath(options.input);
@@ -81,9 +113,48 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
   const parent = refuseComparableViewPath(await batchInput(dirname(output)));
   const destination = join(parent, basename(output));
   if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) throw new Error('Input and output must be separate');
-  const names = (await readdir(input)).filter(name => ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.bmp', '.tif', '.tiff', '.heic', '.heif', '.jxl'].includes(extname(name).toLowerCase())).sort().map(refuseComparableViewPath);
+  const entries = (await readdir(input, { withFileTypes: true })).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  const names: string[] = [];
+  const files: string[] = [];
+  const unsupported: CatalogueToneUnsupported[] = [];
+  const skipped: CatalogueToneSkipped[] = [];
+  for (const entry of entries) {
+    const ext = extname(entry.name).toLowerCase();
+    if (isPhotoToneExtension(ext)) {
+      // Selection by extension alone, dotfiles and folders included, exactly as runs have always read the input.
+      names.push(refuseComparableViewPath(entry.name));
+      if (isSupportedToneExtension(ext)) files.push(entry.name);
+      else unsupported.push({ file: entry.name, extension: ext, reason: 'unsupported-format' });
+    } else if (entry.isDirectory()) {
+      skipped.push({ file: entry.name + '/', reason: 'subfolder-not-read' });
+    } else if (!entry.name.startsWith('.')) {
+      skipped.push({ file: entry.name, reason: UNREAD_PHOTO.test(entry.name) ? 'photo-not-read' : 'not-an-image' });
+    }
+  }
   const product = (name: string) => productToneGroup(name) ?? 'whole-set';
   const viewFile = options.comparableViewsPath ? await readComparableViews(options.comparableViewsPath, names.map(path => ({ path, productGroup: product(path) }))) : null;
+  return { input, destination, names, files, unsupported, skipped, viewFile };
+}
+
+export async function dryRunCatalogueTone(options: Options) {
+  const checked = await preflightCatalogueTone(options);
+  return {
+    dryRun: true as const,
+    input: checked.input,
+    out: checked.destination,
+    supportedFormats: [...SUPPORTED_TONE_EXTENSIONS],
+    count: checked.files.length,
+    files: checked.files,
+    unsupportedCount: checked.unsupported.length,
+    unsupported: checked.unsupported,
+    skippedCount: checked.skipped.length,
+    skipped: checked.skipped,
+  };
+}
+
+export async function runCatalogueTone(options: Options, renderer: ToneRenderer) {
+  const { input, destination, names, viewFile } = await preflightCatalogueTone(options);
+  const product = (name: string) => productToneGroup(name) ?? 'whole-set';
   const views = viewFile?.labels;
   await mkdir(destination);
   const entries: Array<{ id: string; captureIdentity?: string; sourceSha256?: string; approval?: ComparableViewApproval; before?: PhotoStatistics; backdrop?: PhotoStatistics | null; subject?: PhotoStatistics | null; error?: string; elapsedMs: number }> = [];
@@ -93,7 +164,10 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
     try {
       const bytes = await readOriginal(join(input, name)); entry.sourceSha256 = hash(bytes);
       entry.approval = verifyComparableView(label, entry.sourceSha256);
-      if (!['.png', '.jpg', '.jpeg'].includes(extname(name).toLowerCase())) throw new Error('Unsupported image format: only PNG and JPEG are supported');
+      const ext = extname(name).toLowerCase();
+      if (!isSupportedToneExtension(ext)) {
+        throw new Error(`Unsupported image format (${ext}): only PNG and JPEG are supported; convert to PNG or JPEG first`);
+      }
       preflight(bytes);
       const decoded = decodeSource(bytes); if (!decoded.ok) throw new Error(decoded.reason);
       if (options.cohere) entry.captureIdentity = decodedToneCaptureIdentity(decoded.source);

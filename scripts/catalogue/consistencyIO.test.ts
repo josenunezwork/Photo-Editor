@@ -1,19 +1,22 @@
 import { MARK_FRAME_REASON } from './consistencyMarks';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import jpeg from 'jpeg-js';
 import { chromium } from '@playwright/test';
 import { afterEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { writeSyntheticDng } from '@/lib/image/rawDng.testFixture';
 import { TONE_KEPT_FOLDER_UNVERIFIED } from '@/lib/marketplace/toneMatch';
 import { decodeSource, decodeSourceSrgb } from '../marketplaceBatch/decode';
 import { batchDigest } from './batchJournal';
 import { PersistentPhotoWorker } from './batchSupervisor';
 import * as consistency from './consistency';
 import * as toneMatch from './toneMatch';
-import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
+import { dryRunFixCatalogue, dryRunReportCatalogue, fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 
 const browser = vi.hoisted(() => ({ origin: '', close: vi.fn() }));
 vi.mock('@playwright/test', () => ({
@@ -602,3 +605,111 @@ it('ignores macOS dotfiles, AppleDouble sidecars, and hidden directories in repo
     expect(report.rows.map((item: { path: string }) => item.path)).toEqual(['a.png']);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+const runCli = promisify(execFile);
+async function runConsistencyCli(args: string[]) {
+  try {
+    const result = await runCli(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/consistencyCli.ts', ...args], { timeout: 30_000 });
+    return { ...result, code: 0 };
+  } catch (error) {
+    const failure = error as { code?: number; stdout?: string; stderr?: string };
+    if (typeof failure.code !== 'number' || failure.stdout === undefined || failure.stderr === undefined) throw error;
+    return { stdout: failure.stdout, stderr: failure.stderr, code: failure.code };
+  }
+}
+
+it('keeps PNG/JPEG default unchanged while admitting WebP and DNG via opt-in formats and supporting --dry-run', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'consistency-formats-dryrun-'));
+  const input = join(root, 'input');
+  const defaultReport = join(root, 'default-report');
+  const webpReport = join(root, 'webp-report');
+  const webpFix = join(root, 'webp-fix');
+  const allReport = join(root, 'all-report');
+  const allFix = join(root, 'all-fix');
+  const request = vi.spyOn(PersistentPhotoWorker.prototype, 'request').mockImplementation(work => worker(work as Parameters<typeof worker>[0]));
+  try {
+    await mkdir(input);
+    await writeFile(join(input, 'a.png'), encodeRgba8Png(photo(90)));
+    await writeFile(join(input, 'b.webp'), await readFile(resolve('native/colour-wasm/testdata/webp-lossy.webp')));
+    await writeFile(join(input, 'c.dng'), writeSyntheticDng({
+      patches: [[245, 245, 245], [70, 70, 70], [70, 70, 70], [245, 245, 245]],
+      columns: 2,
+      patchSize: 16,
+    }).bytes);
+    await writeFile(join(input, 'd.avif'), 'not-decoded');
+    await writeFile(join(input, 'notes.txt'), 'readme');
+    await writeFile(join(input, '.DS_Store'), 'junk');
+
+    // Dry-run does not create --out or launch workers and reports matched + skipped counts.
+    const dryDefaultOut = join(root, 'dry-default-out');
+    const dryDefault = await dryRunReportCatalogue(input, dryDefaultOut, inCapPolicy);
+    expect(dryDefault).toMatchObject({
+      dryRun: true,
+      mode: 'report',
+      formats: 'png-jpeg',
+      images: 1,
+      skippedCount: 4,
+      skippedByReason: { 'unsupported-format': 3, 'not-an-image': 1 },
+    });
+    expect(dryDefault.files.map(file => file.path)).toEqual(['a.png']);
+    await expect(readFile(join(dryDefaultOut, 'report.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+
+    const dryWebp = await dryRunReportCatalogue(input, join(root, 'dry-webp-out'), inCapPolicy, 'product-groups', false, undefined, undefined, 'webp');
+    expect(dryWebp.files.map(file => file.path)).toEqual(['a.png', 'b.webp']);
+    expect(dryWebp.skippedByReason).toEqual({ 'unsupported-format': 2, 'not-an-image': 1 });
+
+    const dryAll = await dryRunReportCatalogue(input, join(root, 'dry-all-out'), inCapPolicy, 'product-groups', false, undefined, undefined, 'all');
+    expect(dryAll.files.map(file => file.path)).toEqual(['a.png', 'b.webp', 'c.dng']);
+    expect(dryAll.skippedByReason).toEqual({ 'unsupported-format': 1, 'not-an-image': 1 });
+    expect(request).not.toHaveBeenCalled();
+
+    // Default report omits inputFormats from report.json (byte-identical schema).
+    await reportCatalogue(input, defaultReport, inCapPolicy);
+    const defaultJson = JSON.parse(await readFile(join(defaultReport, 'report.json'), 'utf8')) as Record<string, unknown>;
+    expect(defaultJson).not.toHaveProperty('inputFormats');
+    expect((defaultJson.rows as { path: string }[]).map(row => row.path)).toEqual(['a.png']);
+
+    // Opt-in webp report -> fix works end to end without failing on .webp in fixCatalogue.
+    await reportCatalogue(input, webpReport, inCapPolicy, 'product-groups', false, false, undefined, undefined, 1, 'webp');
+    const webpJson = JSON.parse(await readFile(join(webpReport, 'report.json'), 'utf8')) as { inputFormats?: string; rows: { path: string; error: string | null }[] };
+    expect(webpJson.inputFormats).toBe('webp');
+    expect(webpJson.rows.map(row => [row.path, row.error])).toEqual([['a.png', null], ['b.webp', null]]);
+    const webpFixSummary = await fixCatalogue(join(webpReport, 'report.json'), webpFix, false, 1);
+    expect(webpFixSummary).toMatchObject({ images: 2, fixed: 2, skipped: 0 });
+
+    // Opt-in all formats report -> dryRunFix -> fix works for PNG + WebP + DNG.
+    await reportCatalogue(input, allReport, inCapPolicy, 'product-groups', false, false, undefined, undefined, 1, 'all');
+    const dryFixOut = join(root, 'dry-fix-out');
+    const dryFix = await dryRunFixCatalogue(join(allReport, 'report.json'), dryFixOut);
+    expect(dryFix).toMatchObject({ dryRun: true, mode: 'fix', formats: 'all', images: 3, staleCount: 0, skippedCount: 2 });
+    await expect(readFile(join(dryFixOut, 'manifest.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+    const allFixSummary = await fixCatalogue(join(allReport, 'report.json'), allFix, false, 1);
+    expect(allFixSummary).toMatchObject({ images: 3, fixed: 3, skipped: 0 });
+
+    // Tampered inputFormats in report.json is rejected.
+    const badReport = join(root, 'bad-report.json');
+    await writeFile(badReport, JSON.stringify({ ...webpJson, inputFormats: 'bogus' }));
+    await expect(fixCatalogue(badReport, join(root, 'bad-fix'))).rejects.toThrow('Invalid input formats');
+
+    // CLI --dry-run and format flags.
+    const cliDryOut = join(root, 'cli-dry-out');
+    const cliDry = await runConsistencyCli(['--input', input, '--out', cliDryOut, '--formats', 'all', '--dry-run']);
+    expect(cliDry.code, cliDry.stderr).toBe(0);
+    expect(JSON.parse(cliDry.stdout)).toMatchObject({ dryRun: true, mode: 'report', formats: 'all', images: 3, skippedCount: 2 });
+    await expect(readFile(join(cliDryOut, 'report.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+
+    const cliFixDry = await runConsistencyCli(['--report', join(allReport, 'report.json'), '--out', join(root, 'cli-fix-dry'), '--dry-run']);
+    expect(cliFixDry.code, cliFixDry.stderr).toBe(0);
+    expect(JSON.parse(cliFixDry.stdout)).toMatchObject({ dryRun: true, mode: 'fix', formats: 'all', images: 3, staleCount: 0 });
+
+    const conflict = await runConsistencyCli(['--input', input, '--out', join(root, 'bad-out'), '--include-webp', '--formats', 'all', '--dry-run']);
+    expect(conflict.code).toBe(1);
+    expect(conflict.stderr).toContain('Cannot combine --include-webp with --formats');
+
+    const badDry = await runConsistencyCli(['--input', input, '--out', join(root, 'bad-out-2'), '--remove-shared-overlay', '--dry-run']);
+    expect(badDry.code).toBe(1);
+    expect(badDry.stderr).toContain('--dry-run is supported only');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 60_000);

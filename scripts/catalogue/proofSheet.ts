@@ -38,7 +38,8 @@ import {
   type ProofSheetPairsPerPage,
   type ProofSheetPhotoScope,
 } from '@/ui/projects/project-methods-lazy/projectMethodProofSheet';
-import { decodeSource } from '../marketplaceBatch/decode';
+import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { decodeSourceSrgbOrRaw } from './rawSource';
 import type { MethodRunRow } from './methodRun';
 import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_MARGIN_REVIEW_TITLE, type MethodExceptionGroup, type MethodRunException } from './report';
 import { LIFESTYLE_SOURCE_TITLE } from './lifestyleSource';
@@ -176,10 +177,14 @@ function resolveVersionForSummary(rawMethod: unknown): { readonly lookName: stri
   return { lookName: 'Catalogue look', settingsLine: '' };
 }
 
-async function decodeBoundedFile(path: string, maxEdge: number): Promise<RgbaPixels | null> {
+async function decodeBoundedFile(
+  path: string,
+  maxEdge: number,
+  getBrowserDecoder?: () => Promise<BrowserColorDecoder>,
+): Promise<RgbaPixels | null> {
   try {
     const bytes = await readFile(path);
-    const decoded = decodeSource(bytes);
+    const decoded = await decodeSourceSrgbOrRaw(bytes, getBrowserDecoder);
     if (!decoded.ok) return null;
     return downscaleRgba(
       { width: decoded.source.width, height: decoded.source.height, rgba: decoded.source.rgba },
@@ -264,6 +269,9 @@ export async function writeMethodProofSheet(options: WriteMethodProofSheetOption
     throw new Error('No matching results are available for the proof sheet.');
   }
 
+  let decoder = null as ReturnType<typeof startBrowserColorDecoder> | null;
+  const getBrowserDecoder = () => decoder ??= startBrowserColorDecoder();
+
   const loadPageAssets = async (page: (typeof plan.pages)[number]): Promise<ProofSheetPageAssets> => {
     const pairs = new Map<string, { before: RgbaPixels | null; after: RgbaPixels | null }>();
     const checkThumbnails = new Map<string, RgbaPixels | null>();
@@ -271,14 +279,14 @@ export async function writeMethodProofSheet(options: WriteMethodProofSheetOption
       for (const item of page.items) {
         const beforePath = sourceByOrdinal.get(item.ordinal);
         const afterPath = outputByOrdinal.get(item.ordinal);
-        const before = beforePath ? await decodeBoundedFile(beforePath, PROOF_SHEET_PAIR_PREVIEW_MAX_EDGE) : null;
-        const after = afterPath ? await decodeBoundedFile(afterPath, PROOF_SHEET_PAIR_PREVIEW_MAX_EDGE) : null;
+        const before = beforePath ? await decodeBoundedFile(beforePath, PROOF_SHEET_PAIR_PREVIEW_MAX_EDGE, getBrowserDecoder) : null;
+        const after = afterPath ? await decodeBoundedFile(afterPath, PROOF_SHEET_PAIR_PREVIEW_MAX_EDGE, getBrowserDecoder) : null;
         pairs.set(`${item.jobId}:${item.ordinal}`, { before, after });
       }
     } else {
       for (const item of page.items) {
         const beforePath = sourceByOrdinal.get(item.ordinal);
-        const thumb = beforePath ? await decodeBoundedFile(beforePath, PROOF_SHEET_THUMBNAIL_MAX_EDGE) : null;
+        const thumb = beforePath ? await decodeBoundedFile(beforePath, PROOF_SHEET_THUMBNAIL_MAX_EDGE, getBrowserDecoder) : null;
         checkThumbnails.set(`${item.jobId}:${item.ordinal}`, thumb);
       }
     }
@@ -286,45 +294,50 @@ export async function writeMethodProofSheet(options: WriteMethodProofSheetOption
   };
 
   let fileBytes: Uint8Array;
-  if (format === 'pdf') {
-    const pdfPages: PdfImage[] = [];
-    for (const page of plan.pages) {
-      const assets = await loadPageAssets(page);
-      const raster = renderProofSheetPageRgba(page, assets, 1);
-      const encodedJpeg = jpeg.encode({ width: raster.width, height: raster.height, data: raster.rgba }, 92).data;
-      pdfPages.push({
-        kind: 'jpeg',
-        data: new Uint8Array(encodedJpeg.buffer, encodedJpeg.byteOffset, encodedJpeg.byteLength),
-        width: PROOF_SHEET_PAGE_WIDTH,
-        height: PROOF_SHEET_PAGE_HEIGHT,
-      });
-    }
-    fileBytes = await encodePdfPages(pdfPages, { resolution: PROOF_SHEET_DPI });
-  } else {
-    const { width, height, pageHeight, gap, scale } = plan.tallDimensions;
-    const tallRgba = new Uint8Array(width * height * 4);
-    tallRgba.fill(228);
-    for (let i = 3; i < tallRgba.length; i += 4) tallRgba[i] = 255;
+  try {
+    if (format === 'pdf') {
+      const pdfPages: PdfImage[] = [];
+      for (const page of plan.pages) {
+        const assets = await loadPageAssets(page);
+        const raster = renderProofSheetPageRgba(page, assets, 1);
+        const encodedJpeg = jpeg.encode({ width: raster.width, height: raster.height, data: raster.rgba }, 92).data;
+        pdfPages.push({
+          kind: 'jpeg',
+          data: new Uint8Array(encodedJpeg.buffer, encodedJpeg.byteOffset, encodedJpeg.byteLength),
+          width: PROOF_SHEET_PAGE_WIDTH,
+          height: PROOF_SHEET_PAGE_HEIGHT,
+        });
+      }
+      fileBytes = await encodePdfPages(pdfPages, { resolution: PROOF_SHEET_DPI });
+    } else {
+      const { width, height, pageHeight, gap, scale } = plan.tallDimensions;
+      const tallRgba = new Uint8Array(width * height * 4);
+      tallRgba.fill(228);
+      for (let i = 3; i < tallRgba.length; i += 4) tallRgba[i] = 255;
 
-    for (const [index, page] of plan.pages.entries()) {
-      const assets = await loadPageAssets(page);
-      const pageRaster = renderProofSheetPageRgba(page, assets, scale);
-      const offsetY = index * (pageHeight + gap);
-      const copyHeight = Math.min(pageRaster.height, height - offsetY);
-      const rowBytes = Math.min(pageRaster.width, width) * 4;
-      for (let row = 0; row < copyHeight; row += 1) {
-        const srcStart = row * pageRaster.width * 4;
-        const dstStart = (offsetY + row) * width * 4;
-        tallRgba.set(pageRaster.rgba.subarray(srcStart, srcStart + rowBytes), dstStart);
+      for (const [index, page] of plan.pages.entries()) {
+        const assets = await loadPageAssets(page);
+        const pageRaster = renderProofSheetPageRgba(page, assets, scale);
+        const offsetY = index * (pageHeight + gap);
+        const copyHeight = Math.min(pageRaster.height, height - offsetY);
+        const rowBytes = Math.min(pageRaster.width, width) * 4;
+        for (let row = 0; row < copyHeight; row += 1) {
+          const srcStart = row * pageRaster.width * 4;
+          const dstStart = (offsetY + row) * width * 4;
+          tallRgba.set(pageRaster.rgba.subarray(srcStart, srcStart + rowBytes), dstStart);
+        }
+      }
+
+      if (format === 'png') {
+        fileBytes = encodeRgba8Png({ width, height, data: tallRgba });
+      } else {
+        const encodedJpeg = jpeg.encode({ width, height, data: tallRgba }, 92).data;
+        fileBytes = new Uint8Array(encodedJpeg.buffer, encodedJpeg.byteOffset, encodedJpeg.byteLength);
       }
     }
-
-    if (format === 'png') {
-      fileBytes = encodeRgba8Png({ width, height, data: tallRgba });
-    } else {
-      const encodedJpeg = jpeg.encode({ width, height, data: tallRgba }, 92).data;
-      fileBytes = new Uint8Array(encodedJpeg.buffer, encodedJpeg.byteOffset, encodedJpeg.byteLength);
-    }
+  } finally {
+    const opened = decoder ? await decoder.catch(() => null) : null;
+    if (opened) await opened.close();
   }
 
   await mkdir(dirname(targetFile), { recursive: true });

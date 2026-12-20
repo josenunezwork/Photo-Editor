@@ -17,7 +17,7 @@ export function methodSubjectAdmission(support?: CatalogueSubjectSupport, encode
 export type MethodSubjectAdmission = ReturnType<typeof methodSubjectAdmission>;
 
 export const REQUALIFY_METHOD = 'Try the look on samples again in the current editor, then run with the updated method file in a new --out directory and omit --resume.';
-export const STALE_METHOD_FILE = 'This method file was made with an earlier version of the editor. Open it in Make These Consistent to try the look on samples again, save the updated method file, and run in a new --out directory without --resume.';
+export const STALE_METHOD_FILE = 'This method file was made with an earlier version of the editor. Open it in Make These Consistent to try the look on samples again, save the updated method file, and run in a new --out directory without --resume. For a CLI-authored look without a reference tone, you can also run npm --silent run method -- upgrade --in OLD.look.json --out NEW.look.json.';
 
 export class MethodSubjectAdmissionError extends Error {
   constructor(readonly changes: readonly string[], implementationChanged = false) {

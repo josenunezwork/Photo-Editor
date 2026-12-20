@@ -587,3 +587,19 @@ it('runs the create and help paths in process, with the exit code of a spawned C
   expect((await methodCli(['--help'])).stdout).toContain('--shadow keep|remove|add');
   expect(inProcessCliRuns - before).toBe(2);
 });
+
+it('sets edgeClipped anchor-flush when --anchor-clipped is passed and omits it by default', async () => {
+  const plain = await options();
+  await methodCli(createArgs(plain));
+  const plainFrame = JSON.parse(await readFile(plain.file, 'utf8')).artifact.helpers.find((h: { op: string }) => h.op === 'frame-subject');
+  expect(plainFrame).not.toHaveProperty('edgeClipped');
+
+  const anchored = await options();
+  const { stdout, stderr } = await methodCli([...createArgs(anchored), '--anchor-clipped']);
+  expect(stderr).toBe('');
+  const invocation = await resolveLocalMethodInvocation(JSON.parse(await readFile(anchored.file, 'utf8')));
+  expect(JSON.parse(stdout)).toEqual({ type: 'created-look', file: anchored.file, methodDigest: invocation.methodDigest });
+  expect(invocation.method.artifact.helpers.find(h => h.op === 'frame-subject')).toMatchObject({ edgeClipped: 'anchor-flush' });
+  expect(invocation.method.appliesWhen).toMatch(/cut off by the frame/i);
+  expect((await methodCli(['create', '--help'])).stdout).toContain('--anchor-clipped');
+}, 35_000);

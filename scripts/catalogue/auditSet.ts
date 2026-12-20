@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
-import { open } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { lstat, open, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
   measureCatalogueSetRow,
   summarizeCatalogueSetMetrics,
@@ -30,6 +30,8 @@ export interface AuditSetOptions {
   readonly limit?: number;
   /** Also read subfolders; rows are then named by their path relative to `input`. */
   readonly recursive?: boolean;
+  /** Write a derived `.look.json` from the audited target to this new file path. */
+  readonly writeLook?: string;
 }
 
 export interface AuditDriftRow {
@@ -53,6 +55,7 @@ export interface CatalogueSetAudit {
   readonly drift: readonly AuditDriftRow[];
   readonly unreadable: readonly { readonly source: string; readonly reason: string }[];
   readonly notes: readonly string[];
+  readonly look?: { readonly file: string; readonly methodDigest: string };
 }
 
 const METRIC_TEXT: Record<CatalogueSetMetric, { reason: string; unlock: string }> = {
@@ -187,6 +190,27 @@ export async function auditCatalogueSet(options: AuditSetOptions): Promise<Catal
     throw new Error(`--limit must be an integer from ${SET_TARGET_MIN_SAMPLES} to 500.`);
   }
   const { input, names, skipped } = await folderImages(refuseHeldOutPath(resolve(options.input)), options.recursive === true);
+  const outDir = options.out ? refuseHeldOutPath(await outputPath(refuseHeldOutPath(resolve(options.out)))) : null;
+  if (outDir && (outDir === input || outDir.startsWith(input + '/'))) throw new Error('Input and output must be separate.');
+  let lookFile = null as string | null;
+  if (options.writeLook !== undefined) {
+    if (!options.writeLook.endsWith('.look.json')) throw new Error('--write-look must end in .look.json.');
+    refuseHeldOutPath(options.writeLook);
+    lookFile = refuseHeldOutPath(await outputPath(refuseHeldOutPath(resolve(options.writeLook))));
+    if (lookFile === input || lookFile.startsWith(input + '/')) throw new Error('Input and output must be separate.');
+    const existingLook = await lstat(lookFile).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (existingLook) throw new Error('--write-look requires a new .look.json path; existing files are not overwritten.');
+    const parent = dirname(lookFile);
+    if (parent !== outDir) {
+      const parentInfo = await lstat(parent).catch(() => null);
+      if (!parentInfo || !parentInfo.isDirectory() || parentInfo.isSymbolicLink()) {
+        throw new Error('--write-look parent directory must already exist.');
+      }
+    }
+  }
 
   const headerEdges = new Map<string, number | null>();
   for (const name of names) {
@@ -257,16 +281,35 @@ export async function auditCatalogueSet(options: AuditSetOptions): Promise<Catal
     if (e) drift.push({ source: name, reasons: e.reasons, unlocks: e.unlocks });
   }
 
+  let look: CatalogueSetAudit['look'];
+  if (lookFile) {
+    if (!target) throw new Error('--write-look requires at least 3 measurable photos to derive a target.');
+    const { handBuiltMethodVersion } = await import('@/ui/projects/project-methods-lazy/projectMethodHandBuilt');
+    const lookName = basename(lookFile, '.look.json').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Consistent set';
+    const { definition, contentDigest } = await handBuiltMethodVersion({
+      name: lookName,
+      request: '',
+      size: { width: target.target.width, height: target.target.height },
+      margin: target.target.margin,
+      background: target.target.background,
+      shadow: target.target.shadow,
+      maxEnlargement: target.target.maxEnlargement,
+      whenTooSmall: target.target.whenTooSmall,
+    });
+    if (outDir) await directory(outDir);
+    await writeFile(lookFile, JSON.stringify(definition, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    look = { file: options.writeLook!, methodDigest: contentDigest };
+  }
+
   const audit: CatalogueSetAudit = {
     schema: 'catalogue-set-audit-v1', localOnly: true, providerRequests: 0, providerSpend: 0,
     count: names.length, measured: rows.length, sampleIds: sampleRows.map(row => row.photoId),
     target, setSummary, drift, unreadable, notes,
+    ...(look ? { look } : {}),
   };
-  if (options.out) {
-    const out = refuseHeldOutPath(await outputPath(refuseHeldOutPath(resolve(options.out))));
-    if (out === input || out.startsWith(input + '/')) throw new Error('Input and output must be separate.');
-    await directory(out);
-    await atomic(out, 'set-audit.json', audit);
+  if (outDir) {
+    await directory(outDir);
+    await atomic(outDir, 'set-audit.json', audit);
   }
   return audit;
 }
@@ -284,13 +327,15 @@ export function formatAuditTable(audit: CatalogueSetAudit): string {
   }
   for (const item of audit.unreadable) lines.push(`Unreadable: ${item.source} (${item.reason})`);
   for (const note of audit.notes) lines.push(note);
+  if (audit.look) lines.push(`Look written: ${audit.look.file} (${audit.look.methodDigest.slice(0, 12)})`);
   return lines.join('\n');
 }
 
-export const AUDIT_SET_USAGE = 'npm run catalogue:prepare -- audit-set --in DIR [--out DIR] [--limit N] [--recursive]\n'
-  + '(also: npm --silent run method -- audit-set --in DIR [--out DIR] [--limit N] [--recursive])\n'
-  + 'Local, read-only unless --out is given: derives the Look target for a folder of PNG, JPEG, WebP or HEIC originals and lists the\n'
+export const AUDIT_SET_USAGE = 'npm run catalogue:prepare -- audit-set --in DIR [--out DIR] [--limit N] [--recursive] [--write-look FILE.look.json]\n'
+  + '(also: npm --silent run method -- audit-set --in DIR [--out DIR] [--limit N] [--recursive] [--write-look FILE.look.json])\n'
+  + 'Local, read-only unless --out or --write-look is given: derives the Look target for a folder of PNG, JPEG, WebP or HEIC originals and lists the\n'
   + 'photos that drift from the set. --recursive also reads subfolders as one set, naming photos by relative path.\n'
+  + '--write-look writes a runnable .look.json derived from the set target to a new file.\n'
   + 'The table goes to stderr, the JSON to stdout. -h, --help prints this and exits 0.';
 
 /** Runs `audit-set` for either entry point (`catalogue:prepare` and `method`); `--help` prints the usage and exits 0. */
@@ -314,7 +359,9 @@ export function parseAuditSetArgs(args: readonly string[]): AuditSetOptions {
       values.set(key, 'true');
       continue;
     }
-    if (key !== '--in' && key !== '--out' && key !== '--limit') throw new Error(`Unknown option ${key}. Usage: ${AUDIT_SET_USAGE}`);
+    if (key !== '--in' && key !== '--out' && key !== '--limit' && key !== '--write-look') {
+      throw new Error(`Unknown option ${key}. Usage: ${AUDIT_SET_USAGE}`);
+    }
     const value = args[++i];
     if (value === undefined || value.startsWith('--')) throw new Error(`${key} needs a value.`);
     if (values.has(key)) throw new Error(`${key} given twice.`);
@@ -323,6 +370,11 @@ export function parseAuditSetArgs(args: readonly string[]): AuditSetOptions {
   const input = values.get('--in');
   if (!input) throw new Error(`--in is required. Usage: ${AUDIT_SET_USAGE}`);
   const limit = values.get('--limit');
-  return { input, ...(values.has('--out') ? { out: values.get('--out')! } : {}), ...(values.has('--recursive') ? { recursive: true } : {}),
-    ...(limit !== undefined ? { limit: /^\d+$/u.test(limit) ? Number(limit) : Number.NaN } : {}) };
+  return {
+    input,
+    ...(values.has('--out') ? { out: values.get('--out')! } : {}),
+    ...(values.has('--recursive') ? { recursive: true } : {}),
+    ...(limit !== undefined ? { limit: /^\d+$/u.test(limit) ? Number(limit) : Number.NaN } : {}),
+    ...(values.has('--write-look') ? { writeLook: values.get('--write-look')! } : {}),
+  };
 }

@@ -2,7 +2,7 @@
 // with `--sam none`, using the real host `python3 -I` cutout child.
 import { spawn } from 'node:child_process';
 import { unlinkSync } from 'node:fs';
-import { copyFile, cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import jpeg from 'jpeg-js';
@@ -28,6 +28,7 @@ let jpegRun: BatchResult;
 let again: Promise<BatchResult>;
 let codec: Promise<{ triage: { rows: unknown[] }; original: BatchResult; resumed: BatchResult; out: string; first: string; inode: number }>;
 let exitCodes: Promise<number[]>;
+let jsonCli: Promise<{ code: number; failCode: number; failStdout: string; stdout: string; stderr: string; defaultStdout: string; defaultStderr: string }>;
 let coreEdit: Promise<BatchResult>;
 let unavailable: Promise<BatchResult>;
 let disappearing: Promise<BatchResult>;
@@ -96,11 +97,36 @@ beforeAll(async () => {
         await main(['--in', inDir, '--out', join(root, 'x'), '--profile', 'nope']),
         await main(['--in', inDir, '--out', join(root, 'x'), '--profile', 'ebay', '--shadow', 'spotlight']),
         await main(['--in', join(root, 'missing'), '--out', join(root, 'x'), '--profile', 'ebay']),
+        await main(['-h']),
+        await main(['--help']),
       ];
     } finally {
       out.mockRestore(); err.mockRestore();
     }
   })();
+  jsonCli = exitCodes.then(async () => {
+    let stdout = '';
+    let stderr = '';
+    let defaultStdout = '';
+    let defaultStderr = '';
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(chunk => { stdout += String(chunk); return true; });
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation(chunk => { stderr += String(chunk); return true; });
+    try {
+      const code = await main(['--in', inDir, '--out', join(root, 'json-out'), '--profile', 'amazon-main', '--format', 'jpeg', '--limit', '1', '--json']);
+      const capturedStdout = stdout;
+      const capturedStderr = stderr;
+      stdout = ''; stderr = '';
+      const failCode = await main(['--in', inDir, '--out', join(root, 'json-fail'), '--profile', 'amazon-main', '--format', 'jpeg', '--limit', '1', '--on-error', 'fail', '--json']);
+      const failStdout = stdout;
+      stdout = ''; stderr = '';
+      await main(['--in', inDir, '--out', join(root, 'default-out'), '--profile', 'amazon-main', '--format', 'jpeg', '--limit', '1']);
+      defaultStdout = stdout;
+      defaultStderr = stderr;
+      return { code, failCode, failStdout, stdout: capturedStdout, stderr: capturedStderr, defaultStdout, defaultStderr };
+    } finally {
+      out.mockRestore(); err.mockRestore();
+    }
+  });
   // The drift reference needs the PNG run's matte as its supplied mask.
   coreEdit = pngRun.then(async pngResult => {
     const maskDir = join(root, 'supplied-mask');
@@ -111,7 +137,7 @@ beforeAll(async () => {
     });
   });
   [png, jpegRun] = await Promise.all([pngRun, jpegPromise]);
-  await Promise.allSettled([again, walmart, unavailable, codec, disappearing, texture, exitCodes, coreEdit]);
+  await Promise.allSettled([again, walmart, unavailable, codec, disappearing, texture, exitCodes, jsonCli, coreEdit]);
 }, 300_000);
 
 afterAll(async () => { if (root) await rm(root, { recursive: true, force: true }); });
@@ -183,8 +209,38 @@ describe('marketplace batch over generated images (--sam none)', () => {
 });
 
 describe('marketplace batch exit codes', () => {
-  it('exits 0 on a completed run with failing verdicts and 2 on usage or runtime errors', async () => {
-    expect(await exitCodes).toEqual([0, 2, 2, 2, 2, 2]);
+  it('exits 0 on a completed run with failing verdicts or -h, and 2 on usage (including --help) or runtime errors', async () => {
+    expect(await exitCodes).toEqual([0, 2, 2, 2, 2, 2, 0, 2]);
+  });
+
+  it('routes progress to stderr and emits one JSON summary on stdout with --json while preserving default stdout', async () => {
+    const { code, failCode, failStdout, stdout, stderr, defaultStdout, defaultStderr } = await jsonCli;
+    expect(code).toBe(0);
+    expect(failCode).toBe(2);
+    const lines = stdout.trim().split('\n');
+    expect(lines).toHaveLength(1);
+    const payload = JSON.parse(lines[0]!) as {
+      schema: string;
+      reportPath: string;
+      summary: { images: number; checked: number };
+      summaryLine: string;
+      contactSheets: string[];
+      exitCode: number;
+    };
+    expect(payload).toMatchObject({
+      schema: 'marketplace-batch-report-v1',
+      reportPath: await realpath(join(root, 'json-out', 'report.json')),
+      summary: expect.objectContaining({ images: 1, checked: 1 }),
+      summaryLine: expect.stringContaining('1 images, 1 checked'),
+      exitCode: 0,
+    });
+    expect(payload.contactSheets).toHaveLength(1);
+    expect(stderr).toContain('separation preflight:');
+    expect(stdout).not.toContain('separation preflight:');
+    expect(JSON.parse(failStdout.trim())).toMatchObject({ exitCode: 2 });
+    expect(defaultStdout).toContain('marketplace:batch wrote ');
+    expect(defaultStdout).toContain('separation preflight:');
+    expect(defaultStderr).not.toContain('separation preflight:');
   });
 });
 

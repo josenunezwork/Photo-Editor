@@ -73,6 +73,7 @@ it('plans one engine request per overlay at the per-photo cap and queues only ov
   });
   expect(queue.requests[1]).not.toHaveProperty('failureBoxes');
   expect(queue.requests[1]).toMatchObject({ then: { command: 'method run', sources: ['d.png'] } });
+  expect(confirmed.followUpHint).toMatch(/--witness-sources/);
   expect(confirmed.followUpHint).toMatch(/--save-brand-marks.*--brand-marks/);
   const method = join(out, 'local.look.json');
   await writeFile(method, JSON.stringify(await localMethodFixture()));

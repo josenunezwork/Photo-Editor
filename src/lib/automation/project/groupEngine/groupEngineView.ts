@@ -9,6 +9,14 @@ export interface GroupEngineMemberView {
   readonly thumbUrl: string | null;
 }
 
+/** A group member whose open image engine task is waiting on the person's answer before the group can move on. */
+export interface GroupEngineQuestionMemberView {
+  readonly refId: string;
+  readonly tileId: string;
+  readonly ordinal: number;
+  readonly name: string;
+}
+
 export interface GroupEngineCardView {
   readonly phase: GroupRunPhase;
   readonly words: string;
@@ -34,6 +42,8 @@ export interface GroupEngineCardView {
   readonly notSent: number;
   readonly spentMicros: number | null;
   readonly stop: GroupRunState['stop'];
+  /** Members in flight whose image engine task is waiting on the person's answer; empty or omitted when none. */
+  readonly needsAnswer?: readonly GroupEngineQuestionMemberView[];
 }
 
 export interface GroupEngineBoardView {

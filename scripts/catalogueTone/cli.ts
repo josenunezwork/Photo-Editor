@@ -2,9 +2,9 @@ import { parseTonePolicy } from '@/lib/automation/agent/creativePartner/tonePoli
 import { batchInput, batchRead } from '../catalogue/batchJournal';
 import { refuseComparableViewPath } from '../catalogue/comparableViews';
 import { startRenderer } from './browser';
-import { runCatalogueTone } from './run';
+import { dryRunCatalogueTone, preflightCatalogueTone, runCatalogueTone } from './run';
 
-const USAGE = 'Usage: catalogue:tone --input DIR --policy FILE --out NEW_DIR --assume-srgb [--cohere [--comparable-views FILE]]';
+const USAGE = 'Usage: catalogue:tone --input DIR --policy FILE --out NEW_DIR --assume-srgb [--cohere [--comparable-views FILE]] [--dry-run]';
 
 async function main() {
   const args = process.argv.slice(2).filter(arg => arg !== '--');
@@ -15,7 +15,7 @@ async function main() {
   const values = new Map<string, string>(); const flags = new Set<string>();
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    if (arg === '--cohere' || arg === '--assume-srgb') { if (flags.has(arg)) throw new Error(`Duplicate ${arg}`); flags.add(arg); }
+    if (arg === '--cohere' || arg === '--assume-srgb' || arg === '--dry-run') { if (flags.has(arg)) throw new Error(`Duplicate ${arg}`); flags.add(arg); }
     else if (['--input', '--out', '--policy', '--comparable-views'].includes(arg) && args[i + 1] && !args[i + 1]!.startsWith('--') && !values.has(arg)) values.set(arg, args[++i]!);
     else throw new Error(`Invalid argument ${arg}`);
   }
@@ -24,8 +24,23 @@ async function main() {
   if (!input || !out || !policyPath || comparableViewsPath && !flags.has('--cohere')) throw new Error(USAGE);
   refuseComparableViewPath(await batchInput(refuseComparableViewPath(policyPath)));
   const policy = parseTonePolicy(JSON.parse((await batchRead(policyPath)).toString('utf8'))); if (!policy) throw new Error('Invalid explicit tone policy');
+  const runOptions = { input, out, policy, cohere: flags.has('--cohere'), assumeSrgb: flags.has('--assume-srgb'), comparableViewsPath };
+  if (flags.has('--dry-run')) {
+    const plan = await dryRunCatalogueTone(runOptions);
+    process.stdout.write(JSON.stringify(plan) + '\n');
+    if (plan.unsupportedCount > 0) {
+      const extensions = [...new Set(plan.unsupported.map(item => item.extension))].join(', ');
+      process.stderr.write(`Note: ${plan.unsupportedCount} unsupported image file(s) (${extensions}) will fail; catalogue:tone supports PNG and JPEG only.\n`);
+    }
+    return;
+  }
+  const checked = await preflightCatalogueTone(runOptions);
+  if (checked.unsupported.length > 0) {
+    const extensions = [...new Set(checked.unsupported.map(item => item.extension))].join(', ');
+    process.stderr.write(`Warning: ${checked.unsupported.length} unsupported image file(s) (${extensions}) will fail; catalogue:tone supports PNG and JPEG only.\n`);
+  }
   const renderer = await startRenderer();
-  try { const summary = await runCatalogueTone({ input, out, policy, cohere: flags.has('--cohere'), assumeSrgb: flags.has('--assume-srgb'), comparableViewsPath }, renderer); process.stdout.write(JSON.stringify({ count: summary.count, succeeded: summary.succeeded, held: summary.held, failed: summary.failed, ...(summary.comparableViews ? { comparableViews: summary.comparableViews } : {}) }) + '\n'); if (summary.failed) process.exitCode = 1; }
+  try { const summary = await runCatalogueTone(runOptions, renderer); process.stdout.write(JSON.stringify({ count: summary.count, succeeded: summary.succeeded, held: summary.held, failed: summary.failed, ...(summary.comparableViews ? { comparableViews: summary.comparableViews } : {}) }) + '\n'); if (summary.failed) process.exitCode = 1; }
   finally { await renderer.close(); }
 }
 main().catch(error => { process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`); process.exitCode = 1; });

@@ -143,6 +143,8 @@ export const ASK_COPY = Object.freeze({
   revisionDetail: 'Try the unfinished part again. This result stays here.',
   shortcut: 'Shift+Enter for a new line',
   writeRequest: 'Describe a change before sending',
+  /** Shown on Ask's bottom box while the engine panel is open without a live run to queue into. */
+  engineIdleComposer: 'Use the box above to continue, or the Send card to start.',
   noSource: 'Open or create a document to preview an edit', openPhoto: 'Open File…', createDocument: 'New Canvas',
   /** The open photo is being read for a request already sent; never said as "no photo". */
   checkingPhoto: 'Checking this photo…',

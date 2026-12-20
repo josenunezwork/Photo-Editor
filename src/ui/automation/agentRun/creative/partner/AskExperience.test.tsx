@@ -19,7 +19,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
-import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_REFUSAL_COPY, ASK_THREAD_COPY, ASK_SET_STARTERS, ASK_STARTERS } from './askCopy';
+import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, ASK_SET_STARTERS, ASK_STARTERS } from './askCopy';
 import { ASK_STEP_COPY } from './askStepCopy';
 import { askTurnKey } from './askTurnFate';
 import { rememberAskKeepReceipt, type AskKeptUndoReceipt } from './host/askDocumentConversations';
@@ -207,6 +207,28 @@ describe('Ask controlled continuity and admission', () => {
       expect(onOpenEngineStarter).toHaveBeenCalledOnce();
       expect(onInput).not.toHaveBeenCalled();
     }
+  });
+
+  it('shows imageRouteNote beside the starters when the image route is closed, and omits it when open or inactive', () => {
+    const note = ASK_IMAGE_ROUTE_BLOCKED_COPY['consent-off'];
+    const fresh = creativeAssignmentViewFixtureV1({ brief: null });
+    const mounted = render(<AskExperience {...props({ view: fresh, engineConnected: true, imageRouteAvailable: false, imageRouteNote: note })} />);
+    const shown = document.querySelectorAll('[data-ask-image-route-note="true"]');
+    expect(shown).toHaveLength(1);
+    expect(shown[0]!.textContent).toBe(note);
+    expect(shown[0]!.closest('[data-ask-job-list-seat="true"]')).not.toBeNull();
+
+    mounted.rerender(<AskExperience {...props({ view: fresh, engineConnected: true, imageRouteAvailable: true, imageRouteNote: null })} />);
+    expect(document.querySelector('[data-ask-image-route-note]')).toBeNull();
+
+    mounted.rerender(<AskExperience {...props({ view: fresh, engineConnected: true, imageRouteAvailable: false, imageRouteNote: note, taskWorkspaceActive: true })} />);
+    expect(document.querySelector('[data-ask-image-route-note]')).toBeNull();
+
+    // On a project set without an open photo, the note appears once under the set starting points.
+    mounted.rerender(<AskExperience {...props({ view: noSource(), canAdmitProjectSet: true, projectSetLabel: '3 photos', engineConnected: true, imageRouteAvailable: false, imageRouteNote: note })} />);
+    const setNotes = document.querySelectorAll('[data-ask-image-route-note="true"]');
+    expect(setNotes).toHaveLength(1);
+    expect(setNotes[0]!.textContent).toBe(note);
   });
 
   it('consults admission without a panel-side layer refusal or destructive conversion', () => {

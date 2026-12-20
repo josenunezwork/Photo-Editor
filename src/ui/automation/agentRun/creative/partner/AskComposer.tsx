@@ -304,6 +304,14 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       const focus = askComposerFocusKey(event, field, { surfaces: [panel, document.getElementById('canvas-workspace')], draftShowing: canvasDraftPresent() });
       if (!focus) return;
       event.preventDefault();
+      if (focus.character === null) {
+        // When the engine panel owns its own live direction field, `/` lands there instead of the idle bottom box.
+        const direction = document.querySelector<HTMLInputElement>('#general-image-direction:not(:disabled)');
+        if (direction && !direction.closest('[inert], [hidden]') && direction.getClientRects().length > 0) {
+          direction.focus({ preventScroll: true });
+          return;
+        }
+      }
       if (focus.character !== null) {
         // The editor's single-key tool shortcuts listen on the window, after this; the letter is the request's now.
         event.stopPropagation();

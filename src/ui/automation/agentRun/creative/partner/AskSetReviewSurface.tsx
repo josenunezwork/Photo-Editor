@@ -4,7 +4,7 @@ import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { createPortal } from 'react-dom';
 import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import type { SnapshotFidelity } from '@/lib/library/types';
-import { ASK_ARIA_KEYS, askKeyAction, askKeyTitle } from '@/lib/shell/askKeys';
+import { ASK_ARIA_KEYS, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
@@ -205,11 +205,26 @@ function InspectionOverlay({
   const scrollRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const [beforeSelected, setShowingBefore] = useState(false);
+  const [beforeHeld, setBeforeHeld] = useState(false);
   const [loadedImageKey, setLoadedImageKey] = useState<string | null>(null);
   const pan = useScrollViewportPan(scrollRef, !inspection.loading);
   const index = tiles.findIndex(tile => tile.id === inspection.tileId);
   const tile = index >= 0 ? tiles[index] : undefined;
-  const showingBefore = !inspection.afterUrl || beforeSelected;
+  const showingBefore = !inspection.afterUrl || beforeSelected || beforeHeld;
+  useEffect(() => {
+    if (!beforeHeld) return undefined;
+    const onKeyUp = (event: globalThis.KeyboardEvent) => {
+      if (!askKeyEndsBefore(event.key)) return;
+      setBeforeHeld(false);
+    };
+    const onBlur = () => setBeforeHeld(false);
+    window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [beforeHeld]);
   const reviewLabel = tile ? subjectReviewLabel(tile) : null;
   const activeUrl = showingBefore ? inspection.beforeUrl : inspection.afterUrl;
   const activeImageKey = activeUrl ? `${inspection.tileId}:${showingBefore ? 'before' : 'after'}:${activeUrl}` : null;
@@ -276,6 +291,8 @@ function InspectionOverlay({
     && (tile.busyAction === null || tile.busyAction === 'keeping'),
   );
 
+  const keepRefused = disabled || !tile || !canKeepSetTile(tile) || showingBefore;
+
   return (
     <section
       ref={overlayRef}
@@ -292,7 +309,23 @@ function InspectionOverlay({
           event.preventDefault(); event.stopPropagation();
           const adjacent = event.key === 'ArrowLeft' ? previous : next;
           if (!inspection.loading && adjacent) onInspect(adjacent.id);
-        } else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
+          return;
+        }
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); return; }
+        if (event.defaultPrevented) return;
+        const action = askKeyAction({ key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey,
+          target: event.target, isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode }, event.currentTarget);
+        if (action === 'keep') {
+          if (!showKeep || !tile) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat && !keepRefused) onKeepTile(tile.id);
+        } else if (action === 'before') {
+          if (!inspection.afterUrl) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) setBeforeHeld(true);
+        }
       }}
       className="absolute inset-0 z-40 flex flex-col bg-app"
     >
@@ -318,6 +351,7 @@ function InspectionOverlay({
             type="button"
             className={ASK_CONTROL_CLASS}
             aria-pressed={showingBefore}
+            aria-keyshortcuts={ASK_ARIA_KEYS.before}
             onClick={() => setShowingBefore(prev => !prev)}
           >
             {showingBefore ? COPY.beforeTag : COPY.afterTag}
@@ -332,8 +366,9 @@ function InspectionOverlay({
             <button
               type="button"
               data-ask-set-inspection-keep="true"
+              aria-keyshortcuts={ASK_ARIA_KEYS.keep}
               className={`${ASK_PRIMARY_CLASS} ${BUSY_REFUSED_CLASS}`}
-              {...busyRefusal(disabled || !canKeepSetTile(tile) || showingBefore, () => onKeepTile(tile.id))}
+              {...busyRefusal(keepRefused, () => onKeepTile(tile.id))}
             >
               {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
             </button>
@@ -494,6 +529,9 @@ const SetTileCard = memo(function SetTileCard({
   }, [onHeightMeasured, tile.id]);
   const beforeLoaded = Boolean(tile.beforeUrl && loadedBeforeUrl === tile.beforeUrl);
   const wholePhotoQuestion = tile.engineWholePhotoQuestion;
+  const engineQuestion = tile.engineQuestion;
+  const engineQuestionDetail = engineQuestion?.detail?.trim() || null;
+  const engineQuestionOptions = engineQuestion?.options?.filter(option => option.trim().length > 0) ?? [];
   const needsEngine = tile.status === 'needs-engine' && !tile.afterUrl;
   // Pointing cannot pick a product here; the engine can try the whole request on this photo.
   const sendableToEngine = isSendableToEngine(tile) && !tile.skipped && tile.busyAction === null;
@@ -674,16 +712,41 @@ const SetTileCard = memo(function SetTileCard({
         <button type="button" className={ASK_CONTROL_CLASS} disabled={disabled || keepLocked}
           onClick={() => onAuthorizeEngineWholePhoto(tile.id, wholePhotoQuestion)}>{COPY.engineAuthorizeWhole}</button>
       ) : null}
-      {tile.engineQuestion && canAnswerEngineQuestion && onAnswerEngineQuestion ? (
-        <form key={tile.engineQuestion.intentRevision} className="flex flex-wrap gap-1.5" onSubmit={event => {
-          event.preventDefault();
-          const answer = new FormData(event.currentTarget).get('answer');
-          if (tile.engineQuestion && typeof answer === 'string' && answer.trim()) onAnswerEngineQuestion(tile.id, tile.engineQuestion, answer.trim());
-        }}>
-          <input name="answer" aria-label={COPY.engineAnswerLabel} required maxLength={4000}
-            className="control-field focus-ring h-7 min-w-0 flex-1 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover" />
-          <button type="submit" className={ASK_CONTROL_CLASS}>{COPY.engineSendAnswer}</button>
-        </form>
+      {engineQuestionDetail ? (
+        <p
+          data-ask-set-question-detail={tile.ordinal}
+          className="whitespace-normal break-words text-[11px] leading-4 text-secondary"
+        >
+          {engineQuestionDetail}
+        </p>
+      ) : null}
+      {engineQuestion && canAnswerEngineQuestion && onAnswerEngineQuestion ? (
+        <div key={engineQuestion.intentRevision} className="grid gap-1.5">
+          {engineQuestionOptions.length > 0 ? (
+            <div data-ask-set-question-options={tile.ordinal} className="flex flex-wrap gap-1.5">
+              {engineQuestionOptions.map((option, index) => (
+                <button
+                  key={`${index}:${option}`}
+                  type="button"
+                  disabled={disabled || keepLocked}
+                  onClick={() => onAnswerEngineQuestion(tile.id, engineQuestion, option.trim())}
+                  className={ASK_CONTROL_CLASS}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <form className="flex flex-wrap gap-1.5" onSubmit={event => {
+            event.preventDefault();
+            const answer = new FormData(event.currentTarget).get('answer');
+            if (typeof answer === 'string' && answer.trim()) onAnswerEngineQuestion(tile.id, engineQuestion, answer.trim());
+          }}>
+            <input name="answer" aria-label={COPY.engineAnswerLabel} required maxLength={4000}
+              className="control-field focus-ring h-7 min-w-0 flex-1 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover" />
+            <button type="submit" className={ASK_CONTROL_CLASS}>{COPY.engineSendAnswer}</button>
+          </form>
+        </div>
       ) : null}
       {!needsEngine ? <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-0.5">
         {tile.status === 'kept' ? (

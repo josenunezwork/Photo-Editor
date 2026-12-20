@@ -1,42 +1,14 @@
 {
-  "base": "1eaf73fd56d5e691f659202015f129c7f2ed8e47f05353d58b51dd318d448e54",
-  "accepted": "688cd50da0b4d6763a663f40e197cd95da689ae95c77d6bddce6af9954c39655",
+  "base": "688cd50da0b4d6763a663f40e197cd95da689ae95c77d6bddce6af9954c39655",
+  "accepted": "4e7973c67c93d4d29b2c06a33bd14937ca5d56a530f2fbf4aceba73cc7fdcb72",
   "declarations": [
     {
-      "lane": "mb-b-x1-colouricc",
+      "lane": "mb-b-c2-method",
       "files": [
-        "src/lib/image/colorProfile.ts",
-        "src/lib/image/open.ts",
-        "src/lib/image/isobmffColorProfile.ts",
-        "src/lib/image/nclxColorProfile.ts",
-        "src/lib/export/srgbProfile.ts"
+        "scripts/catalogue/methodSubjectAdmission.ts"
       ],
       "kind": "equivalent",
-      "reason": "colorProfile.ts only adds AVIF colr detection in the unknown-container branch (metadata for the open notice and status bar; the CLI decodes no AVIF and qualification checks only JPEG/PNG outputs) and exports two existing names; open.ts only adds the open notice for a TIFF profile that was not applied. Decoding, pixels, mattes, tones and holds are unchanged. isobmffColorProfile.ts, nclxColorProfile.ts and srgbProfile.ts are listed only because colorProfile.ts now reaches them (source closure)."
-    },
-    {
-      "lane": "mb-b-x1-colourui",
-      "files": [
-        "src/lib/color/color.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Adds parseCssColorInput and isPartialCssColorDraft for UI text/paste input normalization only; existing color math, transfer functions, luma, and saved-Look outputs/holds are untouched and byte-identical."
-    },
-    {
-      "lane": "mb-b-x1-filtermenu",
-      "files": [
-        "src/engine/ops/registry.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Export existing cloneParamValue helper in src/engine/ops/registry.ts without changing any op definition, default value, or saved-Look pixel output, matte, tone, or hold."
-    },
-    {
-      "lane": "mb-b-x1-paintgpu",
-      "files": [
-        "src/model/Selection.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Exported read-only selectionBoundsInWindow wrapper over existing boundsInWindow for Quick Mask bounds recomputation; no existing Selection algorithm or saved-Look output changes."
+      "reason": "Appended the CLI method upgrade command to the STALE_METHOD_FILE error message only; no saved Look output pixels, mattes, tones, holds, or recorded proof can change."
     }
   ],
   "legacyIdentity": []

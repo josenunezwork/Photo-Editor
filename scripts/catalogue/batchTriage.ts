@@ -1,5 +1,6 @@
 import { basename, join, relative, resolve, sep } from 'node:path';
-import { decodeSource, type DecodedSource } from '../marketplaceBatch/decode';
+import { startBrowserColorDecoder, type BrowserColorDecoder, type DecodedSource, type DecodeResult } from '../marketplaceBatch/decode';
+import { decodeSourceSrgbOrRaw } from './rawSource';
 import { encodeOutput } from '../marketplaceBatch/exportImage';
 import type { MarketplaceReportImage } from '@/lib/marketplace';
 import type { FeasibilityStatus, QualificationTierVerdicts } from '@/lib/marketplace/qualification';
@@ -152,6 +153,7 @@ async function previews(
   overview: boolean,
   detail?: PreviewDetailRequest | 'center-native',
   binding?: PreviewBinding,
+  getBrowserDecoder?: () => Promise<BrowserColorDecoder>,
 ) {
   const result: {
     overview: string | null;
@@ -171,9 +173,9 @@ async function previews(
       return result;
     }
     result.artifactStatus = 'verified';
-    let decoded: ReturnType<typeof decodeSource> | undefined;
-    const ensureDecoded = () => {
-      decoded ??= decodeSource(sourceBytes);
+    let decoded: DecodeResult | undefined;
+    const ensureDecoded = async () => {
+      decoded ??= await decodeSourceSrgbOrRaw(sourceBytes, getBrowserDecoder);
       return decoded.ok ? decoded.source : null;
     };
     async function render(region?: { box: Rect; size: Size }) {
@@ -185,7 +187,7 @@ async function previews(
       const uri = (bytes: Uint8Array) => `data:image/${format};base64,` + Buffer.from(bytes).toString('base64');
       const cached = await batchRead(join(root, cachePath)).catch(() => null);
       if (cached && (region ? cached[0] === 137 && cached[1] === 80 : cached[0] === 255 && cached[1] === 216)) return uri(cached);
-      const source = ensureDecoded();
+      const source = await ensureDecoded();
       if (!source) return null;
       const { width, height } = source;
       if (region && (width !== region.size.width || height !== region.size.height)) return null;
@@ -196,7 +198,7 @@ async function previews(
     }
     if (overview) result.overview = await render();
     if (detail === 'center-native') {
-      const source = ensureDecoded();
+      const source = await ensureDecoded();
       if (source) {
         const size = { width: source.width, height: source.height };
         const box = defaultCenterCropBox(size);
@@ -208,7 +210,7 @@ async function previews(
     } else if (detail) {
       let size = detail.size;
       if (!size) {
-        const source = ensureDecoded();
+        const source = await ensureDecoded();
         if (source) size = { width: source.width, height: source.height };
       }
       if (size && boundedBox(detail.box, size)) {
@@ -260,7 +262,7 @@ function variantHeld(variant: TriageVariant): boolean {
   return variant.issues.some(issue => issue.blocking);
 }
 
-async function card(root: string, photo: TriagePhoto) {
+async function card(root: string, photo: TriagePhoto, getBrowserDecoder?: () => Promise<BrowserColorDecoder>) {
   function figure(label: string, path: string | undefined, thumbnail: string | null, linkLabel = 'full size') {
     const body = thumbnail ? `<img loading="lazy" width="${WIDTH}" height="${HEIGHT}" src="${thumbnail}" alt="">`
       : '<span class="empty">' + (path ? 'Preview unavailable' : 'No candidate') + '</span>';
@@ -272,14 +274,14 @@ async function card(root: string, photo: TriagePhoto) {
     const before = detail.before;
     const { width, height } = detail.box;
     const region = before?.crop ? { box: { x: 0, y: 0, width, height }, size: { width, height } } : detail;
-    const framed = before && (await previews(root, before.path, false, region, before)).detail;
+    const framed = before && (await previews(root, before.path, false, region, before, getBrowserDecoder)).detail;
     const beforeFigure = before && framed ? figure('Before branding', before.path, framed, before.crop ? 'detail' : 'full size') : '';
     return `<div class="${beforeFigure ? 'pair ' : ''}detail" role="group" aria-label="Branding detail for ${escape(size)}">${beforeFigure}${figure('After export', path, after)}</div>`;
   }
 
   const wantCenterCrop = photo.status === 'needs-clean-source' && !photo.occlusionCrop && Boolean(photo.before);
   const beforePreview = photo.before
-    ? await previews(root, photo.before, true, wantCenterCrop ? 'center-native' : undefined)
+    ? await previews(root, photo.before, true, wantCenterCrop ? 'center-native' : undefined, undefined, getBrowserDecoder)
     : null;
   const overviewBefore = beforePreview?.overview ?? null;
   let occlusionHtml = '';
@@ -287,7 +289,7 @@ async function card(root: string, photo: TriagePhoto) {
   if (photo.occlusionCrop) {
     const crop = photo.occlusionCrop;
     const binding = crop.sha256 ? { sha256: crop.sha256, requireInside: inside(root, resolve(crop.path)) } : undefined;
-    const cropPreview = await previews(root, crop.path, false, { box: crop.box, size: crop.size }, binding);
+    const cropPreview = await previews(root, crop.path, false, { box: crop.box, size: crop.size }, binding, getBrowserDecoder);
     if (cropPreview.detail && cropPreview.detailBox) {
       const box = cropPreview.detailBox;
       const cropCaption = crop.label
@@ -303,7 +305,7 @@ async function card(root: string, photo: TriagePhoto) {
     occlusionMetadata = { path: localLink(root, photo.before), box };
   }
   let after = photo.variants ? undefined : photo.after, afterLabel = 'After';
-  let overviewAfter = after ? (await previews(root, after, true)).overview : null;
+  let overviewAfter = after ? (await previews(root, after, true, undefined, undefined, getBrowserDecoder)).overview : null;
   const rendered = new Map<TriageVariant, { artifactStatus: ArtifactStatus; detail: string }>();
   const variants = photo.variants ?? [];
   const ordered = [...variants].sort((a, b) => Number(variantHeld(b)) - Number(variantHeld(a)));
@@ -311,7 +313,7 @@ async function card(root: string, photo: TriagePhoto) {
     const { candidate } = variant;
     if (!candidate) continue;
     const detail = !after || variantHeld(variant) ? candidate.detail : undefined;
-    const preview = await previews(root, candidate.path, !after, detail, candidate);
+    const preview = await previews(root, candidate.path, !after, detail, candidate, getBrowserDecoder);
     let evidence = '';
     if (preview.artifactStatus === 'verified') {
       if (!after) {
@@ -398,24 +400,31 @@ export async function writeBatchTriage(root: string, title: string, rows: readon
   const sections: string[] = [];
   const reportRows: Awaited<ReturnType<typeof card>>['metadata'][] = [];
   const reasonCounts: Record<string, Record<string, number>> = {};
-  for (const group of groups) {
-    const counts: Record<string, number> = Object.create(null) as Record<string, number>;
-    const cards: string[] = [];
-    for (const photo of group.rows) {
-      for (const reason of new Set(photo.reasons)) counts[reason] = (counts[reason] ?? 0) + 1;
-      const rendered = await card(root, photo);
-      cards.push(rendered.html);
-      reportRows.push(rendered.metadata);
+  let decoder = null as ReturnType<typeof startBrowserColorDecoder> | null;
+  const getBrowserDecoder = () => decoder ??= startBrowserColorDecoder();
+  try {
+    for (const group of groups) {
+      const counts: Record<string, number> = Object.create(null) as Record<string, number>;
+      const cards: string[] = [];
+      for (const photo of group.rows) {
+        for (const reason of new Set(photo.reasons)) counts[reason] = (counts[reason] ?? 0) + 1;
+        const rendered = await card(root, photo, getBrowserDecoder);
+        cards.push(rendered.html);
+        reportRows.push(rendered.metadata);
+      }
+      reasonCounts[group.status] = counts;
+      const rankedReasons = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      const filters = rankedReasons.length
+        ? `<p class="reasons">${rankedReasons.slice(0, 8).map(([reason, count]) => `<button type="button" data-reason="${escape(reason)}">${escape(reason)} · ${count}</button>`).join(' ')}</p>`
+        : '';
+      const exportBar = group.status === 'needs-clean-source' && cleanSourceCsv !== null
+        ? `<div class="clean-source-toolbar" role="region" aria-label="Vendor re-shoot export"><a class="export-action" id="export-clean-source-csv" href="./clean-source-requests.csv" download="clean-source-requests.csv">Export vendor re-shoot list (CSV)</a><button type="button" class="export-action" id="copy-clean-source-csv">Copy vendor re-shoot CSV</button><span id="export-status" class="export-status" aria-live="polite"></span></div><textarea id="clean-source-csv-preview" class="copy-fallback" aria-label="Vendor re-shoot list CSV" readonly hidden></textarea>`
+        : '';
+      if (cards.length) sections.push(`<details id="${group.status}"${first === group.status ? ' open' : ''}><summary>${group.name} <span>${cards.length}</span></summary>${exportBar}${filters}<div class="grid">${cards.join('')}</div></details>`);
     }
-    reasonCounts[group.status] = counts;
-    const rankedReasons = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    const filters = rankedReasons.length
-      ? `<p class="reasons">${rankedReasons.slice(0, 8).map(([reason, count]) => `<button type="button" data-reason="${escape(reason)}">${escape(reason)} · ${count}</button>`).join(' ')}</p>`
-      : '';
-    const exportBar = group.status === 'needs-clean-source' && cleanSourceCsv !== null
-      ? `<div class="clean-source-toolbar" role="region" aria-label="Vendor re-shoot export"><a class="export-action" id="export-clean-source-csv" href="./clean-source-requests.csv" download="clean-source-requests.csv">Export vendor re-shoot list (CSV)</a><button type="button" class="export-action" id="copy-clean-source-csv">Copy vendor re-shoot CSV</button><span id="export-status" class="export-status" aria-live="polite"></span></div><textarea id="clean-source-csv-preview" class="copy-fallback" aria-label="Vendor re-shoot list CSV" readonly hidden></textarea>`
-      : '';
-    if (cards.length) sections.push(`<details id="${group.status}"${first === group.status ? ' open' : ''}><summary>${group.name} <span>${cards.length}</span></summary>${exportBar}${filters}<div class="grid">${cards.join('')}</div></details>`);
+  } finally {
+    const opened = decoder ? await decoder.catch(() => null) : null;
+    if (opened) await opened.close();
   }
   const cleanSourceRequests = cleanSourceRows.map(row => ({
     listingId: row.listingId ?? null,
