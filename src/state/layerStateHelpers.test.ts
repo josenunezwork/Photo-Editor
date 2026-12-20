@@ -133,6 +133,24 @@ describe('reorderLayerSet into a collapsed group', () => {
     expect(reorderLayerSet(document, ['inner'], 'inner', 'inside')).toBe(document);
     expect(reorderLayerSet(document, ['outer'], 'child', 'inside')).toBe(document);
   });
+
+  it('places a drop above a moved group between the group and an intervening sibling rather than past stale descendants', () => {
+    const group = createGroupLayer({ height: 40, id: 'group', name: 'Group', width: 40 });
+    const sibling = createRasterLayer({ height: 40, id: 'sibling', name: 'Sibling', width: 40 });
+    const child = createRasterLayer({ height: 40, id: 'child', name: 'Child', parentId: group.id, width: 40 });
+    const third = createRasterLayer({ height: 40, id: 'third', name: 'Third', width: 40 });
+    const document = createDocument({
+      activeLayerId: third.id,
+      height: 40,
+      layers: [group, sibling, child, third],
+      name: 'Non-contiguous group drop above',
+      width: 40,
+    });
+
+    const next = reorderLayerSet(document, [third.id], group.id, 'above');
+
+    expect(rowIds(next)).toEqual(['sibling', 'third', 'group', 'child']);
+  });
 });
 
 describe('moveLayerSetOneStep and moveLayerSetToSiblingBoundary', () => {

@@ -295,7 +295,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
 
   // Defect: src/state/layerStateHelpers.ts:590-604 — dropping a layer 'above' a group it already sits
   // immediately above splices it between the group and its children and records a phantom History entry.
-  it.fails('treats dropping a layer above the group it already sits immediately above as a no-op', () => {
+  it('treats dropping a layer above the group it already sits immediately above as a no-op', () => {
     const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
     const child = createRasterLayer({ id: 'child', name: 'Child', width: 10, height: 10, parentId: group.id });
     const top = createRasterLayer({ id: 'top', name: 'Top', width: 10, height: 10 });

@@ -578,6 +578,13 @@ export function reorderLayerSet(
       }
     }
     insertIndex = lastDescendantIndex + 1;
+  } else if (position === 'above' && target.type === 'group') {
+    // Advance past contiguous descendants of the group so dropping above a group
+    // does not splice into its run, while stopping before any intervening sibling.
+    const descendants = getLayerAndDescendantIds({ ...document, layers: withoutMoving }, targetId);
+    while (insertIndex < withoutMoving.length && descendants.has(withoutMoving[insertIndex]!.id)) {
+      insertIndex += 1;
+    }
   }
   withoutMoving.splice(Math.max(0, insertIndex), 0, ...movingLayers);
   const reordered = expandAncestorGroups(withoutMoving, nextParentId);
