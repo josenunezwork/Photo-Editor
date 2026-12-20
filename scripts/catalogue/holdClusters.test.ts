@@ -181,6 +181,10 @@ describe('hold clusters over a release report', () => {
     const text = await run(['--report', folder]);
     expect(text.code).toBe(0);
     expect(text.out.split('\n')[0]).toBe('INCOMPLETE report (the run did not finish): held 1 of 2 photos, each counted once by the last stage that held it:');
+    // Each source alone is enough: an unfinished folder report under a tree marked complete, and the reverse.
+    expect(holdClustersForTree([{ folder: 'a', report: done }, { folder: 'b', report: partial }], true).complete).toBe(false);
+    expect(holdClustersForTree([{ folder: 'a', report: done }], false).complete).toBe(false);
+    expect(holdClustersForTree([{ folder: 'a', report: done }], true).complete).toBe(true);
   });
 
   it('refuses tree folder reports that escape the release directory, name held-out paths, or nest trees', async () => {
