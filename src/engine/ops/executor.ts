@@ -39,7 +39,7 @@ import {
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
-import { effectsHash, stableParamHash, usesEdgeSafeDetail } from './registry';
+import { effectsHash, lensFlareReadsYFromTop, stableParamHash, usesEdgeSafeDetail } from './registry';
 import {
   BOX_STRIDED_MIN_RADIUS,
   boxBlurFragmentShader,
@@ -2698,9 +2698,11 @@ export class OpExecutor {
       source.bind(0);
       program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       program.setUniform('uResolution', [width, height]);
+      const posY = Math.min(1, Math.max(0, numberParam(node, 'posY', 0.3)));
+      // Stored nodes without the hidden setting keep their older bottom-based reading, so saved flares stay put.
       program.setUniform('uPos', [
         Math.min(1, Math.max(0, numberParam(node, 'posX', 0.7))),
-        Math.min(1, Math.max(0, numberParam(node, 'posY', 0.3))),
+        lensFlareReadsYFromTop(node.params) ? bottomUpY(posY) : posY,
       ]);
       program.setUniform('uIntensity', Math.max(0, numberParam(node, 'intensity', 1)));
       program.setUniform('uSize', Math.max(0.05, numberParam(node, 'size', 1)));

@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { UniformValue } from '@/engine/gl/program';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { OpExecutor } from './executor';
-import { createAdjustmentNode } from './registry';
+import { OP_PRESETS, instantiateOpPresetNodes } from './presets';
+import { createAdjustmentNode, createNewAdjustmentNode, LENS_FLARE_TOP_Y_PARAM } from './registry';
 
 const windowFrame = { glOriginX: 20, glOriginY: 10, fullWidth: 160, fullHeight: 120 };
 
@@ -80,5 +81,28 @@ describe('effect centers in the bottom-up WebGL frame', () => {
     ['tilt-shift', 0.5],
   ] as const)('preserves the default midpoint for %s', (type, center) => {
     expect(renderUniforms(type, {})).toHaveBeenCalledWith('uCenter', center);
+  });
+});
+
+describe('Lens Flare position', () => {
+  it('reads Position Y from the top on nodes made now, like the position pad and the other positional effects', () => {
+    const fresh = createNewAdjustmentNode('lens-flare').params;
+    expect(fresh[LENS_FLARE_TOP_Y_PARAM]).toBe(1);
+    expect(renderUniforms('lens-flare', { ...fresh, posX: 0.76, posY: 0.24 })).toHaveBeenCalledWith('uPos', [0.76, 0.76]);
+    expect(renderUniforms('lens-flare', fresh)).toHaveBeenCalledWith('uPos', [0.7, 0.7]);
+    expect(renderUniforms('lens-flare', { ...fresh, posX: 0.5, posY: 0.5 })).toHaveBeenCalledWith('uPos', [0.5, 0.5]);
+    expect(renderUniforms('lens-flare', { ...fresh, posY: 0 })).toHaveBeenCalledWith('uPos', [0.7, 1]);
+  });
+
+  it('places the built-in Cinematic Flare Look in the upper sky', () => {
+    const preset = OP_PRESETS.find(entry => entry.id === 'cinematic-flare')!;
+    const flare = instantiateOpPresetNodes(preset, 'k').find(node => node.type === 'lens-flare')!;
+    expect(renderUniforms('lens-flare', flare.params)).toHaveBeenCalledWith('uPos', [0.76, 0.76]);
+  });
+
+  it('keeps stored flares without the setting where they were drawn (bottom-based Y)', () => {
+    expect(renderUniforms('lens-flare', { posX: 0.76, posY: 0.24 })).toHaveBeenCalledWith('uPos', [0.76, 0.24]);
+    expect(renderUniforms('lens-flare', {})).toHaveBeenCalledWith('uPos', [0.7, 0.3]);
+    expect(renderUniforms('lens-flare', { posY: 0.24, [LENS_FLARE_TOP_Y_PARAM]: 2 })).toHaveBeenCalledWith('uPos', [0.7, 0.24]);
   });
 });

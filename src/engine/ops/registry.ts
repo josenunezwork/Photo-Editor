@@ -66,6 +66,12 @@ export type ParamSpec = SliderParamSpec | ChoiceParamSpec | CheckboxParamSpec | 
  */
 export const EDGE_SAFE_DETAIL_PARAM = 'edgeSafe';
 
+/**
+ * Hidden versioned setting of Lens Flare: `1` reads Position Y from the top, as the position pad and every other
+ * positional effect do; absent is the older bottom-based reading, kept so stored flares do not move.
+ */
+export const LENS_FLARE_TOP_Y_PARAM = 'posYFromTop';
+
 export interface OpDefinition {
   type: AdjustmentOpType;
   label: string;
@@ -771,6 +777,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'size', label: 'Size', kind: 'slider', min: 0.2, max: 2.5, step: 0.05, defaultValue: 1 },
       { name: 'color', label: 'Color', kind: 'color', defaultValue: '#fff0cc' },
     ],
+    versionedParams: { [LENS_FLARE_TOP_Y_PARAM]: 1 },
   },
   'light-leak': {
     label: 'Light Leak',
@@ -896,6 +903,11 @@ export function opSelectsVersionedRule(type: string, params: Readonly<Record<str
 /** True when a Sharpen or Clarity node selects the edge-safe rule (`edgeSafeDetail.ts`). */
 export function usesEdgeSafeDetail(type: string, params: Readonly<Record<string, unknown>>): boolean {
   return opSelectsVersionedRule(type, params, EDGE_SAFE_DETAIL_PARAM);
+}
+
+/** True when a Lens Flare node reads Position Y from the top (`LENS_FLARE_TOP_Y_PARAM`). */
+export function lensFlareReadsYFromTop(params: Readonly<Record<string, unknown>>): boolean {
+  return opSelectsVersionedRule('lens-flare', params, LENS_FLARE_TOP_Y_PARAM);
 }
 
 /** `params` plus every hidden versioned setting of the op, for a node made now (Ask's live edits, new menu nodes). */
