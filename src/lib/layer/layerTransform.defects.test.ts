@@ -145,7 +145,7 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
     expect(useEditorStore.getState().document).toEqual(afterFourTurns);
   });
 
-  it.fails(
+  it(
     'DEFECT: multi-layer alignLayerSelection / projectLayerAlignment silently no-ops whenever a selected layer has an unlinked mask (layerAlignment.ts:87)',
     () => {
       const unlinked: Layer = {

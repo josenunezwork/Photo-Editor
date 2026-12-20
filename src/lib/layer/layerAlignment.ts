@@ -4,6 +4,7 @@ import type { Point } from '@/model/types';
 import { updateLayerSet } from '@/state/layerStateHelpers';
 import { alignedLayerOffset, layerAlignTargetBounds, type LayerAlignBounds, type LayerAlignKind, type LayerAlignTarget } from './layerAlign';
 import { layerMovedToOffset, quadTransform } from './layerQuad';
+import type { MaskProperties } from './maskProperties';
 import { sameOwnFields } from './sameOwnFields';
 
 export const LAYER_ALIGNMENT_COMMAND_LABEL = 'Align layers';
@@ -73,6 +74,11 @@ function sameQuad(a: LayerQuad | undefined, b: LayerQuad | undefined): boolean {
     && sameOwnFields(a.corners, b.corners, ['0', '1', '2', '3'])
     && a.corners.every((corner, index) => b.corners[index] !== undefined && sameOwnFields(corner, b.corners[index]!));
 }
+function sameMaskProperties(a: MaskProperties | undefined, b: MaskProperties | undefined): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined || !sameOwnFields(a, b, ['offset'])) return false;
+  return a.offset === b.offset || (a.offset !== undefined && b.offset !== undefined && sameOwnFields(a.offset, b.offset));
+}
 function successorMatches(before: Document, after: Document, offsets: ReadonlyMap<string, Point>): boolean {
   return before.layers.some((layer) => {
     const offset = offsets.get(layer.id);
@@ -84,8 +90,8 @@ function successorMatches(before: Document, after: Document, offsets: ReadonlyMa
       if (!next) return false;
       if (!offset || (offset.x === layer.offset.x && offset.y === layer.offset.y)) return sameOwnFields(layer, next);
       const expected = layerMovedToOffset(layer, offset);
-      return sameOwnFields(expected, next, ['offset', 'quad']) && sameOwnFields(expected.offset, next.offset)
-        && sameQuad(expected.quad, next.quad);
+      return sameOwnFields(expected, next, ['offset', 'quad', 'maskProperties']) && sameOwnFields(expected.offset, next.offset)
+        && sameQuad(expected.quad, next.quad) && sameMaskProperties(expected.maskProperties, next.maskProperties);
     });
 }
 
