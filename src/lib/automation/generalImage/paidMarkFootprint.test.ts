@@ -122,4 +122,18 @@ describe('answerLiftedLettering ties a lifted piece to the caption (review 6)', 
     const surfaceAt = (x: number) => x < 50 ? 235 : 120;
     expect(run({ found, surfaceAt, opening: { x0: 118, x1: 134, level: 30 }, part: bar(124), partColour: [80, 80, 80] }).inPart).toBe(0);
   });
+
+  it('does not lift a thin caption-coloured line that starts beside the letters and runs along their rows (review 7)', () => {
+    const opening = { x0: 116, x1: 200, level: 40 };
+    const thin = (x: number, y: number) => x >= 123 && x < 197 && y >= 29 && y < 31;
+    const thick = (x: number, y: number) => x >= 123 && x < 183 && y >= 28 && y < 31;
+    expect(run({ found, opening, part: thin }).total).toBe(0);
+    expect(run({ found, opening, part: thick }).total).toBe(0);
+  });
+
+  it('lifts no pixel farther than one glyph along the row from a found letter (review 7)', () => {
+    // A 28 px line from 4 px past the last found letter (x 113): narrower than 1.5 glyphs, so only x <= 133 is lifted.
+    const line = (x: number, y: number) => x >= 117 && x < 145 && y >= 29 && y < 32;
+    expect(run({ found, opening: { x0: 114, x1: 200, level: 40 }, part: line })).toEqual({ inPart: 17 * 3, total: 17 * 3 });
+  });
 });

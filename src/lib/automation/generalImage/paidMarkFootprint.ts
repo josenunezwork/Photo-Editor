@@ -379,6 +379,8 @@ const LIFTED_LETTERING_MIN_PIXELS = 24;
 const LIFTED_LETTERING_MAX_DEPTH_RATIO = 1.5;
 /** A lifted piece may be at most this many glyph heights tall (the found letters' median piece height). */
 const LIFTED_LETTERING_MAX_HEIGHT_GLYPHS = 1.5;
+/** A lifted piece may be at most this many glyph heights wide: a missed letter, not a line along the caption's rows. */
+const LIFTED_LETTERING_MAX_WIDTH_GLYPHS = 1.5;
 /**
  * The most lettering an answer may lift, as a share of the found letters: a few letters the strokes missed, not a
  * product's worth. Above it nothing is lifted, so what the answer erased is held to the detail check.
@@ -397,9 +399,10 @@ const LIFTED_LETTERING_MAX_SHARE = 0.25;
  * own colour spread (capped, `LIFTED_LETTERING_MAX_TOLERANCE`). Only a coloured caption is read
  * (`LIFTED_LETTERING_MIN_CAST`): its cast over the new surface is what a product mark or edge the answer erased does not
  * carry. The colour alone leaves lightness free, so a maroon or brown part on the caption's rows fit it (review 6, H);
- * a piece is tied to the caption too: on a found letter's rows within one glyph height of it (a letter between found
- * letters over a dark opening is), no thicker than `LIFTED_LETTERING_MAX_DEPTH_RATIO` times the found strokes, no
- * taller than `LIFTED_LETTERING_MAX_HEIGHT_GLYPHS` glyphs, and at least `LIFTED_LETTERING_MIN_PIXELS`. When the pieces
+ * a piece is tied to the caption too: no wider than `LIFTED_LETTERING_MAX_WIDTH_GLYPHS` glyphs, no taller than
+ * `LIFTED_LETTERING_MAX_HEIGHT_GLYPHS`, no thicker than `LIFTED_LETTERING_MAX_DEPTH_RATIO` times the found strokes, and
+ * only its pixels on a found letter's rows within one glyph height of it along the row are lifted (a letter between
+ * found letters over a dark opening is), at least `LIFTED_LETTERING_MIN_PIXELS` of them. When the pieces
  * add up to more than `LIFTED_LETTERING_MAX_SHARE` of the found letters, none is lifted.
  */
 export function answerLiftedLettering(
@@ -426,17 +429,6 @@ export function answerLiftedLettering(
   const spread = found.map(at => Math.hypot(...[0, 1, 2].map(c => data[at * 4 + c]! - look[c]!))).sort((a, b) => a - b);
   const tolerance = Math.min(LIFTED_LETTERING_MAX_TOLERANCE,
     Math.max(LIFTED_LETTERING_MIN_TOLERANCE, spread[Math.floor(0.9 * (spread.length - 1))]!));
-  const candidate = new Uint8Array(width * height);
-  for (let at = 0; at < candidate.length; at++) {
-    if (letters[at] || !within[at] || !letterRow[Math.floor(at / width)] || !moved(at)) continue;
-    const surface = [0, 1, 2].map(c => answer.data[at * 4 + c]! - under[c]!);
-    const step = Math.hypot(...surface);
-    if (step < LIFTED_LETTERING_MIN_SURFACE_STEP) continue;
-    const shift = [0, 1, 2].map(c => data[at * 4 + c]! - look[c]!);
-    const k = (shift[0]! * surface[0]! + shift[1]! * surface[1]! + shift[2]! * surface[2]!) / (step * step);
-    if (k < LIFTED_LETTERING_MIN_SHOW_THROUGH || k > LIFTED_LETTERING_MAX_SHOW_THROUGH) continue;
-    if (Math.hypot(...[0, 1, 2].map(c => shift[c]! - k * surface[c]!)) <= tolerance) candidate[at] = 1;
-  }
   // The caption's glyph height (its found pieces' median height) and stroke depth (90th percentile), and per pixel the
   // distance along its row to the nearest found letter pixel.
   const glyphs = labelComponents(Uint8Array.from(letters, value => value ? 1 : 0), width, height, 8).components
@@ -459,27 +451,42 @@ export function answerLiftedLettering(
     last = Infinity;
     for (let x = width - 1; x >= 0; x--) { if (letters[y * width + x]) last = x; rowGap[y * width + x] = Math.min(rowGap[y * width + x]!, last - x); }
   }
+  const candidate = new Uint8Array(width * height);
+  for (let at = 0; at < candidate.length; at++) {
+    if (letters[at] || !within[at] || !letterRow[Math.floor(at / width)] || !moved(at)) continue;
+    const surface = [0, 1, 2].map(c => answer.data[at * 4 + c]! - under[c]!);
+    const step = Math.hypot(...surface);
+    if (step < LIFTED_LETTERING_MIN_SURFACE_STEP) continue;
+    const shift = [0, 1, 2].map(c => data[at * 4 + c]! - look[c]!);
+    const k = (shift[0]! * surface[0]! + shift[1]! * surface[1]! + shift[2]! * surface[2]!) / (step * step);
+    if (k < LIFTED_LETTERING_MIN_SHOW_THROUGH || k > LIFTED_LETTERING_MAX_SHOW_THROUGH) continue;
+    if (Math.hypot(...[0, 1, 2].map(c => shift[c]! - k * surface[c]!)) <= tolerance) candidate[at] = 1;
+  }
+  // A piece is judged whole (its height, width and stroke depth), and only its pixels within one glyph of a found letter
+  // along the row are lifted and counted, so a thin part that starts beside the letters and runs along their rows is
+  // refused by its width, and no piece reaches past one glyph from the caption (review 7).
   const { labels, components } = labelComponents(candidate, width, height, 8);
   const pieceDepth = depthOf(candidate);
   const depths = new Map<number, number[]>();
-  const nearest = new Map<number, number>();
+  const near = new Map<number, number>();
   labels.forEach((label, at) => {
     if (!label) return;
     (depths.get(label) ?? depths.set(label, []).get(label)!).push(pieceDepth(at));
-    nearest.set(label, Math.min(nearest.get(label) ?? Infinity, rowGap[at]!));
+    if (rowGap[at]! <= glyph) near.set(label, (near.get(label) ?? 0) + 1);
   });
   const kept = new Set<number>();
   let total = 0;
   for (const piece of components) {
-    if (piece.pixels < LIFTED_LETTERING_MIN_PIXELS || piece.box.height > LIFTED_LETTERING_MAX_HEIGHT_GLYPHS * glyph) continue;
-    if (!(nearest.get(piece.id)! <= glyph)) continue;
+    const pixels = near.get(piece.id) ?? 0;
+    if (pixels < LIFTED_LETTERING_MIN_PIXELS || piece.box.height > LIFTED_LETTERING_MAX_HEIGHT_GLYPHS * glyph) continue;
+    if (piece.box.width > LIFTED_LETTERING_MAX_WIDTH_GLYPHS * glyph) continue;
     const own = depths.get(piece.id)!.sort((a, b) => a - b);
     if (own[Math.floor(0.9 * (own.length - 1))]! > maxDepth) continue;
     kept.add(piece.id);
-    total += piece.pixels;
+    total += pixels;
   }
   if (total > LIFTED_LETTERING_MAX_SHARE * letterDepths.length) return lifted;
-  labels.forEach((label, at) => { if (kept.has(label)) lifted[at] = 255; });
+  labels.forEach((label, at) => { if (kept.has(label) && rowGap[at]! <= glyph) lifted[at] = 255; });
   return lifted;
 }
 
