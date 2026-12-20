@@ -108,7 +108,11 @@ describe('GeneralImageConnectionStatus with a desktop engine', () => {
 
   it('calls onConnected once desktop Start connects via discover without calling connect()', async () => {
     const fake = fakeEngine('stopped');
-    const onConnected = vi.fn();
+    // A remembered setup from an earlier task: the paired Start must drop it, so the advance can only open the Send
+    // card for review (the host's express send needs a kept setup) and never sends, spends or agrees on its own.
+    generalImageSessionSetup.set({ pairingAddress: 'http://127.0.0.1:8765', sharePreviews: true, maxModelCostMicros: 1, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+    const seen: unknown[] = [];
+    const onConnected = vi.fn(() => { seen.push(generalImageSessionSetup.get(), generalImageSessionSetup.getOffer()); });
     vi.mocked(generalImageConnection.discover).mockImplementationOnce(async () => {
       absent.phase = 'connected'; absent.worker = candidateFixtureStatus; notify();
     });
@@ -118,6 +122,7 @@ describe('GeneralImageConnectionStatus with a desktop engine', () => {
     expect(generalImageConnection.discover).toHaveBeenCalledOnce();
     expect(generalImageConnection.connect).not.toHaveBeenCalled();
     expect(onConnected).toHaveBeenCalledOnce();
+    expect(seen).toEqual([null, TOKEN]);
   });
 
   it('header popover Start fires onConnected, shows “Engine on”, and closes itself', async () => {
@@ -169,6 +174,43 @@ describe('GeneralImageConnectionStatus with a desktop engine', () => {
     view.unmount();
     await act(async () => { finishDiscover?.(); await new Promise(resolve => setTimeout(resolve, 0)); });
     expect(onConnected).not.toHaveBeenCalled();
+  });
+
+  it('a door dismissed while the engine starts leaves no pending advance once pairing finishes', async () => {
+    const fake = fakeEngine('stopped');
+    const onConnected = vi.fn();
+    vi.mocked(generalImageConnection.discover).mockImplementation(async () => {
+      absent.phase = 'connected'; absent.worker = candidateFixtureStatus; notify();
+    });
+    host.engine = fake.engine;
+    // A second engine surface stays mounted, so the desktop engine keeps listening after the dismissed door goes.
+    const both = (inline: boolean) => <>{inline ? <GeneralImageConnectionStatus active={false} working={false} onConnected={onConnected} /> : null}
+      <GeneralImageConnectionStatus variant="project" active={false} working={false} /></>;
+    const view = render(both(true));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: DESK.start })[0]!); });
+    view.rerender(both(false));
+    await fake.emit('running');
+    expect(fake.engine.pairing).toHaveBeenCalledTimes(1);
+    expect(onConnected).not.toHaveBeenCalled();
+  });
+
+  it('a pairing that fails leaves the door where it was, says so, and never advances', async () => {
+    const fake = fakeEngine('stopped');
+    fake.engine.pairing.mockImplementation(async () => ({ ok: false as const, code: 'failed' as const, message: 'no' }) as never);
+    const view = await mountDesktop(fake);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DESK.start })); });
+    await fake.emit('running');
+    expect(view.onConnected).not.toHaveBeenCalled();
+    expect(generalImageConnection.discover).not.toHaveBeenCalled();
+    expect(view.container.querySelector('[data-engine-door-connected="true"]')).toBeNull();
+    expect(screen.getByText(DESK.pairingFailed)).toBeTruthy();
+    // The desktop engine is one store for the window: a paired Start clears the failure for the tests that follow.
+    fake.engine.pairing.mockImplementation(async () => ({ ok: true as const, value: { token: TOKEN } }));
+    expect(action()?.dataset.engineDoorAction).toBe('start-engine');
+    await act(async () => { fireEvent.click(action()!); });
+    await fake.emit('running');
+    expect(screen.queryByText(DESK.pairingFailed)).toBeNull();
   });
 
   it('a packaged app missing its engine says reinstall, with no desktop.json help', async () => {
