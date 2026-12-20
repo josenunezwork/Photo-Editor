@@ -625,7 +625,7 @@
     {
       "file": "src/lib/image/colorProfile.ts",
       "row": "d7aceb6c4e35b60c4f698d10a6c743221f1ff506998cb1670fe571d16a800b99",
-      "accepted": "d7aceb6c4e35b60c4f698d10a6c743221f1ff506998cb1670fe571d16a800b99"
+      "accepted": "c4ef5fc58f770ee105b46aaed6968e4ee9e271b91ec67ecc096b77b66bc623bc"
     },
     {
       "file": "src/lib/image/decode.worker.ts",
@@ -660,7 +660,7 @@
     {
       "file": "src/lib/image/open.ts",
       "row": "a49b61667765dfe78f849c102f2e7d6a2c97da2ba3351fa49b9a55cad43d99ff",
-      "accepted": "464977d810ecb62516e141d9090ec34b01f1175ef5ac27913553029d6eeef071"
+      "accepted": "f87b89bb2d2faf0d5c05469353faa28c61b9c25aedb09f91f2667dd2da787fb1"
     },
     {
       "file": "src/lib/image/pngDecoder.ts",
@@ -920,7 +920,7 @@
     {
       "file": "src/lib/color/color.ts",
       "row": "afcc9268bccf6db821893eb6d1992dd8240abc35cfaf5a47e204b1e011d677b2",
-      "accepted": "afcc9268bccf6db821893eb6d1992dd8240abc35cfaf5a47e204b1e011d677b2"
+      "accepted": "1fce7ba85d5f2513d010b5eae425f7fe977455e96fa7f745beeb077a73695c72"
     },
     {
       "file": "src/lib/mathUtils.ts",
@@ -945,7 +945,7 @@
     {
       "file": "src/model/Selection.ts",
       "row": "b23bd3c2a66e4c4ee9a7d48ba088f17caa768423de5ec0a25ad7641380714224",
-      "accepted": "b23bd3c2a66e4c4ee9a7d48ba088f17caa768423de5ec0a25ad7641380714224"
+      "accepted": "f811888d35acd9ecff7603ff52e44a4bbacf45cdc14bccde7ee70accb57db169"
     },
     {
       "file": "src/model/selectionBlockSummary.ts",
@@ -965,7 +965,7 @@
     {
       "file": "src/engine/ops/registry.ts",
       "row": "21504e92388d4fa2987f66446c6db3959f2f0bd7eccf55f047a799415f375e49",
-      "accepted": "21504e92388d4fa2987f66446c6db3959f2f0bd7eccf55f047a799415f375e49"
+      "accepted": "8fe13e350bde7ef25607686904b3cbc9cd06ab0c71c6f3d1e4228e534f003bf3"
     },
     {
       "file": "src/engine/ops/presets.ts",
@@ -1200,6 +1200,18 @@
     {
       "file": "src/lib/automation/generalImage/overlayStrokeMatte.ts",
       "accepted": "ff88750a35bab9b03a9175d053b405cd1707953750968ddb2573fd42164e7e6e"
+    },
+    {
+      "file": "src/lib/export/srgbProfile.ts",
+      "accepted": "a3771c31669e5ff308f93d18fc514f826dd1f9703482a93b49df74ed38152f70"
+    },
+    {
+      "file": "src/lib/image/isobmffColorProfile.ts",
+      "accepted": "e43e5c25f31330ee97e49d4daf4d98a0c0dfdd98273cb89aeee10a0082212155"
+    },
+    {
+      "file": "src/lib/image/nclxColorProfile.ts",
+      "accepted": "681a53213299420c02e82cf1aca058b8ffb31b571a5e325f665812c98fe254cf"
     }
   ]
 }
