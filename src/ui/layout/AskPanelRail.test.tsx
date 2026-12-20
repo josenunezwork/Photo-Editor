@@ -38,6 +38,24 @@ describe('AskPanelRail Ask launch', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to Ask' }));
     expect(document.activeElement).toBe(screen.getByLabelText('Ask box'));
   });
+
+  it('prefers a live #general-image-direction field over the Ask box, falling back when disabled or hidden', () => {
+    render(<><input id="general-image-direction" aria-label="Engine direction" /><textarea data-ask-composer="true" aria-label="Ask box" /><AskPanelRail /></>);
+    const direction = screen.getByLabelText('Engine direction') as HTMLInputElement;
+    const composer = screen.getByLabelText('Ask box');
+    const back = screen.getByRole('button', { name: 'Back to Ask' });
+    fireEvent.click(back);
+    expect(document.activeElement).toBe(direction);
+
+    direction.disabled = true;
+    fireEvent.click(back);
+    expect(document.activeElement).toBe(composer);
+
+    direction.disabled = false;
+    direction.hidden = true;
+    fireEvent.click(back);
+    expect(document.activeElement).toBe(composer);
+  });
 });
 
 describe('AskPanelRail state', () => {

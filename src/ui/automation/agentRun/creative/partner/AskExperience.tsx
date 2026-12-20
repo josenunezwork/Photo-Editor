@@ -1855,8 +1855,8 @@ export function AskExperience(props: AskExperienceProps) {
         areaControls={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerBar disabled={composing} /> : null}
         areaTools={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerTools disabled={composing} /> : null}
         requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}
-        disabledReason={projectRequestReady || taskWorkspaceActive ? null : disabledReason}
-        reasonId={duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
+        disabledReason={taskWorkspaceActive ? (onEngineFollowUp === undefined ? ASK_COPY.engineIdleComposer : null) : projectRequestReady ? null : disabledReason}
+        reasonId={!taskWorkspaceActive && duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
         primary={view.decision === null && view.publicationReview === null}
         submitLabel={needsAnswer ? ASK_COPY.answer : action === 'steer' ? ASK_COPY.steer : slots?.submitLabel ?? ASK_COPY.submit}
         onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}
