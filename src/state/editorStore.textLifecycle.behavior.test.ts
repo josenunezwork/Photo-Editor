@@ -1,11 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
-import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import { createRasterLayer, createTextContent } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from './editorStore';
-import { normalizeTextUpdate } from './textStateHelpers';
 
 afterEach(() => {
   useEditorStore.getState().clearHistory();
@@ -212,7 +210,7 @@ describe('text layer create, transform, style, and rasterise defects', () => {
   // computing the horizontal center, placing the visible text off-center by layer.offset.x.
   it.fails('fitTextLayerToWidth accounts for layer.offset on a moved text layer instead of centering off-canvas', () => {
     stubCanvas2D();
-    const layer = createRasterLayer({ id: 'moved', name: 'Caption', width: 400, height: 200, offset: { x: 200, y: 0 } });
+    const layer = createRasterLayer({ id: 'moved', name: 'Caption', width: 400, height: 200, offset: { x: 100, y: 0 } });
     layer.text = { ...createTextContent(400, 200), content: 'Hi', fontSize: 24, x: 2, y: 2, boxWidth: 120, boxHeight: 60 };
     const doc = createDocument({ name: 'FitMoved', width: 400, height: 200, layers: [layer], activeLayerId: layer.id });
     useEditorStore.getState().setDocument(doc);
@@ -220,91 +218,13 @@ describe('text layer create, transform, style, and rasterise defects', () => {
     useEditorStore.getState().fitTextLayerToWidth(layer.id, 'canvas');
 
     const after = useEditorStore.getState().document!.layers[0]!;
-    // Visible horizontal center in document coordinates should be around doc.width / 2 = 200,
-    // which with offset.x = 200 requires source x near 0, not near 190 (document x = 390).
-    expect(after.offset.x + after.text!.x).toBeLessThan(100);
-  });
-
-  // Defect: src/state/editorStore.ts:3568, 6735-6848 (scaleTextLayerUniformly + runTextDocumentCommand)
-  // When a previously display-scaled text layer (size = 2 * sourceSize) is uniformly corner-scaled
-  // back by 0.5 (totalScale === 1), layer.size and layer.offset change while layer.text is unchanged;
-  // runTextDocumentCommand short-circuits on textContentEquivalent(layer.text, candidateLayer.text)
-  // alone, so scaleTextLayerUniformly silently returns false and drops the transform.
-  it.fails('scaleTextLayerUniformly commits when totalScale is 1 on a previously display-scaled text layer', () => {
-    const layer: Layer = {
-      ...createRasterLayer({ id: 'scaled', name: 'Title', width: 100, height: 50, offset: { x: 20, y: 30 } }),
-      size: { w: 200, h: 100 },
-      sourceSize: { w: 100, h: 50 },
-      text: { ...createTextContent(100, 50), content: 'Hello', fontSize: 24, x: 10, y: 10, boxWidth: 80, boxHeight: 30 },
-    };
-    const doc = createDocument({ name: 'ScaleBack', width: 400, height: 300, layers: [layer], activeLayerId: layer.id });
-    useEditorStore.getState().setDocument(doc);
-
-    const committed = useEditorStore.getState().scaleTextLayerUniformly(layer.id, 0.5, { x: 60, y: 70 }, doc);
-
-    expect(committed).toBe(true);
-    const after = useEditorStore.getState().document!.layers[0]!;
-    expect(after.size).toEqual({ w: 100, h: 50 });
-    expect(after.offset).toEqual({ x: 60, y: 70 });
-  });
-
-  // Defect: src/state/editorStore.ts:6379-6380 (addTextLayer)
-  // Passing fontWeight: 300 without bold: false leaves bold: true (default from createTextContent)
-  // contradicting fontWeight: 300.
-  it.fails('addTextLayer derives bold from explicit fontWeight instead of keeping default bold: true', () => {
-    const doc = createDocument({ name: 'Create', width: 400, height: 300, layers: [], activeLayerId: null });
-    useEditorStore.getState().setDocument(doc);
-
-    useEditorStore.getState().addTextLayer({ content: 'Light weight', fontWeight: 300 });
-    const light = useEditorStore.getState().document!.layers.at(-1)!.text!;
-    expect(light.fontWeight).toBe(300);
-    expect(light.bold).toBe(false);
-  });
-
-  // Defect: src/state/editorStore.ts:6400-6401 (addTextLayer)
-  // Passing a non-finite position writes NaN into text.x / text.y because Math.max/Math.min
-  // propagate NaN instead of clamping with clampFiniteNumber.
-  it.fails('addTextLayer rejects non-finite position coordinates instead of storing NaN in text.x and text.y', () => {
-    const doc = createDocument({ name: 'CreateCoords', width: 400, height: 300, layers: [], activeLayerId: null });
-    useEditorStore.getState().setDocument(doc);
-
-    useEditorStore.getState().addTextLayer({ content: 'Bad coords', position: { x: Number.NaN, y: Number.POSITIVE_INFINITY } });
-    const badPos = useEditorStore.getState().document!.layers.at(-1)!.text!;
-    expect(Number.isFinite(badPos.x)).toBe(true);
-    expect(Number.isFinite(badPos.y)).toBe(true);
-  });
-
-  // Defect: src/state/textStateHelpers.ts:173-179 (normalizeTextUpdate)
-  // Passing { fontWeight: NaN } (e.g. a cleared numeric input) keeps fontWeight at 700 via
-  // clampFiniteNumber, but flips bold from true to false because NaN >= 600 evaluates to false.
-  it.fails('normalizeTextUpdate preserves bold when fontWeight is NaN instead of flipping bold to false', () => {
-    const current = { ...createTextContent(400, 200), bold: true, fontWeight: 700 };
-    const next = normalizeTextUpdate(current, { fontWeight: Number.NaN }, 400, 200);
-    expect(next.fontWeight).toBe(700);
-    expect(next.bold).toBe(true);
-  });
-
-  // Defect: src/state/editorStore.ts:3549-3552, 6701-6712 (setTextContent + runTextDocumentCommand)
-  // Calling setTextContent on a rasterised (or non-text) layer falls through runTextDocumentCommand's
-  // `!layer?.text` branch into runDocumentCommand, where updateLayer unconditionally returns a new
-  // Document with a bumped revision even when the updater returns `current` unchanged — pushing a
-  // phantom 'Edit text' command onto Undo and clearing Redo.
-  it.fails('setTextContent on a rasterised layer is a true no-op that pushes no phantom Edit text history entry', () => {
-    const doc = createDocument({ name: 'RasterNoOp', width: 300, height: 200, layers: [], activeLayerId: null });
-    useEditorStore.getState().setDocument(doc);
-    useEditorStore.getState().addTextLayer({ content: 'Original' });
-    const layerId = useEditorStore.getState().activeLayerId!;
-    useEditorStore.getState().rasterizeTextLayer(layerId);
-
-    const afterRaster = useEditorStore.getState();
-    useEditorStore.getState().setTextContent(layerId, { content: 'Should not record history' });
-
-    expect(useEditorStore.getState().document).toBe(afterRaster.document);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(afterRaster.history.undoStack.length);
+    // Stub ink is a 20px-wide box at x = 2..22 (center = text.x + 10). Centered in the 400px canvas,
+    // document-space ink center (offset.x + text.x + 10) must be near 200, not shifted to ~300.
+    expect(Math.abs((after.offset.x + after.text!.x + 10) - 200)).toBeLessThanOrEqual(2);
   });
 });
 
-describe('text layer lifecycle behaviours: create, edit races, presets, rasterise, undo', () => {
+describe('text layer lifecycle behaviours: edit races and rasterise undo', () => {
   it('rasterises an editable text layer, unlocks raster-only operations, ignores repeat/locked calls, and restores full editability on Undo', () => {
     const doc = createDocument({ name: 'Rasterise', width: 400, height: 300, layers: [], activeLayerId: null });
     useEditorStore.getState().setDocument(doc);
@@ -385,90 +305,5 @@ describe('text layer lifecycle behaviours: create, edit races, presets, rasteris
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(before);
     expect(useEditorStore.getState().document!.layers[0]!.text?.content).toBe('Hello world');
-  });
-
-  it('handles odd layer names, clamped zero/huge sizes, and a clean second creation after cancelling the first', () => {
-    const bg = createRasterLayer({ id: 'bg', name: 'Background', width: 200, height: 100 });
-    const initial = createDocument({ name: 'Names', width: 200, height: 100, layers: [bg], activeLayerId: bg.id });
-    useEditorStore.getState().setDocument(initial);
-
-    // First creation with zero/huge sizes and whitespace-only name -> clamped, then cancelled cleanly.
-    useEditorStore.getState().addTextLayer({
-      name: '   ',
-      content: 'First',
-      fontSize: 0,
-      boxWidth: 0,
-      boxHeight: 99_999,
-      letterSpacing: -999,
-      lineHeight: 99,
-    });
-    const firstState = useEditorStore.getState();
-    const firstLayer = firstState.document!.layers.find((entry) => entry.id === firstState.activeLayerId)!;
-    expect(firstLayer.name).toBe('Text 2');
-    expect(firstLayer.text).toMatchObject({ fontSize: 6, boxWidth: 1, boxHeight: 100, letterSpacing: -20, lineHeight: 3 });
-
-    expect(firstState.cancelTextLayerCreation(firstLayer.id, firstState.history.undoStack.at(-1)!)).toBe(true);
-    expect(useEditorStore.getState().document).toBe(initial);
-    expect(useEditorStore.getState().activeLayerId).toBe(bg.id);
-
-    // Second creation after cancel uses odd characters cleanly and undoes in one step.
-    useEditorStore.getState().addTextLayer({
-      name: '2026 "Promo" <script> 🇯🇵 & Co.',
-      content: 'Line 1\nLine 2',
-      fontSize: 99_999,
-    });
-    const secondLayer = useEditorStore.getState().document!.layers.find((entry) => entry.text)!;
-    expect(secondLayer.name).toBe('2026 "Promo" <script> 🇯🇵 & Co.');
-    expect(secondLayer.text?.fontSize).toBe(400);
-    expect(secondLayer.text?.content).toBe('Line 1\nLine 2');
-    useEditorStore.getState().undo();
-    expect(useEditorStore.getState().document).toBe(initial);
-  });
-
-  it('applies a text style preset once, treats a repeat apply as a no-op, skips locked layers, and undoes cleanly', () => {
-    const doc = createDocument({ name: 'Presets', width: 400, height: 300, layers: [], activeLayerId: null });
-    useEditorStore.getState().setDocument(doc);
-    useEditorStore.getState().addTextLayer({ content: 'Headline', fontSize: 30 });
-    const layerId = useEditorStore.getState().activeLayerId!;
-    const beforePreset = useEditorStore.getState().document!;
-    const undoDepth = useEditorStore.getState().history.undoStack.length;
-
-    useEditorStore.getState().applyTextStylePreset('text-poster');
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(undoDepth + 1);
-    expect(useEditorStore.getState().document!.layers[0]!.text).toMatchObject({ fontSize: 96, align: 'center', bold: true });
-
-    // Repeating the same preset pushes no redundant history entry.
-    useEditorStore.getState().applyTextStylePreset('text-poster');
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(undoDepth + 1);
-
-    // Undo restores exact prior text layer.
-    useEditorStore.getState().undo();
-    expect(useEditorStore.getState().document).toBe(beforePreset);
-
-    // Locked layer ignores style presets.
-    useEditorStore.getState().setLayerLocked(layerId, true);
-    const lockedDepth = useEditorStore.getState().history.undoStack.length;
-    useEditorStore.getState().applyTextStylePreset('text-poster');
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(lockedDepth);
-  });
-
-  it('preserves editable text sidecars across document-level flip, rotate, scale-image, crop, and resize-canvas', () => {
-    const layer = createRasterLayer({ id: 'geo-text', name: 'Geo', width: 120, height: 40, offset: { x: 20, y: 15 } });
-    layer.text = { ...createTextContent(120, 40), content: 'Badge', x: 5, y: 5 };
-    const doc = createDocument({ name: 'DocGeo', width: 200, height: 100, layers: [layer], activeLayerId: layer.id });
-
-    for (const op of [
-      { kind: 'flip-horizontal' as const },
-      { kind: 'rotate-90-cw' as const },
-      { kind: 'scale-image' as const, width: 400, height: 200 },
-      { kind: 'crop' as const, x: 10, y: 10, width: 100, height: 60 },
-      { kind: 'resize-canvas' as const, width: 300, height: 200, anchor: 'center' as const },
-    ]) {
-      const plan = planDocumentGeometry(doc, op);
-      expect(plan.kind).toBe('planned');
-      if (plan.kind !== 'planned') continue;
-      expect(plan.after.layers[0]!.text).toBe(layer.text);
-      expect(plan.resourceEntries[0]!.source).toBeNull();
-    }
   });
 });

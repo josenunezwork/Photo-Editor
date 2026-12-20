@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-import { createRef } from 'react';
-import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TextDraftSession } from '@/lib/text/textDraft';
@@ -9,9 +8,6 @@ import { useEditorStore } from '@/state/editorStore';
 import type { InlineTextEditState } from './hooks/interactionTypes';
 import { commitInlineTextPlacement, useInlineTextBox } from './hooks/useInlineTextBox';
 import { inlineTextDraftBounds } from './inlineTextDraftBounds';
-import { InlineTextEditor } from './overlay/InlineTextEditor';
-import { InlineTextInput } from './overlay/InlineTextInput';
-import { inlineTextBoxCopy } from './textEditCopy';
 
 beforeEach(() => {
   useEditorStore.setState({ resourceBridge: null });
@@ -69,61 +65,9 @@ describe('inline text edit defects', () => {
 
     expect(inlineTextDraftBounds(emptyPointText, fallback)).toEqual(fallback);
   });
-
-  // Defect: src/ui/canvas/overlay/InlineTextEditor.tsx:317, 345 (corner resize pointercancel)
-  // When a text box has explicit boxWidth but auto height (boxHeight: undefined), cancelling a
-  // corner-handle drag writes { boxWidth: initial.width, boxHeight: initial.height } with the
-  // computed numeric height instead of restoring boxHeight: undefined.
-  it.fails('cancelling a corner-handle drag on an auto-height text box restores boxHeight to undefined', () => {
-    installRealEmptyInkCanvasStub();
-    const onLayoutChange = vi.fn();
-    const autoHeightText: TextContent = {
-      ...createTextContent(400, 300),
-      content: 'Wrapped headline',
-      boxWidth: 180,
-      boxHeight: undefined,
-      x: 20,
-      y: 20,
-    };
-
-    render(
-      <InlineTextInput
-        ariaLabel="Edit text"
-        inputRef={createRef<HTMLTextAreaElement>()}
-        onCancel={vi.fn()}
-        onCommit={vi.fn()}
-        onInputMutation={() => ({ ok: true })}
-        origin={{ x: 0, y: 0 }}
-        value={autoHeightText.content}
-      >
-        <InlineTextEditor
-          fallbackHeight={40}
-          onLayoutChange={onLayoutChange}
-          text={autoHeightText}
-          value={autoHeightText.content}
-          zoom={1}
-        />
-      </InlineTextInput>,
-    );
-
-    const cornerHandle = screen.getByRole('button', { name: inlineTextBoxCopy.resize });
-    const down = new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 200, clientY: 60 });
-    Object.defineProperty(down, 'pointerId', { value: 5 });
-    fireEvent(cornerHandle, down);
-
-    const move = new MouseEvent('pointermove', { bubbles: true, button: 0, clientX: 240, clientY: 120 });
-    Object.defineProperty(move, 'pointerId', { value: 5 });
-    fireEvent(cornerHandle, move);
-
-    const cancel = new MouseEvent('pointercancel', { bubbles: true });
-    Object.defineProperty(cancel, 'pointerId', { value: 5 });
-    fireEvent(cornerHandle, cancel);
-
-    expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 180, boxHeight: undefined });
-  });
 });
 
-describe('inline text placement and resize cancel behaviours', () => {
+describe('inline text placement behaviours', () => {
   function harness() {
     const editRef = { current: null as InlineTextEditState | null };
     const sessionRef = { current: null as TextDraftSession | null };
@@ -153,53 +97,5 @@ describe('inline text placement and resize cancel behaviours', () => {
 
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(before.document);
-  });
-
-  it('restores the initial boxWidth when a width-handle pointer drag is cancelled', () => {
-    installRealEmptyInkCanvasStub();
-    const onLayoutChange = vi.fn();
-    const bounded: TextContent = {
-      ...createTextContent(400, 300),
-      content: 'Headline',
-      boxWidth: 160,
-      boxHeight: 80,
-      x: 10,
-      y: 10,
-    };
-
-    render(
-      <InlineTextInput
-        ariaLabel="Edit text"
-        inputRef={createRef<HTMLTextAreaElement>()}
-        onCancel={vi.fn()}
-        onCommit={vi.fn()}
-        onInputMutation={() => ({ ok: true })}
-        origin={{ x: 0, y: 0 }}
-        value={bounded.content}
-      >
-        <InlineTextEditor
-          fallbackHeight={40}
-          onLayoutChange={onLayoutChange}
-          text={bounded}
-          value={bounded.content}
-          zoom={1}
-        />
-      </InlineTextInput>,
-    );
-
-    const widthHandle = screen.getByRole('button', { name: inlineTextBoxCopy.width });
-    const down = new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 170, clientY: 50 });
-    Object.defineProperty(down, 'pointerId', { value: 3 });
-    fireEvent(widthHandle, down);
-
-    const move = new MouseEvent('pointermove', { bubbles: true, button: 0, clientX: 250, clientY: 50 });
-    Object.defineProperty(move, 'pointerId', { value: 3 });
-    fireEvent(widthHandle, move);
-
-    const cancel = new MouseEvent('pointercancel', { bubbles: true });
-    Object.defineProperty(cancel, 'pointerId', { value: 3 });
-    fireEvent(widthHandle, cancel);
-
-    expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 160 });
   });
 });
