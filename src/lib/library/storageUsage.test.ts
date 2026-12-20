@@ -53,6 +53,18 @@ describe('estimateBrowserStorage', () => {
 
     expect(await estimateBrowserStorage()).toBeNull();
   });
+
+  it('clamps negative and infinite estimate values to zero, and returns null if estimate resolves to null', async () => {
+    vi.stubGlobal('navigator', {
+      storage: { estimate: () => Promise.resolve({ usage: -50, quota: Number.POSITIVE_INFINITY }) },
+    });
+    expect(await estimateBrowserStorage()).toEqual({ usageBytes: 0, quotaBytes: 0 });
+
+    vi.stubGlobal('navigator', {
+      storage: { estimate: () => Promise.resolve(null as unknown as StorageEstimate) },
+    });
+    expect(await estimateBrowserStorage()).toBeNull();
+  });
 });
 
 describe('browserStoragePersisted', () => {
@@ -222,6 +234,28 @@ describe('askToKeepProjectsAfterSave', () => {
     vi.stubGlobal('navigator', {});
     expect(() => askToKeepProjectsAfterSave()).not.toThrow();
     await settle();
+    expect(kept).not.toHaveBeenCalled();
+  });
+
+  it('stops notifying a listener after it unsubscribes before the persistence grant resolves', async () => {
+    let resolvePersist!: (granted: boolean) => void;
+    let markPersistCalled!: () => void;
+    const persistCalled = new Promise<void>((resolve) => { markPersistCalled = resolve; });
+    browser(CHROME, () => new Promise<boolean>((resolve) => {
+      resolvePersist = resolve;
+      markPersistCalled();
+    }));
+    const kept = vi.fn();
+    const other = vi.fn();
+    const unsubscribe = onProjectsKeptAfterSave(kept);
+    onProjectsKeptAfterSave(other);
+
+    askToKeepProjectsAfterSave();
+    await persistCalled;
+    unsubscribe();
+    resolvePersist(true);
+    await vi.waitFor(() => expect(other).toHaveBeenCalledTimes(1));
+
     expect(kept).not.toHaveBeenCalled();
   });
 });
