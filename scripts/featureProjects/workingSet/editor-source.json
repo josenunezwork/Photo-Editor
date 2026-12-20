@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "97e69e85514a8c65ec9d8008de9b219d83db1155",
-  "editorRevision": "97e69e85514a8c65ec9d8008de9b219d83db1155",
+  "qualifiedBase": "86d4a72f3dc9cfe9bfe32d03aa6e33948eb7c8e1",
+  "editorRevision": "86d4a72f3dc9cfe9bfe32d03aa6e33948eb7c8e1",
   "files": [
     {
       "path": "index.html",
@@ -11416,8 +11416,8 @@
     },
     {
       "path": "src/lib/shell/propertiesPanelState.ts",
-      "sha256": "e4dede4e7356f555b7ef3ffed3bb8fb62d05ef7d10a171b006a6a6b1c588412d",
-      "bytes": 3550
+      "sha256": "94c56bda9df9adfd6c402c2415dc2c888e0b62e56fa988eff021099cc4b3c0a0",
+      "bytes": 3940
     },
     {
       "path": "src/lib/shell/rulers.ts",
@@ -18841,8 +18841,8 @@
     },
     {
       "path": "src/ui/panels/properties/vectorSectionCopy.ts",
-      "sha256": "3c491f90c6ee31a3b0763d65fae891aeccb5b8aca57e513089bf23de85ba953b",
-      "bytes": 4509
+      "sha256": "c4df2aced71cb9b0aef5750d9cc05f5aab4b9db381ee789baf8076757b1fe022",
+      "bytes": 4486
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx",
