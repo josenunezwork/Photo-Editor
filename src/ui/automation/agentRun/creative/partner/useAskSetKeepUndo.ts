@@ -506,11 +506,17 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           if (quota) actions.showToast?.(quota.message, 'error', {
             label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage,
           });
+          const smallerVersionAvailable = sizeLimited && internal.projectId !== null;
           commitTiles(current =>
             current.map(item =>
               item.id === tileId
-                ? { ...item, busyAction: null, note: message,
-                    smallerVersionAvailable: sizeLimited && internal.projectId !== null }
+                ? {
+                    ...item,
+                    busyAction: null,
+                    note: message,
+                    smallerVersionAvailable,
+                    ...(smallerVersionAvailable ? { checked: false } : {}),
+                  }
                 : item,
             ),
           );
@@ -681,7 +687,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
               ? {
                   ...item,
                   status: item.engineDraft ? 'undone' : 'ready',
-                  checked: item.matteConfidence !== 'low' && !item.skipped,
+                  checked: !item.engineDraft && !item.smallerVersionAvailable && item.matteConfidence !== 'low' && !item.skipped,
                   busyAction: null,
                   canUndo: false,
                   note: COPY.noteUndone,

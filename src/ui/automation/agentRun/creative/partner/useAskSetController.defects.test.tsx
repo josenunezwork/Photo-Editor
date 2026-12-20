@@ -364,8 +364,7 @@ describe('Keep, Keep All, Undo, and 100% inspection races / post-Undo state', ()
     expect(result.current.view.tiles[1]?.status).toBe('ready');
   });
 
-  // Defect: useAskSetKeepUndo.ts:650 sets checked = matteConfidence !== 'low' && !skipped after Undo without excluding smallerVersionAvailable (or engineDraft/undone), ticking a photo Keep All ignores.
-  it.fails('leaves checked=false after undoing a kept smallerVersionAvailable photo (Keep All excludes smaller-version tiles)', async () => {
+  it('leaves checked=false after undoing a kept smallerVersionAvailable photo (Keep All excludes smaller-version tiles)', async () => {
     const libraryDb = await import('@/lib/library/libraryDb');
     vi.spyOn(libraryDb, 'mutateProjectTileReferences').mockImplementation(async (projectId, mutate, _reason, _now, _a, _b, onCommitted) => {
       const current = useLibraryStore.getState().projects.find(p => p.id === projectId);
