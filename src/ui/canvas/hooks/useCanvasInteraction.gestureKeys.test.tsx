@@ -484,7 +484,7 @@ describe('Presses on the rulers', () => {
 
 describe('Crop Draw Horizon and a straightened crop', () => {
   const box = { x: 20, y: 20, w: 60, h: 60 };
-  function openCrop(initial: Partial<Extract<CanvasInteraction, { type: 'crop' }>>) {
+  function openCrop(initial: { angle?: number; drawHorizon?: boolean; rect?: { x: number; y: number; w: number; h: number } }) {
     useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Crop keys'));
     useEditorStore.setState({ activeTool: 'crop', hubOpen: false, experienceMode: 'pro', viewport: { zoom: 1, panX: 0, panY: 0 } });
     const interaction: CanvasInteraction = { type: 'crop', start: { x: 20, y: 20 }, current: { x: 80, y: 80 }, rect: box, ...initial };
