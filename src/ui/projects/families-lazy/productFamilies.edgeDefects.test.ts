@@ -67,7 +67,7 @@ afterEach(() => {
 });
 
 describe('product family grouping real defects', () => {
-  it.fails(
+  it(
     'DEFECT (productFamilies.ts:397-415): a studio photo must not vanish from both families and loose when a stem bucket has 1 studio photo, >=2 scene photos, and a manual override targeting that stem',
     () => {
       const studioShape = makeStudioShape();
@@ -100,7 +100,7 @@ describe('product family grouping real defects', () => {
     },
   );
 
-  it.fails(
+  it(
     'DEFECT (productFamilies.ts:499-503 vs libraryRecordGuards.ts:493-507): pairing or moving a photo into a family derived from a >240-char photo title must be storable in Library storage',
     async () => {
       // 254 chars: valid OS filename (<=255) and in-app Rename length (<=256), yet stem:<slug> exceeds MAX_PRODUCT_FAMILY_CHARS (240).
@@ -128,7 +128,7 @@ describe('product family grouping real defects', () => {
     },
   );
 
-  it.fails(
+  it(
     'DEFECT (productFamilies.ts:499-503): pairing a loose photo with a photo pulled out via Not This Product must create a new 2-photo group instead of merging both back into the old auto family',
     () => {
       // Three mailbox photos auto-group; user pulled c out with "Not This Product" (productFamily: loose).

@@ -60,7 +60,7 @@ afterEach(() => {
 });
 
 describe('CullMode real defects exposed by behaviour tests', () => {
-  it.fails(
+  it(
     'DEFECT (CullMode.tsx:644-656): Close Now while an in-flight mark has a queued Cmd+Z Undo behind it must not drop the Undo and leave the undone mark saved',
     async () => {
       const docs = [makeDoc('a', 'Alpha'), makeDoc('b', 'Beta')];
@@ -117,7 +117,7 @@ describe('CullMode real defects exposed by behaviour tests', () => {
     },
   );
 
-  it.fails(
+  it(
     'DEFECT (CullMode.tsx:863-887,1134-1155): clicking Retry on a failed in-flight mark that was undone with Cmd+Z must not save the mark and immediately revert it with the stale queued Undo',
     async () => {
       const docs = [makeDoc('a', 'Alpha'), makeDoc('b', 'Beta')];
@@ -180,7 +180,7 @@ describe('CullMode real defects exposed by behaviour tests', () => {
     },
   );
 
-  it.fails(
+  it(
     'DEFECT (CullMode.tsx:1031-1061,1084-1129): pressing Cmd+Z while a no-op mark is queued behind a slow write must skip the no-op and undo the previous real mark',
     async () => {
       // Alpha is unflagged; Beta is ALREADY flagged pick from before this Cull session.

@@ -68,7 +68,7 @@ afterEach(() => {
 });
 
 describe('project photo filter reload defects', () => {
-  it.fails(
+  it(
     'DEFECT (projectGridViewState.ts:51-67): transient fromInvalid/toInvalid date typing state must not survive reload and hide all photos with blank date fields',
     () => {
       const docs = [makeRef('a', { title: 'Alpha' }), makeRef('b', { title: 'Beta' })];
