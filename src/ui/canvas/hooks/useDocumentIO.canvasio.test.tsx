@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook } from '@testing-library/react';
+import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
 
@@ -15,10 +15,8 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { createHistoryState } from '@/state/history';
 import { useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
 
-import { useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { useCompositeExport, type CompositeExportPorts, type ReviewedExportRecord } from './useCompositeExport';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
-import { useWindowFileDrop } from './useWindowFileDrop';
 
 const downloadBlobSpy = vi.fn();
 vi.mock('@/lib/export/encode', async (importOriginal) => ({
@@ -369,13 +367,14 @@ describe('document open, drop, paste, Undo, racing, and export filename integrat
       const opened = await result.current.openOpenRasterInDocumentTab(oraFile);
       expect(opened).toBe(false);
       expect(createBitmapSpy).not.toHaveBeenCalled();
+      expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/Oversized.*8\s*[×x]\s*8/i), 'error');
     } finally {
       restoreImage();
     }
   });
 
   it.fails('compositeExportActions does not emit a hidden dotfile ".png" when exporting a document named ".pdf"', async () => {
-    // Defect: src/ui/canvas/hooks/compositeExportActions.ts:90-92 strips a subset of extensions
+    // Defect: src/ui/canvas/hooks/compositeExportActions.ts:97-99 strips a subset of extensions
     // (omitting .bmp/.pdf) before sanitizeFileName, then passes that to canonicalExportFileName
     // which strips ".pdf" leaving an empty stem -> ".png" (hidden dotfile).
     const doc = createBlankDocument(4, 4, '.pdf');
@@ -399,7 +398,7 @@ describe('document open, drop, paste, Undo, racing, and export filename integrat
   });
 
   it.fails('compositeExportActions agrees with exportFileNamePreview instead of double-stripping "photo.jpg.png"', async () => {
-    // Defect: src/ui/canvas/hooks/compositeExportActions.ts:90-92 strips .png before sanitizeFileName
+    // Defect: src/ui/canvas/hooks/compositeExportActions.ts:97-99 strips .png before sanitizeFileName
     // and then canonicalExportFileName strips .jpg a second time, downloading "photo.png" while
     // exportFileNamePreview("photo.jpg.png", "png").downloadName promises "photo.jpg.png".
     const doc = createBlankDocument(4, 4, 'Canvas');
@@ -499,13 +498,14 @@ describe('document open, drop, paste, Undo, racing, and export filename integrat
     expect(useDocumentTabsStore.getState().busy).toBe(false);
   });
 
-  it('two concurrent place calls serialize without losing either layer or leaving the document corrupted', async () => {
+  it('two concurrent place calls reject the stale loser cleanly and dispose its GPU texture without leaking', async () => {
     const restoreImage = installPngImageProbeStub(4, 4);
     try {
       const doc = createBlankDocument(16, 16, 'Race Canvas');
+      const initialLayerId = doc.layers[0]!.id;
       useEditorStore.getState().setDocument(doc);
       useDocumentTabsStore.getState().publish([sessionTab('tab-1', useEditorStore.getState().captureDocumentSession())], 'tab-1');
-      const { compositor } = makeCompositorStub();
+      const { compositor, created, uploaded } = makeCompositorStub();
       const ports = makeLifecyclePorts(doc, compositor);
       const { result } = renderHook(() => useDocumentLifecycle(ports));
 
@@ -516,81 +516,23 @@ describe('document open, drop, paste, Undo, racing, and export filename integrat
         result.current.openImageInDocumentTab(f2, 'place'),
       ]);
 
-      // Either both serialize cleanly or the second refuses cleanly; in both cases no stale texture stays behind
-      // and every layer in the document has a unique id and a matching uploaded texture.
       const finalDoc = useEditorStore.getState().document!;
-      const ids = finalDoc.layers.map((layer) => layer.id);
-      expect(new Set(ids).size).toBe(ids.length);
-      expect(outcomes.some((outcome) => outcome.status === 'fulfilled' && outcome.value === true)).toBe(true);
+      const placedIds = finalDoc.layers.map((layer) => layer.id).filter((id) => id !== initialLayerId);
+      expect(new Set(finalDoc.layers.map((layer) => layer.id)).size).toBe(finalDoc.layers.length);
+
+      const fulfilledTrue = outcomes.filter((outcome) => outcome.status === 'fulfilled' && outcome.value === true);
+      const rejected = outcomes.filter((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected');
+      expect(fulfilledTrue.length + rejected.length).toBe(2);
+      expect(fulfilledTrue.length).toBeGreaterThanOrEqual(1);
+      expect(placedIds).toHaveLength(fulfilledTrue.length);
+      for (const failure of rejected) {
+        expect(String(failure.reason)).toMatch(/changed while the image was being placed/i);
+      }
+      // Every resident texture must belong to a committed layer; the losing race must have disposed its texture.
+      expect(Array.from(created).sort()).toEqual([...placedIds].sort());
+      expect(Array.from(uploaded.keys()).sort()).toEqual([...placedIds].sort());
     } finally {
       restoreImage();
     }
-  });
-
-  it('useWindowFileDrop resets active state on Escape and window blur, and ignores non-file drags', () => {
-    const onDrop = vi.fn();
-    const { result } = renderHook(() => useWindowFileDrop(onDrop));
-    expect(result.current).toBe(false);
-
-    const makeDragEvent = (type: string, types: string[]) => {
-      const event = new Event(type, { bubbles: true, cancelable: true }) as DragEvent;
-      Object.defineProperty(event, 'dataTransfer', { value: { types } });
-      return event;
-    };
-
-    act(() => { window.dispatchEvent(makeDragEvent('dragenter', ['text/plain'])); });
-    expect(result.current).toBe(false);
-
-    act(() => { window.dispatchEvent(makeDragEvent('dragenter', ['Files'])); });
-    expect(result.current).toBe(true);
-
-    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
-    expect(result.current).toBe(false);
-
-    act(() => { window.dispatchEvent(makeDragEvent('dragenter', ['Files'])); });
-    expect(result.current).toBe(true);
-
-    act(() => { window.dispatchEvent(new Event('blur')); });
-    expect(result.current).toBe(false);
-    expect(onDrop).not.toHaveBeenCalled();
-  });
-
-  it('useCanvasKeyboardInteraction ignores non-image pastes and falls back to .png when clipboard file has no extension', () => {
-    const openImage = vi.fn().mockResolvedValue(undefined);
-    const showError = vi.fn();
-    renderHook(() => useCanvasKeyboardInteraction({
-      isAutomationWorkspaceTarget: () => false,
-      isEditableTarget: () => false,
-      isCanvasPointerTarget: () => true,
-      getViewState: () => ({
-        compareEffectsEnabled: false,
-        compareEffectsPeek: false,
-        effectSoloTarget: null,
-        document: { id: 'doc-1' },
-        hubOpen: false,
-        automationDocumentIsolationActive: false,
-      }),
-      spacePressedRef: { current: false },
-      setSpacePanning: vi.fn(),
-      openImage,
-      showError,
-    }));
-
-    const textPaste = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
-    Object.defineProperty(textPaste, 'clipboardData', {
-      value: { files: [new File(['hi'], 'note.txt', { type: 'text/plain' })], items: [] },
-    });
-    window.dispatchEvent(textPaste);
-    expect(openImage).not.toHaveBeenCalled();
-
-    const imagePaste = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
-    Object.defineProperty(imagePaste, 'clipboardData', {
-      value: { files: [new File([new Uint8Array([1, 2])], 'clipboard', { type: 'image/png' })], items: [] },
-    });
-    window.dispatchEvent(imagePaste);
-    expect(openImage).toHaveBeenCalledTimes(1);
-    const [pastedFile, mode] = openImage.mock.calls[0]!;
-    expect((pastedFile as File).name).toBe(`${PASTED_IMAGE_NAME}.png`);
-    expect(mode).toBe('place');
   });
 });

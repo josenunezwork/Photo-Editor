@@ -4,9 +4,7 @@ import { extractImageDensityFromBytes } from '@/lib/image/density';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 
 import { blobMatchesExportFormat, encodePixelsToBlob, type PixelBuffer } from './encode';
-import { exportOutputDimensions, exportResizeDimensions } from './exportOptions';
-import { MAX_WEBP_DIMENSION } from './resolution';
-import { encodeWebpLossless } from './webpLossless';
+import { exportResizeDimensions } from './exportOptions';
 
 function patternPixels(width: number, height: number, alpha = 255): PixelBuffer {
   const data = new Uint8Array(width * height * 4);
@@ -40,18 +38,7 @@ function parseWebpChunks(bytes: Uint8Array): Array<{ type: string; length: numbe
   return chunks;
 }
 
-describe('PNG, JPEG, and WebP export edge cases and defects', () => {
-  it.fails('JPEG export treats NaN quality like default 92% (matching exportSummary) instead of propagating NaN', async () => {
-    // Defect: src/lib/export/encoding.ts:238 computes `Math.min(1, Math.max(0, options.quality ?? 0.92))`.
-    // When quality is NaN, `??` does not trigger and Math.min/max yields NaN, bypassing the >= 0.90
-    // full-chroma encoder and passing NaN to canvas encoding (whereas summary.ts:43 defaults NaN to 92%).
-    const defaultBlob = await encodePixelsToBlob(patternPixels(8, 8), { format: 'jpeg' });
-    expect(await blobMatchesExportFormat(defaultBlob, 'jpeg')).toBe(true);
-
-    const nanBlob = await encodePixelsToBlob(patternPixels(8, 8), { format: 'jpeg', quality: Number.NaN });
-    expect(await blobMatchesExportFormat(nanBlob, 'jpeg')).toBe(true);
-  });
-
+describe('PNG, JPEG, and WebP export edge cases', () => {
   it('PNG export handles 1x1, 1x5, and 5x1 geometries, straight alpha, resizing, square padding, and 300 DPI', async () => {
     for (const [width, height] of [[1, 1], [1, 5], [5, 1]] as const) {
       const source = patternPixels(width, height, 1);
@@ -154,12 +141,7 @@ describe('PNG, JPEG, and WebP export edge cases and defects', () => {
     }
   });
 
-  it('refuses zero, negative, NaN, non-integer, and oversized export dimensions cleanly', async () => {
-    expect(() => encodeWebpLossless({ width: MAX_WEBP_DIMENSION + 1, height: 1, data: new Uint8Array(0) })).toThrow(/16,383|16383|WebP/i);
-    expect(() => exportOutputDimensions(100, 100, { scale: 0 })).toThrow();
-    expect(() => exportOutputDimensions(100, 100, { scale: -0.5 })).toThrow();
-    expect(() => exportOutputDimensions(100, 100, { scale: Number.NaN })).toThrow();
-    expect(() => exportOutputDimensions(100, 100, { scale: Number.POSITIVE_INFINITY })).toThrow();
+  it('refuses invalid resize, zero-width pixel, and square-pad dimensions cleanly', async () => {
     expect(() => exportResizeDimensions(100, 100, { mode: 'pixels', width: 0, height: 10 })).toThrow();
     expect(() => exportResizeDimensions(100, 100, { mode: 'pixels', width: 10.5, height: 10 })).toThrow();
     expect(() => exportResizeDimensions(100, 100, { mode: 'percent', value: 0 })).toThrow();

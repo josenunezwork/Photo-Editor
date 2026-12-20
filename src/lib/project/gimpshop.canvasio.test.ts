@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
-import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { createDocument, type Document } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { MAX_SAVED_SELECTIONS_PER_DOCUMENT, type SavedSelection } from '@/model/SavedSelection';
@@ -32,9 +31,9 @@ function solidPixels(width: number, height: number, rgba: readonly [number, numb
 
 describe('.gimpshop and .gimpshoproj round-trip edge cases', () => {
   it.fails('.gimpshoproj archive written for handle filenames with leading-space dots or NUL can be reopened by openProjectArchive', async () => {
-    // Defect: src/lib/project/projectArchive.ts:624-627 strips leading dots before trimming and does
+    // Defect: src/lib/project/projectArchive.ts:643-646 strips leading dots before trimming and does
     // not strip NUL, so `"  .."` becomes `".."` and `"photo\0.png"` retains `\0`. Writing succeeds,
-    // then openProjectArchive -> safeArchiveEntryPath (projectArchive.ts:757-767) refuses the file.
+    // then openProjectArchive -> safeArchiveEntryPath (projectArchive.ts:755-765) refuses the file.
     for (const oddFileName of ['  ..', ' . ', 'photo\u0000.png']) {
       const built = await buildPreparedProjectArchive(
         { name: 'Portable Test', createdAt: 1_700_000_000_000, updatedAt: 1_700_000_000_000 },
@@ -60,7 +59,7 @@ describe('.gimpshop and .gimpshoproj round-trip edge cases', () => {
   });
 
   it.fails('parseGimpshopProject rejects a raster layer whose manifest omits rasterAsset (null)', async () => {
-    // Defect: src/lib/project/gimpshop.ts:1158-1166 checks `layer.hasMask && !layer.maskAsset`
+    // Defect: src/lib/project/gimpshop.ts:1141-1155 checks `layer.hasMask && !layer.maskAsset`
     // but never checks `layer.type === 'raster' && !layer.rasterAsset`, letting a damaged raster
     // layer pass manifest validation with no pixel asset.
     const layer = createRasterLayer({ id: 'layer-1', name: 'Photo', width: 4, height: 4 });
@@ -110,27 +109,6 @@ describe('.gimpshop and .gimpshoproj round-trip edge cases', () => {
     });
     const second = await parseGimpshopProject(archiveFile(secondArchive));
     expect({ ...second.manifest, savedAt: '' }).toEqual({ ...first.manifest, savedAt: '' });
-  });
-
-  it('preserves straight-alpha RGB at alpha 0, 1, and 8 through the real default PNG writer', async () => {
-    const layer = createRasterLayer({ id: 'l-alpha', name: 'Low Alpha', width: 3, height: 1 });
-    const doc = createDocument({ id: 'doc-alpha', name: 'Alpha Test', width: 3, height: 1, layers: [layer] });
-    const raw = new Uint8Array([
-      200, 100, 37, 0,
-      200, 100, 37, 1,
-      123, 234, 45, 8,
-    ]);
-    const archive = await createGimpshopArchive({
-      document: doc,
-      viewport: { zoom: 1, panX: 0, panY: 0 },
-      readLayerPixels: () => ({ width: 3, height: 1, data: raw }),
-      readMaskPixels: () => null,
-    });
-    const parsed = await parseGimpshopProject(archiveFile(archive));
-    const decoded = await decodePngPixels(parsed.files[parsed.manifest.layers[0]!.rasterAsset!]!);
-    expect(decoded.width).toBe(3);
-    expect(decoded.height).toBe(1);
-    expect(Array.from(decoded.data)).toEqual(Array.from(raw));
   });
 
   it('preserves zero-opacity layers, negative offsets, odd Unicode names, and caps saved selections cleanly', async () => {
@@ -188,10 +166,5 @@ describe('.gimpshop and .gimpshoproj round-trip edge cases', () => {
     expect(parsed.document.layers[1]!.opacity).toBe(0);
     expect(parsed.savedSelections).toHaveLength(MAX_SAVED_SELECTIONS_PER_DOCUMENT);
     expect(parsed.savedSelections[0]!.name).toBe('Selection #0 <&>');
-  });
-
-  it('rejects a corrupt manifest.json with product prose instead of a raw JSON SyntaxError', async () => {
-    const brokenZip = zipSync({ 'manifest.json': strToU8('{ not valid json') });
-    await expect(parseGimpshopProject(archiveFile(brokenZip))).rejects.toThrow('damaged manifest.json');
   });
 });

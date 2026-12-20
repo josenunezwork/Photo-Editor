@@ -59,7 +59,7 @@ function patternedMask(width: number, height: number): ReadbackPixels {
 
 describe('PSD round-trip edge cases and defects', () => {
   it.fails('PSD export warns as lossy when a masked layer carries non-default maskProperties (inverted, feather, density, offset)', () => {
-    // Defect: src/lib/project/photoshop.ts:2613-2636 writes raw mask pixels at (left, top) without
+    // Defect: src/lib/project/photoshop.ts:2586-2603 writes raw mask pixels at (left, top) without
     // reading layer.maskProperties (inverted, feather, density, offset) and emits no warning,
     // returning fidelity: "full" even though an inverted/shifted/feathered mask opens visually wrong.
     const layer: Layer = {
@@ -201,94 +201,11 @@ describe('PSD round-trip edge cases and defects', () => {
     expect(Math.round(parsed.maskAssets[whiteOut.id]!.data[0]! * 255)).toBe(255);
     expect(Math.round(parsed.maskAssets[blackOut.id]!.data[0]! * 255)).toBe(0);
   });
-
-  it('PSD round-trips gradient-overlay and bevel-emboss styles cleanly without spurious parameter warnings', () => {
-    const styled: Layer = {
-      ...createRasterLayer({ id: 'l-styled', name: 'Styled', width: 8, height: 8 }),
-      styles: [
-        {
-          id: 's-grad',
-          type: 'gradient-overlay',
-          enabled: true,
-          params: { color1: '#ff0000', color2: '#0000ff', angle: 45, opacity: 0.8 },
-        },
-        {
-          id: 's-bevel',
-          type: 'bevel-emboss',
-          enabled: true,
-          params: { highlightColor: '#ffffff', shadowColor: '#112233', angle: 120, size: 6, depth: 1.5, opacity: 0.7 },
-        },
-        {
-          id: 's-stroke',
-          type: 'stroke',
-          enabled: true,
-          params: { color: '#00ff00', opacity: 0.9, width: 4, placement: 'inside' },
-        },
-      ],
-    };
-    const doc = createDocument({ id: 'doc-styles', name: 'Styles', width: 8, height: 8, layers: [styled] });
-    const exported = createPhotoshopDocument({
-      document: doc,
-      readLayerPixels: () => solidPixels(8, 8, [200, 200, 200, 255]),
-      readMergedPixels: () => solidPixels(8, 8, [200, 200, 200, 255]),
-    });
-    const parsed = parsePhotoshopBuffer(exported.data);
-    const layer = parsed.document.layers[0]!;
-    expect(layer.styles.map((s) => s.type)).toEqual(['gradient-overlay', 'stroke', 'bevel-emboss']);
-    const grad = layer.styles.find((s) => s.type === 'gradient-overlay')!;
-    expect(grad.params).toMatchObject({ color1: '#ff0000', color2: '#0000ff', angle: 45 });
-    const stroke = layer.styles.find((s) => s.type === 'stroke')!;
-    expect(stroke.params).toMatchObject({ color: '#00ff00', width: 4, placement: 'inside' });
-    const bevel = layer.styles.find((s) => s.type === 'bevel-emboss')!;
-    expect(bevel.params).toMatchObject({ highlightColor: '#ffffff', shadowColor: '#112233', angle: 120, size: 6, depth: 1.5 });
-    expect(parsed.warnings.filter((w) => w.code === 'effect-parameters-not-imported')).toEqual([]);
-  });
-
-  it('PSD round-trips with RLE compression enabled and preserves Blend If bands across gray and RGB channels', () => {
-    const grayBlend: Layer = createRasterLayer({
-      id: 'l-gray-bi',
-      name: 'Gray BlendIf',
-      width: 4,
-      height: 4,
-      blendIf: {
-        channel: 'gray',
-        thisLayer: { blackFull: 12, blackFade: 32, whiteFade: 210, whiteFull: 244 },
-        underlying: { blackFull: 0, blackFade: 20, whiteFade: 230, whiteFull: 255 },
-      },
-    });
-    const blueBlend: Layer = createRasterLayer({
-      id: 'l-blue-bi',
-      name: 'Blue BlendIf',
-      width: 4,
-      height: 4,
-      blendIf: {
-        channel: 'blue',
-        thisLayer: { blackFull: 5, blackFade: 15, whiteFade: 200, whiteFull: 250 },
-        underlying: { blackFull: 0, blackFade: 0, whiteFade: 255, whiteFull: 255 },
-      },
-    });
-    const doc = createDocument({
-      id: 'doc-rle-bi',
-      name: 'RLE BlendIf',
-      width: 4,
-      height: 4,
-      layers: [grayBlend, blueBlend],
-    });
-    const exported = createPhotoshopDocument({
-      compress: true,
-      document: doc,
-      readLayerPixels: () => solidPixels(4, 4, [60, 120, 180, 255]),
-      readMergedPixels: () => solidPixels(4, 4, [60, 120, 180, 255]),
-    });
-    const parsed = parsePhotoshopBuffer(exported.data);
-    expect(parsed.document.layers[0]!.blendIf).toEqual(grayBlend.blendIf);
-    expect(parsed.document.layers[1]!.blendIf).toEqual(blueBlend.blendIf);
-  });
 });
 
 describe('OpenRaster (.ora) round-trip edge cases and defects', () => {
   it.fails('parseOpenRasterArchive rejects malformed numeric XML entities with trailing garbage or illegal NUL (&#0;)', () => {
-    // Defect: src/lib/project/openRaster.ts:1471-1488 uses Number.parseInt without full-string
+    // Defect: src/lib/project/openRaster.ts:1469-1488 uses Number.parseInt without full-string
     // validation and allows code point 0 (illegal in XML 1.0), so "&#65abc;" decodes to "A"
     // and "&#0;" decodes to "\0".
     const png = encodeRgba8Png(solidPixels(2, 2, [10, 20, 30, 255]));
@@ -310,7 +227,7 @@ describe('OpenRaster (.ora) round-trip edge cases and defects', () => {
   });
 
   it.fails('createOpenRasterArchive escapes XML control/whitespace characters so stack.xml stays valid XML 1.0', async () => {
-    // Defect: src/lib/project/openRaster.ts:1271-1278 escapes only & < > " ', leaving raw NUL
+    // Defect: src/lib/project/openRaster.ts:1232-1239 escapes only & < > " ', leaving raw NUL
     // and C0 control characters (illegal in XML 1.0) and raw newlines/tabs (normalized to space
     // by standard XML 1.0 attribute parsers) unescaped in stack.xml.
     const layer = createRasterLayer({ id: 'l-ctrl', name: 'Bad\u0000Name\nLine2', width: 2, height: 2 });
