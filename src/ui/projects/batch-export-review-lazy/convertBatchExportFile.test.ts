@@ -7,6 +7,7 @@ import * as encoding from '@/lib/export/encode';
 import { embedPngIccProfile, webpSrgbProfileParts } from '@/lib/export/metadata';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { srgbIccProfile } from '@/lib/export/srgbProfile';
+import { iccProfileForNclx } from '@/lib/image/nclxColorProfile';
 import { readSrgbExportBitmapPixels } from '@/lib/image/readSrgbExportBitmapPixels';
 import { BatchExportRefusal } from '@/lib/library/batchExportCopy';
 import { DEFAULT_BATCH_EXPORT_SETTINGS, normalizeBatchExportSettings, type BatchExportLongEdgePreset } from '@/lib/library/batchExportSettings';
@@ -248,25 +249,34 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     expect(bitmap.close).toHaveBeenCalledOnce();
   });
 
-  it('routes colour-tagged PNG, WebP, and AVIF to readSrgbExportBitmapPixels and keeps untagged WebP on readExportBitmapPixels', async () => {
+  it('normalizes only wide-gamut PNG, WebP and AVIF through the sRGB surface; sRGB-tagged and untagged sources keep the exact readback', async () => {
     const untaggedWebp = Uint8Array.from(Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=', 'base64'));
-    const taggedWebpParts = webpSrgbProfileParts(untaggedWebp, srgbIccProfile());
-    const taggedWebp = new Uint8Array(taggedWebpParts.reduce((sum, part) => sum + part.byteLength, 0));
-    let at = 0;
-    for (const part of taggedWebpParts) { taggedWebp.set(part, at); at += part.byteLength; }
-
-    const taggedPng = await embedPngIccProfile(
-      encodeRgba8PngFastBytes({ width: 1, height: 1, data: Uint8Array.of(220, 40, 30, 255) }),
-      srgbIccProfile(),
-      'Source ICC',
+    const webpWith = (profile: Uint8Array) => {
+      const parts = webpSrgbProfileParts(untaggedWebp, profile);
+      const out = new Uint8Array(parts.reduce((sum, part) => sum + part.byteLength, 0));
+      let at = 0;
+      for (const part of parts) { out.set(part, at); at += part.byteLength; }
+      return out;
+    };
+    const pngWith = (profile: Uint8Array) => embedPngIccProfile(
+      encodeRgba8PngFastBytes({ width: 1, height: 1, data: Uint8Array.of(220, 40, 30, 128) }), profile, 'Source ICC',
     );
-    const avifBytes = Uint8Array.from([
-      0, 0, 0, 20,
-      0x66, 0x74, 0x79, 0x70, // ftyp
-      0x61, 0x76, 0x69, 0x66, // avif
-      0, 0, 0, 0,
-      0x6d, 0x69, 0x66, 0x31, // mif1
-    ]);
+    const box = (type: string, ...body: Uint8Array[]) => {
+      const length = 8 + body.reduce((sum, part) => sum + part.byteLength, 0);
+      const out = new Uint8Array(length);
+      new DataView(out.buffer).setUint32(0, length, false);
+      out.set(new TextEncoder().encode(type), 4);
+      let at = 8;
+      for (const part of body) { out.set(part, at); at += part.byteLength; }
+      return out;
+    };
+    const avifWithNclx = (primaries: number, transfer: number) => {
+      const colr = box('colr', new TextEncoder().encode('nclx'), Uint8Array.of(0, primaries, 0, transfer, 0, 0, 0x80));
+      const iprp = box('iprp', box('ipco', colr), box('ipma', Uint8Array.of(0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1)));
+      const meta = box('meta', new Uint8Array(4), box('pitm', Uint8Array.of(0, 0, 0, 0, 0, 1)), iprp);
+      return Uint8Array.from([...box('ftyp', new TextEncoder().encode('avif'), new Uint8Array(4), new TextEncoder().encode('mif1')), ...meta]);
+    };
+    const displayP3 = iccProfileForNclx({ colorPrimaries: 12, transferCharacteristics: 13 })!;
 
     const encode = vi.spyOn(encoding, 'encodePixelsToBlob').mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
     const srgbPixels = { width: 1, height: 1, data: Uint8Array.of(210, 50, 40, 255) };
@@ -274,10 +284,15 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     vi.mocked(readSrgbExportBitmapPixels).mockReturnValue(srgbPixels);
     vi.mocked(readExportBitmapPixels).mockReturnValue(rawPixels);
 
-    for (const [name, bytes, type] of [
-      ['tagged.png', taggedPng, 'image/png'],
-      ['tagged.webp', taggedWebp, 'image/webp'],
-      ['photo.avif', avifBytes, 'image/avif'],
+    for (const [name, bytes, type, wide] of [
+      ['p3.png', await pngWith(displayP3), 'image/png', true],
+      ['p3.webp', webpWith(displayP3), 'image/webp', true],
+      ['p3.avif', avifWithNclx(12, 13), 'image/avif', true],
+      // The editor's own exports carry this sRGB profile: their bytes must not move.
+      ['srgb.png', await pngWith(srgbIccProfile()), 'image/png', false],
+      ['srgb.webp', webpWith(srgbIccProfile()), 'image/webp', false],
+      ['srgb.avif', avifWithNclx(1, 13), 'image/avif', false],
+      ['plain.webp', untaggedWebp, 'image/webp', false],
     ] as const) {
       vi.mocked(readSrgbExportBitmapPixels).mockClear();
       vi.mocked(readExportBitmapPixels).mockClear();
@@ -287,24 +302,11 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
 
       await exportConfiguredProjectPhotoDetailed(linkedRef, 'out.jpg', DEFAULT_BATCH_EXPORT_SETTINGS, async () => source);
 
-      expect(readSrgbExportBitmapPixels, name).toHaveBeenCalledExactlyOnceWith(bitmap);
-      expect(readExportBitmapPixels, name).not.toHaveBeenCalled();
-      expect(encode).toHaveBeenLastCalledWith(srgbPixels, expect.objectContaining({ format: 'jpeg' }), true, expect.any(AbortSignal));
+      expect(wide ? readSrgbExportBitmapPixels : readExportBitmapPixels, name).toHaveBeenCalledExactlyOnceWith(bitmap);
+      expect(wide ? readExportBitmapPixels : readSrgbExportBitmapPixels, name).not.toHaveBeenCalled();
+      expect(encode).toHaveBeenLastCalledWith(wide ? srgbPixels : rawPixels, expect.objectContaining({ format: 'jpeg' }), true, expect.any(AbortSignal));
       expect(bitmap.close).toHaveBeenCalledOnce();
     }
-
-    vi.mocked(readSrgbExportBitmapPixels).mockClear();
-    vi.mocked(readExportBitmapPixels).mockClear();
-    const untaggedBitmap = { width: 1, height: 1, close: vi.fn() };
-    vi.stubGlobal('createImageBitmap', vi.fn(async () => untaggedBitmap));
-    const untaggedSource = new File([untaggedWebp as Uint8Array<ArrayBuffer>], 'plain.webp', { type: 'image/webp' });
-
-    await exportConfiguredProjectPhotoDetailed(linkedRef, 'plain.jpg', DEFAULT_BATCH_EXPORT_SETTINGS, async () => untaggedSource);
-
-    expect(readExportBitmapPixels).toHaveBeenCalledExactlyOnceWith(untaggedBitmap);
-    expect(readSrgbExportBitmapPixels).not.toHaveBeenCalled();
-    expect(encode).toHaveBeenLastCalledWith(rawPixels, expect.objectContaining({ format: 'jpeg' }), true, expect.any(AbortSignal));
-    expect(untaggedBitmap.close).toHaveBeenCalledOnce();
   });
 
   it('asks the browser to normalize JPEG color', async () => {

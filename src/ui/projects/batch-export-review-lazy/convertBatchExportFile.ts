@@ -50,9 +50,9 @@ async function decodeProjectPhoto(
     const { width, height, data } = await decodeBlobToImageData(oriented, { colorSpaceConversion: 'default' });
     return { pixels: { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) } };
   }
-  // The browser handles profiles, higher sample depths and EXIF. Untagged straight-alpha
-  // sources keep the WebGL2 readback so RGB beneath alpha 0 stays intact; colour-tagged
-  // sources normalize through an explicit sRGB surface before sRGB-tagged encoding.
+  // The browser handles profiles, higher sample depths and EXIF. Sources without a wide-gamut
+  // profile keep the WebGL2 readback so RGB beneath alpha 0 stays intact; a non-sRGB profile
+  // normalizes through an explicit sRGB surface before sRGB-tagged encoding.
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file, {
@@ -68,9 +68,11 @@ async function decodeProjectPhoto(
     return { pixels };
   }
   try {
-    const { declaresNoColorTransform } = await import('@/lib/image/srgbSource');
-    const bytes = sourceBytes ?? new Uint8Array(await file.arrayBuffer());
-    if (declaresNoColorTransform(bytes)) {
+    const { extractColorProfileFromBytes } = await import('@/lib/image/colorProfile');
+    const { summary } = extractColorProfileFromBytes(sourceBytes ?? new Uint8Array(await file.arrayBuffer()));
+    // Only an embedded non-sRGB profile (Display P3, Adobe RGB, ...) needs the sRGB surface. Every other
+    // source, including the sRGB-tagged PNGs the editor exports, keeps the exact straight-alpha readback.
+    if (summary.source !== 'embedded' || /\bsRGB\b/i.test(summary.name)) {
       const { readExportBitmapPixels } = await import('@/engine/readExportBitmapPixels');
       return { pixels: readExportBitmapPixels(bitmap) };
     }
