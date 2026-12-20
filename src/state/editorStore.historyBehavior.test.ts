@@ -146,7 +146,7 @@ describe('memory ceiling eviction vs GPU topology commands', () => {
   // structuralSnapshot=true. Memory eviction splices cropLayerToBounds out while
   // keeping an earlier Rename layer command; Undoing that rename restores the
   // pre-crop sourceSize (10x10) while the GPU texture remains cropped (4x4).
-  it.fails('does not let Undo restore pre-crop sourceSize after memory eviction drops cropLayerToBounds', () => {
+  it('does not let Undo restore pre-crop sourceSize after memory eviction drops cropLayerToBounds', () => {
     const doc = createBlankDocument(10, 10, 'Crop eviction');
     const layerId = doc.layers[0]!.id;
     const { bridge, layers } = createStatefulBridge(doc.layers);

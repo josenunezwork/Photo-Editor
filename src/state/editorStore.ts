@@ -5935,6 +5935,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         },
         dispose: disposeBackups(maskBackup ? [layerBackup, maskBackup] : [layerBackup]),
         memoryBytes: layer.sourceSize.w * layer.sourceSize.h * 8 * (maskBackup ? 2 : 1),
+        structuralSnapshot: true,
       });
     },
     setLayerOpacity: (layerId, opacity) => {
