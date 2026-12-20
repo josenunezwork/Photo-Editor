@@ -70,7 +70,7 @@ function filledBuffer(width: number, height: number, r: number, g: number, b: nu
 }
 
 describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and PropertiesPanel real defects', () => {
-  it.fails('Defect: curveSampleTone on the Alpha channel samples pixel alpha instead of RGB luminance', () => {
+  it('Defect: curveSampleTone on the Alpha channel samples pixel alpha instead of RGB luminance', () => {
     // src/ui/panels/properties/CurvePhotoPicker.tsx:22-36 handles red/green/blue and falls through
     // to RGB luminance (mapped through curves.red/green/blue) for 'alpha'. A 50%-opacity white
     // pixel (255, 255, 255, 128) therefore returns 1.0 instead of 128/255, and a 78%-opacity
@@ -80,6 +80,7 @@ describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and PropertiesPanel rea
 
     expect(curveSampleTone(semiWhite, 0, 0, 'alpha', defaultCurveMap(), false)).toBeCloseTo(128 / 255, 5);
     expect(curveSampleTone(semiBlack, 0, 0, 'alpha', defaultCurveMap(), false)).toBeCloseTo(200 / 255, 5);
+    expect(curveSampleTone(semiWhite, 0, 0, 'alpha', defaultCurveMap(), true)).toBeCloseTo(128 / 255, 5);
   });
 
   it.fails('Defect: buildCurveInputSignature and useCurveInput re-capture when an upstream effect opacity (Strength) changes', async () => {
