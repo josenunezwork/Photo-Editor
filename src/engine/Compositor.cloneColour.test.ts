@@ -158,7 +158,7 @@ describe('CPU Clone sRGB paint encoding (Finding 1)', () => {
     expect(bridgeStart).toBeGreaterThan(-1);
     const bridgeSnippet = source.slice(bridgeStart, bridgeStart + 1500);
     expect(bridgeSnippet).toContain("activeTool === 'clone' || useEditorStore.getState().activeTool === 'heal'");
-    expect(bridgeSnippet).toContain("compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace, resolvedEncoding)");
+    expect(bridgeSnippet).toContain('compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace, resolvedEncoding)');
     expect(bridgeSnippet).toContain("paintEncoding ?? (!replace && kind === 'layer' ? 'srgb' : 'linear')");
   });
 });

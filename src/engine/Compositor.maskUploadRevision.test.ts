@@ -138,7 +138,7 @@ describe('Mask upload source revision and cache invalidation (Finding 9)', () =>
       maskEnabled: true,
       maskProperties: { inverted: true },
     };
-    const doc = createDocument({ width, height, layers: [layer] });
+    const doc = createDocument({ name: 'Mask Upload Test', width, height, layers: [layer] });
     const baseFbo = { texture: { width, height, bind: vi.fn() } } as unknown as Framebuffer;
     const targetFbo = { bind: vi.fn(), texture: { width, height } } as unknown as Framebuffer;
     const drawAdjustmentLayer = (
