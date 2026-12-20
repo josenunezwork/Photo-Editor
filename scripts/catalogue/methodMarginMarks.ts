@@ -23,7 +23,7 @@ import { readRegularMethodFile } from './methodFileIO';
 
 const schema = 'method-margin-marks-v1';
 const heldOutPath = /hold[-_]?out|held[-_]?out/iu;
-const supported = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+const supported = new Set(['.png', '.jpg', '.jpeg', '.jpe', '.webp', '.heic', '.heif', '.hif', '.dng']);
 const maxProposalBytes = 1024 * 1024;
 const exclusive = { flag: 'wx', mode: 0o600 } as const;
 
@@ -49,6 +49,7 @@ async function directoryWithoutSymlinks(path: string): Promise<void> {
 async function photoPaths(folder: string): Promise<string[]> {
   const paths = [];
   for (const entry of await readdir(folder, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue;
     const path = join(folder, entry.name);
     refuseHeldOut(path);
     if (entry.isSymbolicLink()) throw new Error('Margin marks cannot read symlinks.');
@@ -137,14 +138,17 @@ export async function writeMethodMarginMarks(options: MarginMarkOptions) {
 
   const perPhoto = [];
   const photos = [];
+  const files = (await photoPaths(input)).sort();
   let decoder = null as Promise<BrowserColorDecoder> | null;
   try {
-    for (const path of (await photoPaths(input)).sort()) {
+    for (let index = 0; index < files.length; index++) {
+      const path = files[index]!;
       const source = relative(input, path);
       const bytes = await readRegularMethodFile(path, GENERAL_IMAGE_METHOD_RECIPE_LIMITS.bytes);
       const decoded = await decodeSourceSrgbOrRaw(bytes, () => decoder ??= startBrowserColorDecoder());
       if (!decoded.ok) {
         photos.push({ source, marks: 0, cornerMarkCleaned: false, reason: decoded.reason });
+        console.error(`[${index + 1}/${files.length}] margin-marks ${JSON.stringify(source)} (${decoded.reason})`);
         continue;
       }
       const { width, height, rgba } = decoded.source;
@@ -154,6 +158,7 @@ export async function writeMethodMarginMarks(options: MarginMarkOptions) {
       const proposal = proposeDetachedMarginMarks(image);
       photos.push({ source, marks: proposal.marks.length, cornerMarkCleaned: cleaned !== null, reason: proposal.reasonIfRejected ?? null });
       if (proposal.found && proposal.marks.length > 0) perPhoto.push({ photoId: source, image, proposal });
+      console.error(`[${index + 1}/${files.length}] margin-marks ${JSON.stringify(source)} (${proposal.marks.length} mark(s))`);
     }
   } finally {
     if (decoder) await (await decoder.catch(() => null))?.close();
