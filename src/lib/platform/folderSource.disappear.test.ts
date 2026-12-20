@@ -103,7 +103,7 @@ describe('watched folder watch lifecycle races', () => {
 
   // Defect: src/lib/automation/project/hotFolder/hotFolder.ts:615-628 has no generation guard across the
   // pause() await, so switchOffHotFolder during switchOnHotFolder still registers and starts the new folder.
-  it.fails('does not revive a stopped hot folder when switchOffHotFolder runs while switchOnHotFolder awaits previous pause', async () => {
+  it('does not revive a stopped hot folder when switchOffHotFolder runs while switchOnHotFolder awaits previous pause', async () => {
     const unwatchEntered = deferred<void>();
     const unwatchGate = deferred<{ ok: true; value: null }>();
     let unwatchCalls = 0;
