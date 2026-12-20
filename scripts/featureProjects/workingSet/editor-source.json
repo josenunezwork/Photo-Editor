@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4b664c5dba3ad9673a61295c5ad2fd83f4f55315",
-  "editorRevision": "4b664c5dba3ad9673a61295c5ad2fd83f4f55315",
+  "qualifiedBase": "cb47431b158c920d23a260211811d8a77f76eba2",
+  "editorRevision": "cb47431b158c920d23a260211811d8a77f76eba2",
   "files": [
     {
       "path": "index.html",
@@ -11386,8 +11386,8 @@
     },
     {
       "path": "src/lib/shell/penDraft.ts",
-      "sha256": "740d4f2c6c781bc5d62d5bc8a0c5092d0d355b9b38db4174456ec6c94a286b7e",
-      "bytes": 2721
+      "sha256": "8c2aa1394cff01a747339bd1373ac7f8e91a33734bebeca5e311d168168762b6",
+      "bytes": 3647
     },
     {
       "path": "src/lib/shell/pickerLastPickMeta.ts",
@@ -11641,8 +11641,8 @@
     },
     {
       "path": "src/lib/vector/vectorPathEdit.ts",
-      "sha256": "c8537dcbd7804d9fb0b197ce11c9c581f5b7d0cba8c51bdbf3acd21806efa141",
-      "bytes": 10620
+      "sha256": "b8e34b183a85d4d0121184e068869033021eba37f1a8c949915f8ce760f2b430",
+      "bytes": 10819
     },
     {
       "path": "src/lib/vector/vectorPathProjection.ts",
@@ -15501,8 +15501,8 @@
     },
     {
       "path": "src/ui/canvas/geometry/rectTransform.tsx",
-      "sha256": "ff44f648345a680c6d672efab395dfe71c114c5242bdf8f2f0f54267d5713579",
-      "bytes": 17936
+      "sha256": "515fb2084d40da7df6053570a3bfe0960a82a0ebf47a1e5663b904239d7ba7a4",
+      "bytes": 19131
     },
     {
       "path": "src/ui/canvas/geometryEditCopy.ts",
@@ -15651,8 +15651,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "c44def0bd3924a16a03a4d3484f3e5bd0243e43bac27c111d72d2338f6aeb1d0",
-      "bytes": 381040
+      "sha256": "38706361ac9a04b287a063ad4c1e91e525d0765c3a74150e92c196576a65104d",
+      "bytes": 383422
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -15941,8 +15941,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/overlayPainters.tsx",
-      "sha256": "970296825e35ae62c2409372a7c4c5ca013e496ccba5f6de168b38185faa3113",
-      "bytes": 15691
+      "sha256": "f6eff43f42eb7f4deb1598f4a71794741580978403bb799719aeb7b342536ee7",
+      "bytes": 15901
     },
     {
       "path": "src/ui/canvas/overlay/pixelProvenanceCopy.ts",
@@ -18841,8 +18841,8 @@
     },
     {
       "path": "src/ui/panels/properties/vectorSectionCopy.ts",
-      "sha256": "c4df2aced71cb9b0aef5750d9cc05f5aab4b9db381ee789baf8076757b1fe022",
-      "bytes": 4486
+      "sha256": "516ea3580da1a5090a8ee3a0eca61e296cd189ecb8a327adf37e8ee0650b1b16",
+      "bytes": 4498
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx",
