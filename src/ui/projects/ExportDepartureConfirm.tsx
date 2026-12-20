@@ -75,6 +75,9 @@ export function ExportDepartureConfirm({ running, delivery, onStop }: ExportDepa
       window.removeEventListener(DESKTOP_QUIT_ANSWERED_EVENT, onQuitAnswered);
       window.removeEventListener(DESKTOP_QUIT_WITHDRAWN_EVENT, onQuitWithdrawn);
       window.removeEventListener('beforeunload', onBeforeUnload);
+      const target = pendingRef.current;
+      pendingRef.current = null;
+      target?.onCancel?.();
     };
   }, [running]);
 

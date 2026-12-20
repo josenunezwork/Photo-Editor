@@ -47,7 +47,7 @@ describe('ExportDepartureConfirm edge cases (racing departures and unmount)', ()
   // removes listeners without invoking pendingRef.current.onCancel?.(). Any caller waiting on
   // proceed/onCancel (such as ServiceWorkerUpdateBanner re-offering the update toast) is left
   // stranded.
-  it.fails('invokes pending onCancel when ExportDepartureConfirm unmounts while a confirmation is open', async () => {
+  it('invokes pending onCancel when ExportDepartureConfirm unmounts while a confirmation is open', async () => {
     const onProceed = vi.fn();
     const onCancel = vi.fn();
 
