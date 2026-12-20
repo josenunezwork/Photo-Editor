@@ -233,6 +233,51 @@ describe('Blend If drag history', () => {
   });
 });
 
+describe('Blend If number fields', () => {
+  const field = (name: string) => screen.getByRole('spinbutton', { name }) as HTMLInputElement;
+  const depth = () => useEditorStore.getState().history.undoStack.length;
+
+  it('writes nothing while a number is typed and commits once on Enter', () => {
+    renderWidget();
+    const before = depth();
+    const whiteStart = field('This Layer white start');
+    act(() => { whiteStart.focus(); });
+    for (const value of ['1', '15', '150']) fireEvent.change(whiteStart, { target: { value } });
+    expect(activeBlendStops()).toEqual([10, 20, 200, 240]);
+    expect(depth()).toBe(before);
+
+    fireEvent.keyDown(whiteStart, { key: 'Enter' });
+    expect(activeBlendStops()).toEqual([10, 20, 150, 240]);
+    expect(depth()).toBe(before + 1);
+  });
+
+  it('commits on blur, and Escape drops the typed number', () => {
+    renderWidget();
+    const before = depth();
+    const blackEnd = field('This Layer black end');
+    act(() => { blackEnd.focus(); });
+    fireEvent.change(blackEnd, { target: { value: '9' } });
+    fireEvent.keyDown(blackEnd, { key: 'Escape' });
+    expect(activeBlendStops()).toEqual([10, 20, 200, 240]);
+    expect(depth()).toBe(before);
+
+    act(() => { blackEnd.focus(); });
+    fireEvent.change(blackEnd, { target: { value: '30' } });
+    fireEvent.blur(blackEnd);
+    expect(activeBlendStops()).toEqual([10, 30, 200, 240]);
+    expect(depth()).toBe(before + 1);
+  });
+
+  it('keeps a typed stop between its named neighbours instead of re-sorting the others', () => {
+    renderWidget();
+    const whiteStart = field('This Layer white start');
+    act(() => { whiteStart.focus(); });
+    fireEvent.change(whiteStart, { target: { value: '5' } });
+    fireEvent.keyDown(whiteStart, { key: 'Enter' });
+    expect(activeBlendStops()).toEqual([10, 20, 20, 240]);
+  });
+});
+
 describe('Blend If handle affordances', () => {
   it('grows on hover and press, and drops the transition under reduced motion', () => {
     renderWidget();
