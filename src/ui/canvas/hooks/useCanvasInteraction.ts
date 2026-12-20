@@ -6363,6 +6363,50 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     return true;
   }, [containerRef, dirtyRef, retireGradientGesture, straightPaintGesture, strokeRef]);
 
+  // A stroke whose pointer is still down. A released heal still waiting on its
+  // dabs already owns its History entry, so it is not live.
+  const liveStrokePointerId = useCallback((): number | null => {
+    const heal = healStrokeRef.current;
+    const live = strokeRef.current ?? (heal && !heal.retirePending ? heal : null) ?? cloneRef.current
+      ?? convolveRef.current ?? smudgeRef.current ?? liquifyRef.current ?? quickMaskStrokeRef.current;
+    return live?.pointerId ?? null;
+  }, [cloneRef, convolveRef, healStrokeRef, liquifyRef, quickMaskStrokeRef, smudgeRef, strokeRef]);
+
+  // Escape rolls the live stroke back exactly as a pointercancel would.
+  const cancelLiveStroke = useCallback((): boolean => {
+    const pointerId = liveStrokePointerId();
+    if (pointerId === null) return false;
+    straightPaintGesture?.retire();
+    if (healStrokeRef.current?.pointerId === pointerId) cancelHealStroke();
+    const bridge = useEditorStore.getState().resourceBridge;
+    const stroke = strokeRef.current;
+    if (stroke?.pointerId === pointerId) {
+      if (stroke.targetKind === 'mask') bridge?.restoreMask(stroke.backupId, stroke.layerId);
+      else bridge?.restoreLayer(stroke.backupId, stroke.layerId);
+      bridge?.disposeBackup(stroke.backupId);
+      strokeRef.current = null;
+    }
+    for (const ref of [cloneRef, convolveRef, smudgeRef] as const) {
+      const session = ref.current;
+      if (session?.pointerId !== pointerId) continue;
+      bridge?.restoreLayer(session.backupId, session.layerId);
+      session.sourceSnapshot?.dispose();
+      bridge?.disposeBackup(session.backupId);
+      ref.current = null;
+    }
+    const liquify = liquifyRef.current;
+    if (liquify?.pointerId === pointerId) {
+      bridge?.restoreLayer(liquify.backupId, liquify.layerId);
+      bridge?.disposeBackup(liquify.backupId);
+      liquifyRef.current = null;
+    }
+    finishQuickMaskPaint(pointerId, true);
+    dirtyRef.current = true;
+    const container = containerRef.current;
+    if (container?.hasPointerCapture(pointerId)) container.releasePointerCapture(pointerId);
+    return true;
+  }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, liquifyRef, liveStrokePointerId, smudgeRef, straightPaintGesture, strokeRef]);
+
   const cancelActiveMutationForTouchGesture = () => {
     straightPaintGesture?.retire();
     cancelHealStroke();
@@ -8626,7 +8670,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) {
-        if (cancelPaintGesture() || straightPaintGesture?.retire()) {
+        if (cancelPaintGesture() || cancelLiveStroke() || straightPaintGesture?.retire()) {
           event.preventDefault();
           return;
         }
@@ -8683,7 +8727,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && !interaction) {
         // A layer or selection drag lives outside `interaction`; filling under
         // it would commit the live drag preview as the fill's before-document.
-        if (moveRef.current || selectionMoveRef.current) {
+        // A live stroke is still writing pixels; a fill under it is refused.
+        if (moveRef.current || selectionMoveRef.current || liveStrokePointerId() !== null) {
           event.preventDefault();
           return;
         }
@@ -8851,7 +8896,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
   const setWheelTarget = useNativeWheelRef((event) => {
     const workspace = containerRef.current;

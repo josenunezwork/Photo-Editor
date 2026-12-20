@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { rasterizePolygon } from '@/model/Selection';
@@ -14,13 +15,16 @@ import {
 // Keys pressed while a canvas gesture is still in flight: the polygon lasso
 // draft, a Text tool placement drag, and a Move tool drag.
 
-function Canvas({ beginInlineTextPlacement }: { readonly beginInlineTextPlacement?: CanvasInteractionPorts['beginInlineTextPlacement'] }) {
+function Canvas({ beginInlineTextPlacement, compositor = null }: {
+  readonly beginInlineTextPlacement?: CanvasInteractionPorts['beginInlineTextPlacement'];
+  readonly compositor?: Compositor | null;
+}) {
   const state = useCanvasInteractionState();
   const editor = useEditorStore();
   const containerRef = useRef<HTMLElement | null>(null);
   const ports: CanvasInteractionPorts = {
     state, containerRef,
-    compositorRef: useRef(null), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
+    compositorRef: useRef(compositor), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
     document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool,
     activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor,
@@ -55,12 +59,12 @@ function Canvas({ beginInlineTextPlacement }: { readonly beginInlineTextPlacemen
   );
 }
 
-function openCanvas(activeTool: EditorState['activeTool'], beginInlineTextPlacement?: CanvasInteractionPorts['beginInlineTextPlacement']) {
+function openCanvas(activeTool: EditorState['activeTool'], beginInlineTextPlacement?: CanvasInteractionPorts['beginInlineTextPlacement'], compositor?: Compositor) {
   useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Gesture keys'));
   useEditorStore.getState().updateToolOptions({ lassoMode: 'polygon', selectionMode: 'replace', featherRadius: 0 });
   // The editor keymap is suspended while the Project Hub is open.
   useEditorStore.setState({ activeTool, hubOpen: false, experienceMode: 'pro', viewport: { zoom: 1, panX: 0, panY: 0 } });
-  render(<Canvas beginInlineTextPlacement={beginInlineTextPlacement} />);
+  render(<Canvas beginInlineTextPlacement={beginInlineTextPlacement} compositor={compositor} />);
   const canvas = screen.getByRole('region', { name: 'Canvas' });
   canvas.setPointerCapture = vi.fn();
   canvas.hasPointerCapture = () => true;
@@ -225,5 +229,88 @@ describe('Keys during a Move tool drag', () => {
     useEditorStore.setState({ resourceBridge: bridge });
     key({ key: 'Backspace', altKey: true });
     expect(undoLabels()).toEqual(['Fill with Foreground Color']);
+  });
+});
+
+
+describe('Keys pressed while a stroke is still being painted', () => {
+  // Smudge reads the layer's pixels from the compositor when the press starts.
+  const smudgeCompositor = () => {
+    const data = new Uint8Array(100 * 100 * 4).fill(128);
+    return { readLayerPixelsSrgb: () => ({ width: 100, height: 100, data }), isContextLost: () => false } as unknown as Compositor;
+  };
+  const strokeTools = ['brush', 'pencil', 'eraser', 'dodgeBurn', 'sponge', 'liquify', 'smudge'] as const;
+
+  function startStroke(tool: (typeof strokeTools)[number]) {
+    const canvas = openCanvas(tool, undefined, tool === 'smudge' ? smudgeCompositor() : undefined);
+    const bridge = bridgeRecorder();
+    useEditorStore.setState({ resourceBridge: bridge, toolOptions: { ...useEditorStore.getState().toolOptions, brushSmoothing: 0 } });
+    const before = useEditorStore.getState().document;
+    pointer(canvas, 'pointerdown', [20, 20]);
+    pointer(canvas, 'pointermove', [40, 30]);
+    pointer(canvas, 'pointermove', [60, 40]);
+    expect(bridge.copyLayer).toHaveBeenCalledTimes(1);
+    const backupId = bridge.copyLayer.mock.calls[0]![1] as string;
+    return { canvas, bridge, before, backupId };
+  }
+
+  it.each(strokeTools)('Escape mid-stroke on %s puts the pixels back and the release records nothing', (tool) => {
+    const { canvas, bridge, before, backupId } = startStroke(tool);
+    expect(key({ key: 'Escape' }).defaultPrevented).toBe(true);
+    expect(bridge.restoreLayer).toHaveBeenCalledWith(backupId, before!.activeLayerId);
+    expect(bridge.disposeBackup).toHaveBeenCalledWith(backupId);
+    expect(canvas.releasePointerCapture).toHaveBeenCalledWith(1);
+    pointer(canvas, 'pointerup', [60, 40]);
+    expect(undoLabels()).toEqual([]);
+    expect(useEditorStore.getState().document).toBe(before);
+  });
+
+  it('Escape mid-stroke on a Quick Mask paint leaves the selection as it was', () => {
+    const canvas = openCanvas('brush');
+    useEditorStore.setState({ quickMaskActive: true });
+    const before = useEditorStore.getState().document;
+    pointer(canvas, 'pointerdown', [20, 20]);
+    pointer(canvas, 'pointermove', [60, 40]);
+    expect(key({ key: 'Escape' }).defaultPrevented).toBe(true);
+    pointer(canvas, 'pointerup', [60, 40]);
+    expect(undoLabels()).toEqual([]);
+    expect(useEditorStore.getState().document).toBe(before);
+  });
+
+  it('a Quick Mask paint released without Escape still records one step', () => {
+    const canvas = openCanvas('brush');
+    useEditorStore.setState({ quickMaskActive: true });
+    pointer(canvas, 'pointerdown', [20, 20]);
+    pointer(canvas, 'pointermove', [60, 40]);
+    pointer(canvas, 'pointerup', [60, 40]);
+    expect(undoLabels()).toEqual(['Quick mask paint']);
+  });
+
+  it.each([
+    { key: 'Delete' },
+    { key: 'Backspace', altKey: true },
+    { key: 'Backspace', metaKey: true },
+    { key: 'Backspace', ctrlKey: true },
+  ])('%j mid-stroke changes no pixels; the release records only the stroke', (keys) => {
+    const { canvas, bridge } = startStroke('brush');
+    act(() => {
+      const document = useEditorStore.getState().document!;
+      useEditorStore.setState({ document: { ...document, selection: rasterizePolygon(corners.map(([x, y]) => ({ x, y })), { width: 100, height: 100, antialias: false }) } });
+    });
+    expect(key(keys).defaultPrevented).toBe(true);
+    expect(bridge.applyCoverage).not.toHaveBeenCalled();
+    expect(bridge.applySelectionCoverage).not.toHaveBeenCalled();
+    expect(undoLabels()).toEqual([]);
+    pointer(canvas, 'pointerup', [60, 40]);
+    expect(undoLabels()).toEqual(['Brush stroke']);
+  });
+
+  it('Alt+Backspace after the release still fills, and Escape after it undoes nothing', () => {
+    const { canvas, bridge } = startStroke('brush');
+    pointer(canvas, 'pointerup', [60, 40]);
+    expect(key({ key: 'Escape' }).defaultPrevented).toBe(false);
+    expect(bridge.restoreLayer).not.toHaveBeenCalled();
+    key({ key: 'Backspace', altKey: true });
+    expect(undoLabels()).toEqual(['Brush stroke', 'Fill with Foreground Color']);
   });
 });
