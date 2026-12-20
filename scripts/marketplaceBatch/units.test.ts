@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
 import jpeg from 'jpeg-js';
 import { JPEG_WASM_ENCODER_NAME } from './jpegWasmEncoder';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 
-import { parseBatchArgs, UsageError } from './args';
+import { isHelpRequest, parseBatchArgs, USAGE, UsageError } from './args';
+import { main as cliMain } from './cli';
 import { orderCells, renderContactSheets, type SheetCell } from './contactSheet';
 import { applyOrientation, decodeSource, decodeSourceSrgb, jpegFrameInfo } from './decode';
 import { encodeOutput, jpegSamplingFactors, redecode } from './exportImage';
@@ -46,6 +47,38 @@ describe('marketplace batch arguments', () => {
     expect(() => parseBatchArgs(['--in', 'a', '--out', 'b', '--profile', 'ebay', '--sam', 'sam2'])).toThrow(/--sam sam31/);
     for (const flag of ['--sam-python', '--sam-checkpoint', '--sam-code-root']) expect(() => parseBatchArgs(['--in', 'a', '--out', 'b', '--profile', 'ebay', flag, '/p'])).toThrow(/--sam31-python/);
     expect(parseBatchArgs(['--in', 'a', '--out', 'b', '--profile', 'ebay', '--sam', 'sam31', '--sam31-python', '/p', '--sam31-checkpoint', '/c', '--sam31-code-root', '/r'])).toMatchObject({ sam: 'sam31', sam31: { python: '/p', checkpoint: '/c', codeRoot: '/r' } });
+  });
+  it('accepts --json and -h as additions while keeping --help as a usage error', async () => {
+    const base = ['--in', 'a', '--out', 'b', '--profile', 'shopify'];
+    expect(parseBatchArgs(base).json).toBeUndefined();
+    expect(parseBatchArgs([...base, '--json'])).toMatchObject({ json: true });
+    expect(() => parseBatchArgs([...base, '--json', '--json'])).toThrow(/twice/);
+    expect(() => parseBatchArgs(['--help'])).toThrow(UsageError);
+
+    expect(isHelpRequest(['-h'])).toBe(true);
+    expect(isHelpRequest(['--', '-h'])).toBe(true);
+    expect(isHelpRequest([...base, '-h'])).toBe(true);
+    expect(isHelpRequest(['--help'])).toBe(false);
+    expect(isHelpRequest([...base, '--text-prompt', '-h'])).toBe(false);
+
+    let stdout = '';
+    let stderr = '';
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(chunk => { stdout += String(chunk); return true; });
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation(chunk => { stderr += String(chunk); return true; });
+    try {
+      expect(await cliMain(['-h'])).toBe(0);
+      expect(stdout).toBe(USAGE + '\n');
+      expect(stderr).toBe('');
+
+      stdout = ''; stderr = '';
+      expect(await cliMain(['--help'])).toBe(2);
+      expect(stdout).toBe('');
+      expect(stderr).toContain('Unknown argument "--help".');
+      expect(stderr).toContain(USAGE);
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+    }
   });
 });
 
