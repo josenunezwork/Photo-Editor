@@ -238,7 +238,8 @@ const SHORTCUT_MODIFIER_ALIASES: Record<string, string> = {
   '⇧': 'shift', shift: 'shift',
 };
 
-function shortcutChord(value: string): string | null {
+/** `aliasPrimaryModifier` folds Cmd and Ctrl into one key, as the keymap does (metaKey || ctrlKey). */
+function shortcutChord(value: string, aliasPrimaryModifier = false): string | null {
   let remaining = value.trim();
   const modifiers = new Set<string>();
 
@@ -252,7 +253,8 @@ function shortcutChord(value: string): string | null {
       return null;
     }
 
-    const normalized = SHORTCUT_MODIFIER_ALIASES[token.toLowerCase()];
+    const modifier = SHORTCUT_MODIFIER_ALIASES[token.toLowerCase()];
+    const normalized = aliasPrimaryModifier && (modifier === 'meta' || modifier === 'control') ? 'primary' : modifier;
     if (modifiers.has(normalized)) return null;
     modifiers.add(normalized);
 
@@ -387,7 +389,7 @@ export function rankPaletteCommands(
       }));
   }
 
-  const queryChord = shortcutChord(trimmed);
+  const queryChord = shortcutChord(trimmed, true);
   const normalizedQuery = trimmed.toLowerCase().replace(/\s+/g, ' ');
   const wordMatches = commands.map(command => bestKeywordMatch(trimmed, command.keywords));
   // Intentional words and phrases exclude incidental alias substrings. Partial
@@ -447,7 +449,7 @@ export function rankPaletteCommands(
       candidates.push({ hint: { kind: 'keyword', label: trimmed }, priority: 4, ranges: [], score: 200 - phraseRank });
     }
 
-    if (queryChord && command.shortcut && shortcutChord(command.shortcut) === queryChord) {
+    if (queryChord && command.shortcut && shortcutChord(command.shortcut, true) === queryChord) {
       candidates.push({
         hint: { kind: 'shortcut' },
         priority: 3,

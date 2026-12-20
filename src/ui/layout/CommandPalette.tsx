@@ -462,6 +462,9 @@ export function CommandPalette({
     searchIntentRef.current = true;
     const first = scopedMatches[page * MATCH_PAGE_SIZE];
     setNavigation(inspectedCommandPaletteNavigation(first?.command.id ?? agentOfferMatch?.command.id ?? null, page));
+    // Back to the search field: arrows and Enter are ignored on a button, and a
+    // Next/Previous that disables on the last/first page drops focus to the page.
+    inputRef.current?.focus({ preventScroll: true });
   };
 
   const resetSearchNavigation = () => {
@@ -472,6 +475,15 @@ export function CommandPalette({
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing || composingRef.current || event.nativeEvent.keyCode === 229) {
+      return;
+    }
+
+    // The key that opened the palette closes it. The global keymap stands down while
+    // a modal is open, so without this the chord reached the browser's address bar.
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      captureBeforeClose();
+      onOpenChange(false);
       return;
     }
 
