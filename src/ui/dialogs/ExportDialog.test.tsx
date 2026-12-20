@@ -730,6 +730,17 @@ describe('ExportDialog', () => {
     expect(onSubmit.mock.calls[0]?.[0].maxBytes).toBe(maxBytes);
   });
 
+  it('lines the header up with the body: same left inset as the preset row and the columns', () => {
+    renderExportDialog();
+    const leftInset = (element: Element | null) => (element?.className.match(/(?:^|\s)(?:pl|px)-(\d+(?:\.\d+)?)(?=\s|$)/u) ?? [])[1];
+    const header = screen.getByRole('heading', { name: EXPORT_IMAGE_COPY.title }).closest('[class*="justify-between"]');
+    const presetRow = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }).closest('section');
+    const columns = screen.getByRole('region', { name: 'Live export preview' }).parentElement;
+    expect(leftInset(presetRow)).toBe('5');
+    expect(leftInset(columns)).toBe('5');
+    expect(leftInset(header)).toBe(leftInset(presetRow));
+  });
+
   it('keeps the last maximum size when the limit is unticked and ticked again', async () => {
     const user = userEvent.setup({ delay: null });
     renderExportDialog();
