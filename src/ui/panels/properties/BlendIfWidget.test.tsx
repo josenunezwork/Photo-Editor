@@ -275,6 +275,14 @@ describe('Blend If number fields', () => {
     fireEvent.change(whiteStart, { target: { value: '5' } });
     fireEvent.keyDown(whiteStart, { key: 'Enter' });
     expect(activeBlendStops()).toEqual([10, 20, 20, 240]);
+    expect(screen.getByRole('status').textContent).toBe('This Layer white start set to the 20 minimum.');
+
+    const whiteEnd = field('This Layer white end');
+    act(() => { whiteEnd.focus(); });
+    fireEvent.change(whiteEnd, { target: { value: '300' } });
+    fireEvent.keyDown(whiteEnd, { key: 'Enter' });
+    expect(activeBlendStops()).toEqual([10, 20, 20, 255]);
+    expect(screen.getByRole('status').textContent).toBe('This Layer white end set to the 255 maximum.');
   });
 });
 

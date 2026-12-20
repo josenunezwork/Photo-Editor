@@ -24,6 +24,7 @@ import {
 } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { Select } from '@/ui/primitives/Select';
 import { BlendIfReviewLauncher } from './BlendIfReviewLauncher';
@@ -73,6 +74,17 @@ function BlendIfBandTrack({
   const [dragging, setDragging] = useState<number | null>(null);
   const [focused, setFocused] = useState<number | null>(null);
   const bubbleIndex = dragging ?? focused;
+  // Why a typed stop became a different number, shown while that stop still holds it.
+  const [clamped, setClamped] = useState<{ index: number; kept: number; text: string } | null>(null);
+  const keepBetweenNeighbours = (index: number, typed: number): number => {
+    const lower = index === 0 ? 0 : stops[index - 1] as number;
+    const upper = index === stops.length - 1 ? 255 : stops[index + 1] as number;
+    return Math.min(upper, Math.max(lower, Math.round(typed)));
+  };
+  const noteClamp = (index: number, typed: number, kept: number) => {
+    setClamped(kept === Math.round(typed) ? null
+      : { index, kept, text: clampNoticeText(blendIfStopAriaLabel(band, index), typed, kept) });
+  };
 
   const endPointerGesture = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const gesture = pointerGesture.current;
@@ -279,10 +291,10 @@ function BlendIfBandTrack({
               label={index === first ? 'from' : 'to'}
               max={255}
               min={0}
+              onClamp={(typed, committed) => noteClamp(index, typed, keepBetweenNeighbours(index, committed))}
               onCommit={(typed) => {
-                const lower = index === 0 ? 0 : stops[index - 1] as number;
-                const upper = index === stops.length - 1 ? 255 : stops[index + 1] as number;
-                const kept = Math.min(upper, Math.max(lower, Math.round(typed)));
+                const kept = keepBetweenNeighbours(index, typed);
+                noteClamp(index, typed, kept);
                 if (kept === stops[index]) return;
                 const next = [...stops];
                 next[index] = kept;
@@ -295,6 +307,7 @@ function BlendIfBandTrack({
           ))}
         </div>
       ))}
+      <ClampNotice text={clamped && stops[clamped.index] === clamped.kept ? clamped.text : null} />
     </div>
   );
 }
