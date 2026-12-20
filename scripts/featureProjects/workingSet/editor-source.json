@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "93058dcb836156ec7f2c276cf7d2fc866b3a1ff5",
-  "editorRevision": "93058dcb836156ec7f2c276cf7d2fc866b3a1ff5",
+  "qualifiedBase": "01992f437f17ae2fdaf696035a075ebf3b9529c2",
+  "editorRevision": "01992f437f17ae2fdaf696035a075ebf3b9529c2",
   "files": [
     {
       "path": "index.html",
@@ -9471,8 +9471,8 @@
     },
     {
       "path": "src/lib/layer/layerAlign.ts",
-      "sha256": "a0623a05bec1be67cb6ea4191cce3c88bf0e644745f50d4545c600ef46ac0f1b",
-      "bytes": 13268
+      "sha256": "f45a517301dd4103c1afd58ed0a5aaf66518433cea0378dfe0a779ab9ae0d4cf",
+      "bytes": 14059
     },
     {
       "path": "src/lib/layer/layerAlignment.ts",
@@ -9546,8 +9546,8 @@
     },
     {
       "path": "src/lib/layer/layerQuad.ts",
-      "sha256": "09e7129f9f6fef9c01decc73e48000b1fd5198d362d393b378ea2ab9d32f74c1",
-      "bytes": 11292
+      "sha256": "03ba18b8a9c906e61c9d5e4e2c87a78c357f209a4e6279cde5be9b9cfa162cf9",
+      "bytes": 12434
     },
     {
       "path": "src/lib/layer/layerStackSummary.ts",
@@ -11301,8 +11301,8 @@
     },
     {
       "path": "src/lib/shell/keymap.ts",
-      "sha256": "d5462477f374fcbf638ab9f25c44a3de1880637770e6857ed4bed5ba0244da07",
-      "bytes": 35374
+      "sha256": "0f4b2c4a0c6b049294e14ac79e1285d7cffbd39af921140da1037c4a869a4687",
+      "bytes": 38995
     },
     {
       "path": "src/lib/shell/lastAppliedEffect.ts",
@@ -11806,8 +11806,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "13f83bb032348e72ef0ad889b8502fdb11929b05848c25e20f5f5ce4c6bdc4c4",
-      "bytes": 395465
+      "sha256": "058b70db15ef265dda8e046c4860ecdb7d59f45ce903f28294269fae073ae46e",
+      "bytes": 397290
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -11911,8 +11911,8 @@
     },
     {
       "path": "src/state/slices/layerPlacementSlice.ts",
-      "sha256": "2146cb54b8b498fa9e0e5a030616f531c9e0a404f33e52694bd64773a9049d20",
-      "bytes": 10110
+      "sha256": "21a1ac8e6c62cd48a3befa809ed7d122a15e70bdea425816a982ee60d05aef0f",
+      "bytes": 10279
     },
     {
       "path": "src/state/slices/layerStackSlice.ts",
@@ -15976,8 +15976,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/selectionOutline.ts",
-      "sha256": "9e202027b36c3c600041fa241160764dddb85cc46a7ae358bdba01152caf1b8d",
-      "bytes": 53769
+      "sha256": "23b85503f9f14a93e1e548cd8197d51cb0e73263b44ea1798d7eba39c4dd193c",
+      "bytes": 58390
     },
     {
       "path": "src/ui/canvas/overlay/straightPaintCopy.ts",
