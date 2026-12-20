@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "db7f7d4458e6af985a812c08a4aa4e4ca15b84d9",
-  "editorRevision": "db7f7d4458e6af985a812c08a4aa4e4ca15b84d9",
+  "qualifiedBase": "c0992fdfd3ae5b80d28dfab2fb601a9421eee9f2",
+  "editorRevision": "c0992fdfd3ae5b80d28dfab2fb601a9421eee9f2",
   "files": [
     {
       "path": "index.html",
@@ -3071,8 +3071,8 @@
     },
     {
       "path": "src/engine/CompositorReadback.ts",
-      "sha256": "eb70e53be05931af5eb00d89d0d84ca7fcd08591e196415ea3108d28b73db79e",
-      "bytes": 49600
+      "sha256": "b19157134cdc0614618c66c58dabbb1b653124f78629e3e5474d7cf69df497fc",
+      "bytes": 50278
     },
     {
       "path": "src/engine/LayerStyleRenderer.ts",
@@ -9171,8 +9171,8 @@
     },
     {
       "path": "src/lib/export/tiff16.ts",
-      "sha256": "9e9ff3db9b00bad57049d17e7117fdd35d33e1c5c6861cee069b773827aa285a",
-      "bytes": 8082
+      "sha256": "84b5e096e28a81d3ff96adb066a8e659eac8dbffa06b0334ed63d84d24887a19",
+      "bytes": 8125
     },
     {
       "path": "src/lib/export/webpLossless.ts",
@@ -15531,8 +15531,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/compositeExportActions.ts",
-      "sha256": "eb2badcc11c9b10dd8da61fc6116eeab05ebaecefeaa8e6285539e167d9f2cd4",
-      "bytes": 24778
+      "sha256": "620cac2cf5e733c13464673214bc17b65e23367286e439559e2e90ff0ffefd1f",
+      "bytes": 25554
     },
     {
       "path": "src/ui/canvas/hooks/contextRestoreSource.ts",
