@@ -1242,3 +1242,62 @@ describe('OpenRaster vector layer export', () => {
     expect(warningCodes(result.warnings)).not.toContain('vector-rasterized-on-export');
   });
 });
+
+describe('OpenRaster worker-pooled exact PNG export', () => {
+  it('encodes ORA layer, merged, and thumbnail PNGs in parallel through exportEncodePool with exactPng: true and bit-identical bytes', async () => {
+    const { encodeRgba8Png } = await import('@/lib/export/pngWriter');
+    const dispatched: Array<{ exactPng?: boolean; transfer?: Transferable[] }> = [];
+    let activeCount = 0;
+    let maxConcurrent = 0;
+    class PoolFakeWorker {
+      onmessage: ((event: { data: { id: number; blob: Blob } }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      terminate = vi.fn();
+      postMessage = vi.fn((request: { id: number; exactPng?: boolean; pixels: { width: number; height: number; data: Uint8Array } }, transfer?: Transferable[]) => {
+        dispatched.push({ exactPng: request.exactPng, transfer });
+        activeCount += 1;
+        maxConcurrent = Math.max(maxConcurrent, activeCount);
+        const bytes = encodeRgba8Png(request.pixels);
+        setTimeout(() => {
+          activeCount -= 1;
+          this.onmessage?.({ data: { id: request.id, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' }) } });
+        }, 0);
+      });
+    }
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8, deviceMemory: 8 });
+    vi.stubGlobal('Worker', PoolFakeWorker);
+    let disposePool: (() => void) | undefined;
+    try {
+      vi.resetModules();
+      const { exportEncodePool } = await import('@/lib/export/encoderWorker');
+      disposePool = () => exportEncodePool().dispose();
+      const { createOpenRasterArchive: createOraInWorker } = await import('./openRaster');
+      const bottom = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 2, height: 1 });
+      const top = createRasterLayer({ id: 'top', name: 'Top', width: 2, height: 1 });
+      const doc = createDocument({ height: 1, layers: [bottom, top], name: 'Worker ORA', width: 2 });
+      const lowAlpha = { width: 2, height: 1, data: new Uint8Array([200, 100, 37, 1, 10, 20, 30, 255]) };
+      const topPixels = { width: 2, height: 1, data: new Uint8Array([40, 50, 60, 2, 70, 80, 90, 255]) };
+
+      const result = await createOraInWorker({
+        document: doc,
+        readLayerPixels: (layer) => (layer.id === 'bottom' ? lowAlpha : topPixels),
+        readMergedPixels: () => lowAlpha,
+      });
+
+      // 2 layers + mergedimage.png + Thumbnails/thumbnail.png = 4 parallel worker encodes.
+      expect(dispatched).toHaveLength(4);
+      expect(dispatched.every((call) => call.exactPng === true && (call.transfer?.length ?? 0) === 0)).toBe(true);
+      expect(maxConcurrent).toBeGreaterThanOrEqual(2);
+      expect(lowAlpha.data.byteLength).toBe(8);
+
+      const files = unzipSync(result.archive);
+      expect(files['data/layer0001.png']).toEqual(encodeRgba8Png(topPixels));
+      expect(files['data/layer0002.png']).toEqual(encodeRgba8Png(lowAlpha));
+      expect(files['mergedimage.png']).toEqual(encodeRgba8Png(lowAlpha));
+    } finally {
+      disposePool?.();
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+});

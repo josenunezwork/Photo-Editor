@@ -386,8 +386,14 @@ export async function createGimpshopArchive({
   // STORE is ZIP compression method 0, in every reader since PKZIP 1.0; the
   // manifest, ICC profile, LUT and saved-selection entries below are *not*
   // pre-compressed and keep the archive-level DEFLATE that genuinely shrinks them.
-  for (const { asset, pixels } of pixelAssets) {
-    files[asset] = [await encodePixels(pixels), { level: 0 }];
+  if (encodePixels === encodeProjectPixels) {
+    const { encodeExactPngsInWorker } = await import('@/lib/export/encoderWorker');
+    const encoded = await encodeExactPngsInWorker(pixelAssets.map((entry) => entry.pixels));
+    pixelAssets.forEach(({ asset }, index) => { files[asset] = [encoded[index]!, { level: 0 }]; });
+  } else {
+    for (const { asset, pixels } of pixelAssets) {
+      files[asset] = [await encodePixels(pixels), { level: 0 }];
+    }
   }
 
   const embeddedColorProfile = document.embeddedColorProfile;
@@ -489,11 +495,9 @@ export async function createGimpshopArchive({
  * text all live in that band. See `pngWriter.ts`.
  */
 async function encodeProjectPixels(pixels: ReadbackPixels): Promise<Uint8Array> {
-  // Loaded on demand: the writer is only needed when a project is actually saved, and a
-  // static import here would put it (and fflate's deflate) in the boot chunk for every visitor.
-  const { encodeRgba8Png } = await import('@/lib/export/pngWriter');
-
-  return encodeRgba8Png(pixels);
+  // Loaded on demand so the encoder worker / pngWriter stay off the boot chunk.
+  const { encodeExactPngInWorker } = await import('@/lib/export/encoderWorker');
+  return encodeExactPngInWorker(pixels);
 }
 
 export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopProject> {

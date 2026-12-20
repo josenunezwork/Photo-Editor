@@ -195,9 +195,9 @@ async function decodeDirectFileToCanvas(
         (w, h) => new ImageData(new Uint8ClampedArray(w * h * 4), w, h),
       );
     }
-    const { parsePhotoshopBuffer } = await loadPhotoshop();
-    const parsed = parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name });
-    const composite = parsed.compositeAsset;
+    const { readPhotoshopHandleSummary } = await loadPhotoshop();
+    const summary = await readPhotoshopHandleSummary(file);
+    const composite = summary.composite;
     return {
       handled: true,
       canvas: composite ? canvasFromPixelBuffer(downsamplePixelBuffer(composite, targetEdge)) : null,
@@ -213,8 +213,8 @@ async function decodeDirectFileToCanvas(
     return { handled: true, canvas: canvasFromPixelBuffer(downsamplePixelBuffer(pixels, targetEdge)) };
   }
   if (lower.endsWith('.ora')) {
-    const { parseOpenRasterArchive } = await import('@/lib/project/openRaster');
-    const parsed = parseOpenRasterArchive(new Uint8Array(await file.arrayBuffer()));
+    const { parseOpenRasterFile } = await import('@/lib/project/openRaster');
+    const parsed = await parseOpenRasterFile(file);
     const mergedBytes = parsed.files[OPEN_RASTER_MERGED_IMAGE_PATH];
     if (!mergedBytes) return { handled: true, canvas: null };
     return { handled: true, canvas: await decodeInterchangePngToCanvas(mergedBytes, targetEdge) };

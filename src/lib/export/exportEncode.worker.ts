@@ -58,6 +58,13 @@ scope.onmessage = ({ data: request }) => {
         scope.postMessage({ id: request.id, blob: await encodeDeepPixelsToBlob(request.deep.pixels, request.deep.options) });
         return;
       }
+      if (request.exactPng) {
+        if (!request.pixels) throw new Error('There are no pixels to export.');
+        const { encodeRgba8Png } = await import('./pngWriter');
+        const bytes = encodeRgba8Png(request.pixels);
+        scope.postMessage({ id: request.id, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' }) });
+        return;
+      }
       const pixels = request.pixels ?? (request.blob ? await decodeBlobPixels(request.blob) : undefined);
       if (!pixels) throw new Error('There are no pixels to export.');
       // High-compression JPEG (`request.options.jpegCompression`) uses the encoder registered lazily by ensureMozjpegRegistered.
