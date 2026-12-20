@@ -9,6 +9,7 @@ import {
   hasOp,
   opDefinitionsByCategory,
   opUsesSeed,
+  opVersionedParam,
 } from './registry';
 import type { OpDefinition } from './registry';
 import { getPreset, opPresetButtonMeta, OP_PRESETS } from './presets';
@@ -249,8 +250,9 @@ describe('OP_PRESETS integrity', () => {
         expect(hasOp(node.type), `${preset.id} references unknown op ${node.type}`).toBe(true);
         const def = getOpDefinition(node.type);
         const validNames = new Set(def.params.map((p) => p.name));
-        for (const key of Object.keys(node.params ?? {})) {
-          expect(validNames.has(key), `${preset.id}/${node.type} sets unknown param "${key}"`).toBe(true);
+        for (const [key, value] of Object.entries(node.params ?? {})) {
+          // A hidden versioned setting is valid only at the one value a node made now carries.
+          expect(validNames.has(key) || opVersionedParam(node.type, key, value), `${preset.id}/${node.type} sets unknown param "${key}"`).toBe(true);
         }
         if (typeof node.opacity === 'number') {
           expect(node.opacity).toBeGreaterThanOrEqual(0);
