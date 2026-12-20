@@ -215,4 +215,31 @@ describe('capability set tiles', () => {
     await Promise.resolve();
     expect(started).toEqual([0, 1, 2]);
   });
+
+  it('starts no read after one failed activity check, even if later checks would pass', async () => {
+    const started: number[] = [];
+    let checks = 0;
+    const read = async (id: number) => {
+      started.push(id);
+      await Promise.resolve();
+      return { width: 2, height: 2, rgba: new Uint8Array(16).fill(id) };
+    };
+    // Check 1 is the pre-start check; checks 2 to 4 claim the first three items; check 5 fails once.
+    await expect(buildCapabilitySetRasters([0, 1, 2, 3, 4, 5, 6, 7], read, () => {
+      checks += 1;
+      if (checks === 5) throw new Error('run-aborted-once');
+    })).rejects.toThrow('run-aborted-once');
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    expect(started).toEqual([0, 1, 2]);
+  });
+
+  it('skips a failed read like the serial path and keeps the other tiles in order', async () => {
+    const read = async (id: number) => {
+      if (id === 1) throw new Error('unreadable');
+      return { width: 2, height: 2, rgba: new Uint8Array(16).fill(id + 10) };
+    };
+    const result = await buildCapabilitySetRasters([0, 1, 2, 3], read);
+    const serial = packCapabilitySetRasters([0, 2, 3].map(id => downsampleCapabilitySetTile(2, 2, new Uint8Array(16).fill(id + 10))));
+    expect(result).toEqual(serial);
+  });
 });
