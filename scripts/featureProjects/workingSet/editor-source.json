@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c8fddf1d16c80a6826169a561252731c676e5c8c",
-  "editorRevision": "c8fddf1d16c80a6826169a561252731c676e5c8c",
+  "qualifiedBase": "8cd5bb1ed34d2b6f9547fba9fc12090cc585f44d",
+  "editorRevision": "8cd5bb1ed34d2b6f9547fba9fc12090cc585f44d",
   "files": [
     {
       "path": "index.html",
@@ -15556,8 +15556,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/gestureGeometry.ts",
-      "sha256": "1859d2f6db87df16e5cda20ee986b69e909813f0cd24d955ea4c8b1caa526fad",
-      "bytes": 12366
+      "sha256": "3eb39e6be0ec2260ebc5888721bd0de15963fa288263f09bd927257b22730ca5",
+      "bytes": 13491
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
@@ -15646,8 +15646,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "703b5493b40065b24ee4b0c49782adc154d333789245d00be79a20349fcd7c11",
-      "bytes": 370456
+      "sha256": "6d6fef1f7101f40aee9b4e640dcacebacc7c5e951b3fdff09d6158ef6923d5d1",
+      "bytes": 370755
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
