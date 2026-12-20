@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
-import { blendHealChannel, healRegion } from './heal';
+import { blendHealChannel, blendHealPixelOver, healRegion } from './heal';
 
 /** Build an RGBA buffer from a per-pixel grey value (alpha forced opaque). */
 function grey(width: number, height: number, valueAt: (x: number, y: number) => number): Uint8ClampedArray {
@@ -177,5 +177,44 @@ describe('linear-light healing', () => {
     expect(blendHealChannel(0, 255, 0.5)).toBe(188);
     expect(blendHealChannel(22, 200, 0)).toBe(22);
     expect(blendHealChannel(22, 200, 1)).toBe(200);
+  });
+
+  it('matches blendHealChannel bit-for-bit on opaque destinations and composites visible alpha on transparent retouch layers', () => {
+    const out = new Uint8Array(4);
+    for (const weight of [0, 0.01, 0.25, 0.5, 0.75, 0.99, 1]) {
+      for (const [dr, dg, db, hr, hg, hb] of [
+        [0, 128, 255, 255, 64, 0],
+        [18, 90, 210, 200, 150, 40],
+        [140, 140, 140, 140, 140, 140],
+      ] as const) {
+        blendHealPixelOver(dr, dg, db, 255, hr, hg, hb, weight, out, 0);
+        expect(out[0]).toBe(blendHealChannel(dr, hr, weight));
+        expect(out[1]).toBe(blendHealChannel(dg, hg, weight));
+        expect(out[2]).toBe(blendHealChannel(db, hb, weight));
+        expect(out[3]).toBe(255);
+      }
+    }
+
+    // Transparent retouch layer: writes feathered straight-alpha pixels with healed RGB.
+    blendHealPixelOver(0, 0, 0, 0, 180, 150, 120, 0.5, out, 0);
+    expect(Array.from(out)).toEqual([180, 150, 120, 128]);
+
+    // Full coverage on transparent layer writes opaque healed RGB.
+    blendHealPixelOver(0, 0, 0, 0, 180, 150, 120, 1, out, 0);
+    expect(Array.from(out)).toEqual([180, 150, 120, 255]);
+
+    // Zero or sub-half-byte coverage leaves transparent pixels clean (no hidden RGB).
+    blendHealPixelOver(0, 0, 0, 0, 180, 150, 120, 0, out, 0);
+    expect(Array.from(out)).toEqual([0, 0, 0, 0]);
+    blendHealPixelOver(0, 0, 0, 0, 180, 150, 120, 0.001, out, 0);
+    expect(Array.from(out)).toEqual([0, 0, 0, 0]);
+
+    // Semi-transparent retouch layer (overlapping dab): linear-light straight-alpha src-over.
+    blendHealPixelOver(0, 0, 0, 128, 255, 255, 255, 0.5, out, 0);
+    // da = 128/255, sa = 0.5 -> outA ≈ 0.75098 (192), srcFactor = sa / outA ≈ 0.6658.
+    expect(out[3]).toBe(192);
+    expect(out[0]).toBe(blendHealChannel(0, 255, 0.5 / (0.5 + (128 / 255) * 0.5)));
+    expect(out[1]).toBe(out[0]);
+    expect(out[2]).toBe(out[0]);
   });
 });

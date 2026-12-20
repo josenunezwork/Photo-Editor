@@ -277,6 +277,8 @@ export interface LayerResourceBridge {
       readonly rotation: number;
       readonly size: { readonly w: number; readonly h: number };
     },
+    /** The stroke's selection, when its layer maps to the document by translation alone. */
+    selectionClip?: { readonly selection: Selection; readonly shiftX: number; readonly shiftY: number } | null,
   ) => boolean;
   beginCaptureDrawableTilePairAsync?: (
     layerId: string,

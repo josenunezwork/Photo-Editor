@@ -343,6 +343,70 @@ export function blendHealChannel(before: number, healed: number, weight: number)
 }
 
 /**
+ * Composite a healed RGB pixel with coverage `weight` src-over `dst` in linear
+ * light (straight-alpha sRGB8). Byte-identical to `blendHealChannel` when
+ * `dstA === 255`, and writes visible feathered alpha on transparent retouch
+ * layers (`dstA < 255`).
+ */
+export function blendHealPixelOver(
+  dstR: number,
+  dstG: number,
+  dstB: number,
+  dstA: number,
+  healedR: number,
+  healedG: number,
+  healedB: number,
+  weight: number,
+  out: Uint8Array | Uint8ClampedArray,
+  offset: number,
+): void {
+  if (weight <= 0) {
+    out[offset] = dstR;
+    out[offset + 1] = dstG;
+    out[offset + 2] = dstB;
+    out[offset + 3] = dstA;
+    return;
+  }
+  if (weight >= 1) {
+    out[offset] = healedR;
+    out[offset + 1] = healedG;
+    out[offset + 2] = healedB;
+    out[offset + 3] = 255;
+    return;
+  }
+  if (dstA >= 255) {
+    out[offset] = blendHealChannel(dstR, healedR, weight);
+    out[offset + 1] = blendHealChannel(dstG, healedG, weight);
+    out[offset + 2] = blendHealChannel(dstB, healedB, weight);
+    out[offset + 3] = 255;
+    return;
+  }
+  if (dstA <= 0) {
+    const outAByte = Math.min(255, Math.max(0, Math.round(weight * 255)));
+    if (outAByte <= 0) {
+      out[offset] = 0;
+      out[offset + 1] = 0;
+      out[offset + 2] = 0;
+      out[offset + 3] = 0;
+      return;
+    }
+    out[offset] = healedR;
+    out[offset + 1] = healedG;
+    out[offset + 2] = healedB;
+    out[offset + 3] = outAByte;
+    return;
+  }
+  const da = dstA / 255;
+  const outA = weight + da * (1 - weight);
+  const outAByte = Math.min(255, Math.max(0, Math.round(outA * 255)));
+  const srcFactor = weight / outA;
+  out[offset] = blendHealChannel(dstR, healedR, srcFactor);
+  out[offset + 1] = blendHealChannel(dstG, healedG, srcFactor);
+  out[offset + 2] = blendHealChannel(dstB, healedB, srcFactor);
+  out[offset + 3] = outAByte;
+}
+
+/**
  * Signed float correction avoids the byte solver's ±127 tone ceiling. A bounded
  * red-black SOR solve keeps source texture while the unpainted boundary fixes
  * the destination tone. The regional caller supplies an unpainted border.

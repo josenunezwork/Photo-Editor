@@ -66,6 +66,16 @@ export class HealStrokePixels {
     });
   }
 
+  /** Drops every held tile `rect` reaches, so the next read of it comes from the source again. */
+  forget(rect: PixelRegionRect): void {
+    if (rect.w <= 0 || rect.h <= 0) return;
+    const tx0 = Math.max(0, Math.floor(rect.x / TILE));
+    const ty0 = Math.max(0, Math.floor(rect.y / TILE));
+    const tx1 = Math.min(this.columns - 1, Math.floor((rect.x + rect.w - 1) / TILE));
+    const ty1 = Math.min(Math.ceil(this.height / TILE) - 1, Math.floor((rect.y + rect.h - 1) / TILE));
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) this.tiles.delete(ty * this.columns + tx);
+  }
+
   /** One layer read covering every missing tile of the range. */
   private load(tx0: number, ty0: number, tx1: number, ty1: number): boolean {
     let left = Infinity;
