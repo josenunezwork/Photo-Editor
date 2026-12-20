@@ -83,11 +83,7 @@ describe('history memory ceiling and spilled structural snapshots', () => {
     expect(onTrim).toHaveBeenCalledWith({ evictedForMemory: 1, keptOversizedEntry: false });
   });
 
-  // DEFECT (src/state/history.ts:925-938, 1022-1047):
-  // Same root cause with an oversized newest entry: a spilled 0-byte Crop and
-  // every adjustment before it are destroyed even though freeing them reduces
-  // RAM by 0 bytes.
-  it.fails('keeps an already-spilled 0-byte structural snapshot when a single oversized edit exceeds the budget', () => {
+  it('keeps an already-spilled 0-byte structural snapshot when a single oversized edit exceeds the budget', () => {
     const disposeAdjust = vi.fn();
     const disposeCrop = vi.fn();
     const { spill: cropSpill } = spilledController(200, true);
@@ -111,6 +107,36 @@ describe('history memory ceiling and spilled structural snapshots', () => {
     expect(history.undoStack.map((entry) => entry.label)).toEqual([
       'Curves',
       'Resize image',
+      'Huge single edit',
+    ]);
+  });
+
+  it('spills a spillable structural snapshot instead of evicting it behind an oversized edit', () => {
+    const disposeAdjust = vi.fn();
+    const disposeCrop = vi.fn();
+    const { spill: cropSpill } = spilledController(200, false);
+
+    let history = createHistoryState(100, 300);
+    history = pushCommand(history, cmd('Exposure', { memoryBytes: 0, dispose: disposeAdjust }));
+    history = pushCommand(
+      history,
+      cmd('Crop', {
+        memoryBytes: 200,
+        structuralSnapshot: true,
+        spill: cropSpill,
+        dispose: disposeCrop,
+      }),
+    );
+
+    const plan = planPushCommand(history, cmd('Huge single edit', { memoryBytes: 500 }));
+
+    expect(disposeCrop).not.toHaveBeenCalled();
+    expect(disposeAdjust).not.toHaveBeenCalled();
+    expect(plan.retiredCommands).toEqual([]);
+    expect(plan.spilledCommands.map((entry) => entry.label)).toEqual(['Crop']);
+    expect(plan.history.undoStack.map((entry) => entry.label)).toEqual([
+      'Exposure',
+      'Crop',
       'Huge single edit',
     ]);
   });
