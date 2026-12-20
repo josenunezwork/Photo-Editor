@@ -307,6 +307,21 @@ export type TextSpliceCommitStatus =
   | 'final-content-mismatch'
   | 'publication-unconfirmed';
 
+// True when `selection` already selects every pixel fully and unfeathered, so Select All has
+// nothing to change. A uniform 0.5 mask fails on its first value; only a real full mask is scanned.
+function selectionIsFullyOpaque(selection: Selection | null, width: number, height: number): boolean {
+  const bounds = selection?.bounds;
+  if (!selection || selection.width !== width || selection.height !== height || selection.feather !== 0
+    || !bounds || bounds.x !== 0 || bounds.y !== 0 || bounds.w !== width || bounds.h !== height) {
+    return false;
+  }
+  const { data } = selection;
+  for (let index = 0; index < data.length; index += 1) {
+    if (data[index] !== 1) return false;
+  }
+  return true;
+}
+
 function sameTextStyleFields(left: object, right: object): boolean {
   const leftEntries = Object.entries(left);
   const rightEntries = Object.entries(right);
@@ -968,7 +983,12 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   setResourceBridge: (bridge: LayerResourceBridge | null) => void;
   setActiveEditTarget: (target: ActiveEditTarget | null) => void;
   applySelection: (selection: Selection, mode?: SelectionCombineMode, label?: string) => void;
-  setSelectionDirect: (selection: Selection | null, label?: string) => void;
+  /** A keyed run (`coalesceKey`) merges into one History entry that undoes to `undoDocument`, the run's start. */
+  setSelectionDirect: (
+    selection: Selection | null,
+    label?: string,
+    options?: Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>,
+  ) => void;
   selectAll: () => void;
   selectNone: () => void;
   invertSelection: () => void;
@@ -996,7 +1016,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   cancelLayerOpacityChange: (token: LayerOpacityToken) => LayerOpacityResult;
   keepLayerOpacityCurrentState: (token: LayerOpacityToken) => LayerOpacityResult;
   setLayerBlendMode: (layerId: string, blendMode: BlendMode, includeSelection?: boolean) => void;
-  setLayerClipToBelow: (layerId: string, clipToBelow: boolean) => void;
+  setLayerClipToBelow: (layerId: string, clipToBelow: boolean, includeSelection?: boolean) => void;
   /**
    * Mark a raster layer as a Smart Object, so destructive pixel tools refuse it. Model-only: the
    * pixels are untouched, which is why this needs no resource hooks and no byte admission.
@@ -5490,7 +5510,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       attachHistoryRecordedWitnessV1(command, recordedSelectionPayloadV1(label, resolvedMode, selection.bounds, before.width, before.height, get().toolOptions.marqueeShape), before, after);
       executeCommand(command);
     },
-    setSelectionDirect: (selection, label = 'Change selection') => {
+    setSelectionDirect: (selection, label = 'Change selection', options) => {
       flushPendingRasterCommit();
       const before = get().document;
 
@@ -5498,15 +5518,18 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
+      const resolved = resolveGestureUndoOptions(options);
+      const undoDocument = resolved?.undoDocument ?? before;
       const after = setDocumentSelection(before, selection);
-      const command = selectionHistoryCommand(label, before, after);
-      attachHistoryRecordedWitnessV1(command, recordedSelectionPayloadV1(label, 'replace', selection?.bounds, before.width, before.height, get().toolOptions.marqueeShape), before, after);
-      executeCommand(command);
+      const command = selectionHistoryCommand(label, undoDocument, after);
+      attachHistoryRecordedWitnessV1(command, recordedSelectionPayloadV1(label, 'replace', selection?.bounds, before.width, before.height, get().toolOptions.marqueeShape), undoDocument, after);
+      if (resolved?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
+      executeCommand(command, resolved);
     },
     selectAll: () => {
       const document = get().document;
 
-      if (!document) {
+      if (!document || selectionIsFullyOpaque(document.selection, document.width, document.height)) {
         return;
       }
 
@@ -6326,25 +6349,40 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         });
       });
     },
-    setLayerClipToBelow: (layerId, clipToBelow) => {
+    setLayerClipToBelow: (layerId, clipToBelow, includeSelection = true) => {
       runDocumentCommand(clipToBelow ? 'Create clipping mask' : 'Release clipping mask', (document) => {
-        const layer = findLayerById(document.layers, layerId);
+        const targetIds = new Set(operationLayerIdsForRequestedLayer(
+          document,
+          get().selectedLayerIds,
+          layerId,
+          'property',
+          includeSelection,
+        ));
+        // Bottom to top over the evolving stack, so a layer clipped first stays walkable for the
+        // selected layers above it and they all reach the same base.
+        const layers = [...document.layers];
+        let changed = false;
 
-        if (
-          !layer
-          || layer.clipToBelow === clipToBelow
-          || (clipToBelow && !canLayerClipToBelow(document.layers, layerId))
-        ) {
-          return document;
-        }
+        layers.forEach((layer, index) => {
+          if (
+            !targetIds.has(layer.id)
+            || layer.clipToBelow === clipToBelow
+            || (clipToBelow && !canLayerClipToBelow(layers, layer.id))
+          ) {
+            return;
+          }
 
-        return updateLayer(document, layerId, (current) => ({
-          ...current,
-          adjustmentScope: current.type === 'adjustment'
-            ? clipToBelow ? 'clipping-base' : 'backdrop'
-            : 'backdrop',
-          clipToBelow,
-        }));
+          layers[index] = {
+            ...layer,
+            adjustmentScope: layer.type === 'adjustment'
+              ? clipToBelow ? 'clipping-base' : 'backdrop'
+              : 'backdrop',
+            clipToBelow,
+          };
+          changed = true;
+        });
+
+        return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
       });
     },
     setAdjustmentScope: (layerId, scope) => {
