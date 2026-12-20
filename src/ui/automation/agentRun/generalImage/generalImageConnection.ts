@@ -8,7 +8,7 @@ import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/typ
  * `seen` = this browser has been connected to an engine before (kept in local storage); absent reads as never.
  */
 export type EngineConnection = Readonly<{ phase: 'checking' | 'absent' | 'origin-refused' | 'proof-required' | 'found' | 'connected' | 'interrupted' | 'capacity'; worker: GeneralImageWorkerStatus | null; working?: boolean; needsReconnect?: boolean; seen?: boolean }>;
-/** Set on this browser's first `connected`; only its presence lets opening Ask check the engine by itself. */
+/** Set on this browser's first `connected`; lets opening Ask check the engine on later visits without an offer. */
 export const ENGINE_SEEN_STORAGE_KEY = 'gimpshop.engine.seen.v1';
 let askOpenProbed = false;
 /** True once this browser has been connected to an engine. Unreadable storage reads as never connected. */
@@ -139,12 +139,13 @@ export const generalImageConnection = {
 };
 
 /**
- * Ask calls this when it opens. On a browser that has connected before it runs the existing loopback check once per
- * page load, so the chip states a fact instead of a stale guess; a browser that never connected is never probed here.
- * Widening this (probing without the flag, or on every open) turns a quiet header into a network poll.
+ * Ask calls this when it opens. On a browser that has connected before, or when this tab already holds an explicit
+ * loopback address (such as an `#engine=` link offer), it runs the existing loopback check once per page load so the
+ * chip and job list state a fact on first paint; a never-connected browser with no offer is never probed here.
+ * Widening this (probing without either signal, or on every open) turns a quiet header into a network poll.
  */
 export function probeEngineOnAskOpen(): Promise<void> {
-  if (askOpenProbed || (current.seen !== true && !engineSeen())) return Promise.resolve();
+  if (askOpenProbed || (current.seen !== true && !engineSeen() && generalImageSessionAddress() === null)) return Promise.resolve();
   askOpenProbed = true;
   return generalImageConnection.discover();
 }
