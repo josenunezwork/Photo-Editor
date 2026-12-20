@@ -1,7 +1,7 @@
 import { selectionLoadFailure } from '@/ui/canvas/busyOverlayCopy';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { Command } from '@/state/history';
-import { paintForegroundColor } from '@/state/slices/workspaceSlice';
+import { paintBackgroundColor, paintForegroundColor } from '@/state/slices/workspaceSlice';
 import {
   useCallback,
   useEffect,
@@ -7084,7 +7084,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       pickerDragRef.current = {
         pointerId: event.pointerId,
         background: pickBackground,
-        original: pickBackground ? swatches.backgroundColor : swatches.foregroundColor,
+        // On a mask the swatch shows black or white, not the plain colour, so
+        // a cancel puts back the one shown.
+        original: pickBackground ? paintBackgroundColor(swatches) : paintForegroundColor(swatches),
         lastDocPoint: color ? docPoint : null,
         preview: (hex) => setColor(hex, false),
       };
