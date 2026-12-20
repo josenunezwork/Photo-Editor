@@ -14,7 +14,7 @@ import { createDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 
-import { layersAtDocumentPoint, moveTargetOffsets, nearestGuideAtPoint, normalizeWheelDeltaPx } from './gestureGeometry';
+import { layersAtDocumentPoint, moveTargetOffsets, nearestGuideAtPoint, normalizeWheelDeltaPx, snapAngleEndpoint } from './gestureGeometry';
 
 function guide(id: string, orientation: Guide['orientation'], position: number): Guide {
   return { id, orientation, position };
@@ -178,5 +178,36 @@ describe('normalizeWheelDeltaPx', () => {
     expect(normalizeWheelDeltaPx({ deltaX: 1, deltaY: -1, deltaMode: 2 }, page)).toEqual({ deltaX: 1200, deltaY: -700 });
     expect(normalizeWheelDeltaPx({ deltaX: 1, deltaY: 1, deltaMode: 2 }, { width: 0, height: 0 })).toEqual({ deltaX: 800, deltaY: 800 });
     expect(normalizeWheelDeltaPx({ deltaX: 0, deltaY: 1, deltaMode: 2 })).toEqual({ deltaX: 0, deltaY: 800 });
+  });
+});
+
+describe('snapAngleEndpoint', () => {
+  const start = { x: 10, y: 20 };
+
+  it('turns the end to the nearest 45° step in every octant at the same length', () => {
+    const cases: Array<[number, { x: number; y: number }]> = [
+      [5, { x: 1, y: 0 }], [40, { x: Math.SQRT1_2, y: Math.SQRT1_2 }], [95, { x: 0, y: 1 }], [130, { x: -Math.SQRT1_2, y: Math.SQRT1_2 }],
+      [175, { x: -1, y: 0 }], [-140, { x: -Math.SQRT1_2, y: -Math.SQRT1_2 }], [-85, { x: 0, y: -1 }], [-50, { x: Math.SQRT1_2, y: -Math.SQRT1_2 }],
+    ];
+    for (const [degrees, direction] of cases) {
+      const radians = degrees * Math.PI / 180;
+      const end = { x: start.x + Math.cos(radians) * 50, y: start.y + Math.sin(radians) * 50 };
+      const snapped = snapAngleEndpoint(start, end, true);
+      expect(snapped.x, String(degrees)).toBeCloseTo(start.x + direction.x * 50, 9);
+      expect(snapped.y, String(degrees)).toBeCloseTo(start.y + direction.y * 50, 9);
+    }
+  });
+
+  it('lands axis snaps exactly on the axis', () => {
+    const snapped = snapAngleEndpoint(start, { x: 60, y: 23 }, true);
+    expect(snapped.y).toBe(20);
+    expect(snapped.x).toBeCloseTo(10 + Math.hypot(50, 3), 9);
+    expect(snapAngleEndpoint(start, { x: 12, y: -30 }, true).x).toBe(10);
+  });
+
+  it('leaves the end alone without Shift or on a zero-length drag', () => {
+    const end = { x: 33, y: 47 };
+    expect(snapAngleEndpoint(start, end, false)).toBe(end);
+    expect(snapAngleEndpoint(start, start, true)).toBe(start);
   });
 });

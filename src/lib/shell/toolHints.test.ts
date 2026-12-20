@@ -106,6 +106,10 @@ describe('toolHintText', () => {
     expect(toolHintText('gradient', { ...rasterContext, activeLayer: { locked: true, type: 'raster' } })).toBe(GRADIENT_TARGET_REQUIRED_HINT);
   });
 
+  it('tells Gradient users that Shift snaps to 45°', () => {
+    expect(toolHintText('gradient', rasterContext)).toBe('Drag from where the gradient should start to where it should end; Shift snaps to 45°.');
+  });
+
   it('refuses Healing Brush while editing a mask', () => {
     expect(toolHintText('heal', { ...rasterContext, editingMask: true })).toBe('Select an unlocked raster layer to heal.');
   });

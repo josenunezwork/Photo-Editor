@@ -255,6 +255,7 @@ import {
   lockedTextLayerAtDocumentPoint,
   lassoStartVertexClose,
   magneticSegmentEndsClose,
+  snapAngleEndpoint,
   moveTargetLayer,
   moveTargetOffsets,
   nearestGuideAtPoint,
@@ -7981,7 +7982,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (interaction?.type === 'gradient' && interaction.pointerId === event.pointerId) {
-      setInteraction({ ...interaction, current: docPoint });
+      setInteraction({ ...interaction, current: snapAngleEndpoint(interaction.start, docPoint, event.shiftKey) });
       event.preventDefault();
     }
   };
@@ -8147,7 +8148,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // release event supplies the endpoint if the browser skipped a move.
       const distance = Math.hypot(event.clientX - live.pressClient.x, event.clientY - live.pressClient.y);
       if (!cancelled && event.type === 'pointerup' && distance >= GRADIENT_MIN_DRAG_CSS_PIXELS) {
-        const end = screenToDocument(getLocalPoint(event.clientX, event.clientY));
+        const end = snapAngleEndpoint(live.start, screenToDocument(getLocalPoint(event.clientX, event.clientY)), event.shiftKey);
         commitGradient({ start: live.start, end }, live);
       }
       return;

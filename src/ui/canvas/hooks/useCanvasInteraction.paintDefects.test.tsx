@@ -873,6 +873,37 @@ describe('paint tools on masks, locked/hidden layers, selections, edges, and Und
 
     unmount();
   });
+
+  it('snaps a Shift-dragged Gradient to the horizontal, in the live line and the committed fill', () => {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
+    env.fillLayer(layer.id, [20, 40, 60, 255]);
+    const doc = createDocument({ name: 'Gradient snap', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, 'gradient');
+    useEditorStore.setState({ resourceBridge: env.bridge, foregroundColor: '#ffffff', backgroundColor: '#000000' });
+    const targetEl = createElementTarget();
+    const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl }));
+
+    // Nearly horizontal: 8 px of drift over 48 px.
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 8, 28, { target: targetEl, pointerId: 5, shiftKey: true }));
+    });
+    act(() => {
+      result.current.interaction.onPointerMove(pointerEvent('pointermove', 56, 36, { target: targetEl, pointerId: 5, shiftKey: true }));
+    });
+    const live = result.current.state.interactionRef.current;
+    expect(live?.type === 'gradient' ? live.current.y : null).toBe(28);
+    act(() => {
+      result.current.interaction.endPointer(pointerEvent('pointerup', 56, 36, { target: targetEl, pointerId: 5, shiftKey: true }));
+    });
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Gradient fill']);
+    // A horizontal ramp is the same down every column.
+    for (const x of [4, 20, 32, 44, 60]) {
+      expect(env.pixelOf('layer', layer.id, x, 2), String(x)).toEqual(env.pixelOf('layer', layer.id, x, 61));
+    }
+    expect(env.pixelOf('layer', layer.id, 4, 30)).not.toEqual(env.pixelOf('layer', layer.id, 60, 30));
+    unmount();
+  });
 });
 
 describe('real defects exposed by behaviour tests', () => {
