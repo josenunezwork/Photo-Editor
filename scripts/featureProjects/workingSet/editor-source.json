@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8cd5bb1ed34d2b6f9547fba9fc12090cc585f44d",
-  "editorRevision": "8cd5bb1ed34d2b6f9547fba9fc12090cc585f44d",
+  "qualifiedBase": "e427f34f98d92341e846ad7a248a432940793298",
+  "editorRevision": "e427f34f98d92341e846ad7a248a432940793298",
   "files": [
     {
       "path": "index.html",
@@ -15681,8 +15681,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "f8ecc48daaf6cefa5fdcfea37757a7c0ffe526d5bcaeb069edba2db0c1d5d3cc",
-      "bytes": 237526
+      "sha256": "ce76c9fc7434b6ca209bffef2133f86d5ff7bfad91adf09e7cc9dafc75431042",
+      "bytes": 238053
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",
