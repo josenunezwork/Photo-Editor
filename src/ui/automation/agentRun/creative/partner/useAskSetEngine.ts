@@ -454,6 +454,8 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
                 internal.engineFailed = true;
                 internal.errorNote = task.error ?? COPY.noteEngineStartFailed;
               }
+              const questionOptions = task.question?.options.filter(option => option.trim().length > 0) ?? [];
+              const questionDetail = task.question?.detail?.trim();
               commitTiles(existing => existing.map(item => item.id === tile.id && item.status !== 'kept' && item.busyAction === null ? failed ? {
                 ...item, status: 'error', checked: false, engineRetry: true, engineWholePhotoQuestion: undefined, engineQuestion: undefined,
                 note: internal.errorNote ?? COPY.noteEngineStartFailed,
@@ -463,7 +465,12 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
                 engineWholePhotoQuestion: task.phase === 'needs-input' && task.taskId && task.question?.canAuthorizeWholePhoto
                   ? { taskId: task.taskId, intentRevision: task.intentRevision } : undefined,
                 engineQuestion: task.question && !task.question.canAuthorizeWholePhoto && task.phase === 'needs-input'
-                  ? { text: task.question.text, intentRevision: task.intentRevision } : undefined,
+                  ? {
+                      text: task.question.text,
+                      intentRevision: task.intentRevision,
+                      ...(questionOptions.length > 0 ? { options: questionOptions } : {}),
+                      ...(questionDetail ? { detail: questionDetail } : {}),
+                    } : undefined,
                 ...(changedCandidate ? { afterUrl: null, enginePreviewCandidateId: candidate?.id } : {}),
                 note: task.question?.text ?? task.error ?? task.summary,
               } : item));

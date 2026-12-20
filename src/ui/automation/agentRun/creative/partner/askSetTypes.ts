@@ -59,7 +59,12 @@ export interface AskSetTileView {
   readonly canUndo: boolean;
   readonly smallerVersionAvailable?: boolean;
   readonly engineWholePhotoQuestion?: Readonly<{ taskId: string; intentRevision: number }>;
-  readonly engineQuestion?: { readonly text: string; readonly intentRevision: number };
+  readonly engineQuestion?: {
+    readonly text: string;
+    readonly intentRevision: number;
+    readonly options?: readonly string[];
+    readonly detail?: string;
+  };
   readonly engineDraft?: boolean;
   readonly enginePreviewCandidateId?: string;
   /** The engine stopped on this photo; the tile offers Retry. */

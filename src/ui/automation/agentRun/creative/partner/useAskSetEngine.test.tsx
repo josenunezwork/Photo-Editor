@@ -350,6 +350,7 @@ it.each(['unchanged', 'changed', 'stopped', 'stopped-thumbnail', 'clarified', 'w
   if (scenario === 'clarified') {
     const pending = result.current.view.tiles[0]!;
     expect(pending.engineQuestion?.text).toBe('Which color?');
+    expect(pending.engineQuestion?.options).toEqual(['Blue', 'Green']);
     const before = vi.mocked(worker.propose).mock.calls.length;
     await act(() => result.current.answerEngineQuestion(pending.id, { ...pending.engineQuestion!, intentRevision: -1 }, 'Blue'));
     expect(worker.propose).toHaveBeenCalledTimes(before);
@@ -465,4 +466,91 @@ it('refuses to mark an engine draft keepable on a mismatched preview URL and sto
   expect(publish).toHaveBeenCalledOnce();
   expect(publish.mock.calls[0]?.[0]?.pixels?.rgbaBase64).toBe(presentedBytes[0]);
   expect(result.current.view.tiles[0]?.status).toBe('kept');
+});
+
+it('forwards engine question options and detail onto tile.engineQuestion without blank options', async () => {
+  const photo = createBlankDocument(1, 1, 'Mug');
+  useEditorStore.getState().setDocument(photo);
+  const session = useEditorStore.getState().captureDocumentSession();
+  useDocumentTabsStore.setState({
+    activeTabId: 'tab-1',
+    tabs: [{ ...createEmptyDocumentTab('tab-1'), kind: 'document', title: 'Mug', session }],
+  });
+  useLibraryStore.setState({ projects: [], hubProjectId: null });
+  useAgentWorkspaceStore.setState({ projectScopeId: null });
+
+  const status = {
+    version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const,
+    provider: 'openai', model: 'model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY,
+    modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true as const },
+    generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+    imageService: null,
+  };
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn(async () => status), deliveryGateStatus: vi.fn(async () => null),
+    spendLedger: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, ledgerState: 'ready' as const, assignment: null, unconfirmed: [] })),
+    propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(async () => undefined),
+  };
+  transport.worker = worker;
+  const setup = {
+    pairingAddress: 'test', sharePreviews: true, maxModelCostMicros: 1_000_000,
+    pace: 'until-accepted' as const, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null,
+  };
+  generalImageSessionSetup.set(setup);
+  generalImageConnection.paired(status);
+
+  const listeners = new Set<() => void>();
+  const answer = vi.fn(async () => undefined);
+  const snapshot = {
+    taskId: 'task-detail',
+    phase: 'needs-input' as const,
+    intentRevision: 3,
+    candidates: [],
+    selectedCandidateId: null,
+    question: {
+      text: 'Which background?',
+      options: ['Warm linen', '  ', 'Cool slate'],
+      detail: '  Keeps the product shadow intact.  ',
+    },
+    error: null,
+    summary: 'Waiting for your choice.',
+  };
+  const controllerMod = await import('@/automationRuntime/generalImage/generalImageTaskController');
+  vi.spyOn(controllerMod, 'createGeneralImageTaskController').mockReturnValue({
+    getSnapshot: () => snapshot as unknown as ReturnType<ReturnType<typeof controllerMod.createGeneralImageTaskController>['getSnapshot']>,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    setPace: vi.fn(),
+    start: vi.fn(async () => { for (const listener of listeners) listener(); }),
+    answer,
+    stop: vi.fn(),
+    dispose: vi.fn(),
+  } as unknown as ReturnType<typeof controllerMod.createGeneralImageTaskController>);
+
+  const actions = {
+    applyAskSetFullSize: vi.fn(),
+    generalImage: {
+      capture: vi.fn(async () => ({
+        binding: { documentId: photo.id, revision: photo.revision, generation: 1 }, sourceKey: null,
+        asset: { id: 'source', name: photo.name, role: 'source' as const, width: 1, height: 1, rgbaBase64: 'CgAA/w==' },
+      })),
+      publish: vi.fn(),
+    },
+    switchDocumentTab: vi.fn(async () => undefined),
+  } as unknown as CanvasActions;
+
+  const intent = readAskSetRequest('replace the background in all open photos with a studio surface', { hasOpenDocument: true, availableSetCount: 1 })!;
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(intent));
+  await act(() => result.current.startEngine(askSetEngineConsentKey(setup, status)));
+
+  const question = result.current.view.tiles[0]?.engineQuestion;
+  expect(question).toEqual({
+    text: 'Which background?',
+    intentRevision: 3,
+    options: ['Warm linen', 'Cool slate'],
+    detail: 'Keeps the product shadow intact.',
+  });
+
+  await act(() => result.current.answerEngineQuestion(result.current.view.tiles[0]!.id, question!, 'Cool slate'));
+  expect(answer).toHaveBeenCalledExactlyOnceWith('Cool slate');
 });
