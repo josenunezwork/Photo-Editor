@@ -65,12 +65,16 @@ export class SelectionSourceCache {
   private inFlightLayer: {
     compositor: SelectionReadbackCompositor;
     layerId: string;
+    width: number;
+    height: number;
+    witness: LayerResourceResidencyWitnessV1 | null;
     entry: InFlightReadback;
   } | null = null;
   private inFlightComposite: {
     compositor: SelectionReadbackCompositor;
     documentId: string;
     revision: number;
+    witness: CompositeReadbackWitnessV1 | null;
     entry: InFlightReadback;
   } | null = null;
 
@@ -195,10 +199,15 @@ export class SelectionSourceCache {
       return this.readLayerSync(compositor, layer);
     }
 
+    const size = layerSourceSize(layer);
     if (
       this.inFlightLayer
       && this.inFlightLayer.compositor === compositor
       && this.inFlightLayer.layerId === layer.id
+      && this.inFlightLayer.width === size.w
+      && this.inFlightLayer.height === size.h
+      && this.inFlightLayer.witness !== null
+      && compositor.layerResourceWitnessMatches?.(this.inFlightLayer.witness) === true
       && !this.inFlightLayer.entry.controller.signal.aborted
     ) {
       const existing = this.inFlightLayer.entry;
@@ -221,7 +230,14 @@ export class SelectionSourceCache {
     });
 
     const shared: InFlightReadback = { controller, promise, waiters: 0 };
-    this.inFlightLayer = { compositor, layerId: layer.id, entry: shared };
+    this.inFlightLayer = {
+      compositor,
+      layerId: layer.id,
+      width: size.w,
+      height: size.h,
+      witness,
+      entry: shared,
+    };
 
     return this.awaitShared(shared, () => {
       if (this.inFlightLayer?.entry === shared) {
@@ -253,6 +269,8 @@ export class SelectionSourceCache {
       && this.inFlightComposite.compositor === compositor
       && this.inFlightComposite.documentId === document.id
       && this.inFlightComposite.revision === document.revision
+      && this.inFlightComposite.witness !== null
+      && compositor.compositeReadbackWitnessMatches?.(this.inFlightComposite.witness, document) === true
       && !this.inFlightComposite.entry.controller.signal.aborted
     ) {
       const existing = this.inFlightComposite.entry;
@@ -279,6 +297,7 @@ export class SelectionSourceCache {
       compositor,
       documentId: document.id,
       revision: document.revision,
+      witness,
       entry: shared,
     };
 
