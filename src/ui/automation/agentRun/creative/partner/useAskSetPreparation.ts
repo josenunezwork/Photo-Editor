@@ -3,7 +3,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { readAskSetBindingFacts } from './scope/askScopeFacts';
 import { bindAskSet } from './scope/askSetScope';
 import type { AskSetVia, AskSetBinding, AskScopeFacts } from './scope/askSetScope';
-import { useCallback, useRef } from 'react';
+import { useCallback } from 'react';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { deriveReferenceLookProfile } from '@/lib/automation/agent/creativePartner/referenceLookDerivation';
 import type { ReferenceLookProfile } from '@/lib/automation/agent/creativePartner/referenceLookDerivation';
@@ -70,13 +70,11 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { SetFollowUpLog } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
 
-/** Maximum photos Ask Set prepares in one review; larger sets use a Project Look run instead. */
+/**
+ * The most photos one Ask set prepares. Every prepared photo keeps its working pixels for re-plan and Retry (about
+ * 3 MB each), so a larger set is refused whole, before anything is read, and a project set is offered a project look.
+ */
 export const MAX_ASK_SET_PHOTOS = 300;
-/** Provisional tone runs on every photo up to this count so small sets stay unchanged. */
-export const PROVISIONAL_TONE_IMMEDIATE_COUNT = 4;
-/** Above the immediate count, provisional tone re-plans at most once per stride and interval. */
-export const PROVISIONAL_TONE_STRIDE = 10;
-export const PROVISIONAL_TONE_MIN_INTERVAL_MS = 250;
 
 interface AskSetSourceReadsNeeds {
   readonly actionsRef: MutableRefObject<CanvasActions | null>;
@@ -266,8 +264,6 @@ interface AskSetPreparationNeeds {
 
 export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
   const { internalMapRef, isTileFrozen, commitTiles, judgementOf, readWorkingPixelsForTarget, frozenToneSamplesRef, followUpLogRef, makePngUrl, draftNote, settleJudgement, isCurrentPrep, tilesRef, setScope, setProjectId, setPreparedCount, setOpen, setIntent, setFirstPreviewMs, setAllPreviewsMs, scopeRef, referenceProfileRef, prepGenerationRef, prepContextRef, prepAbortRef, pendingReferenceRef, pendingEngineReplyRef, newSetPendingRef, keptRecordsRef, followUpTurnRef, chosenScopeRef, bindingBeforeNewSetRef, actionsRef, tearDownReplacedSet, stopEngineWork, settleAt, markPreparing, markDraftNotUpdated, haltSetChanges, endNewSetWindow, captureReply, boundProjectId, bindingRef, beginSetLifecycleEvent } = needs;
-  /** Tracks the last provisional tone plan for the current run so large sets avoid O(N²) re-planning. */
-  const provisionalTonePlanRef = useRef<{ generation: number; count: number; at: number }>({ generation: 0, count: 0, at: 0 });
   /**
    * The set-level blur check, applied once when the set's median settles (the run's settle pass, or the first Retry
    * after a Stop that came before it): every ready photo not kept is judged against the median. It sets only isBlurry
@@ -537,19 +533,9 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         let provisionalTone: ImageToneAdjustment | null = null;
         if (toneMatchMod && mode === 'set') {
           collectedToneSamples.set(entry.id, internal.toneSample);
-          const sampleCount = collectedToneSamples.size;
-          const now = performance.now();
-          const last = provisionalTonePlanRef.current;
-          const freshRun = last.generation !== ctx.generation;
-          const shouldPlanProvisional = sampleCount <= PROVISIONAL_TONE_IMMEDIATE_COUNT
-            || freshRun
-            || (sampleCount - last.count >= PROVISIONAL_TONE_STRIDE && now - last.at >= PROVISIONAL_TONE_MIN_INTERVAL_MS);
-          if (shouldPlanProvisional) {
-            provisionalTonePlanRef.current = { generation: ctx.generation, count: sampleCount, at: now };
-            const provisionalPlan = toneMatchMod.planSetToneMatch([...collectedToneSamples.values()], toneBounds);
-            provisionalTone = provisionalPlan.adjustments.get(entry.id) ?? null;
-            if (provisionalTone) provisionalAdjustments.set(entry.id, provisionalTone);
-          }
+          const provisionalPlan = toneMatchMod.planSetToneMatch([...collectedToneSamples.values()], toneBounds);
+          provisionalTone = provisionalPlan.adjustments.get(entry.id) ?? null;
+          if (provisionalTone) provisionalAdjustments.set(entry.id, provisionalTone);
         } else if (toneMatchMod && pointLanded) {
           // A point-fixed photo is planned from outside the frozen samples, exactly as its point fix planned it.
           provisionalTone = toneAgainstFrozenSet(toneMatchMod.planSetToneMatch, [...frozenToneSamplesRef.current.values()], internal.toneSample, compiled);

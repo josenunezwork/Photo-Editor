@@ -195,8 +195,8 @@ export const ASK_SET_REVIEW_COPY = {
   noDraft: 'No draft was made.',
   noReusableEdit: ASK_DOCUMENT_COPY.noEditToRepeat,
   replySetTooLarge: (total: number, limit: number, canUseProjectLook: boolean) => canUseProjectLook
-    ? `Ask prepares up to ${countNoun(limit, 'photo')} at a time (${countNoun(total, 'photo')} here). Use a project look for larger sets, or select up to ${countNoun(limit, 'photo')}.`
-    : `Ask prepares up to ${countNoun(limit, 'photo')} at a time (${countNoun(total, 'photo')} here). Close some open photos to prepare up to ${countNoun(limit, 'photo')}.`,
+    ? `Nothing was prepared: Ask prepares up to ${countNoun(limit, 'photo')} at a time, and this set has ${total}. Select up to ${limit}, or use a project look for all ${total}.`
+    : `Nothing was prepared: Ask prepares up to ${countNoun(limit, 'photo')} at a time, and ${total} are open. Close photos until ${limit} or fewer are open.`,
   openProjectLookAction: 'Open Looks…',
   replyPreparationStopped: 'Draft preparation stopped.',
   replyKeptSet: (kept: number, total: number) => `Kept ${kept} of ${countNoun(total, 'photo')}.`,

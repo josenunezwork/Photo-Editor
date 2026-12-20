@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import * as toneMatch from '@/lib/marketplace/toneMatch';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -15,12 +14,7 @@ import { takeProjectMethodsRequest } from '@/ui/projects/projectMethodsRequest';
 import { AskSetRuntime } from './AskSetRuntime';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { useAskSetController } from './useAskSetController';
-import {
-  MAX_ASK_SET_PHOTOS,
-  PROVISIONAL_TONE_IMMEDIATE_COUNT,
-  PROVISIONAL_TONE_MIN_INTERVAL_MS,
-  PROVISIONAL_TONE_STRIDE,
-} from './useAskSetPreparation';
+import { MAX_ASK_SET_PHOTOS } from './useAskSetPreparation';
 
 const thumbs = vi.hoisted(() => ({
   calls: [] as number[],
@@ -90,22 +84,6 @@ function makeProject(count: number, placeholders = 0, id = 'project'): LibraryPr
     ...Array.from({ length: placeholders }, (_, i) => makePlaceholderRef(i + 1)),
   ];
   return { id, name: 'Catalogue', createdAt: 1, updatedAt: 1, documents };
-}
-
-function texturedPhoto(level: number): Uint8Array {
-  const data = new Uint8Array(20 * 20 * 4);
-  for (let y = 0; y < 20; y += 1) {
-    for (let x = 0; x < 20; x += 1) {
-      const i = (y * 20 + x) * 4;
-      const offset = ((x + y) % 2 === 0 ? 12 : -12);
-      const value = Math.max(10, Math.min(245, level + offset));
-      data[i] = value;
-      data[i + 1] = value;
-      data[i + 2] = value;
-      data[i + 3] = 255;
-    }
-  }
-  return data;
 }
 
 function compile(text: string, availableSetCount = 3) {
@@ -278,61 +256,5 @@ describe('Ask Set preparation cap and Project Look offer', () => {
     mounted.rerender(runtime(makeRequest(2)));
     await waitFor(() => expect(onReply).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false, false));
-  });
-});
-
-describe('Ask Set provisional tone throttling', () => {
-  it('throttles provisional tone planning in a fast burst and settles every tile to the exact whole-set plan', async () => {
-    const count = 20;
-    const project = makeProject(count);
-    useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
-    rememberProjectPhotoSelection(project.id, []);
-    const levels = new Map<string, number>(
-      Array.from({ length: count }, (_, i) => [`tile-${i + 1}`, 70 + ((i * 19) % 130)]),
-    );
-    storage.composite = id => texturedPhoto(levels.get(id)!);
-    // Keep performance.now() fixed inside the throttle interval so only the immediate photos and final settle plan run.
-    vi.spyOn(performance, 'now').mockReturnValue(1_000);
-    const planSpy = vi.spyOn(toneMatch, 'planSetToneMatch');
-
-    const { result } = renderHook(() => useAskSetController({ actions: null }));
-    await act(() => result.current.startSetDraft(compile('make them all match each other', count)));
-
-    expect(result.current.view.preparing).toBe(false);
-    expect(result.current.view.tiles).toHaveLength(count);
-    // 4 immediate provisional plans + 1 final freezeSetTone = 5 (down from 21 without throttling).
-    expect(planSpy).toHaveBeenCalledTimes(PROVISIONAL_TONE_IMMEDIATE_COUNT + 1);
-    // The final call saw all 20 samples and settled every tile.
-    expect(planSpy.mock.calls.at(-1)![0]).toHaveLength(count);
-    expect(result.current.view.tiles.some(tile => tile.toneOutcome?.matched)).toBe(true);
-    expect(result.current.view.tiles.every(tile => tile.status === 'ready')).toBe(true);
-  });
-
-  it('caps provisional tone plans by stride even when each photo exceeds the 250 ms interval', async () => {
-    const count = 25;
-    const project = makeProject(count);
-    useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
-    rememberProjectPhotoSelection(project.id, []);
-    const levels = new Map<string, number>(
-      Array.from({ length: count }, (_, i) => [`tile-${i + 1}`, 60 + ((i * 23) % 140)]),
-    );
-    storage.composite = id => texturedPhoto(levels.get(id)!);
-    // Advance clock past 250 ms on every call so only the stride limits provisional re-planning.
-    let clock = 1_000;
-    vi.spyOn(performance, 'now').mockImplementation(() => {
-      clock += PROVISIONAL_TONE_MIN_INTERVAL_MS + 50;
-      return clock;
-    });
-    const planSpy = vi.spyOn(toneMatch, 'planSetToneMatch');
-
-    const { result } = renderHook(() => useAskSetController({ actions: null }));
-    await act(() => result.current.startSetDraft(compile('make them all match each other', count)));
-
-    const expectedProvisional = PROVISIONAL_TONE_IMMEDIATE_COUNT
-      + Math.floor((count - PROVISIONAL_TONE_IMMEDIATE_COUNT) / PROVISIONAL_TONE_STRIDE);
-    // 4 initial + 2 stride plans (at #14 and #24) + 1 final settle = 7 (down from 26).
-    expect(planSpy).toHaveBeenCalledTimes(expectedProvisional + 1);
-    expect(planSpy.mock.calls.at(-1)![0]).toHaveLength(count);
-    expect(result.current.view.tiles.every(tile => tile.status === 'ready')).toBe(true);
   });
 });
