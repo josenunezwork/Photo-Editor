@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f171dac4eba9421a3136ad363e8bbfaf437b2784",
-  "editorRevision": "f171dac4eba9421a3136ad363e8bbfaf437b2784",
+  "qualifiedBase": "f16a44fa15d7be72947a52ae64c0a5174cb9fa48",
+  "editorRevision": "f16a44fa15d7be72947a52ae64c0a5174cb9fa48",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "b23bfa9c546ed7e6051ea2a009ad1b4c14f5b91093b8a0fb71f91e223c161e98",
-      "bytes": 216108
+      "sha256": "737fa89579b33e0a1732f7e6174d1a460cb5fb6ef0904f7edfc9e65d08ae90ac",
+      "bytes": 216278
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -751,8 +751,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "101f3cd1e83b6d2aac4ba9a956867f74e375a2b3ab4cd53e226311b84ed57998",
-      "bytes": 70589
+      "sha256": "ceda342262378b1ea50270bdf5cc0ec2f7fb4e97255a67fd9a21615b67c4c87e",
+      "bytes": 70547
     },
     {
       "path": "scripts/ci-unit-gate.ts",
