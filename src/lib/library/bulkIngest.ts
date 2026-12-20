@@ -330,7 +330,7 @@ export async function ingestFilesToProject(
       const full = await storageFullSentence(failure.error, deps, new TextEncoder().encode(JSON.stringify(entry.ref)).byteLength);
       if (full) {
         storageFull ??= full;
-        await notAdded(group.slice(index), full);
+        await notAdded(group.slice(index), storageFull);
         return;
       }
       await notAdded([entry], classifyError(failure.error));

@@ -148,7 +148,7 @@ describe('bulkIngest — real defects exposed by edge cases', () => {
   // `flush()` keeps the first `storageFull` (`storageFull ??= full`) but pushes `full` into
   // `skipped`. `ingestSummaryToast` only filters `entry.reason !== summary.storageFull`, so it
   // prints a second `"Stopped. ..."` sentence inside `Skipped (...)`.
-  it.fails('does not repeat a second "Stopped." storage-full sentence inside Skipped when pending flush also hits storage limits', async () => {
+  it('does not repeat a second "Stopped." storage-full sentence inside Skipped when pending flush also hits storage limits', async () => {
     const a = makePngFile('a.png', 1);
     const b = makePngFile('b.png', 2);
     // File c triggers a QuotaExceededError during snapshot persistence via an oversized read failure,
