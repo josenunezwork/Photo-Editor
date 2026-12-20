@@ -12,7 +12,6 @@ export const AGENTS_CUT_BYTES = 24_000;
 const HOLDOUT_PATH_RE = /held-?out|hold-?out/iu;
 const ENGINE_PATH_KEYS = ['sam31-python', 'sam31-checkpoint', 'sam31-code-root', 'lama-python', 'lama-weights', 'lama-runner'] as const;
 const SAM31_PATH_KEYS = ['sam31-python', 'sam31-checkpoint', 'sam31-code-root'] as const;
-export const PREFLIGHT_USAGE = 'Usage: npm run automation:agent-preflight [-- --pipelines]';
 
 export function pointerSurvivesCut(text: string, bytes = AGENTS_CUT_BYTES): boolean {
   return Buffer.from(text, 'utf8').subarray(0, bytes).includes(Buffer.from(RULES_POINTER));
@@ -54,17 +53,9 @@ export interface PipelineProbes {
   readonly statPath: (path: string) => PathStat | null;
 }
 
+/** Other arguments stay ignored, as before `--pipelines` existed, so existing invocations keep their exit codes. */
 export function parsePreflightArgs(argv: readonly string[]): PreflightArgs {
-  let pipelines = false;
-  for (const arg of argv) {
-    if (arg === '--') continue;
-    if (arg === '--pipelines') {
-      pipelines = true;
-      continue;
-    }
-    throw new Error(`Unknown argument ${JSON.stringify(arg)}. ${PREFLIGHT_USAGE}`);
-  }
-  return { pipelines };
+  return { pipelines: argv.includes('--pipelines') };
 }
 
 export function probeCli(executables: readonly string[]): Probe {
@@ -296,13 +287,7 @@ export function preflightReport(
 }
 
 export function main(root = process.cwd(), argv: readonly string[] = []): number {
-  let parsed: PreflightArgs;
-  try {
-    parsed = parsePreflightArgs(argv);
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    return 2;
-  }
+  const parsed = parsePreflightArgs(argv);
   const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as { engines: { node: string } };
   const pipelineRows = parsed.pipelines ? probePipelineCapabilities() : [];
   const report = preflightReport(readFileSync(resolve(root, 'AGENTS.md'), 'utf8'), process.version, pkg.engines.node,

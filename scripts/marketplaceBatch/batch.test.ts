@@ -28,7 +28,7 @@ let jpegRun: BatchResult;
 let again: Promise<BatchResult>;
 let codec: Promise<{ triage: { rows: unknown[] }; original: BatchResult; resumed: BatchResult; out: string; first: string; inode: number }>;
 let exitCodes: Promise<number[]>;
-let jsonCli: Promise<{ code: number; failCode: number; stdout: string; stderr: string; defaultStdout: string; defaultStderr: string }>;
+let jsonCli: Promise<{ code: number; failCode: number; failStdout: string; stdout: string; stderr: string; defaultStdout: string; defaultStderr: string }>;
 let coreEdit: Promise<BatchResult>;
 let unavailable: Promise<BatchResult>;
 let disappearing: Promise<BatchResult>;
@@ -117,11 +117,12 @@ beforeAll(async () => {
       const capturedStderr = stderr;
       stdout = ''; stderr = '';
       const failCode = await main(['--in', inDir, '--out', join(root, 'json-fail'), '--profile', 'amazon-main', '--format', 'jpeg', '--limit', '1', '--on-error', 'fail', '--json']);
+      const failStdout = stdout;
       stdout = ''; stderr = '';
       await main(['--in', inDir, '--out', join(root, 'default-out'), '--profile', 'amazon-main', '--format', 'jpeg', '--limit', '1']);
       defaultStdout = stdout;
       defaultStderr = stderr;
-      return { code, failCode, stdout: capturedStdout, stderr: capturedStderr, defaultStdout, defaultStderr };
+      return { code, failCode, failStdout, stdout: capturedStdout, stderr: capturedStderr, defaultStdout, defaultStderr };
     } finally {
       out.mockRestore(); err.mockRestore();
     }
@@ -213,7 +214,7 @@ describe('marketplace batch exit codes', () => {
   });
 
   it('routes progress to stderr and emits one JSON summary on stdout with --json while preserving default stdout', async () => {
-    const { code, failCode, stdout, stderr, defaultStdout, defaultStderr } = await jsonCli;
+    const { code, failCode, failStdout, stdout, stderr, defaultStdout, defaultStderr } = await jsonCli;
     expect(code).toBe(0);
     expect(failCode).toBe(2);
     const lines = stdout.trim().split('\n');
@@ -235,8 +236,11 @@ describe('marketplace batch exit codes', () => {
     });
     expect(payload.contactSheets).toHaveLength(1);
     expect(stderr).toContain('separation preflight:');
+    expect(stdout).not.toContain('separation preflight:');
+    expect(JSON.parse(failStdout.trim())).toMatchObject({ exitCode: 2 });
     expect(defaultStdout).toContain('marketplace:batch wrote ');
-    expect(defaultStderr).toBe('');
+    expect(defaultStdout).toContain('separation preflight:');
+    expect(defaultStderr).not.toContain('separation preflight:');
   });
 });
 

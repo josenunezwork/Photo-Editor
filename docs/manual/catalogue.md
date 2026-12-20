@@ -453,7 +453,8 @@ The marketplace CPU path calls the production implementations behind `marketplac
 `graphics:prepare`, `graphics:pack`, and `studio:assets mark`. When invoking
 `npm run marketplace:batch` directly from a coding agent, pass `-h` to print usage to stdout
 (exit 0), or `--json` to send progress lines to stderr and emit one JSON summary object on
-stdout while keeping default output and exit codes unchanged. It passes only report-designated
+stdout when the run completes (usage and runtime errors still print to stderr and exit 2).
+`--help` stays a usage error (exit 2). Without these flags, output and exit codes are unchanged. It passes only report-designated
 outputs to the next stage. The editor path applies the supplied mark to the framed pixels in
 memory and keeps a hash-checked crop of the unmarked frame for the branding close-up in triage.
 Every row gets an isolated immutable attempt folder with snapshots of the source and supplied mark.

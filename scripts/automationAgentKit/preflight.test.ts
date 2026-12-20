@@ -2,11 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import {
   AGENTS_CUT_BYTES,
-  PREFLIGHT_USAGE,
   RULES_POINTER,
   checkEngineSettingsRow,
   checkIsNetCacheRow,
-  main,
   nodeMeetsMinimum,
   parsePreflightArgs,
   parseVersion,
@@ -57,20 +55,13 @@ describe('batch agent preflight', () => {
     expect(preflightReport(RULES_POINTER, 'v26.12.1', '>=20', installed, installed).rows.every(row => row.status === 'ready')).toBe(true);
   });
 
-  it('parses optional --pipelines flag and rejects unknown arguments', () => {
+  it('parses the optional --pipelines flag and ignores other arguments as before', () => {
     expect(parsePreflightArgs([])).toEqual({ pipelines: false });
     expect(parsePreflightArgs(['--'])).toEqual({ pipelines: false });
     expect(parsePreflightArgs(['--pipelines'])).toEqual({ pipelines: true });
     expect(parsePreflightArgs(['--', '--pipelines'])).toEqual({ pipelines: true });
-    expect(() => parsePreflightArgs(['--bogus'])).toThrow(PREFLIGHT_USAGE);
-
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      expect(main(process.cwd(), ['--bogus'])).toBe(2);
-      expect(err).toHaveBeenCalledWith(expect.stringContaining(PREFLIGHT_USAGE));
-    } finally {
-      err.mockRestore();
-    }
+    expect(parsePreflightArgs(['--bogus', '--help'])).toEqual({ pipelines: false });
+    expect(parsePreflightArgs(['--bogus', '--pipelines'])).toEqual({ pipelines: true });
   });
 
   it('checks engine.json local model paths and refuses held-out paths without probing them', () => {
