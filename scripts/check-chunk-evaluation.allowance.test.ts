@@ -29,8 +29,8 @@ const N = 'buildCreativeSeriesDocumentV1';
 const bb = `import { a } from './ui/automation/agentRun/project/creativeSeriesRenderHost';\nexport const B = 1;\nexport function ${N}(): number { return B; }\nexport function b() { return a(); }\n`;
 const imp = `import { ${N} } from '../../../../b';\n`;
 const E = 'export function a() { return 1; }\n';
-async function fails(body: string, extra: Record<string, string> = {}, mods: string[] = [host]): Promise<number> {
-  const dist = fakeBuild({ [host]: imp + body + E, 'src/b.ts': bb, ...extra }, {
+async function fails(body: string, extra: Record<string, string> = {}, mods: string[] = [host], header: string = imp): Promise<number> {
+  const dist = fakeBuild({ [host]: header + body + E, 'src/b.ts': bb, ...extra }, {
     alpha: { file: 'assets/alpha-AAAAAAAA.js', modules: mods, imports: ['beta'] },
     beta: { file: 'assets/beta-BBBBBBBB.js', modules: ['src/b.ts'], imports: ['alpha'] } });
   const manifest = JSON.parse(readFileSync(join(dist, '.vite', 'manifest.json'), 'utf8')) as Manifest;
@@ -48,7 +48,7 @@ describe('r3 allowance, in the allow-listed file', () => {
   it('nested block', async () => { expect(await fails(`{ const defaults = { build: ${N} }; defaults.build(); }\n`)).toBeGreaterThan(0); });
   it('getter-ish: second property calls', async () => { expect(await fails(`const defaults = { build: ${N}, x: ${N}() };\n`)).toBeGreaterThan(0); });
   it('let', async () => { expect(await fails(`let defaults = { build: ${N} };\n`)).toBeGreaterThan(0); });
-  it('alias import', async () => { expect(await fails(S.replace(N, 'zz')).valueOf()).toBeGreaterThanOrEqual(0); });
+  it('alias import', async () => { expect(await fails(S.replace(N, 'zz'), {}, [host], `import { ${N} as zz } from '../../../../b';\n`)).toBe(1); });
   it('as-cast / satisfies', async () => { expect(await fails(`const defaults = { build: ${N} } as const;\n`)).toBeGreaterThan(0); });
   it('computed/string key', async () => { expect(await fails(`const defaults = { ['build']: ${N} };\n`)).toBeGreaterThan(0); });
   it('nested literal', async () => { expect(await fails(`const defaults = { build: { build: ${N} } };\n`)).toBeGreaterThan(0); });

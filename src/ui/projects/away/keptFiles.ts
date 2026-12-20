@@ -9,7 +9,7 @@
  */
 import { recordWatchedFolderDelivery } from '@/lib/library/projectDeliveryLedger';
 import { localStorageOrNull } from '@/lib/library/localRecordList';
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 export const KEPT_FILES_KEY_PREFIX = 'gimpshop.keptFiles.v1:';
 export const KEPT_FILES_LIMIT = 5_000;
@@ -85,20 +85,34 @@ function writeKeptFiles(projectId: string, files: Map<string, string>): void {
 }
 
 /**
+ * Remembers a batch of files a watched folder wrote for one project and puts their written heads on the
+ * delivery record in one write per store. Pass the project as it is now, so each head is the one just kept.
+ */
+export function recordKeptFiles(project: KeptFilesProject, written: readonly KeptFileWritten[]): void {
+  const valid = written.filter(item => ID.test(item.documentId) && isOutput(item.output));
+  if (valid.length === 0) return;
+  const files = readKeptFiles(project.id);
+  for (const item of valid) {
+    // Re-inserting moves the photo to the newest position, so the cap drops the oldest.
+    files.delete(item.documentId);
+    files.set(item.documentId, item.output);
+  }
+  writeKeptFiles(project.id, files);
+  const byId = new Map(project.documents.map(document => [document.id, document]));
+  const refs: LibraryDocumentRef[] = [];
+  for (const item of valid) {
+    const ref = byId.get(item.documentId);
+    if (ref) refs.push(ref);
+  }
+  if (refs.length > 0) recordWatchedFolderDelivery({ projectId: project.id, projectCreatedAt: project.createdAt, refs, at: Date.now() });
+}
+
+/**
  * The watched folder's written-file listener for one project: remembers the file and puts the photo's
  * written head on the delivery record. Pass the project as it is now, so the head is the one just kept.
  */
 export function keptFilePort(project: KeptFilesProject): (written: KeptFileWritten) => void {
-  return written => {
-    if (!ID.test(written.documentId) || !isOutput(written.output)) return;
-    const files = readKeptFiles(project.id);
-    // Re-inserting moves the photo to the newest position, so the cap drops the oldest.
-    files.delete(written.documentId);
-    files.set(written.documentId, written.output);
-    writeKeptFiles(project.id, files);
-    const ref = project.documents.find(document => document.id === written.documentId);
-    if (ref) recordWatchedFolderDelivery({ projectId: project.id, projectCreatedAt: project.createdAt, refs: [ref], at: Date.now() });
-  };
+  return written => recordKeptFiles(project, [written]);
 }
 
 /** Keep also saves only while the folder is watching and every ready photo is one it would save. */

@@ -60,7 +60,9 @@ describe('watch runtime', () => {
     const folder = await switchOnHotFolder(s.config, s.deps);
     await s.tick();
     await folder.idle();
-    expect(watchedFolder('p1')?.willSave.size).toBe(12);
+    // Still draining the 20-photo drop: the first 12 are queued and waiting, not submitted until drained.
+    expect(watchedFolder('p1')).toMatchObject({ waiting: 12 });
+    expect(watchedFolder('p1')?.willSave.size).toBe(0);
     await s.tick();
     await folder.idle();
     expect(watchedFolder('p1')?.willSave.size).toBe(20);

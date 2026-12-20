@@ -73,7 +73,11 @@ describe('useLookScope', () => {
   });
 
   it('with every write refused, still resolves and holds the choice for the visit', async () => {
-    handle.record = { ...handle.record!, appendEvent: async () => ({ ok: false, refusal: 'record-full' }) };
+    handle.record = {
+      ...handle.record!,
+      appendEvent: async () => ({ ok: false, refusal: 'record-full' }),
+      appendEvents: async () => ({ ok: false, refusal: 'record-full' }),
+    };
     const { result } = renderHook(() => useLookScope(project, 'look', NO_STATES));
     await act(async () => { expect(await result.current.leaveAlone(['ref-1', 'ref-2'])).toBe(2); });
     await waitFor(() => expect([...result.current.leftAloneIds].sort()).toEqual(['ref-1', 'ref-2']));

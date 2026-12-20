@@ -33,6 +33,11 @@ export const HOT_FOLDER_DEBOUNCE_MS = 1500;
 export const HOT_FOLDER_BATCH = 12;
 /** How deep the hot folder looks for photos. */
 export const HOT_FOLDER_MAX_DEPTH = 3;
+/**
+ * Longest a collect pass holds written files before reporting them, well under the kept-files line's quiet wait,
+ * so a long Keep and Save is never called short while it is still writing.
+ */
+export const HOT_FOLDER_WRITTEN_FLUSH_MS = 5000;
 const MAX_NAME_ATTEMPTS = 50;
 // Pinned to the contract's literals at compile time; feature code may not import the contract's runtime.
 const DESKTOP_MAX_FILES: typeof CONTRACT_MAX_FILES = 5000;
@@ -113,6 +118,8 @@ export interface HotFolderWritten {
   readonly documentId: string;
   /** The written file's relative path. */
   readonly output: string;
+  /** The photo's head when its kept result was exported, so a batch listener can tell a photo kept again since. */
+  readonly head?: string;
 }
 
 export interface HotFolderDeps {
@@ -130,8 +137,13 @@ export interface HotFolderDeps {
   reshot?(file: HotFolderReshotFile): HotFolderReshotAnswer | Promise<HotFolderReshotAnswer>;
   /** Puts a re-shot file's bytes into the earlier photo. Without it a `replace` answer is treated as `ask`. */
   replacePhoto?(documentId: string, file: File): Promise<HotFolderAddResult>;
-  /** Called after each kept result is written. A listener that throws is ignored. */
+  /** Called after each kept result is written when `onWrittenBatch` is not provided. A listener that throws is ignored. */
   onWritten?(written: HotFolderWritten): void;
+  /**
+   * Called with the kept results written in a collect pass: at its end, and every {@link HOT_FOLDER_WRITTEN_FLUSH_MS}
+   * during a long one. A listener that throws is ignored.
+   */
+  onWrittenBatch?(written: readonly HotFolderWritten[]): void;
   onStatus?(status: HotFolderStatus): void;
   now?(): number;
   /** Runs `run` after `ms`; returns a cancel. Defaults to setTimeout. */
@@ -324,27 +336,48 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   };
 
   const collectKeptNow = async () => {
-    for (const [key, entry] of Object.entries(ledger.entries)) {
-      if (!running) return;
-      if (entry.state !== 'queued' || !entry.submitted || !entry.documentId || holding.has(entry.documentId)) continue;
-      const path = hotFolderSourcePath(key, entry);
-      const head = deps.photoHead(entry.documentId);
-      if (head === null) { record(key, { ...entry, state: 'failed' }); continue; }
-      if (head === entry.head) continue;
-      let file = null as File | null;
-      try { file = await deps.exportPhoto(entry.documentId); } catch { file = null; }
-      if (!running) return;
-      if (!file) continue;
-      const output = await writeOutput(key, path, entry.output, file);
-      if (!running) return;
-      if (!output) continue;
-      record(key, { ...entry, state: 'done', output });
-      try { deps.onWritten?.({ path, documentId: entry.documentId, output }); } catch { /* A listener never stops the hot folder. */ }
+    let written: HotFolderWritten[] = [];
+    let flushedAt = now();
+    const flush = () => {
+      if (written.length === 0) return;
+      const items = written;
+      written = [];
+      flushedAt = now();
+      if (deps.onWrittenBatch) {
+        try { deps.onWrittenBatch(items); } catch { /* A listener never stops the hot folder. */ }
+      } else if (deps.onWritten) {
+        for (const item of items) {
+          try { deps.onWritten(item); } catch { /* A listener never stops the hot folder. */ }
+        }
+      }
+    };
+    try {
+      for (const [key, entry] of Object.entries(ledger.entries)) {
+        if (!running) return;
+        if (entry.state !== 'queued' || !entry.submitted || !entry.documentId || holding.has(entry.documentId)) continue;
+        const path = hotFolderSourcePath(key, entry);
+        const head = deps.photoHead(entry.documentId);
+        if (head === null) { record(key, { ...entry, state: 'failed' }); continue; }
+        if (head === entry.head) continue;
+        let file = null as File | null;
+        try { file = await deps.exportPhoto(entry.documentId); } catch { file = null; }
+        if (!running) return;
+        if (!file) continue;
+        const output = await writeOutput(key, path, entry.output, file);
+        if (!running) return;
+        if (!output) continue;
+        record(key, { ...entry, state: 'done', output });
+        written.push({ path, documentId: entry.documentId, output, head });
+        if (now() - flushedAt >= HOT_FOLDER_WRITTEN_FLUSH_MS) flush();
+      }
+    } finally {
+      flush();
     }
   };
 
   const passBody = async () => {
-    const listed = await folders.entries({ grantId, maxDepth: HOT_FOLDER_MAX_DEPTH, maxFiles: DESKTOP_MAX_FILES });
+    // The output subfolder is listed as itself but never walked, so its files neither count against the cap nor cost reads.
+    const listed = await folders.entries({ grantId, maxDepth: HOT_FOLDER_MAX_DEPTH, maxFiles: DESKTOP_MAX_FILES, exclude: sub });
     if (!running) return;
     if (!listed.ok) { await pauseFor(reasonFor(listed.code)); return; }
     // A full reply may be cut short; the hot folder never works from a partial listing.
@@ -433,7 +466,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     if (!await saveLedger() || !running) return;
 
     const waiting = Object.entries(ledger.entries).filter(([, entry]) => isWaiting(entry));
-    if (waiting.length > 0) {
+    // Wait until the drop has drained before submitting, so a multi-batch drop becomes one Look job.
+    if (waiting.length > 0 && !more) {
       let result: HotFolderRunResult;
       try { result = await deps.runLook(waiting.map(([, entry]) => entry.documentId!)); } catch { result = 'failed'; }
       if (!running) return;

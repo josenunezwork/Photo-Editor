@@ -9,7 +9,12 @@ import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 import { SECONDARY } from './projectButtonStyles';
 import { ProjectUndoButton } from './ProjectUndoButton';
 
-type PhotoNameTarget = Pick<LibraryDocumentRef, 'id' | 'title'>;
+type PhotoNameTarget = Pick<LibraryDocumentRef, 'id' | 'title' | 'product'>;
+
+const RENAME_PATTERN_HELP =
+  'Tokens: {n} (1, 2…), {nnnn} (0001, 0002…), {title}, {sku}, {handle}. Only display names change; files on disk keep their names.';
+const RENAME_EMPTY_RESULT_HINT =
+  'At least one photo would have an empty name or share a name with another. Add {n} or {nnnn} to tell them apart.';
 
 /** `undoChange` is the page's own Undo: it takes the reservation and reports the outcome for every kind of change. `focusPhotos` places focus once its button goes. */
 export function useProjectPhotoRename(project: LibraryProject, reserve: () => { finish: () => void; current: () => boolean } | null,
@@ -49,7 +54,12 @@ export function useProjectPhotoRename(project: LibraryProject, reserve: () => { 
   const message = status && (!status.change || changes.includes(status.change)) ? status.message : '';
   return {
     open: targets !== null, busy, message,
-    begin: (refs: readonly LibraryDocumentRef[]) => { if (refs.length) { setTargets(refs.map(ref => ({ id: ref.id, title: ref.title }))); setStatus(null); } },
+    begin: (refs: readonly LibraryDocumentRef[]) => {
+      if (refs.length) {
+        setTargets(refs.map(ref => ({ id: ref.id, title: ref.title, ...(ref.product ? { product: ref.product } : {}) })));
+        setStatus(null);
+      }
+    },
     notice: message || newest ? <div className="mt-2 flex items-center gap-2 text-[11px] text-secondary" role="status">
       {message}{newest ? <ProjectUndoButton busy={busy} className={SECONDARY} onFocusLost={focusPhotos} onUndo={() => void undo(newest)}>{COPY.undo}</ProjectUndoButton> : null}
     </div> : null,
@@ -70,7 +80,10 @@ function PhotoRenameDialog({ targets, busy, message, onClose, onSave }: {
         <input autoFocus className="control-field focus-ring mt-1 h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover" maxLength={256}
           onFocus={event => event.currentTarget.select()} value={pattern} onChange={event => setPattern(event.currentTarget.value)} />
       </label>
-      <p className="mt-2 text-[12px] text-secondary">{COPY.patternHelp}</p>
+      <p className="mt-2 text-[12px] text-secondary">{RENAME_PATTERN_HELP}</p>
+      {pattern.trim().length > 0 && changes.length === 0 ? (
+        <p className="mt-1.5 text-[12px] text-secondary" data-photo-rename-empty-hint="true" role="status">{RENAME_EMPTY_RESULT_HINT}</p>
+      ) : null}
       <ul className="my-3 max-h-36 overflow-auto text-[12px] text-secondary">{changes.slice(0, 5).map(change => <li key={change.id}>{change.after}</li>)}</ul>
       {message ? <p role="alert" className="my-2 text-[12px] text-secondary">{message}</p> : null}
       <div className="flex justify-end gap-2"><button aria-disabled={busy || undefined} className={SECONDARY} type="button" onClick={() => { if (!busy) onClose(); }}>{COPY.cancel}</button>
