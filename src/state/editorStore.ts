@@ -47,7 +47,7 @@ import { createColorSamplerSlice, type ColorSamplerSlice } from './slices/colorS
 import { createRecentFilesSlice, type RecentFilesSlice } from './slices/recentFilesSlice';
 import { createGuideSlice, type GuideSlice } from './slices/guideSlice';
 import { createAnnotationSlice, type AnnotationSlice } from './slices/annotationSlice';
-import { createLayerStyleSlice, type LayerStyleSlice } from './slices/layerStyleSlice';
+import { createLayerStyleSlice, layerStyleTargetRefusal, type LayerStyleSlice } from './slices/layerStyleSlice';
 import { createLayerPlacementSlice, type LayerPlacementSlice } from './slices/layerPlacementSlice';
 import { createLayerAlignmentSlice, type LayerAlignmentSlice } from './slices/layerAlignmentSlice';
 import {
@@ -3828,12 +3828,24 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     appendConfiguredNode(build(histogram), label);
   };
 
+  /** One-shot refusal toast (CanvasView projects `documentByteAdmissionWarning`) for an edit that changed nothing. */
+  const refuseDocumentEdit = (message: string) => {
+    nextDocumentByteAdmissionWarningId += 1;
+    set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message } });
+  };
+
   const applyLayerStylePresetDefinition = (preset: LayerStylePreset, options?: DocumentMutationOptions) => {
     if (preset.styles.length === 0) return;
+    const target = activeLayerOf(get().document);
+    const refusal = target ? layerStyleTargetRefusal(target) : null;
+    if (refusal) {
+      refuseDocumentEdit(refusal);
+      return;
+    }
     const styles = instantiateStylePreset(preset);
     runDocumentCommand('Apply ' + preset.label, (document) => {
       const layer = activeLayerOf(document);
-      return !layer || layer.type === 'group'
+      return !layer || layer.type !== 'raster'
         ? document
         : updateLayer(document, layer.id, (current) => ({ ...current, styles: [...current.styles, ...styles] }));
     }, undefined, undefined, undefined, undefined, options);
@@ -3842,6 +3854,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const applyTextStylePresetDefinition = (preset: TextStylePreset, options?: DocumentMutationOptions) => {
     const targetId = get().document?.activeLayerId;
     if (!targetId) return;
+    const target = findLayerById(get().document?.layers, targetId);
+    if (target?.text && target.locked) {
+      refuseDocumentEdit('Unlock the text layer to change its style.'); // textPlacementCopy.unlockToStyle (a UI module)
+      return;
+    }
     runTextDocumentCommand('Apply ' + preset.label + ' text style', targetId, (document) => {
       const layer = findLayerById(document.layers, targetId);
       if (!layer?.text || layer.locked) return document;
@@ -7890,6 +7907,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
     }), createLayerStyleSlice({
       get,
+      set,
+      refuse: (message) => refuseDocumentEdit(message),
       commitDocumentChange: (label, buildNext, resourceDo, resourceUndo, backupIds, memoryBytes, options) => runDocumentCommand(
         label,
         buildNext,

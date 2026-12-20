@@ -373,6 +373,7 @@ function contextMenuItems(
   selected: boolean,
   selectedLayerCount: number,
   hasMaskClipboard: boolean,
+  hasStyleClipboard = false,
 ): LayerContextMenuItem[] {
   const maskCreateOptions = layerMaskCreateOptions(layer, hasSelection);
   const maskApplyDisabledReason = layerMaskApplyDisabledReason(layer);
@@ -857,6 +858,10 @@ function contextMenuItems(
       disabled: !layer.hasMask,
       disabledReason: !layer.hasMask ? 'Add a layer mask first' : undefined,
     },
+    { label: 'Copy Layer Style', action: 'style-copy', disabled: layer.styles.length === 0, disabledReason: 'This layer has no layer styles' },
+    { label: batchSelection ? 'Paste Layer Style to ' + selectedLayerCountLabel : 'Paste Layer Style', action: 'style-paste',
+      disabled: !hasStyleClipboard, disabledReason: 'Copy a layer style first' },
+    { label: 'Clear Layer Styles', action: 'style-clear', disabled: layer.styles.length === 0, disabledReason: 'This layer has no layer styles' },
   ];
   const byAction = new Map(
     allItems
@@ -962,6 +967,8 @@ function contextMenuItems(
     ...submenu('Groups', groups),
     ...submenu('Labels', takePrefix('label:')),
     ...submenu('Masks', takePrefix('mask-')),
+    // Only pixel and text layers draw styles; the store refuses the rest with a reason.
+    ...submenu('Layer Styles', layer.type === 'raster' ? takePrefix('style-') : []),
   ];
 }
 
@@ -2240,6 +2247,13 @@ export function LayersPanel() {
     if (action === 'mask-toggle') toggleLayerMaskEnabled(layer.id);
     if (action === 'mask-apply') requestMaskReview(layer, 'apply');
     if (action === 'mask-delete') requestMaskReview(layer, 'delete');
+    if (action === 'style-copy') maskState.copyLayerStyles(layer.id);
+    if (action === 'style-paste') {
+      // Paste follows the batch the row belongs to, like the menu label says.
+      const batch = maskState.selectedLayerIds.includes(layer.id) && maskState.selectedLayerIds.length > 1;
+      maskState.pasteLayerStyles(batch ? maskState.selectedLayerIds : [layer.id]);
+    }
+    if (action === 'style-clear') maskState.clearLayerStyles([layer.id]);
     if (action === 'group') groupActiveLayer();
     if (action === 'ungroup') {
       const panel = panelRef.current, filters = filterDisclosureRef.current;
@@ -3176,12 +3190,13 @@ const LayerRowMenuContext = createContext<LayerRowMenuContextValue | null>(null)
 
 function LayerContextMenuBody({ layer }: { layer: Layer }) {
   const maskClipboard = useEditorStore(state => state.maskClipboard);
+  const styleClipboard = useEditorStore(state => state.layerStyleClipboard);
   const context = useContext(LayerRowMenuContext);
   if (!context) return null;
   const { document, hasSelection, onContextAction, selectedLayerCount, selectedLayerIds } = context;
   return (
     <LayerContextMenuEntries
-      items={contextMenuItems(document, layer, hasSelection, selectedLayerIds.has(layer.id), selectedLayerCount, Boolean(maskClipboard))}
+      items={contextMenuItems(document, layer, hasSelection, selectedLayerIds.has(layer.id), selectedLayerCount, Boolean(maskClipboard), Boolean(styleClipboard))}
       layer={layer}
       onContextAction={onContextAction}
     />
