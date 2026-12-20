@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { writeSyntheticDng } from '@/lib/image/rawDng.testFixture';
 import { describe, expect, it } from 'vitest';
 import type { DecodedSource } from '../marketplaceBatch/decode';
 import { deriveHeroSpec, measureHeroSpec, mergeHeroSpec, readHeroSpec } from './heroSpec';
@@ -149,3 +150,47 @@ it('derives a reusable consistency spec, applies it in fix and lets explicit dim
     expect(await readFile(join(input, 'sku.png'))).toEqual(Buffer.from(inputPng));
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 60_000);
+
+it('reads WebP, DNG, and profiled CMYK hero photos without crashing on decodeSource refusals', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'hero-decode-parity-'));
+  const webpBytes = await readFile(resolve('native/colour-wasm/testdata/webp-lossy.webp'));
+  const dngBytes = writeSyntheticDng({
+    patches: [[245, 245, 245], [70, 70, 70], [70, 70, 70], [245, 245, 245]],
+    columns: 2,
+    patchSize: 16,
+  }).bytes;
+  const cmykBytes = Buffer.from([
+    '/9j/7gAOQWRvYmUAZAAAAAAA/+EAIkV4aWYAAE1NACoAAAAIAAEBEgADAAAAAQAGAAAAAAAA/+IBUElDQ19QUk9GSUxFAAEBAAAB',
+    'QAAAAAACEAAAcHJ0ckNNWUtMYWIgB+oAAQABAAAAAAAAYWNzcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPbWAAEAAAAA',
+    '0y0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQTJCMAAAAJAAAACwbWZ0MgAAAAAE',
+    'AwIAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAIAAgAA//8AAP//AAD//wAA////AIAAgADMOIAAgAD/AIAA',
+    'cGDMOIAAcGD/AGx4gADMOGx4gAD/AGx4cGDMOGx4cGChQKE0nUxueKE0nUyhQKE0jaxueKE0jayhQI2snUxueI2snUyhQI2sjaxu',
+    'eI2sjawAAP//AAD//wAA////2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB',
+    'AQEBAQEBAQEBAQH/wAAUCAAIABAEQxEATREAWREASxEA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgED',
+    'AwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdI',
+    'SUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW',
+    '19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oADgRDAE0AWQBLAAA/AP7+K/v4r+/iv7+K/wAAeiiiv//Z',
+  ].join(''), 'base64');
+  try {
+    const webpPath = join(root, 'hero.webp');
+    const dngPath = join(root, 'hero.dng');
+    const cmykPath = join(root, 'hero-cmyk.jpg');
+    await writeFile(webpPath, webpBytes);
+    await writeFile(dngPath, dngBytes);
+    await writeFile(cmykPath, cmykBytes);
+
+    const webpHero = await readHeroSpec(webpPath);
+    expect(webpHero.facts).toMatchObject({ width: 96, height: 64 });
+    expect(webpHero.spec.sizes).toEqual([{ name: 'hero', width: 96, height: 64 }]);
+
+    const dngHero = await readHeroSpec(dngPath);
+    expect(dngHero.facts).toMatchObject({ width: 32, height: 32 });
+    expect(dngHero.spec.sizes).toEqual([{ name: 'hero', width: 32, height: 32 }]);
+
+    const cmykHero = await readHeroSpec(cmykPath);
+    expect(cmykHero.facts).toMatchObject({ width: 8, height: 16 });
+    expect(cmykHero.spec.sizes).toEqual([{ name: 'hero', width: 8, height: 16 }]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

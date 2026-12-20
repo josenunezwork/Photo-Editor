@@ -2,6 +2,8 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, unlink, writeFile } from '
 import { join, resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { writeSyntheticDng } from '@/lib/image/rawDng.testFixture';
+import * as decodeModule from '../marketplaceBatch/decode';
 import { decodeSource } from '../marketplaceBatch/decode';
 import { encodeOutput } from '../marketplaceBatch/exportImage';
 import type { Report as MarkReport } from '../studioAssets/produce';
@@ -467,3 +469,75 @@ it('separates Class H clean-source requests with 1:1 occlusion crops, SKU/URL me
     await rm(root, { recursive: true, force: true });
   }
 }, 90_000);
+
+it('renders before thumbnails for WebP, DNG, and profiled CMYK sources and closes any fallback browser decoder once', async () => {
+  await mkdir('.tmp', { recursive: true });
+  const root = await mkdtemp(resolve('.tmp/batch-triage-decode-parity-'));
+  const webpBytes = await readFile(resolve('native/colour-wasm/testdata/webp-lossy.webp'));
+  const dngBytes = writeSyntheticDng({
+    patches: [[200, 60, 40], [60, 160, 80], [50, 80, 190], [128, 128, 128]],
+    columns: 2,
+    patchSize: 16,
+  }).bytes;
+  const cmykBytes = Buffer.from([
+    '/9j/7gAOQWRvYmUAZAAAAAAA/+EAIkV4aWYAAE1NACoAAAAIAAEBEgADAAAAAQAGAAAAAAAA/+IBUElDQ19QUk9GSUxFAAEBAAAB',
+    'QAAAAAACEAAAcHJ0ckNNWUtMYWIgB+oAAQABAAAAAAAAYWNzcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPbWAAEAAAAA',
+    '0y0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQTJCMAAAAJAAAACwbWZ0MgAAAAAE',
+    'AwIAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAIAAgAA//8AAP//AAD//wAA////AIAAgADMOIAAgAD/AIAA',
+    'cGDMOIAAcGD/AGx4gADMOGx4gAD/AGx4cGDMOGx4cGChQKE0nUxueKE0nUyhQKE0jaxueKE0jayhQI2snUxueI2snUyhQI2sjaxu',
+    'eI2sjawAAP//AAD//wAA////2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB',
+    'AQEBAQEBAQEBAQH/wAAUCAAIABAEQxEATREAWREASxEA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgED',
+    'AwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdI',
+    'SUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW',
+    '19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oADgRDAE0AWQBLAAA/AP7+K/v4r+/iv7+K/wAAeiiiv//Z',
+  ].join(''), 'base64');
+  try {
+    const webpPath = join(root, 'shot.webp');
+    const dngPath = join(root, 'raw.dng');
+    const cmykPath = join(root, 'print.jpg');
+    await writeFile(webpPath, webpBytes);
+    await writeFile(dngPath, dngBytes);
+    await writeFile(cmykPath, cmykBytes);
+
+    await writeBatchTriage(root, 'Decode parity', [
+      { photo: 'shot.webp', before: webpPath, status: 'review', stage: 'qc', action: 'Checked', reasons: ['Hold'], severity: [3] },
+      { photo: 'raw.dng', before: dngPath, status: 'review', stage: 'qc', action: 'Checked', reasons: ['Hold'], severity: [2] },
+      { photo: 'print.jpg', before: cmykPath, status: 'review', stage: 'qc', action: 'Checked', reasons: ['Hold'], severity: [1] },
+    ]);
+
+    const html = await readFile(join(root, 'triage.html'), 'utf8');
+    expect(html).not.toContain('Preview unavailable');
+    expect(thumbnails(html)).toHaveLength(3);
+
+    // Verify lazy browser decoder reuse and cleanup in finally when colour.wasm is bypassed.
+    const close = vi.fn(async () => {});
+    const decodeToSrgb = vi.fn(async (): Promise<decodeModule.DecodeResult> => ({
+      ok: true,
+      source: { format: 'webp', width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4).fill(180), orientation: 1, alphaInput: false },
+    }));
+    const startSpy = vi.spyOn(decodeModule, 'startBrowserColorDecoder').mockResolvedValue({ decodeToSrgb, close });
+    const previous = process.env.GIMPSHOP_COLOUR_DECODER;
+    process.env.GIMPSHOP_COLOUR_DECODER = 'legacy';
+    try {
+      const legacyRoot = join(root, 'legacy');
+      await mkdir(legacyRoot);
+      const a = join(legacyRoot, 'a.webp');
+      const b = join(legacyRoot, 'b.webp');
+      await writeFile(a, Buffer.concat([webpBytes, Buffer.from([0])]));
+      await writeFile(b, Buffer.concat([webpBytes, Buffer.from([1])]));
+      await writeBatchTriage(legacyRoot, 'Legacy fallback', [
+        { photo: 'a.webp', before: a, status: 'review', stage: 'qc', action: 'Checked', reasons: ['Hold'], severity: [2] },
+        { photo: 'b.webp', before: b, status: 'review', stage: 'qc', action: 'Checked', reasons: ['Hold'], severity: [1] },
+      ]);
+      expect(startSpy).toHaveBeenCalledTimes(1);
+      expect(decodeToSrgb).toHaveBeenCalledTimes(2);
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      if (previous === undefined) delete process.env.GIMPSHOP_COLOUR_DECODER;
+      else process.env.GIMPSHOP_COLOUR_DECODER = previous;
+      startSpy.mockRestore();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
