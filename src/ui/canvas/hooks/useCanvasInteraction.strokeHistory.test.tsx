@@ -340,8 +340,12 @@ describe('Healing Brush Sample: Merged on a transparent retouch layer', () => {
     }
     expect(partialAlphaCount).toBeGreaterThan(0);
 
-    // Consecutive overlapping dabs reused the gesture-lifetime composite tile cache instead of re-reading per dab.
-    expect(readCompositeRegionPixelsSrgb).toHaveBeenCalledTimes(1);
+    // The second dab reads back only the composite tiles the first dab changed (never an estimate of them).
+    expect(readCompositeRegionPixelsSrgb).toHaveBeenCalledTimes(2);
+    const [, firstRect] = readCompositeRegionPixelsSrgb.mock.calls[0]!;
+    const [, secondRect] = readCompositeRegionPixelsSrgb.mock.calls[1]!;
+    expect(firstRect).toEqual({ x: 0, y: 0, w: 200, h: 200 });
+    expect(secondRect).toEqual({ x: 0, y: 0, w: 128, h: 128 });
 
     // Exactly one History command for the whole stroke.
     expect(labels()).toEqual(['Healing brush']);
@@ -359,6 +363,81 @@ describe('Healing Brush Sample: Merged on a transparent retouch layer', () => {
     act(() => useEditorStore.getState().redo());
     expect(retouch[center + 3]).toBe(255);
 
+    unmount();
+  });
+
+  it('keeps an opaque layer as its own membrane when the composite above it is brighter', async () => {
+    const W = 200;
+    const H = 200;
+    const doc = createBlankDocument(W, H, 'opaque-doc');
+    // The only layer: an opaque warm backdrop with a dark blemish at (100, 100).
+    const layer = new Uint8Array(W * H * 4);
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+      const i = (y * W + x) * 4;
+      const isBlemish = Math.hypot(x - 100, y - 100) <= 3;
+      layer[i] = isBlemish ? 30 : 180;
+      layer[i + 1] = isBlemish ? 30 : 160;
+      layer[i + 2] = isBlemish ? 30 : 140;
+      layer[i + 3] = 255;
+    }
+    const sub = (rect: { x: number; y: number; w: number; h: number }, lift: number) => {
+      const data = new Uint8Array(rect.w * rect.h * 4);
+      for (let row = 0; row < rect.h; row += 1) for (let col = 0; col < rect.w; col += 1) {
+        const si = ((rect.y + row) * W + rect.x + col) * 4;
+        const di = (row * rect.w + col) * 4;
+        for (let c = 0; c < 3; c += 1) data[di + c] = Math.min(255, layer[si + c]! + lift);
+        data[di + 3] = layer[si + 3]!;
+      }
+      return { width: rect.w, height: rect.h, data };
+    };
+    // The composite is 50 levels brighter, as an adjustment layer above would make it.
+    const compositor = {
+      readLayerRegionPixelsSrgb: vi.fn((_layer: unknown, rect: { x: number; y: number; w: number; h: number }) => sub(rect, 0)),
+      readCompositeRegionPixelsSrgb: vi.fn((_doc: unknown, rect: { x: number; y: number; w: number; h: number }) => sub(rect, 50)),
+      adoptCachedCompositeRevision: vi.fn(),
+    } as unknown as Compositor;
+    const bridge: LayerResourceBridge = {
+      ...bridgeRecorder(),
+      applyImageRegion: vi.fn((_layerId, _kind, _srcId, _w, _h, rect, data) => {
+        for (let row = 0; row < rect.h; row += 1) layer.set(data.subarray(row * rect.w * 4, (row + 1) * rect.w * 4), ((rect.y + row) * W + rect.x) * 4);
+        return true;
+      }),
+      captureDrawableTiles: vi.fn<NonNullable<LayerResourceBridge['captureDrawableTiles']>>((_layerId, _kind, _srcId, rects) => rects.map((r) => ({
+        version: 1 as const, storage: 'rgba8' as const, role: 'resource-color' as const,
+        x: r.x, y: r.y, glY: H - (r.y + r.height), width: r.width, height: r.height,
+        data: sub({ x: r.x, y: r.y, w: r.width, h: r.height }, 0).data,
+      }))),
+      restoreDrawableTilesChecked: vi.fn(),
+    };
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.getState().setResourceBridge(bridge);
+    useEditorStore.getState().setActiveTool('heal');
+    useEditorStore.setState({
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 16, brushOpacity: 100, healAutomatic: true, healHardness: 80, cloneSampleMerged: true },
+    });
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'heal' as const, straight: straightPaintGesture(), compositor } });
+    const target = document.createElement('div');
+    target.getBoundingClientRect = () => new DOMRect(0, 0, W, H);
+    target.setPointerCapture = vi.fn();
+    target.releasePointerCapture = vi.fn();
+    target.hasPointerCapture = vi.fn(() => true);
+    const makeEvt = (type: 'pointerdown' | 'pointerup', x: number, y: number) => ({
+      type, button: 0, buttons: type === 'pointerup' ? 0 : 1,
+      clientX: x, clientY: y, currentTarget: target, pointerId: 42, pointerType: 'mouse', pressure: 1, preventDefault: vi.fn(),
+    } as unknown as PointerEvent<HTMLElement>);
+    act(() => {
+      result.current.onPointerDown(makeEvt('pointerdown', 100, 100));
+      result.current.endPointer(makeEvt('pointerup', 100, 100));
+    });
+    await vi.waitFor(() => expect(labels()).toEqual(['Healing brush']));
+
+    // The repair matches the layer's own tone; a composite membrane would bake the lift into the layer.
+    const center = (100 * W + 100) * 4;
+    expect(Math.abs(layer[center]! - 180)).toBeLessThanOrEqual(4);
+    expect(Math.abs(layer[center + 1]! - 160)).toBeLessThanOrEqual(4);
+    expect(Math.abs(layer[center + 2]! - 140)).toBeLessThanOrEqual(4);
+    expect(layer[center + 3]).toBe(255);
     unmount();
   });
 });

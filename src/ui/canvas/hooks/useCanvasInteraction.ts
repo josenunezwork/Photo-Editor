@@ -3765,7 +3765,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       && mergedTargetRect.y >= 0
       && mergedTargetRect.x + mergedTargetRect.w <= currentDocument.width
       && mergedTargetRect.y + mergedTargetRect.h <= currentDocument.height;
-    const targetBackdrop = sampleMerged && mergedTargetInBounds
+    // An opaque target keeps its own pixels as the membrane, exactly as before; the
+    // composite (which also shows layers above) only stands in where the layer is see-through.
+    let targetOpaque = true;
+    for (let i = 3; i < original.data.length; i += 4) {
+      if (original.data[i] !== 255) { targetOpaque = false; break; }
+    }
+    const targetBackdrop = sampleMerged && mergedTargetInBounds && !targetOpaque
       ? (sliceCachedSearch(mergedTargetRect)
         ?? session.mergedPixels?.read(mergedTargetRect)
         ?? compositor.readCompositeRegionPixelsSrgb(currentDocument, mergedTargetRect)
@@ -3785,8 +3791,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     for (let i = 0; i < holes.length; i += 1) holes[i] = coverage[i]! > 0 ? 1 : 0;
     const healed = healRegion(source.data, targetBackdrop.data, holes, targetRect.w, targetRect.h, { linearLight: true, multigrid: true });
     const expectedData = new Uint8Array(original.data);
-    const nextMergedData = sampleMerged && mergedTargetInBounds ? new Uint8Array(targetBackdrop.data) : null;
-    const mergedLayerOpacity = Math.min(1, Math.max(0, target.layer.opacity));
     let changed = false;
     for (let i = 0; i < coverage.length; i += 1) {
       const weight = coverage[i] ?? 0;
@@ -3808,20 +3812,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           || expectedData[offset + 3] !== dstA
         ) {
           changed = true;
-        }
-        if (nextMergedData) {
-          blendHealPixelOver(
-            targetBackdrop.data[offset] ?? 0,
-            targetBackdrop.data[offset + 1] ?? 0,
-            targetBackdrop.data[offset + 2] ?? 0,
-            targetBackdrop.data[offset + 3] ?? 0,
-            hR,
-            hG,
-            hB,
-            weight * mergedLayerOpacity,
-            nextMergedData,
-            offset,
-          );
         }
       } else {
         for (let c = 0; c < 3; c += 1) {
@@ -3863,7 +3853,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         },
       });
       session.pixels.write(targetRect, expectedData);
-      if (nextMergedData) session.mergedPixels?.write(mergedTargetRect, nextMergedData);
+      // The composite this dab changed depends on masks, blend modes and layers above, so
+      // it is read again rather than estimated (the cache holds checked pixels only).
+      session.mergedPixels?.forget(mergedTargetRect);
       dirtyRef.current = true;
       return true;
     } catch (error) {
