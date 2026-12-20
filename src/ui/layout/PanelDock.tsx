@@ -1124,6 +1124,12 @@ function EssentialsFocusDock({
             aria-describedby={panelHintId}
             aria-label="Essentials panels"
             className="grid grid-cols-4 gap-1"
+            // Radix uses Left/Right here; Up, Down, Delete and Backspace would
+            // otherwise reach the canvas and nudge or clear the layer.
+            onKeyDown={(event) => {
+              if (!event.altKey && !event.ctrlKey && !event.metaKey
+                && ['ArrowUp', 'ArrowDown', 'Delete', 'Backspace'].includes(event.key)) event.preventDefault();
+            }}
           >
             {ESSENTIAL_PANEL_DOCK_PANEL_IDS.map((panel) => (
               <EssentialPanelTab

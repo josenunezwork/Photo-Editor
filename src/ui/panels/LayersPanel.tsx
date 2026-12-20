@@ -373,6 +373,8 @@ function contextMenuItems(
   selected: boolean,
   selectedLayerCount: number,
   hasMaskClipboard: boolean,
+  hasStyleClipboard = false,
+  selectedLayerIds: ReadonlySet<string> = new Set(),
 ): LayerContextMenuItem[] {
   const maskCreateOptions = layerMaskCreateOptions(layer, hasSelection);
   const maskApplyDisabledReason = layerMaskApplyDisabledReason(layer);
@@ -857,6 +859,14 @@ function contextMenuItems(
       disabled: !layer.hasMask,
       disabledReason: !layer.hasMask ? 'Add a layer mask first' : undefined,
     },
+    { label: 'Copy Layer Style', action: 'style-copy', disabled: layer.styles.length === 0, disabledReason: 'This layer has no layer styles' },
+    { label: batchSelection ? 'Paste Layer Style to ' + selectedLayerCountLabel : 'Paste Layer Style', action: 'style-paste',
+      disabled: !hasStyleClipboard, disabledReason: 'Copy a layer style first' },
+    batchSelection
+      ? { label: 'Clear Layer Styles from ' + selectedLayerCountLabel, action: 'style-clear',
+        disabled: !document.layers.some((candidate) => selectedLayerIds.has(candidate.id) && candidate.styles.length > 0),
+        disabledReason: 'No selected layer has layer styles' }
+      : { label: 'Clear Layer Styles', action: 'style-clear', disabled: layer.styles.length === 0, disabledReason: 'This layer has no layer styles' },
   ];
   const byAction = new Map(
     allItems
@@ -962,11 +972,18 @@ function contextMenuItems(
     ...submenu('Groups', groups),
     ...submenu('Labels', takePrefix('label:')),
     ...submenu('Masks', takePrefix('mask-')),
+    // Only pixel and text layers draw styles; the store refuses the rest with a reason.
+    ...submenu('Layer Styles', layer.type === 'raster' ? takePrefix('style-') : []),
   ];
 }
 
 /** The row context menu, exported so its words and shape are tested without mounting the panel. */
 export const layerContextMenuItems = contextMenuItems;
+
+/** The layers a Layer Styles row acts on: the whole multi-selection when the clicked row is in it, else that row. */
+export function layerStyleMenuTargets(layerId: string, selectedLayerIds: readonly string[]): readonly string[] {
+  return selectedLayerIds.length > 1 && selectedLayerIds.includes(layerId) ? selectedLayerIds : [layerId];
+}
 
 // ── 3. Layers Panel Closure ───────────────────────────────────────────────────
 
@@ -2240,6 +2257,10 @@ export function LayersPanel() {
     if (action === 'mask-toggle') toggleLayerMaskEnabled(layer.id);
     if (action === 'mask-apply') requestMaskReview(layer, 'apply');
     if (action === 'mask-delete') requestMaskReview(layer, 'delete');
+    if (action === 'style-copy') maskState.copyLayerStyles(layer.id);
+    // Paste and Clear follow the batch the row belongs to, like the menu labels say.
+    if (action === 'style-paste') maskState.pasteLayerStyles(layerStyleMenuTargets(layer.id, maskState.selectedLayerIds));
+    if (action === 'style-clear') maskState.clearLayerStyles(layerStyleMenuTargets(layer.id, maskState.selectedLayerIds));
     if (action === 'group') groupActiveLayer();
     if (action === 'ungroup') {
       const panel = panelRef.current, filters = filterDisclosureRef.current;
@@ -3176,12 +3197,13 @@ const LayerRowMenuContext = createContext<LayerRowMenuContextValue | null>(null)
 
 function LayerContextMenuBody({ layer }: { layer: Layer }) {
   const maskClipboard = useEditorStore(state => state.maskClipboard);
+  const styleClipboard = useEditorStore(state => state.layerStyleClipboard);
   const context = useContext(LayerRowMenuContext);
   if (!context) return null;
   const { document, hasSelection, onContextAction, selectedLayerCount, selectedLayerIds } = context;
   return (
     <LayerContextMenuEntries
-      items={contextMenuItems(document, layer, hasSelection, selectedLayerIds.has(layer.id), selectedLayerCount, Boolean(maskClipboard))}
+      items={contextMenuItems(document, layer, hasSelection, selectedLayerIds.has(layer.id), selectedLayerCount, Boolean(maskClipboard), Boolean(styleClipboard), selectedLayerIds)}
       layer={layer}
       onContextAction={onContextAction}
     />

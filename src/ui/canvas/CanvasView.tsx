@@ -220,7 +220,7 @@ import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documen
 import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
-import { documentTabHasUnsavedWork, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { documentTabHasUnsavedWork, projectCollectionSavepointMatches, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { canSaveCurrentDocumentInHub, saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import {
   clearHubOpenTransitionFrame,
@@ -3219,10 +3219,13 @@ export function CanvasView() {
 
   const hubProjectName = useLibraryStore((state) => state.hubProjectId === null ? null : state.projects.find(project => project.id === state.hubProjectId)?.name ?? null);
   const hubSection = useLibraryStore((state) => state.hubSection);
+  // A save to the linked Project clears the tab dot; the title's `*` follows the same rule.
+  const projectSaveEpoch = useProjectCollectionSaveStore((state) => state.epoch);
+  const libraryProjects = useLibraryStore((state) => state.projects);
   useEffect(() => {
     const titleName = labeledDocumentTabs(documentTabs).find(tab => tab.id === activeDocumentTabId)?.title ?? document?.name ?? 'GIMPshop Web';
-    window.document.title = windowTitle({ hubOpen, hubProjectName, hubSection, photoTitle: document ? titleName : null, dirty });
-  }, [activeDocumentTabId, dirty, document, documentTabs, hubOpen, hubProjectName, hubSection]);
+    window.document.title = windowTitle({ hubOpen, hubProjectName, hubSection, photoTitle: document ? titleName : null, dirty: dirty && !projectCollectionSavepointMatches(document, libraryProjects) });
+  }, [activeDocumentTabId, dirty, document, documentTabs, hubOpen, hubProjectName, hubSection, libraryProjects, projectSaveEpoch]);
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {

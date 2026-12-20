@@ -331,7 +331,7 @@ import { AUTOMATION_PANEL_COMMAND_EVENT, clearProPanelDockSplitPercent, persistA
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createBlankDocument, createDocument } from '@/model/Document';
-import { createGroupLayer, createRasterLayer, createSmartObjectContent, createTextContent, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createSmartObjectContent, createTextContent, type Layer } from '@/model/Layer';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { BAKED_FILTER_SOURCE_COPY, DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
@@ -717,6 +717,34 @@ describe('commands during a canvas text draft', () => {
       }
     },
   );
+});
+
+describe('Layer effects presets in the Command Palette', () => {
+  it.each([
+    ['adjustment', "Adjustment layers can't show layer styles. Select a pixel or text layer."],
+    ['group', "Groups can't show layer styles. Select a pixel or text layer."],
+    ['raster', undefined],
+  ] as const)('gates Apply Soft Shadow FX on a %s layer with the store refusal', async (kind, reason) => {
+    const previous = useEditorStore.getState();
+    const base = createBlankDocument(64, 48, 'FX presets');
+    const layer = kind === 'adjustment'
+      ? createAdjustmentLayer({ name: 'Tone', width: 64, height: 48, effects: [] })
+      : kind === 'group'
+        ? createGroupLayer({ name: 'Group', width: 64, height: 48 })
+        : createRasterLayer({ name: 'Pixels', width: 64, height: 48 });
+    useEditorStore.getState().setDocument({ ...base, activeLayerId: layer.id, layers: [...base.layers, layer] });
+    useEditorStore.setState({ experienceMode: 'pro', hubOpen: false });
+    const view = render(<MenuBar />);
+    try {
+      await userEvent.setup().keyboard('{Meta>}k{/Meta}');
+      await screen.findByRole('textbox', { name: 'Command palette search' });
+      const command = searchCommands.current.find(candidate => candidate.title === 'Apply Soft Shadow FX');
+      expect([command?.enabled, command?.disabledReason]).toEqual([reason === undefined, reason]);
+    } finally {
+      view.unmount();
+      useEditorStore.setState(previous, true);
+    }
+  });
 });
 
 describe('lazy command palette launcher', () => {

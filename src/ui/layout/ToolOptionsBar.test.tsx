@@ -1600,6 +1600,48 @@ describe('preset and specialist controls', () => {
     expect(lineHeight.value).toBe('1.35');
   });
 
+  it('applies alignment, bold, italic and size to the selected committed text layer, one History entry each, as the Inspector does', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Committed text options test'));
+    act(() => useEditorStore.getState().addTextLayer({ align: 'left', bold: false, content: 'Hello', fontSize: 48, italic: false }));
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.getState().updateToolOptions({ textAlign: 'right', textBold: true, textFontSize: 30, textItalic: true });
+    useEditorStore.setState({ canvasSize: { width: 1200, height: 800, dpr: 1 }, hubOpen: false });
+    renderBar();
+    const layerText = () => activeLayerOf(useEditorStore.getState().document)?.text;
+    const undoLabels = () => useEditorStore.getState().history.undoStack.map((entry) => entry.label);
+    const before = undoLabels().length;
+
+    // The bar shows the selected layer, not the tool defaults underneath it.
+    expect(screen.getByRole('radio', { name: 'Align text left' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Turn bold text on' }).getAttribute('aria-pressed')).toBe('false');
+
+    await clickEnabled(user, 'Align text right');
+    expect(layerText()?.align).toBe('right');
+    expect(undoLabels().length).toBe(before + 1);
+    await clickEnabled(user, 'Turn bold text on');
+    expect(layerText()?.bold).toBe(true);
+    await clickEnabled(user, 'Turn italic text on');
+    expect(layerText()?.italic).toBe(true);
+    const size = screen.getByRole('spinbutton', { name: 'Text font size' }) as HTMLInputElement;
+    expect(size.value).toBe('48');
+    fireEvent.change(size, { target: { value: '64' } });
+    fireEvent.blur(size);
+    expect(layerText()?.fontSize).toBe(64);
+    expect(undoLabels().slice(before)).toEqual(['Edit text', 'Edit text', 'Edit text', 'Edit text']);
+  });
+
+  it('only sets the tool default when no text layer is selected', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('text');
+    const document = useEditorStore.getState().document;
+    const historyBefore = useEditorStore.getState().history;
+    await clickEnabled(user, 'Align text right');
+    expect(useEditorStore.getState().toolOptions.textAlign).toBe('right');
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history).toBe(historyBefore);
+  });
+
   it('applies Bold, Italic, Align, and Font directly to an active inline text draft without closing or committing when using the Font dropdown', async () => {
     const user = userEvent.setup();
     const document = createBlankDocument(240, 160, 'Inline text options test');

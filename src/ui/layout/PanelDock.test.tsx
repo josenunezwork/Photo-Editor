@@ -781,4 +781,34 @@ describe('Essentials focus dock chrome', () => {
     // name as the Pro dock it replaces.
     expect(screen.getByRole('complementary', { name: 'Essentials workspace panel dock' })).toBeTruthy();
   });
+
+  it('keeps up, down, Delete and Backspace on a focused panel tab away from the canvas', async () => {
+    useEditorStore.setState({ experienceMode: 'essentials', activeEssentialPanel: 'layers' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+    const layersTab = document.querySelector<HTMLElement>('[data-essential-panel-tab="layers"]')!;
+    layersTab.focus();
+    // The canvas nudge and Clear both bail on defaultPrevented.
+    const reached: string[] = [];
+    const canvas = (event: KeyboardEvent) => { if (!event.defaultPrevented) reached.push(event.key); };
+    window.addEventListener('keydown', canvas);
+    try {
+      for (const key of ['ArrowUp', 'ArrowDown', 'Delete', 'Backspace']) {
+        expect(fireEvent.keyDown(layersTab, { key }), key).toBe(false);
+        expect(fireEvent.keyDown(layersTab, { key, shiftKey: true }), 'Shift+' + key).toBe(false);
+      }
+      // Space still hands off to canvas panning, and a chord stays with the app.
+      expect(fireEvent.keyDown(layersTab, { key: ' ' })).toBe(true);
+      expect(fireEvent.keyDown(layersTab, { key: 'Backspace', metaKey: true })).toBe(true);
+    } finally {
+      window.removeEventListener('keydown', canvas);
+    }
+    expect(reached).toEqual([' ', 'Backspace']);
+    // Left and right still switch panels.
+    fireEvent.keyDown(layersTab, { key: 'ArrowRight' });
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-essential-panel-tab')).toBe('properties'));
+  });
 });

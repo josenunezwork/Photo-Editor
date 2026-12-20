@@ -85,6 +85,7 @@ import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions, useInlineTextStyle } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
+import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { FontBrowser } from '@/ui/panels/FontBrowser';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { ColorSwatch, ConfirmDialog, DraftNumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
@@ -157,6 +158,7 @@ export function ToolOptionsBar() {
   const cloneSourceStatusId = useId();
   const options = useEditorStore((state) => state.toolOptions);
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
+  const setTextContent = useEditorStore((state) => state.setTextContent);
   const customTextStylePresets = useEditorStore((state) => state.customTextStylePresets);
   const foregroundColor = useEditorStore(paintForegroundColor);
   const backgroundColor = useEditorStore(paintBackgroundColor);
@@ -331,6 +333,15 @@ export function ToolOptionsBar() {
     actions?.focusInlineText?.();
   };
   const textToolStylePresets = [...TEXT_STYLE_PRESETS, ...customTextStylePresets];
+  // A committed text layer selected under the Text tool, with no canvas draft open: alignment, emphasis,
+  // font and size edit that layer (one History entry each, through the Inspector's own action and draft
+  // gate) as well as the default for new text. With no text layer selected they set the default only.
+  const selectedTextLayer = !inlineTextStyle && activeLayer?.text && !activeLayer.locked ? activeLayer : null;
+  const selectedText = selectedTextLayer?.text ?? null;
+  const applyToSelectedTextLayer = (patch: Partial<TextContent>) => {
+    if (!selectedTextLayer) return;
+    inlineTextDraftAdmission(actions).runEdit(() => setTextContent(selectedTextLayer.id, patch));
+  };
   const displayedTextOptions = inlineTextStyle
     ? {
         ...options,
@@ -342,7 +353,16 @@ export function ToolOptionsBar() {
         textLetterSpacing: inlineTextStyle.letterSpacing,
         textLineHeight: inlineTextStyle.lineHeight,
       }
-    : options;
+    : selectedText
+      ? {
+          ...options,
+          textAlign: selectedText.align,
+          textBold: selectedText.bold,
+          textFontFamily: selectedText.fontFamily,
+          textFontSize: selectedText.fontSize,
+          textItalic: selectedText.italic,
+        }
+      : options;
   const activeTextToolStyleId = textToolStylePresets.find((preset) => (
     textStylePatchMatchesToolOptions(preset.patch, displayedTextOptions, inlineTextStyle?.color ?? foregroundColor)
   ))?.id ?? 'manual';
@@ -1009,12 +1029,14 @@ export function ToolOptionsBar() {
           lineHeight: displayedTextOptions.textLineHeight,
           onAlignChange: (textAlign) => {
             actions?.updateInlineTextStyle?.({ align: textAlign });
+            applyToSelectedTextLayer({ align: textAlign });
             updateToolOptions({ textAlign });
             actions?.focusInlineText?.();
           },
           onApplyStylePreset: applyTextToolStylePreset,
           onBoldChange: (textBold) => {
             actions?.updateInlineTextStyle?.({ bold: textBold, fontWeight: textBold ? 700 : 400 });
+            applyToSelectedTextLayer({ bold: textBold });
             updateToolOptions({ textBold });
             actions?.focusInlineText?.();
           },
@@ -1025,15 +1047,18 @@ export function ToolOptionsBar() {
           onContentChange: (textContent) => updateToolOptions({ textContent }),
           onFontFamilyChange: (textFontFamily) => {
             actions?.updateInlineTextStyle?.({ fontFamily: textFontFamily });
+            applyToSelectedTextLayer({ fontFamily: textFontFamily });
             updateToolOptions({ textFontFamily });
             actions?.focusInlineText?.();
           },
           onFontSizeChange: (textFontSize) => {
             actions?.updateInlineTextStyle?.({ fontSize: textFontSize });
+            applyToSelectedTextLayer({ fontSize: textFontSize });
             updateToolOptions({ textFontSize });
           },
           onItalicChange: (textItalic) => {
             actions?.updateInlineTextStyle?.({ italic: textItalic });
+            applyToSelectedTextLayer({ italic: textItalic });
             updateToolOptions({ textItalic });
             actions?.focusInlineText?.();
           },
