@@ -46,6 +46,16 @@ function withExactMergeReadback<T>(compositor: Compositor, fn: () => T): T {
     : fn();
 }
 
+function undoUploadedLayerResource(compositor: Compositor | null, layerId: string): void {
+  if (!compositor) {
+    return;
+  }
+  if (typeof compositor.disposeLayerResource === 'function') {
+    compositor.disposeLayerResource(layerId);
+  }
+  compositor.invalidate();
+}
+
 /** Everything the moved bodies read from `CanvasView`'s closure. */
 export interface LayerMergeActionsPorts {
   /** Declared and assigned in `useCanvasInteraction`; the crop commit is that hook's. */
@@ -547,7 +557,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           currentDocument,
           after,
           () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
-          () => compositorRef.current?.invalidate(),
+          () => undoUploadedLayerResource(compositorRef.current, layer.id),
           undefined,
           pixels.data.byteLength,
         );

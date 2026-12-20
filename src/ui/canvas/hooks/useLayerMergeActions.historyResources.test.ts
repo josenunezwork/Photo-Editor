@@ -46,12 +46,7 @@ afterEach(() => {
 });
 
 describe('multi-layer merge/flatten GPU layer cleanup on Undo and History retirement', () => {
-  // DEFECT (src/ui/canvas/hooks/useLayerMergeActions.ts:454-465):
-  // flattenImage uploads a full-document GPU texture for the new Background layer
-  // but its undo callback only calls compositor.invalidate() and it supplies no
-  // dispose/onRetire callback. Undoing Flatten image and branching (or clearing
-  // history) permanently leaks the orphaned layer's GPU texture in the compositor.
-  it.fails('disposes the flattened layer GPU resource when Flatten image is undone and retired from Redo', () => {
+  it('disposes the flattened layer GPU resource when Flatten image is undone and retired from Redo', () => {
     const store = useEditorStore.getState();
     store.setDocument(createBlankDocument(16, 16, 'Flatten leak'));
     store.addLayer({ name: 'Overlay' });
