@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f9ac1b638fc58757344f803b90f7383f6c5aeb46",
-  "editorRevision": "f9ac1b638fc58757344f803b90f7383f6c5aeb46",
+  "qualifiedBase": "8869bbf3e50b0f1d3572ce5989b37ff03ec21e5c",
+  "editorRevision": "8869bbf3e50b0f1d3572ce5989b37ff03ec21e5c",
   "files": [
     {
       "path": "index.html",
@@ -3076,8 +3076,8 @@
     },
     {
       "path": "src/engine/LayerStyleRenderer.ts",
-      "sha256": "4f758f539aa21191002cd9a572438b486030bc307aed9fa3df4048e14b27f787",
-      "bytes": 40350
+      "sha256": "d00f0b75c01f13f87f9ba83961bc9c14e68c84c59afd0bac460dcf959fa2b7c0",
+      "bytes": 44332
     },
     {
       "path": "src/engine/ResourceManager.ts",
@@ -11436,8 +11436,8 @@
     },
     {
       "path": "src/lib/shell/shortcutBoundaries.ts",
-      "sha256": "a62fde1c754c9e0f01df48adfccf86d95e3486baa216dbe9ec75d7d40fb62aeb",
-      "bytes": 12890
+      "sha256": "2fea938e9d528ab945fa9d33e0adf44d6a1d80159dbdcfc5e9dcb2aac218ed9d",
+      "bytes": 13810
     },
     {
       "path": "src/lib/shell/shortcutContexts.ts",
