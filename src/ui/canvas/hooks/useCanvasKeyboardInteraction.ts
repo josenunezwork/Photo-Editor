@@ -33,10 +33,44 @@ export interface CanvasKeyboardInteractionPorts {
 
 const SPACE_CONTROL_SELECTOR = 'button, summary, [role="button"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"]';
 const POINTER_PAN_HANDOFF_SELECTOR = '#editor-tool-rail, [data-editor-menu-bar], [data-canvas-bottom-controls], [data-tool-options-bar], [data-document-tab-strip], #editor-panel-dock';
+// Layers (`role="treegrid"`/`role="row"`) and History (`[role="option"][data-history-index]`)
+// sit inside `#editor-panel-dock` and are marked editable by `isEditableTarget` so single-key
+// shortcuts stay local. Pointer-focused dock buttons/rows still hand plain Space to canvas pan
+// while hovering the canvas unless focus is in text entry, a menu/dialog/open combobox, a local
+// control-shortcut widget, or an open modal layer.
+const DOCK_NAVIGATION_SPACE_SELECTOR = '[role="treegrid"], [role="row"], [role="option"][data-history-index]';
+const DOCK_SPACE_BLOCKED_SELECTOR = 'input, textarea, select, [role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"]:not(button[aria-expanded="false"]), [role="menuitemcheckbox"], [role="menuitemradio"], [role="combobox"]:not(button[aria-expanded="false"]), [data-editor-notice-seat], [data-editor-control-shortcuts]';
 const FOCUS_NAVIGATION_KEYS = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
 
 function spaceControl(target: EventTarget | null): Element | null {
   return target instanceof Element ? target.closest(SPACE_CONTROL_SELECTOR) : null;
+}
+
+function panHandoffControl(target: EventTarget | null): Element | null {
+  if (!(target instanceof Element)) return null;
+  const control = spaceControl(target);
+  if (control) return control;
+  return target.matches('[role="row"]') ? target : null;
+}
+
+function isEditableForPointerPanHandoff(
+  event: KeyboardEvent,
+  handoffHost: Element,
+  ports: CanvasKeyboardInteractionPorts,
+): boolean {
+  const { target } = event;
+  if (!ports.isEditableTarget(target)) return false;
+  if (
+    handoffHost.id !== 'editor-panel-dock'
+    || event.metaKey || event.ctrlKey || event.altKey
+    || !(target instanceof HTMLElement)
+    || target.isContentEditable
+    || !target.closest(DOCK_NAVIGATION_SPACE_SELECTOR)
+    || target.closest(DOCK_SPACE_BLOCKED_SELECTOR) !== null
+  ) {
+    return true;
+  }
+  return ports.isEditableTarget(handoffHost);
 }
 
 /** Owns the global keyboard/paste part of canvas interaction lifecycle. */
@@ -79,8 +113,10 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
       if (FOCUS_NAVIGATION_KEYS.has(event.key)) focus.pointerFocusedElement = null;
       if (event.code !== 'Space' || event.defaultPrevented || event.isComposing) return;
       // Local controls such as annotation pins and crop actions own Space in their own handlers.
-      if (!spaceControl(event.target)?.closest(POINTER_PAN_HANDOFF_SELECTOR)
-        || ports.isEditableTarget(event.target) || ports.isAutomationWorkspaceTarget(event.target)) return;
+      const handoffHost = panHandoffControl(event.target)?.closest(POINTER_PAN_HANDOFF_SELECTOR);
+      if (!handoffHost
+        || isEditableForPointerPanHandoff(event, handoffHost, ports)
+        || ports.isAutomationWorkspaceTarget(event.target)) return;
       const state = ports.getViewState();
       if (state.hubOpen) return;
       if (!ports.spacePressedRef.current) {
@@ -113,7 +149,7 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
     const onKeyUpCapture = (event: KeyboardEvent) => {
       if (event.code !== 'Space' || !ports.spacePressedRef.current) return;
       releaseSpace();
-      if (!ports.getViewState().hubOpen && spaceControl(event.target)) {
+      if (!ports.getViewState().hubOpen && panHandoffControl(event.target)) {
         event.preventDefault();
         event.stopPropagation();
       }

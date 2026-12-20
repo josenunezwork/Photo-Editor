@@ -3,6 +3,7 @@ import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
+import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
 import { useCanvasKeyboardInteraction, type CanvasKeyboardInteractionPorts } from './useCanvasKeyboardInteraction';
 
 afterEach(() => {
@@ -275,6 +276,101 @@ describe('canvas Space ownership', () => {
     clicked.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true }));
     next.focus();
     expect(pressSpace(next).defaultPrevented).toBe(false);
+    expect(ports.spacePressedRef.current).toBe(false);
+  });
+
+  it('hands plain Space to pan from Layers eye button, layer row, and History row under real isEditableTarget, while protecting typing, Cmd+Space, and dialogs', () => {
+    const ports = mountKeyboard({ isEditableTarget });
+    const dock = document.createElement('aside');
+    dock.id = 'editor-panel-dock';
+
+    const treegrid = document.createElement('div');
+    treegrid.setAttribute('role', 'treegrid');
+    const row = document.createElement('div');
+    row.setAttribute('role', 'row');
+    row.tabIndex = 0;
+    const cell = document.createElement('span');
+    cell.setAttribute('role', 'gridcell');
+    const eyeButton = document.createElement('button');
+    eyeButton.type = 'button';
+    const renameInput = document.createElement('input');
+    cell.append(eyeButton);
+    row.append(cell, renameInput);
+    treegrid.append(row);
+
+    const historyList = document.createElement('div');
+    historyList.setAttribute('role', 'listbox');
+    const historyRow = document.createElement('button');
+    historyRow.type = 'button';
+    historyRow.setAttribute('role', 'option');
+    historyRow.setAttribute('data-history-index', '0');
+    historyList.append(historyRow);
+
+    dock.append(treegrid, historyList);
+
+    const optionsBar = document.createElement('section');
+    optionsBar.setAttribute('data-tool-options-bar', 'true');
+    const optionInput = document.createElement('input');
+    optionsBar.append(optionInput);
+
+    const textLayerInput = document.createElement('textarea');
+    textLayerInput.setAttribute('data-inline-text-input', 'true');
+
+    document.body.append(dock, optionsBar, textLayerInput);
+    const canvas = hoverCanvas();
+
+    // Real isEditableTarget flags Layers rows/buttons and History rows; pointer pan handoff must still work over the canvas.
+    expect(isEditableTarget(eyeButton)).toBe(true);
+    clickToFocus(eyeButton);
+    canvas.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+    expect(pressSpace(eyeButton).defaultPrevented).toBe(true);
+    expect(ports.spacePressedRef.current).toBe(true);
+    expect(releaseSpace(eyeButton).defaultPrevented).toBe(true);
+    expect(ports.spacePressedRef.current).toBe(false);
+
+    // Off-canvas or after ArrowDown navigation, Space stays with the eye button.
+    canvas.dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: eyeButton }));
+    expect(pressSpace(eyeButton).defaultPrevented).toBe(false);
+    canvas.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+    eyeButton.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true }));
+    expect(pressSpace(eyeButton).defaultPrevented).toBe(false);
+
+    // Layer row hands plain Space to pan, but keeps Cmd+Space for layer multi-select.
+    clickToFocus(row);
+    canvas.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+    const cmdSpace = new KeyboardEvent('keydown', { key: ' ', code: 'Space', metaKey: true, bubbles: true, cancelable: true });
+    row.dispatchEvent(cmdSpace);
+    expect(cmdSpace.defaultPrevented).toBe(false);
+    expect(ports.spacePressedRef.current).toBe(false);
+    expect(pressSpace(row).defaultPrevented).toBe(true);
+    expect(ports.spacePressedRef.current).toBe(true);
+    expect(releaseSpace(row).defaultPrevented).toBe(true);
+    expect(ports.spacePressedRef.current).toBe(false);
+
+    // History row hands plain Space to pan when hovering canvas.
+    clickToFocus(historyRow);
+    canvas.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+    expect(pressSpace(historyRow).defaultPrevented).toBe(true);
+    expect(ports.spacePressedRef.current).toBe(true);
+    expect(releaseSpace(historyRow).defaultPrevented).toBe(true);
+    expect(ports.spacePressedRef.current).toBe(false);
+
+    // Typing in layer rename input, tool options input, or inline text layer textarea never triggers pan.
+    for (const field of [renameInput, optionInput, textLayerInput]) {
+      clickToFocus(field);
+      canvas.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+      expect(pressSpace(field).defaultPrevented).toBe(false);
+      expect(ports.spacePressedRef.current).toBe(false);
+    }
+
+    // An open modal dialog still blocks dock pan handoff.
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.append(modal);
+    clickToFocus(eyeButton);
+    canvas.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+    expect(pressSpace(eyeButton).defaultPrevented).toBe(false);
     expect(ports.spacePressedRef.current).toBe(false);
   });
 
