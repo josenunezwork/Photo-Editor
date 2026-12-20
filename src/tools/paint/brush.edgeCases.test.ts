@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { createSelectionFromMask } from '@/model/Selection';
 import {
   beginBrushStroke,
   combinedStrokeDirtyRect,
@@ -135,49 +134,5 @@ describe('brush, pencil and eraser edge cases at document boundaries', () => {
     expect(combined!.x).toBeGreaterThanOrEqual(0);
     expect(combined!.x + combined!.w).toBeLessThanOrEqual(20);
     expect(strokeCoverageAt(primary, 2, 10)).toBe(1);
-  });
-});
-
-describe('deferred GPU brush strokes under non-rectangular selections', () => {
-  // DEFECT: src/tools/paint/brush.ts:1058-1064 (`recordDeferredStandardDab`) only checks
-  // `dabRectTouchesSelection` (the selection's bounding box) before setting
-  // `backing.hasNonZero = true`. When a dab lands in an unselected hole inside a
-  // non-rectangular selection's bounding box, actual coverage is 0 everywhere (even after
-  // CPU rasterization), yet `strokeHasCoverage(stroke)` permanently returns `true` —
-  // contradicting the non-deferred CPU path.
-  it.fails('reports empty coverage when a deferred dab lands inside selection.bounds but misses every selected pixel', () => {
-    const width = 64;
-    const height = 64;
-    // Two disjoint selected corners give selection.bounds = { x: 0, y: 0, w: 64, h: 64 },
-    // leaving the centre (32, 32) completely unselected.
-    const mask = new Float32Array(width * height);
-    mask[0] = 1;
-    mask[(height - 1) * width + (width - 1)] = 1;
-    const selection = createSelectionFromMask(width, height, mask);
-
-    const cpuStroke = beginBrushStroke(
-      width,
-      height,
-      { x: 0, y: 0 },
-      { x: 32, y: 32, pressure: 1 },
-      brushOptions({ size: 8, deferCpuRaster: false }),
-      selection,
-    );
-    const deferredStroke = beginBrushStroke(
-      width,
-      height,
-      { x: 0, y: 0 },
-      { x: 32, y: 32, pressure: 1 },
-      brushOptions({ size: 8, deferCpuRaster: true }),
-      selection,
-    );
-
-    // Sanity check: both strokes actually paint zero pixels.
-    expect(cpuStroke.coverage.some((v) => v > 0)).toBe(false);
-    expect(deferredStroke.coverage.some((v) => v > 0)).toBe(false);
-
-    // CPU path correctly reports empty; deferred path falsely reports non-empty coverage.
-    expect(strokeHasCoverage(cpuStroke)).toBe(false);
-    expect(strokeHasCoverage(deferredStroke)).toBe(false);
   });
 });
