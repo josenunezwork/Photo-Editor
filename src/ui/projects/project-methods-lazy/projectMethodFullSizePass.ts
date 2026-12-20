@@ -14,6 +14,7 @@ import { projectMethodKeepPoolLimits, projectMethodKeepWorkingBytes } from './pr
 
 const FULL_SIZE_PASS_MAX_WORKERS = 3;
 const FULL_SIZE_PASS_LARGE_PHOTO_PIXELS = 12_000_000;
+const FULL_SIZE_PASS_LARGE_PHOTO_MAX_WORKERS = 2;
 
 function targetPixels(target: { readonly sourceJson?: string } | undefined): number {
   if (!target?.sourceJson) return 0;
@@ -27,7 +28,8 @@ function targetPixels(target: { readonly sourceJson?: string } | undefined): num
 
 /**
  * Memory-bounded concurrency for the full-size pass: up to 3 workers via `projectMethodKeepPoolLimits`
- * within the working-bytes budget, capped at 1 whenever any target exceeds 12 MP.
+ * within the working-bytes budget, capped at 2 workers above 12 MP (where `memCap` drops to 1 above
+ * ~25.4 MP under the 1.8 GiB pool ceiling, or earlier when device memory or heap headroom is tight).
  */
 export function fullSizePassConcurrency(
   targets: readonly ({ readonly sourceJson?: string } | undefined)[],
@@ -37,7 +39,6 @@ export function fullSizePassConcurrency(
   if (count <= 1) return 1;
   let maxPixels = 0;
   for (const target of targets) maxPixels = Math.max(maxPixels, targetPixels(target));
-  if (maxPixels > FULL_SIZE_PASS_LARGE_PHOTO_PIXELS) return 1;
   const memory = typeof performance !== 'undefined'
     ? (performance as Performance & { memory?: { jsHeapSizeLimit: number; usedJSHeapSize: number } }).memory
     : undefined;
@@ -49,7 +50,12 @@ export function fullSizePassConcurrency(
   };
   const limits = projectMethodKeepPoolLimits(count, resolvedCapacity);
   const memCap = Math.max(1, Math.floor(limits.budget / projectMethodKeepWorkingBytes(maxPixels)));
-  return Math.max(1, Math.min(FULL_SIZE_PASS_MAX_WORKERS, limits.workers, memCap));
+  // Above 12 MP, cap the background pass at 2 workers rather than dropping straight to 1: a 4032x3024
+  // camera photo is 12.19 MP, and `memCap` already serializes anything that will not fit two workers in budget.
+  const maxWorkers = maxPixels > FULL_SIZE_PASS_LARGE_PHOTO_PIXELS
+    ? FULL_SIZE_PASS_LARGE_PHOTO_MAX_WORKERS
+    : FULL_SIZE_PASS_MAX_WORKERS;
+  return Math.max(1, Math.min(maxWorkers, limits.workers, memCap));
 }
 
 /**
