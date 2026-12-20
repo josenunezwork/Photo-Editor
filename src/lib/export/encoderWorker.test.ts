@@ -203,7 +203,7 @@ describe('exact straight-alpha PNG worker encoding', () => {
     }
   });
 
-  it('cancels in-flight sibling workers in encodeExactPngsInWorker when one job fails', async () => {
+  it('cancels in-flight sibling workers when one job fails and encodes the batch inline instead', async () => {
     class FailingPairWorker {
       static instances: FailingPairWorker[] = [];
       onmessage: ((event: { data: { id: number; error?: string; blob?: Blob } }) => void) | null = null;
@@ -219,11 +219,13 @@ describe('exact straight-alpha PNG worker encoding', () => {
     vi.stubGlobal('navigator', { hardwareConcurrency: 8, deviceMemory: 8 });
     vi.stubGlobal('Worker', FailingPairWorker);
 
-    const { encodeExactPngsInWorker, exportEncodePool } = await import('./encoderWorker');
+    const { encodeExactPngInWorker, encodeExactPngsInWorker, exportEncodePool } = await import('./encoderWorker');
     try {
       const a = { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 255]) };
       const b = { width: 1, height: 1, data: new Uint8Array([4, 5, 6, 255]) };
-      await expect(encodeExactPngsInWorker([a, b])).rejects.toThrow('encode failed');
+      const { encodeRgba8Png } = await import('./pngWriter');
+      await expect(encodeExactPngsInWorker([a, b])).resolves.toEqual([encodeRgba8Png(a), encodeRgba8Png(b)]);
+      await expect(encodeExactPngInWorker(a)).resolves.toEqual(encodeRgba8Png(a));
       expect(FailingPairWorker.instances).toHaveLength(2);
       expect(FailingPairWorker.instances[1]!.terminate).toHaveBeenCalledOnce();
     } finally {
