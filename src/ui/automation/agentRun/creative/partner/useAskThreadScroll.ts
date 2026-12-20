@@ -1,11 +1,27 @@
 import { useEffect, useState } from 'react';
 
-export interface AskThreadScroll { above: boolean; below: boolean; unseen: boolean }
+/** `covers`: the Latest pill's place at the scroller's foot is over controls marked `data-ask-pill-avoid`. */
+export interface AskThreadScroll { above: boolean; below: boolean; unseen: boolean; covers: boolean }
 
 const ABOVE_PX = 8;
 const BELOW_PX = 48;
 const NEW_ROW = '[data-ask-row-id], [data-ask-reply]';
-const IDLE: AskThreadScroll = { above: false, below: false, unseen: false };
+const IDLE: AskThreadScroll = { above: false, below: false, unseen: false, covers: false };
+/** Controls the pill must never sit on (the Send card's action row): the pill hides while one crosses its band. */
+const PILL_AVOID = '[data-ask-pill-avoid]';
+/** The band the pill occupies above the scroller's bottom edge: its 8 px offset, its 24 px height and a 4 px margin. */
+const PILL_BAND_PX = 36;
+
+function pillCovers(scroller: HTMLElement): boolean {
+  const avoid = scroller.querySelectorAll<HTMLElement>(PILL_AVOID);
+  if (avoid.length === 0) return false;
+  const edge = scroller.getBoundingClientRect().bottom;
+  for (const element of avoid) {
+    const rect = element.getBoundingClientRect();
+    if (rect.height > 0 && rect.top < edge && rect.bottom > edge - PILL_BAND_PX) return true;
+  }
+  return false;
+}
 
 function addedRow(nodes: NodeList): boolean {
   for (const node of nodes) {
@@ -34,7 +50,9 @@ export function useAskThreadScroll(scroller: HTMLElement | null): AskThreadScrol
       const above = scroller.scrollTop > ABOVE_PX;
       const below = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop > BELOW_PX;
       if (!below) unseen = false;
-      setState(prev => prev.above === above && prev.below === below && prev.unseen === unseen ? prev : { above, below, unseen });
+      const covers = below && pillCovers(scroller);
+      setState(prev => prev.above === above && prev.below === below && prev.unseen === unseen && prev.covers === covers ? prev
+        : { above, below, unseen, covers });
     };
     const mutations = new MutationObserver(records => {
       const below = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop > BELOW_PX;

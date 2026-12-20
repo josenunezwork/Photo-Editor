@@ -13,13 +13,15 @@ export type AskJobListHandle = Readonly<{ focusFirst: () => boolean }>;
 
 const ROW = 'button[data-ask-job-row]';
 
-function SetPhotoTile({ value }: Readonly<{ value: string }>) {
+/** `alone`: the strip's only photo, drawn as the 44 px square a single-photo row has instead of a 20 px slice. */
+function SetPhotoTile({ value, alone }: Readonly<{ value: string; alone: boolean }>) {
   const isRef = isLibraryThumbnailReference(value);
   const resolved = useLibraryThumbnailSource(isRef ? value : null);
   const src = isRef ? resolved : value;
+  const size = alone ? 'h-11 w-11' : 'h-11 w-5';
   return src
-    ? <img src={src} alt="" decoding="async" draggable={false} className="h-11 w-5 object-cover" />
-    : <span className="block h-11 w-5 bg-panel-raised" />;
+    ? <img src={src} alt="" decoding="async" draggable={false} className={`${size} object-cover`} />
+    : <span className={`block ${size} bg-panel-raised`} />;
 }
 
 function JobThumbnail({ row, thumbnails, setPhotos }: Readonly<{ row: AskJobRow;
@@ -29,7 +31,7 @@ function JobThumbnail({ row, thumbnails, setPhotos }: Readonly<{ row: AskJobRow;
   if (setPhotos) {
     const shown = setPhotos.slice(0, ASK_JOB_SET_STRIP_PHOTOS);
     return <span aria-hidden="true" data-ask-job-thumb="set" className={`flex h-11 shrink-0 gap-px overflow-hidden rounded bg-panel-raised${shown.length === 0 ? ' w-11' : ''}`}>
-      {shown.map((url, index) => <SetPhotoTile key={`${index}-${url}`} value={url} />)}
+      {shown.map((url, index) => <SetPhotoTile key={`${index}-${url}`} value={url} alone={shown.length === 1} />)}
     </span>;
   }
   if (row.hero) {
@@ -53,7 +55,7 @@ function JobThumbnail({ row, thumbnails, setPhotos }: Readonly<{ row: AskJobRow;
  * It never sends anything itself: `onPick` hands the chosen row to the host, which reads `row.action`.
  */
 export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, onLooksOpenChange, handleRef, area = false, engine, jobs = 'photo',
-  measuredEnhance = null, recent, thumbnails = null, setPhotos }: Readonly<{
+  measuredEnhance = null, recent, thumbnails = null, setPhotos, setSize }: Readonly<{
   text: string;
   open: boolean;
   onPick: (job: AskJobRow) => void;
@@ -73,12 +75,14 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
   thumbnails?: Pick<AskStarterThumbnailsView, 'plainUrl' | 'looks'> | null;
   /** `jobs="set"`: the set's first photos, drawn as each row's thumbnail strip. */
   setPhotos?: readonly string[];
+  /** `jobs="set"`: how many photos the set holds (the strip shows at most three). */
+  setSize?: number;
 }>) {
   const listRef = useRef<HTMLDivElement | null>(null);
   const stripRef = useRef<AskLooksStripHandle | null>(null);
   const stripId = useId();
   const [looksWanted, setLooksWanted] = useState(false);
-  const rows = open ? askJobList({ text, area, engine, jobs, measuredEnhance, recent, looks: thumbnails?.looks }) : null;
+  const rows = open ? askJobList({ text, area, engine, jobs, measuredEnhance, recent, looks: thumbnails?.looks, setSize }) : null;
   const looksRow = rows?.find(row => row.action === 'open-looks') ?? null;
   const looksOpen = looksWanted && looksRow !== null;
   const focusStrip = useRef(false);

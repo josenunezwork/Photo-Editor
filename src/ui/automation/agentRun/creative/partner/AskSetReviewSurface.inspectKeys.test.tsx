@@ -263,3 +263,57 @@ it('leaves K and H to a text field or a dialog inside the 100% view, and to modi
   fireEvent.keyDown(viewport, { key: 'K' });
   expect(onKeepTile.mock.calls).toEqual([['t-2'], ['t-2']]);
 });
+
+it('says a failed Keep in the 100% view itself, politely, and clears it when Keep runs again', () => {
+  const onKeepTile = vi.fn();
+  const current = inspection('t-2', 2, false, { draftUrl: 'blob:after' });
+  const withTile = (patch: Partial<AskSetTileView>) => TILES.map(item => item.id === 't-2' ? { ...item, ...patch } : item);
+  const mounted = render(<AskSetReviewSurface {...props(current, vi.fn(), vi.fn(), withTile({ busyAction: 'keeping' }), { onKeepTile })} />);
+  const note = () => document.querySelector<HTMLElement>('[data-ask-set-inspection-note="true"]');
+  expect(note()?.getAttribute('aria-live')).toBe('polite');
+  expect(note()?.textContent).toBe('');
+
+  mounted.rerender(<AskSetReviewSurface {...props(current, vi.fn(), vi.fn(), withTile({ note: COPY.noteSaveFailed }), { onKeepTile })} />);
+  expect(note()?.textContent).toBe(COPY.noteSaveFailed);
+  expect(document.querySelector('[data-ask-set-inspection="true"] header')?.contains(note())).toBe(true);
+
+  // A new Keep clears the old outcome; a Keep that lands says nothing here (the view's Keep goes away instead).
+  mounted.rerender(<AskSetReviewSurface {...props(current, vi.fn(), vi.fn(), withTile({ busyAction: 'keeping', note: COPY.noteSaveFailed }), { onKeepTile })} />);
+  expect(note()?.textContent).toBe('');
+  mounted.rerender(<AskSetReviewSurface {...props(current, vi.fn(), vi.fn(), withTile({ status: 'kept', note: 'Saved' }), { onKeepTile })} />);
+  expect(note()?.textContent).toBe('');
+});
+
+it('does not say a note that was already on the tile before any Keep from the 100% view', () => {
+  const current = inspection('t-2', 2, false, { draftUrl: 'blob:after' });
+  render(<AskSetReviewSurface {...props(current, vi.fn(), vi.fn(), TILES.map(item => item.id === 't-2' ? { ...item, note: 'Ready to keep' } : item))} />);
+  expect(document.querySelector('[data-ask-set-inspection-note="true"]')?.textContent).toBe('');
+});
+
+it('takes focus back from <body> when the 100% view opens, loads, changes photo or ends a Keep', () => {
+  const onKeepTile = vi.fn();
+  const dialog = () => document.querySelector<HTMLElement>('[data-ask-set-inspection="true"]')!;
+  const dropFocus = () => { (document.activeElement as HTMLElement | null)?.blur(); expect(document.activeElement).toBe(document.body); };
+  const mounted = render(<AskSetReviewSurface {...props(inspection('t-1', 1, true), vi.fn(), vi.fn(), TILES, { onKeepTile })} />);
+  dropFocus();
+  mounted.rerender(<AskSetReviewSurface {...props(inspection('t-1', 1, false, { draftUrl: 'blob:after' }), vi.fn(), vi.fn(), TILES, { onKeepTile })} />);
+  expect(dialog().contains(document.activeElement)).toBe(true);
+
+  dropFocus();
+  mounted.rerender(<AskSetReviewSurface {...props(inspection('t-2', 2, false, { draftUrl: 'blob:after' }), vi.fn(), vi.fn(), TILES, { onKeepTile })} />);
+  expect(dialog().contains(document.activeElement)).toBe(true);
+  // K now reaches the section straight away.
+  fireEvent.keyDown(document.activeElement as Element, { key: 'k' });
+  expect(onKeepTile).toHaveBeenCalledExactlyOnceWith('t-2');
+
+  dropFocus();
+  mounted.rerender(<AskSetReviewSurface {...props(inspection('t-2', 2, false, { draftUrl: 'blob:after' }), vi.fn(), vi.fn(),
+    TILES.map(item => item.id === 't-2' ? { ...item, status: 'kept' } : item), { onKeepTile })} />);
+  expect(dialog().contains(document.activeElement)).toBe(true);
+
+  // Focus the person moved to a control is left where it is.
+  const next = named(COPY.inspectNext);
+  next.focus();
+  mounted.rerender(<AskSetReviewSurface {...props(inspection('t-3', 3, true), vi.fn(), vi.fn(), TILES, { onKeepTile })} />);
+  expect(document.activeElement).toBe(named(COPY.inspectNext));
+});

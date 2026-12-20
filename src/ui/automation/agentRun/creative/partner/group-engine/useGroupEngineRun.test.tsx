@@ -629,6 +629,34 @@ describe('useGroupEngineRun', () => {
     expect(live.result.current.board).toMatchObject({ phase: 'rest-sending', count: 12, sent: 3, cameBack: 1 });
   });
 
+  it('a finished run whose set was closed (results discarded) publishes no board line', async () => {
+    const made = new MadeSet(refs(5));
+    made.auto = () => 'ok';
+    const hook = mount(made, consentPlan(refs(5)));
+    await approveAndShowFirst(made, hook);
+    act(() => { hook.result.current.release(); });
+    await waitFor(() => expect(hook.result.current.board?.phase).toBe('done'));
+    expect(hook.result.current.board).toMatchObject({ count: 5, cameBack: 5 });
+    // Close Review: the set drops every tile, and the unkept results with them.
+    act(() => { made.tiles = []; made.emit(); });
+    expect(hook.result.current.board).toBeNull();
+    act(() => { hook.result.current.openFirst(); });
+    expect(made.log.some(entry => entry.startsWith('inspect:'))).toBe(false);
+  });
+
+  it('Open the First opens the first result still waiting for Keep once the first is kept', async () => {
+    const made = new MadeSet(refs(4));
+    made.auto = () => 'ok';
+    const hook = mount(made, consentPlan(refs(4)));
+    const first = await approveAndShowFirst(made, hook);
+    act(() => { hook.result.current.release(); });
+    await waitFor(() => expect(hook.result.current.board?.phase).toBe('done'));
+    act(() => { made.patch(first, { status: 'kept' }); made.emit(); });
+    act(() => { hook.result.current.openFirst(); });
+    const next = refs(4).find(refId => refId !== first)!;
+    expect(made.log.filter(entry => entry.startsWith('inspect:'))).toEqual([`inspect:tile-${next}`]);
+  });
+
   it('publishes no board line for a group with no photo left', () => {
     const made = new MadeSet(refs(3));
     for (const refId of refs(3)) made.patch(refId, { skipped: true });

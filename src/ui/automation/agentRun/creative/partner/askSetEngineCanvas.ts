@@ -1,3 +1,4 @@
+import { issueGeneralImageFrameKeep, verifyGeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
 import { issueGeneralImageUpscaleKeep, verifyGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import type {
   GeneralImageCanvasPort,
@@ -137,13 +138,20 @@ export function createAskSetEngineCanvas(input: {
           if ((request.canonicalRegionKey && !canonicalRegionKey) || !await sourceCurrent() || !isActive() || request.signal.aborted) {
             return { status: 'stale' as const };
           }
+          // Both Keep receipts are bound to the capture the draft was made from, and the host checks them against the
+          // binding it is handed. A closed project photo reopens as a new document, so its fresh capture has a new
+          // binding: forwarding a receipt unchanged makes the host refuse every framed or upscaled Keep as invalid.
+          // Each is checked against the presented capture first, then reissued for the byte-identical fresh one.
           const receipt = request.upscaleKeep;
           if (receipt && !verifyGeneralImageUpscaleKeep(receipt, captured.binding, captured.asset, request.pixels)) return { status: 'invalid' as const };
+          const frame = request.frameKeep;
+          if (frame && !verifyGeneralImageFrameKeep(frame, captured.binding, captured.asset, request.pixels)) return { status: 'invalid' as const };
           return canvas.publish({
             ...request,
             binding: current.binding,
             ...(request.canonicalRegionKey !== undefined ? { canonicalRegionKey } : {}),
             ...(receipt ? { upscaleKeep: issueGeneralImageUpscaleKeep(current.binding, current.asset, request.pixels) } : {}),
+            ...(frame ? { frameKeep: issueGeneralImageFrameKeep({ ...frame, binding: current.binding, source: current.asset }) } : {}),
           });
         });
         return result ?? { status: 'stale' };

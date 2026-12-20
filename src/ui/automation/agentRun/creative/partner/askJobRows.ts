@@ -42,6 +42,8 @@ export type AskJobListInput = Readonly<{
   recent?: Iterable<string>;
   /** Rendered looks by request words; `null` means that look cannot be made on this photo, so its job is dropped. */
   looks?: Readonly<Record<string, string | null>>;
+  /** `jobs: 'set'`: how many photos the set holds; one photo has nothing to make consistent with. */
+  setSize?: number;
 }>;
 
 /** The operation kinds a job produces, for the area test and for `recent`. */
@@ -106,7 +108,7 @@ export function askJobList(input: AskJobListInput): AskJobRow[] | null {
   const query = input.text.trim();
 
   if (input.jobs === 'set') {
-    const matched = ASK_JOBS_SET.filter(job => !repeats(job)).flatMap(job => {
+    const matched = ASK_JOBS_SET.filter(job => !repeats(job) && !(job.id === 'set-consistent' && input.setSize === 1)).flatMap(job => {
       const score = askJobMatch(job, query);
       return score === null ? [] : [{ job, score }];
     }).sort((a, b) => a.score - b.score);
