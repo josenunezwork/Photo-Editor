@@ -1201,7 +1201,7 @@ export function MenuBar() {
   const canAddEffect = activeLayer !== null && activeLayer.type !== 'group';
   const canApplyLookPreset = canAddEffect;
   const canApplyLayerStylePreset = activeLayer !== null && activeLayer.type !== 'group';
-  const canApplyTextStylePreset = Boolean(activeLayer?.text);
+  const canApplyTextStylePreset = Boolean(activeLayer?.text) && activeLayer?.locked !== true;
   const mergeDownMeta = useMemo(() => layerMergeDownActionMeta(document, activeLayer), [activeLayer, document]);
   const canMergeDown = !mergeDownMeta.disabled;
   const stampVisibleMeta = useMemo(() => stampVisibleActionMeta(document), [document]);
@@ -2869,7 +2869,7 @@ export function MenuBar() {
             label: 'Replace Contents…',
             sideEffect: 'external',
             opensDialog: true,
-            disabled: !hasDocument || activeLayer?.type !== 'raster' || Boolean(activeLayer?.locked),
+            disabled: !hasDocument || activeLayer?.type !== 'raster' || Boolean(activeLayer?.locked) || Boolean(activeLayer?.text) || Boolean(activeLayer?.vector),
             disabledReason: paletteDisabledReason('File', 'Replace Contents'),
             onSelect: () => { rememberDialogOpener(null); actions?.replaceContentsFilePicker(); },
           },
@@ -3715,8 +3715,9 @@ export function MenuBar() {
               ...(['add', 'subtract', 'intersect'] as const).map(mode => ({
                 commandId: 'editor.layer.mask-selection-' + mode,
                 label: MASK_COMMAND_COPY[mode], sideEffect: 'reversible-edit' as const,
-                disabled: !activeLayer?.hasMask,
-                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
+                // Subtract and intersect act on the current selection: without one they do nothing or act as Replace.
+                disabled: !activeLayer?.hasMask || (mode !== 'add' && !hasSelection),
+                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : !activeLayer.hasMask ? MASK_COMMAND_COPY.noMask : MASK_COMMAND_COPY.noSelection,
                 onSelect: async () => {
                   const result = await selectFromActiveLayerMask(mode);
 

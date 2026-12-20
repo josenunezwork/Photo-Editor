@@ -2156,8 +2156,11 @@ describe('every mask gesture has a command', () => {
 
   it('enables the mask operations and keeps destination, selection and empty clipboard commands unavailable', () => {
     const rows = maskRows(true);
-    for (const id of ['mask-selection-add', 'mask-selection-subtract', 'mask-selection-intersect', 'mask-copy', 'mask-feather', 'mask-density', 'invert-mask', 'show-mask-alone', 'toggle-layer-mask']) {
+    for (const id of ['mask-selection-add', 'mask-copy', 'mask-feather', 'mask-density', 'invert-mask', 'show-mask-alone', 'toggle-layer-mask']) {
       expect(rows.find(row => row.commandId === 'editor.layer.' + id)?.disabled, id).toBe(false);
+    }
+    for (const id of ['mask-selection-subtract', 'mask-selection-intersect', 'mask-refine-selection']) {
+      expect(rows.find(row => row.commandId === 'editor.layer.' + id)?.disabledReason, id).toBe(MASK_COMMAND_COPY.noSelection);
     }
     expect(rows.find(row => row.commandId === 'editor.layer.mask-copy-to-layer')?.disabledReason).toBe(MASK_COMMAND_COPY.noDestination);
     expect(rows.find(row => row.commandId === 'editor.layer.mask-refine-selection')?.disabledReason).toBe(MASK_COMMAND_COPY.noSelection);
@@ -2486,5 +2489,82 @@ describe('Review Recovery Checkpoints in File menu and Command Search', () => {
     expect(reviewEntry()).toMatchObject({ enabled: false, disabledReason: RECOVERY_NONE_WAITING });
     expect(capturedMenu('File').find((item) => item.commandId === 'editor.file.review-recovery-checkpoints'))
       .toMatchObject({ disabled: true, disabledReason: RECOVERY_NONE_WAITING });
+  });
+});
+
+describe('enabled rows that cannot work are disabled with a reason', () => {
+  function renderLayer(patch: Partial<Layer>, selection: ReturnType<typeof createSelectionFromMask> | null = null) {
+    const previous = useEditorStore.getState();
+    const layer = { ...createRasterLayer({ height: 4, id: 'target', name: 'Target', width: 4 }), ...patch };
+    useEditorStore.setState({
+      document: { ...createDocument({ activeLayerId: layer.id, height: 4, layers: [layer], name: 'Truth', width: 4 }), selection },
+      experienceMode: 'pro',
+      hubOpen: false,
+    });
+    render(<MenuBar />);
+    return () => useEditorStore.setState(previous, true);
+  }
+
+  it.each([
+    ['text', { text: createTextContent(4, 4) }],
+    ['shape', { vector: {} as NonNullable<Layer['vector']> }],
+  ] as const)('disables Replace Contents on a %s layer and says to rasterize it', (_kind, patch) => {
+    const restore = renderLayer(patch);
+    try {
+      const row = capturedMenu('File').find(item => item.label === 'Replace Contents…');
+      expect(row?.disabled).toBe(true);
+      expect(row?.disabledReason).toBe('Rasterize the text or shape layer before replacing its contents');
+    } finally {
+      restore();
+    }
+  });
+
+  it('keeps Replace Contents enabled on a plain unlocked raster layer', () => {
+    const restore = renderLayer({});
+    try {
+      expect(capturedMenu('File').find(item => item.label === 'Replace Contents…')?.disabled).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  it('disables Subtract and Intersect Mask without a selection, keeping Mask to Selection and Add', () => {
+    const restore = renderLayer({ hasMask: true });
+    try {
+      const masks = capturedMenu('Layer').find(item => item.label === 'Masks')!.children!;
+      const row = (label: string) => masks.find(item => item.label === label);
+      expect(row('Mask to Selection')?.disabled).toBe(false);
+      expect(row(MASK_COMMAND_COPY.add)?.disabled).toBe(false);
+      for (const label of [MASK_COMMAND_COPY.subtract, MASK_COMMAND_COPY.intersect]) {
+        expect(row(label)?.disabled).toBe(true);
+        expect(row(label)?.disabledReason).toBe(MASK_COMMAND_COPY.noSelection);
+      }
+    } finally {
+      restore();
+    }
+  });
+
+  it('enables Subtract and Intersect Mask once there is a selection', () => {
+    const restore = renderLayer({ hasMask: true }, createSelectionFromMask(4, 4, new Float32Array(16).fill(1)));
+    try {
+      const masks = capturedMenu('Layer').find(item => item.label === 'Masks')!.children!;
+      expect(masks.find(item => item.label === MASK_COMMAND_COPY.subtract)?.disabled).toBe(false);
+      expect(masks.find(item => item.label === MASK_COMMAND_COPY.intersect)?.disabled).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  it('disables text style presets in the palette on a locked text layer', async () => {
+    const restore = renderLayer({ locked: true, text: createTextContent(4, 4) });
+    try {
+      await userEvent.setup().keyboard('{Meta>}k{/Meta}');
+      await screen.findByRole('textbox', { name: 'Command palette search' });
+      const presets = searchCommands.current.filter(command => command.id.startsWith('preset:type:'));
+      expect(presets.length).toBeGreaterThan(0);
+      expect(presets.every(command => !command.enabled && Boolean(command.disabledReason))).toBe(true);
+    } finally {
+      restore();
+    }
   });
 });

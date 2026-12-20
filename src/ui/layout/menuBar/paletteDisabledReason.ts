@@ -113,6 +113,10 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
       return 'Select a raster layer before replacing contents';
     }
 
+    if (activeLayer.text || activeLayer.vector) {
+      return 'Rasterize the text or shape layer before replacing its contents';
+    }
+
     if (activeLayer.locked) {
       return 'Unlock the active raster layer before replacing contents';
     }
