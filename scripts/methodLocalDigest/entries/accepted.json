@@ -275,7 +275,7 @@
     {
       "file": "src/lib/automation/generalImage/methodCapabilitySessions.ts",
       "row": "eb34985dd42db26983975b8f022b415415eb323622ea64e72f9912b0efdc0092",
-      "accepted": "eb34985dd42db26983975b8f022b415415eb323622ea64e72f9912b0efdc0092"
+      "accepted": "e0fba2dc7293ed75e44d72935cb9120b01f0d7bd6d3a6a499d9c95b94a747e6d"
     },
     {
       "file": "src/lib/automation/generalImage/capability/capabilityProof.ts",
@@ -370,7 +370,7 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
       "row": "df1b5116f0c9b0234fb07ae00e8427a7432fb531a767935430f3aa77eba9981e",
-      "accepted": "d926d4401598d66a18093ec6ae45020fcc0afc7fc849bc7f4242e64b2c1c89e9"
+      "accepted": "7db51ebc03304629b5042e7c19d98a6e53769c5f42636c9dc5a6e8592cd6783c"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
@@ -435,7 +435,7 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodRunCommit.ts",
       "row": "3f7428fe3b7a43b73825620a9de016fbd128f9b757c24dc26620b315410eee3b",
-      "accepted": "82ce59e1a6b083b41c021c4d97c5db3b6bb76c20f79a5b5decd633ada8bbf6c7"
+      "accepted": "6c06aa6ad76cbd16c856d3bdafb4336fac51638410c30c0b72169ba44c47f8c6"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodRunDriver.ts",

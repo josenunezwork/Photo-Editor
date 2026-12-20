@@ -1,9 +1,0 @@
-{
-  "lane": "mb-b-p2-b",
-  "files": [
-    "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
-    "src/lib/automation/project/jobs/projectMethodRunCommit.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "After a run's own prepared results fill the 4 GiB storage limit (not a single oversized photo), skip remaining ordinals with the same COPY.storageLimit reason without preparing them; saved-Look pixels, mattes, tones, proof, and non-storage holds are unchanged."
-}
