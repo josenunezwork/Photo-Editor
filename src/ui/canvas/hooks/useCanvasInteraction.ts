@@ -503,6 +503,30 @@ function bucketTargetIsBlocked(live: EditorState, candidate: DrawableTarget | nu
   return false;
 }
 
+function quickMaskSelectionChangedInRect(
+  base: Selection | null,
+  composed: Selection | null,
+  width: number,
+  height: number,
+  dirtyRect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null,
+): boolean {
+  if (base === composed) return false;
+  if (!base || !composed) return true;
+  if (base.width !== composed.width || base.height !== composed.height) return true;
+  const rect = dirtyRect ?? { x: 0, y: 0, w: width, h: height };
+  const x0 = Math.max(0, rect.x);
+  const y0 = Math.max(0, rect.y);
+  const x1 = Math.min(width, rect.x + rect.w);
+  const y1 = Math.min(height, rect.y + rect.h);
+  for (let y = y0; y < y1; y += 1) {
+    const row = y * width;
+    for (let x = x0; x < x1; x += 1) {
+      if (base.data[row + x] !== composed.data[row + x]) return true;
+    }
+  }
+  return false;
+}
+
 interface CoalescedDocSample {
   readonly docPoint: LocalPoint;
   readonly pressure: number;
@@ -3544,6 +3568,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return true;
       }
 
+      const dirtyRect = strokeDirtyRect(session.stroke);
       const composed = composeQuickMaskSelection(
         session.baseSelection,
         currentDocument.width,
@@ -3552,9 +3577,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         session.gray,
         session.kind,
         session.opacity,
-        strokeDirtyRect(session.stroke),
+        dirtyRect,
       );
-      useEditorStore.getState().setSelectionDirect(composed, 'Quick mask paint');
+      const nextSelection = quickMaskSelectionChangedInRect(
+        session.baseSelection,
+        composed,
+        currentDocument.width,
+        currentDocument.height,
+        dirtyRect,
+      )
+        ? composed
+        : session.baseSelection;
+      useEditorStore.getState().setSelectionDirect(nextSelection, 'Quick mask paint');
       return true;
     },
     [quickMaskPaintOptions, quickMaskStrokeRef],

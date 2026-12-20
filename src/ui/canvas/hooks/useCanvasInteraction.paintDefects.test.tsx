@@ -1427,7 +1427,7 @@ describe('real defects exposed by behaviour tests', () => {
   // every pixel of the selection mask byte-identical, yet `finishQuickMaskPaint` hands a newly
   // allocated identical Selection to `setSelectionDirect` and pushes a spurious
   // `'Quick mask paint'` History entry.
-  it.fails('does not push a spurious Quick mask paint History entry when erasing outside the active selection changes nothing', () => {
+  it('does not push a spurious Quick mask paint History entry when erasing outside the active selection changes nothing', () => {
     const env = createMemoryPaintEnvironment(64, 64);
     const mask = new Float32Array(64 * 64);
     for (let y = 0; y < 12; y += 1) {
