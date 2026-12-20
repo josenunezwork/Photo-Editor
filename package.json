@@ -18,6 +18,7 @@
     "catalogue:holds": "vite-node scripts/catalogue/holdClustersCli.ts",
     "catalogue:compare": "vite-node scripts/catalogue/catalogueReleaseCompareCli.ts",
     "catalogue:drift": "vite-node scripts/catalogue/catalogueReleaseDriftCli.ts",
+    "catalogue:package": "vite-node scripts/catalogue/cataloguePackageCli.ts",
     "catalogue:prepare": "vite-node scripts/catalogue/cli.ts",
     "studio:working-files": "node scripts/featureProjects/workingSet/cli.mjs",
     "studio:feature-projects": "vite-node scripts/featureProjects/cli.ts",
