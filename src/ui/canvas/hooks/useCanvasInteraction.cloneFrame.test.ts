@@ -135,7 +135,7 @@ function createCloneBackend(original: Uint8Array, options: { regionSeam?: boolea
     if (pixels) drawables.set(to, pixels.slice());
   };
 
-  const bridge = {
+  const bridge: LayerResourceBridge = {
     createLayer: vi.fn(),
     duplicateLayer: vi.fn(),
     disposeLayer: vi.fn(),
@@ -179,7 +179,7 @@ function createCloneBackend(original: Uint8Array, options: { regionSeam?: boolea
     captureCompositeSample: vi.fn(() => null),
     getPerfStats: vi.fn(() => null),
     runBenchmark: vi.fn(() => null),
-  } as LayerResourceBridge;
+  };
 
   let snapshotCounter = 0;
   let disposed = false;
@@ -610,6 +610,8 @@ describe('applyCloneFrame inside a selection', () => {
     // Stayed on the GPU: zero CPU source tile readbacks or CPU region uploads.
     expect(backend.sourceReads).toHaveLength(0);
     expect(backend.uploads).toHaveLength(0);
+    // Exactly one History command for the GPU selection-clipped stroke.
+    expect(useEditorStore.getState().history.undoStack.map((entry) => entry.label)).toEqual(['Clone stamp']);
   });
 
   it('falls back cleanly to CPU when a rotated layer has an active selection without writing outside the selection', () => {

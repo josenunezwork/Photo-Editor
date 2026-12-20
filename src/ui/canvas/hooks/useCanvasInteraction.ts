@@ -3761,7 +3761,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       w: targetRect.w,
       h: targetRect.h,
     };
-    const targetBackdrop = sampleMerged
+    const mergedTargetInBounds = mergedTargetRect.x >= 0
+      && mergedTargetRect.y >= 0
+      && mergedTargetRect.x + mergedTargetRect.w <= currentDocument.width
+      && mergedTargetRect.y + mergedTargetRect.h <= currentDocument.height;
+    const targetBackdrop = sampleMerged && mergedTargetInBounds
       ? (sliceCachedSearch(mergedTargetRect)
         ?? session.mergedPixels?.read(mergedTargetRect)
         ?? compositor.readCompositeRegionPixelsSrgb(currentDocument, mergedTargetRect)
@@ -3781,7 +3785,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     for (let i = 0; i < holes.length; i += 1) holes[i] = coverage[i]! > 0 ? 1 : 0;
     const healed = healRegion(source.data, targetBackdrop.data, holes, targetRect.w, targetRect.h, { linearLight: true, multigrid: true });
     const expectedData = new Uint8Array(original.data);
-    const nextMergedData = sampleMerged ? new Uint8Array(targetBackdrop.data) : null;
+    const nextMergedData = sampleMerged && mergedTargetInBounds ? new Uint8Array(targetBackdrop.data) : null;
     const mergedLayerOpacity = Math.min(1, Math.max(0, target.layer.opacity));
     let changed = false;
     for (let i = 0; i < coverage.length; i += 1) {

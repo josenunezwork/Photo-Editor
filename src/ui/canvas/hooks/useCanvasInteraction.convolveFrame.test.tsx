@@ -533,6 +533,9 @@ describe('Blur/Sharpen frames on a large photo', () => {
     const actual40 = cpuBackend.drawables.get(LAYER_ID)!;
     expect(Buffer.from(actual40).equals(Buffer.from(expected40))).toBe(true);
     expect(Buffer.from(actual40).equals(Buffer.from(expected100))).toBe(false);
+    expect(useEditorStore.getState().history.undoStack.map((entry) => entry.label)).toEqual(['Blur stroke']);
+    act(() => useEditorStore.getState().undo());
+    expect(Buffer.from(cpuBackend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
 
     // 0% opacity leaves pixels unchanged, pushes no History step, and shows the zero-opacity info toast.
     const zeroBackend = createPixelBackend(original, true);

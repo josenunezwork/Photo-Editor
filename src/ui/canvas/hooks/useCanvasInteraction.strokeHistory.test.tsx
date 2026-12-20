@@ -323,8 +323,8 @@ describe('Healing Brush Sample: Merged on a transparent retouch layer', () => {
       result.current.endPointer(makeEvt('pointerup', 105, 100));
     });
     // Wait for MessageChannel-posted follow-up dab(s) to drain and commit.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
+    await vi.waitFor(() => {
+      expect(labels()).toEqual(['Healing brush']);
     });
 
     // Center pixel on the blank retouch layer must now be opaque and tone-matched to the photo backdrop (not black/alpha-0).
