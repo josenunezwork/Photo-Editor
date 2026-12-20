@@ -100,7 +100,7 @@ describe('product family grouping real defects', () => {
     },
   );
 
-  it.fails(
+  it(
     'DEFECT (productFamilies.ts:499-503 vs libraryRecordGuards.ts:493-507): pairing or moving a photo into a family derived from a >240-char photo title must be storable in Library storage',
     async () => {
       // 254 chars: valid OS filename (<=255) and in-app Rename length (<=256), yet stem:<slug> exceeds MAX_PRODUCT_FAMILY_CHARS (240).
