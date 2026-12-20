@@ -1168,9 +1168,13 @@ export function AskExperience(props: AskExperienceProps) {
     inputRef.current?.focus({ preventScroll: true });
   };
   const engineNeededWords = latestMessage?.text ?? '';
+  const sendEngineNeeded = onSendToEngine ?? (props.engineConnected ? onOpenEngine : undefined);
   const turnOnEngine = onOpenEngineDoor ?? (onConnectEngine ? () => onConnectEngine(engineNeededWords) : onOpenEngine ? () => onOpenEngine(engineNeededWords) : undefined);
-  const engineNeededReply = engineNeeded ? <AskEngineNeededReply key="engine-needed" plan={engineNeeded} engineOn={onSendToEngine !== undefined && props.engineConnected !== false}
-    onTurnOnEngine={turnOnEngine} onSendToEngine={onSendToEngine ? () => onSendToEngine(engineNeededWords) : undefined}
+  const engineNeededReply = engineNeeded ? <AskEngineNeededReply key="engine-needed" plan={engineNeeded}
+    engineOn={sendEngineNeeded !== undefined && props.engineConnected !== false}
+    onTurnOnEngine={turnOnEngine}
+    onSendToEngine={onSendToEngine ? () => onSendToEngine(engineNeededWords) : undefined}
+    onReviewInEngine={!onSendToEngine && props.engineConnected && onOpenEngine ? () => onOpenEngine(engineNeededWords) : undefined}
     onPick={pickOffer} pickDisabled={!offerSendable} describedBy={`${id}-stage`} /> : null;
   // Kept: Export and the set action are in the one Next row. The just-kept turn is still the turn in progress, not a step
   // row with its own Undo, and the photo's Kept pill leaves on its own clock, so Undo stays a quiet word on the kept line.

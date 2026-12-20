@@ -118,6 +118,26 @@ describe('an engine-only request with no engine', () => {
     expect(onSendToEngine).toHaveBeenCalledWith(words);
   });
 
+  it('offers Review in Engine when the engine is connected without tab setup yet, opening the Send card instead of Turn On Engine', async () => {
+    const sent: Sent[] = [], onOpenEngine = vi.fn(), onOpenEngineDoor = vi.fn();
+    const answer = (_text: string, revision: number) => hintFor(words, revision);
+    const mounted = render(<Harness words={words} sent={sent} answer={answer} onOpenEngineDoor={onOpenEngineDoor} />);
+    await send(mounted.container);
+    expect(screen.getByRole('button', { name: ASK_OFFER_COPY.turnOnEngine })).toBeTruthy();
+    mounted.rerender(<Harness words={words} sent={sent} answer={answer} onOpenEngineDoor={onOpenEngineDoor} connected onOpenEngine={onOpenEngine} />);
+    await settle();
+    const primary = screen.getByRole('button', { name: ASK_OFFER_COPY.reviewInEngine });
+    expect(primary.getAttribute('data-ask-engine-primary')).toBe('review');
+    expect(screen.queryByRole('button', { name: ASK_OFFER_COPY.turnOnEngine })).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_OFFER_COPY.sendToEngine })).toBeNull();
+    expect(onOpenEngine).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
+    fireEvent.click(primary);
+    expect(onOpenEngine).toHaveBeenCalledTimes(1);
+    expect(onOpenEngine).toHaveBeenCalledWith(words);
+    expect(onOpenEngineDoor).not.toHaveBeenCalled();
+  });
+
   it('rides a light offer’s side on the same pick as a steer that adds no row', async () => {
     const light = 'Add soft morning light from left and realistic cast shadow';
     const sent: Sent[] = [];
