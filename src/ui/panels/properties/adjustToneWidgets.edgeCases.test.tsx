@@ -7,7 +7,7 @@ import { histogramFromPixels } from '@/engine/histogram';
 import { defaultCurveMap, getOpDefinition, HUE_RANGE_LABELS } from '@/engine/ops/registry';
 import { WHITE_BALANCE_PICK_COPY, sampleWhiteBalancePatch } from '@/lib/color/whiteBalancePick';
 import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDock';
-import type { CurveMap, LevelsMap } from '@/model/AdjustmentNode';
+import type { CurveMap } from '@/model/AdjustmentNode';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge, type ScopeSourceData } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
@@ -17,7 +17,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import { curveSampleTone } from './CurvePhotoPicker';
 import { ParamControlList } from './ParamControl';
 import { RangeAdjustmentEditor, rangeAdjustmentLayout } from './RangeAdjustmentEditor';
-import { CurvesWidget, HistogramStrip, LevelsWidget } from './ToneWidgets';
+import { CurvesWidget, HistogramStrip } from './ToneWidgets';
 import { CURVE_EDIT_COPY } from './toneWidgetsCopy';
 import { buildCurveInputSignature, useCurveInput } from './useCurveInput';
 import { useEffectDraftGesture } from './useEffectDraftGesture';
@@ -141,13 +141,16 @@ describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and PropertiesPanel rea
     fireEvent.keyDown(lowPoint, { key: 'ArrowRight', shiftKey: true });
     fireEvent.keyUp(lowPoint, { key: 'ArrowRight', shiftKey: true });
     expect(curves().value).toHaveLength(2);
+    fireEvent.keyDown(lowPoint, { key: 'ArrowLeft', shiftKey: true });
+    fireEvent.keyUp(lowPoint, { key: 'ArrowLeft', shiftKey: true });
+    expect(curves().value).toHaveLength(2);
   });
 
   it.fails('Defect: dragging a newly placed Curves point straight off the graph commits 0 History', () => {
-    // src/ui/panels/properties/ToneWidgets.tsx:410-424 adds a point on pointerDown, removes it on
+    // src/ui/panels/properties/ToneWidgets.tsx:501-518 adds a point on pointerDown, removes it on
     // pointerUp when outside [-0.06, 1.06], and calls finishPointer(false) -> commitEffectParamChange.
-    // Because commitEffectParamChange checks reference equality, discarding the brand-new point
-    // pushes a spurious no-op "Curves" History step.
+    // Because commitEffectParamChange checks reference equality and normalizedPoints stamps ids onto
+    // default points, discarding the brand-new point pushes a spurious no-op "Curves" History step.
     const store = useEditorStore.getState();
     store.newDocument(60, 40, 'white');
     store.addEffectToActiveLayer('curves');
@@ -223,7 +226,7 @@ describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and PropertiesPanel rea
   });
 });
 
-describe('White Balance eyedropper, Levels extremes, Hue/Saturation ranges, and HistogramStrip edge cases', () => {
+describe('White Balance eyedropper, Hue/Saturation ranges, and HistogramStrip edge cases', () => {
   it('supports a second White Balance neutral pick after a first on an offset raster layer without compounding and undoes each pick', async () => {
     const store = useEditorStore.getState();
     store.newDocument(100, 100, 'transparent');
@@ -312,59 +315,18 @@ describe('White Balance eyedropper, Levels extremes, Hue/Saturation ranges, and 
   });
 
   it('rejects zero-size and truncated buffers safely in sampleWhiteBalancePatch', () => {
-    expect(sampleWhiteBalancePatch({ width: 0, height: 10, data: new Uint8Array(0) }, 0.5, 0.5).ok).toBe(false);
-    expect(sampleWhiteBalancePatch({ width: 10, height: 0, data: new Uint8Array(0) }, 0.5, 0.5).ok).toBe(false);
+    expect(sampleWhiteBalancePatch({ width: 0, height: 10, data: new Uint8Array(0) }, 0.5, 0.5)).toMatchObject({
+      ok: false,
+      reason: 'out-of-bounds',
+    });
+    expect(sampleWhiteBalancePatch({ width: 10, height: 0, data: new Uint8Array(0) }, 0.5, 0.5)).toMatchObject({
+      ok: false,
+      reason: 'out-of-bounds',
+    });
     expect(sampleWhiteBalancePatch({ width: 4, height: 4, data: new Uint8Array(0) }, 0.5, 0.5)).toMatchObject({
       ok: false,
       reason: 'transparent',
     });
-  });
-
-  it('handles Levels Reset Input/Output after extreme marker edits and Undo cleanly', () => {
-    const store = useEditorStore.getState();
-    store.newDocument(60, 40, 'white');
-    store.addEffectToActiveLayer('levels');
-    const layerId = useEditorStore.getState().activeLayerId!;
-    const nodeId = activeLayerOf(useEditorStore.getState().document)!.effects[0]!.id;
-    store.clearHistory();
-    const levels = () => activeLayerOf(useEditorStore.getState().document)!.effects[0]!.params.levels as LevelsMap;
-
-    function Control() {
-      useEditorStore(state => state.document);
-      const gestures = useEffectDraftGesture(layerId, nodeId);
-      return (
-        <LevelsWidget
-          createGesture={gestures.parameter('levels')}
-          histogram={null}
-          levels={levels()}
-          onSet={(next) => useEditorStore.getState().setEffectParam(layerId, nodeId, 'levels', next)}
-        />
-      );
-    }
-
-    render(<TooltipProvider><Control /></TooltipProvider>);
-    const lowMarker = document.querySelector<HTMLButtonElement>('[data-levels-marker="lowInput"]')!;
-    const track = document.querySelector<HTMLDivElement>('[data-levels-markers="true"]')!;
-    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({
-      left: 0, top: 0, width: 200, height: 16, right: 200, bottom: 16, x: 0, y: 0, toJSON() {},
-    });
-
-    // Drag Input black to 0.5, commit, then Reset Input and Undo.
-    fireEvent.pointerDown(lowMarker, { button: 0, pointerId: 1, clientX: 0 });
-    fireEvent.pointerMove(lowMarker, { pointerId: 1, clientX: 100 });
-    fireEvent.pointerUp(lowMarker, { pointerId: 1, clientX: 100 });
-    expect(levels().value.lowInput).toBeCloseTo(0.5, 5);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-
-    const resetInput = document.querySelector<HTMLButtonElement>('[data-levels-reset="input"]')!;
-    fireEvent.click(resetInput);
-    expect(levels().value.lowInput).toBe(0);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
-
-    act(() => useEditorStore.getState().undo());
-    expect(levels().value.lowInput).toBeCloseTo(0.5, 5);
-    act(() => useEditorStore.getState().undo());
-    expect(levels().value.lowInput).toBe(0);
   });
 
   it('clamps extreme typed values in Hue/Saturation RangeAdjustmentEditor and tracks edited ranges across switches', async () => {

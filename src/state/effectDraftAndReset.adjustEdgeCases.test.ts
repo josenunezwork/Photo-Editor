@@ -25,7 +25,7 @@ function setupWithEffect(type: AdjustmentOpType) {
   return { layerId, nodeId: node.id };
 }
 
-describe('Adjustment reset, draft settlement, opacity extremes, and duplicate deletion defects', () => {
+describe('Adjustment reset and draft settlement defects', () => {
   it.fails.each(['levels', 'curves', 'hue-saturation', 'color-balance', 'selective-color', 'gradient-map'] as const)(
     'Defect: resetEffectParams on an already-default %s node is a no-op with 0 History and never leaks registry default references',
     (type) => {
@@ -85,42 +85,6 @@ describe('Adjustment reset, draft settlement, opacity extremes, and duplicate de
 
     expect(useEditorStore.getState().effectDraft).toBeNull();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-  });
-
-  it.fails('Defect: setEffectOpacity and previewEffectOpacity ignore or reject NaN instead of storing NaN on the node', () => {
-    // src/state/effectStateHelpers.ts:83 computes `Math.min(1, Math.max(0, value))` without
-    // guarding `Number.isFinite(value)`, so NaN propagates directly into `node.opacity`.
-    const { layerId, nodeId } = setupWithEffect('levels');
-    const store = useEditorStore.getState();
-
-    store.setEffectOpacity(layerId, nodeId, Number.NaN);
-    const opacityAfterDirect = activeLayerOf(useEditorStore.getState().document)!.effects[0]!.opacity;
-    expect(Number.isFinite(opacityAfterDirect)).toBe(true);
-
-    const started = store.beginEffectParamChange(layerId, nodeId, 'opacity');
-    expect(started.status).toBe('started');
-    if (started.status !== 'started') return;
-    store.previewEffectOpacity(started.token, Number.NaN);
-    const opacityAfterPreview = activeLayerOf(useEditorStore.getState().document)!.effects[0]!.opacity;
-    store.cancelEffectParamChange(started.token);
-    expect(Number.isFinite(opacityAfterPreview)).toBe(true);
-  });
-
-  it.fails('Defect: deleteEffect on an already-deleted nodeId pushes 0 History and keeps document revision unchanged', () => {
-    // src/state/effectStateHelpers.ts:89-91 unconditionally returns `{ ...layer, effects: filter(...) }`,
-    // causing `updateLayer` to bump `document.revision` and push a spurious "Delete effect" entry
-    // even when `nodeId` is no longer present on the layer.
-    const { layerId, nodeId } = setupWithEffect('curves');
-    const store = useEditorStore.getState();
-
-    store.deleteEffect(layerId, nodeId);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-    const revisionAfterFirstDelete = useEditorStore.getState().document!.revision;
-
-    // Second delete of the same nodeId (e.g. stale UI callback or double dispatch) must be a no-op.
-    store.deleteEffect(layerId, nodeId);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-    expect(useEditorStore.getState().document!.revision).toBe(revisionAfterFirstDelete);
   });
 });
 

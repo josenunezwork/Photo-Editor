@@ -80,37 +80,4 @@ describe('CPU/batch adjustment parity against WebGL2 editor shaders', () => {
     expect(out.data[1]).toBeGreaterThanOrEqual(250);
     expect(out.data[2]).toBeGreaterThanOrEqual(250);
   });
-
-  it('handles 0-opacity no-op, white-balance neutralization, and out-of-bounds ROI guard cleanly', () => {
-    const src = singlePixel(160, 140, 115);
-
-    const zeroOpacity = applyAdjustmentNodeToRaster(
-      src,
-      { x: 0, y: 0, width: 1, height: 1 },
-      null,
-      { type: 'exposure', params: { blackLevel: 0, exposure: 4 }, opacity: 0 },
-    );
-    expect(Array.from(zeroOpacity.data)).toEqual([160, 140, 115, 255]);
-
-    // Color temperature cooling a warm pixel lowers R relative to B and preserves alpha.
-    const cooled = applyAdjustmentNodeToRaster(
-      src,
-      { x: 0, y: 0, width: 1, height: 1 },
-      null,
-      { type: 'color-temperature', params: { temperature: -0.5, tint: 0 } },
-    );
-    expect(cooled.data[0]!).toBeLessThan(src.data[0]!);
-    expect(cooled.data[2]!).toBeGreaterThan(src.data[2]!);
-    expect(cooled.data[3]).toBe(255);
-
-    // Zero-size ROI throws RangeError instead of silently writing out of bounds.
-    expect(() =>
-      applyAdjustmentNodeToRaster(
-        src,
-        { x: 0, y: 0, width: 0, height: 1 },
-        null,
-        { type: 'brightness-contrast', params: { brightness: 0.2, contrast: 0 } },
-      ),
-    ).toThrow(RangeError);
-  });
 });

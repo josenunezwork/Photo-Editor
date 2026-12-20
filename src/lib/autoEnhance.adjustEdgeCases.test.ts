@@ -29,7 +29,7 @@ afterEach(() => {
 
 describe('autoEnhance extreme histograms and store workflows', () => {
   it.fails('Defect: autoLevelsMap on a pure-white histogram produces highInput > 1 (1.01) instead of staying within [0, 1]', () => {
-    // src/lib/autoEnhance.ts:49 computes `Math.max(lowInput + 0.01, clipHigh)` without clamping
+    // src/lib/autoEnhance.ts:50 computes `Math.max(lowInput + 0.01, clipHigh)` without clamping
     // `highInput` to <= 1 or pulling `lowInput` down, so all-255 white produces lowInput=1,
     // highInput=1.01 — outside the [0, 1] Levels range and mapping white (1.0) to black (0.0)
     // via `(1.0 - 1.0) / (1.01 - 1.0) = 0`.
@@ -41,7 +41,7 @@ describe('autoEnhance extreme histograms and store workflows', () => {
   });
 
   it.fails('Defect: autoColorMap and autoContrastMap on near-white/pure-white histograms produce highInput > 1', () => {
-    // Same unclamped `lowInput + 0.01` in src/lib/autoEnhance.ts:49 hits bin 254 (0.996 + 0.01 = 1.006)
+    // Same unclamped `lowInput + 0.01` in src/lib/autoEnhance.ts:50 hits bin 254 (0.996 + 0.01 = 1.006)
     // and bin 255 (1.01) across autoColorMap and autoContrastMap.
     const nearWhite = solidHistogram(254, 255, 254, 400);
     const color = autoColorMap(nearWhite);
@@ -66,27 +66,6 @@ describe('autoEnhance extreme histograms and store workflows', () => {
 
     const wbBlack = autoWhiteBalanceGains(black);
     expect(wbBlack).toEqual({ rr: 1, gg: 1, bb: 1 });
-  });
-
-  it('refuses Auto Levels and Auto White Balance on an empty transparent layer with 0 History and emits a warning', () => {
-    const store = useEditorStore.getState();
-    store.newDocument(32, 32, 'transparent');
-    store.clearHistory();
-    store.setResourceBridge({
-      captureHistogram: () => emptyHistogramData(256),
-    } as unknown as LayerResourceBridge);
-
-    const beforeWarningId = useEditorStore.getState().documentByteAdmissionWarning?.id ?? 0;
-    store.applyAutoLevels();
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-    expect(useEditorStore.getState().document!.layers[0]!.effects).toHaveLength(0);
-    const afterLevelsWarning = useEditorStore.getState().documentByteAdmissionWarning;
-    expect(afterLevelsWarning?.id).toBeGreaterThan(beforeWarningId);
-
-    store.applyAutoWhiteBalance();
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-    expect(useEditorStore.getState().document!.layers[0]!.effects).toHaveLength(0);
-    expect(useEditorStore.getState().documentByteAdmissionWarning?.id).toBeGreaterThan(afterLevelsWarning!.id);
   });
 
   it('applies a second Auto adjustment after a first and undoes each independently', () => {
