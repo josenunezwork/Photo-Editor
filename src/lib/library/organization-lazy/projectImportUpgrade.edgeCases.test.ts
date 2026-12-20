@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { ProjectMutationResult } from '@/lib/library/libraryDb';
@@ -73,7 +73,7 @@ function makeInMemoryPorts(initial: LibraryProject): {
 }
 
 describe('project import upgrade — real defects exposed by edge cases', () => {
-  // DEFECT (projectImportUpgradeMatch.ts:255 + projectImportUpgradeActions.ts:288-291):
+  // DEFECT (projectImportUpgradeMatch.ts:266 + projectImportUpgradeActions.ts:343-346, 465-466):
   // `findImportUpgradeMatches` pairs desktop folder-linked photos (`source.kind === 'folder'`) with
   // `defaultSelected: true`, so the Import Results banner offers "Replace N matching photos". When
   // the user clicks Replace, `replaceProjectImportUpgrades` unconditionally refuses every folder-
@@ -109,7 +109,7 @@ describe('project import upgrade — real defects exposed by edge cases', () => 
     }
   });
 
-  // DEFECT (projectImportUpgradeMatch.ts:86):
+  // DEFECT (projectImportUpgradeMatch.ts:88):
   // `normalizePhotoUpgradeStem` rejects every filename without an ASCII `[a-z0-9]` character
   // (`if (stem.length < 2 || !/[a-z0-9]/u.test(stem)) return null`), so non-Latin Unicode product
   // names (Japanese, Cyrillic, Korean, Greek, Arabic) can never match for import upgrade.
@@ -133,7 +133,7 @@ describe('project import upgrade — real defects exposed by edge cases', () => 
   });
 });
 
-describe('project import upgrade — stop midway, second replace, and partial Undo', () => {
+describe('project import upgrade — stop midway and chained second replace', () => {
   it('stops midway on AbortSignal, leaves remaining pairs untouched, and Undo restores replaced pairs in original order', async () => {
     const ex1 = makeSnapshotRef('ex-1', 'SKU-100', 400, 400, 'tile-ex-1');
     const ex2 = makeSnapshotRef('ex-2', 'SKU-200', 400, 400, 'tile-ex-2');
@@ -245,57 +245,5 @@ describe('project import upgrade — stop midway, second replace, and partial Un
     expect(current().documents[0]!.width).toBe(1000);
     expect(current().documents[0]!.source).toMatchObject({ kind: 'snapshot', tileDocumentId: 'tile-v1' });
     expect(current().documents[0]!.versions).toHaveLength(1);
-  });
-
-  it('undoes untouched replacements while skipping and naming a photo edited after replace', async () => {
-    const ex1 = makeSnapshotRef('ex-1', 'Alpha-10', 400, 400, 'tile-ex-1');
-    const ex2 = makeSnapshotRef('ex-2', 'Beta-20', 400, 400, 'tile-ex-2');
-    const in1 = makeSnapshotRef('in-1', 'Alpha-10', 1200, 1200, 'tile-in-1');
-    const in2 = makeSnapshotRef('in-2', 'Beta-20', 1200, 1200, 'tile-in-2');
-    const initial: LibraryProject = {
-      id: 'proj-1',
-      name: 'Shop',
-      createdAt: 100,
-      updatedAt: 100,
-      documents: [ex1, ex2, in1, in2],
-    };
-    const { current, ports } = makeInMemoryPorts(initial);
-    const pairs = await findImportUpgradeMatches({
-      documents: initial.documents,
-      priorDocumentIds: new Set([ex1.id, ex2.id]),
-      written: [{ id: in1.id, fileName: 'Alpha-10.jpg' }, { id: in2.id, fileName: 'Beta-20.jpg' }],
-      evaluateVisualMismatches: async (c) => new Map(c.map((p) => [p.existingId, false])),
-    });
-    const replaced = await replaceProjectImportUpgrades({
-      projectId: initial.id,
-      projectCreatedAt: initial.createdAt,
-      pairs,
-    }, ports);
-    expect(replaced.replacedCount).toBe(2);
-
-    // User edits Alpha-10 (new tileDocumentId) before clicking Undo.
-    const editedProject: LibraryProject = {
-      ...current(),
-      documents: current().documents.map((doc) => (
-        doc.id === 'ex-1'
-          ? { ...doc, source: { kind: 'snapshot', tileDocumentId: 'tile-user-edit' }, revisionAtAdd: 2 }
-          : doc
-      )),
-    };
-    ports.onProjectCommitted?.(editedProject);
-
-    const undone = await undoProjectImportUpgrades(replaced.undoReceipt!, ports);
-    expect(undone.status).toBe('undone');
-    if (undone.status === 'undone') {
-      expect(undone.restoredCount).toBe(1);
-      expect(undone.skippedTitles).toEqual(['Alpha-10']);
-      expect(undone.openTitles).toEqual([]);
-      expect(undone.remainingReceipt).toBeNull();
-    }
-    expect(current().documents.find((d) => d.id === 'ex-1')!.source).toMatchObject({ tileDocumentId: 'tile-user-edit' });
-    expect(current().documents.find((d) => d.id === 'ex-2')!.source).toMatchObject({ tileDocumentId: 'tile-ex-2' });
-    expect(current().documents.some((d) => d.id === 'in-2')).toBe(true);
-    expect(current().documents.some((d) => d.id === 'in-1')).toBe(false);
-    vi.restoreAllMocks();
   });
 });

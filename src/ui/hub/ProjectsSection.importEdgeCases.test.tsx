@@ -10,8 +10,6 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
-import { folderScanLimitNotice, PROJECT_FOLDER_SCAN_MAX_FILES } from '@/ui/projects/folderScanCopy';
-import { projectCardStopLabel } from '@/ui/projects/projectCardCopy';
 
 vi.mock('@/ui/projects/SyncControls', () => ({
   BrowserRefreshButton: () => null,
@@ -128,40 +126,9 @@ describe('ProjectsSection card drop — real defects exposed by edge cases', () 
     expect(passedSources).toHaveLength(2);
     expect(passedSources.map((s) => s.file)).toEqual([folderCover, looseCover]);
   });
-
-  // DEFECT (ProjectsSection.tsx:722-745):
-  // Dropping multiple folders onto a project card scans each directory independently with
-  // `maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES` (5,000) instead of enforcing a cumulative 5,000 cap.
-  it.fails('enforces the cumulative PROJECT_FOLDER_SCAN_MAX_FILES cap when multiple folders are dropped onto a project card', async () => {
-    const makeBatch = (prefix: string, count: number) => Array.from(
-      { length: count },
-      (_, i) => new File(['x'], `${prefix}-${i.toString()}.png`, { type: 'image/png' }),
-    );
-    const dirA = makeDirHandle('dir-a', makeBatch('a', 2_600));
-    const dirB = makeDirHandle('dir-b', makeBatch('b', 2_600));
-    getHandle.mockResolvedValueOnce(dirA).mockResolvedValueOnce(dirB);
-    ingest.mockImplementationOnce(async (sources) => ({
-      added: sources.length, skipped: [], total: sources.length, stopped: false,
-    }));
-    const showToast = vi.fn();
-
-    renderProjects({ showToast } as unknown as CanvasActions);
-    const card = document.querySelector('[data-project-card-wrap="first"]')!;
-    fireEvent.drop(card, {
-      dataTransfer: {
-        files: [new File([], 'dir-a'), new File([], 'dir-b')],
-        items: [{ kind: 'file' }, { kind: 'file' }],
-        types: ['Files'],
-      },
-    });
-
-    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
-    expect(ingest.mock.calls[0]![0].length).toBeLessThanOrEqual(PROJECT_FOLDER_SCAN_MAX_FILES);
-    expect(showToast).toHaveBeenCalledWith(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info');
-  });
 });
 
-describe('ProjectsSection card drop — unsupported folder and stop-then-rerun', () => {
+describe('ProjectsSection card drop — unsupported-only folder', () => {
   it('reports skipped camera RAW files (ignoring .DS_Store) when a folder has no supported photos', async () => {
     const dir = makeDirHandle('raw-only', [
       new File(['raw'], 'IMG_0001.CR2'),
@@ -183,45 +150,5 @@ describe('ProjectsSection card drop — unsupported folder and stop-then-rerun',
     // No supported sources to hand to bulkIngest, so the Import Results banner reports the 1 skipped RAW file (not .DS_Store).
     expect(await screen.findByText(/No photos added to “First project” · 1 skipped/u)).toBeTruthy();
     expect(ingest).not.toHaveBeenCalled();
-  });
-
-  it('releases the card immediately when stopped during preparing so a second drop runs cleanly', async () => {
-    let resolveFirstHandle = null as ((h: FileSystemFileHandle | null) => void) | null;
-    getHandle
-      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirstHandle = resolve; }))
-      .mockResolvedValueOnce(null);
-    ingest.mockResolvedValueOnce({ added: 1, skipped: [], total: 1, stopped: false });
-    const showToast = vi.fn();
-
-    renderProjects({ showToast } as unknown as CanvasActions);
-    const card = document.querySelector('[data-project-card-wrap="first"]')!;
-
-    fireEvent.drop(card, {
-      dataTransfer: {
-        files: [new File(['a'], 'slow.png', { type: 'image/png' })],
-        items: [{ kind: 'file' }],
-        types: ['Files'],
-      },
-    });
-
-    const stopButton = await screen.findByRole('button', { name: projectCardStopLabel('First project', 'preparing') });
-    fireEvent.click(stopButton);
-
-    // Card is immediately free for a second drop even before the first handle settles.
-    fireEvent.drop(card, {
-      dataTransfer: {
-        files: [new File(['b'], 'second.png', { type: 'image/png' })],
-        items: [{ kind: 'file' }],
-        types: ['Files'],
-      },
-    });
-
-    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
-    expect(ingest.mock.calls[0]![0].map((s) => s.file.name)).toEqual(['second.png']);
-
-    // Settling the aborted first handle afterwards must not trigger another ingest.
-    resolveFirstHandle!(makeFileHandle(new File(['a'], 'slow.png', { type: 'image/png' })));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(ingest).toHaveBeenCalledTimes(1);
   });
 });

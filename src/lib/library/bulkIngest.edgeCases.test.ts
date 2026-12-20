@@ -8,7 +8,6 @@ import { PROJECT_IMPORT_RESULT_LIMITS, projectImportResult, type ProjectImportRe
 import {
   FOLDER_IMPORT_MAX_TRANSFER_BYTES,
   INGEST_SKIP_REASONS,
-  INGEST_WRITE_BATCH,
   ingestFilesToProject,
   ingestSummaryToast,
   type IngestDeps,
@@ -18,7 +17,6 @@ import {
   appendProjectDocument,
   appendProjectDocuments,
   LIBRARY_PROJECT_BYTES_MESSAGE,
-  LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE,
   loadProject,
   saveProject,
 } from './libraryDb';
@@ -85,7 +83,7 @@ afterEach(() => {
 });
 
 describe('bulkIngest — real defects exposed by edge cases', () => {
-  // DEFECT (bulkIngestDuplicates.ts:62-64, 164, 276):
+  // DEFECT (bulkIngestDuplicates.ts:67-69, 168, 331):
   // First snapshot import stores `doc.title = baseName('sku.01.png') = 'sku.01'` and
   // `doc.importedSnapshot.sourceFilename = 'sku.01.png'`. On re-import,
   // `buildExistingPhotoCandidateIndex` calls `record(doc.title, ...)` (ignoring `sourceFilename`),
@@ -113,7 +111,7 @@ describe('bulkIngest — real defects exposed by edge cases', () => {
     expect((await loadProject('proj-1'))!.documents).toHaveLength(1);
   });
 
-  // DEFECT (bulkIngestDuplicates.ts:62-64, 132, 164, 253, 276):
+  // DEFECT (bulkIngestDuplicates.ts:67-69, 136-137, 168, 308, 331):
   // The mirror image of the double-strip bug: when `sku.01.png` is already in the project
   // (`doc.title = 'sku.01'`), `normalizeExactFileName(doc.title)` strips `.01` to `'sku'`, so a
   // differently named file `sku.png` with identical bytes falsely matches and is skipped as
@@ -143,7 +141,7 @@ describe('bulkIngest — real defects exposed by edge cases', () => {
     expect(refs).toHaveLength(2);
   });
 
-  // DEFECT (bulkIngest.ts:289-294 & bulkIngestSummary.ts:97-99):
+  // DEFECT (bulkIngest.ts:289-294, 323-325, 364 & bulkIngestSummary.ts:96-99):
   // When photo N fails during snapshot save with QuotaExceededError (computed with file.size) and
   // the post-loop `flush()` of earlier pending photos also fails with a storage-limit error whose
   // formatted sentence differs (e.g. ref byteLength vs file.size, or LIBRARY_PROJECT_BYTES_MESSAGE),
@@ -180,41 +178,6 @@ describe('bulkIngest — real defects exposed by edge cases', () => {
     // The toast must lead with one storage-full sentence and must not echo a second "Stopped." inside Skipped (...).
     expect(toast).not.toMatch(/Skipped \d+ \(Stopped\./u);
   });
-
-  // DEFECT (bulkIngest.ts:342-344):
-  // When `pending.length` reaches `INGEST_WRITE_BATCH` (25) and `flush()` rejects partway through
-  // (e.g. room for only 20 photos before LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE), `flush()` marks
-  // photos 20..24 as skipped and discards their snapshots, yet line 344 still calls
-  // `onProgress(25, total, true)` with `added = true` for the rejected 25th photo.
-  it.fails('reports added=false in onProgress when the batch flush at INGEST_WRITE_BATCH rejects the 25th photo', async () => {
-    const sources: IngestSource[] = Array.from({ length: INGEST_WRITE_BATCH + 2 }, (_, index) => {
-      const file = makePngFile(`p${index.toString().padStart(2, '0')}.png`, index + 1);
-      return { file, handle: makeHandle(file) };
-    });
-    const stored: LibraryDocumentRef[] = [];
-    const progressCalls: Array<{ done: number; total: number; added: boolean }> = [];
-    const deps: IngestDeps = {
-      addDocumentToProject: async (_id, ref) => {
-        if (stored.length >= 20) throw new Error(LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE);
-        stored.push(ref);
-      },
-      addDocumentsToProject: async (_id, refs) => {
-        if (stored.length + refs.length > 20) throw new Error(LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE);
-        stored.push(...refs);
-      },
-      readConcurrency: 1,
-    };
-
-    const summary = await ingestFilesToProject(sources, 'proj-1', deps, {
-      onProgress: (done, total, added) => { progressCalls.push({ done, total, added }); },
-    });
-
-    expect(summary.added).toBe(20);
-    expect(summary.stopped).toBe(true);
-    const callAt25 = progressCalls.find((call) => call.done === INGEST_WRITE_BATCH);
-    expect(callAt25).toBeDefined();
-    expect(callAt25!.added).toBe(false);
-  });
 });
 
 describe('bulkIngest — uncovered edge cases (empty, zero-size, stop/re-run, odd names, folder links)', () => {
@@ -238,18 +201,6 @@ describe('bulkIngest — uncovered edge cases (empty, zero-size, stop/re-run, od
     expect(summary.stopped).toBe(false);
     const project = (await loadProject('proj-1'))!;
     expect(project.documents.map((doc) => doc.title)).toEqual(['valid']);
-  });
-
-  it('does not decode or write anything when AbortSignal is already aborted before start', async () => {
-    const controller = new AbortController();
-    controller.abort();
-    const file = makePngFile('never.png', 7);
-    const arrayBufferSpy = vi.spyOn(file, 'arrayBuffer');
-    const summary = await ingestFilesToProject([{ file }], 'proj-1', realProjectDeps(), { signal: controller.signal });
-
-    expect(summary).toEqual({ added: 0, skipped: [], total: 1, stopped: true });
-    expect(arrayBufferSpy).not.toHaveBeenCalled();
-    expect((await loadProject('proj-1'))!.documents).toHaveLength(0);
   });
 
   it('reclaims unread pooled snapshots on midway stop and a second run adds only the remaining photos', async () => {

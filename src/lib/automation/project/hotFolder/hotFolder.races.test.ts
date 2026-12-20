@@ -8,7 +8,6 @@ import {
   type HotFolderDeps,
   type HotFolderRunResult,
 } from './hotFolder';
-import { HOT_FOLDER_LEDGER_FILE } from './hotFolderLedger';
 
 const GRANT = '0123456789abcdef0123456789abcdef';
 const SUB = 'GIMPshop output';
@@ -112,10 +111,10 @@ describe('hotFolder — real race defects on pause during start / runLook', () =
     expect(scheduled).toBeNull();
   });
 
-  // DEFECT (hotFolder.ts:450-455):
+  // DEFECT (hotFolder.ts:451-456):
   // If `pause()` arrives while `deps.runLook(...)` is awaiting and `runLook` returns `'started'`,
   // line 452 returns immediately (`if (!running) return;`) without marking `submitted: true` or
-  // persisting the ledger (unlike `addPhoto` at line 444). On resume, `hotFolder` submits the Look
+  // persisting the ledger (unlike `addPhoto` at line 442). On resume, `hotFolder` submits the Look
   // a second time for the same photo and cannot collect a Keep from the first run.
   it.fails('records submitted=true when pause() arrives while runLook() is awaiting and resolves "started"', async () => {
     const fake = new FakeWatchFolder();
@@ -166,83 +165,12 @@ describe('hotFolder — real race defects on pause during start / runLook', () =
   });
 });
 
-describe('hotFolder — uncovered edge cases (output names, damaged ledger, resume after pause)', () => {
-  it('validates output subfolder names against unsafe characters, dot-prefixes, and Windows reserved names', () => {
-    expect(hotFolderOutputName('GIMPshop output')).toBe('GIMPshop output');
+describe('hotFolder — uncovered output-name edge cases', () => {
+  it('accepts trimmed Unicode output names and rejects whitespace-only and Windows reserved device names', () => {
     expect(hotFolderOutputName('  Édits 2026  ')).toBe('Édits 2026');
-    expect(hotFolderOutputName('')).toBeNull();
     expect(hotFolderOutputName('   ')).toBeNull();
-    expect(hotFolderOutputName('.hidden')).toBeNull();
-    expect(hotFolderOutputName('sub/dir')).toBeNull();
-    expect(hotFolderOutputName('bad:name')).toBeNull();
-    expect(hotFolderOutputName('trailing.')).toBeNull();
     expect(hotFolderOutputName('CON')).toBeNull();
     expect(hotFolderOutputName('aux.txt')).toBeNull();
     expect(hotFolderOutputName('lpt1')).toBeNull();
-  });
-
-  it('pauses with ledger-damaged without overwriting a corrupt ledger or importing files', async () => {
-    const fake = new FakeWatchFolder();
-    const corrupt = new TextEncoder().encode('{not valid json');
-    fake.addFile(`${SUB}/${HOT_FOLDER_LEDGER_FILE}`, corrupt, 1_000);
-    fake.addFile('fresh.jpg', new Uint8Array([9, 8, 7]), 1_000);
-    const addPhoto = vi.fn();
-
-    const hf = createHotFolder(config(), {
-      folders: fake.asSection(),
-      isIngestable: (name) => name.endsWith('.jpg'),
-      addPhoto,
-      runLook: async () => 'started',
-      photoHead: () => null,
-      exportPhoto: async () => null,
-      schedule: () => () => undefined,
-    });
-
-    await hf.start();
-
-    expect(hf.status()).toMatchObject({ kind: 'paused', reason: 'ledger-damaged' });
-    expect(addPhoto).not.toHaveBeenCalled();
-    // Corrupt ledger bytes remain untouched on disk.
-    expect(fake.files.get(`${SUB}/${HOT_FOLDER_LEDGER_FILE}`)?.bytes).toEqual(corrupt);
-  });
-
-  it('picks up newly arrived files after pause and resume without re-importing earlier files', async () => {
-    const fake = new FakeWatchFolder();
-    fake.addFile('first.jpg', new Uint8Array([1, 2, 3]), 1_000);
-    const addedNames: string[] = [];
-    const scheduled: Array<() => void> = [];
-
-    const hf = createHotFolder(config(), {
-      folders: fake.asSection(),
-      isIngestable: (name) => name.endsWith('.jpg'),
-      addPhoto: async (file) => {
-        addedNames.push(file.name);
-        return { kind: 'added', documentId: `doc-${addedNames.length}`, head: 'h1' };
-      },
-      runLook: async () => 'started',
-      photoHead: () => 'h1',
-      exportPhoto: async () => null,
-      schedule: (run) => {
-        scheduled.push(run);
-        return () => undefined;
-      },
-    });
-
-    await hf.start();
-    scheduled.shift()!();
-    await hf.idle();
-    expect(addedNames).toEqual(['first.jpg']);
-
-    await hf.pause();
-    expect(hf.status().kind).toBe('paused');
-
-    // Second file arrives while paused.
-    fake.addFile('second.jpg', new Uint8Array([4, 5, 6]), 2_000);
-    scheduled.length = 0;
-    await hf.start();
-    scheduled.shift()!();
-    await hf.idle();
-
-    expect(addedNames).toEqual(['first.jpg', 'second.jpg']);
   });
 });

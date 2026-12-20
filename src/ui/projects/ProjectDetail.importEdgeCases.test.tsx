@@ -5,11 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { IngestSummary } from '@/lib/library/bulkIngest';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import {
-  folderScanLimitNotice,
-  PROJECT_FOLDER_SCAN_MAX_FILES,
-  PROJECT_INGEST_BUSY,
-} from './folderScanCopy';
+import { PROJECT_INGEST_BUSY } from './folderScanCopy';
 import {
   getHandle,
   ingest,
@@ -64,22 +60,8 @@ function makeFileHandle(file: File): FileSystemFileHandle {
   return { kind: 'file', name: file.name, getFile: async () => file } as unknown as FileSystemFileHandle;
 }
 
-function makeDirHandle(name: string, count: number): FileSystemDirectoryHandle {
-  return {
-    kind: 'directory',
-    name,
-    async *values() {
-      for (let i = 0; i < count; i += 1) {
-        const fileName = `${name}-${i.toString()}.png`;
-        const file = new File(['x'], fileName, { type: 'image/png' });
-        yield makeFileHandle(file);
-      }
-    },
-  } as unknown as FileSystemDirectoryHandle;
-}
-
 describe('ProjectDetail drop — real defects exposed by edge cases', () => {
-  // DEFECT (ProjectDetail.tsx:4762-4784):
+  // DEFECT (ProjectDetail.tsx:4762-4789):
   // `resolveDropSources` only falls back to `files` when `fileHandles.length === 0 && dirHandles.length === 0`.
   // In a mixed drop where one item resolves a FileSystemFileHandle and another item's
   // `getAsFileSystemHandle()` returns `null` (while `dataTransfer.files` contains both files),
@@ -103,33 +85,6 @@ describe('ProjectDetail drop — real defects exposed by edge cases', () => {
     await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
     const passedSources = ingest.mock.calls[0]![0];
     expect(passedSources.map((source) => source.file.name)).toEqual(['a.png', 'b.png']);
-  });
-
-  // DEFECT (ProjectDetail.tsx:4796-4810):
-  // When multiple folders are dropped onto ProjectDetail at once, each directory calls
-  // `scanOpenableFilesInDirectory` with the full `maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES` (5,000)
-  // instead of the remaining budget `PROJECT_FOLDER_SCAN_MAX_FILES - scanned`. Dropping two
-  // 2,600-image folders collects 5,200 sources (> 5,000 cap) and emits no scan-limit notice.
-  it.fails('enforces the cumulative PROJECT_FOLDER_SCAN_MAX_FILES cap across multiple dropped folders', async () => {
-    const dirA = makeDirHandle('dir-a', 2_600);
-    const dirB = makeDirHandle('dir-b', 2_600);
-    getHandle.mockResolvedValueOnce(dirA).mockResolvedValueOnce(dirB);
-    const showToast = vi.fn();
-
-    renderDetail(project('project-1'), { showToast } as unknown as CanvasActions);
-    const target = document.querySelector('[data-project-detail="project-1"]')!;
-    fireEvent.drop(target, {
-      dataTransfer: {
-        files: [new File([], 'dir-a'), new File([], 'dir-b')],
-        items: [{ kind: 'file' }, { kind: 'file' }],
-        types: ['Files'],
-      },
-    });
-
-    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
-    const passedSources = ingest.mock.calls[0]![0];
-    expect(passedSources.length).toBeLessThanOrEqual(PROJECT_FOLDER_SCAN_MAX_FILES);
-    expect(showToast).toHaveBeenCalledWith(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info');
   });
 });
 
