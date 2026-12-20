@@ -5,7 +5,7 @@ export const PROJECT_GRID_COPY = {
   size: 'Thumbnail size', sizes: ['S', 'M', 'L'], square: 'Square crop',
   byProduct: 'By Product', groupByProduct: 'Group by product',
   lookStates: {
-    'needs-check': 'Needs a check',
+    'needs-check': 'Needs you',
     ready: 'Ready',
     kept: 'Kept',
     fixed: 'Fixed',
@@ -16,7 +16,7 @@ export const PROJECT_GRID_COPY = {
   usualChoice: 'Your usual choice',
   /** The caption of a held photo whose reason the grid can't name in a few words. */
   openToCheck: 'Open to check',
-  openToCheckTooltip: 'Open this photo to see what needs a check.',
+  openToCheckTooltip: 'Open this photo to see why it needs you.',
   /** What a screen reader hears before a held photo's short reason. */
   heldPrefix: (state: string) => `${state}: `,
   details: (title: string) => `Photo details: ${title}`,
@@ -69,7 +69,7 @@ const HOLD_REASONS = {
   person: HOLD('Person or animal', 'The photo may show a person or animal.', 'person'),
   textOver: HOLD('Text over product', 'Text over the product.', 'text'),
   textBeside: HOLD('Text beside product', 'Text or marks beside the product.', 'text'),
-  logo: HOLD('Logo', 'The logo needs a check.', 'logo'),
+  logo: HOLD('Logo', 'The logo needs you.', 'logo'),
   blends: HOLD('Blends in', 'The product blends into the background.', 'outline'),
   busy: HOLD('Busy background', 'The background is too busy to separate the product.', 'outline'),
   unclear: HOLD('Product unclear', 'The product’s outline wasn’t clear.', 'outline'),
@@ -77,7 +77,7 @@ const HOLD_REASONS = {
   shadow: HOLD('Hard shadow', 'The shadow doesn’t match the Look’s shadow setting.', 'light'),
   background: HOLD('Old background left over', 'Some of the old background still shows.', 'light'),
   tone: HOLD('Detail could clip', 'Light or dark detail could be lost.', 'light'),
-  framing: HOLD('Framing', 'The product’s framing needs a check.', 'edge'),
+  framing: HOLD('Framing', 'The product’s framing needs you.', 'edge'),
   size: HOLD('Wrong size', 'The result came out at the wrong size.', 'size'),
   body: HOLD('Product changed', 'The result changed the product itself.', 'changed'),
   step: HOLD('Held by a step', 'A step of the Look held this photo.', 'changed'),

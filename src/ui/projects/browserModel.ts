@@ -361,7 +361,7 @@ export function pickCoverThumbnails(documents: readonly LibraryDocumentRef[]): L
   return cover;
 }
 
-const PHOTO_FILE_EXTENSION = /\.(?:jpe?g|png|webp)$/iu;
+const PHOTO_FILE_EXTENSION = /\.(?:jpe?g|jpe|png|webp|gif|bmp|avif|heic|heif|hif|dng|tiff?)$/iu;
 
 const LAYERED_PROJECT_EXTENSION = /\.(?:gimpshop|ora|psd|psb)$/iu;
 
@@ -375,10 +375,15 @@ export function isProjectPhoto(ref: LibraryDocumentRef): boolean {
   // A photo still linked live to its folder has its file name only in `source.path`.
   const folderPath = handle ? undefined : ref.originalFolder?.path ?? (ref.source.kind === 'folder' ? ref.source.path : undefined);
   const folderName = folderPath?.split('/').pop() || undefined;
-  const name = handle?.name ?? folderName ?? firstVersion?.title ?? ref.title;
-  // Keeping a look adds layers to the head. A handleless import keeps its original structure in the first saved version.
-  const initialLayers = firstVersion?.layerCount ?? ref.layerCount;
-  return PHOTO_FILE_EXTENSION.test(name) || (initialLayers === 1 && !LAYERED_PROJECT_EXTENSION.test(name));
+  const name = handle?.name ?? folderName ?? ref.importedSnapshot?.sourceFilename ?? firstVersion?.title ?? ref.title;
+  if (LAYERED_PROJECT_EXTENSION.test(name)) return false;
+  if (PHOTO_FILE_EXTENSION.test(name) || ref.photoMeasurements) return true;
+  // Keeping a look adds layers to the head; restoring swaps the multi-layer head into versions[0].
+  // Count as a photo if the head or any retained version is single-layer, or an older version row omitted layerCount.
+  return ref.layerCount === 1 || Boolean(ref.versions?.some(version =>
+    version.layerCount === 1
+    || version.layerCount === undefined
+    || (version.title !== undefined && PHOTO_FILE_EXTENSION.test(version.title))));
 }
 
 export function projectCardDocumentSummary(documents: readonly LibraryDocumentRef[]) {

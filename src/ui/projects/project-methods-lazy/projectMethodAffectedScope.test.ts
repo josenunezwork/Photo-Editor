@@ -33,7 +33,7 @@ describe('affectedDelta', () => {
     const delta = affectedDelta(['a', 'b', 'c'], before, after);
     expect(delta.before['needs-check']).toBe(3);
     expect(delta.after).toMatchObject({ ready: 2, 'needs-check': 1, kept: 0 });
-    expect(COPY.affectedDelta(delta)).toBe('3 needed a check before · now 2 ready, 1 still needs a check');
+    expect(COPY.affectedDelta(delta)).toBe('3 needed you before · now 2 ready, 1 still needs you');
   });
   it('labels the scope', () => {
     expect(COPY.runAffected(12)).toBe('The 12 photos this change was for');
