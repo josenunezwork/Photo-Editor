@@ -135,6 +135,8 @@ it('pauses with a storage hold when other runs fill the prepared-results limit a
   expect(committer.stopped).toBe(true);
   expect(committer.hold).toEqual({ kind: 'storage-full', ordinal: 0, reason: COPY.storageLimit(LIMIT - 1), heldByOtherJobs: LIMIT - 1,
     neededBytes: expect.any(Number) });
+  // Another run's results caused this refusal: it pauses and never latches the skip-the-rest path.
+  expect(committer.storageExhaustedReason).toBeNull();
   expect((await job()).status).toBe('paused');
   expect((await items())[0]).toMatchObject({ status: 'pending' });
   const { events } = await s.database.listEvents('method-job');
@@ -147,7 +149,54 @@ it('skips a photo the limit refuses when no other run holds results, so Resume w
   vi.spyOn(s.database, 'stageNextMethodItem').mockResolvedValue({ status: 'storage-full', neededBytes: 10, heldByOtherJobs: 0 });
   expect(await committer.commit(0, await candidate(0), current)).toBe(true);
   expect(committer.hold).toBeNull();
+  expect(committer.storageExhaustedReason).toBe(COPY.storageLimit(0));
   expect((await items())[0]).toMatchObject({ status: 'skipped', skipReason: COPY.storageLimit(0) });
+});
+
+it('latches storage exhaustion on an own-limit refusal and skips every remaining photo without preparing it', async () => {
+  const { s, committer, candidate, current, items } = await committed();
+  vi.spyOn(s.database, 'stageNextMethodItem').mockResolvedValue({ status: 'storage-full', neededBytes: 10, heldByOtherJobs: 0 });
+  expect(await committer.commit(0, await candidate(0), current)).toBe(true);
+  expect(committer.storageExhaustedReason).toBe(COPY.storageLimit(0));
+  const progress = vi.fn();
+  expect(await committer.skipAfterStorageExhausted(1, progress)).toBe(true);
+  expect(progress).toHaveBeenCalledTimes(2);
+  const stored = await items();
+  expect(stored.map(item => item.status)).toEqual(['skipped', 'skipped', 'skipped']);
+  expect(stored.map(item => item.skipReason)).toEqual(Array(3).fill(COPY.storageLimit(0)));
+  expect(stored.every(item => item.methodFailureJson === undefined)).toBe(true);
+});
+
+it('latches storage exhaustion when own bytes plus needed exceed the limit even with a small other-run share, but not for a single oversized photo', async () => {
+  // Single oversized photo (neededBytes >= LIMIT) while this run already holds bytes and another run holds space: skip only that photo.
+  const oversized = await committed();
+  expect(await oversized.committer.commit(0, await oversized.candidate(0), oversized.current)).toBe(true);
+  vi.spyOn(oversized.s.database, 'stageNextMethodItem').mockResolvedValue({ status: 'storage-full', neededBytes: LIMIT, heldByOtherJobs: 1024 ** 3 });
+  expect(await oversized.committer.commit(1, await oversized.candidate(1), oversized.current)).toBe(true);
+  expect(oversized.committer.storageExhaustedReason).toBeNull();
+
+  // Normal-sized photo refused because own results already fill nearly the entire limit while another run holds 1 KiB.
+  const ownFull = await committed();
+  expect(await ownFull.committer.commit(0, await ownFull.candidate(0), ownFull.current)).toBe(true);
+  const originalLoad = ownFull.s.database.load.bind(ownFull.s.database);
+  vi.spyOn(ownFull.s.database, 'load').mockImplementation(async id => {
+    const loaded = await originalLoad(id);
+    return loaded.job ? { ...loaded, job: { ...loaded.job, batchSummary: { ...loaded.job.batchSummary!, candidateStorageBytes: LIMIT - 2_000 } } } : loaded;
+  });
+  vi.spyOn(ownFull.s.database, 'stageNextMethodItem').mockResolvedValue({ status: 'storage-full', neededBytes: 5_000, heldByOtherJobs: 1_000 });
+  expect(await ownFull.committer.commit(1, await ownFull.candidate(1), ownFull.current)).toBe(true);
+  expect(ownFull.committer.storageExhaustedReason).toBe(COPY.storageLimit(1_000));
+});
+
+it('honours a waiting pause during skipAfterStorageExhausted and leaves remaining photos pending', async () => {
+  const { s, committer, candidate, current, items, job } = await committed();
+  vi.spyOn(s.database, 'stageNextMethodItem').mockResolvedValue({ status: 'storage-full', neededBytes: 10, heldByOtherJobs: 0 });
+  expect(await committer.commit(0, await candidate(0), current)).toBe(true);
+  expect(await s.database.requestControl('method-job', 'pause', 'person')).toMatchObject({ status: 'updated' });
+  expect(await committer.skipAfterStorageExhausted(1)).toBe(false);
+  expect(committer.stopped).toBe(true);
+  expect((await job()).status).toBe('paused');
+  expect((await items()).map(item => item.status)).toEqual(['skipped', 'pending', 'pending']);
 });
 
 it('skips a photo whose stage was refused as storage refused', async () => {

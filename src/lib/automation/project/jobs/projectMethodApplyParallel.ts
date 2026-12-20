@@ -143,6 +143,8 @@ export async function applyProjectMethodItems(input: {
         estimateRunningBytes: ordinal => projectBatchWorkerPeakBytes(workPixels(ordinal)),
         isolate: (ordinal, error) => committer.photoFailed(ordinal, error, error instanceof ProjectMethodWorkerTimeoutError),
         async prepare(ordinal) {
+          // Do not start reading or preparing another look-ahead photo once this run's own results have filled storage.
+          if (committer.storageExhaustedReason !== null) return { kind: 'skip', reason: committer.storageExhaustedReason };
           if (!inFlight.has(ordinal)) { inFlight.add(ordinal); publishInFlight(); }
           const target = scope.targets[ordinal]!;
           if (!projectMethodTargetCurrent(sourceProject, scope, target)) return { kind: 'skip', reason: COPY.staleSource };
@@ -162,7 +164,7 @@ export async function applyProjectMethodItems(input: {
           nextOrdinal = ordinal + 1;
           inFlight.delete(ordinal); publishInFlight();
           onProgress?.();
-          if (committer.markCheckError !== null) return false;
+          if (committer.markCheckError !== null || committer.storageExhaustedReason !== null) return false;
           driver.completePorts(ordinal);
           return true;
         },
@@ -173,7 +175,7 @@ export async function applyProjectMethodItems(input: {
         signal?.throwIfAborted();
         const end = projectMethodChunkEnd(from, scope.targets.length);
         await runChunk(from, end);
-        if (committer.stopped || committer.markCheckError !== null) break;
+        if (committer.stopped || committer.markCheckError !== null || committer.storageExhaustedReason !== null) break;
         from = end;
       }
     }
@@ -181,6 +183,10 @@ export async function applyProjectMethodItems(input: {
     if (committer.markCheckError !== null) {
       driver?.dispose();
       if (!await committer.skipAfterMarkError(nextOrdinal, onProgress)) return { stopped: true, markCheckError: committer.markCheckError };
+    } else if (committer.storageExhaustedReason !== null) {
+      driver?.dispose();
+      inFlight.clear(); publishInFlight();
+      if (!await committer.skipAfterStorageExhausted(nextOrdinal, onProgress)) return { stopped: true, markCheckError: committer.markCheckError };
     }
     return { stopped: false, markCheckError: committer.markCheckError };
   } catch (error) {
