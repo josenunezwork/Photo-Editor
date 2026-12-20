@@ -4238,7 +4238,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const fillOnMainThread = () => {
         const sourcePixels = sourceIsDocument
           ? sourceCache.readCompositeSync(compositor, currentDocument).pixels
-          : sourceCache.readLayerSync(compositor, target.layer)?.pixels ?? null;
+          : target.kind === 'mask'
+            ? compositor.readMaskPixelsSrgb(target.layer)
+            : sourceCache.readLayerSync(compositor, target.layer)?.pixels ?? null;
         const sample = sourcePixels && samplePoint(sourcePixels.width, sourcePixels.height);
         if (!sourcePixels || !sample) return;
         const pixelBuffer: ExportPixelBuffer = sourcePixels;
@@ -4256,6 +4258,55 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const isStale = () => !bucketFillMountedRef.current
         || compositorRef.current !== compositor
         || useEditorStore.getState().document !== currentDocument;
+      const targetIsLive = () => {
+        const liveTarget = latestDrawableTargetRef.current();
+        return !isStale()
+          && liveTarget !== null
+          && liveTarget.layer.id === target.layer.id
+          && liveTarget.kind === target.kind
+          && liveTarget.width === target.width
+          && liveTarget.height === target.height;
+      };
+      if (!sourceIsDocument && target.kind === 'mask') {
+        const witness = compositor.captureLayerResourceWitness?.(target.layer.id, target.width, target.height) ?? null;
+        if (!witness || typeof compositor.layerResourceWitnessMatches !== 'function') {
+          fillOnMainThread();
+          return undefined;
+        }
+        const readMask = typeof compositor.readMaskPixelsSrgbAsync === 'function'
+          ? compositor.readMaskPixelsSrgbAsync(target.layer)
+          : Promise.resolve(compositor.readMaskPixelsSrgb(target.layer));
+        return readMask.then(async (maskPixels) => {
+          if (!maskPixels || !targetIsLive() || !compositor.layerResourceWitnessMatches?.(witness)) return;
+          const sample = samplePoint(maskPixels.width, maskPixels.height);
+          if (!sample) return;
+          let region = null as Selection | null;
+          const host = await resolveWandWorkerHost().catch(() => null);
+          if (!targetIsLive() || !compositor.layerResourceWitnessMatches?.(witness)) return;
+          if (host) {
+            const outcome = await host.run({
+              identity: host.nextIdentity(currentDocument.id, currentDocument.revision),
+              sourceKey: createId('bucket-mask'),
+              sourcePixels: maskPixels,
+              expectedWidth: maskPixels.width,
+              expectedHeight: maskPixels.height,
+              operation: {
+                kind: 'wand',
+                x: sample.x,
+                y: sample.y,
+                options,
+                layerToDocument: null,
+                featherRadius: 0,
+                buildBlockSummary: false,
+              },
+            });
+            if (!targetIsLive() || !compositor.layerResourceWitnessMatches?.(witness)) return;
+            if (outcome.kind === 'ok') region = outcome.selection;
+          }
+          region ??= computeWandSelection(maskPixels, sample.x, sample.y, options);
+          commitBucketFill(target, region, currentDocument.selection, false);
+        });
+      }
       return computeBucketFillRegion({
         compositor,
         document: currentDocument,
@@ -4269,15 +4320,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }).then((outcome) => {
         if (outcome.kind === 'dropped') return;
         // The edit target can move between pixels and mask without a new document.
-        const liveTarget = latestDrawableTargetRef.current();
-        if (
-          isStale()
-          || !liveTarget
-          || liveTarget.layer.id !== target.layer.id
-          || liveTarget.kind !== target.kind
-          || liveTarget.width !== target.width
-          || liveTarget.height !== target.height
-        ) {
+        if (!targetIsLive()) {
           return;
         }
         if (outcome.kind === 'unwitnessed') {
