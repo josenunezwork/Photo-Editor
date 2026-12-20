@@ -64,7 +64,7 @@ afterEach(() => {
 describe('project lifecycle races and leftovers', () => {
   // Defect: src/state/libraryStore.ts:1124-1129 does not return null when project.archivedAt is already set,
   // so re-archiving overwrites archivedAt, sets lastArchivedProjectId, and wipes lastDeletedProjectId.
-  it.fails('archiving a project already archived in another tab preserves archivedAt and keeps the active Delete Undo offer', async () => {
+  it('archiving a project already archived in another tab preserves archivedAt and keeps the active Delete Undo offer', async () => {
     const store = useLibraryStore.getState();
     const alreadyArchived = await store.createProject('Already archived');
     const deleted = await store.createProject('Deleted project');

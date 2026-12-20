@@ -1122,7 +1122,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
   archiveProject: async (id, archived) => {
     const result = await mutateProject(id, project => {
-      if (project.deletedAt !== undefined) return null;
+      if (project.deletedAt !== undefined || (archived && project.archivedAt !== undefined)) return null;
       const next = { ...project };
       if (archived) next.archivedAt = Date.now();
       else delete next.archivedAt;
