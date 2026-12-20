@@ -16,7 +16,7 @@ const usage = [
   'npm --silent run method -- run --method FILE --in DIR --out DIR [options]',
   'npm --silent run method -- package --in DIR (--out RUN_DIR | --runs FILE) --file CATALOGUE.zip --sku-map FILE [--require-target-size WIDTHxHEIGHT]',
   'npm --silent run method -- review-project --in DIR (--out RUN_DIR | --runs FILE) --file PROJECT.gimpshoproj --name NAME',
-  'npm --silent run method -- audit-set --in DIR [--out DIR] [--limit N] [--recursive]',
+  'npm --silent run method -- audit-set --in DIR [--out DIR] [--limit N] [--recursive] [--write-look FILE.look.json]',
   'npm --silent run method -- proof-sheet --method FILE --in DIR --out DIR --file FILE [--photos written|all] [--pairs-per-page 6|12]',
   '',
   'Apply a saved .look.json locally to PNG, JPEG, WebP, HEIC/HEIF and DNG files in nested folders. No photos are uploaded.',
