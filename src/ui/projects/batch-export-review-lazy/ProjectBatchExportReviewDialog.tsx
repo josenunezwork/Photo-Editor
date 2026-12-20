@@ -936,7 +936,10 @@ export function ProjectBatchExportReviewDialog({
   // ── 6. Submit and Layout ───────────────────────────────────────────────────────────────────────
 
   const captureAuditContext = (): BatchExportAuditContext | undefined => {
-    if (draft.includeExportAuditCsv !== true) return undefined;
+    const wantsAudit = severalPlan
+      ? severalPlan.runs.some(run => run.settings.includeExportAuditCsv === true)
+      : draft.includeExportAuditCsv === true;
+    if (!wantsAudit) return undefined;
     const universe = scopeOptions?.find(option => option.id === 'all')?.documents ?? documents;
     return {
       universe: universe.map(({ id, title, product }) => ({ id, title, product: product && { ...product } })),

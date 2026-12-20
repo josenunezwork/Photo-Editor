@@ -55,11 +55,7 @@ afterEach(() => {
 });
 
 describe('ProjectBatchExportReviewDialog edge cases', () => {
-  // Product defect: ProjectBatchExportReviewDialog.tsx:939 (captureAuditContext) checks only
-  // draft.includeExportAuditCsv !== true. When exporting several saved presets where a ticked preset
-  // has includeExportAuditCsv: true while the hidden single-preset draft does not, auditContext is
-  // omitted and batchExportDelivery.ts:623 silently skips writing export-audit.csv.
-  it.fails('captures auditContext in multi-preset export when a ticked preset enables export-audit.csv', async () => {
+  it('captures auditContext in multi-preset export when a ticked preset enables export-audit.csv', async () => {
     const user = userEvent.setup();
     const photos = [makePhoto('p1'), makePhoto('p2')];
     const presets: BatchExportPreset[] = [
