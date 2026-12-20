@@ -436,6 +436,63 @@ describe('CurvesWidget point interaction', () => {
     expect(currentCurves()).toEqual(original);
     expect(container.querySelectorAll('[role="slider"]')).toHaveLength(0);
   });
+
+  function realCurvesFixture() {
+    vi.stubGlobal('PointerEvent', class extends MouseEvent {
+      readonly pointerId: number;
+      constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
+    });
+    useEditorStore.getState().newDocument(40, 30, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('curves');
+    const layerId = useEditorStore.getState().activeLayerId!;
+    const nodeId = useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!.effects[0]!.id;
+    const original = defaultCurveMap();
+    original.value = [{ id: 'low', x: 0, y: 0 }, { id: 'mid', x: 0.5, y: 0.5 }, { id: 'high', x: 1, y: 1 }];
+    useEditorStore.getState().setEffectParam(layerId, nodeId, 'curves', original);
+    useEditorStore.getState().clearHistory();
+    const currentCurves = () => useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!
+      .effects.find(node => node.id === nodeId)!.params.curves as ReturnType<typeof defaultCurveMap>;
+    function Control() {
+      useEditorStore(state => state.document);
+      const gestures = useEffectDraftGesture(layerId, nodeId);
+      return <CurvesWidget createGesture={gestures.parameter('curves')} curves={currentCurves()} histogram={null} />;
+    }
+    const view = render(<TooltipProvider><Control /></TooltipProvider>);
+    fireEvent.focus(screen.getByLabelText(/Curve point 2,/));
+    return { currentCurves, original, view };
+  }
+
+  it('keeps taking typed numbers in a focused field after a scrub on it', () => {
+    const { currentCurves } = realCurvesFixture();
+    const input = screen.getByLabelText('Curve point input') as HTMLInputElement;
+    act(() => { input.focus(); });
+    fireEvent.pointerDown(input, { pointerId: 1, clientX: 30, button: 0 });
+    fireEvent.pointerMove(input, { pointerId: 1, clientX: 50, buttons: 1 });
+    fireEvent.pointerUp(input, { pointerId: 1 });
+    fireEvent.lostPointerCapture(input, { pointerId: 1 });
+    expect(document.activeElement).toBe(input);
+    expect(useEditorStore.getState().effectDraft).toBeNull();
+    const afterScrub = historySize();
+
+    fireEvent.change(input, { target: { value: '178.5' } });
+    expect(input.value).toBe('178.5');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(currentCurves().value.find(point => point.id === 'mid')?.x).toBe(0.7);
+    expect(useEditorStore.getState().effectDraft).toBeNull();
+    expect(historySize()).toBe(afterScrub + 1);
+  });
+
+  it('cancels an open numeric draft when Curves goes away', () => {
+    const { currentCurves, original, view } = realCurvesFixture();
+    const input = screen.getByLabelText('Curve point input');
+    act(() => { input.focus(); });
+    fireEvent.change(input, { target: { value: '178.5' } });
+    expect(useEditorStore.getState().effectDraft?.phase).toBe('active');
+    view.unmount();
+    expect(useEditorStore.getState().effectDraft).toBeNull();
+    expect(currentCurves()).toEqual(original);
+    expect(historySize()).toBe(0);
+  });
 });
 
 // UX9 recorded the panel ToggleGroup sites as not-done: they stayed at the

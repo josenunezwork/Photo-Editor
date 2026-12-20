@@ -24,7 +24,8 @@ import {
 } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { NumberInput } from '@/ui/primitives/NumberInput';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { Select } from '@/ui/primitives/Select';
 import { BlendIfReviewLauncher } from './BlendIfReviewLauncher';
 
@@ -73,6 +74,17 @@ function BlendIfBandTrack({
   const [dragging, setDragging] = useState<number | null>(null);
   const [focused, setFocused] = useState<number | null>(null);
   const bubbleIndex = dragging ?? focused;
+  // Why a typed stop became a different number, shown while that stop still holds it.
+  const [clamped, setClamped] = useState<{ index: number; kept: number; text: string } | null>(null);
+  const keepBetweenNeighbours = (index: number, typed: number): number => {
+    const lower = index === 0 ? 0 : stops[index - 1] as number;
+    const upper = index === stops.length - 1 ? 255 : stops[index + 1] as number;
+    return Math.min(upper, Math.max(lower, Math.round(typed)));
+  };
+  const noteClamp = (index: number, typed: number, kept: number) => {
+    setClamped(kept === Math.round(typed) ? null
+      : { index, kept, text: clampNoticeText(blendIfStopAriaLabel(band, index), typed, kept) });
+  };
 
   const endPointerGesture = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const gesture = pointerGesture.current;
@@ -265,29 +277,37 @@ function BlendIfBandTrack({
         Two rows of a stop PAIR rather than four peers, because that is the mental model: each row
         is one Photoshop stop, and "from"/"to" being different is what splits it into a ramp.
         `NumberInput` renders its visible label in a fixed 32px span, so the visible text stays two
-        short words and the full description goes to `aria-label`.
+        short words and the full description goes to `aria-label`. A typed number commits once, on
+        Enter or blur, and stays between its named neighbours like a drag or Home/End does: committing
+        every keystroke re-sorted all four stops on the first digit.
       */}
       {([['Black', 0], ['White', 2]] as const).map(([pairLabel, first]) => (
         <div className="grid grid-cols-[38px_1fr_1fr] items-center gap-1 [@media(pointer:coarse)]:[&_input]:h-11" key={`${band}-${pairLabel}`}>
           <span className="text-[11px] text-muted">{pairLabel}</span>
           {[first, first + 1].map((index) => (
-            <NumberInput
+            <DraftNumberInput
               aria-label={blendIfStopAriaLabel(band, index)}
               key={`${band}-input-${index.toString()}`}
               label={index === first ? 'from' : 'to'}
               max={255}
               min={0}
-              onChange={(event) => {
+              onClamp={(typed, committed) => noteClamp(index, typed, keepBetweenNeighbours(index, committed))}
+              onCommit={(typed) => {
+                const kept = keepBetweenNeighbours(index, typed);
+                noteClamp(index, typed, kept);
+                if (kept === stops[index]) return;
                 const next = [...stops];
-                next[index] = Number(event.currentTarget.value);
+                next[index] = kept;
                 onChange(band, next);
                 onCommit();
               }}
+              step={1}
               value={stops[index]}
             />
           ))}
         </div>
       ))}
+      <ClampNotice text={clamped && stops[clamped.index] === clamped.kept ? clamped.text : null} />
     </div>
   );
 }

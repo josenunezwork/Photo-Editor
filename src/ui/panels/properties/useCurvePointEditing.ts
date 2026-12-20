@@ -74,8 +74,11 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
     window.addEventListener('blur', leaveWindow);
     return () => {
       window.removeEventListener('blur', leaveWindow);
+      // Hiding Curves mid-edit must not leave its draft open and the document locked.
+      const handle = session.current?.handle;
       session.current = null;
       compositionOwner.current = null;
+      try { handle?.cancel(); } catch { /* Native recovery owns a refused cancel. */ }
     };
   }, []);
 
@@ -371,8 +374,14 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
     'data-draft-active': numeric?.axis === axis ? 'true' : undefined,
     onFocus: (event: FocusEvent<HTMLInputElement>) => { beginNumeric(event.currentTarget, axis); },
     onChange: (event: ChangeEvent<HTMLInputElement>) => {
-      const edit = numericOwner(event.currentTarget, axis);
-      if (edit) changeNumeric(edit, event.currentTarget, axis);
+      const field = event.currentTarget;
+      let edit = numericOwner(field, axis);
+      // A scrub on the focused field settles its own transaction and ends the numeric one, while focus stays here.
+      // Typing then starts a fresh numeric edit instead of being dropped.
+      if (!edit && !session.current && !numericDrag.current?.active && field.ownerDocument.activeElement === field) {
+        edit = beginNumeric(field, axis);
+      }
+      if (edit) changeNumeric(edit, field, axis);
     },
     onCompositionStart: (event: CompositionEvent<HTMLInputElement>) => {
       const edit = numericOwner(event.currentTarget, axis);
