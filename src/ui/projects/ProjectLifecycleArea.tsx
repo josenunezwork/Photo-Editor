@@ -140,7 +140,10 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
         ? await useLibraryStore.getState().restoreDeletedProject(id)
         : await useLibraryStore.getState().archiveProject(id, false);
       if (viewEpoch.current === epoch) {
-        if (result === undefined || result.status === 'changed') {
+        // Done here or already done by another tab: say so. Gone or moved elsewhere: say it could not be updated.
+        const done = result === undefined || result.status === 'changed' || (result.status === 'no-op'
+          && result.project.deletedAt === undefined && (view === 'deleted' || result.project.archivedAt === undefined));
+        if (done) {
           focusAfter.current = focusInside ? { id: neighbour } : null;
           setRestored({ name, view });
         } else {

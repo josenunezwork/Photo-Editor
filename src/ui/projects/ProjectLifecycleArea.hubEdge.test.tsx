@@ -113,6 +113,22 @@ describe('ProjectLifecycleList stale cross-tab restore and unarchive', () => {
     });
     expect(screen.queryByText(COPY.unarchivedNotice('Spring'))).toBeNull();
   });
+
+  it('announces the restore, not a failure, when another tab already restored the project', async () => {
+    const store = useLibraryStore.getState();
+    const project = await store.createProject('Autumn');
+    await store.createProject('Other deleted');
+    await store.deleteProject(project.id);
+
+    // Another tab restores the project while this tab still shows it in Recently deleted.
+    await mutateProject(project.id, (current) => { const next = { ...current }; delete next.deletedAt; return next; });
+
+    render(<ProjectLifecycleList view="deleted" />);
+    fireEvent.click(document.querySelector<HTMLElement>(`[data-project-row="${project.id}"] button`)!);
+
+    expect(await screen.findByText(COPY.restoredNotice('Autumn'))).not.toBeNull();
+    expect(screen.queryByText(COPY.failure)).toBeNull();
+  });
 });
 
 describe('stale hubProjectId after cross-tab delete breaks New Project and Duplicate on the active grid', () => {
