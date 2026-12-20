@@ -49,7 +49,7 @@ import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry'
 import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   guidePositionInBounds,
-  snapLayerOffsetToGuides,
+  snapRectToGuides,
 } from '@/lib/shell/guides';
 import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { isRenderableQuad } from '@/lib/homography';
@@ -258,7 +258,11 @@ import {
   magneticSegmentEndsClose,
   snapAngleEndpoint,
   moveTargetLayer,
+  moveHistoryLabel,
+  moveSelectionIds,
+  moveSelectionLocked,
   moveTargetOffsets,
+  moveTargetVisibleBounds,
   nearestGuideAtPoint,
   textLayerAtDocumentPoint,
   updateMovedLayerOffsets,
@@ -7262,17 +7266,30 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      // Several selected layers move together when the press is on one of them.
+      const selection = editTarget?.kind === 'mask' ? undefined : moveSelectionIds(layer, useEditorStore.getState().selectedLayerIds);
+      if (selection && moveSelectionLocked(document, selection)) {
+        showToast(toolPressBlockCopy['move-locked'], 'info');
+        event.preventDefault();
+        return;
+      }
+
+      let before = currentDocument ?? document;
       if (document.activeLayerId !== layer.id) {
-        useEditorStore.getState().setActiveLayer(layer.id);
+        if (selection) useEditorStore.getState().setLayerSelection(selection, layer.id);
+        else useEditorStore.getState().setActiveLayer(layer.id);
+        // Activating the layer publishes a new document; the drag preview may
+        // only replace the object it started from, so start from that one.
+        before = useEditorStore.getState().document ?? before;
       }
 
       moveRef.current = {
         pointerId: event.pointerId,
-        before: currentDocument ?? document,
+        before,
         layerId: layer.id,
         start: docPoint,
         offset: layer.offset,
-        offsets: moveTargetOffsets(document, layer, editTarget?.kind === 'mask' ? layer.id : undefined),
+        offsets: moveTargetOffsets(document, layer, editTarget?.kind === 'mask' ? layer.id : undefined, selection),
       };
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
@@ -7738,21 +7755,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         x: lockHorizontalPosition ? move.offset.x : Math.round(move.offset.x + dx),
         y: lockVerticalPosition ? move.offset.y : Math.round(move.offset.y + dy),
       };
-      const movingLayer = findLayerById(move.before.layers, move.layerId) ?? null;
       let nextOffset = rawOffset;
+      // Snap the box the person sees: a group's layers together, a
+      // free-transformed layer by its quad, a rotated layer by its turned box.
+      const startBounds = showGuides && snapToGuides && !event.altKey ? moveTargetVisibleBounds(move.before, move.offsets) : null;
 
-      if (movingLayer?.type === 'raster' && showGuides && snapToGuides && !event.altKey) {
-        const snapped = snapLayerOffsetToGuides(
-          rawOffset,
-          movingLayer.size,
+      if (startBounds) {
+        const snapped = snapRectToGuides(
+          { ...startBounds, x: startBounds.x + rawOffset.x - move.offset.x, y: startBounds.y + rawOffset.y - move.offset.y },
           move.before.guides,
           viewport.zoom,
           DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
-          movingLayer.rotation,
-        ).offset;
+        );
         nextOffset = {
-          x: lockHorizontalPosition ? rawOffset.x : snapped.x,
-          y: lockVerticalPosition ? rawOffset.y : snapped.y,
+          x: lockHorizontalPosition ? rawOffset.x : rawOffset.x + snapped.dx,
+          y: lockVerticalPosition ? rawOffset.y : rawOffset.y + snapped.dy,
         };
       }
 
@@ -8291,7 +8308,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           // so no same-document History or automation edit can be overwritten
           // while rebasing the drag-start predecessor for the commit.
           const movedLayer = findLayerById(move.before.layers, move.layerId);
-          commitDocumentChange(movedLayer?.type === 'group' ? 'Move group' : 'Move layer', move.before, ownedAfter);
+          commitDocumentChange(moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move'), move.before, ownedAfter);
         }
       }
     }
@@ -8947,7 +8964,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
 
-        if (layer.locked) {
+        const editKind = useEditorStore.getState().activeEditTarget?.kind === 'mask' ? 'mask' : 'layer';
+        const selection = editKind === 'mask' ? undefined : moveSelectionIds(layer, useEditorStore.getState().selectedLayerIds);
+        if (layer.locked || (selection && moveSelectionLocked(currentDocument, selection))) {
           // The same reason the pointer readout gives a locked layer's drag.
           event.preventDefault();
           showToast(toolPressBlockCopy['move-locked'], 'info');
@@ -8964,18 +8983,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const amount = event.shiftKey ? 10 : 1;
         const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
         const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
-        const editKind = useEditorStore.getState().activeEditTarget?.kind === 'mask' ? 'mask' : 'layer';
-        const after = updateMovedLayerOffsets(currentDocument, moveTargetOffsets(currentDocument, layer, editKind === 'mask' ? layer.id : undefined), dx, dy, editKind === 'mask' ? layer.id : undefined);
+        const offsets = moveTargetOffsets(currentDocument, layer, editKind === 'mask' ? layer.id : undefined, selection);
+        const after = updateMovedLayerOffsets(currentDocument, offsets, dx, dy, editKind === 'mask' ? layer.id : undefined);
         const topKey = useEditorStore.getState().history.undoStack.at(-1)?.coalesceKey ?? null;
+        // A different set of moved layers starts a fresh Undo run.
+        const runLayerId = selection ? Object.keys(offsets).join(',') : layer.id;
         let run = layerNudgeRunRef.current;
 
-        if (!run || run.key !== topKey || run.layerId !== layer.id || run.kind !== editKind) {
-          run = { key: createId('layer-nudge'), layerId: layer.id, kind: editKind, undoDocument: currentDocument };
+        if (!run || run.key !== topKey || run.layerId !== runLayerId || run.kind !== editKind) {
+          run = { key: createId('layer-nudge'), layerId: runLayerId, kind: editKind, undoDocument: currentDocument };
           layerNudgeRunRef.current = run;
         }
 
         commitDocumentChange(
-          layer.type === 'group' ? 'Nudge group' : 'Nudge layer',
+          moveHistoryLabel(currentDocument, layer, offsets, 'Nudge'),
           currentDocument,
           after,
           { coalesceKey: run.key, undoDocument: run.undoDocument },

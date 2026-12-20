@@ -14,11 +14,12 @@ import { translateLayerQuad } from '@/lib/layer/layerQuad';
 import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
+  layerDocumentBounds,
   layerHasVisibleAncestry,
   nearestLayerGroup,
   sourceSelectionToDocument,
 } from '@/lib/layer/layerTransform';
-import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX } from '@/lib/shell/guides';
+import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX, type GuideRect } from '@/lib/shell/guides';
 import { textToSelection } from '@/lib/text/textSelection';
 import { getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import type { AspectRatioPreset } from '@/model/EditorValueTypes';
@@ -129,14 +130,69 @@ export function moveTargetLayer(document: EditorDocument, point: LocalPoint, mod
   const hit = layersAtDocumentPoint(document, point).find((layer) => !layer.locked) ?? null;
   return !hit || mode === 'layer' ? hit : nearestLayerGroup(document, hit) ?? hit;
 }
-export function moveTargetOffsets(document: EditorDocument, target: Layer, maskTargetId?: string): Record<string, LocalPoint> {
+/**
+ * The layers a Move press or nudge carries along with `target`: the whole
+ * layer selection when it holds two or more layers and `target` is one of
+ * them, otherwise none (the target moves alone). Mask editing never passes a
+ * selection, so an unlinked mask still moves by itself.
+ */
+export function moveSelectionIds(target: Layer, selectedLayerIds: readonly string[] | undefined): readonly string[] | undefined {
+  return selectedLayerIds && selectedLayerIds.length > 1 && selectedLayerIds.includes(target.id) ? selectedLayerIds : undefined;
+}
+/** True when any selected layer is locked: the whole multi-layer move is refused. */
+export function moveSelectionLocked(document: EditorDocument, selectedLayerIds: readonly string[]): boolean {
+  return document.layers.some((layer) => layer.locked && selectedLayerIds.includes(layer.id));
+}
+export function moveTargetOffsets(
+  document: EditorDocument,
+  target: Layer,
+  maskTargetId?: string,
+  selectedLayerIds?: readonly string[],
+): Record<string, LocalPoint> {
   if (target.id === maskTargetId && target.hasMask && !target.maskLinked) return { [target.id]: { ...target.offset } };
-  const ids = target.type === 'group' ? getLayerAndDescendantIds(document, target.id) : new Set([target.id]);
+  const roots = moveSelectionIds(target, selectedLayerIds) ?? [target.id];
+  // One set, so a layer inside a selected group is shifted once, not twice.
+  const ids = new Set<string>();
+  for (const rootId of roots) {
+    const root = rootId === target.id ? target : document.layers.find((layer) => layer.id === rootId);
+    if (!root) continue;
+    for (const id of root.type === 'group' ? getLayerAndDescendantIds(document, root.id) : [root.id]) ids.add(id);
+  }
   const offsets: Record<string, LocalPoint> = {};
   for (const layer of document.layers) {
     if (ids.has(layer.id)) offsets[layer.id] = { ...layer.offset };
   }
   return offsets;
+}
+/** The History label for a Move drag or nudge: several layers, a group or one layer. */
+export function moveHistoryLabel(
+  document: EditorDocument,
+  target: Layer | null | undefined,
+  offsets: Record<string, LocalPoint>,
+  verb: 'Move' | 'Nudge',
+): string {
+  if (!target) return verb + ' layer';
+  const own = target.type === 'group' ? getLayerAndDescendantIds(document, target.id) : new Set([target.id]);
+  if (Object.keys(offsets).some((id) => !own.has(id))) return verb + ' layers';
+  return target.type === 'group' ? verb + ' group' : verb + ' layer';
+}
+/**
+ * The box a Move drag snaps to guides: the union of the visible pixel layers it
+ * carries, each by the box the person sees (a quad's corners, a rotated
+ * layer's turned box). Groups add their layers, not their own frame. Null when
+ * the drag carries no pixel layer.
+ */
+export function moveTargetVisibleBounds(document: EditorDocument, offsets: Record<string, LocalPoint>): GuideRect | null {
+  const moved = document.layers.filter((layer) => layer.type === 'raster' && offsets[layer.id]);
+  const shown = moved.filter((layer) => layer.visible);
+  let union = null as { x0: number; y0: number; x1: number; y1: number } | null;
+  for (const layer of shown.length > 0 ? shown : moved) {
+    const box = layerDocumentBounds(layer);
+    union = union
+      ? { x0: Math.min(union.x0, box.x), y0: Math.min(union.y0, box.y), x1: Math.max(union.x1, box.x + box.w), y1: Math.max(union.y1, box.y + box.h) }
+      : { x0: box.x, y0: box.y, x1: box.x + box.w, y1: box.y + box.h };
+  }
+  return union ? { x: union.x0, y: union.y0, w: union.x1 - union.x0, h: union.y1 - union.y0 } : null;
 }
 export function updateMovedLayerOffsets(
   document: EditorDocument,

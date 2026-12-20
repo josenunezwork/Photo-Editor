@@ -13,6 +13,7 @@ import {
   normalizeGuides,
   rotateGuides90,
   scaleGuides,
+  snapRectToGuides,
   shiftGuidesForCanvas,
   snapLayerOffsetToGuides,
 } from './guides';
@@ -185,5 +186,22 @@ describe('CANVAS_GUIDE_INSTRUCTIONS', () => {
     for (const editorOnlyTerm of ['ruler', 'guide', 'Move tool', 'layer']) {
       expect(CANVAS_GUIDE_INSTRUCTIONS).toContain(editorOnlyTerm);
     }
+  });
+});
+
+describe('snapRectToGuides', () => {
+  const vertical = (position: number): Guide => ({ id: 'v' + position.toString(), orientation: 'vertical', position });
+  const horizontal = (position: number): Guide => ({ id: 'h' + position.toString(), orientation: 'horizontal', position });
+  const rect = { x: 98, y: 50, w: 60, h: 40 };
+
+  it('snaps the left edge, the centre or the right edge of a box to a vertical guide', () => {
+    expect(snapRectToGuides(rect, [vertical(100)], 1).dx).toBe(2);
+    expect(snapRectToGuides(rect, [vertical(130)], 1).dx).toBe(2);
+    expect(snapRectToGuides(rect, [vertical(160)], 1).dx).toBe(2);
+  });
+
+  it('snaps each axis on its own and leaves a far box alone', () => {
+    expect(snapRectToGuides(rect, [vertical(97), horizontal(91)], 1)).toEqual({ dx: -1, dy: 1 });
+    expect(snapRectToGuides(rect, [vertical(300)], 1)).toEqual({ dx: 0, dy: 0 });
   });
 });
