@@ -1192,6 +1192,25 @@ export function overlayRepaintIsRedundant(
     && painted.pressBlocked === live.pressBlocked;
 }
 
+/**
+ * True when this overlay instance draws something at the live pointer: the brush
+ * ring (and the clone source preview, whose tools are brush-cursor tools), the
+ * Eyedropper's sample footprint, or a marquee/lasso drag's cursor readout. Every
+ * other tool leaves the cursor out of the fence, so moving the mouse repaints
+ * nothing. Both inputs are effect dependencies, so a tool switch or a drag start
+ * rebuilds the loop and its first frame paints the current pointer.
+ */
+export function overlayUsesLiveCursor(
+  activeTool: Parameters<typeof toolHasFamily>[0],
+  interactionType: string | null,
+): boolean {
+  return activeTool === 'picker'
+    || toolHasFamily(activeTool, 'brush-cursor')
+    || interactionType === 'marquee'
+    || interactionType === 'lasso'
+    || interactionType === 'magneticLasso';
+}
+
 const DEFAULT_IDLE_RETIREMENT_MS = 15_000;
 
 /**
@@ -4854,6 +4873,7 @@ export function CanvasView() {
       && (!document || !clonePaintLayerIsEligible(cloneLayer, cloningMask)
         || !cloneSourceBufferPoint(pickedSource, document, cloneLayer, toolOptions.cloneSampleMerged))
       ? null : pickedSource;
+    const tracksCursor = overlayUsesLiveCursor(activeTool, interaction?.type ?? null);
 
     const draw = () => {
       /*
@@ -4872,7 +4892,7 @@ export function CanvasView() {
         viewportPanX: viewport.panX,
         viewportPanY: viewport.panY,
         viewportZoom: viewport.zoom,
-        cursor: brushCursorRef.current,
+        cursor: tracksCursor ? brushCursorRef.current : null,
         cloneSource: sourcePoint,
         cloneAlignedOffset: cloneAlignedOffsetRef.current,
         quickMaskSession,
