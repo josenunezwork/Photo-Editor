@@ -326,6 +326,26 @@ describe('preview worker reuse (Quality drag)', () => {
   });
 });
 
+describe('overview failing after the size was published', () => {
+  it.each(['error answer', 'worker crash'])('reports the %s to the caller instead of a lost rejection', async (how) => {
+    class HeldWorker extends FakeWorker { postMessage = vi.fn(); }
+    vi.stubGlobal('Worker', HeldWorker);
+    const { encodePreviewInWorker } = await import('./encoderWorker');
+    const failed = vi.fn(), thumbnail = vi.fn();
+    const result = encodePreviewInWorker({ width: 3000, height: 2000, data: new Uint8Array(4) }, { format: 'jpeg' },
+      new AbortController().signal, thumbnail, { onOverviewFailed: failed });
+    const worker = FakeWorker.instances[0]!;
+    worker.onmessage?.({ data: { id: 1, blob: new Blob(['file']), thumbnailPending: true } });
+    await result;
+    expect(failed).not.toHaveBeenCalled();
+    if (how === 'error answer') (worker.onmessage as unknown as (event: { data: object }) => void)({ data: { id: 1, error: 'decode failed' } });
+    else worker.onerror?.();
+    expect(failed).toHaveBeenCalledOnce();
+    expect(thumbnail).not.toHaveBeenCalled();
+    expect(worker.terminate).toHaveBeenCalledOnce();
+  });
+});
+
 describe('preview resampling kept between encodes', () => {
   function photo(width: number, height: number) {
     const data = new Uint8Array(width * height * 4);

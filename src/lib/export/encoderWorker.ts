@@ -189,6 +189,8 @@ export type PreviewEncodeExtras = {
   keepResampled?: boolean;
   /** The source's long edge, when `input` is already resampled: the overview size follows the source as before. */
   sourceLongEdge?: number;
+  /** The file was measured but its overview could not be made: the caller must not keep an older picture. */
+  onOverviewFailed?: () => void;
 };
 
 /**
@@ -218,13 +220,16 @@ export function encodePreviewInWorker(
     };
     const abort = () => { stop(); reject(new Error('Preview canceled.')); };
     signal.addEventListener('abort', abort, { once: true });
+    let measured = false;
+    // After the size was published only the overview can fail; rejecting then would be lost.
+    const fail = (message: string) => { stop(); if (measured) extras.onOverviewFailed?.(); else reject(new Error(message)); };
     active.onmessage = ({ data }: MessageEvent<EncoderResponse>) => {
       if (data.id !== id) return;
-      if ('error' in data) { stop(); reject(new Error(data.error)); }
+      if ('error' in data) fail(data.error);
       else if (data.thumbnail) { onThumbnail?.(data.blob); park(); }
-      else { if (!data.thumbnailPending) park(); resolve(data); }
+      else { measured = true; if (!data.thumbnailPending) park(); resolve(data); }
     };
-    active.onerror = () => { stop(); reject(new Error('The preview could not be prepared.')); };
+    active.onerror = () => fail('The preview could not be prepared.');
     const longEdge = extras.sourceLongEdge ?? Math.max(input.width, input.height);
     try {
       active.postMessage({ id, options, ...('visible' in input ? { sample: input } : {

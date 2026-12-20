@@ -192,6 +192,8 @@ interface ExportPreviewState {
   sourceHeight: number | null;
   sourceWidth: number | null;
   status: 'idle' | 'loading' | 'ready' | 'error';
+  /** The file is measured but its overview is still being made: the picture shown is from earlier settings. */
+  overviewPending: boolean;
 }
 
 const EXPORT_PREVIEW_MAX_EDGE = 960;
@@ -225,6 +227,7 @@ const INITIAL_EXPORT_PREVIEW_STATE: ExportPreviewState = {
   sourceHeight: null,
   sourceWidth: null,
   status: 'idle',
+  overviewPending: false,
 };
 
 // ── 3. Dialog State and Derived Export Model ─────────────────────────────────
@@ -712,7 +715,8 @@ export function ExportDialog({
     : avifExportBlocked
       ? ''
       : samplePreview ? EXPORT_FLOW_COPY.wholeSourcePreview
-        : exportPreviewAssetLabel(displayedPreview.source, displayedPreview.fallbackReason, displayedPreview.status);
+        : exportPreviewAssetLabel(displayedPreview.source, displayedPreview.fallbackReason,
+          displayedPreview.overviewPending ? 'loading' : displayedPreview.status);
   const exportConfigurationFingerprint = JSON.stringify({
     squareSize, metadataPolicy,
     background: backgroundForFormat,
@@ -986,6 +990,7 @@ export function ExportDialog({
           let snapshot: CompositeSnapshot | null = null;
           let directEncoded: Blob | null = null;
           let needsThumbnail = false;
+          let overview = 'pending' as 'pending' | 'shown' | 'failed';
           if (readsPixels && (canEncodePixels || !sampledDocument)) {
             const expectedDocument = review.expectation.document.deref();
             if (!expectedDocument) return;
@@ -1044,12 +1049,21 @@ export function ExportDialog({
             const resamples = plan.resize !== null || plan.fit !== null;
             const resampledKey = pixelsKey + ':' + plan.key;
             const resampled = resamples && resampledCacheRef.current?.key === resampledKey ? resampledCacheRef.current.pixels : null;
+            const overviewIsCurrent = () => !canceled && requestId === previewRequestRef.current && sourceIsCurrent(review);
             const [result, picture] = await Promise.all([
               encodePreviewInWorker(resampled ?? pixels, resampled ? plan.options : previewOptions, previewController.signal, needsThumbnail ? thumbnail => {
-                if (canceled || requestId !== previewRequestRef.current || !sourceIsCurrent(review)) return;
+                if (!overviewIsCurrent()) return;
+                overview = 'shown';
                 const url = replacePreviewObjectUrl(thumbnail);
-                setPreview(current => ({ ...current, dataUrl: url }));
-              } : undefined, { keepResampled: resamples && !resampled, sourceLongEdge: Math.max(pixels.width, pixels.height) }),
+                setPreview(current => ({ ...current, dataUrl: url, overviewPending: false }));
+              } : undefined, { keepResampled: resamples && !resampled, sourceLongEdge: Math.max(pixels.width, pixels.height),
+                // No overview: no picture, as when none was ever made, never the earlier settings' picture.
+                onOverviewFailed: () => {
+                  if (!overviewIsCurrent()) return;
+                  overview = 'failed';
+                  replacePreviewObjectUrl(null);
+                  setPreview(current => ({ ...current, dataUrl: null, overviewPending: false }));
+                } }),
               // A format the browser cannot show is pictured by a snapshot of at most 2048 px.
               canEncodePixels ? null : captureSnapshot(),
             ]);
@@ -1141,7 +1155,10 @@ export function ExportDialog({
               measuredEncodingKey: comparisonEncodingKey,
               // A large file's overview arrives after its size: the last picture stays until then.
               dataUrl: !encodedPreview ? snapshot.dataUrl
-                : needsThumbnail ? shownPreviewUrlRef.current : replacePreviewObjectUrl(encodedPreviewBlob),
+                // Until it does, that earlier picture is marked as updating (overviewPending), never shown as current.
+                : needsThumbnail ? overview === 'pending' ? shownPreviewUrlRef.current : overview === 'shown' ? previewObjectUrlRef.current : null
+                  : replacePreviewObjectUrl(encodedPreviewBlob),
+              overviewPending: encodedPreview && needsThumbnail && overview === 'pending',
               actualPixelsBlob: needsThumbnail && encodedPreview ? encodedPreviewBlob : null,
               documentId,
               documentRevision,
@@ -1655,7 +1672,8 @@ export function ExportDialog({
     ? actualPixelsAsset?.blob === actualPixelsBlob ? actualPixelsAsset.url : null
     : displayedPreview.dataUrl;
   const canScrollPreview = previewAt100 && previewUrl !== null;
-  const previewUpdating = sourceCurrent && !avifSupportPending && displayedPreview.status === 'loading' && previewUrl !== null;
+  const previewUpdating = sourceCurrent && !avifSupportPending && previewUrl !== null
+    && (displayedPreview.status === 'loading' || displayedPreview.overviewPending);
   const sizeSettled = displayedPreview.status === 'ready';
   // Source pixels stand in for the file when it is too large or cannot be displayed; a square file still shows its bars.
   const squaredSourceStyle = displayedPreview.source === 'source' && !previewAt100 && previewOptions.squareSize !== undefined
@@ -1678,6 +1696,7 @@ export function ExportDialog({
             previewUpdating && 'opacity-60')}
           draggable={false}
           decoding="async"
+          data-export-preview-updating={previewUpdating || undefined}
           src={previewUrl}
           style={squaredSourceStyle}
         />

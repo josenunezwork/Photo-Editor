@@ -3080,3 +3080,64 @@ describe('Export preview cost on a large photo', () => {
     expect(requests.filter((request) => !request.sample)).toHaveLength(0);
   });
 });
+
+describe('Export preview of an output over 2048 px, whose overview arrives after its size', () => {
+  type Held = { worker: { onmessage: ((event: { data: object }) => void) | null }; request: { id: number; options: EncodeOptions; previewMaxEdge?: number } };
+  const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
+  let held: Held[] = [];
+  let urls = 0;
+  beforeEach(() => {
+    held = []; urls = 0;
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:picture-' + (urls += 1)), revokeObjectURL: vi.fn() });
+    class PreviewWorker {
+      onmessage: ((event: { data: object }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      terminate = vi.fn();
+      postMessage(request: Held['request']) { held.push({ worker: this, request }); }
+    }
+    vi.stubGlobal('Worker', PreviewWorker);
+  });
+  afterEach(() => {
+    cleanup(); vi.unstubAllGlobals();
+    Object.assign(URL, { createObjectURL: originalCreate, revokeObjectURL: originalRevoke });
+    localStorage.removeItem('gimpshop:export-last-used:v1');
+  });
+  const answer = (index: number, data: object) => act(async () => {
+    const { worker, request } = held[index]!;
+    worker.onmessage?.({ data: { id: request.id, ...data } });
+  });
+  const file = (quality: number) => new Blob([new Uint8Array(1_000 + Math.round(quality * 1_000))], { type: 'image/jpeg' });
+
+  it('marks the earlier picture as updating until the new overview is shown, and drops it when the overview fails', async () => {
+    const user = userEvent.setup({ delay: null });
+    const actions = createCanvasActions();
+    actions.readExportPreviewPixels = vi.fn(async (): Promise<PixelBuffer> => ({ width: 3000, height: 2000, data: new Uint8Array(4) }));
+    renderExportDialog({ actions, documentWidth: 3000, documentHeight: 2000, hasSelection: true, initialFormat: 'jpeg' });
+    await user.click(screen.getByRole('radio', { name: 'Selection' }));
+    const overviewRequests = () => held.flatMap((entry, index) => entry.request.previewMaxEdge ? [index] : []);
+    await waitFor(() => expect(overviewRequests()).toHaveLength(1));
+    const first = overviewRequests()[0]!;
+    await answer(first, { blob: file(0.82), thumbnailPending: true });
+    await answer(first, { blob: new Blob(['overview']), thumbnail: true });
+    const picture = await screen.findByRole('img', { name: 'Campaign preview' });
+    const shown = picture.getAttribute('src');
+    expect(picture.getAttribute('data-export-preview-updating')).toBeNull();
+
+    // Size settled, overview not yet here: the earlier picture is still marked as updating, never current.
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Export quality' }), { key: 'ArrowLeft' });
+    await waitFor(() => expect(overviewRequests()).toHaveLength(2));
+    const second = overviewRequests()[1]!;
+    expect(held[second]!.request.options.quality).toBe(0.81);
+    await answer(second, { blob: file(0.81), thumbnailPending: true });
+    await waitFor(() => expect(document.querySelector('[data-export-encoded-bytes]')!.getAttribute('data-export-encoded-bytes')).toBe(String(file(0.81).size)));
+    expect(screen.getByRole('img').getAttribute('src')).toBe(shown);
+    expect(screen.getByRole('img').getAttribute('data-export-preview-updating')).toBe('true');
+    expect(screen.queryByRole('img', { name: 'Campaign preview' })).toBeNull();
+
+    // The overview fails: the earlier picture goes, the measured size stays.
+    await answer(second, { error: 'The overview could not be made.' });
+    await waitFor(() => expect(screen.queryByRole('img')).toBeNull());
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith(shown);
+    expect(document.querySelector('[data-export-encoded-bytes]')!.getAttribute('data-export-encoded-bytes')).toBe(String(file(0.81).size));
+  });
+});
