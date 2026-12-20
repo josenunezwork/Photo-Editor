@@ -8,6 +8,7 @@ import { createMethodFile } from './methodCreate';
 import { STALE_METHOD_FILE } from './methodSubjectAdmission';
 import type { ImageRow } from './report';
 import type { MethodRunOptions, MethodRunRow } from './methodRun';
+import type { PaidOutlineOutcome } from './paidOutline';
 import { parseReleaseArgs, planCatalogueRelease, runCatalogueRelease } from './release';
 
 const roots: string[] = [];
@@ -22,6 +23,16 @@ const prepared = (source: string, status: ImageRow['status'], reasons: string[] 
 const methodRow = (source: string, status: MethodRunRow['status'], failures: string[] = []): MethodRunRow => ({
   source, status, failures, sourceSha256: 'a'.repeat(64), originalUnchanged: true,
   outputs: status === 'written' ? [{ path: source + '.png', sha256: 'c'.repeat(64), verified: true }] : [],
+});
+const paidOutlineOutcome = (mattes: string, admittedSources: readonly string[]): PaidOutlineOutcome => ({
+  admittedSources,
+  mattes,
+  summary: {
+    model: 'gemini-nano-banana-3', revision: 'test', eligible: admittedSources.length,
+    sent: admittedSources.length, admitted: admittedSources.length, refused: 0, failed: 0, cached: 0, notSent: 0,
+    spend: { capMicros: 1_000_000, reservePerPhotoMicros: 100_000, thisRunMicros: 1000, ledgerMicros: 1000 },
+    photos: [],
+  },
 });
 
 async function fixture(files: readonly string[] = ['a.jpg', 'b.jpg']) {
@@ -130,11 +141,7 @@ describe('catalogue release --brand-marks and --save-brand-marks', () => {
 
     // With --paid-outline, saveBrandMarks goes only to the first Method pass, never the second.
     const savePath = join(options.root, 'learned.json');
-    const outline = vi.fn(async () => ({
-      admittedSources: ['b.jpg'],
-      mattes: join(options.root, 'mattes'),
-      summary: { sent: 1, admitted: 1, refused: 0, cached: 0, notSent: 0, spend: { thisRunMicros: 1000, ledgerMicros: 1000, capMicros: 1_000_000 }, photos: [] },
-    }));
+    const outline = vi.fn(async () => paidOutlineOutcome(join(options.root, 'mattes'), ['b.jpg']));
     await runCatalogueRelease({ ...options, saveBrandMarks: savePath, paidOutlineCapMicros: 1_000_000 }, { prepare, method: runMethod, outline });
     expect(runMethod).toHaveBeenCalledTimes(2);
     expect(runMethod.mock.calls[0]![0]).toMatchObject({ saveBrandMarks: savePath });
@@ -203,11 +210,7 @@ describe('catalogue release --baseline', () => {
     expect(plan.look).toMatchObject({ baseline: 0.85 });
 
     const runMethod = vi.fn(async (opts: MethodRunOptions) => (opts.sources ?? []).map(source => methodRow(source, 'needs-check', ['not-separated'])));
-    const outline = vi.fn(async () => ({
-      admittedSources: ['b.jpg'],
-      mattes: join(withBase.root, 'mattes'),
-      summary: { sent: 1, admitted: 1, refused: 0, cached: 0, notSent: 0, spend: { thisRunMicros: 1000, ledgerMicros: 1000, capMicros: 1_000_000 }, photos: [] },
-    }));
+    const outline = vi.fn(async () => paidOutlineOutcome(join(withBase.root, 'mattes'), ['b.jpg']));
     await runCatalogueRelease(
       { ...withBase, baseline: 0.85, paidOutlineCapMicros: 1_000_000, jobs: 1, concurrency: 1 },
       { prepare, method: runMethod, outline },
