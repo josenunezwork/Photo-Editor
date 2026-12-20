@@ -268,8 +268,8 @@ export function PanelDock({
   // `proPanelDockStackHeight` decides how many layer rows stay beside it.
   const prioritizeAdjustment = !customProSplit && !collapsedPanels.properties && activeLayerKind !== 'text' && activeLayerEffectCount > 0;
   const colorPriority = !customProSplit && !collapsedPanels.color;
-  // An open History below Layers keeps its rows at the default split; a placed divider shares the stack instead.
-  const historyReserve = !customProSplit && !collapsedPanels.history && !colorPriority ? proPanelDockHistoryHeight(historyRowHeight) : null;
+  // An open History below an open Layers keeps its rows at the default split; a placed divider shares the stack instead.
+  const historyReserve = !customProSplit && !collapsedPanels.layers && !collapsedPanels.history && !colorPriority ? proPanelDockHistoryHeight(historyRowHeight) : null;
   const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history || colorPriority ? 37 : historyReserve ?? 84) + (collapsedPanels.color ? 37 : colorHeight);
   // A saved divider never hides an upper header or the Layers footer: the row keeps each panel's
   // own minimum (Layers 216, an open History or Color 84, a closed header 37) and the lower group scrolls.
