@@ -125,7 +125,7 @@ describe('project lifecycle races and leftovers', () => {
   });
 
   // Defect: src/state/libraryStore.ts:682-686 (removeProjectDeviceLeftovers) omits gimpshop.hotFolder.v1:<id>.
-  it.fails('permanentlyDeleteProject removes the saved watched-folder config key from localStorage', async () => {
+  it('permanentlyDeleteProject removes the saved watched-folder config key from localStorage', async () => {
     const store = useLibraryStore.getState();
     const project = await store.createProject('Watched project');
     saveHotFolder(localStorage, {
