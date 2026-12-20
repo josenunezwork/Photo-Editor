@@ -252,7 +252,7 @@ describe('real defects in whole-layer filter kernels', () => {
   // Real defect: slic.ts:74-83 seeds centres starting at `Math.floor(S / 2)`, so on any small layer
   // with `width <= regionSize / 2` or `height <= regionSize / 2` (e.g., 12x12 at default
   // `regionSize: 28`), `centers.length === 0` and Superpixel Mosaic silently becomes a no-op.
-  it.fails('slicMosaic (Superpixel Mosaic) still averages colors on a 12x12 layer at default regionSize 28', () => {
+  it('slicMosaic (Superpixel Mosaic) still averages colors on a 12x12 layer at default regionSize 28', () => {
     const img = makeImage(12, 12, (x, y) => ((x + y) % 2 === 0 ? [20, 40, 60, 255] : [220, 200, 180, 255]));
     const out = slicMosaic(img, { regionSize: 28, compactness: 12, iterations: 10 });
     expect(out.data).not.toEqual(img.data);

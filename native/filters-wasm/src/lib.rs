@@ -2674,9 +2674,12 @@ fn slic(src: *const u8, dst: *mut u8, w: usize, h: usize, s: usize, m: f64, iter
     }
     let ratio = m / s as f64;
     let (mut cr, mut cg, mut cb, mut cx, mut cy) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let mut gy = s / 2;
+    let half_s = s / 2;
+    let start_y = if half_s < h { half_s } else { (h - 1) / 2 };
+    let start_x = if half_s < w { half_s } else { (w - 1) / 2 };
+    let mut gy = start_y;
     while gy < h {
-        let mut gx = s / 2;
+        let mut gx = start_x;
         while gx < w {
             if let Some(seed) = slic_first_visible(data, w, h, gx, gy, s) {
                 cr.push(data[seed] as f64);
