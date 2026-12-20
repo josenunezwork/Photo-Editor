@@ -165,7 +165,7 @@ afterEach(() => {
 
 describe('AskSetReviewSurface windowed grid and keyboard stepping defects', () => {
   // Defect: askSetTileKeys.ts:12-18 only queries mounted DOM [data-ask-set-tile] elements, so pressing ] on the last mounted tile wraps back to #1 instead of stepping to the next photo in a windowed set (>48 tiles).
-  it.fails('pressing ] on the last mounted tile of a windowed 60-photo set advances to the next photo instead of wrapping back to #1', () => {
+  it('pressing ] on the last mounted tile of a windowed 60-photo set advances to the next photo instead of wrapping back to #1', () => {
     vi.stubGlobal('ResizeObserver', class {
       observe() {}
       unobserve() {}
