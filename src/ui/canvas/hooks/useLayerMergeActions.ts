@@ -46,6 +46,16 @@ function withExactMergeReadback<T>(compositor: Compositor, fn: () => T): T {
     : fn();
 }
 
+function undoUploadedLayerResource(compositor: Compositor | null, layerId: string): void {
+  if (!compositor) {
+    return;
+  }
+  if (typeof compositor.disposeLayerResource === 'function') {
+    compositor.disposeLayerResource(layerId);
+  }
+  compositor.invalidate();
+}
+
 /** Everything the moved bodies read from `CanvasView`'s closure. */
 export interface LayerMergeActionsPorts {
   /** Declared and assigned in `useCanvasInteraction`; the crop commit is that hook's. */
@@ -364,7 +374,7 @@ async function executeReviewedMerge(
           publicationAttempted = true;
           const witness = commitCompletedDocumentResourceCommand(summary.historyLabel, source, after,
             () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, output.width, output.height, outputPixels),
-            () => compositorRef.current?.invalidate(), undefined, outputPixels.byteLength,
+            () => undoUploadedLayerResource(compositorRef.current, mergedLayer.id), undefined, outputPixels.byteLength,
             { selectedLayerIdsAfter: [mergedLayer.id] });
           const live = useEditorStore.getState(), command = commandPublishedForWitness(witness);
           const confirmed = reviewedWorkIsAvailable?.('execution') === true && reviewed.isCurrent() && !trace.foreign && trace.published === live.document && trace.history === live.history
@@ -547,7 +557,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           currentDocument,
           after,
           () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
-          () => compositorRef.current?.invalidate(),
+          () => undoUploadedLayerResource(compositorRef.current, layer.id),
           undefined,
           pixels.data.byteLength,
         );
@@ -595,7 +605,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           currentDocument,
           after,
           () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
-          () => compositorRef.current?.invalidate(),
+          () => undoUploadedLayerResource(compositorRef.current, layer.id),
           undefined,
           pixels.data.byteLength,
         );
@@ -726,7 +736,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           currentDocument,
           after,
           () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data),
-          () => compositorRef.current?.invalidate(),
+          () => undoUploadedLayerResource(compositorRef.current, mergedLayer.id),
           undefined,
           pixels.data.byteLength,
           { selectedLayerIdsAfter },
@@ -962,7 +972,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
               currentDocument,
               after,
               () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, output.width, output.height, outputPixels),
-              () => compositorRef.current?.invalidate(),
+              () => undoUploadedLayerResource(compositorRef.current, mergedLayer.id),
               undefined,
               outputPixels.byteLength,
               { selectedLayerIdsAfter: [mergedLayer.id] },

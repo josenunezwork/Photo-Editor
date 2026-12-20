@@ -46,12 +46,7 @@ afterEach(() => {
 });
 
 describe('multi-layer merge/flatten GPU layer cleanup on Undo and History retirement', () => {
-  // DEFECT (src/ui/canvas/hooks/useLayerMergeActions.ts:454-465):
-  // flattenImage uploads a full-document GPU texture for the new Background layer
-  // but its undo callback only calls compositor.invalidate() and it supplies no
-  // dispose/onRetire callback. Undoing Flatten image and branching (or clearing
-  // history) permanently leaks the orphaned layer's GPU texture in the compositor.
-  it.fails('disposes the flattened layer GPU resource when Flatten image is undone and retired from Redo', () => {
+  it('disposes the flattened layer GPU resource when Flatten image is undone and retired from Redo', () => {
     const store = useEditorStore.getState();
     store.setDocument(createBlankDocument(16, 16, 'Flatten leak'));
     store.addLayer({ name: 'Overlay' });
@@ -71,9 +66,7 @@ describe('multi-layer merge/flatten GPU layer cleanup on Undo and History retire
     expect(uploadedIds.has(flattenedLayerId)).toBe(false);
   });
 
-  // DEFECT (src/ui/canvas/hooks/useLayerMergeActions.ts:494-504):
-  // Same GPU resource leak for Stamp visible when undone and discarded from history.
-  it.fails('disposes the stamped layer GPU resource when Stamp visible is undone and retired from Redo', () => {
+  it('disposes the stamped layer GPU resource when Stamp visible is undone and retired from Redo', () => {
     const store = useEditorStore.getState();
     store.setDocument(createBlankDocument(16, 16, 'Stamp leak'));
     store.addLayer({ name: 'Top' });
@@ -90,9 +83,7 @@ describe('multi-layer merge/flatten GPU layer cleanup on Undo and History retire
     expect(uploadedIds.has(stampedLayerId)).toBe(false);
   });
 
-  // DEFECT (src/ui/canvas/hooks/useLayerMergeActions.ts:624-633):
-  // Same GPU resource leak for Merge down when undone and discarded from history.
-  it.fails('disposes the merged layer GPU resource when Merge down is undone and retired from Redo', () => {
+  it('disposes the merged layer GPU resource when Merge down is undone and retired from Redo', () => {
     const store = useEditorStore.getState();
     store.setDocument(createBlankDocument(16, 16, 'Merge down leak'));
     store.addLayer({ name: 'Upper' });
@@ -106,6 +97,44 @@ describe('multi-layer merge/flatten GPU layer cleanup on Undo and History retire
     useEditorStore.getState().undo();
     useEditorStore.getState().setLayerName(useEditorStore.getState().activeLayerId!, 'Divergent');
 
+    expect(uploadedIds.has(mergedLayerId)).toBe(false);
+  });
+
+  it('re-uploads the merged layer on Redo and keeps it alive if History is cleared while live', () => {
+    const store = useEditorStore.getState();
+    store.setDocument(createBlankDocument(16, 16, 'Redo and live clear'));
+    store.addLayer({ name: 'Upper' });
+    const { compositor, uploadedIds } = createMockCompositor();
+    const { result } = renderHook(() => useLayerMergeActions(makePorts(compositor)));
+
+    result.current.mergeDown();
+    const mergedLayerId = useEditorStore.getState().activeLayerId!;
+    expect(uploadedIds.has(mergedLayerId)).toBe(true);
+
+    useEditorStore.getState().undo();
+    expect(uploadedIds.has(mergedLayerId)).toBe(false);
+
+    useEditorStore.getState().redo();
+    expect(uploadedIds.has(mergedLayerId)).toBe(true);
+
+    useEditorStore.getState().clearHistory();
+    expect(uploadedIds.has(mergedLayerId)).toBe(true);
+  });
+
+  it('disposes the multi-layer photographic merge GPU resource when undone', async () => {
+    const store = useEditorStore.getState();
+    store.setDocument(createBlankDocument(8, 8, 'Photographic leak'));
+    store.addLayer({ name: 'Second' });
+    const allIds = useEditorStore.getState().document!.layers.map((layer) => layer.id);
+    store.setLayerSelection(allIds, allIds[0]);
+    const { compositor, uploadedIds } = createMockCompositor();
+    const { result } = renderHook(() => useLayerMergeActions(makePorts(compositor)));
+
+    await result.current.runMultiLayerMerge('exposure-fusion');
+    const mergedLayerId = useEditorStore.getState().activeLayerId!;
+    expect(uploadedIds.has(mergedLayerId)).toBe(true);
+
+    useEditorStore.getState().undo();
     expect(uploadedIds.has(mergedLayerId)).toBe(false);
   });
 });

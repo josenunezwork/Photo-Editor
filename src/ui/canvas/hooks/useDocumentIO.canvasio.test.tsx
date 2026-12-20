@@ -251,11 +251,7 @@ describe('document open, drop, paste, Undo, racing, and export filename integrat
     resetStores();
   });
 
-  it.fails('placing or pasting an image while a grouped layer or clipping base is active keeps group membership and does not split a clipping run', async () => {
-    // Defect: src/ui/canvas/hooks/useDocumentIO.ts:836-847 splices the placed layer at
-    // `activeIndex + 1` with `parentId: null`, bypassing `parentForNewLayer` and
-    // `insertionIndexAboveActive` (used by layerStackSlice.ts:111-120). That interleaves a root
-    // layer between a group's children and splits a clipping base from its clipped layer.
+  it('placing or pasting an image while a grouped layer or clipping base is active keeps group membership and does not split a clipping run', async () => {
     const restoreImage = installPngImageProbeStub(4, 4);
     try {
       const group = createGroupLayer({ id: 'g-1', name: 'Group 1', width: 20, height: 20 });
@@ -289,11 +285,7 @@ describe('document open, drop, paste, Undo, racing, and export filename integrat
     }
   });
 
-  it.fails('openPhotoshopInDocumentTab forwards onOpenFailure so a failed PSD in a multi-file drop joins the single batch error notice', async () => {
-    // Defect: src/ui/canvas/hooks/useDocumentIO.ts:2290-2305 omits `onFailure: options.onOpenFailure`
-    // in its `runAsNewDocumentTab` call (unlike openProjectInDocumentTab, openOpenRasterInDocumentTab,
-    // and openImageInDocumentTab), so a failed PSD in a multi-file drop fires an unbatched toast and
-    // is omitted from openFileList's batch failure summary.
+  it('openPhotoshopInDocumentTab forwards onOpenFailure so a failed PSD in a multi-file drop joins the single batch error notice', async () => {
     const doc = createBlankDocument(10, 10, 'Initial');
     useEditorStore.getState().setDocument(doc);
     useDocumentTabsStore.getState().publish([sessionTab('tab-1', useEditorStore.getState().captureDocumentSession())], 'tab-1');
@@ -373,10 +365,7 @@ describe('document open, drop, paste, Undo, racing, and export filename integrat
     }
   });
 
-  it.fails('compositeExportActions does not emit a hidden dotfile ".png" when exporting a document named ".pdf"', async () => {
-    // Defect: src/ui/canvas/hooks/compositeExportActions.ts:97-99 strips a subset of extensions
-    // (omitting .bmp/.pdf) before sanitizeFileName, then passes that to canonicalExportFileName
-    // which strips ".pdf" leaving an empty stem -> ".png" (hidden dotfile).
+  it('compositeExportActions does not emit a hidden dotfile ".png" when exporting a document named ".pdf"', async () => {
     const doc = createBlankDocument(4, 4, '.pdf');
     useEditorStore.getState().setDocument(doc);
     const { compositor } = makeCompositorStub();
@@ -397,10 +386,7 @@ describe('document open, drop, paste, Undo, racing, and export filename integrat
     expect(downloadBlobSpy).toHaveBeenLastCalledWith(expect.any(Blob), 'Untitled.png');
   });
 
-  it.fails('compositeExportActions agrees with exportFileNamePreview instead of double-stripping "photo.jpg.png"', async () => {
-    // Defect: src/ui/canvas/hooks/compositeExportActions.ts:97-99 strips .png before sanitizeFileName
-    // and then canonicalExportFileName strips .jpg a second time, downloading "photo.png" while
-    // exportFileNamePreview("photo.jpg.png", "png").downloadName promises "photo.jpg.png".
+  it('compositeExportActions agrees with exportFileNamePreview instead of double-stripping "photo.jpg.png"', async () => {
     const doc = createBlankDocument(4, 4, 'Canvas');
     useEditorStore.getState().setDocument(doc);
     const { compositor } = makeCompositorStub();
