@@ -4,7 +4,7 @@ import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { layerMovedToOffset } from './layerQuad';
 import { layerDocumentBounds } from './layerTransform';
 
-import { alignedLayerOffset, anchoredLayerOffset, centeredLayerOffset, croppedLayerRect, croppedLayerRefusal, LAYER_STACK_END_REASON, layerSetMoveEndRefusal, type LayerAnchor } from './layerAlign';
+import { alignedLayerOffset, anchoredLayerOffset, centeredLayerOffset, croppedLayerRect, filledLayerRect, fittedLayerRect, croppedLayerRefusal, LAYER_STACK_END_REASON, layerSetMoveEndRefusal, type LayerAnchor } from './layerAlign';
 
 const BOUNDS = { x: 0, y: 0, w: 100, h: 100 };
 
@@ -195,5 +195,49 @@ describe('layerSetMoveEndRefusal', () => {
     // Group is at the top of root; childA is only a descendant so the selection cannot move up.
     expect(layerSetMoveEndRefusal(layers, [group, childA], 1)).toEqual({ reason: LAYER_STACK_END_REASON.top, alreadySatisfied: true });
     expect(layerSetMoveEndRefusal(layers, [group, childA], -1)).toBeNull();
+  });
+});
+
+describe('fit and fill scale a rotated layer by the box the person sees', () => {
+  const placed = (layer: ReturnType<typeof createRasterLayer>, rect: NonNullable<ReturnType<typeof fittedLayerRect>>) =>
+    layerDocumentBounds({ ...layer, offset: rect.offset, size: rect.size });
+
+  it('keeps a quarter-turned landscape layer full size inside a portrait canvas', () => {
+    const layer = createRasterLayer({ name: 'Turned', width: 1000, height: 500, rotation: Math.PI / 2 });
+    const rect = fittedLayerRect(layer, { x: 0, y: 0, w: 500, h: 1000 })!;
+    expect(rect.size.w).toBeCloseTo(1000, 6);
+    expect(rect.size.h).toBeCloseTo(500, 6);
+    const bounds = placed(layer, rect);
+    expect(bounds.x).toBeCloseTo(0, 6);
+    expect(bounds.y).toBeCloseTo(0, 6);
+    expect(bounds.w).toBeCloseTo(500, 6);
+    expect(bounds.h).toBeCloseTo(1000, 6);
+  });
+
+  it('shrinks a 45-degree layer until its corners sit inside the target, centred', () => {
+    const layer = createRasterLayer({ name: 'Tilted', width: 100, height: 100, rotation: Math.PI / 4 });
+    const bounds = placed(layer, fittedLayerRect(layer, BOUNDS)!);
+    expect(bounds.w).toBeLessThanOrEqual(100 + 1e-6);
+    expect(bounds.h).toBeLessThanOrEqual(100 + 1e-6);
+    expect(Math.max(bounds.w, bounds.h)).toBeCloseTo(100, 6);
+    expect(bounds.x + bounds.w / 2).toBeCloseTo(50, 6);
+    expect(bounds.y + bounds.h / 2).toBeCloseTo(50, 6);
+  });
+
+  it('fill makes the rotated visible box cover the target', () => {
+    const layer = createRasterLayer({ name: 'Tilted', width: 200, height: 50, offset: { x: 30, y: 40 }, rotation: Math.PI / 6 });
+    const target = { x: 10, y: 20, w: 300, h: 200 };
+    const bounds = placed(layer, filledLayerRect(layer, target)!);
+    expect(bounds.x).toBeLessThanOrEqual(target.x + 1e-6);
+    expect(bounds.y).toBeLessThanOrEqual(target.y + 1e-6);
+    expect(bounds.x + bounds.w).toBeGreaterThanOrEqual(target.x + target.w - 1e-6);
+    expect(bounds.y + bounds.h).toBeGreaterThanOrEqual(target.y + target.h - 1e-6);
+    expect(Math.min(bounds.w - target.w, bounds.h - target.h)).toBeCloseTo(0, 6);
+  });
+
+  it('leaves unrotated fit and fill rounded to whole pixels', () => {
+    const layer = createRasterLayer({ name: 'Flat', width: 30, height: 20 });
+    expect(fittedLayerRect(layer, BOUNDS)).toEqual({ offset: { x: 0, y: 17 }, size: { w: 100, h: 67 } });
+    expect(filledLayerRect(layer, BOUNDS)).toEqual({ offset: { x: -25, y: 0 }, size: { w: 150, h: 100 } });
   });
 });

@@ -358,3 +358,22 @@ it('refuses a self-intersecting or degenerate corner edit with aria-invalid and 
   expect(screen.getByRole('spinbutton', { name: topLeftXName }).getAttribute('aria-invalid')).toBeNull();
   expect(status()).toBe('');
 });
+it('shows and sets the visible position of a rotated layer', () => {
+  const state = useEditorStore.getState();
+  const document = state.document!;
+  const layer = activeLayerOf(document)!;
+  const before = updateLayer(document, layer.id, (current) => ({
+    ...current, size: { w: 200, h: 100 }, offset: { x: 100, y: 100 }, rotation: Math.PI / 2,
+  }));
+  act(() => state.previewDocument(before));
+  fields();
+  const position = (name: string) => (screen.getByRole('spinbutton', { name }) as HTMLInputElement).value;
+  expect(position(copy.x)).toBe('150');
+  expect(position(copy.y)).toBe('50');
+  enter(copy.x, '0');
+  const moved = activeLayerOf(useEditorStore.getState().document)!;
+  expect(position(copy.x)).toBe('0');
+  expect(moved.offset.x).toBeCloseTo(-50, 9);
+  expect(moved.offset.y).toBe(100);
+  expect(moved.rotation).toBe(Math.PI / 2);
+});
