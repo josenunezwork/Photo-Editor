@@ -33,7 +33,7 @@ export function exportResamplePlan(width: number, height: number, options: Encod
   const fit = edge !== undefined && Number.isSafeInteger(edge) && edge >= 1 && edge <= 32768 && longEdge !== edge
     ? { width: Math.max(1, Math.round(current.width * (edge / longEdge))), height: Math.max(1, Math.round(current.height * (edge / longEdge))) }
     : null;
-  const size = (value: Size | null) => value ? value.width + 'x' + value.height : '-';
+  const size = (value: Size | null) => value ? value.width + ',' + value.height : '-';
   return { resize, fit, options: encodeOptions, key: size(resize) + '/' + size(fit) };
 }
 
