@@ -99,7 +99,7 @@ describe('shortcut modifier bleed and conflicts', () => {
     },
   );
 
-  it.fails(
+  it(
     'ignores keydown events already handled by an earlier listener via event.preventDefault() (keymap.ts:122-670)',
     () => {
       // Defect: useGlobalKeymap does not guard on event.defaultPrevented at the top of onKeyDown
