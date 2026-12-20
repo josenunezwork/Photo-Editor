@@ -3,7 +3,9 @@ import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { useEffect } from 'react';
 
-import { useEditorStore } from '@/state/editorStore';
+import { normalizeLayerOperationIds, useEditorStore } from '@/state/editorStore';
+import { blendModeOptionGroupsForLayerType } from './blendModeOptions';
+import type { BlendMode } from '@/model/types';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import type { Document } from '@/model/Document';
 import { activeLayerOf, findLayerById } from '@/model/Layer';
@@ -634,6 +636,16 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
+      // Shift+Plus / Shift+Minus step the active layer's blend mode forward or back.
+      const blendDirection = blendModeKeyDirection(event);
+      if (blendDirection !== null) {
+        if (cycleBlendModeKey(store, blendDirection, admitEdit)) {
+          event.preventDefault();
+        }
+
+        return;
+      }
+
       const brushAdjustment = brushKeyAdjustment(event);
 
       if (brushAdjustment) {
@@ -883,6 +895,42 @@ export function applyOpacityKey(
     : { documentId: store.document.id, layerId: activeLayer.id, digit, atMs: nowMs, coalesceKey };
   const layerPercent = combines ? previous.digit * 10 + digit : percent;
   if (admitLayerEdit()) store.setLayerOpacity(activeLayer.id, layerPercent / 100, { coalesceKey });
+  return true;
+}
+
+/** Shift+Plus (`+`, or the Equal key) is `1`, Shift+Minus (`_`, or the Minus key) is `-1`; anything else `null`. */
+export function blendModeKeyDirection(
+  event: Pick<KeyboardEvent, 'altKey' | 'code' | 'ctrlKey' | 'key' | 'metaKey' | 'shiftKey'>,
+): 1 | -1 | null {
+  if (!event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return null;
+  if (event.key === '+' || event.code === 'Equal') return 1;
+  if (event.key === '_' || event.code === 'Minus') return -1;
+  return null;
+}
+
+/**
+ * Step the active layer (and the layers selected with it) to the next or previous blend mode in the
+ * Layers panel's list, wrapping at either end. Adjustment layers have only Normal, so they refuse;
+ * Pass Through is in the cycle only when every target is a group, as in the dropdown.
+ */
+export function cycleBlendModeKey(
+  store: Pick<ReturnType<typeof useEditorStore.getState>, 'document' | 'selectedLayerIds' | 'setLayerBlendMode'>,
+  direction: 1 | -1,
+  admitLayerEdit: () => boolean = () => true,
+): boolean {
+  const activeLayer = activeLayerOf(store.document);
+  if (!store.document || !activeLayer) return false;
+  const ids = new Set(normalizeLayerOperationIds(store.document, store.selectedLayerIds, 'property'));
+  const targets = store.document.layers.filter((layer) => ids.has(layer.id));
+  if (targets.length === 0 || targets.some((layer) => layer.type === 'adjustment')) return false;
+  const groupsOnly = targets.every((layer) => layer.type === 'group');
+  const modes = blendModeOptionGroupsForLayerType(activeLayer.type)
+    .flatMap((group) => group.options.map((option) => option.value as BlendMode))
+    .filter((mode) => groupsOnly || mode !== 'pass-through');
+  if (modes.length < 2) return false;
+  const index = modes.indexOf(activeLayer.blendMode);
+  const next = modes[index < 0 ? 0 : (index + direction + modes.length) % modes.length]!;
+  if (admitLayerEdit()) store.setLayerBlendMode(activeLayer.id, next);
   return true;
 }
 
