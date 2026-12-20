@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "71d59c64335b90700d377acf4c6b7c6414acc646",
-  "editorRevision": "71d59c64335b90700d377acf4c6b7c6414acc646",
+  "qualifiedBase": "d039b08dac93ee985d5d6994b3f28d8e31075da3",
+  "editorRevision": "d039b08dac93ee985d5d6994b3f28d8e31075da3",
   "files": [
     {
       "path": "index.html",
@@ -11416,8 +11416,8 @@
     },
     {
       "path": "src/lib/shell/propertiesPanelState.ts",
-      "sha256": "94c56bda9df9adfd6c402c2415dc2c888e0b62e56fa988eff021099cc4b3c0a0",
-      "bytes": 3940
+      "sha256": "508d1b46fba85646d06c182bac45388495dfd526dfc8f72a6ae8b892c894871f",
+      "bytes": 4774
     },
     {
       "path": "src/lib/shell/rulers.ts",
@@ -17561,8 +17561,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "933103964e0418e0bbf03f5d4d72412c13b1e2a89a093bacaf3d08c11e306c16",
-      "bytes": 272778
+      "sha256": "01095ace7d5706496e45c276739328f1b5ac92169cda3313f610e04760596e6c",
+      "bytes": 273139
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
@@ -17876,8 +17876,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "20957b1bde12088e3960b5526f35d204ba795f8f91200160fefe60a4863e557e",
-      "bytes": 191372
+      "sha256": "baa530eb11eba9443cc40dcaf125bd11ffa21d5036f3f88c796ec18a01d03a79",
+      "bytes": 192033
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
@@ -17901,8 +17901,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "e5e6a125ee1d5bc0addcf544c93aa15974ea7a467c345fbd0840c2955c74cce1",
-      "bytes": 202566
+      "sha256": "ce956c31314e0a7d1b4ade5b4dd4faed950ddebc57e1b4dc349b07f58a433e5a",
+      "bytes": 202854
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
