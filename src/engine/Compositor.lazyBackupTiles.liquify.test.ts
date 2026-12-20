@@ -12,6 +12,8 @@ import {
 } from '@/tools/paint/liquify';
 
 import { Compositor } from './Compositor';
+import { warpFragmentShader } from './Compositor.shaders';
+import { bilinearGLSL } from './shaders/ops/shared';
 
 interface LiquifyGlCounters {
   draws: number;
@@ -27,6 +29,7 @@ interface LiquifyGlCounters {
   blitPixels: number;
   lastScissor: [number, number, number, number] | null;
   lastWarpScissorEnabled: boolean | null;
+  lastWarpSourceFilter: number | null;
   scissorEnabledAtExit: boolean;
 }
 
@@ -75,6 +78,7 @@ function createLiquifyMockWebGL2(opts: { simulatePixels?: boolean } = {}) {
     blitPixels: 0,
     lastScissor: null,
     lastWarpScissorEnabled: null,
+    lastWarpSourceFilter: null,
     scissorEnabledAtExit: false,
   };
   const resetCounters = () => {
@@ -91,6 +95,7 @@ function createLiquifyMockWebGL2(opts: { simulatePixels?: boolean } = {}) {
     counters.blitPixels = 0;
     counters.lastScissor = null;
     counters.lastWarpScissorEnabled = null;
+    counters.lastWarpSourceFilter = null;
   };
 
   let nextId = 1;
@@ -206,18 +211,49 @@ function createLiquifyMockWebGL2(opts: { simulatePixels?: boolean } = {}) {
       return [dx, dy];
     };
 
-    const sampleLinearSrc = (u: number, v: number, c: number): number => {
+    const warpSource = (programShaders.get(currentProgram) ?? []).join('\n');
+    const premultiplied = warpSource.includes('sampleBilinear(uSource, uv,') && src.filter === GL.NEAREST;
+
+    const sampleSrc = (u: number, v: number): [number, number, number, number] => {
       const fxFull = u * src.width - 0.5;
       const fyFull = v * src.height - 0.5;
       const ix = Math.floor(fxFull);
       const iy = Math.floor(fyFull);
       const tx = fxFull - ix;
       const ty = fyFull - iy;
-      const sAt = (cx: number, cy: number) =>
-        srcBuf[(clampInt(cy, 0, src.height - 1) * src.width + clampInt(cx, 0, src.width - 1)) * 4 + c]!;
-      const top = sAt(ix, iy) * (1 - tx) + sAt(ix + 1, iy) * tx;
-      const bot = sAt(ix, iy + 1) * (1 - tx) + sAt(ix + 1, iy + 1) * tx;
-      return top * (1 - ty) + bot * ty;
+      const tap = (cx: number, cy: number): [number, number, number, number] => {
+        const base = (clampInt(cy, 0, src.height - 1) * src.width + clampInt(cx, 0, src.width - 1)) * 4;
+        return [srcBuf[base]!, srcBuf[base + 1]!, srcBuf[base + 2]!, srcBuf[base + 3]!];
+      };
+      const t00 = tap(ix, iy);
+      const t10 = tap(ix + 1, iy);
+      const t01 = tap(ix, iy + 1);
+      const t11 = tap(ix + 1, iy + 1);
+      if (premultiplied) {
+        if (tx === 0 && ty === 0) return t00;
+        if (t00[3] === t10[3] && t10[3] === t01[3] && t01[3] === t11[3]) {
+          return [0, 1, 2, 3].map((c) => {
+            const top = t00[c]! * (1 - tx) + t10[c]! * tx;
+            const bot = t01[c]! * (1 - tx) + t11[c]! * tx;
+            return top * (1 - ty) + bot * ty;
+          }) as [number, number, number, number];
+        }
+        const aTop = t00[3] * (1 - tx) + t10[3] * tx;
+        const aBot = t01[3] * (1 - tx) + t11[3] * tx;
+        const outA = aTop * (1 - ty) + aBot * ty;
+        if (outA <= 0.000001) return [0, 0, 0, 0];
+        const rgb = [0, 1, 2].map((c) => {
+          const pTop = t00[c]! * t00[3] * (1 - tx) + t10[c]! * t10[3] * tx;
+          const pBot = t01[c]! * t01[3] * (1 - tx) + t11[c]! * t11[3] * tx;
+          return (pTop * (1 - ty) + pBot * ty) / outA;
+        });
+        return [rgb[0]!, rgb[1]!, rgb[2]!, outA];
+      }
+      return [0, 1, 2, 3].map((c) => {
+        const top = t00[c]! * (1 - tx) + t10[c]! * tx;
+        const bot = t01[c]! * (1 - tx) + t11[c]! * tx;
+        return top * (1 - ty) + bot * ty;
+      }) as [number, number, number, number];
     };
 
     for (let glY = y0; glY < y1; glY += 1) {
@@ -235,10 +271,11 @@ function createLiquifyMockWebGL2(opts: { simulatePixels?: boolean } = {}) {
         } else {
           const su = Math.max(0, Math.min(1, vUvX + ox / gw));
           const sv = Math.max(0, Math.min(1, vUvY - oy / gh));
-          dstBuf[dstIdx] = sampleLinearSrc(su, sv, 0);
-          dstBuf[dstIdx + 1] = sampleLinearSrc(su, sv, 1);
-          dstBuf[dstIdx + 2] = sampleLinearSrc(su, sv, 2);
-          dstBuf[dstIdx + 3] = sampleLinearSrc(su, sv, 3);
+          const [r, g, b, a] = sampleSrc(su, sv);
+          dstBuf[dstIdx] = r;
+          dstBuf[dstIdx + 1] = g;
+          dstBuf[dstIdx + 2] = b;
+          dstBuf[dstIdx + 3] = a;
         }
       }
     }
@@ -487,6 +524,8 @@ function createLiquifyMockWebGL2(opts: { simulatePixels?: boolean } = {}) {
       if (currentProgram?.kind === 'warp') {
         counters.lastWarpScissorEnabled = scissorEnabled;
         counters.lastScissor = scissorEnabled ? [...scissorRect] : null;
+        const srcUnit = (currentProgram.uniforms.get('uSource') as number | undefined) ?? 0;
+        counters.lastWarpSourceFilter = boundTextures.get(srcUnit)?.filter ?? null;
         if (simulatePixels && boundFbo?.colorTex) {
           runWarpShader(boundFbo.colorTex, x0, y0, x1, y1);
         }
@@ -509,6 +548,7 @@ function createLiquifyMockWebGL2(opts: { simulatePixels?: boolean } = {}) {
   return {
     canvas,
     gl,
+    GL,
     counters,
     resetCounters,
     liveFbos,
@@ -849,6 +889,74 @@ describe('Liquify regional warp, lazy backup, and incremental composite performa
     // clear() releases the cached liquifyTargetFbo without leaking.
     compositor.clear({ width: 400, height: 300, dpr: 1 });
     expect(mock.liveFbos.size).toBe(fbosBefore);
+
+    compositor.dispose();
+  });
+
+  it('uses premultiplied sampleBilinear on NEAREST uSource so Liquify keeps white RGB across transparent edges', () => {
+    expect(warpFragmentShader).toContain(bilinearGLSL);
+    expect(warpFragmentShader).toContain('sampleBilinear(uSource, uv, vec2(1.0) / vec2(textureSize(uSource, 0)))');
+    expect(warpFragmentShader).not.toContain('texture(uSource, uv)');
+
+    const width = 64;
+    const height = 64;
+    const mock = createLiquifyMockWebGL2({ simulatePixels: true });
+    const compositor = new Compositor(mock.canvas);
+    const layerId = 'cutout-disc';
+    const backupId = 'cutout-disc-backup';
+    const layer = createRasterLayer({ id: layerId, name: 'Cutout', width, height });
+    compositor.createLayerTexture(layer, [0, 0, 0, 0]);
+
+    // Opaque white disc (1, 1, 1, 1) on transparent black (0, 0, 0, 0).
+    const disc = new Float32Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const idx = (y * width + x) * 4;
+        if (Math.hypot(x - 32, y - 32) <= 14) {
+          disc[idx] = 1;
+          disc[idx + 1] = 1;
+          disc[idx + 2] = 1;
+          disc[idx + 3] = 1;
+        }
+      }
+    }
+    const resources = (compositor as unknown as {
+      resources: { getTexture: (id: string) => { handle: MockTex; setFilter: (f: number) => void } | null };
+    }).resources;
+    resources.getTexture(layerId)!.handle.rgba!.set(disc);
+    compositor.beginLazyLayerBackup(layerId, backupId);
+
+    // Even if the backup texture previously had LINEAR filter set, applyDisplacementWarp keeps/sets NEAREST.
+    const backupTex = resources.getTexture(backupId)!;
+    backupTex.setFilter(mock.GL.LINEAR);
+
+    const grid = liquifyGridSize(width, height);
+    const field = createLiquifyField(grid.width, grid.height);
+    const dirty = applyLiquifyDab(field, {
+      x: 46 * (grid.width / width),
+      y: 32 * (grid.height / height),
+      dx: 3,
+      dy: 0,
+      radius: 8,
+      strength: 0.9,
+      mode: 'push',
+    })!;
+    compositor.applyDisplacementWarp(layerId, backupId, field.width, field.height, field.data, { gridRect: dirty });
+
+    expect(mock.counters.lastWarpSourceFilter).toBe(mock.GL.NEAREST);
+
+    const warped = resources.getTexture(layerId)!.handle.rgba!;
+    let partialEdgePixels = 0;
+    for (let i = 0; i < warped.length; i += 4) {
+      const a = warped[i + 3]!;
+      if (a > 0.05 && a < 0.95) {
+        partialEdgePixels += 1;
+        expect(warped[i]!).toBeCloseTo(1, 5);
+        expect(warped[i + 1]!).toBeCloseTo(1, 5);
+        expect(warped[i + 2]!).toBeCloseTo(1, 5);
+      }
+    }
+    expect(partialEdgePixels).toBeGreaterThan(0);
 
     compositor.dispose();
   });

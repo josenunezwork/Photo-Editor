@@ -30,7 +30,7 @@ import {
   type SelectionModifierKeys,
 } from '@/lib/selection/selectionInteraction';
 
-import type { Compositor } from '@/engine/Compositor';
+import type { Compositor, PaintImageEncoding } from '@/engine/Compositor';
 import {
   filterTileRectsByCoverage,
   GPU_COVERAGE_BLEED_PX,
@@ -1437,7 +1437,13 @@ function createLayerSessionMachine<
 
 type CopyTargetPort = (target: DrawableTarget, backupId: string) => void;
 type RestoreTargetPort = (target: DrawableTarget, backupId: string) => void;
-type ApplyImagePort = (target: DrawableTarget, pixels: Uint8Array, opacity: number, replace?: boolean) => void;
+type ApplyImagePort = (
+  target: DrawableTarget,
+  pixels: Uint8Array,
+  opacity: number,
+  replace?: boolean,
+  paintEncoding?: PaintImageEncoding,
+) => void;
 type ApplyImageReplaceScopedPort = (
   target: DrawableTarget,
   sourceId: string,
@@ -1457,6 +1463,8 @@ type ApplyImageRegionPort = (
   rect: PixelRegionRect,
   pixels: Uint8Array,
   opacity: number,
+  replace?: boolean,
+  paintEncoding?: PaintImageEncoding,
 ) => boolean;
 
 /**
@@ -1498,7 +1506,8 @@ export function applyCloneFrame(
   if (rect && !session.wholeDrawableRewrite) {
     const scoped = cloneFramePixels(session, rect);
 
-    if (ports.applyImageRegion(target, session.backupId, rect, scoped, opacity)) {
+    // Clone builds its paint from sRGB readbacks, so the shader decodes it before compositing.
+    if (ports.applyImageRegion(target, session.backupId, rect, scoped, opacity, false, 'srgb')) {
       session.outputPixels = scoped;
       session.hasVisiblePaint = Boolean(session.hasVisiblePaint) || hasVisibleAlpha(scoped);
       session.needsCumulativeFlush = false;
@@ -1521,7 +1530,7 @@ export function applyCloneFrame(
     : clonePixelsFromStroke(session.stroke, session.sourcePixels, session.sampleOffset, session.sampleSpace, session.layerGeometry);
   session.hasVisiblePaint = Boolean(session.hasVisiblePaint) || hasVisibleAlpha(session.outputPixels);
   ports.restoreTarget(target, session.backupId);
-  ports.applyImage(target, session.outputPixels, opacity);
+  ports.applyImage(target, session.outputPixels, opacity, false, 'srgb');
   completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
 }
 
@@ -2787,8 +2796,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const applyImage = useCallback(
-    (target: DrawableTarget, pixels: Uint8Array, opacity: number, replace = false) => {
-      useEditorStore.getState().resourceBridge?.applyImage(target.layer.id, target.kind, target.width, target.height, pixels, opacity, replace);
+    (target: DrawableTarget, pixels: Uint8Array, opacity: number, replace = false, paintEncoding?: PaintImageEncoding) => {
+      useEditorStore.getState().resourceBridge?.applyImage(target.layer.id, target.kind, target.width, target.height, pixels, opacity, replace, paintEncoding);
       dirtyRef.current = true;
     },
     [dirtyRef],
@@ -2814,7 +2823,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    * settled — so the two paths agree byte for byte, frame for frame.
    */
   const applyImageRegion = useCallback(
-    (target: DrawableTarget, sourceId: string, rect: PixelRegionRect, pixels: Uint8Array, opacity: number, replace = false) => {
+    (
+      target: DrawableTarget,
+      sourceId: string,
+      rect: PixelRegionRect,
+      pixels: Uint8Array,
+      opacity: number,
+      replace = false,
+      paintEncoding?: PaintImageEncoding,
+    ) => {
       const bridge = useEditorStore.getState().resourceBridge;
 
       if (!bridge?.applyImageRegion) {
@@ -2831,6 +2848,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         pixels,
         opacity,
         replace,
+        paintEncoding,
       );
 
       if (applied) {

@@ -192,6 +192,9 @@ let loadedGpuPaintModule: typeof import('./gpuPaint') | null = null;
 
 export type DrawableKind = 'layer' | 'mask';
 
+/** Transfer encoding of the 8-bit RGB bytes passed to `applyImage*` in composite mode. */
+export type PaintImageEncoding = 'linear' | 'srgb';
+
 type CompositeVariant = 'full' | 'effects-bypassed';
 
 /**
@@ -1077,7 +1080,8 @@ export class Compositor {
     this.gl.viewport(0, 0, destination.width, destination.height);
     this.gl.enable(this.gl.SCISSOR_TEST);
     this.gl.scissor(dirtyPixelRect.x, scissorY, dirtyPixelRect.w, dirtyPixelRect.h);
-    source.setFilter(this.gl.LINEAR);
+    // Keep uSource on NEAREST so sampleBilinear in warpFragmentShader performs premultiplied bilinear filtering.
+    source.setFilter(this.gl.NEAREST);
     try {
       this.warpProgram.use();
       source.bind(0);
@@ -1088,7 +1092,6 @@ export class Compositor {
       this.quad.drawFullscreen(this.warpProgram);
     } finally {
       this.gl.disable(this.gl.SCISSOR_TEST);
-      source.setFilter(this.gl.NEAREST);
       this.gl.framebufferTexture2D(this.gl.FRAMEBUFFER, this.gl.COLOR_ATTACHMENT0, this.gl.TEXTURE_2D, null, 0);
       this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     }
@@ -3580,12 +3583,20 @@ export class Compositor {
 
   uploadMaskData(layerId: string, width: number, height: number, data: Float32Array): Texture {
     this.materializeLazyBackupsForSource(layerId, 'mask');
-    return this.resources.uploadMaskData(layerId, width, height, data);
+    const texture = this.resources.uploadMaskData(layerId, width, height, data);
+    // Advance sourceRevision and invalidate so processed-mask and selfMask effect caches
+    // refresh even when maskProperties stay identical (e.g. mask paste or its Undo).
+    this.bumpLayerSourceRevision(layerId);
+    this.invalidate();
+    return texture;
   }
 
   uploadMaskDataTopDown(layerId: string, width: number, height: number, data: Float32Array): Texture {
     this.materializeLazyBackupsForSource(layerId, 'mask');
-    return this.resources.uploadMaskDataTopDown(layerId, width, height, data);
+    const texture = this.resources.uploadMaskDataTopDown(layerId, width, height, data);
+    this.bumpLayerSourceRevision(layerId);
+    this.invalidate();
+    return texture;
   }
 
   invalidateEffectCache(nodeId: string): void {
@@ -5315,6 +5326,7 @@ export class Compositor {
     pixels: Uint8Array,
     opacity: number,
     replace = false,
+    paintEncoding: PaintImageEncoding = 'linear',
   ): void {
     this.materializeLazyBackupsForSource(layerId, kind);
     const destination = this.drawableTexture(layerId, kind);
@@ -5344,7 +5356,7 @@ export class Compositor {
       program.setUniform('uPaintOriginX', { kind: 'int', value: 0 });
       program.setUniform('uPaintOriginY', { kind: 'int', value: 0 });
       program.setUniform('uOpacity', opacity);
-      program.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : 0 });
+      program.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : paintEncoding === 'srgb' ? 1 : 0 });
     }
     this.quad.drawFullscreen(program);
     this.copyTexture(temp.texture, destination);
@@ -5416,6 +5428,7 @@ export class Compositor {
     pixels: Uint8Array,
     opacity: number,
     replace = false,
+    paintEncoding: PaintImageEncoding = 'linear',
   ): boolean {
     if (kind === 'layer') {
       this.materializeLayerPreviewTexture(layerId);
@@ -5496,7 +5509,7 @@ export class Compositor {
           program.setUniform('uPaintOriginX', { kind: 'int', value: rx });
           program.setUniform('uPaintOriginY', { kind: 'int', value: ry });
           program.setUniform('uOpacity', opacity);
-          program.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : 0 });
+          program.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : paintEncoding === 'srgb' ? 1 : 0 });
         }
         this.quad.drawFullscreen(program);
       } finally {
@@ -5925,8 +5938,6 @@ export class Compositor {
       this.deleteMaskResource(layer.id);
       throw new Error('The mask could not be put back on the graphics card.');
     }
-    this.bumpLayerSourceRevision(layer.id);
-    this.invalidate();
   }
 
   async readMaskPixelsSrgbAsync(layer: Layer, signal?: AbortSignal): Promise<ReadbackPixels | null> {

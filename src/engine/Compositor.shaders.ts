@@ -11,6 +11,7 @@ import {
   premultipliedMixGLSL,
   utilityGLSL,
 } from './shaders/common';
+import { bilinearGLSL } from './shaders/ops/shared';
 
 export const convertFragmentShader = `#version 300 es
 precision highp float;
@@ -64,6 +65,8 @@ uniform sampler2D uDisplacement;
 uniform vec2 uGridSize;
 out vec4 outColor;
 
+${bilinearGLSL}
+
 ivec2 clampCoord(ivec2 coord, ivec2 maxCoord) {
   return ivec2(clamp(coord.x, 0, maxCoord.x), clamp(coord.y, 0, maxCoord.y));
 }
@@ -88,7 +91,8 @@ void main() {
     return;
   }
   vec2 uv = clamp(vUv + vec2(offset.x, -offset.y) / uGridSize, vec2(0.0), vec2(1.0));
-  outColor = texture(uSource, uv);
+  // Premultiplied bilinear sampling keeps transparent neighbors' hidden RGB from bleeding into edges.
+  outColor = sampleBilinear(uSource, uv, vec2(1.0) / vec2(textureSize(uSource, 0)));
 }
 `;
 
@@ -602,6 +606,14 @@ export const paintImageFragmentShader = [
   '    }',
   '    float value = mix(dst.r, dot(paint.rgb, vec3(0.2126, 0.7152, 0.0722)), alpha);',
   '    outColor = vec4(vec3(value), 1.0);',
+  '  } else if (uMode == 1) {',
+  '    float alpha = clamp(uOpacity, 0.0, 1.0);',
+  '    if (paint.a * alpha <= 0.0) {',
+  '      outColor = dst;',
+  '      return;',
+  '    }',
+  '    vec4 linearPaint = vec4(srgb_to_linear(clamp(paint.rgb, 0.0, 1.0)), paint.a);',
+  '    outColor = srcOver(dst, linearPaint, alpha);',
   '  } else {',
   '    float alpha = clamp(uOpacity, 0.0, 1.0);',
   '    if (paint.a * alpha <= 0.0) {',
