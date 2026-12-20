@@ -268,7 +268,13 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
 
       commitDocumentChange(
         'Delete layer mask',
-        (current) => updateLayer(current, layerId, (currentLayer) => ({ ...currentLayer, hasMask: false, maskEnabled: true })),
+        (current) => updateLayer(current, layerId, (currentLayer) => ({
+          ...currentLayer,
+          hasMask: false,
+          maskEnabled: true,
+          maskLinked: true,
+          maskProperties: undefined,
+        })),
         () => {
           const bridge = get().resourceBridge;
           if (!bridge) throw new Error('The canvas backing store is unavailable for mask history.');
@@ -326,7 +332,13 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
             || layerMaskApplyDisabledReason(findLayerById(currentDocument.layers, layerId))) {
             return currentDocument;
           }
-          return updateLayer(currentDocument, layerId, (current) => ({ ...current, hasMask: false, maskEnabled: true }));
+          return updateLayer(currentDocument, layerId, (current) => ({
+            ...current,
+            hasMask: false,
+            maskEnabled: true,
+            maskLinked: true,
+            maskProperties: undefined,
+          }));
         },
         () => {
           const bridge = get().resourceBridge;

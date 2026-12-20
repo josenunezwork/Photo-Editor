@@ -319,7 +319,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
 
   // Defect: src/state/slices/layerMaskSlice.ts:267,325 — deleteLayerMask and applyLayerMask leave stale
   // maskProperties (feather, density, inverted, unlinked offset) and maskLinked: false on maskless layers.
-  it.fails.each(['delete', 'apply'] as const)(
+  it.each(['delete', 'apply'] as const)(
     'clears maskProperties and resets maskLinked when %s removes a layer mask',
     (action) => {
       const a = createRasterLayer({ id: 'a', name: 'A', width: 10, height: 10 });
