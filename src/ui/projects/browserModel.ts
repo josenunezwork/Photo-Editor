@@ -375,8 +375,11 @@ export function isProjectPhoto(ref: LibraryDocumentRef): boolean {
   // A photo still linked live to its folder has its file name only in `source.path`.
   const folderPath = handle ? undefined : ref.originalFolder?.path ?? (ref.source.kind === 'folder' ? ref.source.path : undefined);
   const folderName = folderPath?.split('/').pop() || undefined;
-  const name = handle?.name ?? folderName ?? ref.importedSnapshot?.sourceFilename ?? firstVersion?.title ?? ref.title;
-  if (LAYERED_PROJECT_EXTENSION.test(name)) return false;
+  const fileName = handle?.name ?? folderName ?? ref.importedSnapshot?.sourceFilename;
+  const name = fileName ?? firstVersion?.title ?? ref.title;
+  // Without an original file name, a version title can shadow a layered title like "Artwork.psd";
+  // checking only `name` there lets a real layered document count as a photo and flips a mixed project to photo wording.
+  if (LAYERED_PROJECT_EXTENSION.test(name) || (!fileName && LAYERED_PROJECT_EXTENSION.test(ref.title))) return false;
   if (PHOTO_FILE_EXTENSION.test(name) || ref.photoMeasurements) return true;
   // Keeping a look adds layers to the head; restoring swaps the multi-layer head into versions[0].
   // Count as a photo if the head or any retained version is single-layer, or an older version row omitted layerCount.
