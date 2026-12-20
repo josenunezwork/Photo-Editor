@@ -688,4 +688,49 @@ describe('useGroupEngineRun', () => {
     expect(made.log).toEqual([]);
     expect(hook.result.current.card?.phase).toBe('offered');
   });
+
+  it('reports in-flight photos waiting on an engine or whole-photo question on card.needsAnswer and clears them when answered or stopped', async () => {
+    const made = new MadeSet(refs(6));
+    const hook = mount(made, consentPlan(refs(6)));
+    // First photo asks a question.
+    const first = await approveAndShowFirst(made, hook, 'question');
+    const firstTile = made.tiles.find(item => item.projectRefId === first)!;
+    expect(hook.result.current.card?.phase).toBe('first-sending');
+    expect(hook.result.current.card?.needsAnswer).toEqual([
+      { refId: first, tileId: firstTile.id, ordinal: firstTile.ordinal, name: firstTile.name },
+    ]);
+    expect(made.startCount()).toBe(1);
+
+    // Answering clears the question and settles the first photo into first-shown.
+    await act(async () => {
+      made.patch(first, { engineQuestion: undefined, engineDraft: true, afterUrl: `blob:result-${first}` });
+      made.emit();
+    });
+    await waitFor(() => expect(hook.result.current.card?.phase).toBe('first-shown'));
+    expect(hook.result.current.card?.needsAnswer).toEqual([]);
+
+    // Release into rest-sending: one photo asks a text question, the other asks a whole-photo question.
+    act(() => { hook.result.current.firstShown(`blob:result-${first}`); });
+    act(() => { hook.result.current.release(); });
+    await waitFor(() => expect(made.startCount()).toBe(2));
+    const batch = made.starts[1]!.sent;
+    expect(batch).toHaveLength(2);
+    await act(async () => {
+      made.settle(batch[0]!, 'question');
+      made.patch(batch[1]!, { engineWholePhotoQuestion: { taskId: 'task-whole', intentRevision: 2 } });
+      made.emit();
+    });
+    const expected = batch
+      .map(refId => made.tiles.find(item => item.projectRefId === refId)!)
+      .sort((a, b) => a.ordinal - b.ordinal)
+      .map(item => ({ refId: item.projectRefId!, tileId: item.id, ordinal: item.ordinal, name: item.name }));
+    expect(hook.result.current.card?.phase).toBe('rest-sending');
+    expect(hook.result.current.card?.needsAnswer).toEqual(expected);
+    expect(made.startCount()).toBe(2);
+
+    // Stopping clears needsAnswer immediately.
+    act(() => { hook.result.current.stopHere('not-right'); });
+    await waitFor(() => expect(hook.result.current.card?.phase).toBe('stopped'));
+    expect(hook.result.current.card?.needsAnswer).toEqual([]);
+  });
 });

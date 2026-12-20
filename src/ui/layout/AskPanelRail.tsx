@@ -30,7 +30,12 @@ function AskLaunch() {
       className="focus-ring ask-focus-ring grid h-11 w-11 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary motion-reduce:transition-none"
       onPointerEnter={() => setEngaged(true)} onPointerLeave={() => setEngaged(false)}
       onFocus={() => setEngaged(true)} onBlur={() => setEngaged(false)}
-      onClick={() => document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')?.focus()}>
+      onClick={() => {
+        const direction = document.querySelector<HTMLInputElement>('#general-image-direction:not(:disabled)');
+        // The same live test as Ask's `/`: a mounted but undrawn field (a collapsed panel) never takes the focus.
+        if (direction && !direction.closest('[inert], [hidden]') && direction.getClientRects().length > 0) { direction.focus(); return; }
+        document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')?.focus();
+      }}>
       <AskMark size={16} live={{ engaged, working, waiting }} />
     </button>
   </Tooltip>;

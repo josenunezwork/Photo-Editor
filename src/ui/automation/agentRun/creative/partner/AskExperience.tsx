@@ -1168,9 +1168,13 @@ export function AskExperience(props: AskExperienceProps) {
     inputRef.current?.focus({ preventScroll: true });
   };
   const engineNeededWords = latestMessage?.text ?? '';
+  const sendEngineNeeded = onSendToEngine ?? (props.engineConnected ? onOpenEngine : undefined);
   const turnOnEngine = onOpenEngineDoor ?? (onConnectEngine ? () => onConnectEngine(engineNeededWords) : onOpenEngine ? () => onOpenEngine(engineNeededWords) : undefined);
-  const engineNeededReply = engineNeeded ? <AskEngineNeededReply key="engine-needed" plan={engineNeeded} engineOn={onSendToEngine !== undefined && props.engineConnected !== false}
-    onTurnOnEngine={turnOnEngine} onSendToEngine={onSendToEngine ? () => onSendToEngine(engineNeededWords) : undefined}
+  const engineNeededReply = engineNeeded ? <AskEngineNeededReply key="engine-needed" plan={engineNeeded}
+    engineOn={sendEngineNeeded !== undefined && props.engineConnected !== false}
+    onTurnOnEngine={turnOnEngine}
+    onSendToEngine={onSendToEngine ? () => onSendToEngine(engineNeededWords) : undefined}
+    onReviewInEngine={!onSendToEngine && props.engineConnected && onOpenEngine ? () => onOpenEngine(engineNeededWords) : undefined}
     onPick={pickOffer} pickDisabled={!offerSendable} describedBy={`${id}-stage`} /> : null;
   // Kept: Export and the set action are in the one Next row. The just-kept turn is still the turn in progress, not a step
   // row with its own Undo, and the photo's Kept pill leaves on its own clock, so Undo stays a quiet word on the kept line.
@@ -1728,6 +1732,7 @@ export function AskExperience(props: AskExperienceProps) {
         {!view.source && canAdmitProjectSet && !setReviewOpen ? <Suspense fallback={null}><AskSetStartingPoints
           pinned={hasRequests} label={projectSetLabel} sendable={starterSendable} onChoose={chooseStarter}
           onMakeConsistent={props.onMakeConsistent} renderChip={starterButton} imageRouteAvailable={props.imageRouteAvailable === true} onLeave={onClose} /></Suspense> : null}
+        {!view.source && canAdmitProjectSet && !setReviewOpen && !jobListOpen && props.imageRouteNote ? <p data-ask-image-route-note="true" className="text-[11px] leading-4 text-secondary">{props.imageRouteNote}</p> : null}
         {!view.source && !unboundAdmission && !checkingPhoto ? <AskOpenPhotoTarget onOpenPhoto={onOpenPhoto}
           onCreateDocument={onCreateDocument} onTrySample={onTrySample} waitingWords={Boolean(draft.text)} /> : null}
         {!setReviewOpen && view.sourceStatus === 'changed' && !ownPhotoChange && onReconcileSource ? <button type="button" className={ASK_CONTROL_CLASS}
@@ -1849,14 +1854,15 @@ export function AskExperience(props: AskExperienceProps) {
           measuredEnhance={jobListMode === 'photo' ? photo?.measuredEnhance ?? null : null}
           recent={jobListRecent} thumbnails={jobListMode === 'photo' ? starterThumbnails : null}
           setPhotos={jobListMode === 'set' ? setJobPhotos : undefined} />
+        {jobListOpen && props.imageRouteNote ? <p data-ask-image-route-note="true" className="px-2 pb-1 pt-1.5 text-[11px] leading-4 text-secondary">{props.imageRouteNote}</p> : null}
       </div> : null}
       <div data-ask-engine-receipt="true" className="px-3 empty:hidden" />
       <AskComposer estimate={hasOpenPhoto && draft.text.trim() ? slots?.engineEstimate : null} text={draft.text} continuation={view.brief !== null} canSubmit={taskWorkspaceActive ? onEngineFollowUp !== undefined && draft.text.trim().length > 0 : canSubmit}
         areaControls={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerBar disabled={composing} /> : null}
         areaTools={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerTools disabled={composing} /> : null}
         requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}
-        disabledReason={projectRequestReady || taskWorkspaceActive ? null : disabledReason}
-        reasonId={duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
+        disabledReason={taskWorkspaceActive ? (onEngineFollowUp === undefined ? ASK_COPY.engineIdleComposer : null) : projectRequestReady ? null : disabledReason}
+        reasonId={!taskWorkspaceActive && duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
         primary={view.decision === null && view.publicationReview === null}
         submitLabel={needsAnswer ? ASK_COPY.answer : action === 'steer' ? ASK_COPY.steer : slots?.submitLabel ?? ASK_COPY.submit}
         onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}

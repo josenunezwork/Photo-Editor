@@ -25,7 +25,7 @@ import { applyAskSet, reconcileAskSetSelection, type AskSetMode, type AskSetOutc
 import { createAskSetPreviewTabs } from './askSetPreviewTabs';
 import { saveAskSetRecipe } from './askSetRecipe';
 
-/** Shown on a photo with no preview: it is never ticked, counted or run. */
+/** Fallback shown on a photo with no preview when no specific reason was given: it is never ticked, counted or run. */
 export const ASK_SET_LEFT_OUT = 'Preview failed, so this photo is left out.';
 
 /** Ask's composer when it is on screen and can take focus; the sheet hands focus back to it on close. */
@@ -68,6 +68,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [mode, setMode] = useState<AskSetMode>('same');
   const [preparing, setPreparing] = useState(true);
+  const [preparingProgress, setPreparingProgress] = useState<{ key: string; done: number; total: number } | null>(null);
   const [preparedKey, setPreparedKey] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [processing, setProcessing] = useState<{ index: number; name: string } | null>(null);
@@ -85,6 +86,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const [recipeMessage, setRecipeMessage] = useState<string | null>(null);
   const leftOutId = useId();
   const picker = useRef<HTMLInputElement>(null);
+  const preparationAbort = useRef<AbortController | null>(null);
   const run = useRef<AbortController | null>(null);
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
@@ -100,7 +102,8 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   }, [previewTabs]);
   useEffect(() => {
     const abort = new AbortController();
-    setPreparing(true); setOutcomes(null);
+    preparationAbort.current = abort;
+    setPreparing(true); setOutcomes(null); setPreparingProgress(null);
     setTargets([]);
     const preparation = (async () => {
       await previewTabs.start();
@@ -115,10 +118,12 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       }) : [];
       const sourceRefId = getProjectDocumentLink(look.sourceDocumentId)?.refId;
       const refs = scope !== 'tabs' ? projectSnapshot?.documents.filter(ref => ref.id !== sourceRefId && (scope === 'project' || selectedIds.has(ref.id))) ?? [] : [];
+      const entries: Array<{ id: string; name: string; document?: Document; projectRefId?: string }> = scope === 'tabs' ? documents : refs.map(ref => ({ id: ref.id, name: ref.title }));
+      setPreparingProgress({ key: preparationKey, done: 0, total: entries.length });
       const prepared: AskSetTarget[] = [];
       try {
         try { await actionsRef.current.prepareAskSetPaging?.(); } catch { /* Native tab admission reports unavailable paging per photo. */ }
-        const entries: Array<{ id: string; name: string; document?: Document; projectRefId?: string }> = scope === 'tabs' ? documents : refs.map(ref => ({ id: ref.id, name: ref.title }));
+        if (abort.signal.aborted) return;
         for (const entry of entries) {
           if (abort.signal.aborted) return;
           let target: AskSetTarget;
@@ -137,6 +142,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
           }
           if (abort.signal.aborted) return;
           prepared.push(target); setTargets([...prepared]);
+          setPreparingProgress({ key: preparationKey, done: prepared.length, total: entries.length });
           await new Promise<void>(resolve => setTimeout(resolve, 0));
         }
         // Only previewed photos can be kept, so only they are ticked or remembered as seen.
@@ -147,12 +153,15 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       } finally {
         // Once the sheet is gone, leaving it goes back instead, in its turn.
         if (!abort.signal.aborted) await previewTabs.returnHome();
-        if (!abort.signal.aborted) { setPreparedKey(`${scope}:${mode}:${refresh}`); setPreparing(false); }
+        if (!abort.signal.aborted) { setPreparedKey(preparationKey); setPreparing(false); }
       }
     })();
     previewTabs.trackPreparation(preparation);
-    return () => abort.abort();
-  }, [look, mode, previewTabs, refresh, scope, projectId]);
+    return () => {
+      abort.abort();
+      if (preparationAbort.current === abort) preparationAbort.current = null;
+    };
+  }, [look, mode, preparationKey, previewTabs, scope, projectId]);
 
   const apply = async () => {
     if (busyRef.current || !ready || adding || outcomes) return;
@@ -242,10 +251,13 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const failures = outcomes?.filter(item => item.reason && !item.storageFull && item.reason !== COPY.stopped) ?? [];
   const summary = stopped ? scope === 'tabs' ? COPY.stoppedSummary(applied, notStarted) : COPY.stoppedSavedSummary(saved, applied, notStarted)
     : scope === 'tabs' ? COPY.summary(applied, skipped.length) : COPY.savedSummary(saved, applied, skipped.length);
-  return <Dialog open title={COPY.title} description={COPY.description} returnFocusFallback={askComposerForFocus} onOpenChange={open => { if (!open && !busyRef.current) onClose(); }} dismissable={!running && !adding && !preparing}
+  const preparingStatus = preparingProgress && preparingProgress.key === preparationKey && preparingProgress.total > 0
+    ? `Preparing previews: ${COPY.progress(preparingProgress.done, preparingProgress.total)}…`
+    : COPY.preparing;
+  return <Dialog open title={COPY.title} description={COPY.description} returnFocusFallback={askComposerForFocus} onOpenChange={open => { if (!open && !busyRef.current) { preparationAbort.current?.abort(); onClose(); } }} dismissable={!running && !adding}
     surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" footer={<>
       <p role="status" className="mr-auto text-[12px] tabular-nums text-secondary">{running ? stopping ? COPY.stoppingAfter(stopping.name) : COPY.progress(processing?.index ?? 0, previewCount, processing?.name)
-        : outcomes ? summary : !ready ? COPY.preparing : COPY.reviewCount(previewCount, targets.length)}</p>
+        : outcomes ? summary : !ready ? preparingStatus : COPY.reviewCount(previewCount, targets.length)}</p>
       {/* One footer slot without keys: Keep N, Stop and Done reuse one button element, so focus stays put as it swaps.
           The rest of the press that swapped it (the second click of a double click, a held Enter) must not act on the new label. */}
       {running ? <button className={ASK_CONTROL_CLASS} aria-disabled={stopping ? true : undefined}
@@ -297,8 +309,8 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
             </>}
             onChange={event => setSelected(current => { const next = new Set(current); if (event.target.checked) next.add(target.id); else next.delete(target.id); return next; })}
           />
-          {target.reason ? <span className="text-secondary">{target.reason}</span> : null}
-          {target.preview ? null : <span id={`${leftOutId}-${index}`} className="text-secondary">{ASK_SET_LEFT_OUT}</span>}
+          {!target.preview ? <span id={`${leftOutId}-${index}`} className="text-secondary">{target.reason ?? ASK_SET_LEFT_OUT}</span>
+            : target.reason ? <span className="text-secondary">{target.reason}</span> : null}
         </div>)}
       </div>
       {!targets.length ? <p className="p-6 text-center text-[12px] text-secondary">{COPY.empty}</p> : null}

@@ -141,34 +141,47 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
   }, [waiting, view.on, view.action.kind]);
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
+  const onConnectedRef = useRef(onConnected);
+  onConnectedRef.current = onConnected;
   useEffect(() => {
     if (!arrived) return;
     const timer = window.setTimeout(() => { setArrived(false); onDoneRef.current?.(); }, ENGINE_DOOR_CONNECTED_CLOSE_MS);
     return () => window.clearTimeout(timer);
   }, [arrived]);
 
-  const check = async (connect = false) => {
-    setChecking(true);
+  // 'paired' follows desktop Start/Restart after desktopEngineStart pairs the window: it discovers the new offer
+  // without calling connect(), notifies onConnected once connected, and arms the brief "Engine on" close when the
+  // door is a popover with onDone.
+  const check = async (mode: 'discover' | 'connect' | 'paired' = 'discover') => {
+    if (mounted.current) setChecking(true);
     const started = Date.now();
     try {
-      if (connect) {
-        await generalImageConnection.connect();
-        if (generalImageConnection.get().phase === 'connected') onConnected?.();
-      } else {
-        await generalImageConnection.discover();
+      if (mode === 'connect') await generalImageConnection.connect();
+      else await generalImageConnection.discover();
+      if (mode !== 'discover' && mounted.current) {
+        const latest = generalImageConnection.get();
+        if (latest.phase === 'connected') {
+          onConnectedRef.current?.();
+          if (mode === 'paired' && onDoneRef.current && methodStatus !== 'unavailable' && latest.needsReconnect !== true) {
+            const ready = engineConnectionState(latest, working || latest.working === true);
+            if (ready === 'connected' || ready === 'working' || ready === 'replay') setArrived(true);
+          }
+        }
       }
     } finally {
-      const left = connect ? 0 : ENGINE_CHECK_MIN_MS - (Date.now() - started);
+      const left = mode === 'discover' ? ENGINE_CHECK_MIN_MS - (Date.now() - started) : 0;
       if (left > 0) await new Promise(resolve => window.setTimeout(resolve, left));
       if (mounted.current) setChecking(false);
     }
   };
+  const checkRef = useRef(check);
+  checkRef.current = check;
   const reconnectDefault = async () => {
     if (defaultReconnecting) return;
     setDefaultReconnecting(true);
     try {
       await generalImageConnection.reconnect();
-      if (generalImageConnection.get().phase === 'connected') onConnected?.();
+      if (generalImageConnection.get().phase === 'connected') onConnectedRef.current?.();
     } finally { if (mounted.current) setDefaultReconnecting(false); }
   };
 
@@ -177,15 +190,15 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
     switch (action.kind) {
       case 'start-engine':
         if (onStart) onStart(event);
-        else void desktopEngineStart.start(event, () => void check());
+        else void desktopEngineStart.start(event, () => void checkRef.current('paired'));
         return;
       case 'restart-engine':
         // Restart stops whatever the engine is doing, so with a run active the first click only says so.
         if ((working || state.working === true) && !confirmRestart) { setConfirmRestart(true); return; }
         setConfirmRestart(false);
-        void desktopEngineStart.restart(event, () => void check());
+        void desktopEngineStart.restart(event, () => void checkRef.current('paired'));
         return;
-      case 'connect': void check(true); return;
+      case 'connect': void check('connect'); return;
       case 'reconnect':
         if (reconnect) { if (!reconnect.disabled) reconnect.onReconnect(); }
         else void reconnectDefault();

@@ -13,6 +13,7 @@ import { GENERAL_IMAGE_SEND_CARD_COPY as SEND_COPY } from '@/ui/automation/agent
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { GeneralImageThreadContext, type GeneralImageLiveTurn } from '@/ui/automation/agentRun/generalImage/generalImageThreadSeat';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
+import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
 import type { AskDraft, AskMessage } from './askPresentationTypes';
 import { resetAskAreaState } from './area/askAreaState';
 
@@ -93,10 +94,15 @@ describe('one thread: the engine turn is the Now turn of the same thread, with t
     expect(onInput).not.toHaveBeenCalled();
     expect(onSendToEngine).not.toHaveBeenCalled();
     expect(box().value).toBe('Also make the shadow softer');
+    // Idle engine panel: the bottom box explains where to act instead of blaming a false "Still working" busy state.
+    expect(screen.getByText(ASK_COPY.engineIdleComposer)).toBeTruthy();
+    expect(screen.getByRole('group', { name: ASK_COPY.engineIdleComposer })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: ASK_REFUSAL_COPY.busy })).toBeNull();
 
     fireEvent.click(send);
     await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(document.querySelector('[data-general-image-phase="planning"]')).not.toBeNull());
+    expect(screen.queryByText(ASK_COPY.engineIdleComposer)).toBeNull();
     typeAndEnter('Also make the shadow softer');
     await waitFor(() => expect(task.controller.steer).toHaveBeenCalledWith('Also make the shadow softer'));
     expect(onInput).not.toHaveBeenCalled();

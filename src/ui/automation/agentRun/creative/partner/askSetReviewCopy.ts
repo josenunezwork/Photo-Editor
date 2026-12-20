@@ -17,6 +17,7 @@ function outcomeCountParts(counts: AskSetReviewCounts, engineParts: readonly str
   return [
     countNoun(counts.drafts, 'draft'),
     `${counts.eligible} in Keep All`,
+    ...(counts.waitingOnAnswer ? [`${counts.waitingOnAnswer} waiting on your answer`] : []),
     ...engineParts,
     ...(counts.edgeChecks ? [countNoun(counts.edgeChecks, 'edge check')] : []),
     ...(counts.subjectChoices ? [`${counts.subjectChoices} need${counts.subjectChoices === 1 ? 's' : ''} a product choice`] : []),
@@ -36,6 +37,11 @@ export const ASK_SET_REVIEW_COPY = {
   preparingProgress: (done: number, total: number) => `Preparing drafts: ${done} of ${total}…`,
   outcomeCounts: (counts: AskSetReviewCounts, engineBusy = false) =>
     outcomeCountParts(counts, counts.withEngine ? [`${counts.withEngine} ${engineBusy ? 'still with' : 'waiting for'} the image engine`] : []),
+  waitingOnAnswerStatus: (waitingOnAnswer: number, extra: { readonly stillRunning?: number; readonly kept?: number } = {}) => [
+    `${waitingOnAnswer} waiting on your answer`,
+    ...(extra.stillRunning ? [`${extra.stillRunning} still with the image engine`] : []),
+    ...(extra.kept ? [`${extra.kept} kept`] : []),
+  ].join(' · '),
   stoppedEngineCounts: (counts: AskSetReviewCounts, stoppedWithEngine: number, notSent: number, remainingEngine = 0, engineBusy = false) =>
     outcomeCountParts(counts, [
       ...(stoppedWithEngine ? [`${stoppedWithEngine} stopped`] : []),

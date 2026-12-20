@@ -462,10 +462,44 @@ it('sends an answer only from its photo’s question', () => {
   const view = makeView({ tiles: [{ ...base.tiles[0]!, status: 'needs-engine', engineQuestion: question, note: question.text }] });
   const answer = vi.fn();
   render(<AskSetReviewSurface {...surfaceProps(view)} onAnswerEngineQuestion={answer} />);
+  expect(document.querySelector('[data-ask-set-question-options]')).toBeNull();
+  expect(document.querySelector('[data-ask-set-question-detail]')).toBeNull();
   fireEvent.change(screen.getByRole('textbox', { name: ASK_SET_REVIEW_COPY.engineAnswerLabel }), { target: { value: ' Blue ' } });
   expect(answer).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.engineSendAnswer }));
   expect(answer).toHaveBeenCalledExactlyOnceWith('t-1', question, 'Blue');
+});
+
+it('renders engine question detail and one-click option chips using the existing answer handler', () => {
+  const base = makeView();
+  const question = {
+    text: 'Which finish?',
+    intentRevision: 9,
+    detail: 'This applies to the ceramic mug only.',
+    options: ['Matte white', 'Warm cream', '   '],
+  };
+  const view = makeView({ tiles: [{ ...base.tiles[0]!, status: 'needs-engine', engineQuestion: question, note: question.text }] });
+  const answer = vi.fn();
+  const mounted = render(<AskSetReviewSurface {...surfaceProps(view)} onAnswerEngineQuestion={answer} />);
+
+  expect(document.querySelector('[data-ask-set-question-detail="1"]')?.textContent).toBe('This applies to the ceramic mug only.');
+  const optionsBox = document.querySelector('[data-ask-set-question-options="1"]')!;
+  expect(optionsBox.querySelectorAll('button')).toHaveLength(2);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Warm cream' }));
+  expect(answer).toHaveBeenCalledExactlyOnceWith('t-1', question, 'Warm cream');
+
+  // Typing a custom reply still uses the same handler alongside the option chips.
+  fireEvent.change(screen.getByRole('textbox', { name: ASK_SET_REVIEW_COPY.engineAnswerLabel }), { target: { value: 'Satin ivory' } });
+  fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.engineSendAnswer }));
+  expect(answer).toHaveBeenNthCalledWith(2, 't-1', question, 'Satin ivory');
+
+  // Option chips disable while keeping all so no extra reply fires mid-keep.
+  mounted.rerender(<AskSetReviewSurface {...surfaceProps(makeView({ ...view, keepingAll: true }))} onAnswerEngineQuestion={answer} />);
+  const chip = screen.getByRole('button', { name: 'Matte white' }) as HTMLButtonElement;
+  expect(chip.disabled).toBe(true);
+  fireEvent.click(chip);
+  expect(answer).toHaveBeenCalledTimes(2);
 });
 
 it('binds the whole-photo button to the displayed photo and turn', () => {
