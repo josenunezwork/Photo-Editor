@@ -361,6 +361,8 @@ export class Compositor {
   private cachedLayers: Document['layers'] | null = null;
   /** Selection is a rendered input independent of the immutable layer graph. */
   private cachedSelection: Document['selection'] = null;
+  /** `selectionCacheKey` of the whole-frame cache entry: selection id only while the document samples it. */
+  private cachedSelectionKey: string | null = null;
   private cachedRevision = -1;
   private cachedVariant: CompositeVariant = 'full';
   private cachedExactSpatialOps = false;
@@ -2422,12 +2424,13 @@ export class Compositor {
     this.syncSelection(document);
     this.ensureCompositeTargets(document.width, document.height);
     const exactSpatialOps = this.ops.isExactSpatialOps?.() ?? false;
+    const selectionKey = this.selectionCacheKey(document, document.layers);
 
     if (
       this.cachedComposite &&
       this.cachedDocumentId === document.id &&
       this.cachedLayers === document.layers &&
-      this.cachedSelection === document.selection &&
+      this.cachedSelectionKey === selectionKey &&
       this.cachedRevision === document.revision &&
       this.cachedVariant === variant &&
       (this.cachedExactSpatialOps ?? false) === exactSpatialOps &&
@@ -2435,6 +2438,8 @@ export class Compositor {
       this.cachedHeight === document.height
     ) {
       const pending = this.pendingDirty;
+      // Nothing samples a changed selection here, so the cached frame is current for it too.
+      this.cachedSelection = document.selection;
 
       if (pending === null) {
         return this.cachedComposite;
@@ -2487,6 +2492,7 @@ export class Compositor {
       this.cachedDocumentId = document.id;
       this.cachedLayers = document.layers;
       this.cachedSelection = document.selection;
+      this.cachedSelectionKey = selectionKey;
       this.cachedRevision = document.revision;
       this.cachedVariant = variant;
       this.cachedExactSpatialOps = exactSpatialOps;
@@ -2503,7 +2509,7 @@ export class Compositor {
     const lutDigestKey = document.lutAssets
       ? Object.entries(document.lutAssets).map(([id, asset]) => `${id}:${asset.digest}`).sort().join(',')
       : '';
-    const rootScopeKey = `doc:${document.id}:${document.width}x${document.height}:${variant}:${exactSpatialOps ? 'exact' : 'fast'}:resizing:${this.resizingLayerId ?? ''}:sel:${document.selection?.id ?? 'none'}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}:luts:${lutDigestKey}`;
+    const rootScopeKey = `doc:${document.id}:${document.width}x${document.height}:${variant}:${exactSpatialOps ? 'exact' : 'fast'}:resizing:${this.resizingLayerId ?? ''}:${selectionKey}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}:luts:${lutDigestKey}`;
     const visibleEntries = buildLayerSequence(roots).filter((entry) => {
       const layer = entry.kind === 'layer' ? entry.layer : entry.base;
       return layer.visible && layer.opacity > 0;
@@ -2660,6 +2666,7 @@ export class Compositor {
     this.cachedDocumentId = document.id;
     this.cachedLayers = document.layers;
     this.cachedSelection = document.selection;
+    this.cachedSelectionKey = selectionKey;
     this.cachedRevision = document.revision;
     this.cachedVariant = variant;
     this.cachedExactSpatialOps = exactSpatialOps;
@@ -3899,6 +3906,7 @@ export class Compositor {
     this.cachedDocumentId = document.id;
     this.cachedLayers = document.layers;
     this.cachedSelection = document.selection;
+    this.cachedSelectionKey = this.selectionCacheKey(document, document.layers);
     this.cachedRevision = revision;
     this.cachedVariant = 'full';
     this.cachedExactSpatialOps = this.ops.isExactSpatialOps();
@@ -6269,7 +6277,7 @@ export class Compositor {
       && this.pendingDirty === null
       && this.cachedDocumentId === document.id
       && this.cachedLayers === document.layers
-      && this.cachedSelection === document.selection
+      && this.cachedSelectionKey === this.selectionCacheKey(document, document.layers)
       && this.cachedRevision === document.revision
       && this.cachedVariant === 'full'
       && this.cachedWidth === document.width
@@ -6929,7 +6937,7 @@ export class Compositor {
       let write = runB;
       const parentById = !this.regionReplayActive ? (existingParentById ?? this.buildParentById(document)) : undefined;
       let runBackdropKey: string | null = !this.regionReplayActive
-        ? `clip:${baseLayer.id}:${document.id}:${document.width}x${document.height}:${variant}:sel:${document.selection?.id ?? 'none'}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
+        ? `clip:${baseLayer.id}:${document.id}:${document.width}x${document.height}:${variant}:${this.selectionCacheKey(document, this.subtreeLayers(document, [baseLayer, ...clippedLayers], parentById))}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
         : null;
 
       const baseStep = this.drawLayerEntry(read, write, isolatedBase, document, variant, null, runBackdropKey, parentById);
@@ -7021,7 +7029,7 @@ export class Compositor {
       this.gl.clearColor(0, 0, 0, 0);
       this.gl.clear(this.gl.COLOR_BUFFER_BIT);
       const isoKey = !this.regionReplayActive
-        ? `group:${group.id}:${document.id}:${document.width}x${document.height}:${variant}:sel:${document.selection?.id ?? 'none'}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
+        ? `group:${group.id}:${document.id}:${document.width}x${document.height}:${variant}:${this.selectionCacheKey(document, this.subtreeLayers(document, [group], parentById))}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
         : null;
       const result = this.renderLayerSequence(children, document, groupRead, groupWrite, variant, isoKey, parentById);
       const effectedTexture = variant === 'full'
@@ -7702,13 +7710,48 @@ export class Compositor {
   }
 
   private documentReadsSelectionTexture(document: Document): boolean {
-    return document.layers.some(
+    return this.layersReadSelectionTexture(document.layers);
+  }
+
+  /**
+   * True when any of `layers` can sample the selection texture while compositing. Every
+   * `selectionClip` read reaches `applyEffects`, which clips only enabled nodes whose
+   * `selection` is not 'ignore'; group effects always get the clip and adjustment layers
+   * get it unless `adjustmentSelection` is 'ignore'. Hidden or transparent layers never draw.
+   */
+  private layersReadSelectionTexture(layers: readonly Layer[]): boolean {
+    return layers.some(
       (layer) =>
         layer.visible
         && layer.opacity > 0
         && layer.effects.some((effect) => effect.enabled && effect.selection !== 'ignore')
         && (layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore'),
     );
+  }
+
+  /**
+   * The selection part of a composite cache key: the selection id when `layers` read the
+   * selection texture, otherwise a constant, so marquee/lasso/Cmd+A/Cmd+D edits keep cache
+   * hits on documents that never sample the selection.
+   */
+  private selectionCacheKey(document: Document, layers: readonly Layer[]): string {
+    return this.layersReadSelectionTexture(layers) ? `sel:${document.selection?.id ?? 'none'}` : 'sel-unread';
+  }
+
+  /** `roots` plus every layer nested under them. */
+  private subtreeLayers(
+    document: Document,
+    roots: readonly Layer[],
+    parentById: ReadonlyMap<string, string | null> | undefined,
+  ): Layer[] {
+    const parents = parentById ?? this.buildParentById(document);
+    const rootIds = roots.map((root) => root.id);
+    return [
+      ...roots,
+      ...document.layers.filter((layer) => (
+        !rootIds.includes(layer.id) && rootIds.some((rootId) => this.isGroupDescendant(layer, rootId, parents))
+      )),
+    ];
   }
 
   private flushPendingSelectionSync(): void {
