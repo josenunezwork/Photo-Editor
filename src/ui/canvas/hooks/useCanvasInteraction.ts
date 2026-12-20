@@ -1779,6 +1779,7 @@ const convolveSessionMachine = createLayerSessionMachine<
     const point = documentToSourcePoint(target.layer, docPoint);
     if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return null;
     const useGpu = canUseGpuConvolve(currentDocument, target);
+    const mode = event.altKey ? (ports.mode === 'blur' ? 'sharpen' : 'blur') : ports.mode;
     const backupId = createId('convolve-backup');
     ports.copyTarget(target, backupId);
     // The stroke-start pixels come from the backup a frame's footprint at a time;
@@ -1801,7 +1802,7 @@ const convolveSessionMachine = createLayerSessionMachine<
       height: target.height,
       backupId,
       stroke,
-      mode: ports.mode,
+      mode,
       rate: ports.rate,
       sourceSnapshot,
       sourcePixels,
@@ -1810,7 +1811,7 @@ const convolveSessionMachine = createLayerSessionMachine<
       lastRaw: initial,
       frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
     };
-    if (useGpu) attachGpuConvolveSession(session, backupId, ports.mode, ports.rate, sourceSnapshot ? undefined : () => compositor.readLayerPixelsSrgb(target.layer));
+    if (useGpu) attachGpuConvolveSession(session, backupId, mode, ports.rate, sourceSnapshot ? undefined : () => compositor.readLayerPixelsSrgb(target.layer));
     return {
       kind: 'session',
       target,
@@ -3004,6 +3005,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         target.layer,
       );
       const symmetryMode = activeTool === 'dodgeBurn' || activeTool === 'sponge' ? 'off' : toolOptions.symmetryMode;
+      const invertMode = event.altKey && (activeTool === 'dodgeBurn' || activeTool === 'sponge');
       const radialSymmetry = {
         mirror: toolOptions.symmetryMirror,
         segments: normalizeRadialSymmetrySegments(toolOptions.symmetrySegments),
@@ -3035,6 +3037,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         lastRaw: initialSample,
         gpuStrokeKey,
         pendingFrameFlush: false,
+        invertMode,
       };
       applyStrokeCoverage(
         target,
@@ -3043,7 +3046,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         activeTool === 'eraser',
         activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
         false,
-        coverageEffectForTool(activeTool, toolOptions),
+        coverageEffectForTool(activeTool, toolOptions, invertMode),
         gpuStrokeKey,
       );
       return true;
@@ -3136,7 +3139,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               activeTool === 'eraser',
               activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
               true,
-              coverageEffectForTool(activeTool, toolOptions),
+              coverageEffectForTool(activeTool, toolOptions, active.invertMode),
               active.gpuStrokeKey,
             );
           });
@@ -3151,7 +3154,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         activeTool === 'eraser',
         activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
         true,
-        coverageEffectForTool(activeTool, toolOptions),
+        coverageEffectForTool(activeTool, toolOptions, session.invertMode),
         session.gpuStrokeKey,
       );
       return true;
@@ -3221,7 +3224,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           activeTool === 'eraser',
           activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
           true,
-          coverageEffectForTool(activeTool, toolOptions),
+          coverageEffectForTool(activeTool, toolOptions, session.invertMode),
           session.gpuStrokeKey,
         );
       } else if (session.pendingFrameFlush) {
@@ -3233,7 +3236,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           activeTool === 'eraser',
           activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
           true,
-          coverageEffectForTool(activeTool, toolOptions),
+          coverageEffectForTool(activeTool, toolOptions, session.invertMode),
           session.gpuStrokeKey,
         );
       }
@@ -3253,7 +3256,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         : activeTool === 'pencil'
           ? 'Pencil stroke'
           : activeTool === 'dodgeBurn'
-            ? `${toolOptions.dodgeBurnMode === 'dodge' ? 'Dodge' : 'Burn'} stroke`
+            ? `${(toolOptions.dodgeBurnMode === 'dodge') !== Boolean(session.invertMode) ? 'Dodge' : 'Burn'} stroke`
             : activeTool === 'sponge'
               ? 'Sponge stroke'
               : 'Brush stroke';

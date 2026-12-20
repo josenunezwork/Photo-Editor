@@ -1489,3 +1489,58 @@ describe('real defects exposed by behaviour tests', () => {
     unmount();
   });
 });
+
+describe('retouch effect brushes: Alt flips the mode for one stroke', () => {
+  function setupEffectTool(tool: ToolId, options: Record<string, unknown>) {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
+    env.fillLayer(layer.id, [90, 100, 110, 255]);
+    const doc = createDocument({ name: 'Effect doc', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, tool);
+    useEditorStore.setState({ resourceBridge: env.bridge, toolOptions: { ...useEditorStore.getState().toolOptions, ...options } });
+    const targetEl = createElementTarget();
+    const hook = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl }));
+    const stroke = (pointerId: number, altKey: boolean, y = 20) => act(() => {
+      hook.result.current.interaction.onPointerDown(pointerEvent('pointerdown', 20, y, { target: targetEl, pointerId, altKey }));
+      hook.result.current.interaction.onPointerMove(pointerEvent('pointermove', 30, y, { target: targetEl, pointerId, altKey }));
+      hook.result.current.interaction.endPointer(pointerEvent('pointerup', 30, y, { target: targetEl, pointerId, altKey }));
+    });
+    const effects = () => [
+      ...(env.bridge.applyCoverage as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[9]),
+      ...(env.bridge.applyCoverageRegion as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[11]),
+    ] as Array<{ type: string; exposure?: number; mode?: string } | undefined>;
+    return { env, hook, stroke, effects };
+  }
+
+  it('Alt-dragging Dodge burns for that stroke and leaves the saved mode on Dodge', () => {
+    const { hook, stroke, effects } = setupEffectTool('dodgeBurn', { dodgeBurnMode: 'dodge', dodgeBurnExposure: 50 });
+    stroke(11, true);
+    expect(effects().length).toBeGreaterThan(0);
+    expect(effects().every((effect) => effect?.type === 'dodge-burn' && effect.exposure === -0.5)).toBe(true);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Burn stroke']);
+    expect(useEditorStore.getState().toolOptions.dodgeBurnMode).toBe('dodge');
+    stroke(12, false, 44);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Burn stroke', 'Dodge stroke']);
+    hook.unmount();
+  });
+
+  it('Alt-dragging Sponge desaturates for that stroke and leaves the saved mode on Saturate', () => {
+    const { hook, stroke, effects } = setupEffectTool('sponge', { spongeMode: 'saturate', spongeRate: 50 });
+    stroke(13, true);
+    expect(effects().length).toBeGreaterThan(0);
+    expect(effects().every((effect) => effect?.type === 'sponge' && effect.mode === 'desaturate')).toBe(true);
+    expect(useEditorStore.getState().toolOptions.spongeMode).toBe('saturate');
+    hook.unmount();
+  });
+
+  it('Alt-dragging Blur sharpens for that stroke and leaves the saved mode on Blur', () => {
+    const { env, hook, stroke } = setupEffectTool('blurSharpen', { blurSharpenMode: 'blur', blurSharpenRate: 50 });
+    // Stripes, so a blur or sharpen stroke changes pixels and commits.
+    const pixels = env.ensureLayer('photo');
+    for (let i = 0; i < 64 * 64; i += 1) pixels.fill(i % 2 ? 220 : 30, i * 4, i * 4 + 3);
+    stroke(14, true);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Sharpen stroke']);
+    expect(useEditorStore.getState().toolOptions.blurSharpenMode).toBe('blur');
+    hook.unmount();
+  });
+});

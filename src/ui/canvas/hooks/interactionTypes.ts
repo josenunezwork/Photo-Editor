@@ -59,6 +59,8 @@ export interface StrokeSession {
   lastRaw: BrushSample;
   gpuStrokeKey?: string | null;
   pendingFrameFlush?: boolean;
+  /** Alt was held at the press: Dodge burns and Sponge flips for this stroke. */
+  invertMode?: boolean;
 }
 
 export interface HealSession {
