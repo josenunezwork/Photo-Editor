@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5a41fb27cae4be1d05e95d913c2ff1d1988b3bb5",
-  "editorRevision": "5a41fb27cae4be1d05e95d913c2ff1d1988b3bb5",
+  "qualifiedBase": "5385e93cb54242df05c62efdcb447db0b023d1d2",
+  "editorRevision": "5385e93cb54242df05c62efdcb447db0b023d1d2",
   "files": [
     {
       "path": "index.html",
@@ -8951,8 +8951,8 @@
     },
     {
       "path": "src/lib/export/encoderWorker.ts",
-      "sha256": "95397fdb8578fd87d3d8f4717ec97132f8260a5443f325b7908e2e09cdd431fa",
-      "bytes": 9731
+      "sha256": "7f8ac9eef3659f3ab02ada1fc00ec3c776a1675ab08825f6ba296afb4825604e",
+      "bytes": 11521
     },
     {
       "path": "src/lib/export/encoding.ts",
@@ -8981,8 +8981,8 @@
     },
     {
       "path": "src/lib/export/exportEncode.worker.ts",
-      "sha256": "8b089f76366ad2d96d8686c0303d0a432223c91971fe6628868820a2ddbc594a",
-      "bytes": 5208
+      "sha256": "d2a5dc58f180030b72d86401690e219c48b3e6fba6cb21db86095bee7d6238ef",
+      "bytes": 5788
     },
     {
       "path": "src/lib/export/exportEncodeOptions.ts",
@@ -9008,6 +9008,11 @@
       "path": "src/lib/export/exportPresetInventory.ts",
       "sha256": "2069774f97f10147abeac4260440df4508338a6bc5276918ad0e2d97cacaf4a6",
       "bytes": 7719
+    },
+    {
+      "path": "src/lib/export/exportResample.ts",
+      "sha256": "45e500fdd1fbe88083e9e75e7d01ef9194b4961a9c7cf4a90fd7c13f82be520e",
+      "bytes": 2861
     },
     {
       "path": "src/lib/export/exportSizeLimits.ts",
@@ -16631,8 +16636,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "5f3e4e157b3d0d5b5371641d53b42614df3a20d991af89b53a6044d00efaeb6c",
-      "bytes": 142062
+      "sha256": "928be50dbf37703aa2cfe5e9d0a176084fe707e9cf72ad75b30b0dc9bb151de9",
+      "bytes": 149159
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
