@@ -13,6 +13,14 @@
 
 import type { RgbaImage } from './rgbaImage';
 
+/**
+ * Long-edge working cap (px) for point generation and Delaunay triangulation.
+ * Images at or below this size run unscaled (bit-identical); larger images build
+ * the triangle mesh on a bounded grid and scale vertices back to full output
+ * resolution before rasterising so edges stay razor-sharp at 24 MP+.
+ */
+export const LOW_POLY_WORKING_EDGE = 1600;
+
 export interface LowPolyOptions {
   /** Grid cell size in px (smaller = more triangles). Default 48. */
   cellSize?: number;
@@ -226,32 +234,52 @@ export function delaunay(points: Point[]): Triangle[] {
   return completed;
 }
 
-/** Build the seed points: a jittered grid + image corners + edge-weighted points. */
-function buildPoints(img: RgbaImage, cellSize: number, jitter: number, edgePoints: number, seed: number): Point[] {
+/**
+ * Build the seed points: a jittered grid + image corners + edge-weighted points.
+ * When `(workW, workH)` is smaller than `(img.width, img.height)`, points are placed on the
+ * working grid while sampling source luminance at the corresponding full-res coordinates.
+ */
+function buildPoints(
+  img: RgbaImage,
+  workW: number,
+  workH: number,
+  cellSize: number,
+  jitter: number,
+  edgePoints: number,
+  seed: number,
+): Point[] {
   const { width, height, data } = img;
+  const scaled = workW !== width || workH !== height;
   const rand = mulberry32(seed);
   const pts: Point[] = [];
-  const clampX = (x: number) => Math.max(0, Math.min(width - 1, x));
-  const clampY = (y: number) => Math.max(0, Math.min(height - 1, y));
+  const clampX = (x: number) => Math.max(0, Math.min(workW - 1, x));
+  const clampY = (y: number) => Math.max(0, Math.min(workH - 1, y));
 
   // Image corners + border anchors in pixel-edge space, so the hull covers the
   // whole frame: the fill tests pixel centres (x + 0.5), and the centre of the
-  // last column/row only lies inside a hull that reaches `width` / `height`.
-  pts.push({ x: 0, y: 0 }, { x: width, y: 0 }, { x: 0, y: height }, { x: width, y: height });
-  for (let x = cellSize; x < width; x += cellSize) {
-    pts.push({ x, y: 0 }, { x, y: height });
+  // last column/row only lies inside a hull that reaches `workW` / `workH`.
+  pts.push({ x: 0, y: 0 }, { x: workW, y: 0 }, { x: 0, y: workH }, { x: workW, y: workH });
+  for (let x = cellSize; x < workW; x += cellSize) {
+    pts.push({ x, y: 0 }, { x, y: workH });
   }
-  for (let y = cellSize; y < height; y += cellSize) {
-    pts.push({ x: 0, y }, { x: width, y });
+  for (let y = cellSize; y < workH; y += cellSize) {
+    pts.push({ x: 0, y }, { x: workW, y });
   }
 
-  const luma = (x: number, y: number): number => {
-    const i = (clampY(y) * width + clampX(x)) * 4;
-    return 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
-  };
+  const luma = scaled
+    ? (x: number, y: number): number => {
+        const sx = Math.min(width - 1, Math.floor((clampX(x) * width) / workW));
+        const sy = Math.min(height - 1, Math.floor((clampY(y) * height) / workH));
+        const i = (sy * width + sx) * 4;
+        return 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      }
+    : (x: number, y: number): number => {
+        const i = (clampY(y) * width + clampX(x)) * 4;
+        return 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      };
 
-  for (let gy = 0; gy < height; gy += cellSize) {
-    for (let gx = 0; gx < width; gx += cellSize) {
+  for (let gy = 0; gy < workH; gy += cellSize) {
+    for (let gx = 0; gx < workW; gx += cellSize) {
       const jx = (rand() - 0.5) * 2 * jitter * cellSize;
       const jy = (rand() - 0.5) * 2 * jitter * cellSize;
       pts.push({ x: clampX(gx + cellSize / 2 + jx), y: clampY(gy + cellSize / 2 + jy) });
@@ -364,8 +392,19 @@ export function lowPoly(img: RgbaImage, options: LowPolyOptions = {}): RgbaImage
   const edgePoints = Math.max(0, Math.floor(options.edgePoints ?? 1));
   const seed = options.seed ?? 1;
 
-  const points = buildPoints(img, cellSize, jitter, edgePoints, seed);
-  const tris = delaunay(points);
+  const longEdge = Math.max(width, height);
+  const scaled = longEdge > LOW_POLY_WORKING_EDGE;
+  const workW = scaled ? Math.max(2, Math.round((width * LOW_POLY_WORKING_EDGE) / longEdge)) : width;
+  const workH = scaled ? Math.max(2, Math.round((height * LOW_POLY_WORKING_EDGE) / longEdge)) : height;
+
+  const workPoints = buildPoints(img, workW, workH, cellSize, jitter, edgePoints, seed);
+  const tris = delaunay(workPoints);
+  const points = scaled
+    ? workPoints.map((p) => ({
+        x: p.x === workW ? width : (p.x * width) / workW,
+        y: p.y === workH ? height : (p.y * height) / workH,
+      }))
+    : workPoints;
 
   for (const t of tris) {
     const a = points[t[0]];

@@ -20,10 +20,12 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { mergeInsideSelection } from '@/ui/canvas/pixelOps/wholeLayerFilterMerge';
 import {
   WholeLayerFilterWorkerHost,
   type WholeLayerFilterWorkerRunInput,
 } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
+import type { WholeLayerFilterWorkerCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerProtocol';
 
 import { PhotoActionPreviewHost } from './PhotoActionPreviewHost';
 
@@ -401,18 +403,31 @@ describe('PhotoActionPreviewHost', () => {
         },
       })) as never);
 
-      // Fake worker that replaces every pixel with 200 so mergeInsideSelection's boundary is exact.
+      // Fake worker that replaces every pixel with 200 and honours worker-side `coverage` so
+      // `mergeInsideSelection`'s boundary is exact.
       const host = new WholeLayerFilterWorkerHost(() => {
         const listeners: Array<(event: { data: unknown }) => void> = [];
         return {
           addEventListener(_type: string, fn: (event: { data: unknown }) => void) { listeners.push(fn); },
           removeEventListener() { /* unused */ },
-          postMessage(msg: { identity: unknown; width: number; height: number }) {
+          postMessage(msg: {
+            identity: unknown;
+            width: number;
+            height: number;
+            pixels: ArrayBuffer;
+            coverage?: WholeLayerFilterWorkerCoverage;
+          }) {
             const out = new Uint8ClampedArray(msg.width * msg.height * 4).fill(200);
             for (let i = 3; i < out.length; i += 4) out[i] = 255;
+            const merged = msg.coverage
+              ? mergeInsideSelection(new Uint8ClampedArray(msg.pixels), out, msg.width, {
+                  rect: msg.coverage.rect,
+                  bytes: msg.coverage.bytes ? new Uint8Array(msg.coverage.bytes) : null,
+                })
+              : out;
             queueMicrotask(() => {
               for (const fn of listeners) {
-                fn({ data: { kind: 'ok', identity: msg.identity, width: msg.width, height: msg.height, pixels: out.buffer } });
+                fn({ data: { kind: 'ok', identity: msg.identity, width: msg.width, height: msg.height, pixels: merged.buffer } });
               }
             });
           },

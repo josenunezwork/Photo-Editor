@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { encodeNoiseProfile, measurePhotoNoise } from '@/lib/photoNoise';
+import { mergeInsideSelection } from './wholeLayerFilterMerge';
 import type { WholeLayerFilterJobIdentity } from './wholeLayerFilterWorkerProtocol';
 
 /**
@@ -157,5 +159,102 @@ describe('the whole-layer filter worker entry', () => {
     const out = new Uint8ClampedArray(reply.message.pixels as ArrayBuffer);
     expect(out[0]).toBeGreaterThan(out[2]);
     expect(out[3]).toBe(255);
+  });
+
+  it('measures photo noise in the worker and transfers the original buffer back without copying', () => {
+    const width = 24;
+    const height = 24;
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < pixels.length; i += 4) {
+      pixels[i] = (i * 13) & 255;
+      pixels[i + 1] = (i * 29) & 255;
+      pixels[i + 2] = (i * 47) & 255;
+      pixels[i + 3] = 255;
+    }
+    const expectedNoise = encodeNoiseProfile(measurePhotoNoise({ width, height, data: pixels }));
+    const buffer = pixels.buffer;
+
+    deliver({
+      kind: 'measure-noise',
+      identity: identity({ requestId: 11 }),
+      width,
+      height,
+      pixels: buffer,
+    });
+
+    expect(posted).toHaveLength(1);
+    const [reply] = posted;
+    expect(reply.message.kind).toBe('noise-ok');
+    expect(reply.message.identity).toEqual(identity({ requestId: 11 }));
+    expect(reply.message.noise).toBe(expectedNoise);
+    expect(reply.message.pixels).toBe(buffer);
+    expect(reply.transfer).toEqual([buffer]);
+  });
+
+  it('merges selection coverage inside the worker for single-worker run requests (solid and feathered)', () => {
+    const width = 6;
+    const height = 4;
+    const src = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < src.length; i += 4) {
+      src[i] = 40 + ((i >> 2) % 6) * 30;
+      src[i + 1] = 80;
+      src[i + 2] = 160;
+      src[i + 3] = 255;
+    }
+
+    // Unclipped reference from the worker itself.
+    deliver({
+      kind: 'run',
+      identity: identity({ requestId: 20 }),
+      method: 'equalizeImage',
+      params: {},
+      width,
+      height,
+      pixels: src.slice().buffer,
+    });
+    const wholeOut = new Uint8ClampedArray(posted[0]!.message.pixels as ArrayBuffer);
+
+    const rect = { x: 1, y: 1, w: 3, h: 2 };
+    const mask = Uint8Array.from([0, 128, 255, 64, 192, 255]);
+    const expectedSolid = mergeInsideSelection(src.slice(), wholeOut, width, { rect, bytes: null });
+    const expectedFeathered = mergeInsideSelection(src.slice(), wholeOut, width, { rect, bytes: mask });
+
+    deliver({
+      kind: 'run',
+      identity: identity({ requestId: 21 }),
+      method: 'equalizeImage',
+      params: {},
+      width,
+      height,
+      pixels: src.slice().buffer,
+      coverage: { rect, bytes: null },
+    });
+    deliver({
+      kind: 'run',
+      identity: identity({ requestId: 22 }),
+      method: 'equalizeImage',
+      params: {},
+      width,
+      height,
+      pixels: src.slice().buffer,
+      coverage: { rect, bytes: mask.slice().buffer },
+    });
+
+    expect(posted).toHaveLength(3);
+    expect(new Uint8ClampedArray(posted[1]!.message.pixels as ArrayBuffer)).toEqual(expectedSolid);
+    expect(new Uint8ClampedArray(posted[2]!.message.pixels as ArrayBuffer)).toEqual(expectedFeathered);
+
+    // Out-of-bounds coverage stays silent as a malformed request.
+    deliver({
+      kind: 'run',
+      identity: identity({ requestId: 23 }),
+      method: 'equalizeImage',
+      params: {},
+      width,
+      height,
+      pixels: src.slice().buffer,
+      coverage: { rect: { x: 4, y: 0, w: 4, h: 2 }, bytes: null },
+    });
+    expect(posted).toHaveLength(3);
   });
 });
