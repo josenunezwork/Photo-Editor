@@ -16,7 +16,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { APPEARANCE_RESOLVED_EVENT } from '@/lib/platform/appearance';
-import { penAnchorsClose } from '@/lib/shell/penDraft';
+import { penDraftCanClose } from '@/lib/shell/penDraft';
 import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { projectVectorAnchors, projectVectorPolylines } from '@/lib/vector/vectorPathProjection';
 import type { RulerTick } from '@/lib/shell/rulers';
@@ -84,7 +84,11 @@ export function drawPenAnchors(
   cursor: LocalPoint | null,
 ): void {
   const first = anchors[0];
-  const canClose = anchors.length >= 2 && Boolean(first) && cursor !== null && penAnchorsClose(first as PenDraftAnchor, cursor);
+  // Screen pixels per document pixel, read off the projection itself.
+  const origin = first ? toScreen(first) : null;
+  const step = first ? toScreen({ x: first.x + 1, y: first.y }) : null;
+  const zoom = origin && step ? Math.hypot(step.x - origin.x, step.y - origin.y) : 1;
+  const canClose = penDraftCanClose(anchors, cursor, zoom);
 
   for (const anchor of anchors) {
     const screen = toScreen(anchor);

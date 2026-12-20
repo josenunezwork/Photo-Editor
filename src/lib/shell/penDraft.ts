@@ -25,6 +25,20 @@ export function penAnchorsClose(anchor: PenDraftAnchorLike, point: Point, distan
   return Math.hypot(anchor.x - point.x, anchor.y - point.y) <= distance;
 }
 
+/** Close radius in screen pixels: the same reach as Direct Selection's anchor grab. */
+export const PEN_CLOSE_SCREEN_RADIUS_PX = 7;
+
+/** The close radius in document pixels at `zoom`, so the target keeps its screen size. */
+export function penCloseDistance(zoom: number): number {
+  return PEN_CLOSE_SCREEN_RADIUS_PX / Math.max(zoom, 0.001);
+}
+
+/** True when `point` is on the first anchor of a draft that has something to close. */
+export function penDraftCanClose(anchors: readonly PenDraftAnchorLike[], point: Point | null, zoom: number): boolean {
+  const first = anchors[0];
+  return anchors.length >= 2 && first !== undefined && point !== null && penAnchorsClose(first, point, penCloseDistance(zoom));
+}
+
 /**
  * Drag-from-anchor produces a smooth point: the outgoing handle follows the
  * pointer and the incoming handle is its mirror through the anchor, which is the
@@ -71,6 +85,11 @@ export function penDraftToVectorPath(anchors: readonly PenDraftAnchorLike[], clo
       anchors: anchors.map(toVectorAnchor),
     }],
   };
+}
+
+/** A fill only paints inside a closed subpath; a two-anchor "closed" draft stays open. */
+export function penPathFillShows(path: VectorPath): boolean {
+  return path.subpaths.some((subpath) => subpath.closed);
 }
 
 /** Status/announcement copy for the in-progress path. */

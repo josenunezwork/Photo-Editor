@@ -62,7 +62,7 @@ import {
   type RasterLayerGeometry,
 } from '@/lib/layer/layerTransform';
 import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color/color';
-import { penAnchorWithSymmetricHandles, penAnchorsClose, penDraftToVectorPath } from '@/lib/shell/penDraft';
+import { penAnchorWithSymmetricHandles, penDraftCanClose, penDraftToVectorPath, penPathFillShows } from '@/lib/shell/penDraft';
 import {
   anchorAt,
   isReasonablePoint,
@@ -5641,7 +5641,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // A fill only shows on a closed path, so an open path needs a stroke, and a
     // closed path needs at least one of the two. Force a visible stroke rather
     // than committing a layer that paints nothing.
-    const rendersSomething = style.stroke.enabled || (session.closed && style.fill.enabled);
+    const rendersSomething = style.stroke.enabled || (penPathFillShows(path) && style.fill.enabled);
     const stroke = rendersSomething
       ? style.stroke
       : { ...style.stroke, enabled: true, width: Math.max(1, style.stroke.width) };
@@ -7164,8 +7164,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const first = existing?.anchors[0] ?? null;
 
       // Clicking back onto the first anchor closes the subpath and commits it,
-      // the magnetic-lasso closing-target precedent (4 px in document space).
-      if (existing && first && existing.anchors.length >= 2 && penAnchorsClose(first, docPoint)) {
+      // The target is a fixed reach in screen pixels, so it holds at any zoom.
+      if (existing && first && penDraftCanClose(existing.anchors, docPoint, viewport.zoom)) {
         commitPenPath({ ...existing, closed: true });
         return;
       }

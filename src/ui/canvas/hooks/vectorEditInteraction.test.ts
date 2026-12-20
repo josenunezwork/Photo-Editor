@@ -91,3 +91,12 @@ describe('Direct Selection drag wiring', () => {
     expect(source).toMatch(/setInteraction\(null\)/);
   });
 });
+
+describe('Pen close target and commit (hx-vectoredit)', () => {
+  it('closes on a screen-pixel radius and checks the built path before skipping the stroke', () => {
+    const penDown = source.slice(source.indexOf("if (activeTool === 'pen') {"), source.indexOf("if (activeTool === 'directSelect') {"));
+    expect(penDown).toMatch(/penDraftCanClose\(existing\.anchors, docPoint, viewport\.zoom\)/);
+    expect(source).toMatch(/penPathFillShows\(path\) && style\.fill\.enabled/);
+    expect(source).not.toMatch(/session\.closed && style\.fill\.enabled/);
+  });
+});
