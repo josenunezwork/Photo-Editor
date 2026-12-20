@@ -32,7 +32,15 @@ export function useProjectMethodStorageRelease(
   const [freedCount, setFreedCount] = useState(0);
   const mounted = useRef(true);
   const pendingRef = useRef(false);
+  const generationRef = useRef(0);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    generationRef.current += 1;
+    pendingRef.current = false;
+    setMeasured(null);
+    setMessage(null);
+    setPending(false);
+  }, [projectId]);
   useEffect(() => {
     if (!wanted) { setMeasured(null); return; }
     let active = true;
@@ -42,13 +50,23 @@ export function useProjectMethodStorageRelease(
   }, [database, projectId, wanted, measureKey, freedCount]);
   const onFree = useCallback(() => {
     if (pendingRef.current || pending) return;
+    const generation = generationRef.current;
     pendingRef.current = true;
     setPending(true);
     setMessage(null);
     Promise.resolve().then(() => database.releaseStoppedRunCandidates(projectId)).then(
-      result => { if (mounted.current) setMessage(result.bytes > 0 ? COPY.freed(result.bytes) : null); },
-      () => { if (mounted.current) setMessage(COPY.failed); },
+      result => {
+        if (mounted.current && generationRef.current === generation) {
+          setMessage(result.bytes > 0 ? COPY.freed(result.bytes) : null);
+        }
+      },
+      () => {
+        if (mounted.current && generationRef.current === generation) {
+          setMessage(COPY.failed);
+        }
+      },
     ).finally(() => {
+      if (generationRef.current !== generation) return;
       pendingRef.current = false;
       if (!mounted.current) return;
       setPending(false);

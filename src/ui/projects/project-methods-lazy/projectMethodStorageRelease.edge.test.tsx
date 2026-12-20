@@ -46,10 +46,7 @@ describe('useProjectMethodStorageRelease races and project switching', () => {
     await waitFor(() => expect(result.current.offer?.pending).toBe(false));
   });
 
-  // DEFECT: projectMethodStorageRelease.ts:28-55 never clears `message` when `projectId` changes
-  // and its in-flight `onFree` completion checks only `mounted.current` (not `projectId`), so
-  // freeing stopped runs on Project A leaks Project A's freed-bytes message onto Project B.
-  it.fails('does not leak an in-flight onFree status message from project A onto project B after switching projects', async () => {
+  it('does not leak an in-flight onFree status message from project A onto project B after switching projects', async () => {
     let resolveFreeA!: (value: { runs: number; results: number; bytes: number }) => void;
     const release = vi.fn(async (projectId: string, options?: { readonly dryRun?: boolean }) => {
       if (options?.dryRun) {
