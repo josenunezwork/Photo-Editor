@@ -3501,6 +3501,12 @@ export class Compositor {
     const cachedMask = this.processedMasks?.get(layerId);
     if (cachedMask) { this.pool.release(cachedMask.result); this.processedMasks.delete(layerId); }
     this.previewTargetSizes?.delete(layerId);
+    if (this.displayPyramid && this.resources) {
+      const layerTex = this.resources.getTexture(layerId);
+      if (layerTex) {
+        this.displayPyramid.invalidateSource(layerTex);
+      }
+    }
     this.resources.dispose(layerId);
     this.sourceRevisions.delete(layerId);
     this.residentCheckpoint?.forget(layerId);
@@ -7895,6 +7901,12 @@ export class Compositor {
     this.recoveryRegionRuns?.delete(layerId);
     this.ops.markLayerStale(layerId);
     this.layerStyles?.invalidateLayer(layerId);
+    if (this.displayPyramid && this.resources) {
+      const layerTex = this.resources.getTexture(layerId);
+      if (layerTex) {
+        this.displayPyramid.invalidateSource(layerTex);
+      }
+    }
     if (this.isRenderedLayerId(layerId)) {
       this.invalidate();
     }

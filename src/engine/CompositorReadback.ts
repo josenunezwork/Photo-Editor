@@ -798,7 +798,7 @@ export class CompositorReadback {
       let target: Framebuffer;
       try {
         target = Framebuffer.create(this.gl, {
-          width, height: targetHeight, internalFormat: this.gl.RGBA16F, format: this.gl.RGBA,
+          width, height: useRegionSample ? targetHeight : height, internalFormat: this.gl.RGBA16F, format: this.gl.RGBA,
           type: this.gl.HALF_FLOAT, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
         });
       } catch (error) {

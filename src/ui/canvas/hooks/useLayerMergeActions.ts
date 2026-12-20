@@ -85,6 +85,7 @@ function createSpillableMergedPixels(pixels: ReadbackPixels): SpillableMergedPix
     beginSpill: () => {
       if (disposed) return Promise.resolve(false);
       if (persistedOnDisk) {
+        spillEpoch += 1;
         logicalSpilled = true;
         resident = null;
         return Promise.resolve(true);
@@ -619,7 +620,11 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
               ),
             );
         unsubscribe();
-        if (!pixels || controller.signal.aborted || !isCurrent()) {
+        if (controller.signal.aborted || !isCurrent()) {
+          return;
+        }
+        if (!pixels) {
+          showToast(EDITOR_ERROR.merge, 'error');
           return;
         }
         commitWithPixels(pixels);

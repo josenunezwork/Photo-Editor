@@ -416,9 +416,19 @@ describe('Compositor pooled allocation cleanup', () => {
       presentProgram,
       quad,
       homographyScratch: new Float32Array(9),
-      resources: { allocationStats: () => ({ estimatedTextureBytes: 0 }) },
+      resources: {
+        allocationStats: () => ({ estimatedTextureBytes: 0 }),
+        getTexture: (id: string) => (id === 'direct-layer' ? sourceTex : null),
+      },
+      sourceRevisions: new Map<string, number>(),
+      cachedLayers: [{ id: 'other-doc-layer' }],
       pool: { allocationStats: () => ({ estimatedTextureBytes: 0 }) },
-      ops: { layerCacheRetainedBytes: () => 0, prefixCacheRetainedBytes: () => 0, intermediateBlurRetainedBytes: () => 0 },
+      ops: {
+        layerCacheRetainedBytes: () => 0,
+        prefixCacheRetainedBytes: () => 0,
+        intermediateBlurRetainedBytes: () => 0,
+        markLayerStale: vi.fn(),
+      },
       invalidateComparisonCapture: vi.fn(),
     }) as unknown as Compositor;
     const doc = { id: 'big', width: 8688, height: 5792, revision: 1, layers: [], selection: null } as unknown as Parameters<Compositor['present']>[3];
@@ -462,5 +472,14 @@ describe('Compositor pooled allocation cleanup', () => {
     expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(0);
     expect(deletedFbos).toHaveLength(4);
     expect(deletedTextures).toHaveLength(4);
+
+    // Non-region GPU mutation on a directly-presented layer must still invalidate the cached pyramid
+    // even when cachedLayers belongs to a previous document.
+    compositor.present(fb, { zoom: 0.14, panX: 0, panY: 0 }, { width: 1440, height: 900, dpr: 1 }, doc);
+    expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(expectedPyramidBytes);
+    (compositor as unknown as { bumpLayerSourceRevision: (layerId: string) => void }).bumpLayerSourceRevision('direct-layer');
+    expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(0);
+    expect(deletedFbos).toHaveLength(6);
+    expect(deletedTextures).toHaveLength(6);
   });
 });

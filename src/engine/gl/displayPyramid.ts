@@ -313,6 +313,13 @@ export class DisplayPyramid {
     this.needsFullRebuild = true;
   }
 
+  /** Releases cached levels when the tracked source texture itself is mutated or disposed outside composite(). */
+  invalidateSource(source: Texture): void {
+    if (this.cachedKey?.source === source) {
+      this.releaseLevels();
+    }
+  }
+
   resolve(key: DisplayPyramidKey, footprintX: number, footprintY: number): Texture | null {
     if (this.disposed || this.gl.isContextLost()) {
       return null;

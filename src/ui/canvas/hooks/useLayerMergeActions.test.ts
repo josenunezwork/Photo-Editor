@@ -1003,7 +1003,11 @@ describe('useLayerMergeActions', () => {
           })),
           uploadPixelsToLayer: vi.fn(),
         } as unknown as Compositor;
-        const deferHeavyWork = vi.fn(async (_label: string, work: () => void | Promise<void>) => { await work(); });
+        let workPromise: Promise<void> | null = null;
+        const deferHeavyWork = vi.fn((_label: string, work: () => void | Promise<void>) => {
+          workPromise = Promise.resolve(work());
+          return workPromise;
+        });
 
         const { result } = renderHook(() => useLayerMergeActions(ports({
           compositorRef: { current: compositor },
@@ -1021,7 +1025,7 @@ describe('useLayerMergeActions', () => {
 
         // Even if the readback resolves late with pixels, nothing uploads or commits.
         resolveRead!({ width, height, data: new Uint8Array([1, 2, 3, 255]) });
-        await new Promise<void>((resolve) => setTimeout(resolve, 10));
+        await workPromise;
 
         expect(compositor.uploadPixelsToLayer).not.toHaveBeenCalled();
         expect(useEditorStore.getState().document).toBe(replacement);
@@ -1100,6 +1104,129 @@ describe('useLayerMergeActions', () => {
         await waitFor(() => expect(opfs.files.size).toBe(0));
       } finally {
         opfs.restore();
+      }
+    });
+
+    it('surfaces an error toast when async >4 MP readback returns null on a still-current document', async () => {
+      const width = 2500;
+      const height = 2000;
+      const lower = createRasterLayer({ id: 'lower', name: 'Lower', width, height });
+      const upper = createRasterLayer({ id: 'upper', name: 'Upper', width, height });
+      const document = createDocument({
+        name: 'Null readback',
+        width,
+        height,
+        layers: [lower, upper],
+        activeLayerId: upper.id,
+      });
+      useEditorStore.getState().setDocument(document);
+
+      const showToast = vi.fn();
+      let workPromise: Promise<void> | null = null;
+      const compositor = {
+        invalidate: vi.fn(),
+        isContextLost: () => false,
+        readCompositePixelsSrgbAsync: vi.fn(async () => null),
+        uploadPixelsToLayer: vi.fn(),
+      } as unknown as Compositor;
+      const deferHeavyWork = vi.fn((_label: string, work: () => void | Promise<void>) => {
+        workPromise = Promise.resolve(work());
+        return workPromise;
+      });
+
+      const { result } = renderHook(() => useLayerMergeActions(ports({
+        compositorRef: { current: compositor },
+        commitCompletedDocumentResourceCommand: useEditorStore.getState().commitCompletedDocumentResourceCommand,
+        deferHeavyWork,
+        showToast,
+      })));
+
+      result.current.flattenImage();
+      await waitFor(() => expect(workPromise).not.toBeNull());
+      await workPromise;
+
+      expect(showToast).toHaveBeenCalledWith(expect.any(String), 'error');
+      expect(compositor.uploadPixelsToLayer).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(document);
+    });
+
+    it('ignores a stale hydrate resolution when beginSpill re-spills an already-persisted merge payload', async () => {
+      let releaseRead: (() => void) | null = null;
+      const files = new Map<string, Uint8Array>();
+      const directory = {
+        getDirectoryHandle: async () => directory,
+        getFileHandle: async (name: string, options?: { create?: boolean }) => {
+          if (!options?.create && !files.has(name)) throw new Error(`Missing OPFS file ${name}`);
+          let pending = new Uint8Array(0);
+          return {
+            createWritable: async () => ({
+              write: async (data: Uint8Array) => { pending = data.slice(); },
+              close: async () => { files.set(name, pending); },
+              abort: async () => {},
+            }),
+            getFile: async () => ({
+              arrayBuffer: async () => {
+                await new Promise<void>((resolve) => { releaseRead = resolve; });
+                const stored = files.get(name)!;
+                return stored.buffer.slice(stored.byteOffset, stored.byteOffset + stored.byteLength);
+              },
+            }) as unknown as File,
+          };
+        },
+        removeEntry: async (name: string) => { files.delete(name); },
+      };
+      const originalStorage = Object.getOwnPropertyDescriptor(globalThis.navigator, 'storage');
+      Object.defineProperty(globalThis.navigator, 'storage', {
+        configurable: true,
+        value: { getDirectory: async () => directory },
+      });
+      resetRegionTileSpillStoreForTests();
+      try {
+        const lower = createRasterLayer({ id: 'lower', name: 'Lower', width: 16, height: 8 });
+        const upper = createRasterLayer({ id: 'upper', name: 'Upper', width: 16, height: 8 });
+        const document = createDocument({
+          name: 'Spill race',
+          width: 16,
+          height: 8,
+          layers: [lower, upper],
+          activeLayerId: upper.id,
+        });
+        useEditorStore.getState().setDocument(document);
+
+        const compositor = {
+          invalidate: vi.fn(),
+          withExactSpatialOps: <T,>(fn: () => T) => fn(),
+          readCompositePixelsSrgb: vi.fn(() => ({ width: 16, height: 8, data: new Uint8Array(16 * 8 * 4).fill(9) })),
+          uploadPixelsToLayer: vi.fn(),
+        } as unknown as Compositor;
+
+        const { result } = renderHook(() => useLayerMergeActions(ports({
+          compositorRef: { current: compositor },
+          commitCompletedDocumentResourceCommand: useEditorStore.getState().commitCompletedDocumentResourceCommand,
+        })));
+
+        result.current.flattenImage();
+        const spill = useEditorStore.getState().history.undoStack.at(-1)!.spill!;
+        expect(await spill.beginSpill()).toBe(true);
+
+        const hydratePromise = spill.hydrate();
+        await waitFor(() => expect(releaseRead).not.toBeNull());
+        // Re-spill while hydrate() is still reading from OPFS.
+        expect(await spill.beginSpill()).toBe(true);
+        releaseRead!();
+        await hydratePromise;
+
+        expect(spill.residentMemoryBytes()).toBe(0);
+        expect(spill.needsHydration()).toBe(true);
+        useEditorStore.getState().clearHistory();
+        await waitFor(() => expect(files.size).toBe(0));
+      } finally {
+        resetRegionTileSpillStoreForTests();
+        if (originalStorage) {
+          Object.defineProperty(globalThis.navigator, 'storage', originalStorage);
+        } else {
+          delete (globalThis.navigator as { storage?: unknown }).storage;
+        }
       }
     });
   });
