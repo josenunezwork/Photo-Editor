@@ -395,7 +395,7 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodKeep.ts",
       "row": "6ed2884e11230e1e69708411f8ce5a5aaa4697d1911d3d2a56fe9113dd9400d9",
-      "accepted": "56ac57ce6d6bb14c3e89fa69979d9977409df805e43c2e2201beafd786c2da97"
+      "accepted": "ed3d40d5d1ad7078f17fdc33d10f3c3c9b59fe7811a567a073651bffab0724c2"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodNativePixels.ts",
@@ -575,12 +575,12 @@
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
       "row": "d00d45ab443b8c7bf2eb9e74760032b57a07be0de8dcfc35ba0e4cfeb12dc26f",
-      "accepted": "d00d45ab443b8c7bf2eb9e74760032b57a07be0de8dcfc35ba0e4cfeb12dc26f"
+      "accepted": "8f8f3d3d64cfa7a5d9fe78e45b635dbff58c25fb5fdd8b7f209de076ac0b8641"
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts",
       "row": "ce70a48f1d61ecfe49b8e393f1b8038d40d6f9e03ee682f7ce9810399c5c0ae7",
-      "accepted": "ce70a48f1d61ecfe49b8e393f1b8038d40d6f9e03ee682f7ce9810399c5c0ae7"
+      "accepted": "9b03819b5791ac59428f79080d4441c5931d2c6496bb8b00287aeb90a1acc676"
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodSampleSubject.ts",

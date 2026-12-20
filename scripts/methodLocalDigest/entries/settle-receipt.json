@@ -1,23 +1,16 @@
 {
-  "base": "4e7973c67c93d4d29b2c06a33bd14937ca5d56a530f2fbf4aceba73cc7fdcb72",
-  "accepted": "25963bc3d50d51214c967c4d7d5ec1529866d2723731ff5d9cb989a36e7f7ce4",
+  "base": "25963bc3d50d51214c967c4d7d5ec1529866d2723731ff5d9cb989a36e7f7ce4",
+  "accepted": "f3a338cbc285cb1f92f3314cd9a0a65c0c1919f64c43d9269acfd37858ac97d0",
   "declarations": [
     {
-      "lane": "mb-b-p2-b",
+      "lane": "mb-b-f2-looks",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
-        "src/lib/automation/project/jobs/projectMethodRunCommit.ts"
+        "src/lib/automation/project/jobs/projectMethodKeep.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"
       ],
       "kind": "equivalent",
-      "reason": "After a run's own prepared results fill the 4 GiB storage limit (not a single oversized photo), skip remaining ordinals with the same COPY.storageLimit reason without preparing them; saved-Look pixels, mattes, tones, proof, and non-storage holds are unchanged."
-    },
-    {
-      "lane": "mb-b-p2-g",
-      "files": [
-        "src/lib/automation/generalImage/methodCapabilitySessions.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "buildCapabilitySetRasters now reads up to 3 full-resolution rasters concurrently and writes each downsampled 256x256 tile into its sampled-index slot before packing, producing a byte-identical CapabilitySetRastersInput buffer and preserving null/error skipping and assertActive abort semantics; saved-Look outputs, mattes, tones, and holds are unchanged."
+      "reason": "Intersect protectedContentDigests with stored versions in saveProvenProjectMethod, fail closed on unavailable saved-Look storage in savedLookRefusal, recognize restoredArchivedOriginal in reconcileProjectMethodUndo, and use folder-aware witness comparison (sameProjectMethodFolderWitness) in review resolution; no saved Look output, hold, or proof changes."
     }
   ],
   "legacyIdentity": []
