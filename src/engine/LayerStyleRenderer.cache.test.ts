@@ -49,6 +49,7 @@ interface MockProgram {
 }
 
 function classifyFragmentShader(src: string): string {
+  if (src.includes('uRedChannel') && src.includes('uWidthPx')) return 'style-coverage-projection';
   if (src.includes('uStyleRedChannel') && src.includes('uColor1')) return 'style-gradient-over';
   if (src.includes('uColor1') && src.includes('uColor2') && src.includes('uStyle')) return 'style-gradient-over';
   if (src.includes('uBevel') && src.includes('uHi')) return 'style-bevel-over';
@@ -233,6 +234,24 @@ function createCountingMockWebGL2(opts: { simulatePixels?: boolean; rgba8Only?: 
           const ux = vUvX - offset[0]!;
           const uy = vUvY - offset[1]!;
           a = ux < 0 || uy < 0 || ux > 1 || uy > 1 ? 0 : sampleTex(texAt('uSource'), ux, uy)[3];
+        } else if (kind === 'style-coverage-projection') {
+          // Row 0: does column x hold coverage? Row 1: does coverage row x hold any?
+          const src = texAt('uSource');
+          const useRed = Number(u.get('uRedChannel') ?? 0) === 1;
+          const cw = Number(u.get('uWidthPx') ?? 0);
+          const ch = Number(u.get('uHeightPx') ?? 0);
+          const covered = (cx: number, cy: number) => {
+            const sample = sampleTex(src, (cx + 0.5) / cw, (cy + 0.5) / ch);
+            return (useRed ? sample[0] : sample[3]) > 0.5 / 255;
+          };
+          let hit = false;
+          if (y === 0 && x < cw) {
+            for (let cy = 0; cy < ch && !hit; cy += 1) hit = covered(x, cy);
+          } else if (y === 1 && x < ch) {
+            for (let cx = 0; cx < cw && !hit; cx += 1) hit = covered(cx, x);
+          }
+          r = hit ? 1 : 0;
+          a = 1;
         } else if (kind === 'style-overlay-alpha') {
           const sa = sampleTex(texAt('uSource'), vUvX, vUvY)[3];
           r = sa;
@@ -527,6 +546,16 @@ function createCountingMockWebGL2(opts: { simulatePixels?: boolean; rgba8Only?: 
     getProgramParameter: () => true,
     getProgramInfoLog: () => '',
     deleteProgram: () => {},
+    readPixels: (x: number, y: number, rw: number, rh: number, _format: number, _type: number, dst: Uint8Array) => {
+      const tex = boundFbo?.colorTex ?? null;
+      dst.fill(0);
+      if (!tex?.pixels) return;
+      for (let row = 0; row < rh; row += 1) {
+        for (let col = 0; col < rw * 4; col += 1) {
+          dst[row * rw * 4 + col] = Math.round(clamp01(tex.pixels[((y + row) * tex.width + x) * 4 + col]!) * 255);
+        }
+      }
+    },
     useProgram: (program: MockProgram | null) => { currentProgram = program; },
     getUniformLocation: (program: MockProgram, name: string) => {
       const loc = { program, name };
@@ -1107,6 +1136,7 @@ describe('LayerStyleRenderer cache & direct-to-target rendering', () => {
       expect(mock.counters.drawsByProgram.get('style-inner-shadow') ?? 0).toBe(0);
       expect(mock.counters.drawsByProgram.get('style-inner-glow') ?? 0).toBe(0);
       expect(mock.counters.drawsByProgram.get('copy') ?? 0).toBe(0);
+      expect(mock.counters.drawsByProgram.get('style-coverage-projection') ?? 0).toBe(0);
 
       // Compare against uncached exactSpatialOps path in RGBA8 -> bit-identical!
       compositor.invalidate();

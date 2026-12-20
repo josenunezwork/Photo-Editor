@@ -1,4 +1,3 @@
-import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 
@@ -246,7 +245,7 @@ void main() {
 `;
 
 // Gradient overlay: fill the layer alpha with a linear gradient (linear-RGB colors), composited src-over.
-// uBoundsUv = (min u, min v, span u, span v) of the layer's visible box, so the gradient spans the layer.
+// uBoundsUv = (min u, min v, span u, span v) of the layer's visible pixels, so the whole gradient shows.
 const styleGradientOverFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -276,6 +275,40 @@ void main() {
   float outA = a + base.a * (1.0 - a);
   vec3 outRgb = (outA > 1e-6) ? (col * a + base.rgb * base.a * (1.0 - a)) / outA : vec3(0.0);
   outColor = vec4(outRgb, outA);
+}
+`;
+
+// Visible-bounds projection for Gradient Overlay: row 0 texel x = 1 when column x of the coverage holds any
+// alpha above zero (0.5/255, so R8 and float coverage agree); row 1 texel y does the same for coverage row y.
+const styleCoverageProjectionFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+uniform sampler2D uSource;
+uniform int uRedChannel;
+uniform int uWidthPx;
+uniform int uHeightPx;
+out vec4 outColor;
+float coverageAt(ivec2 p) {
+  vec4 s = texelFetch(uSource, p, 0);
+  return (uRedChannel == 1) ? s.r : s.a;
+}
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  float hit = 0.0;
+  if (p.y == 0) {
+    if (p.x < uWidthPx) {
+      for (int y = 0; y < 32768; ++y) {
+        if (y >= uHeightPx) break;
+        if (coverageAt(ivec2(p.x, y)) > 0.5 / 255.0) { hit = 1.0; break; }
+      }
+    }
+  } else if (p.x < uHeightPx) {
+    for (int x = 0; x < 32768; ++x) {
+      if (x >= uWidthPx) break;
+      if (coverageAt(ivec2(x, p.x)) > 0.5 / 255.0) { hit = 1.0; break; }
+    }
+  }
+  outColor = vec4(hit, 0.0, 0.0, 1.0);
 }
 `;
 
@@ -330,6 +363,12 @@ interface CachedStyleEntry {
   readonly useRedChannel: boolean;
 }
 
+interface CachedGradientBounds {
+  readonly layerId: string;
+  readonly fullKey: string;
+  readonly boundsUv: [number, number, number, number];
+}
+
 interface ResolvedStyleCoverage {
   readonly texture: Texture;
   readonly pooled: Framebuffer | null;
@@ -349,8 +388,10 @@ export class LayerStyleRenderer {
   private readonly styleBevelProgram: Program;
   private readonly styleBevelOverProgram: Program;
   private readonly styledLayerFadeProgram: Program;
+  private readonly coverageProjectionProgram: Program;
   private readonly maxCacheBytes: number;
   private readonly styleCache = new Map<string, CachedStyleEntry>();
+  private readonly gradientBoundsCache = new Map<string, CachedGradientBounds>();
   private readonly layerSlotKeys = new Map<string, Set<string>>();
   private readonly textureHandleIds = new WeakMap<WebGLTexture, number>();
   private nextTextureHandleId = 1;
@@ -384,6 +425,7 @@ export class LayerStyleRenderer {
     this.styleBevelProgram = new Program(gl, fullscreenVertexShader, styleBevelFragmentShader);
     this.styleBevelOverProgram = new Program(gl, fullscreenVertexShader, styleBevelOverFragmentShader);
     this.styledLayerFadeProgram = new Program(gl, fullscreenVertexShader, styledLayerFadeFragmentShader);
+    this.coverageProjectionProgram = new Program(gl, fullscreenVertexShader, styleCoverageProjectionFragmentShader);
   }
 
   /** Retained VRAM currently held by cached style coverage textures, in bytes. */
@@ -397,6 +439,9 @@ export class LayerStyleRenderer {
 
   /** Destroys and evicts every cached style coverage texture for `layerId`. O(1) when uncached. */
   invalidateLayer(layerId: string): void {
+    for (const [slotKey, bounds] of this.gradientBoundsCache) {
+      if (bounds.layerId === layerId) this.gradientBoundsCache.delete(slotKey);
+    }
     const slotKeys = this.layerSlotKeys.get(layerId);
     if (!slotKeys) return;
     for (const slotKey of slotKeys) {
@@ -416,6 +461,7 @@ export class LayerStyleRenderer {
     }
     this.styleCache.clear();
     this.layerSlotKeys.clear();
+    this.gradientBoundsCache.clear();
   }
 
   dispose(): void {
@@ -431,6 +477,7 @@ export class LayerStyleRenderer {
     this.styleBevelProgram.destroy();
     this.styleBevelOverProgram.destroy();
     this.styledLayerFadeProgram.destroy();
+    this.coverageProjectionProgram.destroy();
   }
 
   private styleColorLinear(hex: string): [number, number, number] {
@@ -591,15 +638,78 @@ export class LayerStyleRenderer {
     this.quad.drawFullscreen(this.styleGradientOverProgram);
   }
 
-  /** The layer's box clipped to the document, in GL UV (v = 0 at the document's bottom edge); whole document when empty. */
-  private gradientBoundsUv(layer: Layer, width: number, height: number): [number, number, number, number] {
-    const bounds = layerDocumentBounds(layer);
-    const left = Math.max(0, bounds.x);
-    const top = Math.max(0, bounds.y);
-    const right = Math.min(width, bounds.x + bounds.w);
-    const bottom = Math.min(height, bounds.y + bounds.h);
-    if (!(right - left >= 1 && bottom - top >= 1)) return [0, 0, 1, 1];
-    return [left / width, 1 - bottom / height, (right - left) / width, (bottom - top) / height];
+  /**
+   * The bounds of the layer's visible pixels (coverage alpha above zero, after the mask) in GL UV (v = 0 at the
+   * document's bottom edge); whole document when nothing is visible. Cached per style slot under the coverage
+   * cache's key (content revision, mask, box, effects), so only a content change reads pixels back.
+   */
+  private gradientBoundsUv(
+    layerId: string,
+    slotKey: string,
+    fullKey: string,
+    coverage: ResolvedStyleCoverage,
+    width: number,
+    height: number,
+    exactSpatialOps: boolean,
+  ): [number, number, number, number] {
+    const cached = this.gradientBoundsCache.get(slotKey);
+    if (!exactSpatialOps && cached && cached.fullKey === fullKey) return cached.boundsUv;
+    const boundsUv = this.measureCoverageBoundsUv(coverage.texture, coverage.useRedChannel, width, height);
+    if (exactSpatialOps) {
+      this.gradientBoundsCache.delete(slotKey);
+    } else {
+      this.gradientBoundsCache.set(slotKey, { layerId, fullKey, boundsUv });
+    }
+    return boundsUv;
+  }
+
+  /** Projects coverage onto one row of column hits and one row of row hits, then reads those (width + height) texels. */
+  private measureCoverageBoundsUv(
+    coverage: Texture,
+    useRedChannel: boolean,
+    width: number,
+    height: number,
+  ): [number, number, number, number] {
+    const gl = this.gl;
+    const span = Math.max(width, height);
+    const projection = Framebuffer.create(gl, {
+      width: span,
+      height: 2,
+      internalFormat: gl.RGBA8,
+      format: gl.RGBA,
+      type: gl.UNSIGNED_BYTE,
+      filter: gl.NEAREST,
+      wrap: gl.CLAMP_TO_EDGE,
+    });
+    const hits = new Uint8Array(span * 2 * 4);
+    try {
+      projection.bind();
+      this.coverageProjectionProgram.use();
+      coverage.bind(0);
+      this.coverageProjectionProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.coverageProjectionProgram.setUniform('uRedChannel', { kind: 'int', value: useRedChannel ? 1 : 0 });
+      this.coverageProjectionProgram.setUniform('uWidthPx', { kind: 'int', value: width });
+      this.coverageProjectionProgram.setUniform('uHeightPx', { kind: 'int', value: height });
+      this.quad.drawFullscreen(this.coverageProjectionProgram);
+      gl.readPixels(0, 0, span, 2, gl.RGBA, gl.UNSIGNED_BYTE, hits);
+    } finally {
+      projection.destroy();
+    }
+    const firstAndLast = (row: number, count: number): [number, number] | null => {
+      let first = -1;
+      let last = -1;
+      for (let index = 0; index < count; index += 1) {
+        if (hits[(row * span + index) * 4]! >= 128) {
+          if (first < 0) first = index;
+          last = index;
+        }
+      }
+      return first < 0 ? null : [first, last];
+    };
+    const columns = firstAndLast(0, width);
+    const rows = firstAndLast(1, height);
+    if (!columns || !rows) return [0, 0, 1, 1];
+    return [columns[0] / width, rows[0] / height, (columns[1] + 1 - columns[0]) / width, (rows[1] + 1 - rows[0]) / height];
   }
 
   private compositeBevelOver(
@@ -800,6 +910,9 @@ export class LayerStyleRenderer {
   }
 
   private pruneRemovedLayerSlots(layerId: string, activeSlotKeys: ReadonlySet<string>): void {
+    for (const [slotKey, bounds] of this.gradientBoundsCache) {
+      if (bounds.layerId === layerId && !activeSlotKeys.has(slotKey)) this.gradientBoundsCache.delete(slotKey);
+    }
     const layerSlots = this.layerSlotKeys.get(layerId);
     if (!layerSlots) return;
     for (const slotKey of [...layerSlots]) {
@@ -1105,7 +1218,7 @@ export class LayerStyleRenderer {
               Number(style.params.opacity ?? 0.85),
               clipBase,
               coverage.useRedChannel,
-              this.gradientBoundsUv(layer, width, height),
+              this.gradientBoundsUv(layer.id, slotKey, fullKey, coverage, width, height, exactSpatialOps),
             );
           } else if (style.type === 'bevel-emboss') {
             this.compositeBevelOver(
