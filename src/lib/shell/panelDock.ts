@@ -352,6 +352,15 @@ export function persistProPanelDockSplitPercent(percent: number): void {
   writeDockPref(PRO_PANEL_DOCK_SPLIT_KEY, clampProPanelDockSplitPercent(percent).toString());
 }
 
+/** Forget the person's divider so the dock goes back to sizing its groups by need. */
+export function clearProPanelDockSplitPercent(): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(PRO_PANEL_DOCK_SPLIT_KEY);
+  } catch {
+    // ignore storage availability errors
+  }
+}
+
 function parseInspectorDisclosurePrefs(value: unknown): InspectorDisclosurePrefs {
   if (!value || typeof value !== 'object') {
     return { ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS };
