@@ -349,6 +349,132 @@ describe('layer mask history', () => {
       state().undo(); expect(state().document).toBe(before);
     }
   });
+
+  describe('same-pose exact mask copy and paste', () => {
+    function createSizedMaskBridge(store: Map<string, { width: number; height: number; data: Float32Array }>) {
+      return {
+        ...bridge,
+        createMask: vi.fn<LayerResourceBridge['createMask']>((target, fill) => {
+          const w = target.sourceSize?.w ?? target.size.w;
+          const h = target.sourceSize?.h ?? target.size.h;
+          store.set(target.id, { width: w, height: h, data: new Float32Array(w * h).fill(fill) });
+        }),
+        uploadMaskTopDown: vi.fn<NonNullable<LayerResourceBridge['uploadMaskTopDown']>>((id, width, height, data) => {
+          store.set(id, { width, height, data: data.slice() });
+        }),
+        deleteMask: vi.fn<LayerResourceBridge['deleteMask']>((id) => { store.delete(id); }),
+        readMaskPixels: vi.fn<NonNullable<LayerResourceBridge['readMaskPixels']>>((target) => {
+          const mask = store.get(target.id);
+          if (!mask) return null;
+          const data = new Uint8Array(mask.width * mask.height * 4);
+          for (let i = 0; i < mask.data.length; i += 1) {
+            const byte = Math.round(mask.data[i]! * 255);
+            data[i * 4] = byte;
+            data[i * 4 + 1] = byte;
+            data[i * 4 + 2] = byte;
+            data[i * 4 + 3] = 255;
+          }
+          return { width: mask.width, height: mask.height, data };
+        }),
+      } as unknown as LayerResourceBridge;
+    }
+
+    it('preserves off-canvas mask texels byte-exact when source and target share pose', () => {
+      const sizedMasks = new Map<string, { width: number; height: number; data: Float32Array }>();
+      const sizedBridge = createSizedMaskBridge(sizedMasks);
+      const a = createRasterLayer({ id: 'a', name: 'A', width: 4, height: 4, offset: { x: -2, y: -2 } });
+      const b = createRasterLayer({ id: 'b', name: 'B', width: 4, height: 4, offset: { x: -2, y: -2 } });
+      state().setDocument(createDocument({ name: 'OffCanvas', width: 2, height: 2, activeLayerId: 'a', layers: [a, b] }));
+      state().setResourceBridge(sizedBridge);
+
+      const expected = Float32Array.from({ length: 16 }, (_, i) => ((i * 17) % 256) / 255);
+      state().addLayerMask('white');
+      sizedMasks.set('a', { width: 4, height: 4, data: expected.slice() });
+
+      const before = state().document;
+      state().copyLayerMask('a', 'b');
+      expect(sizedMasks.get('b')?.data).toEqual(expected);
+      state().undo();
+      expect(state().document).toBe(before);
+      expect(sizedMasks.has('b')).toBe(false);
+      state().redo();
+      expect(sizedMasks.get('b')?.data).toEqual(expected);
+
+      // Clipboard copy + paste onto another same-pose layer is also byte-exact even after source changes.
+      state().copyLayerMaskToClipboard('a');
+      sizedMasks.set('a', { width: 4, height: 4, data: new Float32Array(16) });
+      sizedMasks.delete('b');
+      state().setDocument(createDocument({ name: 'CrossDoc', width: 2, height: 2, activeLayerId: 'b', layers: [b] }));
+      state().pasteLayerMask('b');
+      expect(sizedMasks.get('b')?.data).toEqual(expected);
+    });
+
+    it('avoids double resampling for rotated, scaled, and perspective-quad layers with matching pose', () => {
+      const sizedMasks = new Map<string, { width: number; height: number; data: Float32Array }>();
+      const sizedBridge = createSizedMaskBridge(sizedMasks);
+      const quad = {
+        corners: [
+          { x: -1, y: 0.5 },
+          { x: 5.5, y: -0.5 },
+          { x: 6, y: 4.5 },
+          { x: 0, y: 5 },
+        ] as const,
+      };
+      const rotA = { ...createRasterLayer({ id: 'ra', name: 'RA', width: 4, height: 4, offset: { x: 1, y: -1 } }), size: { w: 6, h: 5 }, rotation: 0.45 };
+      const rotB = { ...createRasterLayer({ id: 'rb', name: 'RB', width: 4, height: 4, offset: { x: 1, y: -1 } }), size: { w: 6, h: 5 }, rotation: 0.45 };
+      const quadA = { ...createRasterLayer({ id: 'qa', name: 'QA', width: 4, height: 4 }), quad };
+      const quadB = { ...createRasterLayer({ id: 'qb', name: 'QB', width: 4, height: 4 }), quad: { corners: quad.corners.map(c => ({ ...c })) as typeof quad.corners } };
+      state().setDocument(createDocument({ name: 'Transformed', width: 4, height: 4, activeLayerId: 'ra', layers: [rotA, rotB, quadA, quadB] }));
+      state().setResourceBridge(sizedBridge);
+
+      const checker = Float32Array.from({ length: 16 }, (_, i) => ((Math.floor(i / 4) + (i % 4)) % 2 === 0 ? 1 : 51 / 255));
+      state().addLayerMask('white');
+      sizedMasks.set('ra', { width: 4, height: 4, data: checker.slice() });
+      state().copyLayerMask('ra', 'rb');
+      expect(sizedMasks.get('rb')?.data).toEqual(checker);
+
+      state().setActiveLayer('qa');
+      state().addLayerMask('white');
+      sizedMasks.set('qa', { width: 4, height: 4, data: checker.slice() });
+      state().copyLayerMask('qa', 'qb');
+      expect(sizedMasks.get('qb')?.data).toEqual(checker);
+    });
+
+    it('falls back to document-space projection when pose or mask offset differs, and matches when effective pose matches', () => {
+      const sizedMasks = new Map<string, { width: number; height: number; data: Float32Array }>();
+      const sizedBridge = createSizedMaskBridge(sizedMasks);
+      const a = createRasterLayer({ id: 'a', name: 'A', width: 4, height: 1, offset: { x: 0, y: 0 } });
+      const b = createRasterLayer({ id: 'b', name: 'B', width: 4, height: 1, offset: { x: 0, y: 0 } });
+      const c = createRasterLayer({ id: 'c', name: 'C', width: 4, height: 1, offset: { x: 2, y: 0 } });
+      state().setDocument(createDocument({ name: 'MovedMask', width: 4, height: 1, activeLayerId: 'a', layers: [a, b, c] }));
+      state().setResourceBridge(sizedBridge);
+
+      state().addLayerMask('white');
+      const sourceBytes = new Float32Array([1, 51 / 255, 102 / 255, 204 / 255]);
+      sizedMasks.set('a', { width: 4, height: 1, data: sourceBytes.slice() });
+      // Shift source mask right by 2 px: mask texels 0,1 sit at doc x=2,3; texels 2,3 hang off-canvas at x=4,5.
+      state().setDocument({
+        ...state().document!,
+        layers: state().document!.layers.map(l => (l.id === 'a' ? { ...l, maskProperties: { offset: { x: 2, y: 0 } } } : l)),
+      });
+
+      // Layer b is at offset (0,0) != effective mask offset (2,0): must project in document space.
+      state().copyLayerMask('a', 'b');
+      expect(sizedMasks.get('b')?.data).toEqual(new Float32Array([0, 0, 1, 51 / 255]));
+
+      // Layer c is at offset (2,0) == effective mask offset (2,0): must copy raw bytes including off-canvas texels 2,3.
+      state().copyLayerMask('a', 'c');
+      expect(sizedMasks.get('c')?.data).toEqual(sourceBytes);
+
+      // Legacy clipboard entries without raw still paste via document selection.
+      state().pasteLayerMask('b', {
+        selection: createSelectionFromMask(4, 1, new Float32Array([0, 1, 0, 0])),
+        properties: undefined,
+        enabled: true,
+      });
+      expect(sizedMasks.get('b')?.data).toEqual(new Float32Array([0, 1, 0, 0]));
+    });
+  });
 });
 
 describe('mask properties live draft', () => {
