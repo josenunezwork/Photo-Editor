@@ -218,8 +218,8 @@ function extractExplicitOrdinals(targetPhrase: string, maxOrdinal: number): {
     }
   }
 
-  if (/^(?:(?:photos?|tiles?|images?|numbers?|items?)\s+)?#?\d{1,2}(?:st|nd|rd|th)?(?:\s*(?:,|and|&)\s*#?\d{1,2}(?:st|nd|rd|th)?)*(?:\s+(?:ones?|photos?|tiles?|images?))?$/iu.test(lower)) {
-    const nums = [...lower.matchAll(/#?(\d{1,2})(?:st|nd|rd|th)?/giu)].map(m => Number(m[1]));
+  if (/^(?:(?:photos?|tiles?|images?|numbers?|items?)\s+)?#?\d{1,4}(?:st|nd|rd|th)?(?:\s*(?:,|and|&)\s*#?\d{1,4}(?:st|nd|rd|th)?)*(?:\s+(?:ones?|photos?|tiles?|images?))?$/iu.test(lower)) {
+    const nums = [...lower.matchAll(/#?(\d{1,4})(?:st|nd|rd|th)?/giu)].map(m => Number(m[1]));
     if (nums.length > 0) {
       const bad = nums.find(n => n < 1 || n > maxOrdinal);
       if (bad !== undefined) return { ordinals: [], outOfRange: bad };
@@ -227,7 +227,7 @@ function extractExplicitOrdinals(targetPhrase: string, maxOrdinal: number): {
     }
   }
 
-  const nthOne = /^(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)(?:\s+(?:one|photo|tile|image|product|portrait))?$/iu.exec(lower);
+  const nthOne = /^(?:the\s+)?(\d{1,4})(?:st|nd|rd|th)(?:\s+(?:one|photo|tile|image|product|portrait))?$/iu.exec(lower);
   if (nthOne) {
     const n = Number(nthOne[1]);
     return n < 1 || n > maxOrdinal ? { ordinals: [], outOfRange: n } : { ordinals: [n] };
@@ -508,7 +508,7 @@ export function resolveSetFollowUp(
   }
 
   if (!targetPhrase) {
-    const makeTargetAdj = /^make\s+(the\s+.+?|that\s+one|photo\s+#?\d{1,2}|tile\s+#?\d{1,2}|#\d{1,2})\s+((?:a\s+(?:little|bit|touch)\s+|slightly\s+|much\s+)?(?:warmer|cooler|colder|brighter|lighter|darker|softer|sharper|more\s+[a-z -]+|less\s+[a-z -]+))$/iu.exec(
+    const makeTargetAdj = /^make\s+(the\s+.+?|that\s+one|photo\s+#?\d{1,4}|tile\s+#?\d{1,4}|#\d{1,4})\s+((?:a\s+(?:little|bit|touch)\s+|slightly\s+|much\s+)?(?:warmer|cooler|colder|brighter|lighter|darker|softer|sharper|more\s+[a-z -]+|less\s+[a-z -]+))$/iu.exec(
       text,
     );
     if (makeTargetAdj) {
@@ -518,7 +518,7 @@ export function resolveSetFollowUp(
   }
 
   if (!targetPhrase) {
-    const verbTarget = /^(brighten|lighten|darken|warm(?:\s+up)?|cool(?:\s+down)?|soften|sharpen)\s+(the\s+.+?|that\s+one|photo\s+#?\d{1,2}|tile\s+#?\d{1,2}|#\d{1,2})(?:\s+(a\s+(?:bit|little)|slightly|a\s+lot))?$/iu.exec(
+    const verbTarget = /^(brighten|lighten|darken|warm(?:\s+up)?|cool(?:\s+down)?|soften|sharpen)\s+(the\s+.+?|that\s+one|photo\s+#?\d{1,4}|tile\s+#?\d{1,4}|#\d{1,4})(?:\s+(a\s+(?:bit|little)|slightly|a\s+lot))?$/iu.exec(
       text,
     );
     if (verbTarget) {
@@ -528,7 +528,7 @@ export function resolveSetFollowUp(
   }
 
   if (!targetPhrase) {
-    const prepTarget = /^(.+?)\s+(?:on|for|in)\s+(the\s+.+?|that\s+one|photo\s+#?\d{1,2}|tile\s+#?\d{1,2}|#\d{1,2})(?:\s+only)?$/iu.exec(
+    const prepTarget = /^(.+?)\s+(?:on|for|in)\s+(the\s+.+?|that\s+one|photo\s+#?\d{1,4}|tile\s+#?\d{1,4}|#\d{1,4})(?:\s+only)?$/iu.exec(
       text,
     );
     if (prepTarget) {

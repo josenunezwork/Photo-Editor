@@ -36,8 +36,7 @@ const emptyState: SetFollowUpConversationState = {
 describe('typed commands on large sets (100+ photos)', () => {
   const tiles120 = makeTiles(120);
 
-  // Defect: setFollowUpResolver.ts:175,216,225,477,487,497 cap ordinals at \d{1,2} (1..99), returning null for #100+ in 100-500 photo sets.
-  it.fails('resolves skip, include, undo, and targeted adjustments for tile #100 and above', () => {
+  it('resolves skip, include, undo, and targeted adjustments for tile #100 and above', () => {
     expect(resolveSetFollowUp('skip #100', tiles120, emptyState)).toMatchObject({
       kind: 'resolved',
       ordinals: [100],
