@@ -12,7 +12,7 @@ import { ASK_SET_GRID_COPY } from './askSetGridCopy';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
-import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, catalogueStageHidesCleanImport, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
+import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, catalogueStageHidesCleanImport, catalogueStatusCounts, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
 import { useProvideAskProjectStanding } from './askProjectStanding';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
@@ -2822,6 +2822,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       lookName: guard?.lookName,
     }, guard));
   };
+  // Derived from the same resolved states, Fix ledger kinds and earlier-version count the tiles render ("Fixed", "V2"),
+  // so the band's kept/settled counts, the tiles and the need-you row can never disagree.
+  const statusCounts = useMemo(() => catalogueStatusCounts({
+    photos: project.documents.map(ref => ({ id: ref.id, hasEarlierVersion: earlierVersionCount(ref) > 0 })),
+    resolvedStates: photoResolvedStates,
+    fixKinds: photoFixKinds,
+    hasRun: resultRunJob !== null || waiting?.destination.kind === 'review' || photoLookStates.size > 0,
+    leftAloneIds,
+  }), [project.documents, photoResolvedStates, photoFixKinds, resultRunJob, waiting, photoLookStates.size, leftAloneIds]);
   const liveStageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {
@@ -2843,6 +2852,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     secondaryWaiting: waiting ? secondaryWaiting : null,
     cullWaiting,
     withLook: [...photoLookStates.values()].filter(state => state === 'kept').length,
+    keptCount: statusCounts.kept,
+    leftAsTheyWere: statusCounts.leftAsTheyWere,
     exportCount: deliverableExport.documents.length,
     exportWithoutLook: deliverableExport.documents.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
     ...(deliverableExport.documents.some(ref => photoLookStates.get(ref.id) !== 'kept' && !isUneditedPhoto(ref)) ? { exportWithoutLookEdited: true } : {}),

@@ -318,6 +318,98 @@ describe('the band claims nothing changed only while nothing was kept', () => {
     await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
     expect(band()).toContain('nothing in the project has changed yet');
   });
+
+  it('shows "3 ready · 3 need you · 3 kept so far" when held photos were fixed and kept (Fixed · V2), never "nothing in the project has changed yet"', async () => {
+    const readyIds = ids(3, 'r'), heldIds = ids(3, 'h'), fixedIds = ids(3, 'f');
+    const allIds = [...readyIds, ...heldIds, ...fixedIds];
+    const fixedDoc = (id: string): LibraryDocumentRef => ({
+      ...photo(id),
+      versions: [{ id: 'v1', tileDocumentId: `old-${id}`, savedAt: 1, estimatedBytes: 80, revisionAtSave: 1 }],
+    });
+    project = {
+      id: 'project-wave1',
+      name: 'Wave one',
+      createdAt: 1,
+      updatedAt: 20,
+      documents: [...readyIds.map(photo), ...heldIds.map(photo), ...fixedIds.map(fixedDoc)],
+    };
+    const { recordFix } = await import('./projectMethodFixes');
+    for (let i = 0; i < fixedIds.length; i += 1) {
+      const id = fixedIds[i]!;
+      const doc = project.documents.find(ref => ref.id === id)!;
+      expect(recordFix(project, {
+        jobId: 'job-1',
+        ordinal: 6 + i,
+        kind: 'ask',
+        recordedHead: { tileDocumentId: `old-${id}`, revisionAtAdd: 1, versionCount: 0 },
+      }, doc)).toBe(true);
+    }
+    mocks.states = new Map<string, ProjectPhotoResolvedLookState>([
+      ...readyIds.map(id => [id, 'ready'] as const),
+      ...heldIds.map(id => [id, 'needs-check'] as const),
+      ...fixedIds.map(id => [id, 'fixed'] as const),
+    ]);
+    mocks.passed = new Set([0, 1, 2]);
+    mocks.waiting = readyWaiting(3);
+    useAutomationJobsStore.setState({ jobs: [finishedRun(allIds)] });
+    await mount(project);
+    await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
+    expect(band()).toContain('3 ready · 3 need you · 3 kept so far');
+    expect(band()).not.toContain('nothing in the project has changed yet');
+    expect(document.querySelector('[data-need-you-heading]')?.textContent).toBe('3 need you');
+    for (const id of fixedIds) {
+      const tile = document.querySelector(`[data-project-doc-tile="${id}"]`)!;
+      expect(tile.querySelector('[data-project-look-state="fixed"]')?.textContent).toBe('Fixed');
+      expect(tile.querySelector(`[data-project-doc-meta="${id}"]`)?.textContent).toContain('V2');
+    }
+  });
+
+  it('shows "All 9 settled · 6 kept, 3 left as they were" once all 9 are settled across Look keeps, Fixed · V2, and Use Originals / Leave Out', async () => {
+    const keptIds = ids(3, 'k'), fixedIds = ids(3, 'f'), origIds = ids(3, 'o');
+    const allIds = [...keptIds, ...fixedIds, ...origIds];
+    const fixedDoc = (id: string): LibraryDocumentRef => ({
+      ...photo(id),
+      versions: [{ id: 'v1', tileDocumentId: `old-${id}`, savedAt: 1, estimatedBytes: 80, revisionAtSave: 1 }],
+    });
+    project = {
+      id: 'project-wave1',
+      name: 'Wave one',
+      createdAt: 1,
+      updatedAt: 20,
+      documents: [...keptIds.map(photo), ...fixedIds.map(fixedDoc), ...origIds.map(photo)],
+    };
+    const { recordFix } = await import('./projectMethodFixes');
+    for (let i = 0; i < fixedIds.length; i += 1) {
+      const id = fixedIds[i]!;
+      const doc = project.documents.find(ref => ref.id === id)!;
+      expect(recordFix(project, {
+        jobId: 'job-1',
+        ordinal: 3 + i,
+        kind: 'ask',
+        recordedHead: { tileDocumentId: `old-${id}`, revisionAtAdd: 1, versionCount: 0 },
+      }, doc)).toBe(true);
+    }
+    const origKinds = ['original', 'original', 'left-out'] as const;
+    for (let i = 0; i < origIds.length; i += 1) {
+      const id = origIds[i]!;
+      const doc = project.documents.find(ref => ref.id === id)!;
+      expect(recordFix(project, {
+        jobId: 'job-1',
+        ordinal: 6 + i,
+        kind: origKinds[i]!,
+        recordedHead: { tileDocumentId: `tile-${id}`, revisionAtAdd: 1, versionCount: 0 },
+      }, doc)).toBe(true);
+    }
+    mocks.states = new Map<string, ProjectPhotoResolvedLookState>([
+      ...keptIds.map(id => [id, 'kept'] as const),
+      ...fixedIds.map(id => [id, 'fixed'] as const),
+      ...origIds.map(id => [id, 'fixed'] as const),
+    ]);
+    mocks.waiting = null;
+    useAutomationJobsStore.setState({ jobs: [finishedRun(allIds)] });
+    await mount(project);
+    await waitFor(() => expect(band()).toContain('All 9 settled · 6 kept, 3 left as they were'));
+  });
 });
 
 describe('Use Originals says what it did and keeps its Undo', () => {
@@ -349,7 +441,7 @@ describe('after Keep with photos that need you left', () => {
     mocks.waiting = { label: '2 need a check', destination: { kind: 'review', jobId: 'job-1', section: 'checks' } };
     useAutomationJobsStore.setState({ jobs: [finishedRun([...keptIds, ...heldIds])] });
     await mount(project);
-    await waitFor(() => expect(band()).toContain('2 need you · 10 photos kept, not exported yet'));
+    await waitFor(() => expect(band()).toContain('2 need you · 10 kept so far'));
     expect(band()).not.toContain('need a check');
     expect(document.querySelector('[data-project-detail] [data-catalogue-band-details]')).not.toBeNull();
   });
@@ -366,14 +458,14 @@ describe('the band keeps the kept count while photos need you (re-look medium 3)
     mocks.secondary = checks(2, 'job-0');
     useAutomationJobsStore.setState({ jobs: [finishedRun([...keptIds, ...heldIds])] });
     await mount(project);
-    await waitFor(() => expect(band()).toContain('2 need you · 10 photos kept, not exported yet'));
+    await waitFor(() => expect(band()).toContain('2 need you · 10 kept so far'));
     expect(band()).not.toContain('need a check');
   });
   it('a finished run with nothing ready left: the need-you count and the kept count', async () => {
     await mountBoard(0, 7, new Set(), 34);
     mocks.secondary = { label: '7 need a check', destination: { kind: 'review', jobId: 'job-1', section: 'checks' } };
     act(() => { useAutomationJobsStore.setState({ jobs: [{ ...finishedRun([...mocks.states.keys()]), updatedAt: 8 }] }); });
-    await waitFor(() => expect(band()).toContain('7 need you · 34 photos kept, not exported yet'));
+    await waitFor(() => expect(band()).toContain('7 need you · 34 kept so far'));
     expect(band()).not.toContain('need a check');
   });
 });
@@ -396,7 +488,7 @@ describe('no half-settled line after a Keep (re-look medium 4)', () => {
       mocks.waiting = null;
       useAutomationJobsStore.setState({ jobs: [{ ...finishedRun([...mocks.states.keys()]), updatedAt: 9 }] });
     });
-    await waitFor(() => expect(band()).toContain('3 photos kept, not exported yet'));
+    await waitFor(() => expect(band()).toContain('All 3 settled · 3 kept'));
     expect(askProjectRestState({ band: askProjectStanding(project.id)!.band! }).sentence).toBe('3 photos have this look');
   });
 
@@ -426,7 +518,7 @@ describe('no half-settled line after a Keep (re-look medium 4)', () => {
       mocks.waiting = null;
       useAutomationJobsStore.setState({ jobs: [{ ...finishedRun([...mocks.states.keys()]), updatedAt: 9 }] });
     });
-    await waitFor(() => expect(band()).toContain('3 photos kept, not exported yet'));
+    await waitFor(() => expect(band()).toContain('All 3 settled · 3 kept'));
     // Export arrives in the same seat, and focus is still on it.
     const exportSeat = bandEl()!.querySelector<HTMLButtonElement>('[data-catalogue-band-primary="export"]')!;
     expect(exportSeat).toBe(seat);
