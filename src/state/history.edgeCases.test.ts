@@ -255,11 +255,7 @@ describe('history baseline bookmarks across branching, coalescing, and clear', (
     expect(reconciled.resolved[0]?.entryIndex).toBe(-1);
   });
 
-  // DEFECT (src/lib/history/historyBookmarks.ts:594-608):
-  // Same root cause when the first edit on a document coalesces: the second tick
-  // replaces commands[0] with a new Command object whose token differs, deleting
-  // the user's Opening state bookmark on the second slider tick / keystroke.
-  it.fails('keeps an Opening state bookmark when the first edit on the document coalesces', () => {
+  it('keeps an Opening state bookmark when the first edit on the document coalesces', () => {
     let history = createHistoryState();
     const created = createHistoryBookmark([], history, 'Original', {
       id: 'orig-2',
