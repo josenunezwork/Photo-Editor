@@ -178,6 +178,31 @@ describe('PhotoActionDialog', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it('applies a typed decimal on a float parameter whose slider steps by whole numbers', () => {
+    const onSubmit = vi.fn();
+    render(
+      <TooltipProvider>
+        <PhotoActionDialog label="Surface Blur" method="surfaceBlur" onOpenChange={vi.fn()} onSubmit={onSubmit} onValuesChange={vi.fn()} open values={{ radius: 4, rangeSigma: 30.5 }} />
+      </TooltipProvider>,
+    );
+    const field = screen.getByRole('spinbutton', { name: 'Edge threshold value' }) as HTMLInputElement;
+    // The field steps by 1, so the browser calls 30.5 a step mismatch; that must not block Apply Filter.
+    expect(field.value).toBe('30.5');
+    expect(field.validity.stepMismatch).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Filter' }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an integer parameter whole when its control is fine-stepped with Alt', () => {
+    const onValuesChange = renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
+    const radius = screen.getByRole('slider', { name: 'Radius' });
+    fireEvent.keyDown(radius, { key: 'ArrowUp', altKey: true });
+    expect(onValuesChange).toHaveBeenCalled();
+    for (const [values] of onValuesChange.mock.calls as [EditorCommandParameters][]) {
+      expect(Number.isInteger(values.radius)).toBe(true);
+    }
+  });
+
   it('resets a slider parameter to its default on thumb double-click', () => {
     const onValuesChange = renderDialog('surfaceBlur', { radius: 6, rangeSigma: 30 });
     fireEvent.doubleClick(screen.getByRole('slider', { name: 'Radius' }));

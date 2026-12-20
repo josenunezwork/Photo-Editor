@@ -129,13 +129,24 @@ function planLayout(method: string, table: WholeLayerFilterParamTable): readonly
  * preview host reads `values`), commit keeps what the drag reached and cancel puts back what it started from, so
  * Escape mid-drag undoes the drag without closing the dialog.
  */
-function useValueGestures(values: EditorCommandParameters, onValuesChange: (next: EditorCommandParameters) => void) {
+function useValueGestures(
+  table: WholeLayerFilterParamTable | undefined,
+  values: EditorCommandParameters,
+  onValuesChange: (next: EditorCommandParameters) => void,
+) {
   const latest = useRef(values);
   latest.current = values;
   const notify = useRef(onValuesChange);
   notify.current = onValuesChange;
+  const integers = useRef(new Set<string>());
+  integers.current = new Set((table?.params ?? []).filter((spec) => spec.kind === 'number' && spec.integer).map((spec) => spec.name));
   const write = useCallback((changes: Record<string, AdjustmentParamValue>) => {
-    const next = { ...latest.current, ...changes } as EditorCommandParameters;
+    // A shared control can fine-step with Alt by a tenth; an integer parameter still only ever holds a whole number.
+    const whole = Object.fromEntries(Object.entries(changes).map(([name, value]) => [
+      name,
+      integers.current.has(name) && typeof value === 'number' ? Math.round(value) : value,
+    ]));
+    const next = { ...latest.current, ...whole } as EditorCommandParameters;
     latest.current = next;
     notify.current(next);
   }, []);
@@ -319,7 +330,7 @@ export function PhotoActionDialog({
   const liveDocument = useEditorStore((state) => state.document);
   const table = WHOLE_LAYER_FILTER_PARAMS[method];
   const layout = useMemo(() => (table ? planLayout(method, table) : []), [method, table]);
-  const gestures = useValueGestures(values, onValuesChange);
+  const gestures = useValueGestures(table, values, onValuesChange);
   // The registry controls read one node; this one only carries the dialog's values and a seed-lock key.
   const node = useMemo(
     () => ({ enabled: true, id: `photo-action:${method}`, params: values as Record<string, AdjustmentParamValue>, type: method }) as unknown as AdjustmentNode,
@@ -412,6 +423,9 @@ export function PhotoActionDialog({
       <form
         className="space-y-4"
         id={formId}
+        // The fields clamp and round on commit themselves; the browser's step check would refuse an in-range
+        // decimal (or an Alt fine-step) on a field that steps by whole numbers and silently block Apply Filter.
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           if (selectionMissesLayer) return;
