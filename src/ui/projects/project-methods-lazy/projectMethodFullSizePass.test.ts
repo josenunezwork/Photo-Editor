@@ -11,6 +11,7 @@ vi.mock('@/lib/automation/project/jobs/projectMethodCandidate', () => ({
 }));
 
 const { FULL_SIZE_PASS_WAIT_MS, createFullSizePassPorts, fullSizePassConcurrency, fullSizePassState, startFullSizePass, subscribeFullSizePass } = await import('./projectMethodFullSizePass');
+const { projectMethodKeepPoolLimits, projectMethodKeepWorkingBytes } = await import('./projectMethodKeepPool');
 type Ports = import('./projectMethodFullSizePass').FullSizePassPorts;
 
 let nextJob = 0;
@@ -407,6 +408,28 @@ describe('memory-bounded concurrency for the full-size pass', () => {
     // Mixed batches size from the largest target: one 12.19 MP photo allows 2 workers; one 30 MP photo serializes to 1.
     expect(fullSizePassConcurrency([...targetsOf(2000, 2000, 9), ...targetsOf(4032, 3024, 1)], 10, { hardwareConcurrency: 8, deviceMemory: 8 })).toBe(2);
     expect(fullSizePassConcurrency([...targetsOf(2000, 2000, 9), ...targetsOf(6720, 4480, 1)], 10, chromeHeadroom)).toBe(1);
+  });
+
+  it('never admits more than one worker unless every worker fits the pool budget at the largest photo', () => {
+    const GiB = 1024 ** 3;
+    const MiB = 1024 ** 2;
+    const capacities = [
+      { hardwareConcurrency: 16, deviceMemory: 16, heapLimit: 4 * GiB, heapUsed: 512 * MiB },
+      { hardwareConcurrency: 8, deviceMemory: 8, heapLimit: 4 * GiB, heapUsed: 1 * GiB },
+      { hardwareConcurrency: 8, deviceMemory: 8 },
+      { hardwareConcurrency: 8, deviceMemory: 4 },
+      { hardwareConcurrency: 8 },
+    ];
+    for (const capacity of capacities) {
+      const { budget } = projectMethodKeepPoolLimits(10, capacity);
+      for (let megapixels = 1; megapixels <= 40; megapixels += 0.25) {
+        const side = Math.round(Math.sqrt(megapixels * 1_000_000));
+        const targets = Array.from({ length: 10 }, () => ({ sourceJson: JSON.stringify({ width: side, height: side }) }));
+        const workers = fullSizePassConcurrency(targets, 10, capacity);
+        if (workers > 1) expect(workers * projectMethodKeepWorkingBytes(side * side)).toBeLessThanOrEqual(budget);
+        if (side * side > 12_000_000) expect(workers).toBeLessThanOrEqual(2);
+      }
+    }
   });
 
   it('materializes up to concurrency drafts in parallel while committing recordPassed in strict ordinal order', async () => {
