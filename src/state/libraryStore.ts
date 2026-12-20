@@ -414,7 +414,8 @@ interface LibraryState {
   deleteProject: (id: string, expectedIncarnation?: string) => Promise<void>;
   /** Restores a soft-deleted project; returns the durable result (`| void` keeps older test doubles valid). */
   restoreDeletedProject: (id: string) => Promise<ProjectMutationResult | void>;
-  archiveProject: (id: string, archived: boolean) => Promise<void>;
+  /** Archives or unarchives a project; returns the durable result (`| void` keeps older test doubles valid). */
+  archiveProject: (id: string, archived: boolean) => Promise<ProjectMutationResult | void>;
   permanentlyDeleteProject: (id: string, expectedDeletedAt?: number) => Promise<void>;
   lastDeletedProjectId: string | null;
   /** The project the last Archive acted on, for its Undo bar; cleared by Unarchive, delete or restore. */
@@ -1145,6 +1146,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         projectAutomationProjectId: state.projectAutomationProjectId === id ? null : state.projectAutomationProjectId,
       } : {}),
       ...(!archived && state.lastArchivedProjectId === id ? { lastArchivedProjectId: null } : {}) }));
+    return result;
   },
 
   permanentlyDeleteProject: async (id, expectedDeletedAt) => {

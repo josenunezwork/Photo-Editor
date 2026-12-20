@@ -136,16 +136,16 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
     const focusInside = !!row && row.contains(document.activeElement);
     const neighbour = (shown[index + 1] ?? shown[index - 1])?.id ?? null;
     try {
-      let changed = true;
-      if (view === 'deleted') {
-        const result = await useLibraryStore.getState().restoreDeletedProject(id);
-        changed = result === undefined || result.status === 'changed';
-      } else {
-        await useLibraryStore.getState().archiveProject(id, false);
-      }
+      const result = view === 'deleted'
+        ? await useLibraryStore.getState().restoreDeletedProject(id)
+        : await useLibraryStore.getState().archiveProject(id, false);
       if (viewEpoch.current === epoch) {
-        if (changed) { focusAfter.current = focusInside ? { id: neighbour } : null; setRestored({ name, view }); }
-        else setError(true);
+        if (result === undefined || result.status === 'changed') {
+          focusAfter.current = focusInside ? { id: neighbour } : null;
+          setRestored({ name, view });
+        } else {
+          setError(true);
+        }
       }
     } catch {
       setError(true);

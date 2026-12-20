@@ -90,7 +90,7 @@ describe('ProjectLifecycleList stale cross-tab restore and unarchive', () => {
 
   // Defect: src/ui/projects/ProjectLifecycleArea.tsx:140-141 unconditionally announces "back in Projects" even
   // when archiveProject(id, false) was a no-op because another tab moved the project to Recently deleted.
-  it.fails('does not falsely announce an archived project is back in Projects when another tab moved it to Recently deleted', async () => {
+  it('does not falsely announce an archived project is back in Projects when another tab moved it to Recently deleted', async () => {
     const store = useLibraryStore.getState();
     const project = await store.createProject('Spring');
     const sibling = await store.createProject('Other archived');
