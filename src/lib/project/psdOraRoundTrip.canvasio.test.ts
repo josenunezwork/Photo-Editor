@@ -220,10 +220,7 @@ describe('PSD round-trip edge cases and defects', () => {
 });
 
 describe('OpenRaster (.ora) round-trip edge cases and defects', () => {
-  it.fails('parseOpenRasterArchive rejects malformed numeric XML entities with trailing garbage or illegal NUL (&#0;)', () => {
-    // Defect: src/lib/project/openRaster.ts:1469-1488 uses Number.parseInt without full-string
-    // validation and allows code point 0 (illegal in XML 1.0), so "&#65abc;" decodes to "A"
-    // and "&#0;" decodes to "\0".
+  it('parseOpenRasterArchive rejects malformed numeric XML entities with trailing garbage or illegal NUL (&#0;)', () => {
     const png = encodeRgba8Png(solidPixels(2, 2, [10, 20, 30, 255]));
     const makeOra = (layerNameXml: string) => zipSync({
       mimetype: [strToU8(OPEN_RASTER_MIME_TYPE), { level: 0 }],
@@ -239,7 +236,9 @@ describe('OpenRaster (.ora) round-trip edge cases and defects', () => {
     });
 
     expect(() => parseOpenRasterArchive(makeOra('Bad &#65abc; Entity'))).toThrow();
+    expect(() => parseOpenRasterArchive(makeOra('Bad &#x41zz; Hex'))).toThrow();
     expect(() => parseOpenRasterArchive(makeOra('Null &#0; Char'))).toThrow();
+    expect(() => parseOpenRasterArchive(makeOra('Ctrl &#x0B; Char'))).toThrow();
   });
 
   it.fails('createOpenRasterArchive escapes XML control/whitespace characters so stack.xml stays valid XML 1.0', async () => {

@@ -1468,6 +1468,17 @@ function readXmlName(
   return name;
 }
 
+function isValidXml10CodePoint(codePoint: number): boolean {
+  return (
+    codePoint === 0x09
+    || codePoint === 0x0a
+    || codePoint === 0x0d
+    || (codePoint >= 0x20 && codePoint <= 0xd7ff)
+    || (codePoint >= 0xe000 && codePoint <= 0xfffd)
+    || (codePoint >= 0x10000 && codePoint <= 0x10ffff)
+  );
+}
+
 function decodeXmlEntities(value: string): string {
   return value.replace(/&([^;]+);/g, (_match: string, entity: string) => {
     if (entity === 'amp') return '&';
@@ -1476,13 +1487,13 @@ function decodeXmlEntities(value: string): string {
     if (entity === 'quot') return '"';
     if (entity === 'apos') return "'";
 
-    const numeric = entity.startsWith('#x')
+    const numeric = /^#x[0-9a-fA-F]+$/.test(entity)
       ? Number.parseInt(entity.slice(2), 16)
-      : entity.startsWith('#')
+      : /^#[0-9]+$/.test(entity)
         ? Number.parseInt(entity.slice(1), 10)
         : Number.NaN;
 
-    if (!Number.isInteger(numeric) || numeric < 0 || numeric > 0x10ffff || numeric >= 0xd800 && numeric <= 0xdfff) {
+    if (!Number.isSafeInteger(numeric) || !isValidXml10CodePoint(numeric)) {
       throw new Error(`Unsupported OpenRaster XML entity "&${entity};".`);
     }
 
