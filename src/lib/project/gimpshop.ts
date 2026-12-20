@@ -1269,7 +1269,7 @@ export function parseTextContent(value: unknown): TextContent | undefined {
   return {
     content: value.content,
     fontFamily: sanitizeCssFontFamily(value.fontFamily) ?? 'Inter, system-ui, sans-serif',
-    fontSize: typeof value.fontSize === 'number' ? value.fontSize : 48,
+    fontSize: typeof value.fontSize === 'number' && Number.isFinite(value.fontSize) && value.fontSize > 0 ? value.fontSize : 48,
     color: sanitizeCssColor(value.color) ?? '#ffffff',
     align,
     bold: typeof value.bold === 'boolean' ? value.bold : false,
@@ -1280,10 +1280,10 @@ export function parseTextContent(value: unknown): TextContent | undefined {
     fontStretch: typeof value.fontStretch === 'number' && Number.isFinite(value.fontStretch)
       ? Math.min(200, Math.max(50, value.fontStretch))
       : 100,
-    letterSpacing: typeof value.letterSpacing === 'number' ? value.letterSpacing : 0,
-    lineHeight: typeof value.lineHeight === 'number' ? value.lineHeight : 1.25,
-    x: typeof value.x === 'number' ? value.x : 0,
-    y: typeof value.y === 'number' ? value.y : 0,
+    letterSpacing: typeof value.letterSpacing === 'number' && Number.isFinite(value.letterSpacing) ? value.letterSpacing : 0,
+    lineHeight: typeof value.lineHeight === 'number' && Number.isFinite(value.lineHeight) && value.lineHeight > 0 ? value.lineHeight : 1.25,
+    x: typeof value.x === 'number' && Number.isFinite(value.x) ? value.x : 0,
+    y: typeof value.y === 'number' && Number.isFinite(value.y) ? value.y : 0,
     ...(typeof value.boxWidth === 'number' && Number.isFinite(value.boxWidth) && value.boxWidth > 0 ? { boxWidth: value.boxWidth } : {}),
     ...(typeof value.boxHeight === 'number' && Number.isFinite(value.boxHeight) && value.boxHeight > 0 ? { boxHeight: value.boxHeight } : {}),
     overflow: value.overflow === 'clip' || value.overflow === 'auto-fit' ? value.overflow : 'visible',
