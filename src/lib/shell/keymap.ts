@@ -125,6 +125,10 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) {
+        return;
+      }
+
       // Editable controls own their text-editing chords. The palette stays global
       // everywhere else without stealing Cmd/Ctrl+K from inputs or rich editors.
       if (isCommandPaletteShortcut(event)) {

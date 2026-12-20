@@ -171,15 +171,19 @@ export function commandChordSurvivesBoundary(
 }
 
 interface CommandPaletteKeyboardEvent {
+  altKey?: boolean;
   ctrlKey: boolean;
   key: string;
   metaKey: boolean;
+  shiftKey?: boolean;
   target: EventTarget | null;
 }
 
 export function isCommandPaletteShortcut(event: CommandPaletteKeyboardEvent): boolean {
   return (!isEditableTarget(event.target) || commandChordSurvivesBoundary(event))
     && (event.metaKey || event.ctrlKey)
+    && !event.shiftKey
+    && !event.altKey
     && event.key.toLowerCase() === 'k';
 }
 
@@ -225,7 +229,7 @@ export function editorKeymapAllowedInHub(event: HubKeymapEvent, canSaveProjectPh
   const command = event.metaKey || event.ctrlKey;
   const key = event.key.toLowerCase();
 
-  if (command && key === 'k') {
+  if (command && !event.shiftKey && !event.altKey && key === 'k') {
     return true;
   }
 

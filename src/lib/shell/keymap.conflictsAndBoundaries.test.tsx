@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 describe('shortcut modifier bleed and conflicts', () => {
-  it.fails(
+  it(
     'does not hijack Cmd+Shift+K or Cmd+Alt+K as the Command Palette shortcut (shortcutBoundaries.ts:174-178)',
     () => {
       // Defect: isCommandPaletteShortcut only checks (metaKey || ctrlKey) && key === 'k'
@@ -99,7 +99,7 @@ describe('shortcut modifier bleed and conflicts', () => {
     },
   );
 
-  it.fails(
+  it(
     'ignores keydown events already handled by an earlier listener via event.preventDefault() (keymap.ts:122-670)',
     () => {
       // Defect: useGlobalKeymap does not guard on event.defaultPrevented at the top of onKeyDown
@@ -127,7 +127,7 @@ describe('shortcut modifier bleed and conflicts', () => {
     },
   );
 
-  it.fails(
+  it(
     'ignores global shortcuts while an IME composition is active (keymap.ts:122-670)',
     () => {
       // Defect: useGlobalKeymap only checks event.isComposing / keyCode === 229 inside the
