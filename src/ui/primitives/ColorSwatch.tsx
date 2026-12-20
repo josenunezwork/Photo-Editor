@@ -50,13 +50,18 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
   const [open, setOpen] = useState(false);
   const openedWith = useRef(value);
   const latest = useRef(value);
+  const eyedropping = useRef(false);
   latest.current = value;
 
   const onOpenChange = (next: boolean) => {
     if (next && (disabled || reason)) return;
     if (next) openedWith.current = value;
-    // Only a colour the user actually picked joins the recent row.
-    else if (latest.current !== openedWith.current) { rememberPickerColor(latest.current); onClose?.(latest.current); }
+    else {
+      eyedropping.current = false;
+      // Only a colour the user actually picked joins the recent row. Run onClose before
+      // rememberPickerColor so callers with an owned recent-color workflow commit once cleanly.
+      if (latest.current !== openedWith.current) { onClose?.(latest.current); rememberPickerColor(latest.current); }
+    }
     setOpen(next);
     onOpenChanged?.(next);
   };
@@ -112,10 +117,18 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
           className="z-50 origin-[var(--radix-popover-content-transform-origin)] rounded-floating bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)] data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
           collisionPadding={12}
           // The first Escape reverts a half-typed hex; the second closes the picker.
-          onEscapeKeyDown={(event) => { if (escapeBelongsToActiveDraft(event.target)) event.preventDefault(); }}
+          onEscapeKeyDown={(event) => { if (eyedropping.current || escapeBelongsToActiveDraft(event.target)) event.preventDefault(); }}
+          // OS screen picking blurs the window; keep the popover open until EyeDropper settles.
+          onFocusOutside={(event) => { if (eyedropping.current) event.preventDefault(); }}
+          onInteractOutside={(event) => { if (eyedropping.current) event.preventDefault(); }}
           sideOffset={6}
         >
-          <ColorPickerPanel alpha={alpha} onChange={onChange} value={value} />
+          <ColorPickerPanel
+            alpha={alpha}
+            onChange={onChange}
+            onEyedroppingChange={(active) => { eyedropping.current = active; }}
+            value={value}
+          />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

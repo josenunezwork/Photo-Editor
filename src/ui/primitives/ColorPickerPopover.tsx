@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type Key
 
 import { clsx } from 'clsx';
 
+import { isPartialCssColorDraft, parseCssColorInput } from '@/lib/color/color';
 import { eyeDropperSupported, pickScreenColor } from '@/lib/platform/eyeDropper';
+import { publishBridgedRecentColor, readBridgedRecentColors, registerRecentColorBridge, type RecentColorBridge } from '@/lib/recent/recentColors';
 
 import { Tooltip } from './Tooltip';
 
@@ -61,23 +63,65 @@ export function hsvaToHex({ a, h, s, v }: Hsva, alpha = false): string {
 }
 
 // Recent colours live in memory for this tab only: never written to storage, gone on reload.
+// When the workspace slice registers a bridge, opaque picks share its recentColors list while
+// alpha-bearing #rrggbbaa picks remain in memory beside it.
 const RECENT_LIMIT = 8;
 let recent: string[] = [];
+let alphaRecent: string[] = [];
+
+export function registerPickerRecentColorBridge(bridge: RecentColorBridge | null): void {
+  registerRecentColorBridge(bridge);
+}
 
 export function recentPickerColors(): readonly string[] {
-  return recent;
+  const bridged = readBridgedRecentColors();
+  if (bridged === null) return recent;
+  const merged: string[] = [];
+  const seen = new Set<string>();
+  const add = (hex: string) => {
+    const full = normalizeHex(hex, true);
+    if (!full) return;
+    const norm = full.endsWith('ff') ? full.slice(0, 7) : full;
+    if (seen.has(norm)) return;
+    seen.add(norm);
+    merged.push(norm);
+  };
+  const reservedForAlpha = Math.min(alphaRecent.length, 2);
+  const opaqueCap = Math.max(0, RECENT_LIMIT - reservedForAlpha);
+  for (const hex of bridged) {
+    if (merged.length >= opaqueCap) break;
+    add(hex);
+  }
+  for (const hex of alphaRecent) {
+    if (merged.length >= RECENT_LIMIT) break;
+    add(hex);
+  }
+  for (const hex of bridged) {
+    if (merged.length >= RECENT_LIMIT) break;
+    add(hex);
+  }
+  return merged;
 }
 
 export function rememberPickerColor(hex: string): void {
   const full = normalizeHex(hex, true);
   if (!full) return;
   const norm = full.endsWith('ff') ? full.slice(0, 7) : full;
+  if (readBridgedRecentColors() !== null) {
+    if (norm.length === 9) {
+      alphaRecent = [norm, ...alphaRecent.filter((c) => c !== norm)].slice(0, RECENT_LIMIT);
+    } else {
+      publishBridgedRecentColor(norm);
+    }
+    return;
+  }
   recent = [norm, ...recent.filter((c) => c !== norm)].slice(0, RECENT_LIMIT);
 }
 
 /** Test seam: empties the in-memory list. */
 export function resetRecentPickerColors(): void {
   recent = [];
+  alphaRecent = [];
 }
 
 export const colorPickerCopy = {
@@ -156,6 +200,8 @@ interface ColorPickerPanelProps {
   onChange: (value: string) => void;
   /** Show the opacity strip and emit `#rrggbbaa`. */
   alpha?: boolean;
+  /** Notifies a popover host while the screen eyedropper is active so focus loss does not dismiss it. */
+  onEyedroppingChange?: (active: boolean) => void;
 }
 
 /**
@@ -163,13 +209,14 @@ interface ColorPickerPanelProps {
  * an optional opacity strip, a hex field and this tab's recent colours. ColorSwatch puts it in a popover. Every part
  * is reachable by keyboard: the square and strips are sliders (arrows, Shift for 10x, Page, Home, End).
  */
-export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPickerPanelProps) {
+export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange, value }: ColorPickerPanelProps) {
   // The panel keeps its own HSV so hue and saturation survive at black/grey, where hex cannot carry them.
   const [hsva, setHsva] = useState<Hsva>(() => hexToHsva(value));
   const lastEmitted = useRef(normalizeHex(value, alpha));
   const [hexDraft, setHexDraft] = useState<string | null>(null);
   // Set by Enter on a draft that is not a colour yet; the next keystroke clears it.
   const [hexTried, setHexTried] = useState(false);
+  const pointerDownOnHex = useRef(false);
   const [recentList] = useState(() => recentPickerColors());
 
   useEffect(() => {
@@ -224,12 +271,12 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
     commit({ ...hsva, a: next / 100 });
   };
 
-  /** Applies a hex from outside the sliders (paste, eyedropper). A colour without alpha keeps the current opacity. */
+  /** Applies a hex or CSS colour from outside the sliders (paste, eyedropper). A colour without alpha keeps the current opacity. */
   const applyHex = (text: string): boolean => {
-    const norm = normalizeHex(text, alpha) ?? normalizeHex(text);
+    const norm = parseCssColorInput(text, { alpha }) ?? parseCssColorInput(text);
     if (!norm) return false;
     const next = hexToHsva(norm);
-    const hasAlpha = alpha && norm.length === 9 && normalizeHex(text, false) === null;
+    const hasAlpha = alpha && norm.length === 9 && (parseCssColorInput(text, { alpha: false }) === null || /rgba\s*\(|\//i.test(text));
     const withAlpha = alpha ? { ...next, a: hasAlpha ? next.a : hsva.a } : { ...next, a: 1 };
     commit(withAlpha.s === 0 ? { ...withAlpha, h: hsva.h } : withAlpha);
     revertHexDraft();
@@ -240,9 +287,13 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
   };
   const [eyedropperAvailable] = useState(() => eyeDropperSupported());
   const [eyedropping, setEyedropping] = useState(false);
+  const onEyedroppingChangeRef = useRef(onEyedroppingChange);
+  onEyedroppingChangeRef.current = onEyedroppingChange;
+  useEffect(() => () => { onEyedroppingChangeRef.current?.(false); }, []);
   const runEyedropper = async () => {
     if (eyedropping) return;
     setEyedropping(true);
+    onEyedroppingChangeRef.current?.(true);
     try {
       const picked = await pickScreenColor();
       if (picked) applyHex(picked);
@@ -250,15 +301,16 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
       // Esc or click-away is the user dismissing it; nothing to apply.
     } finally {
       setEyedropping(false);
+      onEyedroppingChangeRef.current?.(false);
     }
   };
 
   const opaqueHex = hsvaToHex({ ...hsva, a: 1 });
   const pureHue = hsvaToHex({ h: hsva.h, s: 1, v: 1, a: 1 });
   const shownHex = hsvaToHex(hsva, alpha);
-  // A half-typed hex is not an error: only a character that can never be hex, or Enter on an unfinished one, is.
-  const draftValid = hexDraft === null || normalizeHex(hexDraft, alpha) !== null
-    || (!hexTried && !/[^#0-9a-f]/i.test(hexDraft));
+  // A half-typed hex or rgb() is not an error: only an impossible character, or Enter on an unfinished one, is.
+  const draftValid = hexDraft === null || parseCssColorInput(hexDraft, { alpha }) !== null
+    || (!hexTried && isPartialCssColorDraft(hexDraft, alpha));
   const revertHexDraft = () => {
     setHexDraft(null);
     setHexTried(false);
@@ -266,7 +318,7 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
   /** Commits a valid draft; an invalid one is kept and flagged after Enter, and reverted on blur. */
   const commitHexDraft = (onInvalid: 'flag' | 'revert') => {
     if (hexDraft === null) return;
-    const norm = normalizeHex(hexDraft, alpha);
+    const norm = parseCssColorInput(hexDraft, { alpha });
     if (norm) {
       const next = hexToHsva(norm);
       // A typed grey keeps the hue the user had, so the square does not jump to red.
@@ -368,11 +420,19 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
           data-color-picker-hex=""
           // draftInput.ts DRAFT_ACTIVE_ATTRIBUTE: tells ColorSwatch's popover that Escape belongs to this draft.
           data-draft-active={hexDraft !== null ? 'true' : undefined}
-          maxLength={alpha ? 9 : 7}
-          onBlur={() => commitHexDraft('revert')}
+          maxLength={64}
+          onBlur={() => {
+            pointerDownOnHex.current = false;
+            commitHexDraft('revert');
+          }}
           onChange={(event) => {
             setHexDraft(event.target.value);
             setHexTried(false);
+          }}
+          onFocus={(event) => {
+            // Keyboard/Tab focus selects the full #rrggbb so typing replaces it in one keystroke.
+            if (!pointerDownOnHex.current) event.currentTarget.select();
+            pointerDownOnHex.current = false;
           }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
@@ -382,6 +442,9 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
               // The popover leaves this Escape alone (escapeBelongsToActiveDraft); the next one closes it.
               revertHexDraft();
             }
+          }}
+          onPointerDown={(event) => {
+            if (document.activeElement !== event.currentTarget) pointerDownOnHex.current = true;
           }}
           spellCheck={false}
           type="text"

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
-import { TooltipProvider } from '@/ui/primitives';
+import { ColorSwatch, TooltipProvider } from '@/ui/primitives';
 
 import { ColorPanel } from './ColorPanel';
 import { colorEntryClampNotice } from './color/colorEntryModel';
@@ -118,5 +119,143 @@ describe('ColorPanel entry feel', () => {
     const moved = useEditorStore.getState().foregroundColor;
     expect(moved).not.toBe('#ff0000');
     expect(useEditorStore.getState().recentColors).toEqual([moved, '#010203']);
+  });
+
+  it('shares Recent colours between editorStore and ColorSwatch popovers in both directions', () => {
+    useEditorStore.getState().setForegroundColor('#f4f1ea', true);
+    function StandaloneSwatch() {
+      const [value, setValue] = useState('#336699');
+      return <ColorSwatch label="Backdrop colour" onChange={setValue} value={value} />;
+    }
+    render(<TooltipProvider><StandaloneSwatch /></TooltipProvider>);
+    const swatch = screen.getByRole('button', { name: 'Backdrop colour' });
+    fireEvent.click(swatch);
+
+    // Colour set via Eyedropper / setForegroundColor appears immediately in the popover's Recent row.
+    expect(screen.getByRole('button', { name: 'Use #f4f1ea' })).toBeTruthy();
+
+    // Committing a colour in the popover publishes it back to editorStore.recentColors.
+    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+    fireEvent.change(hex, { target: { value: '#12ab34' } });
+    fireEvent.keyDown(hex, { key: 'Enter' });
+    fireEvent.click(swatch);
+    expect(useEditorStore.getState().recentColors.slice(0, 2)).toEqual(['#12ab34', '#f4f1ea']);
+  });
+
+  it('does not flood Recent while dragging inside the ColorPanel RailSwatch popover and commits once on close', () => {
+    useEditorStore.setState({ foregroundColor: '#ff0000', recentColors: ['#010203', '#040506'] });
+    renderPanel();
+    const foregroundSwatch = document.querySelector<HTMLElement>('button[data-color-swatch][aria-label^="Foreground color"]')!;
+    fireEvent.click(foregroundSwatch);
+
+    const hue = screen.getByRole('slider', { name: 'Hue' });
+    let recentUpdates = 0;
+    const unsubscribe = useEditorStore.subscribe((next, prev) => {
+      if (next.recentColors !== prev.recentColors) recentUpdates += 1;
+    });
+    try {
+      for (let i = 0; i < 6; i += 1) {
+        fireEvent.keyDown(hue, { key: 'ArrowRight', shiftKey: true });
+      }
+      const previewed = useEditorStore.getState().foregroundColor;
+      expect(previewed).not.toBe('#ff0000');
+      expect(recentUpdates).toBe(0);
+      expect(useEditorStore.getState().recentColors).toEqual(['#010203', '#040506']);
+
+      fireEvent.click(foregroundSwatch);
+      expect(recentUpdates).toBe(1);
+      expect(useEditorStore.getState().recentColors).toEqual([previewed, '#010203', '#040506']);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('does not flash an error while typing a partial hex, flags Enter on an unfinished draft, and reverts on blur', () => {
+    useEditorStore.setState({ foregroundColor: '#112233' });
+    renderPanel();
+    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: /^Foreground HEX color/ });
+
+    for (const partial of ['#', '#f', '#f4', '#f4f', '#f4f1', '#f4f1e']) {
+      fireEvent.change(hex, { target: { value: partial } });
+      expect(hex.getAttribute('aria-invalid')).toBeNull();
+      expect(document.getElementById('color-panel-active-hex-error')).toBeNull();
+    }
+
+    // Pressing Enter on an unfinished draft shows the error; typing the next character clears it.
+    fireEvent.keyDown(hex, { key: 'Enter' });
+    expect(hex.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById('color-panel-active-hex-error')).toBeTruthy();
+    fireEvent.change(hex, { target: { value: '#f4f1ea' } });
+    expect(hex.getAttribute('aria-invalid')).toBeNull();
+    expect(document.getElementById('color-panel-active-hex-error')).toBeNull();
+    fireEvent.keyDown(hex, { key: 'Enter' });
+    expect(useEditorStore.getState().foregroundColor).toBe('#f4f1ea');
+
+    // Blurring an invalid draft cleanly reverts to the active colour.
+    fireEvent.change(hex, { target: { value: '#f4' } });
+    fireEvent.blur(hex);
+    expect(hex.value).toBe('#f4f1ea');
+    expect(hex.getAttribute('aria-invalid')).toBeNull();
+    expect(useEditorStore.getState().foregroundColor).toBe('#f4f1ea');
+  });
+
+  it('accepts pasted bare hex, rgb(), and CSS variable tokens in the ColorPanel HEX input', () => {
+    useEditorStore.setState({ foregroundColor: '#112233' });
+    renderPanel();
+    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: /^Foreground HEX color/ });
+    const paste = (text: string) => {
+      const event = new Event('paste', { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+      event.clipboardData = { getData: () => text };
+      fireEvent(hex, event);
+      return event;
+    };
+
+    expect(paste('F4F3EF').defaultPrevented).toBe(true);
+    expect(useEditorStore.getState().foregroundColor).toBe('#f4f3ef');
+    expect(hex.value).toBe('#f4f3ef');
+
+    expect(paste('rgb(244, 241, 234)').defaultPrevented).toBe(true);
+    expect(useEditorStore.getState().foregroundColor).toBe('#f4f1ea');
+    expect(hex.value).toBe('#f4f1ea');
+
+    expect(paste('--bg: #abc;').defaultPrevented).toBe(true);
+    expect(useEditorStore.getState().foregroundColor).toBe('#aabbcc');
+    expect(hex.value).toBe('#aabbcc');
+  });
+
+  it('round-trips hex and RGB numeric channels cleanly without losing saved swatches', () => {
+    useEditorStore.setState({ foregroundColor: '#112233', savedColors: ['#f4f1ea', '#223344'], recentColors: ['#998877'] });
+    renderPanel();
+    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: /^Foreground HEX color/ });
+    const red = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Foreground red channel' });
+    const green = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Foreground green channel' });
+    const blue = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Foreground blue channel' });
+
+    const paste = new Event('paste', { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+    paste.clipboardData = { getData: () => 'rgb(244, 241, 234)' };
+    fireEvent.focus(hex);
+    fireEvent(hex, paste);
+    expect(useEditorStore.getState().foregroundColor).toBe('#f4f1ea');
+    expect([red.value, green.value, blue.value]).toEqual(['244', '241', '234']);
+
+    // Blurring right after paste does not emit a redundant recentColors update.
+    let recentUpdates = 0;
+    const unsubscribe = useEditorStore.subscribe((next, prev) => {
+      if (next.recentColors !== prev.recentColors) recentUpdates += 1;
+    });
+    try {
+      fireEvent.blur(hex);
+      expect(recentUpdates).toBe(0);
+    } finally {
+      unsubscribe();
+    }
+
+    // Numeric edit round-trips back into the HEX field and leaves saved swatches intact.
+    fireEvent.focus(red);
+    fireEvent.change(red, { target: { value: '200' } });
+    fireEvent.blur(red);
+    expect(useEditorStore.getState().foregroundColor).toBe('#c8f1ea');
+    expect(hex.value).toBe('#c8f1ea');
+    expect(useEditorStore.getState().savedColors).toEqual(['#f4f1ea', '#223344']);
   });
 });

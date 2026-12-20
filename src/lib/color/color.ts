@@ -64,6 +64,90 @@ export function normalizeHexColor(value: string): string | null {
   return null;
 }
 
+const CSS_DECLARATION_RE = /^(?:(?:--[a-z0-9_-]+|[a-z][a-z0-9-]*)\s*:\s*)?(.+?)\s*;?$/i;
+const CSS_HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const CSS_RGB_COMMA_RE = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*([^,\s)]+))?\s*\)$/i;
+const CSS_RGB_SPACE_RE = /^rgba?\(\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})(?:\s*\/\s*([^/\s)]+))?\s*\)$/i;
+const CSS_PARTIAL_RGB_RE = /^r(?:g(?:b(?:a?(?:\([0-9,.\s/%]*\)?)?)?)?)?$/i;
+
+function parseCssByte(token: string): number | null {
+  if (!/^\d{1,3}$/.test(token)) return null;
+  const n = Number(token);
+  return Number.isInteger(n) && n >= 0 && n <= 255 ? n : null;
+}
+
+function parseCssAlpha(token: string): number | null {
+  if (token.endsWith('%')) {
+    const raw = token.slice(0, -1);
+    if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw)) return null;
+    const pct = Number(raw);
+    return Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct / 100 : null;
+  }
+  if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(token)) return null;
+  const val = Number(token);
+  return Number.isFinite(val) && val >= 0 && val <= 1 ? val : null;
+}
+
+function byteToHex(value: number): string {
+  return Math.round(Math.min(255, Math.max(0, value))).toString(16).padStart(2, '0');
+}
+
+/**
+ * Parses a human-entered or pasted CSS colour (`#RGB`, `#RRGGBB`, bare `RGB`/`RRGGBB`,
+ * 4/8-digit alpha hex when `alpha`, `rgb(r, g, b)` / `rgb(r g b)` / `rgba(...)` with integer
+ * 0–255 channels, and single-token declarations like `--brand-bg: #f4f1ea;`) into canonical
+ * lowercase `#rrggbb` (or `#rrggbbaa` when `alpha`). Returns `null` for anything else.
+ */
+export function parseCssColorInput(input: string, options?: { alpha?: boolean }): string | null {
+  const alpha = options?.alpha === true;
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const decl = CSS_DECLARATION_RE.exec(trimmed);
+  const token = decl ? decl[1].trim() : trimmed;
+  if (!token) return null;
+
+  const hexMatch = CSS_HEX_RE.exec(token);
+  if (hexMatch) {
+    let digits = hexMatch[1].toLowerCase();
+    if (digits.length === 3 || digits.length === 4) {
+      digits = [...digits].map((d) => d + d).join('');
+    }
+    if (digits.length === 8 && !alpha) return null;
+    if (alpha && digits.length === 6) digits += 'ff';
+    return `#${digits}`;
+  }
+
+  const rgbMatch = CSS_RGB_COMMA_RE.exec(token) ?? CSS_RGB_SPACE_RE.exec(token);
+  if (!rgbMatch) return null;
+  const r = parseCssByte(rgbMatch[1]);
+  const g = parseCssByte(rgbMatch[2]);
+  const b = parseCssByte(rgbMatch[3]);
+  if (r === null || g === null || b === null) return null;
+  const alphaToken = rgbMatch[4];
+  let a = 1;
+  if (alphaToken !== undefined) {
+    const parsedAlpha = parseCssAlpha(alphaToken);
+    if (parsedAlpha === null) return null;
+    if (!alpha && parsedAlpha < 1) return null;
+    a = parsedAlpha;
+  }
+  const base = `#${byteToHex(r)}${byteToHex(g)}${byteToHex(b)}`;
+  return alpha ? `${base}${byteToHex(a * 255)}` : base;
+}
+
+/**
+ * True while a user is mid-way through typing a valid hex or `rgb(...)` colour, so inputs do not
+ * flash invalid on every partial keystroke. Impossible characters still flag immediately.
+ */
+export function isPartialCssColorDraft(input: string, alpha = false): boolean {
+  const trimmed = input.trim();
+  if (!trimmed) return true;
+  const maxHexDigits = alpha ? 8 : 6;
+  const hexPrefix = trimmed.startsWith('#') ? trimmed.slice(1) : trimmed;
+  if (hexPrefix.length <= maxHexDigits && /^[0-9a-f]*$/i.test(hexPrefix)) return true;
+  return CSS_PARTIAL_RGB_RE.test(trimmed);
+}
+
 export function rgbaToHex(color: RgbaColor): string {
   const toByte = (value: number) => Math.round(clamp01(value) * 255).toString(16).padStart(2, '0');
   return `#${toByte(color.r)}${toByte(color.g)}${toByte(color.b)}`;
