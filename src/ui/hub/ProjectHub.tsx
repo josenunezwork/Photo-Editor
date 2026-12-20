@@ -145,16 +145,43 @@ export { RECOVERY_REREAD_DELAYS_MS, useRecoveryCheckpointsWaiting } from '@/ui/c
 
 
 /**
+ * Splits a startup recovery notice into its lead sentence (primary ink) and any
+ * follow-up sentences (secondary ink). Curly quotes are tracked so a document
+ * title containing ". " (for example, “Dr. Smith”) never splits mid-name.
+ */
+function splitRecoveryNoticeMessage(message: string): { primary: string; secondary: string } {
+  let quoteDepth = 0;
+  for (let index = 0; index < message.length - 2; index += 1) {
+    const ch = message[index];
+    if (ch === '“') {
+      quoteDepth += 1;
+    } else if (ch === '”') {
+      quoteDepth = Math.max(0, quoteDepth - 1);
+    } else if (quoteDepth === 0 && ch === '.' && message[index + 1] === ' ' && message.slice(index + 1).trim().length > 0) {
+      return {
+        primary: message.slice(0, index + 1),
+        secondary: message.slice(index + 1),
+      };
+    }
+  }
+  return { primary: message, secondary: '' };
+}
+
+/**
  * The startup recovery notice. The status line is always mounted (empty when there is nothing to
- * tell) so its arrival is announced once, politely; nothing here moves focus.
+ * tell) so its arrival is announced once, politely; nothing here moves focus. Matches the project
+ * page status band surface, radius and height so only the leading icon carries the warning tone.
  */
 function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView | null }) {
+  const text = notice ? splitRecoveryNoticeMessage(notice.message) : null;
   return (
     <div aria-label={notice ? RECOVERY_STARTUP_NOTICE_COPY.region : undefined}
-      className={notice ? 'mx-3 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-warn-border bg-warn-surface px-3 py-1.5' : 'contents'}
+      className={notice ? 'mx-3 mt-2 flex min-h-9 min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary' : 'contents'}
       data-recovery-startup-notice={notice ? notice.kind : undefined} role={notice ? 'region' : undefined}>
       {notice ? <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} /> : null}
-      <p aria-live="polite" className={notice ? 'min-w-0 flex-1 text-[12px] leading-5 text-primary' : 'sr-only'} role="status">{notice?.message ?? ''}</p>
+      <p aria-live="polite" className={notice ? 'min-w-0 flex-1 truncate text-[13px] text-primary' : 'sr-only'} role="status" title={notice?.message}>
+        {text ? (text.secondary ? <><span>{text.primary}</span><span className="text-secondary">{text.secondary}</span></> : text.primary) : ''}
+      </p>
       {notice ? (
         <span className="flex shrink-0 items-center gap-1">
           <button aria-disabled={notice.busy} className={SECONDARY}

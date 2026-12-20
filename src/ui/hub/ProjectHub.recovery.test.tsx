@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
@@ -275,11 +275,12 @@ describe('the startup recovery notice on the Hub', () => {
 
   it('shows a failed read with Review, never hiding it', () => {
     render(hub(notice({ kind: 'unconfirmed', message: RECOVERY_STARTUP_NOTICE_COPY.unconfirmed, actionLabel: RECOVERY_STARTUP_NOTICE_COPY.review })));
-    expect(screen.getByText(RECOVERY_STARTUP_NOTICE_COPY.unconfirmed)).toBeTruthy();
+    const region = screen.getByRole('region', { name: RECOVERY_STARTUP_NOTICE_COPY.region });
+    expect(within(region).getByRole('status').textContent).toBe(RECOVERY_STARTUP_NOTICE_COPY.unconfirmed);
     expect(screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.review })).toBeTruthy();
   });
 
-  it('frames the banner with a warning cue and renders Restore, Review…, and Dismiss on single-copy notices', () => {
+  it('uses the calm status-band surface with a warning-toned icon and renders Restore, Review…, and Dismiss on single-copy notices', () => {
     const onReview = vi.fn();
     const shown = notice({
       message: RECOVERY_STARTUP_NOTICE_COPY.single('Tote bag', '5 min ago'),
@@ -287,11 +288,17 @@ describe('the startup recovery notice on the Hub', () => {
     });
     render(hub(shown));
     const region = screen.getByRole('region', { name: RECOVERY_STARTUP_NOTICE_COPY.region });
-    expect(region.className).toContain('border-warn-border');
-    expect(region.className).toContain('bg-warn-surface');
+    const classes = region.className.split(/\s+/u);
+    expect(classes).toContain('bg-panel');
+    expect(classes).toContain('rounded-panel');
+    expect(classes).toContain('min-h-9');
+    expect(classes).not.toContain('border-warn-border');
+    expect(classes).not.toContain('bg-warn-surface');
+    expect(classes).not.toContain('flex-wrap');
     const icon = region.querySelector('svg');
     expect(icon).toBeTruthy();
     expect(icon?.getAttribute('aria-hidden')).toBe('true');
+    expect(icon?.getAttribute('class')?.split(/\s+/u)).toContain('text-warn');
 
     const buttons = Array.from(region.querySelectorAll('button'));
     expect(buttons.map((button) => button.textContent)).toEqual([
@@ -299,12 +306,53 @@ describe('the startup recovery notice on the Hub', () => {
       RECOVERY_STARTUP_NOTICE_COPY.reviewCopy,
       RECOVERY_STARTUP_NOTICE_COPY.dismiss,
     ]);
+    expect(buttons[0]!.className.split(/\s+/u)).toContain('btn-quiet');
+    expect(buttons[0]!.className.split(/\s+/u)).toContain('min-h-7');
+    expect(buttons[1]!.className.split(/\s+/u)).toContain('btn-ghost');
+    expect(buttons[1]!.className.split(/\s+/u)).toContain('min-h-7');
+    expect(buttons[2]!.className.split(/\s+/u)).toContain('btn-ghost');
+    expect(buttons[2]!.className.split(/\s+/u)).toContain('min-h-7');
     const review = screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.reviewCopy });
     expect(review.tabIndex).toBe(0);
     review.click();
     expect(onReview).toHaveBeenCalledTimes(1);
     expect(shown.onRestore).not.toHaveBeenCalled();
     expect(shown.onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('truncates on one line with the first sentence in primary ink and follow-up sentences in secondary ink', () => {
+    const first = RECOVERY_STARTUP_NOTICE_COPY.waiting(20);
+    const second = RECOVERY_STARTUP_NOTICE_COPY.newerCopies;
+    const full = `${first} ${second}`;
+    const rendered = render(hub(notice({ message: full })));
+    const region = screen.getByRole('region', { name: RECOVERY_STARTUP_NOTICE_COPY.region });
+    const status = within(region).getByRole('status');
+    expect(status.textContent).toBe(full);
+    expect(status.getAttribute('title')).toBe(full);
+    const classes = status.className.split(/\s+/u);
+    expect(classes).toContain('truncate');
+    expect(classes).toContain('text-primary');
+    const spans = Array.from(status.querySelectorAll('span'));
+    expect(spans).toHaveLength(2);
+    expect(spans[0]!.textContent).toBe(first);
+    expect(spans[0]!.className).not.toContain('text-secondary');
+    expect(spans[1]!.textContent).toBe(` ${second}`);
+    expect(spans[1]!.className.split(/\s+/u)).toContain('text-secondary');
+
+    // A document name containing ". " inside curly quotes must stay intact in the primary sentence.
+    const quotedFirst = RECOVERY_STARTUP_NOTICE_COPY.single('Dr. Smith', '5 min ago');
+    const quotedSecond = 'It has edits newer than the saved photo.';
+    rendered.rerender(hub(notice({ message: `${quotedFirst} ${quotedSecond}` })));
+    const quotedSpans = Array.from(status.querySelectorAll('span'));
+    expect(quotedSpans).toHaveLength(2);
+    expect(quotedSpans[0]!.textContent).toBe(quotedFirst);
+    expect(quotedSpans[1]!.textContent).toBe(` ${quotedSecond}`);
+    expect(status.textContent).toBe(`${quotedFirst} ${quotedSecond}`);
+
+    // A single sentence stays primary with no secondary span.
+    rendered.rerender(hub(notice({ message: first })));
+    expect(status.querySelectorAll('span')).toHaveLength(0);
+    expect(status.textContent).toBe(first);
   });
 
   it('omits Review… when onReview is absent and ignores Review… while busy', () => {
