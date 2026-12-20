@@ -212,8 +212,11 @@ export function updateLayer(document: Document, layerId: string, updater: (layer
       return layer;
     }
 
-    changed = true;
-    return updater(layer);
+    const updated = updater(layer);
+    if (updated !== layer) {
+      changed = true;
+    }
+    return updated;
   });
 
   return changed ? replaceLayers(document, layers, document.activeLayerId) : document;

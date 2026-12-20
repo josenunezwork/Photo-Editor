@@ -127,7 +127,7 @@ afterEach(() => {
 describe('layer model & store defects exposed by behaviour tests', () => {
   // Defect: src/model/Document.ts:206 — updateLayer sets changed = true even when updater(layer) === layer,
   // bumping document.revision and causing no-op mask calls to push phantom History entries and wipe Redo.
-  it.fails('updateLayer returns the same Document reference when the updater returns the layer unchanged', () => {
+  it('updateLayer returns the same Document reference when the updater returns the layer unchanged', () => {
     const a = createRasterLayer({ id: 'a', name: 'A', width: 10, height: 10 });
     const before = createDocument({ name: 'No-op update', width: 10, height: 10, layers: [a] });
 
@@ -140,7 +140,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
   // Defect: src/model/Document.ts:206 via src/state/slices/layerMaskSlice.ts:342-345 —
   // calling setLayerMaskProperties a second time with the same value (e.g., MaskCommandDialog OK
   // or MaskProperties bound-clamp) pushes a phantom History entry and clears the Redo stack.
-  it.fails('does not push phantom History or wipe Redo when setLayerMaskProperties is a no-op', () => {
+  it('does not push phantom History or wipe Redo when setLayerMaskProperties is a no-op', () => {
     const a = createRasterLayer({ id: 'a', name: 'A', width: 4, height: 4 });
     state().setResourceBridge(makeBridge());
     state().setDocument(createDocument({ name: 'Mask no-op', width: 4, height: 4, layers: [a], activeLayerId: a.id }));
@@ -161,7 +161,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
   // Defect: src/model/Document.ts:206 via src/state/slices/layerMaskSlice.ts:353-354 —
   // previewMaskPropertiesDraft with an unchanged value still allocates a new transient-revision document
   // because updateLayer sets changed = true even when applyMaskPropertiesToLayer returns the same layer.
-  it.fails('keeps the same Document reference when previewMaskPropertiesDraft previews an unchanged value', () => {
+  it('keeps the same Document reference when previewMaskPropertiesDraft previews an unchanged value', () => {
     const a = createRasterLayer({ id: 'a', name: 'A', width: 4, height: 4 });
     state().setResourceBridge(makeBridge());
     state().setDocument(createDocument({ name: 'Unchanged preview', width: 4, height: 4, layers: [a], activeLayerId: a.id }));
