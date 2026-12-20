@@ -202,27 +202,32 @@ export function updateMovedLayerOffsets(
   maskTargetId?: string,
 ): EditorDocument {
   if (Math.abs(dx) <= 1e-9 && Math.abs(dy) <= 1e-9) return document;
-  return replaceLayers(
-    document,
-    // `offsets` was captured from this same document, so `layer.quad` here is the
-    // drag-start quad and translating it by the same delta keeps a warped layer
-    // under the pointer (ADR 0012: translation commutes with the homography).
-    document.layers.map((layer) => {
-      const offset = offsets[layer.id];
-      if (!offset) return layer;
-      if (layer.hasMask && !layer.maskLinked) {
-        const prior = layer.maskProperties?.offset ?? { x: 0, y: 0 };
-        const maskOnly = maskTargetId === layer.id;
-        const properties = { ...layer.maskProperties, offset: { x: prior.x + (maskOnly ? dx : -dx), y: prior.y + (maskOnly ? dy : -dy) } };
-        if (maskOnly) return { ...layer, maskProperties: properties };
-        const moved = { ...layer, maskProperties: properties, offset: { x: offset.x + dx, y: offset.y + dy } };
-        return layer.quad ? { ...moved, quad: translateLayerQuad(layer.quad, dx, dy) } : moved;
-      }
-      const moved = { ...layer, offset: { x: offset.x + dx, y: offset.y + dy } };
-      return layer.quad ? { ...moved, quad: translateLayerQuad(layer.quad, dx, dy) } : moved;
-    }),
-    document.activeLayerId,
-  );
+  let changed = false;
+  const layers = document.layers.map((layer) => {
+    const offset = offsets[layer.id];
+    // A group without a mask has nothing of its own to carry: its layers move.
+    // Shifting its offset would make a Pass-Through group composite isolated.
+    if (!offset || (layer.type === 'group' && !layer.hasMask)) return layer;
+    changed = true;
+    return movedLayer(layer, offset, dx, dy, maskTargetId);
+  });
+  // An empty, unmasked group moves nothing: no new document, so no empty History step.
+  return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
+}
+function movedLayer(layer: Layer, offset: LocalPoint, dx: number, dy: number, maskTargetId: string | undefined): Layer {
+  // `offset` was captured from this same document, so `layer.quad` here is the
+  // drag-start quad and translating it by the same delta keeps a warped layer
+  // under the pointer (ADR 0012: translation commutes with the homography).
+  if (layer.hasMask && !layer.maskLinked) {
+    const prior = layer.maskProperties?.offset ?? { x: 0, y: 0 };
+    const maskOnly = maskTargetId === layer.id;
+    const properties = { ...layer.maskProperties, offset: { x: prior.x + (maskOnly ? dx : -dx), y: prior.y + (maskOnly ? dy : -dy) } };
+    if (maskOnly) return { ...layer, maskProperties: properties };
+    const moved = { ...layer, maskProperties: properties, offset: { x: offset.x + dx, y: offset.y + dy } };
+    return layer.quad ? { ...moved, quad: translateLayerQuad(layer.quad, dx, dy) } : moved;
+  }
+  const moved = { ...layer, offset: { x: offset.x + dx, y: offset.y + dy } };
+  return layer.quad ? { ...moved, quad: translateLayerQuad(layer.quad, dx, dy) } : moved;
 }
 export function aspectRatioPresetValue(aspectRatio: AspectRatioPreset): number | null {
   if (aspectRatio === '1:1') return 1;

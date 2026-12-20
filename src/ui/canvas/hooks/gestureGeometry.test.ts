@@ -9,12 +9,13 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { passThroughGroupEligibility } from '@/engine/groupCompositing';
 import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX } from '@/lib/shell/guides';
 import { createDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
-import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
 
-import { layersAtDocumentPoint, moveHistoryLabel, moveSelectionLocked, moveTargetOffsets, moveTargetVisibleBounds, nearestGuideAtPoint, normalizeWheelDeltaPx, snapAngleEndpoint, wheelLooksLikeMouseNotch } from './gestureGeometry';
+import { layersAtDocumentPoint, moveHistoryLabel, moveSelectionLocked, moveTargetOffsets, moveTargetVisibleBounds, nearestGuideAtPoint, updateMovedLayerOffsets, normalizeWheelDeltaPx, snapAngleEndpoint, wheelLooksLikeMouseNotch } from './gestureGeometry';
 
 function guide(id: string, orientation: Guide['orientation'], position: number): Guide {
   return { id, orientation, position };
@@ -186,6 +187,44 @@ describe('moveTargetOffsets with several layers selected', () => {
   it('reports a locked layer anywhere in the selection', () => {
     expect(moveSelectionLocked(document, ['one', 'two'])).toBe(true);
     expect(moveSelectionLocked(document, ['one', 'three'])).toBe(false);
+  });
+});
+
+describe('updateMovedLayerOffsets on a group', () => {
+  function groupDocument(groupOptions: Partial<Parameters<typeof createGroupLayer>[0]> = {}) {
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 32, height: 32, ...groupOptions });
+    const child = createRasterLayer({ id: 'child', name: 'Child', width: 8, height: 8, offset: { x: 1, y: 2 }, parentId: 'group' });
+    const adjust = createAdjustmentLayer({ id: 'adjust', name: 'Curves', width: 32, height: 32, effects: [], parentId: 'group' });
+    return createDocument({ name: 'move', width: 32, height: 32, layers: [group, child, adjust], activeLayerId: 'group' });
+  }
+  const byId = (document: ReturnType<typeof groupDocument>, id: string) => document.layers.find((layer) => layer.id === id)!;
+
+  it('moves a Pass-Through group\'s children and leaves the group at the origin, so it still blends as Pass-Through', () => {
+    const document = groupDocument();
+    const group = byId(document, 'group');
+    const offsets = moveTargetOffsets(document, group);
+    const moved = updateMovedLayerOffsets(document, offsets, 15, -10);
+
+    expect(byId(moved, 'child').offset).toEqual({ x: 16, y: -8 });
+    expect(byId(moved, 'group').offset).toEqual({ x: 0, y: 0 });
+    expect(passThroughGroupEligibility(byId(moved, 'group')).eligible).toBe(true);
+    expect(moveHistoryLabel(document, group, offsets, 'Move')).toBe('Move group');
+    expect(moveHistoryLabel(document, group, offsets, 'Nudge')).toBe('Nudge group');
+  });
+
+  it('still carries a group with a linked mask, so the mask travels with its children', () => {
+    const document = groupDocument({ hasMask: true, maskLinked: true });
+    const moved = updateMovedLayerOffsets(document, moveTargetOffsets(document, byId(document, 'group')), 15, -10);
+
+    expect(byId(moved, 'group').offset).toEqual({ x: 15, y: -10 });
+    expect(byId(moved, 'child').offset).toEqual({ x: 16, y: -8 });
+  });
+
+  it('returns the same document for an empty unmasked group, so no empty History step is made', () => {
+    const group = createGroupLayer({ id: 'empty', name: 'Empty', width: 32, height: 32 });
+    const document = createDocument({ name: 'move', width: 32, height: 32, layers: [group] });
+
+    expect(updateMovedLayerOffsets(document, moveTargetOffsets(document, group), 4, 4)).toBe(document);
   });
 });
 
