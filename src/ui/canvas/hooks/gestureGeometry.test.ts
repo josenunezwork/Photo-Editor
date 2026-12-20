@@ -14,7 +14,7 @@ import { createDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 
-import { layersAtDocumentPoint, moveTargetOffsets, nearestGuideAtPoint, normalizeWheelDeltaPx, snapAngleEndpoint } from './gestureGeometry';
+import { layersAtDocumentPoint, moveTargetOffsets, nearestGuideAtPoint, normalizeWheelDeltaPx, snapAngleEndpoint, wheelLooksLikeMouseNotch } from './gestureGeometry';
 
 function guide(id: string, orientation: Guide['orientation'], position: number): Guide {
   return { id, orientation, position };
@@ -209,5 +209,16 @@ describe('snapAngleEndpoint', () => {
     const end = { x: 33, y: 47 };
     expect(snapAngleEndpoint(start, end, false)).toBe(end);
     expect(snapAngleEndpoint(start, start, true)).toBe(start);
+  });
+});
+
+describe('wheelLooksLikeMouseNotch', () => {
+  it('treats line/page deltas and whole notches as a mouse wheel, small pinch deltas as a pinch', () => {
+    expect(wheelLooksLikeMouseNotch({ deltaY: 100, deltaMode: 0 })).toBe(true);
+    expect(wheelLooksLikeMouseNotch({ deltaY: -120 })).toBe(true);
+    expect(wheelLooksLikeMouseNotch({ deltaY: 3, deltaMode: 1 })).toBe(true);
+    expect(wheelLooksLikeMouseNotch({ deltaY: 1, deltaMode: 2 })).toBe(true);
+    expect(wheelLooksLikeMouseNotch({ deltaY: -17.33, deltaMode: 0 })).toBe(false);
+    expect(wheelLooksLikeMouseNotch({ deltaY: 2.5 })).toBe(false);
   });
 });
