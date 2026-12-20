@@ -296,6 +296,7 @@ import { extractedSwatchesToast } from './paletteExtractCopy';
 import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
 import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
+import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
 import { useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGesture';
 import { StraightPaintPreview } from '@/ui/canvas/overlay/StraightPaintPreview';
@@ -960,7 +961,7 @@ async function readImageFileFromClipboard(): Promise<File | null> {
   const items = await navigator.clipboard.read();
 
   for (const item of items) {
-    const type = item.types.find((candidate) => candidate.startsWith('image/'));
+    const type = preferredClipboardImageType(item.types);
 
     if (type) {
       const blob = await item.getType(type);
@@ -9154,9 +9155,9 @@ export function CanvasView() {
         return;
       }
 
-      await openImageInDocumentTab(file, intent);
-    } catch {
-      showToast(EDITOR_ERROR.paste, 'error');
+      await openImageInDocumentTab(file, intent, { recordRecent: false });
+    } catch (error) {
+      showToast(clipboardPasteErrorMessage(error, typeof navigator.clipboard?.read === 'function'), 'error');
     }
   }, [openImageInDocumentTab, showToast]);
 
@@ -10870,6 +10871,11 @@ export function CanvasView() {
     containerRef,
     tabOperationBusyRef,
   });
+  // The canvas interaction opens images only for Cmd/Ctrl+V; a pasted image has no file to reopen.
+  const openPastedImageInDocumentTab = useCallback(
+    (file: File, mode?: FilePickerMode) => openImageInDocumentTab(file, mode, { recordRecent: false }),
+    [openImageInDocumentTab],
+  );
   const canvasInteractionHandlers = useCanvasInteraction({
     askSpotPointActive,
     markAskSpot: point => {
@@ -10904,7 +10910,7 @@ export function CanvasView() {
     foregroundColor,
     inlineTextEdit,
     moveGuide,
-    openImageInDocumentTab,
+    openImageInDocumentTab: openPastedImageInDocumentTab,
     presentPaintFrameNow,
     previewDocument,
     previewSelectionOverlay,

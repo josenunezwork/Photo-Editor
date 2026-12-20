@@ -8,6 +8,8 @@ import { useEffect, useRef } from 'react';
 
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
+import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
+import { EDITOR_ACTION_ERROR_COPY } from '@/ui/canvas/editorActionErrorCopy';
 
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape } from '@/lib/effect/effectSoloPreview';
@@ -27,8 +29,25 @@ export interface CanvasKeyboardInteractionPorts {
   readonly spacePressedRef: { current: boolean };
   readonly setSpacePanning: (active: boolean) => void;
   readonly ownsActiveCanvasDrag?: () => boolean;
-  readonly openImage: (file: File, mode: 'open' | 'place') => Promise<void>;
+  /** A pasted image has no file to reopen, so paste always asks for `recordRecent: false`. */
+  readonly openImage: (file: File, mode: 'open' | 'place', options: { recordRecent: false }) => Promise<void>;
   readonly showError: (error: unknown) => void;
+}
+
+/** Lossless first: when the clipboard offers several image types, PNG wins. */
+const CLIPBOARD_IMAGE_TYPE_PREFERENCE = ['image/png', 'image/webp', 'image/jpeg', 'image/gif'];
+
+/** The clipboard image type to read: the most preferred one offered, else the first `image/*`. */
+export function preferredClipboardImageType(types: readonly string[]): string | undefined {
+  return CLIPBOARD_IMAGE_TYPE_PREFERENCE.find((type) => types.includes(type))
+    ?? types.find((type) => type.startsWith('image/'));
+}
+
+/** The plain-words notice for a failed Edit → Paste Photo. */
+export function clipboardPasteErrorMessage(error: unknown, clipboardReadSupported: boolean): string {
+  if (!clipboardReadSupported) return CLIPBOARD_COPY.readUnavailable;
+  if (error instanceof DOMException && error.name === 'NotAllowedError') return CLIPBOARD_COPY.permission;
+  return EDITOR_ACTION_ERROR_COPY.paste;
 }
 
 const SPACE_CONTROL_SELECTOR = 'button, summary, [role="button"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"]';
@@ -166,15 +185,16 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
         || ports.isEditableTarget(event.target)) return;
       const clipboard = event.clipboardData;
       if (!clipboard) return;
-      const file = Array.from(clipboard.files).find((candidate) => candidate.type.startsWith('image/'))
-        ?? Array.from(clipboard.items)
-          .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
-          .map((item) => item.getAsFile())
-          .find((candidate): candidate is File => candidate !== null);
+      const files = Array.from(clipboard.files);
+      const fileType = preferredClipboardImageType(files.map((candidate) => candidate.type));
+      const items = Array.from(clipboard.items).filter((item) => item.kind === 'file');
+      const itemType = preferredClipboardImageType(items.map((item) => item.type));
+      const file = files.find((candidate) => fileType !== undefined && candidate.type === fileType)
+        ?? (itemType === undefined ? undefined : items.find((item) => item.type === itemType)?.getAsFile() ?? undefined);
       if (!file) return;
       event.preventDefault();
       const pastedFile = new File([file], PASTED_IMAGE_NAME + (file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? '.png'), { type: file.type, lastModified: file.lastModified });
-      ports.openImage(pastedFile, imageImportIntent(ports.getViewState())).catch(ports.showError);
+      ports.openImage(pastedFile, imageImportIntent(ports.getViewState()), { recordRecent: false }).catch(ports.showError);
     };
     window.addEventListener('pointerover', onPointerOver, true);
     window.addEventListener('pointerout', onPointerOut, true);
