@@ -1,6 +1,7 @@
 import {
   allHistoryEntries,
   currentHistoryIndex,
+  historyBaselineToken,
   type Command,
   type HistoryState,
 } from '@/state/history';
@@ -61,6 +62,7 @@ export interface HistoryBookmarkCreationTarget {
   readonly history: WeakRef<HistoryState>;
   readonly command: WeakRef<Command> | null;
   readonly baselineFirstCommand: WeakRef<Command> | null;
+  readonly baselineToken?: string | null;
 }
 
 export interface CreateHistoryBookmarkAtTargetResult extends Omit<CreateHistoryBookmarkResult, 'reason'> {
@@ -461,6 +463,7 @@ export function captureHistoryBookmarkTarget(
     history: new WeakRef(history),
     command: command ? new WeakRef(command) : null,
     baselineFirstCommand: !command && first ? new WeakRef(first) : null,
+    baselineToken: command ? null : historyBaselineToken(history),
   };
 }
 
@@ -470,6 +473,9 @@ export function resolveHistoryBookmarkTarget(
   history: HistoryState,
 ): number | null {
   if (!target.command) {
+    if (target.baselineToken !== undefined) {
+      return target.baselineToken !== null && target.baselineToken === historyBaselineToken(history) ? -1 : null;
+    }
     const first = target.baselineFirstCommand;
     if (first && (!first.deref() || first.deref() !== commandAtHistoryIndex(history, 0))) return null;
     return -1;
@@ -521,7 +527,7 @@ function createHistoryBookmarkAtIndex(
     anchor: {
       sessionId: options.sessionId ?? runtimeSessionId,
       commandToken: command ? tokenForCommand(command) : null,
-      baselineFirstCommandToken: command ? null : commands[0] ? tokenForCommand(commands[0]) : null,
+      baselineFirstCommandToken: command ? null : historyBaselineToken(history),
       indexHint: entryIndex,
     },
   };
@@ -585,21 +591,13 @@ export function reconcileHistoryBookmarks(
         continue;
       }
     } else {
-      const firstToken = tokens[0] ?? null;
+      const currentBaselineToken = historyBaselineToken(history);
       const baselineGuard = bookmark.anchor.baselineFirstCommandToken;
 
-      if (baselineGuard && baselineGuard !== firstToken) {
+      if (!baselineGuard || baselineGuard !== currentBaselineToken) {
         prunedCount += 1;
         changed = true;
         continue;
-      }
-
-      if (!baselineGuard && firstToken) {
-        nextBookmark = {
-          ...bookmark,
-          anchor: { ...bookmark.anchor, baselineFirstCommandToken: firstToken },
-        };
-        changed = true;
       }
     }
 
